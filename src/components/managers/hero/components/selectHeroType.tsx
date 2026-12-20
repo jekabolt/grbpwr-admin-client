@@ -123,7 +123,6 @@ export const SelectHeroType: FC<SelectHeroTypeProps> = ({ append, form, entityRe
         className={cn(
           'group flex h-full flex-col items-start gap-1 border border-borderColor p-3 text-left transition-colors',
           'hover:bg-textColor hover:text-bgColor',
-          'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
         )}
       >
         <div className='flex w-full items-center justify-between'>

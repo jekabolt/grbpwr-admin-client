@@ -73,8 +73,8 @@ export function DatePicker({
             boxed
               ? BOXED_TRIGGER
               : compact
-                ? 'border-b-0 bg-transparent py-0 text-control uppercase leading-none tracking-label focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
-                : 'border-b border-borderColor py-1 focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
+                ? 'border-b-0 bg-transparent py-0 text-control uppercase leading-none tracking-label focus:outline-none'
+                : 'border-b border-borderColor py-1 focus:outline-none',
           )}
         >
           <span className={cn(!value && 'text-labelColor')}>

@@ -261,10 +261,7 @@ function EmptyBox({
         title={title}
         onClick={onOpen}
         style={style}
-        className={cn(
-          box,
-          'cursor-pointer hover:border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
-        )}
+        className={cn(box, 'cursor-pointer hover:border-textColor')}
       >
         {body}
       </button>
@@ -1075,7 +1072,7 @@ export function SidesSection({
                     ? `${col.label} is the target of the next render run`
                     : `make ${col.label} the target of the next render run`
                 }
-                className='group flex min-w-0 items-center gap-1.5 py-0.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+                className='group flex min-w-0 items-center gap-1.5 py-0.5 text-left'
               >
                 {/* ⚠ У `sample` СВОТЧА НЕТ ВОВСЕ, И ЭТО НЕ ЭКОНОМИЯ ПИКСЕЛЯ. Свотч рисуется
                     пустым (`PLACEHOLDER_SURFACE`), когда цвет не назван, — и пустой квадратик

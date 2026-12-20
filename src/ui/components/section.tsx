@@ -144,7 +144,7 @@ export function Section({
           aria-expanded={false}
           aria-controls={id}
           data-section-collapsed=''
-          className='group flex w-full cursor-pointer items-center justify-between gap-2 p-block text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+          className='group flex w-full cursor-pointer items-center justify-between gap-2 p-block text-left'
         >
           <Text
             component='h3'
@@ -190,7 +190,7 @@ export function Section({
                   aria-controls={id}
                   aria-label='collapse'
                   data-section-toggle=''
-                  className='group cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-textColor'
+                  className='group cursor-pointer'
                 >
                   {/* Поворота здесь нет и быть не может: эта ветка рисуется только раскрытой —
                       свёрнутую перехватывает ранний возврат выше. */}

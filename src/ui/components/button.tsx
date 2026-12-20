@@ -5,145 +5,142 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, type To } from 'react-router-dom';
 import { Loader } from './loader';
 
-export const buttonVariants = cva(
-  'disabled:cursor-not-allowed block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor press:translate-y-px',
-  {
-    variants: {
-      variant: {
-        default: [
-          'text-textBaseSize',
-          'disabled:opacity-50',
-          'press:bg-textColor',
-          'press:text-bgColor',
-        ],
-        simple: [
-          'text-bgColor',
-          'bg-textColor',
-          'hover:bg-bgColor',
-          'hover:text-textColor',
-          'press:bg-bgColor',
-          'press:text-textColor',
-        ],
-        simpleReverse: ['text-textColor', 'bg-bgColor', 'press:bg-textColor', 'press:text-bgColor'],
-        simpleReverseWithBorder: [
-          'text-textColor',
-          'bg-bgColor',
-          'border',
-          'border-borderColor',
-          'leading-4',
-          'press:border-textColor',
-          'press:bg-textColor',
-          'press:text-bgColor',
-        ],
-        main: [
-          'border',
-          'border-textColor',
-          'text-textBaseSize',
-          'text-bgColor',
-          'bg-textColor',
-          'hover:bg-bgColor',
-          'hover:text-textColor',
-          // Disabled reads as an outline, not a filled grey slab (reference grammar).
-          'disabled:bg-bgColor',
-          'disabled:text-borderColor',
-          'disabled:border-borderColor',
-          'leading-4',
-          'text-center',
-          'press:bg-bgColor',
-          'press:text-textColor',
-        ],
-        secondary: [
-          'border',
-          'border-borderColor',
-          'text-textBaseSize',
-          'text-textColor',
-          'hover:bg-textColor',
-          'hover:text-bgColor',
-          'disabled:bg-bgColor',
-          'disabled:text-borderColor',
-          'disabled:hover:bg-bgColor',
-          'disabled:hover:text-borderColor',
-          'leading-4',
-          'text-center',
-          'press:border-textColor',
-          'press:bg-textColor',
-          'press:text-bgColor',
-        ],
-        underline: [
-          'underline',
-          'disabled:text-borderColor',
-          'press:bg-textColor',
-          'press:text-bgColor',
-          'press:no-underline',
-        ],
-        underlineReverse: [
-          'text-bgColor',
-          'underline',
-          'disabled:text-borderColor',
-          'press:bg-bgColor',
-          'press:text-textColor',
-          'press:no-underline',
-        ],
-        underlineWithColors: [
-          'underline',
-          'text-highlightColor',
-          'disabled:text-borderColor',
-          'visited:text-visitedLinkColor',
-          'press:bg-textColor',
-          'press:text-bgColor',
-          'press:no-underline',
-        ],
-        strikeThrough: [
-          'relative',
-          'text-textBaseSize',
-          'text-borderColor',
-          'before:absolute',
-          'before:top-1/2',
-          'before:left-0',
-          'before:w-full',
-          'before:h-[1px]',
-          'before:-translate-y-1/2',
-          "before:content-['']",
-          'before:bg-[var(--inactive)]',
-          'disabled:cursor-not-allowed',
-          'press:bg-textColor',
-          'press:text-bgColor',
-        ],
-      },
-      isLoading: {
-        true: ['relative overflow-hidden'],
-        false: [],
-      },
-      size: {
-        // Inside a table row or a dense list.
-        xs: ['px-1.5', 'py-px', 'text-micro', 'uppercase', 'tracking-label'],
-        // Inside a panel — the default for everything that is not a page action.
-        sm: ['px-2.5', 'py-1', 'text-micro', 'uppercase', 'tracking-label'],
-        default: ['text-textBaseSize'],
-        // Page-level actions only: Save, Release, Create.
-        lg: ['py-2.5', 'px-4', 'text-textBaseSize'],
-        giant: ['py-10', 'px-16', 'text-textGiantSmallSize', 'lg:text-textGiantSize'],
-      },
+export const buttonVariants = cva('disabled:cursor-not-allowed block press:translate-y-px', {
+  variants: {
+    variant: {
+      default: [
+        'text-textBaseSize',
+        'disabled:opacity-50',
+        'press:bg-textColor',
+        'press:text-bgColor',
+      ],
+      simple: [
+        'text-bgColor',
+        'bg-textColor',
+        'hover:bg-bgColor',
+        'hover:text-textColor',
+        'press:bg-bgColor',
+        'press:text-textColor',
+      ],
+      simpleReverse: ['text-textColor', 'bg-bgColor', 'press:bg-textColor', 'press:text-bgColor'],
+      simpleReverseWithBorder: [
+        'text-textColor',
+        'bg-bgColor',
+        'border',
+        'border-borderColor',
+        'leading-4',
+        'press:border-textColor',
+        'press:bg-textColor',
+        'press:text-bgColor',
+      ],
+      main: [
+        'border',
+        'border-textColor',
+        'text-textBaseSize',
+        'text-bgColor',
+        'bg-textColor',
+        'hover:bg-bgColor',
+        'hover:text-textColor',
+        // Disabled reads as an outline, not a filled grey slab (reference grammar).
+        'disabled:bg-bgColor',
+        'disabled:text-borderColor',
+        'disabled:border-borderColor',
+        'leading-4',
+        'text-center',
+        'press:bg-bgColor',
+        'press:text-textColor',
+      ],
+      secondary: [
+        'border',
+        'border-borderColor',
+        'text-textBaseSize',
+        'text-textColor',
+        'hover:bg-textColor',
+        'hover:text-bgColor',
+        'disabled:bg-bgColor',
+        'disabled:text-borderColor',
+        'disabled:hover:bg-bgColor',
+        'disabled:hover:text-borderColor',
+        'leading-4',
+        'text-center',
+        'press:border-textColor',
+        'press:bg-textColor',
+        'press:text-bgColor',
+      ],
+      underline: [
+        'underline',
+        'disabled:text-borderColor',
+        'press:bg-textColor',
+        'press:text-bgColor',
+        'press:no-underline',
+      ],
+      underlineReverse: [
+        'text-bgColor',
+        'underline',
+        'disabled:text-borderColor',
+        'press:bg-bgColor',
+        'press:text-textColor',
+        'press:no-underline',
+      ],
+      underlineWithColors: [
+        'underline',
+        'text-highlightColor',
+        'disabled:text-borderColor',
+        'visited:text-visitedLinkColor',
+        'press:bg-textColor',
+        'press:text-bgColor',
+        'press:no-underline',
+      ],
+      strikeThrough: [
+        'relative',
+        'text-textBaseSize',
+        'text-borderColor',
+        'before:absolute',
+        'before:top-1/2',
+        'before:left-0',
+        'before:w-full',
+        'before:h-[1px]',
+        'before:-translate-y-1/2',
+        "before:content-['']",
+        'before:bg-[var(--inactive)]',
+        'disabled:cursor-not-allowed',
+        'press:bg-textColor',
+        'press:text-bgColor',
+      ],
     },
-    compoundVariants: [
-      {
-        variant: 'main',
-        isLoading: true,
-        className: 'disabled:!bg-textColor disabled:!border-textColor',
-      },
-      {
-        variant: 'secondary',
-        isLoading: true,
-        className: 'disabled:!bg-textColor disabled:!border-textColor disabled:!text-bgColor',
-      },
-    ],
-    defaultVariants: {
-      variant: 'default',
-      size: 'default',
-      isLoading: false,
+    isLoading: {
+      true: ['relative overflow-hidden'],
+      false: [],
+    },
+    size: {
+      // Inside a table row or a dense list.
+      xs: ['px-1.5', 'py-px', 'text-micro', 'uppercase', 'tracking-label'],
+      // Inside a panel — the default for everything that is not a page action.
+      sm: ['px-2.5', 'py-1', 'text-micro', 'uppercase', 'tracking-label'],
+      default: ['text-textBaseSize'],
+      // Page-level actions only: Save, Release, Create.
+      lg: ['py-2.5', 'px-4', 'text-textBaseSize'],
+      giant: ['py-10', 'px-16', 'text-textGiantSmallSize', 'lg:text-textGiantSize'],
     },
   },
-);
+  compoundVariants: [
+    {
+      variant: 'main',
+      isLoading: true,
+      className: 'disabled:!bg-textColor disabled:!border-textColor',
+    },
+    {
+      variant: 'secondary',
+      isLoading: true,
+      className: 'disabled:!bg-textColor disabled:!border-textColor disabled:!text-bgColor',
+    },
+  ],
+  defaultVariants: {
+    variant: 'default',
+    size: 'default',
+    isLoading: false,
+  },
+});
 
 interface Props extends VariantProps<typeof buttonVariants> {
   asChild?: boolean;
@@ -306,7 +303,7 @@ export function Button({
 
 /** The back door's skin: one underlined label word, quiet until hovered. */
 const BACK_LINK =
-  'inline-block w-fit text-micro uppercase tracking-label text-labelColor underline underline-offset-2 hover:text-textColor disabled:cursor-not-allowed disabled:text-borderColor disabled:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor';
+  'inline-block w-fit text-micro uppercase tracking-label text-labelColor underline underline-offset-2 hover:text-textColor disabled:cursor-not-allowed disabled:text-borderColor disabled:no-underline';
 
 /**
  * The one way back: `← word`, an underlined word at the top of a screen, a drawer, a wizard step or

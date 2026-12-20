@@ -221,9 +221,6 @@ export function decideAutoStage(i: {
   return next;
 }
 
-const FOCUS =
-  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor';
-
 type Tone = 'ok' | 'warn' | 'attention' | 'mut' | 'gap';
 
 /** One organ of row 2: a pill that opens a popover. A Pill inside the trigger, not a Chip — the
@@ -247,7 +244,7 @@ function Organ({
     <GenericPopover
       title={title}
       className={width}
-      triggerProps={{ className: `flex items-center ${FOCUS}`, 'aria-label': `${label}, details` }}
+      triggerProps={{ className: `flex items-center`, 'aria-label': `${label}, details` }}
       openElement={
         <Pill tone={tone} className='cursor-pointer gap-1.5 hover:bg-pageBg' data-organ={testId}>
           <span>{label}</span>
@@ -484,7 +481,7 @@ export function StageProgress({
                       <button
                         type='button'
                         onClick={() => onRevealError(e.path)}
-                        className={`flex w-full items-baseline gap-2 py-1 text-left hover:bg-pageBg ${FOCUS}`}
+                        className={`flex w-full items-baseline gap-2 py-1 text-left hover:bg-pageBg`}
                       >
                         <span className='flex min-w-0 flex-1 flex-col'>
                           <Text size='micro' component='span' className='truncate'>

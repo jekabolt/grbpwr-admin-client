@@ -906,7 +906,7 @@ export function ConvertStockModal({
           <Button
             type='button'
             variant='default'
-            className='flex h-9 min-h-9 w-full items-center gap-2 border border-borderColor bg-bgColor px-2 text-left text-textBaseSize focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+            className='flex h-9 min-h-9 w-full items-center gap-2 border border-borderColor bg-bgColor px-2 text-left text-textBaseSize'
             onClick={() => setPicking(true)}
           >
             {into ? <MaterialThumb material={into} size='sm' className='size-4' /> : null}

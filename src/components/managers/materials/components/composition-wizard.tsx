@@ -224,7 +224,6 @@ export function CompositionWizard({
                           onClick={() => toggle(f.code!)}
                           className={cn(
                             'flex items-center justify-between gap-2 border px-3 py-2 text-left transition-colors',
-                            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
                             selected
                               ? 'border-textColor bg-textColor text-bgColor [&_*]:text-bgColor'
                               : 'border-borderColor hover:border-textColor',

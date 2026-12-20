@@ -178,7 +178,7 @@ export function OperationMediaStrip({
             <span
               role='button'
               tabIndex={0}
-              className='block size-full cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+              className='block size-full cursor-pointer'
               aria-label={`photo ${index + 1}`}
               aria-pressed={activeIndex === index}
               onClick={() => setActiveIndex((open) => (open === index ? null : index))}
@@ -332,7 +332,7 @@ function StripClose({ title, onPress }: { title: string; onPress: () => void }) 
         e.preventDefault();
         onPress();
       }}
-      className='absolute top-0 right-0 cursor-pointer bg-bgColor focus-visible:outline-offset-1'
+      className='absolute top-0 right-0 cursor-pointer bg-bgColor'
     />
   );
 }

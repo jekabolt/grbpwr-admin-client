@@ -395,10 +395,7 @@ export default function FileTopicsPage() {
                 empty {emptyTopics.length}
               </Chip>
             )}
-            <Link
-              to={`${ROUTES.files}?untopiced=1`}
-              className='focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
-            >
+            <Link to={`${ROUTES.files}?untopiced=1`}>
               <Chip tone='error'>unsorted {untopicedCount}</Chip>
             </Link>
             {filter === 'empty' && emptyTopics.length > 0 && (

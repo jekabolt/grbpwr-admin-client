@@ -2889,7 +2889,7 @@ export function PiecesStep({
                 x.onClick();
               }}
               className={cn(
-                'flex flex-col gap-1 bg-bgColor p-2 text-left hover:border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor disabled:cursor-default',
+                'flex flex-col gap-1 bg-bgColor p-2 text-left hover:border-textColor disabled:cursor-default',
                 x.suggested ? 'border-2 border-textColor' : 'border border-borderColor',
                 x.pressed && 'bg-pageBg',
               )}
@@ -2948,7 +2948,7 @@ export function PiecesStep({
               }}
               onPointerEnter={() => setHot({ kind: 'piece', seed: g.seeds[0] })}
               onPointerLeave={() => setHot(null)}
-              className='flex flex-col gap-1 border border-borderColor bg-bgColor p-1 text-left hover:border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor disabled:cursor-default'
+              className='flex flex-col gap-1 border border-borderColor bg-bgColor p-1 text-left hover:border-textColor disabled:cursor-default'
             >
               <TouchCrop
                 region={g.outer}
@@ -3880,7 +3880,7 @@ export function PiecesStep({
                       size='xs'
                       disabled={!!session.busy}
                       onClick={() => void confirmShared()}
-                      className='h-auto px-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
+                      className='h-auto px-0'
                     >
                       declare shared by all sizes
                     </Button>
@@ -3888,7 +3888,7 @@ export function PiecesStep({
                       variant='underlineReverse'
                       size='xs'
                       onClick={() => setSharedPending(null)}
-                      className='h-auto px-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
+                      className='h-auto px-0'
                     >
                       cancel
                     </Button>
@@ -3902,7 +3902,7 @@ export function PiecesStep({
                   variant='underlineReverse'
                   size='xs'
                   onClick={() => pickTool('pan')}
-                  className='h-auto shrink-0 px-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
+                  className='h-auto shrink-0 px-0'
                 >
                   cancel · esc
                 </Button>
@@ -3923,7 +3923,7 @@ export function PiecesStep({
                       variant='underlineReverse'
                       size='xs'
                       onClick={() => setSel(e.seed)}
-                      className='h-auto px-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
+                      className='h-auto px-0'
                     >
                       show piece
                     </Button>
@@ -3932,7 +3932,7 @@ export function PiecesStep({
                       size='xs'
                       disabled={!!session.busy}
                       onClick={() => void setEdits(inputs.edits.filter((x) => x !== e))}
-                      className='h-auto px-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
+                      className='h-auto px-0'
                     >
                       remove answer
                     </Button>
@@ -5015,7 +5015,7 @@ export function PiecesStep({
                           onPointerLeave={() => setHot(null)}
                           onFocus={() => setHot({ kind: 'garment', v: x.label })}
                           onBlur={() => setHot(null)}
-                          className={`flex flex-col gap-2 bg-bgColor p-2 text-left hover:border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor disabled:cursor-default ${suggested ? 'border-2 border-textColor' : 'border border-borderColor'}`}
+                          className={`flex flex-col gap-2 bg-bgColor p-2 text-left hover:border-textColor disabled:cursor-default ${suggested ? 'border-2 border-textColor' : 'border border-borderColor'}`}
                           data-suggested={suggested || undefined}
                           style={on ? { borderColor: SHEET_INK.blue } : undefined}
                         >
@@ -5102,7 +5102,7 @@ export function PiecesStep({
                                   bump((n) => n + 1);
                                 }}
                                 className={cn(
-                                  'flex flex-col gap-1 bg-bgColor p-1 text-left hover:border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
+                                  'flex flex-col gap-1 bg-bgColor p-1 text-left hover:border-textColor',
                                   flipped
                                     ? 'border-2 border-textColor'
                                     : 'border border-borderColor',
@@ -5287,7 +5287,7 @@ export function PiecesStep({
                           title={`size ${labelOf(x.rank)}: ${OUTCOME[x.outcome].word}`}
                           onClick={() => jump({ seed: active.seed, rank: x.rank })}
                           className={cn(
-                            'text-micro tabular-nums text-labelColor hover:text-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
+                            'text-micro tabular-nums text-labelColor hover:text-textColor',
                             x.rank === rank && 'text-textColor underline',
                           )}
                         >
@@ -5634,7 +5634,7 @@ export function PiecesStep({
                           setAsideAt(null);
                         }}
                         className={cn(
-                          'flex w-full items-center gap-2 px-1 py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
+                          'flex w-full items-center gap-2 px-1 py-1 text-left',
                           asideOpen === k ? 'bg-pageBg' : 'hover:bg-pageBg',
                         )}
                       >
@@ -5660,7 +5660,7 @@ export function PiecesStep({
                                   setAsideAt(a === asideAt ? null : a);
                                 }}
                                 className={cn(
-                                  'min-w-0 flex-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
+                                  'min-w-0 flex-1 text-left',
                                   a === asideAt ? 'bg-pageBg' : 'hover:bg-pageBg',
                                 )}
                               >

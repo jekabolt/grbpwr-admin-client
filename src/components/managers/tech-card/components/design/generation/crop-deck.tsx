@@ -299,8 +299,7 @@ export function CropDeck({
            порядок попаданий совпадают с тем, что человек видит. */
         className={
           'relative mt-1 w-full cursor-pointer text-left text-nano uppercase tracking-label ' +
-          'text-labelColor hover:text-textColor focus-visible:outline focus-visible:outline-2 ' +
-          'focus-visible:outline-offset-2 focus-visible:outline-textColor'
+          'text-labelColor hover:text-textColor '
         }
       >
         {word}

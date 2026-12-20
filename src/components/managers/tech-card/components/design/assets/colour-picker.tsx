@@ -131,7 +131,6 @@ function SaturationSquare({
       data-colour-square
       className={cn(
         'relative h-[120px] w-full cursor-crosshair border border-textColor',
-        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
         disabled && 'pointer-events-none opacity-50',
       )}
       style={{
@@ -310,7 +309,6 @@ export function ColourPicker({
           data-colour-swatch
           className={cn(
             'block size-[22px] shrink-0 border border-textColor',
-            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
             disabled && 'opacity-50',
           )}
           style={
@@ -422,7 +420,7 @@ export function ColourPicker({
                       ? onPickRecent(normaliseHex(r.hex), (r.code ?? '').trim())
                       : onPick(normaliseHex(r.hex))
                   }
-                  className='size-[18px] border border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+                  className='size-[18px] border border-textColor'
                   style={{ background: normaliseHex(r.hex) }}
                 />
               ))}

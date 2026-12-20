@@ -152,7 +152,6 @@ export function PieceList({
                 onClick={() => onToggle(p.lineKey)}
                 className={cn(
                   'flex items-center gap-2 border-b border-hairline py-1 text-left text-textBaseSize last:border-b-0 hover:bg-pageBg',
-                  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
                   on ? 'text-textColor' : 'text-labelColor',
                 )}
               >
@@ -177,7 +176,6 @@ export function PieceList({
               onClick={() => onToggle(p.lineKey)}
               className={cn(
                 'flex min-w-0 flex-col border text-left transition-colors',
-                'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
                 on ? 'border-textColor' : 'border-borderColor hover:border-textColor',
               )}
             >

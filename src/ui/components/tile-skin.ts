@@ -40,5 +40,4 @@ export const TILE_CORNER =
   'press:border-textColor ' +
   'press:bg-textColor ' +
   'press:text-bgColor ' +
-  'data-[state=open]:border-textColor data-[state=open]:bg-textColor data-[state=open]:text-bgColor ' +
-  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor';
+  'data-[state=open]:border-textColor data-[state=open]:bg-textColor data-[state=open]:text-bgColor';

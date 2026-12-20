@@ -408,7 +408,7 @@ function ExpandedDetails({
             <button
               type='button'
               aria-label={`edit min ${material?.name ?? ''}`}
-              className='relative text-micro hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor max-md:before:absolute max-md:before:-inset-x-1 max-md:before:-inset-y-3.5'
+              className='relative text-micro hover:underline max-md:before:absolute max-md:before:-inset-x-1 max-md:before:-inset-y-3.5'
               onClick={onStartMin}
             >
               min {minValue ? quantity(row.minStock) : <EmptyCell />} {unit}
@@ -696,11 +696,7 @@ export function StockTab() {
                       tabIndex={0}
                       data-material-id={id}
                       data-testid={`row-${id}`}
-                      className={
-                        expanded
-                          ? 'cursor-pointer bg-pageBg focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
-                          : 'cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
-                      }
+                      className={expanded ? 'cursor-pointer bg-pageBg' : 'cursor-pointer'}
                       onClick={() => toggleExpanded(id)}
                       onKeyDown={(event) => {
                         if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -734,7 +730,7 @@ export function StockTab() {
                           ) : canEdit && fullMaterial ? (
                             <button
                               type='button'
-                              className='w-full cursor-text text-right focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+                              className='w-full cursor-text text-right'
                               aria-label={`edit min ${material?.name ?? ''}`}
                               data-testid={`min-cell-${id}`}
                               onClick={() => startMin(row, 'cell')}

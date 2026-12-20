@@ -1161,7 +1161,7 @@ export function FlatRunRow({
               <button
                 type='button'
                 onClick={dismiss}
-                className='shrink-0 text-labelColor hover:text-textColor focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+                className='shrink-0 text-labelColor hover:text-textColor'
               >
                 <Text size='nano' variant='uppercase' tracking='label' component='span'>
                   dismiss

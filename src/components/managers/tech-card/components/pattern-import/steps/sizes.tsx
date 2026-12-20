@@ -908,7 +908,6 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
                       onClick={() => openFix(c)}
                       className={cn(
                         'min-w-0 truncate text-left text-warning underline decoration-dotted underline-offset-2 hover:decoration-solid',
-                        FOCUS,
                       )}
                     >
                       {note.text}
@@ -1238,7 +1237,6 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
                         }
                         className={cn(
                           'flex h-7 items-center gap-2 border border-borderColor bg-bgColor px-2 transition-colors hover:border-textColor',
-                          FOCUS,
                           'disabled:cursor-not-allowed disabled:text-labelColor',
                         )}
                       >
@@ -1282,7 +1280,7 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
                   {lf.hist.length > 0 && (
                     <button
                       type='button'
-                      className={cn('hover:text-textColor', FOCUS)}
+                      className={cn('hover:text-textColor')}
                       onClick={() => {
                         lf.sel = lf.hist.at(-1) ?? [];
                         lf.hist = lf.hist.slice(0, -1);
@@ -1295,17 +1293,13 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
                   {picks.length > 0 && (
                     <button
                       type='button'
-                      className={cn('hover:text-textColor', FOCUS)}
+                      className={cn('hover:text-textColor')}
                       onClick={() => setSel([])}
                     >
                       clear
                     </button>
                   )}
-                  <button
-                    type='button'
-                    className={cn('hover:text-textColor', FOCUS)}
-                    onClick={closeLines}
-                  >
+                  <button type='button' className={cn('hover:text-textColor')} onClick={closeLines}>
                     close
                   </button>
                 </span>
@@ -1570,7 +1564,6 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
                         {...hoverOf(cls != null && classIds.has(cls) ? cls : null)}
                         className={cn(
                           'flex h-7 items-center gap-2 border border-borderColor bg-bgColor px-2 transition-colors hover:border-textColor',
-                          FOCUS,
                           'disabled:cursor-not-allowed disabled:text-labelColor',
                         )}
                       >
@@ -2152,9 +2145,6 @@ const MAP_GRID: React.CSSProperties = {
   gridTemplateColumns: 'minmax(0,1.4fr) 36px minmax(0,1fr) 28px',
 };
 
-const FOCUS =
-  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor';
-
 /** A plain answer button, 12px like the rest of the step; `primary` = the answer that is asked. */
 function Act({
   primary,
@@ -2171,7 +2161,6 @@ function Act({
       {...rest}
       className={cn(
         'inline-flex h-7 items-center border bg-bgColor px-2.5 whitespace-nowrap transition-colors',
-        FOCUS,
         primary
           ? 'border-warning text-warning hover:bg-warning hover:text-bgColor'
           : 'border-borderColor hover:border-textColor',
@@ -2237,7 +2226,6 @@ function LineQuiz({
               onClick={c.onClick}
               className={cn(
                 'flex h-7 items-center gap-2 border border-borderColor bg-bgColor px-2 transition-colors hover:border-textColor',
-                FOCUS,
                 'disabled:cursor-not-allowed disabled:text-labelColor',
               )}
             >
@@ -2415,7 +2403,6 @@ function MapRow({
               onClick={onToggleQ}
               className={cn(
                 'flex size-7 items-center justify-center border transition-colors',
-                FOCUS,
                 open
                   ? 'border-warning bg-warning text-bgColor'
                   : 'border-warning bg-bgColor text-warning hover:bg-warning hover:text-bgColor',
@@ -2454,7 +2441,6 @@ function MapRow({
 const boxCls = (filled: boolean, invalid: boolean, guess = false) =>
   cn(
     'flex h-8 w-full max-w-[136px] items-center justify-between gap-2 border bg-bgColor px-2.5 text-left transition-colors',
-    FOCUS,
     invalid
       ? 'border-error text-error'
       : guess
@@ -2487,11 +2473,7 @@ function MenuItem({
       role='menuitemradio'
       aria-checked={!!checked}
       onClick={onSelect}
-      className={cn(
-        'flex h-8 w-full items-center gap-2 px-1.5 text-left hover:bg-pageBg',
-        FOCUS,
-        'focus-visible:outline-offset-[-2px]',
-      )}
+      className={cn('flex h-8 w-full items-center gap-2 px-1.5 text-left hover:bg-pageBg')}
     >
       <span className='w-3 shrink-0'>{checked ? '✓' : ''}</span>
       <span className='min-w-0 flex-1 truncate'>{children}</span>

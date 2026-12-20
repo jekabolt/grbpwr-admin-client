@@ -1016,7 +1016,7 @@ function UndoRow({
         data-flat-removed-undo={group}
         disabled={!canWrite}
         onClick={() => onUndo({ ...removal, mediaIds: removedNow })}
-        className='text-nano uppercase leading-none tracking-label text-textColor underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor disabled:text-labelColor'
+        className='text-nano uppercase leading-none tracking-label text-textColor underline underline-offset-2 hover:no-underline disabled:text-labelColor'
       >
         undo
       </button>

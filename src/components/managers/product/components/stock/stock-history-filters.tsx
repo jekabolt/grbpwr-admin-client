@@ -20,8 +20,7 @@ interface StockHistoryFiltersProps {
   sizes?: StockHistorySizeOption[];
 }
 
-const inputClassName =
-  'border border-borderColor bg-bgColor px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-textColor';
+const inputClassName = 'border border-borderColor bg-bgColor px-2 py-1.5 focus:outline-none';
 
 export function StockHistoryFilters({ sizes = [] }: StockHistoryFiltersProps) {
   const sizeItems = useMemo(() => getSizeItems(sizes), [sizes]);

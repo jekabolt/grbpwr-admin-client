@@ -150,7 +150,7 @@ export function AssemblyChecklist({
                       title={detail(problem)}
                       className={cn(
                         ROW,
-                        'hover:bg-pageBg focus-visible:-outline-offset-2 press:bg-pageBg press:text-textColor',
+                        'hover:bg-pageBg press:bg-pageBg press:text-textColor',
                         selected && 'bg-pageBg',
                       )}
                       onClick={() => {

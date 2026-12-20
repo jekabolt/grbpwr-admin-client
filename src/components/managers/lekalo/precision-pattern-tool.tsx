@@ -590,10 +590,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
   };
   const geometryList = mode && (
     <details open={listOpen} onToggle={(event) => setListOpen(event.currentTarget.open)}>
-      <summary
-        ref={picker}
-        className='min-h-7 cursor-pointer py-1 underline focus-visible:outline-2'
-      >
+      <summary ref={picker} className='min-h-7 cursor-pointer py-1 underline'>
         Pick from list
       </summary>
       <div className='grid gap-1.5 border-l border-hairline pl-2'>

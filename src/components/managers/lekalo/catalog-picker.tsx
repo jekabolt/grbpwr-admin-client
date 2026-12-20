@@ -633,7 +633,7 @@ function WarehouseList<Item extends { article: FinishMaterial }>({
                 <button
                   key={item.article.id}
                   type='button'
-                  className='flex w-full items-center justify-between gap-2 px-1 py-2 text-left text-micro hover:bg-pageBg focus-visible:outline'
+                  className='flex w-full items-center justify-between gap-2 px-1 py-2 text-left text-micro hover:bg-pageBg'
                   onClick={() => onPick(item)}
                 >
                   <span className='min-w-0 break-words'>{finishMaterialLabel(item.article)}</span>

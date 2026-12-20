@@ -174,7 +174,7 @@ export function FinishReview({
                         aria-pressed={issue.id === picked}
                         ref={issue.id === picked ? pickedRow : undefined}
                         className='grid min-h-9 w-full gap-0.5 px-2 py-1.5 text-left text-micro
-                        hover:bg-pageBg aria-pressed:bg-pageBg focus-visible:outline focus-visible:-outline-offset-1'
+                        hover:bg-pageBg aria-pressed:bg-pageBg'
                         onClick={() => {
                           setPicked(issue.id);
                           onOpenIssue(issue);

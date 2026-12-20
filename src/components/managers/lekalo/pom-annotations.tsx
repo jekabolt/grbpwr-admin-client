@@ -415,7 +415,7 @@ function SurfaceEndpointHandle({ endpoint, onMove }: {
       aria-keyshortcuts='ArrowUp ArrowDown ArrowLeft ArrowRight'
       title={`${endpoint.label} · Drag or use arrow keys`}
       style={{ visibility: 'hidden' }}
-      className='group/endpoint pointer-events-auto absolute z-20 grid size-6 -translate-1/2 touch-none cursor-grab place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-highlightColor active:cursor-grabbing'
+      className='group/endpoint pointer-events-auto absolute z-20 grid size-6 -translate-1/2 touch-none cursor-grab place-items-center rounded-full active:cursor-grabbing'
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary) return;
         event.stopPropagation();
@@ -530,7 +530,7 @@ export function SurfacePomMarks<T extends PomSurfaceEndpoint>({
             <button type='button' data-pom-in-3d={id}
               aria-label={`3D · ${pom.code} · ${pom.name}`} aria-pressed={active} title={pom.name}
               className={
-                'pointer-events-auto grid h-7 min-w-7 place-items-center whitespace-nowrap border-2 px-1 text-[12px] leading-none font-bold outline-offset-2 focus-visible:outline-2 ' +
+                'pointer-events-auto grid h-7 min-w-7 place-items-center whitespace-nowrap border-2 px-1 text-[12px] leading-none font-bold outline-offset-2 ' +
                 (callout ? 'rounded-[3px] ' : 'rounded-full ') +
                 (active ? 'border-white bg-highlightColor text-white ring-2 ring-highlightColor ' :
                   'border-highlightColor bg-white text-highlightColor ring-1 ring-white ') +
@@ -545,7 +545,7 @@ export function SurfacePomMarks<T extends PomSurfaceEndpoint>({
                 <span className='hidden group-data-[pom-hidden-side]:inline'>Reverse side</span>
                 {callout && <span className='line-clamp-2 group-data-[pom-hidden-side]:hidden'>{pom.name}</span>}
                 {onMove && <button type='button'
-                  className='pointer-events-auto min-h-6 w-full border-t border-bgColor/40 px-1 text-center underline focus-visible:outline-2'
+                  className='pointer-events-auto min-h-6 w-full border-t border-bgColor/40 px-1 text-center underline'
                   aria-label={callout ? `Move callout ${pom.code}` : `Move measurement ${pom.code}`}
                   onClick={() => onMove(id)}>Move</button>}
               </span>

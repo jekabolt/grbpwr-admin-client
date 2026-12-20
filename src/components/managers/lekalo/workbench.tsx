@@ -22598,7 +22598,7 @@ function ShirtWorkbench({
                       title='Freeze pieces'
                       triggerProps={{
                         className:
-                          'inline-flex min-h-8 items-center gap-1.5 border border-borderColor bg-bgColor px-2 text-micro font-medium focus-visible:outline-2',
+                          'inline-flex min-h-8 items-center gap-1.5 border border-borderColor bg-bgColor px-2 text-micro font-medium',
                         'aria-label': frozenPieces?.size
                           ? `Freeze pieces, ${frozenPieces.size} frozen`
                           : 'Freeze pieces',

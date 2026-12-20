@@ -80,7 +80,6 @@ function ToolbarButton({ active, disabled, onClick, label, title }: ToolbarButto
       onClick={onClick}
       className={cn(
         'h-7 min-w-7 px-1.5 leading-none border border-borderColor transition-colors',
-        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-textColor',
         active ? 'bg-textColor text-bgColor' : 'bg-bgColor hover:bg-textColor hover:text-bgColor',
         disabled && 'cursor-not-allowed opacity-40',
       )}

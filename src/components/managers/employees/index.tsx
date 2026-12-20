@@ -613,7 +613,6 @@ function EmployeeCard({
       className={cn(
         'flex flex-col gap-2 border border-borderColor bg-bgColor p-3 text-left',
         'cursor-pointer transition-colors hover:bg-pageBg',
-        'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor',
         left && 'opacity-60',
       )}
     >

@@ -1652,7 +1652,7 @@ function ModeChoice({
               onClick={() => onChoose(o.id)}
               data-skeleton-mode={o.id}
               className={cn(
-                'flex flex-1 flex-col items-start gap-0.5 border px-2 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
+                'flex flex-1 flex-col items-start gap-0.5 border px-2 py-1 text-left transition-colors',
                 on
                   ? 'border-textColor bg-textColor text-bgColor'
                   : 'border-borderColor hover:border-textColor',
@@ -1763,7 +1763,6 @@ function SkeletonLine({
         checked={pick.accepted && !pick.applied}
         disabled={pick.applied}
         onChange={(v) => onAccept(v === true)}
-        className='focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
         data-skeleton-check={index}
       />
       <Text size='control' component='span' className='w-6 shrink-0 font-bold tabular-nums'>

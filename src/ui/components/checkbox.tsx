@@ -74,7 +74,6 @@ export default function CheckboxCommon({
       className={cn(
         'group flex min-h-11 w-full appearance-none items-center justify-center',
         locked ? 'cursor-not-allowed' : 'cursor-pointer disabled:cursor-not-allowed',
-        'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor',
         className,
       )}
       id={name}

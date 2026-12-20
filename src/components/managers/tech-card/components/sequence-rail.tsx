@@ -292,7 +292,7 @@ function RailStep({
             type='button'
             aria-label={`reorder step ${opNumber}`}
             {...dragHandleProps}
-            className='col-start-1 row-start-1 shrink-0 cursor-grab touch-none select-none px-1.5 py-1 leading-none text-labelColor hover:text-textColor active:cursor-grabbing focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+            className='col-start-1 row-start-1 shrink-0 cursor-grab touch-none select-none px-1.5 py-1 leading-none text-labelColor hover:text-textColor active:cursor-grabbing'
           >
             ⠿
           </button>
@@ -323,7 +323,7 @@ function RailStep({
             }}
             aria-current={selected}
             data-rail-step={index}
-            className='col-start-2 row-start-1 grid min-w-0 cursor-pointer grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-2 py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+            className='col-start-2 row-start-1 grid min-w-0 cursor-pointer grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-2 py-1 text-left'
           >
             <StepIconCell index={index} />
             <Text size='control' component='span' className='w-6 shrink-0 tabular-nums'>

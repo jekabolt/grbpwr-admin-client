@@ -3954,7 +3954,7 @@ function ModelPlateTile({
         type='button'
         onClick={() => onView3d(plate)}
         title={`open ${plate.name} in 3D — orbit it and take a snapshot from any angle to get a picture of it`}
-        className='flex w-auto max-w-[85vw] cursor-pointer flex-col items-center justify-center gap-2 border border-borderColor bg-pageBg text-labelColor hover:text-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+        className='flex w-auto max-w-[85vw] cursor-pointer flex-col items-center justify-center gap-2 border border-borderColor bg-pageBg text-labelColor hover:text-textColor'
         style={{ height: PLATE_FRAME_HEIGHT, aspectRatio: '4/5' }}
       >
         <Glyph name='model' className='size-8' />

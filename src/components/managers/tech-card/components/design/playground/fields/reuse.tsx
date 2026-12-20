@@ -327,7 +327,6 @@ function SourceRow({
       data-reuse-source={source}
       className={cn(
         'flex w-full items-baseline gap-3 px-2.5 py-2 text-left',
-        'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor',
         none ? 'cursor-not-allowed' : 'hover:bg-pageBg',
       )}
     >
@@ -519,8 +518,7 @@ export function ReuseDoor({
           triggerProps={{
             disabled: locked,
             title,
-            className:
-              'flex w-full items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
+            className: 'flex w-full items-center',
           }}
           openElement={
             <Button

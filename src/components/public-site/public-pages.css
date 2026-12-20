@@ -52,10 +52,6 @@
 .lk-site .lk-entry input::placeholder {
   color: var(--lk-label);
 }
-.lk-site .lk-entry input:focus-visible {
-  outline: 2px solid var(--lk-highlight);
-  outline-offset: 1px;
-}
 .lk-site .lk-entry button[type='submit'] {
   min-height: 44px;
 }

@@ -20,7 +20,7 @@ let seq = 0;
 const keyed = (rows: readonly OverrideFiber[]): Row[] => rows.map((r) => ({ ...r, key: ++seq }));
 
 const linkClass =
-  'cursor-pointer text-micro uppercase tracking-label text-textColor underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-textColor';
+  'cursor-pointer text-micro uppercase tracking-label text-textColor underline-offset-2 hover:underline';
 
 export function FibreEditor({
   initial,

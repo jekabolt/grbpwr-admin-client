@@ -408,9 +408,7 @@ export function useFacingTool({
           </Button>
         </div>
         <details className='col-span-full'>
-          <summary className='min-h-8 cursor-pointer py-1 underline focus-visible:outline-2'>
-            Trim ends
-          </summary>
+          <summary className='min-h-8 cursor-pointer py-1 underline'>Trim ends</summary>
           <div className='grid grid-cols-2 gap-1.5 pb-1'>
             <label className='grid gap-0.5'>
               From start (mm)

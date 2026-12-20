@@ -366,7 +366,7 @@ function HeldLine({
                   setSending(true);
                   void onSendAgain(h.mediaId ?? 0).finally(() => setSending(false));
                 }}
-                className='text-textColor underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor disabled:text-labelColor'
+                className='text-textColor underline underline-offset-2 hover:no-underline disabled:text-labelColor'
               >
                 {sending ? 'sending…' : 'send again ›'}
               </button>

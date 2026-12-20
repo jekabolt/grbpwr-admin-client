@@ -675,7 +675,7 @@ function ProductCreateQuiz({
                 key={r.step}
                 type='button'
                 onClick={() => setAt(r.step)}
-                className='block w-full border-b border-hairline text-left last:border-b-0 hover:bg-pageBg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-textColor'
+                className='block w-full border-b border-hairline text-left last:border-b-0 hover:bg-pageBg'
                 aria-label={`change ${r.label}`}
               >
                 <Row

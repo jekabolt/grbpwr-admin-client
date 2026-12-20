@@ -5086,7 +5086,7 @@ export function PatternsField({
               type='button'
               aria-label='pieces'
               disabled={busy}
-              className='block w-full cursor-pointer text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor disabled:cursor-default'
+              className='block w-full cursor-pointer text-left disabled:cursor-default'
               onClick={(event: React.MouseEvent) => {
                 event.stopPropagation();
                 if (busy) return;
@@ -5111,7 +5111,7 @@ export function PatternsField({
             disabled={busy}
             onClick={openVersion}
             className={cn(
-              'mt-1 flex h-7 w-full cursor-pointer items-center justify-center border border-dashed text-micro uppercase tracking-label focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor disabled:cursor-not-allowed',
+              'mt-1 flex h-7 w-full cursor-pointer items-center justify-center border border-dashed text-micro uppercase tracking-label disabled:cursor-not-allowed',
               dragging
                 ? 'border-solid border-textColor bg-textColor text-bgColor'
                 : busy

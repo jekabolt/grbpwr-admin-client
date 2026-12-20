@@ -385,7 +385,7 @@ export function AssemblyShelf({
       aria-expanded={!collapsed}
       title={collapsed ? 'expand the pieces shelf ([)' : 'collapse the shelf to its header ([)'}
       aria-label={collapsed ? 'expand the pieces shelf' : 'collapse the pieces shelf'}
-      className='cursor-pointer select-none text-micro leading-none text-labelColor transition-colors hover:text-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-textColor'
+      className='cursor-pointer select-none text-micro leading-none text-labelColor transition-colors hover:text-textColor'
     >
       <FoldCaret open={!collapsed} className='ml-0' />
     </span>
@@ -791,7 +791,6 @@ function ShelfTile({
       className={cn(
         'flex shrink-0 select-none flex-col gap-0.5',
         eligible ? 'cursor-pointer' : 'cursor-not-allowed opacity-40',
-        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
       )}
       // `pan-x`, а не `none`: полоса прокручивается браузером ПО ГОРИЗОНТАЛИ, и глухая
       // `touch-action: none` убила бы её прокрутку пальцем на всей площади плиток. Вертикальные

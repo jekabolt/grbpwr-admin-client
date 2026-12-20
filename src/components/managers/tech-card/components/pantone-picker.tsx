@@ -214,7 +214,7 @@ function SwatchOption({
       {...anchor}
       title={title}
       onClick={onPick}
-      className={`flex min-w-0 flex-col gap-0.5 p-0.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor ${
+      className={`flex min-w-0 flex-col gap-0.5 p-0.5 text-left ${
         on ? 'bg-textColor' : 'hover:bg-pageBg'
       }`}
     >
@@ -509,7 +509,7 @@ export function PantonePicker({
             aria-pressed={!shade}
             data-pantone-shade='all'
             onClick={() => pickShade(undefined)}
-            className={`text-nano uppercase tracking-label focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor ${
+            className={`text-nano uppercase tracking-label ${
               shade ? 'text-labelColor hover:text-textColor' : 'font-bold text-textColor'
             }`}
           >
@@ -527,7 +527,7 @@ export function PantonePicker({
                 data-pantone-shade={s.id}
                 onClick={() => pickShade(on ? undefined : s.id)}
                 style={{ background: s.hex }}
-                className={`size-4 shrink-0 border border-borderColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor ${
+                className={`size-4 shrink-0 border border-borderColor ${
                   on
                     ? 'outline outline-2 outline-offset-1 outline-textColor'
                     : 'hover:border-textColor'
@@ -542,7 +542,7 @@ export function PantonePicker({
             type='button'
             data-pantone-typed={name}
             onClick={() => choose(typedCode)}
-            className='flex w-full shrink-0 items-center gap-2 border border-borderColor bg-bgColor px-1.5 py-1 text-left hover:border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+            className='flex w-full shrink-0 items-center gap-2 border border-borderColor bg-bgColor px-1.5 py-1 text-left hover:border-textColor'
           >
             <span aria-hidden className='size-4 shrink-0 border border-dashed border-borderColor' />
             <Text component='span' size='micro' className='uppercase'>
@@ -555,7 +555,7 @@ export function PantonePicker({
             type='button'
             data-pantone-label={name}
             onClick={() => choose(typedLabel, false)}
-            className='flex w-full shrink-0 items-center gap-2 border border-borderColor bg-bgColor px-1.5 py-1 text-left hover:border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+            className='flex w-full shrink-0 items-center gap-2 border border-borderColor bg-bgColor px-1.5 py-1 text-left hover:border-textColor'
           >
             <span aria-hidden className='size-4 shrink-0 border border-dashed border-borderColor' />
             <Text component='span' size='micro' className='uppercase'>
@@ -707,7 +707,7 @@ export function PantonePicker({
                     onClick={() =>
                       setPage((p) => ({ ...p, [group.family]: p[group.family] + PAGE }))
                     }
-                    className='mt-1.5 w-full border border-borderColor bg-bgColor px-1.5 py-1 text-center hover:border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+                    className='mt-1.5 w-full border border-borderColor bg-bgColor px-1.5 py-1 text-center hover:border-textColor'
                   >
                     <Text component='span' size='nano' variant='uppercase' tracking='label'>
                       show more · {left.toLocaleString('en-US')} left

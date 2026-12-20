@@ -1328,7 +1328,7 @@ function MaterialBench({
                       : `choose ${slot.name} for generate`
                   }
                   data-fh-cell={born ? 'saving' : slot.bomItemId}
-                  className='group w-full min-w-0 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+                  className='group w-full min-w-0 cursor-pointer'
                   onClickCapture={() => pick(slot)}
                   onClick={(e) => {
                     const door = (e.target as HTMLElement).closest(
@@ -1393,7 +1393,7 @@ function MaterialBench({
                             undo(slot);
                           }}
                           data-fh-undo={slot.bomItemId}
-                          className='ml-auto shrink-0 cursor-pointer text-nano uppercase tracking-label text-labelColor underline hover:text-textColor disabled:cursor-wait focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+                          className='ml-auto shrink-0 cursor-pointer text-nano uppercase tracking-label text-labelColor underline hover:text-textColor disabled:cursor-wait'
                         >
                           undo
                         </button>
@@ -2063,7 +2063,7 @@ function SlotCell({
               }}
               data-fh-rename={slot.bomItemId > 0 ? slot.bomItemId : slot.lineKey}
               className={cn(
-                'shrink-0 cursor-pointer text-nano text-labelColor hover:text-textColor focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
+                'shrink-0 cursor-pointer text-nano text-labelColor hover:text-textColor focus-visible:opacity-100',
                 !undo && 'ml-auto',
                 !selected && 'opacity-0 group-hover:opacity-100',
               )}
@@ -2436,7 +2436,6 @@ function NewArtworkTile({ gate, onAdd }: { gate: Gate; onAdd: () => void }): JSX
         className={cn(
           'group flex w-full min-w-0 flex-col overflow-hidden border border-dashed border-borderColor bg-bgColor text-left',
           'hover:border-solid hover:border-textColor disabled:cursor-not-allowed disabled:hover:border-dashed disabled:hover:border-borderColor',
-          'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
         )}
       >
         <span

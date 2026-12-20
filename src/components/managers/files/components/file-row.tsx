@@ -136,7 +136,7 @@ export function FileRow({
             checked={!!selected}
             aria-label={selected ? `remove ${name} from the selection` : `select ${name}`}
             onChange={() => onToggleSelect?.()}
-            className='relative z-10 size-10 border-0 p-3.5 before:absolute before:size-3 before:border before:border-borderColor focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor [&>span]:relative'
+            className='relative z-10 size-10 border-0 p-3.5 before:absolute before:size-3 before:border before:border-borderColor [&>span]:relative'
           />
         )}
 
@@ -152,7 +152,7 @@ export function FileRow({
                   : previewLabel
               }
               title={name}
-              className='pointer-events-auto flex size-12 items-center justify-center overflow-hidden border border-hairline bg-pageBg focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor md:size-10'
+              className='pointer-events-auto flex size-12 items-center justify-center overflow-hidden border border-hairline bg-pageBg md:size-10'
             >
               {thumbnail}
             </Button>
@@ -230,7 +230,7 @@ export function FileRow({
               : detailsLabel
           }
           title={name}
-          className='absolute inset-0 z-0 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+          className='absolute inset-0 z-0 cursor-pointer'
         >
           <span className='sr-only'>details</span>
         </Button>

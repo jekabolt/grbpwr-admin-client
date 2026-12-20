@@ -12,9 +12,8 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AddDoor, Button, ChevronDownIcon, GenericPopover, Loader } from 'ui';
 
-const ROW =
-  'flex w-full min-w-0 items-center gap-2.5 px-2 py-1 text-left min-h-8 max-lg:min-h-11 outline-none';
-// a row reached from the keyboard looks like a row under the pointer: the quiet fill, no ring
+const ROW = 'flex w-full min-w-0 items-center gap-2.5 px-2 py-1 text-left min-h-8 max-lg:min-h-11';
+// a row reached from the keyboard looks like a row under the pointer: the quiet fill
 const PRESS = 'cursor-pointer hover:bg-pageBg focus-visible:bg-pageBg';
 // the kit's team square, at the 20px of a list row (TeamMark has no row size of its own)
 // (a picture keeps 3px of air; the letter is the mockup's 10px: 5 of the mark's 10 units)
@@ -22,10 +21,10 @@ const MARK =
   'flex size-5 flex-none [&>span]:size-full [&>span:has(img)]:p-0.75 [&_text]:text-[5px]';
 // the mockup's `+ new workspace`: a row of the list (its size and height), the `+` in the marks'
 // column and the noun under the names (the door draws the `+` as text, about 7px at this size)
-// (from the keyboard it inks like under the pointer; the kit's ring stays out of this list)
+// (from the keyboard it inks like under the pointer)
 const DOOR = cn(
   'mt-1 min-h-8 gap-4 py-1 pl-3.5 text-textBaseSize tracking-normal max-lg:min-h-11',
-  'outline-none focus-visible:border-textColor focus-visible:text-textColor',
+  'focus-visible:border-textColor focus-visible:text-textColor',
 );
 const RULE = <div className='my-1 border-t border-hairline' role='separator' />;
 const FRESH_MS = 20 * 60_000;
@@ -92,7 +91,6 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
         className: cn(
           'flex min-w-0 cursor-pointer items-center gap-1 border border-transparent px-2.5 py-1 text-textBaseSize',
           'hover:border-borderColor data-[state=open]:border-textColor',
-          'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
         ),
         onPointerEnter: want,
         onFocus: want,

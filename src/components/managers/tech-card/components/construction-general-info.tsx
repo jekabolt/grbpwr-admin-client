@@ -480,7 +480,7 @@ function FactValue({
         if (e.detail > 1) return;
         onEdit();
       }}
-      className='block w-fit max-w-full cursor-pointer text-left underline decoration-borderColor decoration-dotted underline-offset-4 outline-none hover:decoration-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+      className='block w-fit max-w-full cursor-pointer text-left underline decoration-borderColor decoration-dotted underline-offset-4 outline-none hover:decoration-textColor'
     >
       <Text component='span' className={cn('block', className)} data-c19-fact={fact}>
         {children}

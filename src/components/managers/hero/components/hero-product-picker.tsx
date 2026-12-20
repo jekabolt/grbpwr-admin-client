@@ -85,7 +85,7 @@ export function HeroProductPicker({
             <Close
               size='sm'
               onClick={() => removeAt(i)}
-              className='absolute right-0 top-0 bg-bgColor focus-visible:-outline-offset-2'
+              className='absolute right-0 top-0 bg-bgColor'
               aria-label='remove product'
             />
             {!single && selected.length > 1 && (
@@ -94,7 +94,7 @@ export function HeroProductPicker({
                   type='button'
                   onClick={() => moveAt(i, -1)}
                   disabled={i === 0}
-                  className='bg-bgColor px-1 leading-none text-textColor disabled:opacity-30 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+                  className='bg-bgColor px-1 leading-none text-textColor disabled:opacity-30'
                   aria-label='move product earlier'
                 >
                   ‹
@@ -103,7 +103,7 @@ export function HeroProductPicker({
                   type='button'
                   onClick={() => moveAt(i, 1)}
                   disabled={i === selected.length - 1}
-                  className='bg-bgColor px-1 leading-none text-textColor disabled:opacity-30 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+                  className='bg-bgColor px-1 leading-none text-textColor disabled:opacity-30'
                   aria-label='move product later'
                 >
                   ›

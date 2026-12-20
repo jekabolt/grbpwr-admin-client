@@ -606,4 +606,8 @@ with the owner's approval.
 - Import primitives only from `ui`; do not deep-import their files.
 - Do not add a primitive or a file under `src/ui` without owner approval and `[primitive-ok]`.
 - Do not hand-roll blocks, type sizes, tracking, colour, radius, shadow, or cross-layer z-index.
-- Preserve visible focus behavior and a reduced-motion equivalent when changing an interaction.
+- No frame around a focused control: no `focus-visible:outline-*` and no `focus:ring-*`, in any
+  colour (owner, 20.12.26: «она нигде не нужна она всегда только портит»). A field shows focus by
+  its own frame turning `textColor`; a row or door reached from the keyboard may take its hover
+  look. `global.css` clears the browser's ring and `design/no-focus-ring` keeps the classes out.
+- Keep a reduced-motion equivalent when changing an interaction.

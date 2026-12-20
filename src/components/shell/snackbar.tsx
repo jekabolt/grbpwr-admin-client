@@ -110,7 +110,7 @@ export function SnackBar() {
             if (e.detail > 0 && clock.current.move < clock.current.door) return;
             dismissAll();
           }}
-          className='flex w-full shrink-0 items-center border-t border-bgColor/20 px-3 py-1 text-micro uppercase tracking-label text-bgColor transition-colors hover:bg-bgColor hover:text-textColor focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-bgColor max-md:hidden'
+          className='flex w-full shrink-0 items-center border-t border-bgColor/20 px-3 py-1 text-micro uppercase tracking-label text-bgColor transition-colors hover:bg-bgColor hover:text-textColor max-md:hidden'
         >
           dismiss all
         </button>
@@ -285,7 +285,7 @@ function ToastRow({
             e.stopPropagation();
             dismiss(id);
           }}
-          className='text-bgColor hover:no-underline hover:opacity-70 focus-visible:-outline-offset-2 focus-visible:!outline-bgColor'
+          className='text-bgColor hover:no-underline hover:opacity-70'
         />
         {action ? (
           <button
@@ -296,7 +296,7 @@ function ToastRow({
               action.onClick();
               dismiss(id);
             }}
-            className='relative shrink-0 px-0.5 text-micro font-bold uppercase tracking-label underline underline-offset-2 transition-opacity hover:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-bgColor'
+            className='relative shrink-0 px-0.5 text-micro font-bold uppercase tracking-label underline underline-offset-2 transition-opacity hover:opacity-70'
           >
             {action.label}
           </button>

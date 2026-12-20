@@ -86,10 +86,6 @@ export const stepGlyph = (steps: AssemblyStep[], i: number): string => {
   return st.inputs.some((inp) => inp.key === st.outputUnitKey) ? '+▣' : '▣';
 };
 
-/** Обводка фокуса строки шага — общая на все три коробки; цвет дописывает `stepRowSkin`. */
-const STEP_ROW_FOCUS =
-  'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2';
-
 /**
  * ШКУРА СТРОКИ ШАГА: открытый в редакторе внизу — ИНВЕРСИЕЙ, остальные — как были.
  *
@@ -114,24 +110,15 @@ const STEP_ROW_FOCUS =
  * инверсию, и открытая строка белела бы ровно под мышью, то есть в тот момент, когда на неё и
  * смотрят.
  *
- * ЗАКРЫТАЯ ВЕТКА ОТДАЁТ ПРЕЖНЮЮ СТРОКУ КЛАССОВ ДОСЛОВНО, включая порядок: разметка схемы
- * сравнивается с golden-снимком байт-в-байт (`scripts/assembly-views-probe.mjs`), и поверхность
- * без редактора внизу (инлайн) обязана остаться неотличимой от себя вчерашней — иначе гейт
- * краснеет на шуме и перестаёт ловить настоящее.
+ * РАМКИ ФОКУСА У СТРОКИ НЕТ (владелец 20.12.26: «она нигде не нужна»); golden-снимок разметки
+ * (`scripts/assembly-views-probe.mjs`) переснят вместе с этой правкой.
  *
- * И ПОТОМУ ЖЕ СКЛЕЙКА ЗДЕСЬ ШАБЛОНОМ, А НЕ `cn`. `cn` — это `twMerge`, а он в паре
- * tailwind v4 / tailwind-merge v3 считает голый `outline` и `outline-2` одной группой и ВЫБРАСЫВАЕТ
- * первый (замерено: `twMerge('focus-visible:outline focus-visible:outline-2 …')` возвращает строку
- * без `focus-visible:outline`). На вид ничего не меняется — в v4 ширина сама включает стиль
- * обводки, — но снимок расходится молча, и разошёлся бы у ВСЕХ строк, включая те, которых правка
- * не касается. Ценой этого решения фон открытой строки обязан быть ЕДИНСТВЕННЫМ в наборе: у
+ * СТРОКА КЛАССОВ СОБРАНА БЕЗ `cn`: фон открытой строки обязан быть ЕДИНСТВЕННЫМ в наборе. У
  * плитки, где в наборе уже стоит `bg-bgColor`, он снимается веткой на месте (см. `TileView`), а не
  * перекрывается порядком утилит в собранном CSS — порядок этот нам не принадлежит.
  */
 export const stepRowSkin = (open: boolean): string =>
-  open
-    ? `bg-textColor [&_*]:text-bgColor ${STEP_ROW_FOCUS} focus-visible:outline-bgColor`
-    : `hover:bg-pageBg ${STEP_ROW_FOCUS} focus-visible:outline-textColor`;
+  open ? 'bg-textColor [&_*]:text-bgColor' : 'hover:bg-pageBg';
 
 /**
  * ПОДПИСЬ СТРОКИ ШАГА. Открытая строка не зовёт открыть себя ещё раз — она говорит, где её поля.
@@ -290,8 +277,6 @@ export function compositionOf(
  */
 export const NODE_TOKEN_CLASS = [
   'cursor-pointer underline underline-offset-2 hover:text-textColor',
-  'focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1',
-  'focus-visible:outline-textColor',
 ].join(' ');
 
 /**

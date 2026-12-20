@@ -80,7 +80,7 @@ export function CanvasBottomPanel({ id, label, resizeLabel, height, onHeight, on
           setHeight(next);
         }}
       >
-        <span className='h-[3px] w-8 border-y border-borderColor group-hover:border-textColor group-focus-visible:border-textColor group-focus-visible:outline group-focus-visible:outline-offset-3 group-focus-visible:outline-highlightColor' aria-hidden />
+        <span className='h-[3px] w-8 border-y border-borderColor group-hover:border-textColor group-focus-visible:border-textColor' aria-hidden />
       </div>
       {children}
     </section>

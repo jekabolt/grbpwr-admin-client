@@ -320,7 +320,7 @@ function PhotoThumbnail({
         aria-current={current ? 'true' : undefined}
         onClick={onSelect}
         className={cn(
-          'relative block h-full w-full overflow-hidden border bg-pageBg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
+          'relative block h-full w-full overflow-hidden border bg-pageBg',
           current ? 'border-textColor outline outline-1 outline-textColor' : 'border-borderColor',
         )}
       >

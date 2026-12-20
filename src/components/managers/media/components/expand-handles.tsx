@@ -295,7 +295,6 @@ export function ExpandHandles({
             touch ? 'size-11 -ml-5.5 -mt-5.5' : 'size-8 -ml-4 -mt-4',
             h.at,
             h.cursor,
-            tone === 'dark' && 'focus-visible:outline-bgColor',
           )}
           onPointerDown={(e: PointerEvent<HTMLElement>) => down(e, h.dir)}
           onPointerMove={move}

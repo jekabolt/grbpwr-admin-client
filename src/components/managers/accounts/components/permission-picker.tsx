@@ -33,7 +33,7 @@ function AccessControl({
             disabled={disabled}
             onClick={() => onChange(lvl.value)}
             className={cn(
-              'px-3 py-1 text-textBaseSize uppercase transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor disabled:cursor-not-allowed',
+              'px-3 py-1 text-textBaseSize uppercase transition-colors disabled:cursor-not-allowed',
               i > 0 && 'border-l border-borderColor',
               active
                 ? 'bg-textColor text-bgColor'

@@ -170,7 +170,6 @@ const RegionDoor = forwardRef<
         !r.disabled &&
           !r.selected &&
           'hover:outline hover:outline-1 hover:outline-solid hover:outline-textColor',
-        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-textColor',
       )}
       style={box}
     >

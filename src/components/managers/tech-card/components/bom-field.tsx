@@ -1057,7 +1057,7 @@ export function BomField({
         onClick={() => setPicking({ section: l.section || '', line: i, quiet: true })}
         aria-label={empty ? `pick an article for ${role}` : `change the article of ${role}`}
         className={cn(
-          'relative block shrink-0 overflow-hidden border focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor enabled:cursor-pointer',
+          'relative block shrink-0 overflow-hidden border enabled:cursor-pointer',
           empty
             ? 'flex flex-col items-center justify-center gap-1 border-dashed text-labelColor enabled:hover:border-textColor enabled:hover:text-textColor'
             : 'border-borderColor bg-pageBg enabled:hover:border-textColor',

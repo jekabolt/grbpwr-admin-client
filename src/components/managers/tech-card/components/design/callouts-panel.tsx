@@ -461,7 +461,7 @@ export function CalloutsPanel({
           hidden={!open}
           {...data('-resize')}
           data-dragging={dragging || undefined}
-          className='group relative hidden w-2 shrink-0 cursor-col-resize touch-none select-none self-stretch focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-textColor lg:-mx-4 lg:block'
+          className='group relative hidden w-2 shrink-0 cursor-col-resize touch-none select-none self-stretch lg:-mx-4 lg:block'
           onPointerDown={(e) => grab(e, false)}
           onPointerMove={follow}
           onPointerUp={release}
@@ -557,7 +557,7 @@ export function CalloutsPanel({
             aria-label={`expand the ${label} panel${count != null ? ` · ${count} ${where}` : ''}`}
             {...data('-strip')}
             className={cn(
-              'group flex w-full cursor-pointer items-center justify-between gap-2 border border-borderColor bg-bgColor px-block py-2.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor lg:relative lg:h-full lg:flex-col lg:justify-center lg:px-0 lg:py-8',
+              'group flex w-full cursor-pointer items-center justify-between gap-2 border border-borderColor bg-bgColor px-block py-2.5 text-left lg:relative lg:h-full lg:flex-col lg:justify-center lg:px-0 lg:py-8',
               resizable && 'lg:cursor-col-resize lg:touch-none',
             )}
           >
@@ -634,7 +634,7 @@ export function PanelCollapseDoor({
       aria-controls={panelId}
       aria-label={`collapse the ${label} panel`}
       {...{ [`data-${tag}-callouts-collapse`]: '' }}
-      className='group cursor-pointer px-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-textColor'
+      className='group cursor-pointer px-1'
     >
       <Arrow
         aria-hidden

@@ -49,7 +49,7 @@ export function ReaderRail({
           aria-label={`page ${n}`}
           onClick={() => onPick(n)}
           className={cn(
-            'flex flex-col items-center gap-1 border-b border-hairline p-1.5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-textColor',
+            'flex flex-col items-center gap-1 border-b border-hairline p-1.5',
             visible.includes(n) ? 'bg-textColor' : 'hover:bg-pageBg',
           )}
         >

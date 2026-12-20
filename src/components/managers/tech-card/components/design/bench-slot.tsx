@@ -801,7 +801,7 @@ export function UndoRemoval({
         onClick();
       }}
       className={cn(
-        'cursor-pointer bg-bgColor text-nano uppercase tracking-label text-labelColor underline hover:text-textColor disabled:cursor-wait focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
+        'cursor-pointer bg-bgColor text-nano uppercase tracking-label text-labelColor underline hover:text-textColor disabled:cursor-wait',
         className,
       )}
     >
@@ -1261,11 +1261,7 @@ export function BenchSlot(props: BenchSlotProps) {
           сохранена вместе с самим `PickModeProvider` (он же владеет Esc) как названный след. */}
       {!disabled && picking && (
         <div>
-          <button
-            type='button'
-            onClick={onCancelPick}
-            className='cursor-pointer underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
-          >
+          <button type='button' onClick={onCancelPick} className='cursor-pointer underline'>
             <Text size='nano' variant='label' component='span'>
               choosing — click a picture in the band · cancel
             </Text>
@@ -1435,7 +1431,7 @@ export function LegacySlotCell({
 
 /** Тихая текстовая кнопка двери: тот же микро-капс и тот же фокус, что у соседних органов. */
 const DOOR_QUIET =
-  'cursor-pointer whitespace-nowrap text-micro uppercase leading-none tracking-label text-labelColor transition-colors hover:text-textColor disabled:cursor-default disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor motion-reduce:transition-none';
+  'cursor-pointer whitespace-nowrap text-micro uppercase leading-none tracking-label text-labelColor transition-colors hover:text-textColor disabled:cursor-default disabled:opacity-50 motion-reduce:transition-none';
 
 /** Взведённый сброс гаснет сам: забытое «remove?» не должно ждать случайного щелчка. */
 const DOOR_ARM_MS = 4000;
@@ -1588,7 +1584,7 @@ export function DetailSlotDoor({
             type='button'
             data-detail-door-keep=''
             aria-label={`keep proposed detail ${label}`}
-            className='inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap border border-warning px-[7px] py-px text-micro uppercase leading-none tracking-pill text-warning transition-colors hover:bg-warning hover:text-bgColor focus-visible:bg-warning focus-visible:text-bgColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-textColor motion-reduce:transition-none'
+            className='inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap border border-warning px-[7px] py-px text-micro uppercase leading-none tracking-pill text-warning transition-colors hover:bg-warning hover:text-bgColor focus-visible:bg-warning focus-visible:text-bgColor motion-reduce:transition-none'
             onClick={onKeep}
           >
             keep

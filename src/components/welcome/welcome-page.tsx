@@ -349,7 +349,7 @@ function PhotoSquare({
       <label
         {...drop}
         className={cn(
-          'relative flex flex-none cursor-pointer overflow-hidden border bg-bgColor hover:border-textColor has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-textColor',
+          'relative flex flex-none cursor-pointer overflow-hidden border bg-bgColor hover:border-textColor',
           SQUARE,
           bad ? 'border-error' : 'border-borderColor',
         )}

@@ -17,7 +17,7 @@ export function TechPackDeleteButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className='inline-grid size-8 shrink-0 place-items-center text-labelColor hover:bg-error/8 hover:text-error focus-visible:outline-offset-0 disabled:hover:bg-transparent disabled:hover:text-labelColor'
+      className='inline-grid size-8 shrink-0 place-items-center text-labelColor hover:bg-error/8 hover:text-error disabled:hover:bg-transparent disabled:hover:text-labelColor'
     >
       <TrashIcon width={16} height={16} aria-hidden />
     </Button>

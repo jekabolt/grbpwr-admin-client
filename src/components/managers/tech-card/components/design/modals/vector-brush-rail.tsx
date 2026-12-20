@@ -648,7 +648,6 @@ function InkPicker({
       title='pick any colour — the system colour picker'
       className={cn(
         'relative flex h-5 w-5 shrink-0 items-center justify-center border',
-        'focus-within:outline focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-textColor',
         disabled
           ? 'cursor-default border-borderColor text-borderColor'
           : 'cursor-pointer border-borderColor text-textColor hover:border-textColor',
@@ -1146,7 +1145,6 @@ function Swatch({
       onClick={() => onPick(hex)}
       className={cn(
         'h-5 w-5 shrink-0 cursor-pointer disabled:cursor-default',
-        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-textColor',
         on ? 'border-2 border-textColor p-px' : 'border border-borderColor p-0.5',
       )}
     >
@@ -1176,7 +1174,7 @@ function LayerRow({
         type='button'
         onClick={onToggle}
         aria-pressed={on}
-        className='flex min-w-0 shrink-0 cursor-pointer items-center gap-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+        className='flex min-w-0 shrink-0 cursor-pointer items-center gap-1.5'
       >
         <span
           className={cn(
@@ -1810,7 +1808,6 @@ export function VectorBrushRail(p: RailProps) {
             title='eyedropper — take the colour from the canvas, the picture underneath and the paint included (i)'
             className={cn(
               'flex h-5 w-5 shrink-0 items-center justify-center border',
-              'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-textColor',
               'disabled:cursor-default disabled:text-borderColor',
               p.picking
                 ? 'border-textColor bg-textColor text-bgColor'
@@ -2443,7 +2440,7 @@ export function VectorBrushRail(p: RailProps) {
               onClick={p.onDropSel}
               title='drop this area (⌘d) — the strokes stay, and ⇧⌘d brings it back'
               aria-label='drop the area'
-              className='ml-auto focus-visible:outline-offset-1'
+              className='ml-auto'
             />
           </div>
           <div className='mt-1.5 flex flex-wrap items-center gap-1.5'>

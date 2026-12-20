@@ -50,7 +50,7 @@ const MINIMAP_PX = 28;
 // Одна квадратная кнопка угла холста: 28×28, рамка, глиф 14px. Модалка рисует свою кнопку выгрузки
 // ЭТИМ ЖЕ классом и в ЭТОЙ ЖЕ группе (проп `corner`), чтобы три кнопки не расходились по размеру.
 export const CANVAS_ICON_BTN =
-  'flex size-7 shrink-0 items-center justify-center border border-borderColor bg-white text-labelColor hover:border-textColor hover:text-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor';
+  'flex size-7 shrink-0 items-center justify-center border border-borderColor bg-white text-labelColor hover:border-textColor hover:text-textColor';
 const ICON_BTN = CANVAS_ICON_BTN;
 
 type View = { x: number; y: number; s: number }; // s — px на см

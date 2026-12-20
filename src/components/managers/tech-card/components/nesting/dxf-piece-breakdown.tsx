@@ -96,11 +96,11 @@ export function middleSize(sizeIds: readonly number[]): number {
 // заливается ink с белым текстом, невыбранный — белый с серой рамкой и потемнением на ховере.
 // Продублирован СОЗНАТЕЛЬНО, ровно ради одного свойства, которого у примитива нет; см. ниже.
 const sizeChip =
-  'inline-flex cursor-pointer items-center border px-[7px] py-px text-micro uppercase tracking-pill transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor';
+  'inline-flex cursor-pointer items-center border px-[7px] py-px text-micro uppercase tracking-pill transition-colors';
 const sizeChipOn = 'border-textColor bg-textColor text-bgColor';
 const sizeChipOff = 'border-borderColor bg-bgColor text-labelColor hover:text-textColor';
 const sizeQuiet = cn(
-  'inline-flex cursor-pointer items-center px-1.5 py-px transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
+  'inline-flex cursor-pointer items-center px-1.5 py-px transition-colors',
   HEADER_TEXT,
 );
 

@@ -258,8 +258,7 @@ export const autopilotLabel = (groups: readonly AutopilotGroup[]) => {
   return k ? `auto · ${k} to check` : 'auto ✓';
 };
 
-const QUIET_LINK =
-  'shrink-0 text-micro underline underline-offset-2 hover:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor';
+const QUIET_LINK = 'shrink-0 text-micro underline underline-offset-2 hover:opacity-70';
 
 function GroupLine({
   g,

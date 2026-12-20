@@ -30,7 +30,7 @@ const SHEETS = [
 export type ShirtTechPackTab = (typeof SHEETS)[number]['value'];
 
 const headerActionClass =
-  'inline-flex min-h-8 items-center justify-center gap-1.5 whitespace-nowrap px-2 text-control text-labelColor hover:bg-pageBg hover:text-textColor disabled:hover:bg-transparent disabled:hover:text-labelColor focus-visible:outline-offset-0';
+  'inline-flex min-h-8 items-center justify-center gap-1.5 whitespace-nowrap px-2 text-control text-labelColor hover:bg-pageBg hover:text-textColor disabled:hover:bg-transparent disabled:hover:text-labelColor';
 
 export function ShirtTechPackSheet({
   fixture,

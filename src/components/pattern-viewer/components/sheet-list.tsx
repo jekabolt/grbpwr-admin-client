@@ -84,7 +84,7 @@ export function SheetList({
                 type='button'
                 onClick={() => setOpenKey(open ? null : key)}
                 aria-expanded={open}
-                className='min-h-11 min-w-0 flex-1 cursor-pointer py-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+                className='min-h-11 min-w-0 flex-1 cursor-pointer py-2 text-left'
               >
                 <Text size='reading' component='p' className='truncate'>
                   {open ? '− ' : '+ '}

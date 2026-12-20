@@ -1184,7 +1184,7 @@ export function MoodBoard({
                 aria-expanded={open}
                 aria-controls={bodyId}
                 aria-label={open ? 'collapse the moodboard' : 'expand the moodboard'}
-                className='group cursor-pointer px-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-textColor'
+                className='group cursor-pointer px-1'
               >
                 {/* THE SAME SIGN EVERY FOLD IN THE ADMIN WEARS — `FoldCaret` (T40), down while
                     folded, up while open. The board keeps its own toggle because FOUR blocks fold together
