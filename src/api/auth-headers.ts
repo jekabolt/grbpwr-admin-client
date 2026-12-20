@@ -1,5 +1,7 @@
 import { currentHost } from 'lib/host';
 
+import { markSeen } from './signout-mark';
+
 // The one place that reads the session token and builds the headers every backend call carries.
 // The token lives in this origin's localStorage: each team host keeps its own session.
 
@@ -30,6 +32,8 @@ export function sessionChanged(before: string | null, after: string | null): voi
 
 export function writeAuthToken(token: string): void {
   const before = readAuthToken();
+  // written under the device's current log-out generation: a log out it has seen (signout-mark.ts)
+  markSeen();
   try {
     localStorage.setItem(KEY, token);
   } catch {

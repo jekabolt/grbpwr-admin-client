@@ -1,13 +1,13 @@
 import { browserJar, cookieAttributes, type CookieJar, envName, readCookie } from 'lib/auth-cookie';
 
-import { readAuthToken } from './auth-headers';
-
 // `log out` is this device's (api.ts signOutDevice): the server ends every session of the device,
 // but only when the call gets through. The mark is the device's own word for it: a base-domain
-// cookie with the time of the last log out, written before anything is erased. Every address of
-// the contour compares it with the last mark it has seen (its own localStorage) on load and when
-// the tab comes back: a newer mark erases a log in issued before it, and the call goes again with
-// that address's own token.
+// cookie with a fresh random generation, written before anything is erased. Every address of the
+// contour keeps the last generation it has seen (its own localStorage): on load and when the tab
+// comes back, a generation it has not seen erases whatever log in it holds, and the call goes again
+// with that address's own token. No clock is compared: a browser whose clock is behind or ahead of
+// the server's ends the same log ins. A log in written here (writeAuthToken) records the generation
+// it was written under, so a fresh log in after a log out stays.
 
 const MARK = 'lk_so';
 const SEEN = 'authSignOutSeen';
@@ -35,54 +35,44 @@ const browserStore: Store = {
   },
 };
 
-const num = (v: string | null): number => {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : 0;
-};
+const current = (jar: CookieJar): string => readCookie(jar, envName(MARK)) ?? '';
 
-/** The token's issue time in ms; 0 when it carries none. */
-export function issuedAtMs(token: string | null): number {
-  const part = token?.split('.')[1];
-  if (!part) return 0;
-  try {
-    const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
-    const c = JSON.parse(atob(b64.padEnd(Math.ceil(b64.length / 4) * 4, '='))) as { iat?: unknown };
-    return typeof c.iat === 'number' && Number.isFinite(c.iat) ? c.iat * 1000 : 0;
-  } catch {
-    return 0;
+function freshGeneration(before: string): string {
+  const bytes = new Uint8Array(16);
+  for (;;) {
+    crypto.getRandomValues(bytes);
+    const g = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    if (g !== before) return g;
   }
 }
 
 /** This device logs out now: every address of the contour will see it. */
 export function markDeviceSignedOut(
-  nowMs = Date.now(),
   jar: CookieJar = browserJar,
   store: Store = browserStore,
 ): void {
-  const at = String(Math.max(nowMs, num(readCookie(jar, envName(MARK))) + 1));
-  jar.write(`${envName(MARK)}=${at}; ${cookieAttributes(MARK_TTL_S)}`);
-  store.set(at);
+  const g = freshGeneration(current(jar));
+  jar.write(`${envName(MARK)}=${g}; ${cookieAttributes(MARK_TTL_S)}`);
+  store.set(g);
+}
+
+/** A log in is written here now: the generation it is written under counts as seen. */
+export function markSeen(jar: CookieJar = browserJar, store: Store = browserStore): void {
+  const g = current(jar);
+  if (g) store.set(g);
 }
 
 /**
- * Whether this address's log in predates a log out it has not seen yet. The mark counts as seen
- * either way; a token without an issue time counts as older.
+ * Whether this address must end the log in it holds: a log out of this device it has not seen yet.
+ * The generation counts as seen either way.
  */
 export function signedOutSince(
   token: string | null,
   jar: CookieJar = browserJar,
   store: Store = browserStore,
 ): boolean {
-  const mark = num(readCookie(jar, envName(MARK)));
-  if (!mark || mark <= num(store.get())) return false;
-  store.set(String(mark));
-  if (!token) return false;
-  const iat = issuedAtMs(token);
-  return !iat || iat < mark;
-}
-
-/** The address's own token, when a newer log out of this device says it must go. */
-export function tokenToEnd(): string | null {
-  const token = readAuthToken();
-  return signedOutSince(token) ? token : null;
+  const g = current(jar);
+  if (!g || g === store.get()) return false;
+  store.set(g);
+  return !!token;
 }

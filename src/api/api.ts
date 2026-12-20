@@ -14,7 +14,7 @@ import { createAdminServiceClient } from './proto-http/admin';
 import { createAuthServiceClient } from './proto-http/auth';
 import { createFrontendServiceClient } from './proto-http/frontend';
 import { checkSession, noteAuthStatus } from './session';
-import { markDeviceSignedOut, tokenToEnd } from './signout-mark';
+import { markDeviceSignedOut, signedOutSince } from './signout-mark';
 
 interface RequestHandlerParams {
   path: string;
@@ -223,8 +223,8 @@ function endSession(headers: Record<string, string>): Promise<void> {
  * cache with it, index.tsx onSessionReplaced) and the server told once more, with its own token.
  */
 export function followDeviceSignOut(): void {
-  const token = tokenToEnd();
-  if (!token) return;
+  const token = readAuthToken();
+  if (!signedOutSince(token)) return;
   const headers = authHeaders();
   clearAuthToken();
   void endSession(headers);
