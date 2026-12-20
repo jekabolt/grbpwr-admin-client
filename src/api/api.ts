@@ -9,7 +9,13 @@ import {
 } from 'lib/direct-upload';
 import { reportApiError } from 'lib/observability';
 import { emitWorkspaceSignal, signalOf } from 'lib/workspace/events';
-import { authHeaders, clearAuthToken, readAuthToken } from './auth-headers';
+import {
+  authHeaders,
+  clearAuthToken,
+  onRefusedSignIn,
+  readAuthToken,
+  teamHeader,
+} from './auth-headers';
 import { createAdminServiceClient } from './proto-http/admin';
 import { createAuthServiceClient } from './proto-http/auth';
 import { createFrontendServiceClient } from './proto-http/frontend';
@@ -197,7 +203,11 @@ export async function signOutDevice(waitMs = 2000): Promise<void> {
   const had = !!readAuthToken();
   // the device's mark goes first: an address whose call never got through ends its own log in
   // the next time it loads or comes to the front (signout-mark.ts)
-  markDeviceSignedOut();
+  try {
+    markDeviceSignedOut();
+  } catch {
+    /* no mark: the log in still goes, the server is still told */
+  }
   clearAuthToken();
   if (!had) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -230,6 +240,17 @@ export function followDeviceSignOut(): void {
   void endSession(headers);
   checkSession();
 }
+
+// a log in that came back after this device logged out: the server ends it, and the log in this
+// address held before goes the usual way
+onRefusedSignIn((token) => {
+  const team = teamHeader();
+  void endSession({
+    'Grpc-Metadata-Authorization': `Bearer ${token}`,
+    ...(team ? { 'Grpc-Metadata-X-Team': team } : {}),
+  });
+  followDeviceSignOut();
+});
 
 if (typeof window !== 'undefined') {
   // on load, before the first render reads the token; again when the tab comes back

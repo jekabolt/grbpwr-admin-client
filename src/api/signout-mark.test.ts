@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CookieJar } from 'lib/auth-cookie';
 
-import { markDeviceSignedOut, markSeen, signedOutSince } from './signout-mark';
+import { deviceGeneration, markDeviceSignedOut, signedOutSince, stillUnder } from './signout-mark';
 
 function fakeJar(): CookieJar {
   const kept = new Map<string, string>();
@@ -47,20 +47,35 @@ describe("this device's log out, seen by its other addresses", () => {
     expect(signedOutSince('h.e30.s', jar, fakeStore())).toBe(true);
   });
 
-  it('a log in written after the log out stays, whatever the clocks say', () => {
+  it('a log in started after the log out is written and stays, whatever the clocks say', () => {
     const jar = fakeJar();
     const there = fakeStore();
     markDeviceSignedOut(jar, fakeStore());
-    // the address writes a fresh log in before it looked at the mark (writeAuthToken)
-    markSeen(jar, there);
+    // the address starts a fresh log in before it looked at the mark (writeAuthToken)
+    expect(stillUnder(deviceGeneration(jar), jar, there)).toBe(true);
     expect(signedOutSince(tokenAt(1), jar, there)).toBe(false);
+  });
+
+  it('a log in started before a log out is refused when its answer comes back', () => {
+    const jar = fakeJar();
+    const there = fakeStore();
+    const gen = deviceGeneration(jar);
+    // another address logs out while the request is on its way (or the token waits on screen)
+    markDeviceSignedOut(jar, fakeStore());
+    expect(stillUnder(gen, jar, there)).toBe(false);
+    // still unseen: the log in this address held before goes too
+    expect(signedOutSince(tokenAt(1), jar, there)).toBe(true);
+    // a second log out after a first: a log in started between them is refused as well
+    const between = deviceGeneration(jar);
+    markDeviceSignedOut(jar, fakeStore());
+    expect(stillUnder(between, jar, fakeStore())).toBe(false);
   });
 
   it('every log out is a new generation; no mark ends nothing', () => {
     const jar = fakeJar();
     const store = fakeStore();
     expect(signedOutSince(tokenAt(1000), jar, store)).toBe(false);
-    markSeen(jar, store);
+    expect(stillUnder('', jar, store)).toBe(true);
     expect(store.get()).toBe(null);
     markDeviceSignedOut(jar, store);
     const first = store.get();
@@ -80,4 +95,22 @@ describe("this device's log out, seen by its other addresses", () => {
     expect(signedOutSince(null, jar, there)).toBe(false);
     expect(signedOutSince(tokenAt(1000), jar, there)).toBe(false);
   });
+
+  it('a browser without crypto still marks a new generation each time', () => {
+    vi.stubGlobal('crypto', undefined);
+    const jar = fakeJar();
+    const store = fakeStore();
+    const seen = new Set<string>();
+    for (let i = 0; i < 50; i++) {
+      markDeviceSignedOut(jar, store);
+      const g = deviceGeneration(jar);
+      expect(g).toMatch(/^[0-9a-f]{32}$/);
+      seen.add(g);
+    }
+    expect(seen.size).toBe(50);
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });

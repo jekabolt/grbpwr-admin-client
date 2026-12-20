@@ -1,5 +1,5 @@
 import { authService } from 'api/api';
-import { readAuthToken, writeAuthToken } from 'api/auth-headers';
+import { deviceGeneration, readAuthToken, writeAuthToken } from 'api/auth-headers';
 import { isTokenExpired } from 'components/login/protectedRoute';
 import { ROUTES } from 'constants/routes';
 import { currentHost, safeNext } from 'lib/host';
@@ -45,10 +45,10 @@ export function Handoff() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const attempt = async () => {
       try {
+        const gen = deviceGeneration();
         const r = await authService.ExchangeHandoff({ code, verifier });
         if (!live) return;
-        writeAuthToken(r.token ?? '');
-        clearSignedOut();
+        if (writeAuthToken(r.token ?? '', gen)) clearSignedOut();
         if (fromSignup) showMessage('email confirmed', 'success');
         navigate(fromSignup ? ROUTES.tasks : next || ROUTES.main, { replace: true });
       } catch (e) {
