@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { envName } from 'lib/auth-cookie';
+import { resolveHost } from 'lib/host';
 
 import {
   clearSignupStart,
   cookieDomain,
   type CookieJar,
   dropProviderStart,
+  handoffTarget,
   handoffVerifier,
   isNoCookies,
   isSignupEmail,
@@ -227,5 +229,36 @@ describe("the server's shapes", () => {
     expect(validVerifier('v'.repeat(129))).toBe(false);
     expect(validVerifier('v'.repeat(42) + '!')).toBe(false);
     expect(validVerifier('')).toBe(false);
+  });
+});
+
+describe('handoffTarget', () => {
+  const BASE = 'beta.lekalo.studio';
+  const h = resolveHost(`ostra.${BASE}`, BASE, '');
+  const hs = { id: 'h1', challenge: 'c' };
+  it('refuses a slug that is not one team address, whatever the answer', () => {
+    for (const slug of ['', 'a/b', 'a.b', 'me@evil', 'evil.example/x', 'A', '-x'])
+      expect(() => handoffTarget(slug, { code: 'K', url: `https://${BASE}/` }, hs, h)).toThrow(
+        'no team',
+      );
+  });
+  it('spends a code on the team page with the hand-shake', () => {
+    const url = handoffTarget('vela', { code: 'K' }, hs, h);
+    expect(url.startsWith(`https://vela.${BASE}/auth`)).toBe(true);
+    expect(url).toContain('code=K');
+    expect(url).toContain('hs=h1');
+  });
+  it("follows the server's address only on this contour, else the team's own", () => {
+    expect(handoffTarget('vela', { url: `https://vela.${BASE}/main` }, hs, h)).toBe(
+      `https://vela.${BASE}/main`,
+    );
+    for (const url of [
+      'https://evil.example/x',
+      `http://vela.${BASE}/`,
+      `//evil.example/`,
+      'https://vela.lekalo.studio/',
+      '',
+    ])
+      expect(handoffTarget('vela', { url }, hs, h)).toBe(`https://vela.${BASE}/`);
   });
 });

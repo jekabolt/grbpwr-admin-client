@@ -98,6 +98,29 @@ export function isTeamSlug(slug: string): boolean {
 }
 
 /**
+ * `url` when it is an https address of this contour: the base itself or one team label on it, no
+ * port, no credentials, and not a neighbouring contour (the beta base seen from the prod base, a
+ * longer KNOWN_BASES entry); '' otherwise. A server's fallback address is followed only through this.
+ */
+export function contourUrl(url: string | null | undefined, h: HostInfo = currentHost()): string {
+  if (!url || !h.base) return '';
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return '';
+  }
+  if (u.protocol !== 'https:' || u.port || u.username || u.password) return '';
+  const host = normalize(u.hostname);
+  const base = normalize(h.base);
+  if (host === base) return u.href;
+  if (!host.endsWith(`.${base}`)) return '';
+  const label = host.slice(0, -base.length - 1);
+  if (!isTeamSlug(label) || KNOWN_BASES.includes(host)) return '';
+  return u.href;
+}
+
+/**
  * A page of this product to reopen after a hand-off, or '' when `path` is not one: it must stay on
  * the origin it is opened on (`/…`, never `//host` or `/\host`), carry no control character or
  * backslash, and not be the hand-off page itself (`/auth…`, which would spend a second code).

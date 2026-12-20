@@ -199,12 +199,24 @@ describe("the list under a team host's name", () => {
     expect(url).toMatch(/[#&]hs=[0-9a-f]{16}/);
   });
 
-  it("takes the server's address when it gives no code", async () => {
+  it("never follows a server's address off this contour: the team's own instead", async () => {
     const withRoot = () => ({
       IssueHandoff: async () => ({ code: '', url: 'https://x.example/' }),
     });
-    expect(await openOwnTeam('r', 'acc-switch-b', withRoot as never, fakeJar())).toBe(
-      'https://x.example/',
-    );
+    const url = await openOwnTeam('r', 'acc-switch-b', withRoot as never, fakeJar());
+    expect(url).not.toContain('x.example');
+    expect(url.startsWith('https://acc-switch-b.')).toBe(true);
+  });
+  it('refuses a slug that is not one team address: no address is built from it', async () => {
+    let asked = 0;
+    const withRoot = () => ({
+      IssueHandoff: async () => {
+        asked += 1;
+        return { code: 'K', url: '' };
+      },
+    });
+    for (const slug of ['', 'a/b', 'a.b', 'me@evil'])
+      await expect(openOwnTeam('r', slug, withRoot as never, fakeJar())).rejects.toThrow('no team');
+    expect(asked).toBe(4);
   });
 });

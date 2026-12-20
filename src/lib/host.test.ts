@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTeamSlug, knownBase, resolveHost, safeNext, titleForHost } from './host';
+import { contourUrl, isTeamSlug, knownBase, resolveHost, safeNext, titleForHost } from './host';
 
 const BASE = 'beta.lekalo.studio';
 
@@ -120,4 +120,44 @@ describe('isTeamSlug', () => {
       expect(isTeamSlug(s)).toBe(false);
     },
   );
+});
+
+describe('contourUrl', () => {
+  const beta = resolveHost(BASE, BASE, '');
+  const prod = resolveHost('lekalo.studio', 'lekalo.studio', '');
+  it('keeps https addresses of this contour', () => {
+    expect(contourUrl(`https://${BASE}/login`, beta)).toBe(`https://${BASE}/login`);
+    expect(contourUrl(`https://ostra.${BASE}/main#x=1`, beta)).toBe(
+      `https://ostra.${BASE}/main#x=1`,
+    );
+  });
+  it('refuses everything else', () => {
+    for (const url of [
+      '',
+      null,
+      undefined,
+      'https://evil.example/x',
+      `https://${BASE}.evil.example/`,
+      `https://evil${BASE}/`,
+      `http://ostra.${BASE}/`,
+      `//ostra.${BASE}/`,
+      `/ostra`,
+      `javascript:alert(1)//${BASE}`,
+      `https://a.b.${BASE}/`,
+      `https://ostra.${BASE}:8443/`,
+      `https://me@ostra.${BASE}/`,
+      `https://me:pw@${BASE}/`,
+      'not a url',
+    ])
+      expect(contourUrl(url, beta)).toBe('');
+  });
+  it('refuses the neighbouring contour', () => {
+    expect(contourUrl(`https://${BASE}/`, prod)).toBe('');
+    expect(contourUrl(`https://ostra.${BASE}/`, prod)).toBe('');
+    expect(contourUrl('https://ostra.lekalo.studio/', beta)).toBe('');
+    expect(contourUrl('https://ostra.lekalo.studio/', prod)).toBe('https://ostra.lekalo.studio/');
+  });
+  it('refuses all without a base', () => {
+    expect(contourUrl(`https://${BASE}/`, resolveHost('localhost', '', ''))).toBe('');
+  });
 });

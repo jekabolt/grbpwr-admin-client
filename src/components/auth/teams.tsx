@@ -14,6 +14,7 @@ import { clearHash, errMessage, errStatus, hashParamFrom } from './api-error';
 import { isFullSignIn, isLimitedRoot, keptRoot, markLimitedRoot, rememberRootNext } from './bridge';
 import {
   COOKIES_REQUIRED,
+  handoffTarget,
   handoffUrl,
   isNoCookies,
   requireHandshake,
@@ -140,7 +141,7 @@ export function MyTeams({ session }: { session: RootSession }) {
     try {
       const hs = await requireHandshake();
       const r = await authService.IssueHandoff({ teamSlug: slug, challenge: hs.challenge });
-      goToUrl(r.code ? handoffUrl(slug, r.code, hs) : r.url || teamUrl(slug));
+      goToUrl(handoffTarget(slug, r, hs));
     } catch (e) {
       setOpening('');
       setAuto(false);

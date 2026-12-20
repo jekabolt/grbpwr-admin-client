@@ -29,7 +29,7 @@ import {
   envName,
   readCookie,
 } from 'lib/auth-cookie';
-import { goToUrl, teamUrl } from 'lib/host';
+import { contourUrl, currentHost, goToUrl, type HostInfo, isTeamSlug, teamUrl } from 'lib/host';
 
 import { FROM_ENTER, handoffPath } from './enter';
 
@@ -241,6 +241,22 @@ export function handoffUrl(
   from = '',
 ): string {
   return teamUrl(slug, withHandshake(handoffPath(code, next, from), hs));
+}
+
+/**
+ * Where an IssueHandoff answer for `slug` leads: its code spent on that team's page, else the
+ * server's address when it is one of this contour (contourUrl), else the team's own address. A slug
+ * that is not one team address is refused like a team that does not exist.
+ */
+export function handoffTarget(
+  slug: string,
+  answer: { code?: string; url?: string },
+  hs: Handshake | null,
+  h: HostInfo = currentHost(),
+): string {
+  if (!isTeamSlug(slug)) throw new Error('no team');
+  if (answer.code) return teamUrl(slug, withHandshake(handoffPath(answer.code), hs), h);
+  return contourUrl(answer.url, h) || teamUrl(slug, '/', h);
 }
 
 /**
