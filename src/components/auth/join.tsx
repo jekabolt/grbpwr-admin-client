@@ -1,3 +1,4 @@
+import { joinAccount } from './join-session';
 import { authService, signOutDevice } from 'api/api';
 import {
   pageRootToken,
@@ -65,17 +66,6 @@ export function Join() {
   );
 }
 
-/** The address this browser is signed in to the team with; empty — not signed in. */
-async function signedInAs(): Promise<string> {
-  const token = pageRootToken();
-  if (!token || isTokenExpired(token)) return '';
-  try {
-    return (await authService.GetMyProfile({})).profile?.email ?? '';
-  } catch {
-    return '';
-  }
-}
-
 /** `/join#token=…`: the invite letter's link. */
 function JoinInvite({ token }: { token: string }) {
   const [invite, setInvite] = useState<Invite | null>(null);
@@ -94,21 +84,24 @@ function JoinInvite({ token }: { token: string }) {
   const [nameErr, setNameErr] = useState('');
 
   useEffect(() => {
-    // the token is in memory now; a reload of the bare page reads as expired
-    if (round === 0) clearHash();
     if (!token) return;
     let live = true;
     const load = async () => {
       // the provider buttons come with the form, so nothing jumps in after it
       let r: Awaited<ReturnType<typeof authService.GetInvite>>;
+      let current = '';
       try {
+        const account = await joinAccount();
+        if (!live) return;
+        if (account && !account.email) return setState('net');
+        current = account?.email || '';
+        clearHash();
         [r] = await Promise.all([authService.GetInvite({ token }), signInOptions()]);
       } catch (e) {
         if (live) setState(isRefusal(e) ? 'expired' : 'net');
         return;
       }
       const email = r.email ?? '';
-      const current = await signedInAs();
       if (!live) return;
       const other = current && current.toLowerCase() !== email.toLowerCase() ? current : '';
       setInvite({ teamName: r.teamName ?? '', email, accountExists: !!r.accountExists });

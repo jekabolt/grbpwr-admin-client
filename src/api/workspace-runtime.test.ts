@@ -236,3 +236,40 @@ it.each([
   expect(await runtime.enterWorkspace()).toBe(outcome);
   expect(localStorage.getItem(root)).toBe('account');
 });
+
+it.each(['#token=invitation', '#link=request'])(
+  'keeps %s while discarding a stale account',
+  async (hash) => {
+    const { location } = await boot('/studio-a/join');
+    location.hash = hash;
+    vi.doMock('components/login/protectedRoute', () => ({ isTokenExpired: () => true }));
+    const { joinAccount } = await import('components/auth/join-session');
+    void joinAccount();
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(location.hash).toBe(hash);
+    expect(location.reload).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(root)).toBeNull();
+    vi.doUnmock('components/login/protectedRoute');
+    const next = await boot('/studio-a/join');
+    expect(next.headers.writeJoinedAccount('new', next.headers.deviceGeneration())).toBe(true);
+    await next.api.authService.JoinTeam({ link: 'request' });
+    expect(fetcher.mock.calls.at(-1)?.[1]?.headers).toMatchObject({
+      [auth]: 'Bearer new',
+      [team]: 'studio-a',
+    });
+  },
+);
+
+it('reloads a revoked account with the invite fragment intact', async () => {
+  const { location } = await boot('/studio-a/join');
+  location.hash = '#token=invitation';
+  vi.doMock('components/login/protectedRoute', () => ({ isTokenExpired: () => false }));
+  const { joinAccount } = await import('components/auth/join-session');
+  fetcher.mockResolvedValueOnce(Response.json({}, { status: 401 }));
+  void joinAccount();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(location.hash).toBe('#token=invitation');
+  expect(location.reload).toHaveBeenCalledOnce();
+  expect(localStorage.getItem(root)).toBeNull();
+  vi.doUnmock('components/login/protectedRoute');
+});

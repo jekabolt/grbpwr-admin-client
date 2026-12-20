@@ -1,11 +1,11 @@
 import { authService } from 'api/api';
-import { pageRootToken } from 'api/auth-headers';
-import { isTokenExpired } from 'components/login/protectedRoute';
+import { joinAccount } from './join-session';
+
 import { currentHost, goToUrl, teamUrl } from 'lib/host';
 import { useEffect, useState } from 'react';
 import { Loader } from 'ui';
 
-import { clearHash } from './api-error';
+import { clearHash, isRefusal } from './api-error';
 import { JoinLinkAccess } from './join-link-access';
 import { SheetFoot, SheetForm, SheetLocked, SheetRow, SheetSubmit } from './sheet';
 import { TeamSheet } from './team-plate';
@@ -26,37 +26,23 @@ export function JoinByLink({ link }: { link: string }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    clearHash();
     let live = true;
-    const token = pageRootToken();
-    const hasSession = !isTokenExpired(token);
-
     const load = async () => {
       try {
+        const list = await joinAccount();
+        if (!live) return;
+        clearHash();
         const info = await authService.JoinLinkInfo({ link });
         if (!live) return;
         setTeamName(info.teamName ?? '');
-      } catch {
-        if (!live) return;
-        setTeamName('');
-        setPhase('expired');
-        return;
-      }
-      if (!hasSession) {
-        setPhase('form');
-        return;
-      }
-      try {
-        const list = await authService.ListMyTeams({});
-        if (!live) return;
+        if (!list) return setPhase('form');
         if (list.teams?.some((t) => t.slug === currentHost().slug)) return teamHome();
         setAccount(list.email || '');
         setPhase(list.email ? 'form' : 'error');
-      } catch {
-        if (live) setPhase('error');
+      } catch (e) {
+        if (live) setPhase(isRefusal(e) ? 'expired' : 'error');
       }
     };
-
     void load();
     return () => {
       live = false;
