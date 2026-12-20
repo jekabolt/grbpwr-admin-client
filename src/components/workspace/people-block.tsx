@@ -13,7 +13,6 @@ import {
   Loader,
   PersonName,
   Placeholder,
-  Row,
   Section,
   Text,
 } from 'ui';
@@ -209,6 +208,7 @@ export function WorkspacePeople({
       return lineCan(m, members, editor, paused).exit ? (
         <DotsMenu
           title={personWord(m)}
+          plainTitle
           head={m.email || personWord(m)}
           items={[{ label: 'leave', onSelect: () => setLeaving(m) }]}
         />
@@ -218,6 +218,7 @@ export function WorkspacePeople({
     return (
       <DotsMenu
         title={personWord(m)}
+        plainTitle
         head={m.email || personWord(m)}
         toggles={togglesOf(m)}
         items={[
@@ -429,11 +430,17 @@ export function WorkspacePeople({
         sheet
         onConfirm={() => leaving && leave(leaving)}
       >
+        {/* as the profile mockup: the team's mark · its name · the role the caller gives up */}
         {leaving && (
-          <>
-            <Row label='you' value={leaving.email} />
-            <Row label='access' value='none' tone='error' />
-          </>
+          <span className='flex min-w-0 items-center gap-2 py-1'>
+            <Avatar name={teamName} size={20} />
+            <Text component='span' className='min-w-0 truncate'>
+              {teamName}
+            </Text>
+            <Text component='span' variant='label'>
+              {zoneWord(leaving, sections)}
+            </Text>
+          </span>
         )}
       </ConfirmationModal>
     </Section>
@@ -478,6 +485,7 @@ function InvitedRow({
       </Text>
       <DotsMenu
         title={invite.email ?? ''}
+        plainTitle
         toggles={toggles}
         items={[
           { label: 'resend', onSelect: onResend, disabled: resending },
