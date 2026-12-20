@@ -47,9 +47,19 @@ describe('sessions', () => {
     expect(deviceWord({ browser: 'chrome', os: 'macos' })).toBe('chrome · macos');
     expect(deviceWord({ browser: 'safari', os: '' })).toBe('safari');
     expect(deviceWord({ browser: 'browser', os: '' })).toBe('unknown device');
-    expect(sessionWord({ key: 'k', ip: '81.2.69.142', lastSeenAt: at(2 * 3_600_000) }, NOW)).toBe(
-      '81.2.69.142 · 2h ago',
-    );
+    expect(
+      sessionWord(
+        {
+          key: 'k',
+          browser: '',
+          os: '',
+          ip: '81.2.69.142',
+          lastSeenAt: at(2 * 3_600_000),
+          thisDevice: false,
+        },
+        NOW,
+      ),
+    ).toBe('81.2.69.142 · 2h ago');
     expect(
       sessionWord(
         {
