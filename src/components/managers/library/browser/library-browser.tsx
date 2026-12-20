@@ -1472,7 +1472,11 @@ export function LibraryBrowser({
       onChange={(e: ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
       placeholder='search'
       aria-label='search'
-      className={page ? 'min-w-0 flex-1 lg:max-w-60 lg:flex-none' : 'min-w-0 flex-1 sm:max-w-60'}
+      className={
+        page
+          ? 'min-w-0 flex-1 lg:max-w-60 lg:flex-none'
+          : `min-w-0 flex-1 sm:max-w-60 ${phone ? 'h-10' : 'h-8'}`
+      }
     />
   );
   // Upload state next to the «+»: «2 of 4» while they go, a red
