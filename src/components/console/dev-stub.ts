@@ -228,6 +228,8 @@ let members: TeamMember[] = [
     name: undefined,
     publicUsername: undefined,
     avatarUrl: undefined,
+    canResetPassword: false,
+    canSetPassword: false,
   },
   {
     username: 'tomas',
@@ -239,6 +241,8 @@ let members: TeamMember[] = [
     name: undefined,
     publicUsername: undefined,
     avatarUrl: undefined,
+    canResetPassword: false,
+    canSetPassword: false,
   },
   {
     username: 'ana',
@@ -250,6 +254,8 @@ let members: TeamMember[] = [
     name: undefined,
     publicUsername: undefined,
     avatarUrl: undefined,
+    canResetPassword: false,
+    canSetPassword: false,
   },
   {
     username: 'lena',
@@ -261,6 +267,8 @@ let members: TeamMember[] = [
     name: undefined,
     publicUsername: undefined,
     avatarUrl: undefined,
+    canResetPassword: false,
+    canSetPassword: false,
   },
   {
     username: 'sami',
@@ -272,6 +280,8 @@ let members: TeamMember[] = [
     name: undefined,
     publicUsername: undefined,
     avatarUrl: undefined,
+    canResetPassword: false,
+    canSetPassword: false,
   },
 ];
 let invites: TeamInvite[] = [

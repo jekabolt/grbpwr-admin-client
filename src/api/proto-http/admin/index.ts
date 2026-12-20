@@ -21275,6 +21275,12 @@ export type TeamMember = {
   publicUsername: string | undefined;
   // avatar_url is the absolute URL of the member's avatar; empty when there is none.
   avatarUrl: string | undefined;
+  // can_reset_password: the caller may send this member the reset letter (SendTeamMemberPasswordReset):
+  // the caller is an owner, the member has an email and is not the caller.
+  canResetPassword: boolean | undefined;
+  // can_set_password: the caller may set this member's password (SetTeamMemberPassword): the caller
+  // is an owner, the member is in no other team, is not a platform operator and is not the caller.
+  canSetPassword: boolean | undefined;
 };
 
 // TeamInvite is one invite of the calling team.
@@ -21381,6 +21387,22 @@ export type SetTeamMemberRoleRequest = {
 };
 
 export type SetTeamMemberRoleResponse = {
+};
+
+export type SendTeamMemberPasswordResetRequest = {
+  username: string | undefined;
+};
+
+export type SendTeamMemberPasswordResetResponse = {
+};
+
+export type SetTeamMemberPasswordRequest = {
+  username: string | undefined;
+  // new_password is 8 to 256 characters.
+  newPassword: string | undefined;
+};
+
+export type SetTeamMemberPasswordResponse = {
 };
 
 export type SetTeamBrandRequest = {
@@ -24137,6 +24159,13 @@ export interface AdminService {
   RemoveTeamMember(request: RemoveTeamMemberRequest): Promise<RemoveTeamMemberResponse>;
   // SetTeamMemberRole sets a member's role (owner or member).
   SetTeamMemberRole(request: SetTeamMemberRoleRequest): Promise<SetTeamMemberRoleResponse>;
+  // SendTeamMemberPasswordReset sends a member of the calling team the reset letter of «forgot
+  // password» (owner only; the member needs an email). Nothing changes until the member uses it.
+  SendTeamMemberPasswordReset(request: SendTeamMemberPasswordResetRequest): Promise<SendTeamMemberPasswordResetResponse>;
+  // SetTeamMemberPassword sets a member's password at once (owner only): every session of the
+  // member ends and the member gets a letter naming who changed it. Only for a member who is in no
+  // other team and is not a platform operator; otherwise refused with other_team.
+  SetTeamMemberPassword(request: SetTeamMemberPasswordRequest): Promise<SetTeamMemberPasswordResponse>;
   // SetTeamBrand replaces the calling team's brand data and answers the stored (normalised) values.
   SetTeamBrand(request: SetTeamBrandRequest): Promise<SetTeamBrandResponse>;
   // SetTeamMemberAccess replaces a member's section rights with the full set sent; a section left out gets none.
@@ -34292,6 +34321,46 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "SetTeamMemberRole",
       }) as Promise<SetTeamMemberRoleResponse>;
+    },
+    SendTeamMemberPasswordReset(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.username) {
+        throw new Error("missing required field request.username");
+      }
+      const path = `api/admin/team/members/${request.username}/password-reset`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SendTeamMemberPasswordReset",
+      }) as Promise<SendTeamMemberPasswordResetResponse>;
+    },
+    SetTeamMemberPassword(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.username) {
+        throw new Error("missing required field request.username");
+      }
+      const path = `api/admin/team/members/${request.username}/password`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetTeamMemberPassword",
+      }) as Promise<SetTeamMemberPasswordResponse>;
     },
     SetTeamBrand(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/team/brand`; // eslint-disable-line quotes

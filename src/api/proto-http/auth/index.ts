@@ -378,8 +378,24 @@ export type ExchangeSignInCodeResponse = {
   // token is a root token, valid for 30 days from sign-in.
   token: string | undefined;
   teams: TeamRef[] | undefined;
-  // enter_team_slug is set when an invite was accepted with a provider: IssueHandoff to that team.
+  // enter_team_slug names the team to enter (IssueHandoff) after a provider sign-in that went there:
+  // an invite accepted, a join link that let the person in, or a sign-in started on the address of a
+  // team the person is a member of. Empty: stay on the site.
   enterTeamSlug: string | undefined;
+  // email is the signed-in account's address.
+  email: string | undefined;
+};
+
+export type GetTeamCardRequest = {
+  // slug is the team's address (the host label).
+  slug: string | undefined;
+};
+
+export type GetTeamCardResponse = {
+  // name is the team's name.
+  name: string | undefined;
+  // logo_url is the team's logo; empty when it has none.
+  logoUrl: string | undefined;
 };
 
 export type SetTeamLogoRequest = {
@@ -612,6 +628,8 @@ export interface AuthService {
   GetSignInOptions(request: GetSignInOptionsRequest): Promise<GetSignInOptionsResponse>;
   // ExchangeSignInCode swaps the one-time code of a provider sign-in for a root token (public).
   ExchangeSignInCode(request: ExchangeSignInCodeRequest): Promise<ExchangeSignInCodeResponse>;
+  // GetTeamCard is a team's public card by its address: its name and logo (public, per-IP limit).
+  GetTeamCard(request: GetTeamCardRequest): Promise<GetTeamCardResponse>;
   // SetTeamLogo sets or removes the logo of the calling team (team session, owner only).
   SetTeamLogo(request: SetTeamLogoRequest): Promise<SetTeamLogoResponse>;
   // RequestAccountRestore emails a restore letter (code + link, 1 hour) when login names an account deleted
@@ -1066,6 +1084,23 @@ export function createAuthServiceClient(
         service: "AuthService",
         method: "ExchangeSignInCode",
       }) as Promise<ExchangeSignInCodeResponse>;
+    },
+    GetTeamCard(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/get-team-card`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "GetTeamCard",
+      }) as Promise<GetTeamCardResponse>;
     },
     SetTeamLogo(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/auth/set-team-logo`; // eslint-disable-line quotes
