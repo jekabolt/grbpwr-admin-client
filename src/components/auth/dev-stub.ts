@@ -197,6 +197,11 @@ export async function stubAnswer(method: string, body: string | null, path = '')
     case 'SignIn':
       if (req.password === 'linen2025') refuse(401, 'wrong password');
       if (req.password === 'toomany') refuse(429, 'too many attempts');
+      // the right password, not a member of this team (stub.card=old → the older server's refusal)
+      if (req.password === 'notmember' && req.target === 'SIGN_IN_TARGET_TEAM') {
+        if (knob('stub.card') === 'old') refuse(401, 'not authenticated');
+        refuse(403, 'not_member');
+      }
       // stub.secondStep=code|setup → the console answers a ticket (switch on); unset = a token
       if (req.target === 'SIGN_IN_TARGET_CONSOLE' && knob('stub.secondStep'))
         return {
@@ -303,6 +308,12 @@ export async function stubAnswer(method: string, body: string | null, path = '')
     case 'ResetPassword':
       if (req.code === '000000' || req.token === 'expired') refuse(400, 'invalid or expired code');
       return {};
+    case 'GetTeamCard': {
+      // stub.card=old → an older server without the card: the plate shows the address
+      if (knob('stub.card') === 'old') refuse(404, 'Not Found');
+      const team = TEAMS.find((t) => t.slug === req.slug);
+      return { name: team?.name ?? req.slug.replace(/-/g, ' '), logoUrl: '' };
+    }
     case 'GetInvite':
       if (req.token === 'expired') refuse(404, 'invite not found');
       if (req.token === 'net') refuse(503, 'unavailable');
