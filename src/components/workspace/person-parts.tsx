@@ -20,6 +20,7 @@ export function PersonIdentity({ member }: { member: TeamMember }) {
     <span className='flex min-w-0 items-center gap-2'>
       <Avatar
         name={member.name?.trim() || avatarName(member)}
+        identity={member.username}
         src={member.avatarUrl || undefined}
         title={member.email}
         size={20}

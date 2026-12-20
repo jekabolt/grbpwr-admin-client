@@ -104,7 +104,7 @@ export function TaskHistory({ taskId, className }: { taskId: number; className?:
               key={e.id}
               className='grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-2.5 border-t border-hairline py-1.5 first:border-t-0'
             >
-              <Avatar name={actor.label} src={actor.avatarUrl} size={20} />
+              <Avatar name={actor.label} identity={actor.handle} src={actor.avatarUrl} size={20} />
               <span className='min-w-0 break-words'>
                 {actor.label} · {c.what} <span className='font-bold'>{c.value}</span>
                 {c.was && <span className='text-labelColor'> was {c.was}</span>}

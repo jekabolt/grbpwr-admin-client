@@ -68,6 +68,7 @@ export function SetPasswordSheet({
         <span className='flex min-w-0 items-center gap-2 py-1'>
           <Avatar
             name={member.name?.trim() || avatarName(member)}
+            identity={member.username}
             src={member.avatarUrl || undefined}
             size={20}
           />

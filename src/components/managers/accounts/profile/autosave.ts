@@ -26,7 +26,7 @@ export interface AutosaveCalls {
     lastName: string;
     publicUsername: string;
   }) => Promise<unknown>;
-  setAvatar: (r: { avatar: string }) => Promise<unknown>;
+  setAvatar: (r: { avatar: string }, monsterId?: number) => Promise<unknown>;
 }
 
 export type Outcome =
@@ -150,11 +150,11 @@ export class ProfileAutosave {
   }
 
   /** A new picture (base64) or '' to remove it. */
-  avatar(base64: string): Promise<Outcome> | null {
+  avatar(base64: string, monsterId?: number): Promise<Outcome> | null {
     if (!this.mine()) return null;
     this.wantedAvatar = base64;
     return this.enqueue('avatar', base64, async () => {
-      await this.api.setAvatar({ avatar: base64 });
+      await this.api.setAvatar({ avatar: base64 }, monsterId);
       this.lastOkAvatar = base64;
     });
   }

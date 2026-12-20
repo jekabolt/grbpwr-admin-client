@@ -29,7 +29,7 @@ function InboxLine({ item, now, onOpen }: { item: TaskInboxItem; now: Date; onOp
       onClick={onOpen}
       className='group grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-start gap-x-2.5 border-t border-hairline py-2 text-textColor first:border-t-0'
     >
-      <Avatar name={actor.label} src={actor.avatarUrl} size={20} />
+      <Avatar name={actor.label} identity={actor.handle} src={actor.avatarUrl} size={20} />
       <span className='flex min-w-0 flex-col gap-0.5'>
         <span className={cn('flex min-w-0 items-center gap-1.5', unread && 'font-bold')}>
           {unread && <span aria-label='unread' className='size-1.5 shrink-0 bg-warning' />}
