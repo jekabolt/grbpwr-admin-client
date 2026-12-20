@@ -84,7 +84,7 @@ function useLogOut(session: RootSession) {
  */
 function TeamTile({ team, busy, onOpen }: { team: TeamRef; busy: boolean; onOpen: () => void }) {
   const name = team.name || team.slug || '';
-  const media = <TeamMark src={team.logoUrl || undefined} size='tile' />;
+  const media = <TeamMark src={team.logoUrl || undefined} letter={name} size='tile' />;
   if (team.awaitingApproval || !team.ready)
     return (
       <Tile

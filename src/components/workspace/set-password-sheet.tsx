@@ -4,11 +4,14 @@ import { Avatar, Button, ConfirmationModal, Input, PersonName, Text } from 'ui';
 import { avatarName, passwordErrorWord, personWord } from './model';
 
 const MIN = 8;
+const HINT = '8+ characters';
 
 /**
  * `set password` behind a person's dots (mockup v7.4): who, one field, `set password`. The
  * password lives only in this sheet's state; it is mounted while open, so closing drops it.
- * A refusal stays under the field; a write that went through closes the sheet.
+ * The button is always live: pressed on a short password it sends nothing and turns the
+ * `8+ characters` hint red. A refusal stays under the field; a write that went through closes
+ * the sheet.
  */
 export function SetPasswordSheet({
   member,
@@ -25,10 +28,14 @@ export function SetPasswordSheet({
   const [shown, setShown] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const ready = password.length >= MIN && !busy;
 
   const submit = async () => {
-    if (!ready) return;
+    if (busy) return;
+    if (password.length < MIN) {
+      setError(HINT);
+      field.current?.focus();
+      return;
+    }
     setBusy(true);
     setError('');
     const refusal = await onSet(password);
@@ -47,7 +54,7 @@ export function SetPasswordSheet({
       title='set password'
       confirmLabel='set password'
       cancelLabel='cancel'
-      confirmDisabled={!ready}
+      confirmDisabled={busy}
       closeOnConfirm={false}
       cancelDisabled={busy}
       onConfirm={submit}
@@ -90,9 +97,10 @@ export function SetPasswordSheet({
                 name='member-new-password'
                 type={shown ? 'text' : 'password'}
                 autoComplete='new-password'
-                placeholder='8+ characters'
+                placeholder={HINT}
                 value={password}
                 aria-invalid={!!error}
+                className='aria-[invalid=true]:placeholder:text-error'
                 onChange={(e: ChangeEvent<HTMLInputElement>) => {
                   setPassword(e.target.value);
                   if (error) setError('');
@@ -114,7 +122,7 @@ export function SetPasswordSheet({
               {shown ? 'hide' : 'show'}
             </Button>
           </div>
-          {error && (
+          {error && password && (
             <Text variant='errorLabel' role='alert'>
               {error}
             </Text>
