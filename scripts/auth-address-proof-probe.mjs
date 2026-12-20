@@ -18,7 +18,9 @@
 //      метку; привязка в профиле метки не ставит; код моста — только с куки своей пары
 //   К4 log out команды: SignOut {device:true} с прежним токеном и keepalive; вход стёрт сразу, метка
 //      выхода устройства стоит; страница на log in при молчащем сервере за ≤ 2.6 с; SignOut не дошёл →
-//      другой адрес при загрузке стирает свой вход и повторяет SignOut своим токеном
+//      другой адрес при загрузке стирает свой вход и повторяет SignOut своим токеном; метка —
+//      случайное поколение, без часов: при отстающих и спешащих часах то же; вход, записанный после
+//      метки (даже пока обмен был в пути), остаётся
 //   К1 log out корня — тот же уход с устройства; log out, пока команда грузится, — тоже
 //   К5 без cookies: `cookies required`, запросов нет
 //   К6 вход в корень → сразу последняя команда; мост из команды и закрытая команда → список
@@ -145,14 +147,26 @@ const MUTATIONS = {
   'follow-off': {
     red: 'К4.4',
     what: 'другой адрес не смотрит на метку выхода',
-    from: 'const token = tokenToEnd();',
-    to: 'const token = null;',
+    from: 'if (!signedOutSince(token)) return;',
+    to: 'return;',
   },
   'follow-no-signout': {
     red: 'К4.4',
     what: 'другой адрес стирает вход, но сервер не узнаёт',
     from: 'void endSession(headers);\n    checkSession();',
     to: 'checkSession();',
+  },
+  'mark-by-clock': {
+    red: 'К4.6',
+    what: 'отметка сравнивается с iat токена по часам браузера',
+    from: 'store.set(g);\n    return !!token;',
+    to: 'store.set(g);\n    return !!token && JSON.parse(atob(token.split(".")[1])).iat * 1e3 < Date.now();',
+  },
+  'write-not-seen': {
+    red: 'К4.7',
+    what: 'новый вход не записывает поколение как увиденное',
+    from: 'markSeen();\n    try {',
+    to: 'try {',
   },
   'logout-by-workspace': {
     red: 'К1.2',
@@ -262,7 +276,6 @@ const NOW = Math.floor(Date.now() / 1000);
 const tok = (uid, exp, iat = NOW - 120) => `${b64({ alg: 'HS256' })}.${b64({ uid, exp, iat })}.sig`;
 const ANNA = tok(301, NOW + 30 * 86400);
 const ANNA_ROOT = tok(301, NOW + 30 * 86400, NOW - 300);
-const ANNA_LATER = tok(301, NOW + 30 * 86400, NOW + 600);
 const BORIS = tok(999, NOW + 30 * 86400);
 const BORIS_ENDED = tok(999, NOW - 600);
 const EMAIL = { 301: 'anna@acc-switch.test', 999: 'boris@acc-switch.test' };
@@ -312,9 +325,17 @@ async function stand({
   meHangs = false,
   teams = [],
   cookiesOff = false,
+  clockShiftMs = 0,
+  exchangeDelayMs = 0,
 } = {}) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
+  if (clockShiftMs)
+    // the browser's clock off the server's (tokens carry the server's iat)
+    await ctx.addInitScript((ms) => {
+      const now = Date.now.bind(Date);
+      Date.now = () => now() + ms;
+    }, clockShiftMs);
   const calls = [];
   page.on('pageerror', (e) => console.log('  [страница]', String(e).slice(0, 300)));
   if (cookiesOff)
@@ -357,9 +378,10 @@ async function stand({
     let out = {};
     if (path === '/api/auth/verify-email')
       out = { rootToken: ANNA, teamSlug: 'acc-switch-n', awaitingApproval: true, handoffCode: '' };
-    else if (path === '/api/auth/exchange-sign-in-code')
+    else if (path === '/api/auth/exchange-sign-in-code') {
+      if (exchangeDelayMs) await new Promise((res) => setTimeout(res, exchangeDelayMs));
       out = { token: ANNA, teams: [], enterTeamSlug: '' };
-    else if (path === '/api/auth/list-my-teams')
+    } else if (path === '/api/auth/list-my-teams')
       out = { email: EMAIL[uidOf(auth)] ?? '', teams, canCreateTeam: true };
     else if (path === '/api/admin/accounts/me')
       out = {
@@ -698,8 +720,8 @@ console.log('\nК4.4 · SignOut не дошёл: другой адрес пос�
   await s.page.waitForTimeout(400);
   ck(
     'К4.4',
-    /^\d+$/.test((await s.jar())[SIGNED_OUT] ?? ''),
-    'метка выхода устройства на базовом домене',
+    /^[0-9a-f]{32}$/.test((await s.jar())[SIGNED_OUT] ?? ''),
+    'метка выхода устройства на базовом домене — случайное поколение',
   );
   await s.open(`${ROOT}/teams`, { token: ANNA_ROOT });
   const st = await s.state();
@@ -728,15 +750,66 @@ console.log('\nК4.4 · SignOut не дошёл: другой адрес пос�
   );
   await s.close();
 }
-{
-  const s = await stand();
+/** A log out on the team, the server's answer lost: only the device's mark tells the root. */
+async function loggedOutOnTeam(s) {
   await s.open(`${TEAM}/main`, { token: ANNA });
   await s.page.waitForSelector('#at-main');
   await teamLogOut(s);
   await s.page.waitForTimeout(400);
-  await s.open(`${ROOT}/teams`, { token: ANNA_LATER });
+}
+{
+  const s = await stand();
+  await loggedOutOnTeam(s);
+  await startedHere(s);
+  await s.open(`${ROOT}/teams`);
   const st = await s.state();
-  ck('К4.5', st.token === ANNA_LATER, 'вход, сделанный после выхода, остаётся');
+  ck(
+    'К4.5',
+    st.token === ANNA && s.called('/api/auth/sign-out').length === 1,
+    'вход, сделанный после выхода, остаётся',
+    `${st.token ? 'вход' : 'нет входа'} ${s.called('/api/auth/sign-out').length}`,
+  );
+  await s.close();
+}
+console.log('\nК4.6 · часы браузера отстают или спешат на 2 часа');
+for (const [shift, word] of [
+  [-2 * 3600e3, 'отстают'],
+  [2 * 3600e3, 'спешат'],
+]) {
+  const s = await stand({ clockShiftMs: shift, signOutFails: true });
+  await loggedOutOnTeam(s);
+  // the root's log in is older than the log out, but by the server's clock
+  await s.open(`${ROOT}/teams`, { token: ANNA_ROOT });
+  const st = await s.state();
+  const out = s.called('/api/auth/sign-out');
+  ck(
+    'К4.6',
+    st.token === null && out.length === 2 && out[1].auth === `Bearer ${ANNA_ROOT}`,
+    `часы ${word}: старый вход корня стёрт, SignOut повторён`,
+    `${st.token === ANNA_ROOT ? 'вход остался' : st.token} ${out.length}`,
+  );
+  await startedHere(s);
+  await s.open(`${ROOT}/teams`);
+  const after = await s.state();
+  ck('К4.6', after.token === ANNA, `часы ${word}: новый вход после выхода остаётся`);
+  await s.close();
+}
+console.log('\nК4.7 · выход на другом адресе, пока вход ещё в пути');
+{
+  const s = await stand({ exchangeDelayMs: 2500 });
+  await startedHere(s);
+  // the exchange is still on its way; another address of the device logs out now
+  await s.ctx.addCookies([cookie(SIGNED_OUT, '0f'.repeat(16))]);
+  await s.page.waitForTimeout(2600);
+  await s.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await s.page.waitForTimeout(300);
+  const st = await s.state();
+  ck(
+    'К4.7',
+    st.token === ANNA && s.called('/api/auth/sign-out').length === 0,
+    'вход, записанный после метки, не стирается на фокусе',
+    `${st.token ? 'вход' : 'нет входа'} ${s.called('/api/auth/sign-out').length}`,
+  );
   await s.close();
 }
 console.log('\nК1 · log out корня');
