@@ -1001,8 +1001,6 @@ export type StorefrontColorway = {
   // required_tier is the minimum loyalty tier code required to purchase (0=member, 1=plus,
   // 2=plus_plus, 99=hacker/invite-only). 0 for ordinary, ungated products.
   requiredTier: number | undefined;
-  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color).
-  displayName: string | undefined;
 };
 
 export type StorefrontColorwayDisplay = {
