@@ -68,12 +68,19 @@ function ProfileTabs({
   const [mailOpen, setMailOpen] = useState(false);
   return (
     <SectionStack className='pb-16'>
-      <div className='flex flex-wrap items-baseline gap-x-3 gap-y-1'>
+      <div className='flex flex-wrap items-baseline gap-x-3 gap-y-1.5 border-b border-borderColor pb-3'>
         <Text component='h1' size='large'>
           my profile
         </Text>
-        <Text component='span' variant='label'>
-          {host}
+        <Text component='span' variant='label' className='ml-auto break-all'>
+          {team ? (
+            <>
+              <span className='text-textColor'>{team.slug}</span>
+              {host.slice(team.slug.length)}
+            </>
+          ) : (
+            host
+          )}
         </Text>
       </div>
       <div className='mx-auto flex w-full max-w-[51.25rem] flex-col gap-3'>
