@@ -16,12 +16,12 @@
 
 import { authService, authServiceWith } from 'api/api';
 import type { TeamRef } from 'api/proto-http/auth';
-import { goToUrl, rootUrl, teamUrl } from 'lib/host';
+import { goToUrl, rootUrl } from 'lib/host';
 
 import { errMessage, errStatus } from './api-error';
 import {
   type CookieJar,
-  handoffUrl,
+  handoffTarget,
   requireHandshake,
   startHandshake,
   takeHandshake,
@@ -192,5 +192,5 @@ export async function openOwnTeam(
     teamSlug: slug,
     challenge: hs.challenge,
   });
-  return r.code ? handoffUrl(slug, r.code, hs) : r.url || teamUrl(slug);
+  return handoffTarget(slug, r, hs);
 }
