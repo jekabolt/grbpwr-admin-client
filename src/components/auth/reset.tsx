@@ -80,22 +80,21 @@ export function ResetPassword() {
     return (
       <EntryPage mode='reset'>
         <SheetForm note={note} onSubmit={send}>
-          <SheetRow label='email' htmlFor='email'>
+          <div className='lk-credentials'>
             <SheetInput
               type='email'
               name='email'
               value={email}
-              placeholder='you@studio.com'
+              aria-label='email'
+              placeholder='email'
               autoComplete='email'
               autoFocus
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEmail(e.target.value)}
             />
-          </SheetRow>
-          <SheetFoot>
             <SheetSubmit disabled={!/.+@.+/.test(email.trim())} loading={busy}>
               send code
             </SheetSubmit>
-          </SheetFoot>
+          </div>
         </SheetForm>
       </EntryPage>
     );

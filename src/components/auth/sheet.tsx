@@ -1,6 +1,6 @@
 import { currentHost, rootUrl } from 'lib/host';
 import { cn } from 'lib/utility';
-import { type ChangeEvent, type ReactNode, useState } from 'react';
+import { type ChangeEvent, Fragment, type ReactNode, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, CheckboxCommon, HeaderNote, Input, Row, Section, Text } from 'ui';
 
@@ -174,6 +174,7 @@ export function SheetInput({
 export function PasswordInput({
   value,
   onChange,
+  onForgot,
   invalid,
   autoComplete = 'current-password',
   placeholder,
@@ -182,6 +183,7 @@ export function PasswordInput({
 }: {
   value: string;
   onChange: (v: string) => void;
+  onForgot?: () => void;
   invalid?: boolean;
   autoComplete?: string;
   placeholder?: string;
@@ -201,16 +203,28 @@ export function PasswordInput({
         placeholder={placeholder}
         autoFocus={autoFocus}
         readOnly={readOnly}
-        className='pr-12'
+        className={onForgot ? 'pr-30' : 'pr-12'}
         onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
       />
-      <Button
-        variant='simpleReverse'
-        className='absolute inset-y-px right-px px-2 text-labelColor hover:text-textColor'
-        onClick={() => setShown((s) => !s)}
-      >
-        {shown ? 'hide' : 'show'}
-      </Button>
+      <div className='absolute inset-y-px right-px flex'>
+        <Button
+          variant='simpleReverse'
+          className='px-2 text-labelColor hover:text-textColor'
+          onClick={() => setShown((s) => !s)}
+        >
+          {shown ? 'hide' : 'show'}
+        </Button>
+        {onForgot && (
+          <Button
+            variant='simpleReverse'
+            className='flex items-center pr-2'
+            aria-label='forgot password'
+            onClick={onForgot}
+          >
+            <span className='border-l border-borderColor pl-2'>forgot?</span>
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
@@ -347,10 +361,11 @@ export function AgreeRow({
   need?: boolean;
 }) {
   return (
-    <div className='flex flex-wrap items-center gap-1'>
+    <div className='lk-agreement flex flex-wrap items-center gap-1'>
       <label htmlFor='agree' className='inline-flex cursor-pointer items-center gap-1.5'>
         <CheckboxCommon
           name='agree'
+          aria-label='agree to terms and privacy policy'
           checked={checked}
           onChange={onChange}
           aria-invalid={(need && !checked) || undefined}
@@ -359,16 +374,14 @@ export function AgreeRow({
         <Text component='span'>agree to</Text>
       </label>
       {(['terms', 'privacy'] as const).map((doc) => (
-        <Button
-          key={doc}
-          asChild
-          variant='underline'
-          className='text-labelColor hover:text-textColor'
-        >
-          <a href={legalHref(doc)} target='_blank' rel='noreferrer'>
-            {doc}
-          </a>
-        </Button>
+        <Fragment key={doc}>
+          {doc === 'privacy' && <span>&amp;</span>}
+          <Button asChild variant='underline' className='text-labelColor hover:text-textColor'>
+            <a href={legalHref(doc)} target='_blank' rel='noreferrer'>
+              {doc}
+            </a>
+          </Button>
+        </Fragment>
       ))}
     </div>
   );

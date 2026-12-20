@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, Input, PLACEHOLDER_SURFACE, Section } from 'ui';
+import { Button, Input, Section } from 'ui';
 
 import { PatternPlate } from './entry-page';
 import receiveRun from './receive-run.webp';
@@ -64,29 +64,33 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
         <h2 id='lk-workflow-title'>Inside Lekalo Studio</h2>
         <WorkflowScreens />
       </section>
-      <div className='lk-spacer' style={PLACEHOLDER_SURFACE} aria-hidden='true' />
+      <div className='lk-pattern-spacer' aria-hidden='true' />
       <section className='lk-newsletter' id='newsletter' aria-labelledby='lk-newsletter-title'>
         <div className='lk-newsletter-copy'>
           <h2 id='lk-newsletter-title'>The Lekalo newsletter</h2>
           <p>Product updates and workflow tips for apparel teams.</p>
         </div>
         <form onSubmit={requestNewsletter}>
-          <label htmlFor='newsletter-email'>Email address</label>
+          <label className='sr-only' htmlFor='newsletter-email'>
+            Email address
+          </label>
           <div className='lk-newsletter-row'>
             <Input
               name='newsletter-email'
               type='email'
               autoComplete='email'
-              placeholder='you@site.io'
+              placeholder='YOUR EMAIL'
               value={email}
               onChange={(event: ChangeEvent<HTMLInputElement>) => setEmail(event.target.value)}
               required
             />
-            <Button variant='main' size='lg' type='submit'>
-              Request updates
+            <Button variant='main' size='lg' type='submit' aria-describedby='newsletter-action'>
+              SUBSCRIBE
             </Button>
           </div>
-          <p className='lk-newsletter-status'>Opens an email to Lekalo.</p>
+          <p id='newsletter-action' className='sr-only'>
+            Opens an email to Lekalo.
+          </p>
         </form>
       </section>
     </main>

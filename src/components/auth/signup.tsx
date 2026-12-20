@@ -17,11 +17,10 @@ import { CODE_LEN, CodeCells, Resend } from './code-cells';
 import { LockedEmail } from './locked-email';
 import { isBadLogo, type PickedLogo } from './logo';
 import { LogoStep } from './logo-step';
-import { ProviderButtons } from './providers';
+import { AccountForm, type AccountEmail } from './account-form';
 import {
   AgreeRow,
   AwaitingApproval,
-  PasswordInput,
   SheetFoot,
   SheetForm,
   SheetInput,
@@ -103,7 +102,6 @@ interface Draft {
   team: string;
   address: string;
   edited: boolean;
-  email: string;
   password: string;
   agreed: boolean;
 }
@@ -112,7 +110,6 @@ const EMPTY: Draft = {
   team: '',
   address: '',
   edited: false,
-  email: '',
   password: '',
   agreed: false,
 };
@@ -126,7 +123,7 @@ export function createError(e: unknown): string {
       : 'try again';
 }
 
-export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
+export function SignUp({ email, onSignedIn }: { email: AccountEmail; onSignedIn: () => void }) {
   const [step, setStep] = useState<'form' | 'logo' | 'code'>('form');
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [slug, setSlug] = useState('');
@@ -146,7 +143,7 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
     }
     setBusy(true);
     const req = {
-      email: draft.email.trim(),
+      email: email.value.trim(),
       password: draft.password,
       teamName: draft.team.trim(),
       teamSlug: slug,
@@ -165,7 +162,7 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
         await authServiceWith(await proof.take(true)).SignUp(req);
       }
       markSignupStart(req.email);
-      rememberEmail(draft.email.trim());
+      rememberEmail(req.email);
       setStep('code');
     } catch (e) {
       if (isNoCookies(e)) {
@@ -184,7 +181,7 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
   if (step === 'code')
     return (
       <ConfirmCode
-        email={draft.email}
+        email={email.value}
         slug={slug}
         onSignedIn={onSignedIn}
         onChangeEmail={() => {
@@ -216,6 +213,7 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
     );
   return (
     <SignUpForm
+      email={email}
       draft={draft}
       onDraft={setDraft}
       note={error}
@@ -230,68 +228,51 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
 }
 
 function SignUpForm({
+  email,
   draft,
   onDraft,
   note,
   onNext,
 }: {
+  email: AccountEmail;
   draft: Draft;
   onDraft: (d: Draft) => void;
   note: string;
   onNext: (slug: string) => void;
 }) {
-  const { team, email, password, agreed } = draft;
+  const { team, password, agreed } = draft;
   const set = (patch: Partial<Draft>) => onDraft({ ...draft, ...patch });
   const slug = draft.edited ? draft.address : slugify(team);
   const check = useSlugCheck(slug, team.trim());
   const ready =
     check.status === 'free' &&
-    /.+@.+\..+/.test(email.trim()) &&
+    /.+@.+\..+/.test(email.value.trim()) &&
     password.length >= 8 &&
     !!team.trim() &&
     agreed;
 
   return (
-    <EntryPage mode='signup'>
-      <SheetForm note={note} onSubmit={() => ready && onNext(slug)}>
-        <ProviderButtons fields={() => ({ target: 'signin' })} />
-        <SheetRow label='name' htmlFor='team'>
-          <SheetInput
-            name='team'
-            value={team}
-            placeholder='ostra'
-            autoComplete='organization'
-            autoFocus
-            invalid={!draft.edited && check.status === 'bad'}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => set({ team: e.target.value })}
-          />
-        </SheetRow>
-        <SheetRow label='address' htmlFor='address'>
-          <AddressField check={check} onChange={(v) => set({ address: v, edited: true })} />
-        </SheetRow>
-        <SheetRow label='email' htmlFor='email'>
-          <SheetInput
-            type='email'
-            name='email'
-            value={email}
-            placeholder='you@studio.com'
-            autoComplete='email'
-            onChange={(e: ChangeEvent<HTMLInputElement>) => set({ email: e.target.value })}
-          />
-        </SheetRow>
-        <SheetRow label='password' htmlFor='password'>
-          <PasswordInput
-            value={password}
-            onChange={(v) => set({ password: v })}
-            placeholder='8+ characters'
-            autoComplete='new-password'
-          />
-        </SheetRow>
-        <SheetFoot left={<AgreeRow checked={agreed} onChange={(v) => set({ agreed: v })} />}>
-          <SheetSubmit disabled={!ready}>continue</SheetSubmit>
-        </SheetFoot>
-      </SheetForm>
-    </EntryPage>
+    <AccountForm
+      mode='signup'
+      email={email}
+      password={password}
+      onPasswordChange={(password) => set({ password })}
+      note={note}
+      onSubmit={() => ready && onNext(slug)}
+    >
+      <SheetInput
+        name='team'
+        value={team}
+        aria-label='workspace name'
+        placeholder='workspace name'
+        autoComplete='organization'
+        invalid={!draft.edited && check.status === 'bad'}
+        onChange={(e: ChangeEvent<HTMLInputElement>) => set({ team: e.target.value })}
+      />
+      <AddressField check={check} onChange={(v) => set({ address: v, edited: true })} />
+      <AgreeRow checked={agreed} onChange={(v) => set({ agreed: v })} />
+      <SheetSubmit disabled={!ready}>continue</SheetSubmit>
+    </AccountForm>
   );
 }
 

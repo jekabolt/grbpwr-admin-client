@@ -1,3 +1,4 @@
+import { useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import { type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Section, Text } from 'ui';
@@ -42,6 +43,7 @@ function Para({ children }: { children: ReactNode }) {
 
 /** `/terms` and `/privacy` on the root host: the draft text as it stands. */
 export function LegalPage({ doc }: { doc: keyof typeof DOCS }) {
+  const compact = useMediaQuery('(max-width: 760px)');
   const blocks = parseLegal(DOCS[doc]);
   const title = blocks.find((b) => b.kind === 'title');
   const headings = blocks.flatMap((block, index) =>
@@ -57,7 +59,7 @@ export function LegalPage({ doc }: { doc: keyof typeof DOCS }) {
       </header>
       <div className='lk-reading-layout'>
         <nav className='lk-reading-index' aria-label='Document contents'>
-          <details open>
+          <details open={!compact}>
             <summary>On this page</summary>
             <ul>
               {headings.map(({ id, text }) => (
