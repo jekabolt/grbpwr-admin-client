@@ -123,6 +123,9 @@ const member = (
   name: WHO[username]?.name,
   publicUsername: WHO[username]?.publicUsername ?? username,
   avatarUrl: WHO[username]?.avatarUrl,
+  // passwords (server #168): a letter needs an email; ada is in another team, so no direct set
+  canResetPassword: !!email && !you,
+  canSetPassword: username !== 'ada' && !you,
 });
 
 function seed(s: Scenario) {
@@ -135,6 +138,7 @@ function seed(s: Scenario) {
       invites: [] as TeamInvite[],
       joinRequests: [] as TeamJoinRequest[],
       link: 1,
+      linkOn: false,
       specialties: {} as Record<string, string[]>,
     };
   const you = s === 'member' ? 'sam' : 'mira.kolesnikova';
@@ -149,12 +153,18 @@ function seed(s: Scenario) {
     ),
     member(
       'sam',
-      'sam@ostra.example',
+      // no email on the account, as every person of the beta team: the menu heads with @sam
+      '',
       'member',
       grants([W, R, R, R, null, null, null, null, null, null]),
     ),
     member('ada', 'ada@ostra.example', 'member', grants([W, W, W, W, W, W, W, W, R, R])),
-  ].map((m) => ({ ...m, you: m.username === you }));
+  ].map((m) => ({
+    ...m,
+    you: m.username === you,
+    canResetPassword: !!m.email && m.username !== you,
+    canSetPassword: m.username !== 'ada' && m.username !== you,
+  }));
   return {
     slug: 'ostra',
     brand: {
@@ -170,6 +180,7 @@ function seed(s: Scenario) {
     specialties: { ...SEED_SPECIALTIES },
     members: s === 'solo' ? team.slice(0, 1).map((m) => ({ ...m, you: true })) : team,
     link: 1,
+    linkOn: knob('stub.link') === 'on',
     joinRequests:
       s === 'owner'
         ? ([
@@ -211,6 +222,9 @@ function seed(s: Scenario) {
           ] as TeamInvite[]),
   };
 }
+
+const linkOf = (s: { slug: string; link: number }) =>
+  `https://${s.slug}.lekalo.example/join#link=${s.link}`;
 
 function blankBrand(): TeamBrand {
   return {
@@ -296,12 +310,21 @@ export function workspaceStubAnswer(method: string, body: string | null): unknow
         sections: SECTIONS,
       };
     case 'GetTeamJoinLink':
-      return { link: `https://${s.slug}.lekalo.example/join#link=${s.link}` };
+      return { enabled: s.linkOn, link: s.linkOn ? linkOf(s) : '' };
+    case 'SetTeamJoinLinkEnabled':
+      ownerWrite();
+      if (req.enabled && knob('stub.mail') === 'cap') refuse(429, 'rotate_cap');
+      // turning on issues a new link, as the server does
+      if (req.enabled && !s.linkOn) s.link += 1;
+      s.linkOn = !!req.enabled;
+      return { enabled: s.linkOn, link: s.linkOn ? linkOf(s) : '' };
     case 'RotateTeamJoinLink':
       ownerWrite();
+      if (!s.linkOn) refuse(400, 'join_link_off');
+      if (knob('stub.mail') === 'cap') refuse(429, 'rotate_cap');
       s.link += 1;
       s.joinRequests = [];
-      return { link: `https://${s.slug}.lekalo.example/join#link=${s.link}` };
+      return { link: linkOf(s) };
     case 'ApproveTeamJoinRequest':
     case 'DeclineTeamJoinRequest':
       ownerWrite();
@@ -362,6 +385,23 @@ export function workspaceStubAnswer(method: string, body: string | null): unknow
       if (!m) refuse(404, 'not_member');
       if (m.role === 'owner' && req.role !== 'owner' && owners() === 1) refuse(400, 'last_owner');
       s.members = s.members.map((x) => (x === m ? { ...x, role: String(req.role) } : x));
+      return {};
+    }
+    case 'SendTeamMemberPasswordReset': {
+      ownerWrite();
+      const m = s.members.find((x) => x.username === req.username);
+      if (!m) refuse(404, 'not_member');
+      if (!m.email) refuse(400, 'no_email');
+      if (knob('stub.mail') === 'cap') refuse(429, 'rate_limited');
+      return {};
+    }
+    case 'SetTeamMemberPassword': {
+      ownerWrite();
+      const m = s.members.find((x) => x.username === req.username);
+      if (!m) refuse(404, 'not_member');
+      if (!m.canSetPassword) refuse(400, 'other_team');
+      const pw = String(req.newPassword ?? '');
+      if (pw.length < 8 || pw.length > 256) refuse(400, 'bad_password');
       return {};
     }
     case 'RemoveTeamMember': {

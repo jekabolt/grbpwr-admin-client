@@ -90,17 +90,41 @@ function PlaceholderDemo() {
         {
           label: 'default',
           cells: [
-            <Placeholder label='empty' className='h-16 w-full' />,
-            <Placeholder label='square' aspect='square' className='w-24' />,
-            <Placeholder label='3/4' aspect='3/4' className='w-24' />,
-            <Placeholder label='4/3' aspect='4/3' className='w-24' />,
+            <Placeholder key='d-auto' label='empty' className='h-16 w-full' />,
+            <Placeholder key='d-square' label='square' aspect='square' className='w-24' />,
+            <Placeholder key='d-3-4' label='3/4' aspect='3/4' className='w-24' />,
+            <Placeholder key='d-4-3' label='4/3' aspect='4/3' className='w-24' />,
+          ],
+        },
+        {
+          label: 'no label',
+          cells: [
+            <Placeholder key='n-auto' className='h-16 w-full' />,
+            <Placeholder key='n-square' aspect='square' className='w-24' />,
+            <Placeholder key='n-3-4' aspect='3/4' className='w-24' />,
+            <Placeholder key='n-4-3' aspect='4/3' className='w-24' />,
           ],
         },
         {
           label: 'dashed · error',
           cells: [
-            <Placeholder label='dashed' dashed className='h-16 w-full' />,
-            <Placeholder label='error' tone='error' aspect='square' className='w-24' />,
+            <Placeholder key='e-auto' label='dashed' dashed className='h-16 w-full' />,
+            <Placeholder
+              key='e-square'
+              label='error'
+              tone='error'
+              aspect='square'
+              className='w-24'
+            />,
+            <Placeholder key='e-3-4' tone='error' aspect='3/4' className='w-24' />,
+            <Placeholder
+              key='e-4-3'
+              label='error'
+              tone='error'
+              dashed
+              aspect='4/3'
+              className='w-24'
+            />,
           ],
         },
       ]}

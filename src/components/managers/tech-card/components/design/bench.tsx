@@ -630,7 +630,12 @@ export function Bench({
                 style={{ ...PLACEHOLDER_SURFACE, ...CELL_STYLE, minHeight: CELL_PX }}
                 title='the server sent this detail row without a slot id, so nothing on it can be addressed — reload the card, and report it if it comes back'
               >
-                <Text size='micro' variant='errorLabel' component='span'>
+                <Text
+                  size='micro'
+                  variant='errorLabel'
+                  component='span'
+                  className={placeholderClass({ part: 'plate' })}
+                >
                   ! detail without an id
                 </Text>
               </div>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { Button, Input, PLACEHOLDER_SURFACE, GenericPopover, Text } from 'ui';
+import { Button, Input, PLACEHOLDER_SURFACE, placeholderClass, GenericPopover, Text } from 'ui';
 import {
   ensurePantoneLibrary,
   findPantone,
@@ -420,7 +420,13 @@ export function PantonePicker({
               style={shownHex ? { background: shownHex } : PLACEHOLDER_SURFACE}
             >
               {!shownHex && (
-                <Text size='micro' variant='label' component='span' className='uppercase'>
+                <Text
+                  size='micro'
+                  variant='label'
+                  tracking='label'
+                  component='span'
+                  className={placeholderClass({ part: 'plate' })}
+                >
                   + colour
                 </Text>
               )}

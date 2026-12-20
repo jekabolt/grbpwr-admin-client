@@ -1,6 +1,7 @@
 import type { AccessLevel, AdminSectionInfo, TeamInvite, TeamMember } from 'api/proto-http/admin';
 import { describe, expect, it } from 'vitest';
 import {
+  passwordErrorWord,
   avatarName,
   inviteErrorWord,
   inviteExpired,
@@ -11,6 +12,7 @@ import {
   lineCan,
   lineOpens,
   me,
+  linkRefusal,
   memberRefusal,
   openInvites,
   ownerCount,
@@ -32,6 +34,8 @@ const m = (username: string, role: string, you = false): TeamMember => ({
   name: undefined,
   publicUsername: undefined,
   avatarUrl: undefined,
+  canResetPassword: false,
+  canSetPassword: false,
 });
 const inv = (ref: string, extra: Partial<TeamInvite> = {}): TeamInvite => ({
   inviteRef: ref,
@@ -211,5 +215,23 @@ describe('sentWord', () => {
     expect(sentWord('2026-11-19T07:00:00Z', now)).toBe('5h');
     expect(sentWord('2026-11-17T10:00:00Z', now)).toBe('2d');
     expect(sentWord(undefined, now)).toBe('');
+  });
+});
+
+describe('link refusals', () => {
+  it('names the cap and an off link, else the fallback', () => {
+    expect(linkRefusal(new Error('rotate_cap'))).toBe('too many · wait 1h');
+    expect(linkRefusal(new Error('join_link_off'))).toBe('link off');
+    expect(linkRefusal(new Error('boom'), 'not rotated')).toBe('not rotated');
+  });
+});
+
+describe('password refusals', () => {
+  it('names the server reason, else the fallback', () => {
+    expect(passwordErrorWord(new Error('rate_limited'), 'not sent')).toBe('too many · wait 1h');
+    expect(passwordErrorWord(new Error('no_email'), 'not sent')).toBe('no email');
+    expect(passwordErrorWord(new Error('other_team'), 'not saved')).toBe('other team');
+    expect(passwordErrorWord(new Error('bad_password'), 'not saved')).toBe('8+ characters');
+    expect(passwordErrorWord(new Error('internal error'), 'not saved')).toBe('not saved');
   });
 });

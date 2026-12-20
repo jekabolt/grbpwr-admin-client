@@ -302,7 +302,7 @@ export function SizeChartPictureGraphic({
     : undefined;
 
   if (picture.source === 'icon') {
-    if (!icon) return <Placeholder aspect='4/3' label='Pick icon' />;
+    if (!icon) return <Placeholder aspect='4/3' label='pick icon' />;
     const sourceBox = parsePictureViewBox(icon.viewBox);
     const unit = Math.max(sourceBox.width, sourceBox.height) / 40;
     return (
@@ -356,7 +356,7 @@ export function SizeChartPictureGraphic({
 
   if (!picture.mediaUrl) {
     return (
-      <Placeholder aspect='4/3' label={picture.source === 'sketch' ? 'Pick sketch' : 'Upload'} />
+      <Placeholder aspect='4/3' label={picture.source === 'sketch' ? 'pick sketch' : 'upload'} />
     );
   }
   const mediaViewBox = { x: 0, y: 0, width: 1000, height: 1000 };
