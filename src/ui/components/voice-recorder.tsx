@@ -8,6 +8,7 @@ import {
   type PointerEvent,
 } from 'react';
 import { Glyph } from '../icons/glyph';
+import { Arrow } from '../icons/arrow';
 import { Button } from './button';
 
 export type VoicePhase = 'idle' | 'requesting' | 'recording' | 'transcribing' | 'done';
@@ -22,86 +23,63 @@ interface VoiceRecorderProps {
   onStart: () => void;
   onStop: () => void;
   onCancel: () => void;
-  /** Viewport position of the inserted text, after the editor has updated. */
-  textTarget?: () => { left: number; top: number } | undefined;
 }
 
 const SLIDE = 70;
 const TAP_MS = 250;
-const BARS = 32;
 const time = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-function Wave({
-  readLevel,
-  processing,
-}: Pick<VoiceRecorderProps, 'readLevel'> & { processing: boolean }) {
-  const [levels, setLevels] = useState<number[]>(() => Array(BARS).fill(0));
-  useEffect(() => {
-    if (processing) return;
-    const timer = window.setInterval(() => {
-      const sample = readLevel();
-      setLevels((prev) => [...prev.slice(1), sample]);
-    }, 65);
-    return () => window.clearInterval(timer);
-  }, [readLevel, processing]);
-
-  return (
-    <span className='flex h-5 min-w-0 flex-1 items-center justify-between gap-px'>
-      {levels.map((level, i) => (
-        <span
-          key={i}
-          className={cn(
-            'h-full w-1 bg-current motion-safe:transition-transform motion-safe:duration-100',
-            processing && 'motion-safe:animate-[voice-wave_1.2s_ease-in-out_infinite]',
-          )}
-          style={{
-            transform: `scaleY(${Math.max(0.13, level)})`,
-            animationDelay: `${i * 34}ms`,
-          }}
-        />
-      ))}
-    </span>
-  );
-}
-
-// The recording ends at the caret. These transient strokes never become editor content.
-function TextArrival({ textTarget }: Pick<VoiceRecorderProps, 'textTarget'>) {
-  const row = useRef<HTMLSpanElement>(null);
+// A single hairline. Smooth the mic level, with a quick attack and a softer
+// falloff. The outer ends stay still even on loud syllables.
+function Wave({ readLevel }: Pick<VoiceRecorderProps, 'readLevel'>) {
+  const path = useRef<SVGPathElement>(null);
   useLayoutEffect(() => {
-    if (!row.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const target = textTarget?.();
-    if (!target || target.top < 0 || target.top > window.innerHeight) return;
-    const bars = Array.from(row.current.children);
-    const positions = bars.map((bar) => bar.getBoundingClientRect());
-    const animations = bars.map((bar, i) => {
-      const x = target.left - positions[i].left;
-      const y = target.top - positions[i].top;
-      return bar.animate(
-        [
-          { opacity: 1, transform: 'translate(0,0) rotate(0deg)', easing: 'ease-in' },
-          {
-            offset: 0.5,
-            transform: `translate(${x / 2 - 34}px, ${y * 0.32}px) rotate(-38deg)`,
-            easing: 'ease-out',
-          },
-          { offset: 0.88, opacity: 1 },
-          { opacity: 0, transform: `translate(${x}px, ${y}px) rotate(0deg) scaleY(0.35)` },
-        ],
-        { duration: 460, delay: i * 42 },
-      );
-    });
-    return () => animations.forEach((animation) => animation.cancel());
-  }, []);
+    const line = path.current!;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let frame = 0;
+    let last = performance.now();
+    let level = 0;
+    const draw = (now: number) => {
+      const dt = Math.max(0, now - last);
+      last = now;
+      const sample = readLevel();
+      level += (sample - level) * (1 - Math.exp(-dt / (sample > level ? 35 : 160)));
+      const t = now / 1000;
+      const amplitude = motion.matches ? 0 : 11 * Math.sqrt(level);
+      let d = 'M0 12.5';
+      for (let x = 2; x < 400; x += 2) {
+        const envelope = Math.sin((Math.PI * x) / 400) ** 2;
+        const wave =
+          0.65 * Math.sin(x * 0.14 + t * 9) +
+          0.25 * Math.sin(x * 0.21 + t * 5) +
+          0.1 * Math.sin(x * 0.32 + t * 12);
+        d += ` L${x} ${(12.5 + amplitude * envelope * wave).toFixed(2)}`;
+      }
+      line.setAttribute('d', d + ' L400 12.5');
+      if (!motion.matches) frame = requestAnimationFrame(draw);
+    };
+    const start = () => {
+      cancelAnimationFrame(frame);
+      draw(performance.now());
+    };
+    start();
+    motion.addEventListener('change', start);
+    return () => {
+      cancelAnimationFrame(frame);
+      motion.removeEventListener('change', start);
+    };
+  }, [readLevel]);
+
   return (
-    <span
-      aria-hidden
-      ref={row}
-      className='absolute inset-x-0 bottom-full flex items-center justify-center gap-1'
+    <svg
+      viewBox='0 0 400 24'
+      preserveAspectRatio='none'
+      className='h-6 w-full [mask-image:linear-gradient(90deg,transparent,black_18%,black_82%,transparent)]'
+      fill='none'
+      stroke='currentColor'
     >
-      {[4, 8, 14, 7, 11, 6, 12, 8, 4].map((height, i) => (
-        <span key={i} className='w-0.5 bg-textColor opacity-0' style={{ height }} />
-      ))}
-    </span>
+      <path ref={path} strokeWidth='1' vectorEffect='non-scaling-stroke' />
+    </svg>
   );
 }
 
@@ -115,7 +93,6 @@ export function VoiceRecorder({
   onStart,
   onStop,
   onCancel,
-  textTarget,
 }: VoiceRecorderProps) {
   const active = phase !== 'idle' && phase !== 'done';
   const processing = phase === 'transcribing';
@@ -174,8 +151,8 @@ export function VoiceRecorder({
     // Near the screen edge a full rightward swipe is impossible. Up also locks.
     const dx = e.clientX - press.x;
     const right = Math.min(SLIDE, Math.max(14, (window.innerWidth - press.x) * 0.7));
-    const delta = dx < 0 ? dx / SLIDE : dx / right;
-    if (press.y - e.clientY >= SLIDE && Math.abs(dx) < SLIDE) return lock();
+    const dy = press.y - e.clientY;
+    const delta = dy > Math.abs(dx) ? dy / SLIDE : dx < 0 ? dx / SLIDE : dx / right;
     if (delta >= 1) lock();
     else setPull(Math.max(-1, delta));
   };
@@ -185,7 +162,7 @@ export function VoiceRecorder({
     onCancel();
   };
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
-    if (e.key === 'ArrowRight' && held.current) {
+    if ((e.key === 'ArrowRight' || e.key === 'ArrowUp') && held.current) {
       e.preventDefault();
       lock();
     }
@@ -205,37 +182,24 @@ export function VoiceRecorder({
         : discard
           ? 'release to cancel'
           : 'release to transcribe';
+  const recording = phase === 'recording';
+  const nearLimit = maxSeconds !== undefined && seconds >= maxSeconds - 30;
   return (
     <div
       className={cn(
-        'pointer-events-none relative h-11 w-full max-w-72 md:h-8',
-        align === 'end' ? 'ml-auto' : 'mx-auto',
+        'pointer-events-none relative h-11 w-full md:h-10',
+        'bg-textColor motion-safe:transition-[clip-path] motion-safe:duration-[260ms] motion-safe:ease-[cubic-bezier(.2,0,0,1)]',
+        active
+          ? '[clip-path:inset(0)]'
+          : align === 'end'
+            ? '[clip-path:inset(0_0_0_calc(100%_-_44px))] md:[clip-path:inset(0_0_0_calc(100%_-_40px))]'
+            : '[clip-path:inset(0_calc(50%_-_22px))] md:[clip-path:inset(0_calc(50%_-_20px))]',
+        align === 'center' && 'mx-auto max-w-96',
       )}
     >
       <span className='sr-only' role='status'>
         {active ? status : phase === 'done' ? 'text inserted' : ''}
       </span>
-      {phase === 'done' && <TextArrival textTarget={textTarget} />}
-      {phase === 'recording' && (
-        <span
-          aria-hidden
-          style={{ transform: `translateX(${pull * 6}px)` }}
-          className='absolute inset-x-0 bottom-full flex justify-between bg-bgColor px-2 py-1 text-micro text-labelColor motion-safe:animate-[voice-in_200ms_ease-out] motion-safe:transition-transform motion-safe:duration-100'
-        >
-          {locked ? (
-            <span className='mx-auto'>tap to finish</span>
-          ) : (
-            <>
-              <span className={cn(discard && 'font-bold text-error')}>
-                {discard ? 'release to cancel' : '‹ cancel'}
-              </span>
-              <span className={cn(pull > 0 && 'font-bold text-textColor')}>
-                {align === 'end' ? 'lock ↑' : 'lock ›'}
-              </span>
-            </>
-          )}
-        </span>
-      )}
       <Button
         aria-label={
           !active ? 'dictate' : locked && phase === 'recording' ? 'stop dictation' : status
@@ -261,74 +225,78 @@ export function VoiceRecorder({
           } else if (locked && phase === 'recording') onStop();
         }}
         className={cn(
-          'pointer-events-auto absolute inset-y-0 right-0 touch-none select-none overflow-hidden bg-textColor text-bgColor focus-visible:outline-bgColor! focus-visible:-outline-offset-2! [-webkit-touch-callout:none]',
-          'motion-safe:transition-[width,scale] motion-safe:duration-[320ms,100ms] motion-safe:ease-[cubic-bezier(.2,.8,.2,1)] motion-safe:active:scale-[.97]',
+          'pointer-events-auto absolute inset-y-0 right-0 touch-none select-none text-bgColor focus-visible:outline-bgColor! focus-visible:-outline-offset-2! [-webkit-touch-callout:none] press:translate-y-0! press:bg-transparent!',
           align === 'center' && 'left-0 mx-auto',
-          active ? 'w-full' : 'w-11 hover:bg-labelColor md:w-8',
+          active ? 'w-full' : 'w-11 hover:bg-bgColor/10 md:w-10',
         )}
       >
-        <span
-          aria-hidden
-          className={cn(
-            'absolute inset-0 m-auto grid size-8 place-items-center motion-safe:transition-[scale,opacity,filter] motion-safe:duration-200',
-            active && 'scale-75 opacity-0 blur-[3px]',
-          )}
-        >
-          <Glyph name='mic' />
-        </span>
-        {active && (
+        {!active ? (
+          <span className='grid h-full place-items-center motion-safe:animate-[voice-in_160ms_ease-out]'>
+            <Glyph name='mic' />
+          </span>
+        ) : (
           <span
             aria-hidden
-            className='flex h-full items-center gap-3 whitespace-nowrap px-3 motion-safe:animate-[voice-in_200ms_ease-out]'
+            className='flex h-full items-center gap-3 whitespace-nowrap pl-14 md:gap-4 md:pl-15 motion-safe:animate-[voice-in_180ms_70ms_both]'
           >
-            {phase === 'requesting' ? (
-              <span className='flex-1 text-control'>waiting for microphone</span>
-            ) : (
-              <>
+            {recording && (
+              <span className='flex items-center gap-2.5 tabular-nums'>
                 <span
-                  className={cn(
-                    'flex shrink-0 items-center gap-2 tabular-nums',
-                    (locked || processing) && 'pl-8',
-                  )}
-                >
-                  {!processing &&
-                    (locked ? (
-                      <Glyph name='lock' className='size-4' />
-                    ) : (
-                      <span className='size-2 bg-error' />
-                    ))}
-                  {time(seconds)}
-                  {!processing && maxSeconds && (
-                    <span className='-ml-1 text-micro opacity-75'>/ {time(maxSeconds)}</span>
-                  )}
-                </span>
-                {processing && <span className='text-control'>transcribing</span>}
-                <Wave readLevel={readLevel} processing={processing} />
-                {locked ? (
-                  <span className='size-3 bg-current' />
-                ) : (
-                  pull !== 0 && (
-                    <Glyph
-                      name={pull < 0 ? 'close' : 'lock'}
-                      className={cn('size-4', discard && 'text-error')}
-                      style={{
-                        opacity: Math.abs(pull),
-                        transform: `scale(${0.7 + Math.abs(pull) * 0.5})`,
-                      }}
-                    />
-                  )
+                  data-voice-rec
+                  className='size-2 shrink-0 rounded-full bg-error motion-safe:animate-pulse'
+                />
+                {time(seconds)}
+                {nearLimit && (
+                  <span className='-ml-1 text-control opacity-75'>/ {time(maxSeconds)}</span>
                 )}
-              </>
+              </span>
+            )}
+            {processing || phase === 'requesting' ? (
+              <span className='flex-1 pr-14 text-control md:pr-15'>{status}</span>
+            ) : (
+              <span className='relative flex min-w-0 flex-1 items-center'>
+                {discard ? (
+                  <span className='w-full text-center text-control'>release to cancel</span>
+                ) : (
+                  <Wave readLevel={readLevel} />
+                )}
+              </span>
+            )}
+            {recording && (
+              <span className='relative flex h-full w-12 shrink-0 items-center justify-center before:absolute before:left-0 before:h-5 before:w-px before:bg-bgColor/25'>
+                <span
+                  className='absolute inset-0 bg-bgColor motion-safe:transition-opacity motion-safe:duration-100'
+                  style={{ opacity: Math.max(pull, 0) * 0.3 }}
+                />
+                {locked ? (
+                  <span className='size-3 bg-current motion-safe:animate-[voice-in_160ms_ease-out]' />
+                ) : (
+                  <>
+                    <Arrow className={cn('size-3', align === 'center' && 'rotate-90')} />
+                    <Glyph name='lock' className='size-5' />
+                  </>
+                )}
+              </span>
             )}
           </span>
         )}
       </Button>
-      {active && (locked || processing || phase === 'requesting') && (
+      {active && (
         <Button
           aria-label='cancel dictation'
+          title='Cancel dictation'
           onPointerDown={(e: PointerEvent) => e.preventDefault()}
           onClick={onCancel}
-          className='pointer-events-auto absolute inset-y-0 left-0 motion-safe:animate-[voice-in_200ms_120ms_both] grid w-11 place-items-center text-bgColor hover:bg-labelColor focus-visible:outline-bgColor! focus-visible:-outline-offset-2!'
+          style={{
+            backgroundColor:
+              pull < 0
+                ? `color-mix(in srgb, var(--color-error) ${-pull * 100}%, transparent)`
+                : undefined,
+          }}
+          className={cn(
+            'pointer-events-auto absolute inset-y-0 left-0 grid w-11 place-items-center text-bgColor before:absolute before:right-0 before:h-5 before:w-px before:bg-bgColor/25 hover:bg-bgColor/15 focus-visible:outline-bgColor! focus-visible:-outline-offset-2! motion-safe:animate-[voice-in_180ms_100ms_both]',
+            discard && 'text-textColor!',
+          )}
         >
           <Glyph name='close' />
         </Button>

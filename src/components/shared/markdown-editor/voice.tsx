@@ -2,7 +2,7 @@ import { abortableAdminService } from 'api/api';
 import { useSnackBarStore } from 'lib/stores/store';
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Close, Text, type VoicePhase } from 'ui';
+import { Button, Close, type VoicePhase } from 'ui';
 
 /** Audio stays in memory. TranscribeVoice accepts a 16 kHz mono PCM WAV, never an attachment. */
 export const VOICE_MAX_SECONDS = 300;
@@ -156,7 +156,7 @@ export function useVoiceInput(insert: (md: string) => void, undoInsert: () => vo
       undoInsert();
       setPhase('idle');
     },
-    close: () => setPhase('idle'),
+    close: useCallback(() => setPhase('idle'), []),
   };
 }
 
@@ -179,41 +179,23 @@ export function VoiceBar({
   keepFocus: object;
 }) {
   if (voice.phase !== 'done') return null;
-  const cell = 'min-h-11 px-3 text-micro md:min-h-8';
+  const cell = 'min-h-11 min-w-11 px-2 text-control hover:bg-pageBg md:min-h-10';
   return (
-    <div className='flex flex-col border-t border-hairline'>
-      <div className='flex items-center gap-3 pl-3'>
-        <span className='flex-1' />
-        <Button
-          type='button'
-          variant='default'
-          aria-pressed={voice.showRaw}
-          {...keepFocus}
-          onClick={voice.toggleRaw}
-          className={cn(cell, voice.showRaw && 'bg-pageBg')}
-        >
-          raw
-        </Button>
-        <Button
-          type='button'
-          variant='default'
-          {...keepFocus}
-          onClick={voice.undo}
-          className={cell}
-        >
-          undo
-        </Button>
-        <Close {...keepFocus} onClick={voice.close} />
-      </div>
-      {voice.showRaw && (
-        <Text
-          size='small'
-          component='p'
-          className='whitespace-pre-wrap border-t border-hairline px-3 py-2'
-        >
-          {voice.raw}
-        </Text>
-      )}
+    <div className='flex shrink-0 items-center motion-safe:animate-[voice-in_180ms_ease-out]'>
+      <Button
+        type='button'
+        variant='default'
+        aria-pressed={voice.showRaw}
+        {...keepFocus}
+        onClick={voice.toggleRaw}
+        className={cn(cell, voice.showRaw && 'bg-pageBg')}
+      >
+        raw
+      </Button>
+      <Button type='button' variant='default' {...keepFocus} onClick={voice.undo} className={cell}>
+        undo
+      </Button>
+      <Close aria-label='dismiss dictation controls' {...keepFocus} onClick={voice.close} />
     </div>
   );
 }

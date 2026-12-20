@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { pendingVoiceMask, scramble } from 'lib/scramble-text';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ChecklistEditor,
   CheckboxCommon,
@@ -297,10 +298,31 @@ function ChecklistDemo() {
 function VoiceRecorderDemo() {
   const [phase, setPhase] = useState<VoicePhase>('idle');
   const [seconds, setSeconds] = useState(0);
-  const target = useRef<HTMLSpanElement>(null);
-  const sample = useRef(0);
+  const [label, setLabel] = useState('');
+  useEffect(() => {
+    if (phase !== 'transcribing' && phase !== 'done') return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (phase === 'transcribing') {
+      setLabel(reduced ? '…' : pendingVoiceMask());
+      if (reduced) return;
+      const id = window.setInterval(() => setLabel(pendingVoiceMask()), 80);
+      return () => clearInterval(id);
+    }
+    const target = 'Check the sleeve length before cutting.';
+    if (reduced) {
+      setLabel(target);
+      return;
+    }
+    let frame = 0;
+    setLabel(scramble(target, 0));
+    const id = window.setInterval(() => {
+      setLabel(scramble(target, ++frame / 10));
+      if (frame === 10) clearInterval(id);
+    }, 40);
+    return () => clearInterval(id);
+  }, [phase]);
   const readLevel = useCallback(() => {
-    const t = sample.current++ / 4;
+    const t = performance.now() / 190;
     return Math.abs(Math.sin(t * 0.6) * Math.sin(t * 1.7));
   }, []);
   useEffect(() => {
@@ -315,9 +337,9 @@ function VoiceRecorderDemo() {
   }, [phase]);
   return (
     <div className='flex flex-col items-center gap-8 py-3'>
-      <span ref={target} className='text-center text-textBaseSize'>
-        {phase === 'done'
-          ? 'Check the sleeve length before cutting.'
+      <span data-voice-demo className='text-center text-textBaseSize'>
+        {phase === 'done' || phase === 'transcribing'
+          ? label
           : 'Hold to dictate or tap to lock. Simulated audio.'}
       </span>
       <VoiceRecorder
@@ -330,7 +352,6 @@ function VoiceRecorderDemo() {
         }}
         onCancel={() => setPhase('idle')}
         onStop={() => setPhase('transcribing')}
-        textTarget={() => target.current?.getBoundingClientRect()}
       />
     </div>
   );

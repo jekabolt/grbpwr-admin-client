@@ -461,10 +461,12 @@ arbitrary value to cross page layers.
 - `ToggleSwitch`: the square slides and fills in 160ms `cubic-bezier(0.2, 0, 0, 1)`; held down it
   stretches to 12×8 against its own edge in 100ms; disabled never stretches; nothing moves before
   the first press.
-- `VoiceRecorder` opens from a square mic into a waveform over 320ms. Hold and release to
-  transcribe, slide left to cancel, or slide right or up to lock. A tap also locks. During
-  transcription the trace sweeps. On success nine strokes travel to the caret in 460ms each,
-  spaced 42ms apart. The editor keeps the text editable throughout.
+- `VoiceRecorder` opens from the mic across the toolbar in 260ms. The elapsed time and pulsing
+  red dot sit between cancel and a single 1px wave driven by the microphone level.
+  Release to transcribe, slide left to cancel, or slide up or right to lock. Tapping also locks.
+  Six random characters mark the caret while the length is unknown. Once the transcript arrives,
+  the words resolve over ten 40ms frames. Reduced motion keeps the recording indicator steady
+  and shows the transcript immediately.
 - `PictureBusy` uses 1.8s scan and 2.4s wipe loops to distinguish read from cut work. Selected
   annotation callouts use the 1.6s breathing halo.
 - `prefers-reduced-motion` removes the transition or leaves an equivalent static state. The

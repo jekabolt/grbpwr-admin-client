@@ -20,10 +20,18 @@ test('hold, slide to discard or lock, then insert text', async ({ page }) => {
   await page.mouse.move(x + 80, y);
   await page.mouse.up();
   await expect(stop).toBeVisible();
+  const wave = stop.locator('path[vector-effect="non-scaling-stroke"]');
+  await expect(wave).toHaveAttribute('stroke-width', '1');
+  const firstFrame = await wave.getAttribute('d');
+  await expect.poll(() => wave.getAttribute('d')).not.toBe(firstFrame);
+  const dot = page.locator('[data-voice-rec]');
+  await expect(dot).toHaveCSS('animation-name', 'pulse');
   await page.keyboard.press('Escape');
+  await expect(dot).toHaveCount(0);
   await mic.click();
   await stop.click();
   await expect(page.getByRole('button', { name: 'transcribing' })).toBeVisible();
+  await expect(page.locator('[data-voice-demo]')).toHaveText(/^[a-zA-Z0-9]{6}$/);
   await expect(page.getByText('Check the sleeve length before cutting.')).toBeVisible();
   await mic.focus();
   await page.keyboard.down('Space');
@@ -31,6 +39,11 @@ test('hold, slide to discard or lock, then insert text', async ({ page }) => {
   await page.keyboard.up('Space');
   await expect(stop).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(mic).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mic.click();
+  await expect(dot).toHaveCSS('animation-name', 'none');
+  await page.getByRole('button', { name: 'cancel dictation' }).click();
   await expect(mic).toBeVisible();
 });
 
@@ -68,8 +81,11 @@ test('task dictation sends a WAV, inserts markdown at the selection and undoes i
   await mic.hover();
   await page.mouse.down();
   await expect(page.getByText(/^0:01/)).toBeVisible();
+  await expect(page.locator('[data-voice-rec]')).toHaveCSS('animation-name', 'pulse');
   await page.mouse.up();
   await expect(field.locator('strong')).toHaveText('Манжета');
+  await expect(field.locator('.voice-reveal')).toHaveCount(0);
+  expect((await mic.boundingBox())?.y).toBe(box.y);
   expect(wav?.toString('ascii', 0, 4)).toBe('RIFF');
   expect(wav?.readUInt32LE(24)).toBe(16000);
   await expect(field).toHaveText('Sleeve: Манжета');
@@ -84,12 +100,16 @@ test('task dictation sends a WAV, inserts markdown at the selection and undoes i
   const request = page.waitForRequest('**/api/admin/ai/voice');
   await page.getByRole('button', { name: 'stop dictation' }).click();
   await request;
+  await expect(field.locator('.voice-wait')).toHaveAttribute('data-voice-mask', /^[a-zA-Z0-9]{6}$/);
+  await expect(field).toHaveText('Sleeve:');
+  await expect(page.locator('[data-voice-rec]')).toHaveCount(0);
   const aborted = page.waitForEvent('requestfailed', {
     predicate: (r) => r.url().endsWith('/api/admin/ai/voice'),
   });
   await page.getByRole('button', { name: 'cancel dictation' }).click();
   finish!();
   await aborted;
+  await expect(field.locator('.voice-wait')).toHaveCount(0);
   await expect(mic).toBeVisible();
   await expect(field).toHaveText('Sleeve:');
 });

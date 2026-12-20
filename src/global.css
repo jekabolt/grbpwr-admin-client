@@ -739,13 +739,6 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
   );
 }
 
-/* Audio already captured. Sweep the frozen trace while waiting for the transcript. */
-@keyframes voice-wave {
-  0%, 100% { transform: scaleY(0.13); }
-  24% { transform: scaleY(0.72); }
-  48% { transform: scaleY(0.13); }
-}
-
 @keyframes voice-in {
   from {
     opacity: 0;
@@ -757,4 +750,21 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
     scale: 1;
     filter: blur(0);
   }
+}
+
+/* Transcription previews never replace text nodes in the editable document. */
+.voice-wait::before {
+  content: attr(data-voice-mask);
+  color: var(--color-labelColor);
+}
+.voice-reveal {
+  position: relative;
+  color: transparent;
+}
+.voice-reveal::before {
+  position: absolute;
+  inset-inline-start: 0;
+  content: attr(data-voice-mask);
+  color: var(--color-textColor);
+  pointer-events: none;
 }

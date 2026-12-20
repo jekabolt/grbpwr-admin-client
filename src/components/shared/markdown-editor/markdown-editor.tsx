@@ -58,6 +58,7 @@ import { markdownExtensions, MdFileLink, MdImage, MdToken } from './extensions';
 import { useMentionSource } from './use-mention';
 import { MentionPopup, mentionKeyDown, refreshMentions } from './mention';
 import { docToMd, fromEditor, mdToDoc, type JSONNode } from './md-convert';
+import { useVoicePreview, useVoiceAnimation } from './voice-preview';
 import { useVoiceInput, voiceSupported, VoiceBar, VOICE_MAX_SECONDS } from './voice';
 
 /**
@@ -307,6 +308,7 @@ export function MarkdownEditor({
     [],
   );
 
+  const preview = useVoicePreview();
   const editor = useEditor({
     extensions,
     content: mdToDoc(value),
@@ -314,6 +316,7 @@ export function MarkdownEditor({
     immediatelyRender: true,
     shouldRerenderOnTransaction: false,
     editorProps: {
+      decorations: (state) => preview.draw.current(state),
       attributes: { 'aria-label': ariaLabel, 'aria-multiline': 'true', role: 'textbox' },
       // Полоса прилипает к низу экрана: каретку держим выше неё, иначе строка набора уходит под полосу.
       scrollThreshold: { top: 0, right: 0, bottom: CARET_CLEARANCE, left: 0 },
@@ -413,11 +416,24 @@ export function MarkdownEditor({
     (md) => {
       if (!editor || editor.isDestroyed) return;
       editor.view.dispatch(closeHistory(editor.state.tr));
+      const from = editor.state.selection.from;
       insertMarkdown(md);
+      const { doc, selection } = editor.state;
+      preview.inserted.current = { doc, from: Math.min(from, selection.to), to: selection.to };
       editor.view.dispatch(closeHistory(editor.state.tr));
     },
     () => editor?.commands.undo(),
   );
+  useVoiceAnimation(editor, voice.phase, preview);
+  // A later edit owns the next undo step. Retire the voice actions as soon as it happens.
+  useEffect(() => {
+    if (!editor || voice.phase !== 'done') return;
+    const dismiss = () => voice.close();
+    editor.on('update', dismiss);
+    return () => {
+      editor.off('update', dismiss);
+    };
+  }, [editor, voice.phase, voice.close]);
   const canDictate = voiceSupported() && !disabled;
   const dictating = voice.phase !== 'idle' && voice.phase !== 'done';
   useEffect(() => {
@@ -582,7 +598,7 @@ export function MarkdownEditor({
             />
             <MentionPopup ui={mention.ui} />
             {st?.table && focused && <TableCellMenu editor={editor} boxRef={textBoxRef} />}
-            {st?.empty && placeholder && (
+            {st?.empty && voice.phase !== 'transcribing' && placeholder && (
               <Text
                 size='small'
                 variant='label'
@@ -618,7 +634,7 @@ export function MarkdownEditor({
               <>
                 <div
                   className={cn(
-                    'relative flex items-center pl-1 pr-3 md:pr-1',
+                    '@container relative flex items-center pl-1',
                     !docked && 'border-t border-hairline',
                   )}
                 >
@@ -670,26 +686,33 @@ export function MarkdownEditor({
                         aria-pressed={!!t.on}
                         {...KEEP_FOCUS}
                         onClick={t.run}
-                        className={cn(TOOL, t.on && TOOL_ON)}
+                        className={cn(
+                          TOOL,
+                          t.on && TOOL_ON,
+                          voice.phase === 'done' && '@max-lg:hidden',
+                        )}
                       >
                         <Glyph name={t.glyph} />
                       </Button>
                     ))}
                   </div>
+                  <VoiceBar voice={voice} keepFocus={KEEP_FOCUS} />
                   {canDictate && (
-                    <div className='ml-4 h-11 w-11 shrink-0 md:h-8 md:w-8'>
-                      <div className='pointer-events-none absolute inset-y-0 left-1 right-3 md:right-1'>
-                        <VoiceRecorder
-                          {...voice}
-                          align='end'
-                          maxSeconds={VOICE_MAX_SECONDS}
-                          textTarget={() => editor.view.coordsAtPos(editor.state.selection.to)}
-                        />
+                    <div className='ml-3 h-11 w-11 shrink-0 md:h-10 md:w-10'>
+                      <div className='pointer-events-none absolute inset-0'>
+                        <VoiceRecorder {...voice} align='end' maxSeconds={VOICE_MAX_SECONDS} />
                       </div>
                     </div>
                   )}
                 </div>
-                <VoiceBar voice={voice} keepFocus={KEEP_FOCUS} />
+                {voice.phase === 'done' && voice.showRaw && (
+                  <Text
+                    component='p'
+                    className='max-h-32 overflow-y-auto whitespace-pre-wrap border-t border-hairline px-3 py-2'
+                  >
+                    {voice.raw}
+                  </Text>
+                )}
               </>
             )}
           </div>
