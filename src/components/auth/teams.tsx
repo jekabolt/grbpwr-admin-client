@@ -4,7 +4,7 @@ import { deviceGeneration, readAuthToken, writeAuthToken } from 'api/auth-header
 import type { ListMyTeamsResponse, TeamRef } from 'api/proto-http/auth';
 import { isTokenExpired } from 'components/login/protectedRoute';
 import { EntryPage } from 'components/public-site/entry-page';
-import { goToUrl, teamUrl } from 'lib/host';
+import { goToUrl } from 'lib/host';
 import { type ChangeEvent, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AddDoor, Loader, Text, Tile, Tiles } from 'ui';
@@ -15,7 +15,6 @@ import { isFullSignIn, isLimitedRoot, keptRoot, markLimitedRoot, rememberRootNex
 import {
   COOKIES_REQUIRED,
   handoffTarget,
-  handoffUrl,
   isNoCookies,
   requireHandshake,
   takeHandshake,
@@ -387,7 +386,7 @@ async function exchangeOnce(
     const h = await authService.IssueHandoff({ teamSlug: enter, challenge: next.challenge });
     return {
       kind: 'enter',
-      url: h.code ? handoffUrl(enter, h.code, next) : h.url || teamUrl(enter),
+      url: handoffTarget(enter, h, next),
     };
   } catch (e) {
     return { kind: 'error', note: isNoCookies(e) ? COOKIES_REQUIRED : 'link expired' };

@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { errStatus } from './api-error';
 import { FROM_ENTER, parseEnter } from './enter';
-import { handoffUrl, requireHandshake } from './handshake';
+import { handoffTarget, requireHandshake } from './handshake';
 import { RootWaiting } from './teams';
 
 /**
@@ -33,7 +33,13 @@ export function EnterTeam() {
     void requireHandshake()
       .then(async (hs) => {
         const r = await authService.IssueHandoff({ teamSlug: req.team, challenge: hs.challenge });
-        if (live) goToUrl(r.code ? handoffUrl(req.team, r.code, hs, req.next, FROM_ENTER) : back);
+        // no code: back to that page, which shows its own log in (the server's address is not used)
+        if (live)
+          goToUrl(
+            r.code
+              ? handoffTarget(req.team, { code: r.code }, hs, { next: req.next, from: FROM_ENTER })
+              : back,
+          );
       })
       .catch((e: unknown) => {
         // a root session the server no longer knows (a log out elsewhere ends them all)

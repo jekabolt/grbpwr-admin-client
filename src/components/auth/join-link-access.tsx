@@ -1,10 +1,10 @@
 import { authService, authServiceWith } from 'api/api';
-import { currentHost, goToUrl, teamUrl } from 'lib/host';
+import { currentHost, goToUrl } from 'lib/host';
 import { type ChangeEvent, useState } from 'react';
 import { ViewSwitch } from 'ui';
 
 import { errMessage } from './api-error';
-import { type Handshake, handoffUrl, requireHandshake } from './handshake';
+import { type Handshake, handoffTarget, requireHandshake } from './handshake';
 import { CODE_LEN, CodeCells, Resend } from './code-cells';
 import { joinErrorWord } from './join-link-error';
 import { ProviderButtons } from './providers';
@@ -75,7 +75,7 @@ export function JoinLinkAccess({
     if (result !== 'joined' && result !== 'already_member') return onResult(state, login);
     const slug = currentHost().slug;
     const h = await root.IssueHandoff({ teamSlug: slug, challenge: hs.challenge });
-    goToUrl(h.code ? handoffUrl(slug, h.code, hs) : h.url || teamUrl(slug));
+    goToUrl(handoffTarget(slug, h, hs));
   };
 
   const signUp = async () => {

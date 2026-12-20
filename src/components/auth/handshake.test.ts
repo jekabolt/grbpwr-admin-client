@@ -238,18 +238,18 @@ describe('handoffTarget', () => {
   const hs = { id: 'h1', challenge: 'c' };
   it('refuses a slug that is not one team address, whatever the answer', () => {
     for (const slug of ['', 'a/b', 'a.b', 'me@evil', 'evil.example/x', 'A', '-x'])
-      expect(() => handoffTarget(slug, { code: 'K', url: `https://${BASE}/` }, hs, h)).toThrow(
-        'no team',
-      );
+      expect(() =>
+        handoffTarget(slug, { code: 'K', url: `https://${BASE}/` }, hs, { host: h }),
+      ).toThrow('no team');
   });
   it('spends a code on the team page with the hand-shake', () => {
-    const url = handoffTarget('vela', { code: 'K' }, hs, h);
+    const url = handoffTarget('vela', { code: 'K' }, hs, { host: h });
     expect(url.startsWith(`https://vela.${BASE}/auth`)).toBe(true);
     expect(url).toContain('code=K');
     expect(url).toContain('hs=h1');
   });
   it("follows the server's address only on this contour, else the team's own", () => {
-    expect(handoffTarget('vela', { url: `https://vela.${BASE}/main` }, hs, h)).toBe(
+    expect(handoffTarget('vela', { url: `https://vela.${BASE}/main` }, hs, { host: h })).toBe(
       `https://vela.${BASE}/main`,
     );
     for (const url of [
@@ -259,6 +259,6 @@ describe('handoffTarget', () => {
       'https://vela.lekalo.studio/',
       '',
     ])
-      expect(handoffTarget('vela', { url }, hs, h)).toBe(`https://vela.${BASE}/`);
+      expect(handoffTarget('vela', { url }, hs, { host: h })).toBe(`https://vela.${BASE}/`);
   });
 });

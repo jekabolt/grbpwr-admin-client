@@ -232,31 +232,26 @@ export function withHandshake(url: string, hs: Handshake | null): string {
   return `${url}${at === url.length - 1 ? '' : '&'}hs=${hs.id}`;
 }
 
-/** The team page that spends hand-off `code` in this browser (hand-shake `hs`). */
-export function handoffUrl(
-  slug: string,
-  code: string,
-  hs: Handshake | null,
-  next = '',
-  from = '',
-): string {
-  return teamUrl(slug, withHandshake(handoffPath(code, next, from), hs));
-}
-
 /**
- * Where an IssueHandoff answer for `slug` leads: its code spent on that team's page, else the
- * server's address when it is one of this contour (contourUrl), else the team's own address. A slug
- * that is not one team address is refused like a team that does not exist.
+ * Where an IssueHandoff answer for `slug` leads: its code spent on that team's page (reopening
+ * `next`), else the server's address when it is one of this contour (contourUrl), else the team's
+ * own page `next`. A slug that is not one team address is refused like a team that does not exist.
+ * Every hand-off address is built here.
  */
 export function handoffTarget(
   slug: string,
   answer: { code?: string; url?: string },
   hs: Handshake | null,
-  h: HostInfo = currentHost(),
+  {
+    next = '',
+    from = '',
+    host = currentHost(),
+  }: { next?: string; from?: string; host?: HostInfo } = {},
 ): string {
   if (!isTeamSlug(slug)) throw new Error('no team');
-  if (answer.code) return teamUrl(slug, withHandshake(handoffPath(answer.code), hs), h);
-  return contourUrl(answer.url, h) || teamUrl(slug, '/', h);
+  if (answer.code)
+    return teamUrl(slug, withHandshake(handoffPath(answer.code, next, from), hs), host);
+  return contourUrl(answer.url, host) || teamUrl(slug, next || '/', host);
 }
 
 /**
@@ -264,5 +259,5 @@ export function handoffTarget(
  * `hs` is the hand-shake whose challenge that call carried.
  */
 export function goToHandoff(slug: string, code: string, hs: Handshake | null, from = ''): void {
-  goToUrl(handoffUrl(slug, code, hs, '', from));
+  goToUrl(handoffTarget(slug, { code }, hs, { from }));
 }
