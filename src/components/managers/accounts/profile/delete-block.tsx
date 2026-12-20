@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { authService } from 'api/api';
+import { authService, signOutDevice } from 'api/api';
 import type { MyProfile, TeamRef } from 'api/proto-http/auth';
 import { errMessage } from 'components/auth/api-error';
 import { currentHost, goToUrl, teamUrl } from 'lib/host';
@@ -138,6 +138,9 @@ export function ProfileDelete({
     setRefused('');
     try {
       await authService.DeleteMyAccount({ confirmUsername: username });
+      // the device leaves as with `sign out everywhere`: every address of the contour ends its log in
+      // (the device mark), then this one's token and cache go (onDeleted)
+      await signOutDevice();
       close();
       onDeleted();
     } catch (e) {

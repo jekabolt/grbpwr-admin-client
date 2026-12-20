@@ -178,6 +178,7 @@ export function PasswordInput({
   autoComplete = 'current-password',
   placeholder,
   autoFocus,
+  readOnly,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -185,6 +186,8 @@ export function PasswordInput({
   autoComplete?: string;
   placeholder?: string;
   autoFocus?: boolean;
+  /** Closed while the log in is on its way. */
+  readOnly?: boolean;
 }) {
   const [shown, setShown] = useState(false);
   return (
@@ -197,6 +200,7 @@ export function PasswordInput({
         autoComplete={autoComplete}
         placeholder={placeholder}
         autoFocus={autoFocus}
+        readOnly={readOnly}
         className='pr-12'
         onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
       />

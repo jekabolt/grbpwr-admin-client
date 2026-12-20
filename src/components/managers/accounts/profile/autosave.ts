@@ -9,6 +9,10 @@
 //   one. The same value is not sent again on the next blur when the refusal was about the value
 //   itself (`username taken`); a refusal that was not (`try again`) is retried.
 // - The avatar is written on pick / remove, through the same queue.
+// - The queue belongs to the person signed in when it was made: when the session is someone else's
+//   (another tab logged out and in), nothing more is sent, queued or not.
+// - The names sent alongside are the freshest the page knows (the profile cache), not the ones of
+//   the moment the page opened.
 
 export type NameField = 'firstName' | 'lastName' | 'username';
 export type Names = Record<NameField, string>;
@@ -27,7 +31,7 @@ export interface AutosaveCalls {
 
 export type Outcome =
   | { field: SaveField; ok: true; value: string }
-  | { field: SaveField; ok: false; value: string; message: string };
+  | { field: SaveField; ok: false; value: string; message: string; dropped?: true };
 
 export interface AutosaveOptions {
   /** `@Mira.K` → `mira.k`. */
@@ -38,6 +42,10 @@ export interface AutosaveOptions {
   errorText: (e: unknown) => string;
   /** Every finished write, in order. */
   onDone: (o: Outcome) => void;
+  /** Who is signed in now (the session's person); '' = no one. */
+  who: () => string;
+  /** The freshest names the page knows (the profile cache); null = none. */
+  latest?: () => Names | null;
 }
 
 /** What the server would store for what is typed: names trimmed, the username normalised. */
@@ -66,8 +74,14 @@ export class ProfileAutosave {
   private wanted: Names;
   /** The last value refused for a reason of its own, per field. */
   private refused: Partial<Names> = {};
+  /** The last value the server took, per field, since the queue was made / reset. */
+  private written: Partial<Names> = {};
+  /** The last value the server took, per field, for `saved` (kept across a refetch). */
+  private lastOk: Partial<Names> = {};
   private chain: Promise<void> = Promise.resolve();
   private pending = 0;
+  private readonly owner: string;
+  private dead = false;
 
   constructor(
     saved: Names,
@@ -76,6 +90,13 @@ export class ProfileAutosave {
   ) {
     this.saved = { ...saved };
     this.wanted = { ...saved };
+    this.owner = opts.who();
+  }
+
+  /** Still the person the queue was made for; once not, never again. */
+  private mine(): boolean {
+    if (!this.dead && (!this.owner || this.opts.who() !== this.owner)) this.dead = true;
+    return !this.dead;
   }
 
   /** The values the server holds, as far as this page knows. */
@@ -93,34 +114,41 @@ export class ProfileAutosave {
     this.saved = { ...saved };
     this.wanted = { ...saved };
     this.refused = {};
+    this.written = {};
     return true;
   }
 
   /** Would leaving the field with this text send a write? */
   wouldSend(f: NameField, typed: string): boolean {
+    if (this.dead) return false;
     const v = storedValue(f, typed, this.opts.normalUsername);
     return v !== this.wanted[f] && v !== this.refused[f];
   }
 
   /** Leave a field (blur / Enter): queue a write when the value changed. */
   commit(f: NameField, typed: string): Promise<Outcome> | null {
-    if (!this.wouldSend(f, typed)) return null;
+    if (!this.mine() || !this.wouldSend(f, typed)) return null;
     const value = storedValue(f, typed, this.opts.normalUsername);
     this.wanted[f] = value;
     return this.enqueue(f, value, async () => {
-      const body = { ...this.saved, [f]: value };
+      // the freshest names known, except a field this queue wrote since (the cache may lag)
+      const body: Names = { ...this.saved, ...(this.opts.latest?.() ?? {}), ...this.written };
+      body[f] = value;
       await this.api.updateProfile({
         firstName: body.firstName,
         lastName: body.lastName,
         publicUsername: body.username,
       });
       this.saved[f] = value;
+      this.written[f] = value;
+      this.lastOk[f] = value;
       delete this.refused[f];
     });
   }
 
   /** A new picture (base64) or '' to remove it. */
-  avatar(base64: string): Promise<Outcome> {
+  avatar(base64: string): Promise<Outcome> | null {
+    if (!this.mine()) return null;
     return this.enqueue('avatar', base64, () => this.api.setAvatar({ avatar: base64 }));
   }
 
@@ -130,6 +158,7 @@ export class ProfileAutosave {
    */
   flush(typed: Names, valid: (f: NameField, v: string) => boolean): Promise<Outcome>[] {
     const out: Promise<Outcome>[] = [];
+    if (!this.mine()) return out;
     for (const f of NAME_FIELDS) {
       if (!valid(f, typed[f])) continue;
       const p = this.commit(f, typed[f]);
@@ -138,9 +167,23 @@ export class ProfileAutosave {
     return out;
   }
 
+  /**
+   * `saved` beside a field: only while what is in it is what the server took last, and no newer
+   * write of it is queued.
+   */
+  savedShown(f: NameField, typed: string): boolean {
+    const v = storedValue(f, typed, this.opts.normalUsername);
+    return this.lastOk[f] === v && this.wanted[f] === v && this.saved[f] === v;
+  }
+
   private enqueue(field: SaveField, value: string, write: () => Promise<unknown>) {
     this.pending++;
     const run = this.chain.then(async (): Promise<Outcome> => {
+      // checked again at the moment of sending: the session may have changed while it waited
+      if (!this.mine()) {
+        this.pending--;
+        return { field, ok: false, value, message: '', dropped: true };
+      }
       try {
         await write();
         return { field, ok: true, value };

@@ -1,9 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { authService } from 'api/api';
+import { readAuthToken } from 'api/auth-headers';
 import type { MyProfile } from 'api/proto-http/auth';
 import { errMessage } from 'components/auth/api-error';
+import { tokenClaims } from 'components/auth/bridge';
 import { usePictureDoor } from 'components/managers/library/picker/picture-door';
 import { goodUsername, normalUsername, refusalOf } from 'components/welcome/model';
+import { useSnackBarStore } from 'lib/stores/store';
 import { cn } from 'lib/utility';
 import {
   type ChangeEvent,
@@ -39,6 +42,18 @@ import { Line, myProfileKey, Note } from './parts';
 // name field when it is left or on Enter, the avatar on pick / remove; no `save`, no «are you
 // sure». Specialties belong to a team: the team block. No `log out` here — the header's leaves
 // this device, `devices` ends the rest.
+
+/** The person this tab is signed in as (the token's `uid`; the token itself when it has none). */
+function whoIsSignedIn(): string {
+  const t = readAuthToken();
+  return tokenClaims(t)?.uid || t || '';
+}
+
+const namesOf = (p: MyProfile, handle: string): Names => ({
+  firstName: p.firstName ?? '',
+  lastName: p.lastName ?? '',
+  username: p.publicUsername || handle,
+});
 
 // Round, as in the mockup; the library door, the hatch and the plate inside stay as on beta.
 const SQUARE =
@@ -143,11 +158,7 @@ export function ProfileIdentity({
   onMailOpen: (open: boolean) => void;
 }) {
   const qc = useQueryClient();
-  const server: Names = {
-    firstName: profile.firstName ?? '',
-    lastName: profile.lastName ?? '',
-    username: profile.publicUsername || handle,
-  };
+  const server = namesOf(profile, handle);
   const serverKey = `${server.firstName}|${server.lastName}|${server.username}`;
   const [typed, setTyped] = useState<Names>(server);
   const [notes, setNotes] = useState<Partial<Record<NameField | 'avatar', string>>>({});
@@ -179,12 +190,27 @@ export function ProfileIdentity({
         normalUsername,
         isFinal: (m) => refusalOf(m).field !== '',
         errorText: errMessage,
+        who: whoIsSignedIn,
+        latest: () => {
+          const p = qc.getQueryData<{ profile?: MyProfile }>(myProfileKey)?.profile;
+          return p ? namesOf(p, handle) : null;
+        },
         onDone: (o: Outcome) => {
+          if (!o.ok && o.dropped) return;
           if (o.ok) {
             void qc.invalidateQueries({ queryKey: myProfileKey });
             if (o.field !== 'avatar') void qc.invalidateQueries({ queryKey: ['admins'] });
           }
-          if (!live.current) return;
+          if (!live.current) {
+            // written as the page went: a refusal is still said, with the word it has under the field
+            if (!o.ok) {
+              const r = refusalOf(o.message);
+              useSnackBarStore
+                .getState()
+                .showMessage(r.note === 'bad photo' ? 'bad avatar' : r.note, 'error');
+            }
+            return;
+          }
           if (o.ok) {
             setNotes((n) => ({ ...n, [o.field]: '' }));
             flashRef.current[o.field].flash();
@@ -292,7 +318,10 @@ export function ProfileIdentity({
         </div>
         <div className='flex min-w-0 flex-col'>
           <Line label='first name'>
-            <Saved note={notes.firstName} saved={flashes.firstName.on}>
+            <Saved
+              note={notes.firstName}
+              saved={flashes.firstName.on && queue.current.savedShown('firstName', typed.firstName)}
+            >
               <Input
                 {...field('firstName')}
                 aria-label='first name'
@@ -302,7 +331,10 @@ export function ProfileIdentity({
             </Saved>
           </Line>
           <Line label='last name'>
-            <Saved note={notes.lastName} saved={flashes.lastName.on}>
+            <Saved
+              note={notes.lastName}
+              saved={flashes.lastName.on && queue.current.savedShown('lastName', typed.lastName)}
+            >
               <Input
                 {...field('lastName')}
                 aria-label='last name'
@@ -312,7 +344,10 @@ export function ProfileIdentity({
             </Saved>
           </Line>
           <Line label='username'>
-            <Saved note={notes.username} saved={flashes.username.on}>
+            <Saved
+              note={notes.username}
+              saved={flashes.username.on && queue.current.savedShown('username', typed.username)}
+            >
               <span
                 aria-hidden
                 className='pointer-events-none absolute inset-y-px left-px flex select-none items-center pl-2 text-labelColor'

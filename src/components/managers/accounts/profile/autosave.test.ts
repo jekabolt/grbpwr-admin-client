@@ -27,16 +27,19 @@ function server() {
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-function make(start: Names = START) {
+function make(start: Names = START, latest?: () => Names | null) {
   const s = server();
   const done: Outcome[] = [];
+  const session = { who: 'uid-a' };
   const q = new ProfileAutosave(start, s.api, {
+    who: () => session.who,
+    latest,
     normalUsername,
     isFinal: (m) => refusalOf(m).field !== '',
     errorText: (e) => (e instanceof Error ? e.message : ''),
     onDone: (o) => done.push(o),
   });
-  return { ...s, q, done };
+  return { ...s, q, done, session };
 }
 
 describe('autosave · leaving a field', () => {
@@ -193,5 +196,79 @@ describe('autosave · races', () => {
     await a;
     await b;
     expect(t.avatars).toEqual(['BASE64']);
+  });
+});
+
+describe('autosave · bound to the person', () => {
+  it('a write queued under A is not sent once the tab is B; leaving sends nothing either', async () => {
+    const t = make();
+    const a = t.q.commit('firstName', 'Mira'); // in flight under A
+    const b = t.q.commit('lastName', 'Kolesnikova'); // queued under A
+    await settle();
+    expect(t.calls).toHaveLength(1);
+    t.session.who = 'uid-b'; // another tab logged out and in as B
+    t.calls[0].ok();
+    await a;
+    const o = await b;
+    expect(o).toMatchObject({ ok: false, dropped: true });
+    // the block goes away with text typed under A
+    expect(
+      t.q.flush({ firstName: 'X', lastName: 'Y', username: 'zzz.z' }, () => true),
+    ).toHaveLength(0);
+    expect(t.q.avatar('BASE64')).toBeNull();
+    await settle();
+    expect(t.calls).toHaveLength(1);
+    expect(t.avatars).toEqual([]);
+  });
+
+  it('A → signed out → A again is still not this queue: nothing sent', async () => {
+    const t = make();
+    t.session.who = '';
+    expect(t.q.commit('firstName', 'Mira')).toBeNull();
+    t.session.who = 'uid-a';
+    expect(t.q.commit('firstName', 'Mira')).toBeNull();
+    expect(t.api.updateProfile).not.toHaveBeenCalled();
+  });
+});
+
+describe('autosave · `saved` is the value, not the field', () => {
+  it('shown only while the field holds the value the server took and nothing newer is queued', async () => {
+    const t = make();
+    const a = t.q.commit('firstName', 'Mira');
+    expect(t.q.savedShown('firstName', 'Mira')).toBe(false); // not answered yet
+    await settle();
+    t.calls[0].ok();
+    await a;
+    expect(t.q.savedShown('firstName', 'Mira')).toBe(true);
+    expect(t.q.savedShown('firstName', 'Mir')).toBe(false); // typed on
+    const b = t.q.commit('firstName', 'Mirabel');
+    expect(t.q.savedShown('firstName', 'Mirabel')).toBe(false); // queued, not taken
+    await settle();
+    t.calls[1].no('name_too_long');
+    await b;
+    expect(t.q.savedShown('firstName', 'Mirabel')).toBe(false); // refused is never `saved`
+  });
+});
+
+describe('autosave · the names sent alongside', () => {
+  it('are the freshest the page knows, not the ones it opened with', async () => {
+    let cache: Names | null = { ...START, lastName: 'kolesnikova' }; // another tab wrote it
+    const t = make(START, () => cache);
+    const a = t.q.commit('firstName', 'Mira');
+    await settle();
+    expect(t.calls[0].req).toEqual({
+      firstName: 'Mira',
+      lastName: 'kolesnikova',
+      publicUsername: 'mira.k',
+    });
+    t.calls[0].ok();
+    await a;
+    // the cache still holds the old first name: this queue's own write wins over it
+    cache = { ...START, lastName: 'kolesnikova' };
+    const b = t.q.commit('username', 'mira.kk');
+    await settle();
+    expect(t.calls[1].req.firstName).toBe('Mira');
+    t.calls[1].ok();
+    await b;
   });
 });

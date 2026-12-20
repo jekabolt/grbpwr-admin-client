@@ -6,6 +6,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 
 import { isRefusal } from './api-error';
 import { ProviderButtons } from './providers';
+import { type DeletedLogin, deletedLoginOf } from './deleted-login';
 import { DeletedAccount } from './restore';
 import {
   PasswordInput,
@@ -30,7 +31,7 @@ export function RootLogin({ onSignedIn }: { onSignedIn: () => void }) {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(state?.note ?? '');
-  const [deleted, setDeleted] = useState('');
+  const [deleted, setDeleted] = useState<DeletedLogin | null>(null);
   const login = email.trim();
 
   const signIn = async () => {
@@ -39,13 +40,17 @@ export function RootLogin({ onSignedIn }: { onSignedIn: () => void }) {
     setNote('');
     try {
       const gen = deviceGeneration();
+      const sent = login;
       const r = await authService.SignIn({
-        login,
+        login: sent,
         password,
         target: 'SIGN_IN_TARGET_ROOT',
       });
-      if (r.accountDeletedUntil && !r.token) {
-        setDeleted(r.accountDeletedUntil);
+      // the restore sheet is the sent login's; the password goes from the page at once
+      const d = deletedLoginOf(sent, r);
+      if (d) {
+        setPassword('');
+        setDeleted(d);
         setBusy(false);
         return;
       }
@@ -61,7 +66,7 @@ export function RootLogin({ onSignedIn }: { onSignedIn: () => void }) {
   if (deleted)
     return (
       <EntryPage mode='login'>
-        <DeletedAccount login={login} until={deleted} />
+        <DeletedAccount login={deleted.login} until={deleted.until} />
       </EntryPage>
     );
 
@@ -78,12 +83,14 @@ export function RootLogin({ onSignedIn }: { onSignedIn: () => void }) {
             autoComplete='username'
             autoCapitalize='none'
             autoFocus
+            readOnly={busy}
             onChange={(e: ChangeEvent<HTMLInputElement>) => setEmail(e.target.value)}
           />
         </SheetRow>
         <SheetRow label='password' htmlFor='password'>
           <PasswordInput
             value={password}
+            readOnly={busy}
             onChange={(v) => {
               setPassword(v);
               if (note === 'wrong password') setNote('');

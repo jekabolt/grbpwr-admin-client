@@ -84,7 +84,8 @@ function ProfileTabs({
           onChange={setTab}
           className={TAB_STRIP}
         />
-        {tab === 'profile' && (
+        {/* kept mounted on the other tabs: a write refused while away is under its field on return */}
+        <div className={cn('flex flex-col gap-3', tab !== 'profile' && 'hidden')}>
           <>
             <ProfileIdentity
               profile={p}
@@ -101,7 +102,7 @@ function ProfileTabs({
               }}
             />
           </>
-        )}
+        </div>
         {tab === 'sign in' && <ProfileSignIn profile={p} />}
         {tab === 'devices' && <ProfileSessions onSignedOut={onOut} />}
         {tab === 'teams' && (
