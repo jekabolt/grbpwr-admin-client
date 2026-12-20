@@ -51,9 +51,9 @@ export function bridgePath(code: string): string {
 /**
  * After a root code was spent: which session the root keeps. `same`: the stored session is this
  * person's and lasts longer (a 30-day root must not turn into the bridge's hour) → kept. `other`:
- * the stored session is someone else's and the code was not this browser's (a provider's return,
- * no hand-shake) → kept, a planted link cannot switch the account. `fresh`: the new token. Whose a
- * token is comes from the tokens, never from the address.
+ * the stored session is someone else's (even an expired one) and the code was not bound to this
+ * browser → kept, a planted link cannot switch the account. `fresh`: the new token. Whose a token
+ * is comes from the tokens, never from the address; the owner is compared before the expiry.
  */
 export function keptRoot(
   stored: string | null,
@@ -62,11 +62,11 @@ export function keptRoot(
   nowMs = Date.now(),
 ): 'same' | 'other' | 'fresh' {
   const s = tokenClaims(stored);
-  if (!s || s.exp * 1000 <= nowMs + 60_000) return 'fresh';
+  if (!s) return 'fresh';
   const f = tokenClaims(fresh);
-  if (!f) return 'fresh';
-  if (s.uid === f.uid) return s.exp >= f.exp ? 'same' : 'fresh';
-  return bound ? 'fresh' : 'other';
+  if (!f || s.uid !== f.uid) return bound ? 'fresh' : 'other';
+  if (s.exp * 1000 <= nowMs + 60_000) return 'fresh';
+  return s.exp >= f.exp ? 'same' : 'fresh';
 }
 
 const LIMITED_KEY = 'lekalo.root.limited';

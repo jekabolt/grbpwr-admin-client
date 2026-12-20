@@ -62,6 +62,20 @@ describe('the teams bridge', () => {
     expect(keptRoot(mine, theirs, true, NOW)).toBe('fresh');
   });
 
+  it('break the lock: the owner is compared before the expiry', () => {
+    // another person's ended session still says whose browser this is: an unbound code keeps it
+    const endedMine = token({ uid: 301, exp: inSeconds(-1) });
+    const theirs = token({ uid: 999, exp: inSeconds(3600) });
+    expect(keptRoot(endedMine, theirs, false, NOW)).toBe('other');
+    expect(keptRoot(endedMine, theirs, true, NOW)).toBe('fresh');
+    // an answer whose owner cannot be read never replaces an unbound browser's session
+    expect(keptRoot(endedMine, 'not-a-token', false, NOW)).toBe('other');
+    // the same person's ended session: the fresh one
+    expect(keptRoot(endedMine, token({ uid: 301, exp: inSeconds(3600) }), false, NOW)).toBe(
+      'fresh',
+    );
+  });
+
   it("knows the root session that came from a team's teams link", () => {
     const store = new Map<string, string>();
     const storage = {

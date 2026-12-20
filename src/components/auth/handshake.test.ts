@@ -1,11 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  clearSignupStart,
   cookieDomain,
   type CookieJar,
   handoffVerifier,
+  markProviderStart,
+  markSignupStart,
+  resetTaken,
+  signupStarted,
   startHandshake,
   takeHandshake,
+  takeProviderStart,
+  validChallenge,
+  validVerifier,
   withHandshake,
 } from './handshake';
 
@@ -122,5 +130,62 @@ describe('a team host spending a hand-off', () => {
     expect(handoffVerifier({ code: 'c', hs: 'ours', from: 'enter' }, take, true)).toBe('');
     // a person who chose a team in the root's list after the log out is let in
     expect(handoffVerifier({ code: 'c', hs: 'ours', from: '' }, take, true)).toBe('v'.repeat(43));
+  });
+});
+
+describe('a provider sign-in started in this browser', () => {
+  beforeEach(() => resetTaken());
+
+  it('marks the start for ten minutes; the return takes the mark once', () => {
+    const jar = fakeJar();
+    markProviderStart(jar);
+    expect(jar.writes[0]).toMatch(/^lk_pv=[0-9a-f]{32}; /);
+    expect(jar.writes[0]).toContain('Max-Age=600');
+    expect(jar.writes[0]).toContain('SameSite=Lax');
+    expect(takeProviderStart(jar)).toBe(true);
+    expect(jar.read()).not.toContain('lk_pv');
+    // the same page asking again gets the same answer; the next page load finds nothing
+    expect(takeProviderStart(jar)).toBe(true);
+    resetTaken();
+    expect(takeProviderStart(jar)).toBe(false);
+  });
+
+  it('break the lock: a return this browser never started is not ours', () => {
+    const jar = fakeJar();
+    expect(takeProviderStart(jar)).toBe(false);
+    resetTaken();
+    // a planted mark of the wrong shape is no mark either
+    jar.write('lk_pv=1; Path=/');
+    expect(takeProviderStart(jar)).toBe(false);
+  });
+});
+
+describe('a registration sent from this browser', () => {
+  it('marks the browser for the letter (a day) until a confirmation signs in', () => {
+    const jar = fakeJar();
+    expect(signupStarted(jar)).toBe(false);
+    markSignupStart(jar);
+    expect(jar.writes[0]).toMatch(/^lk_su=[0-9a-f]{32}; /);
+    expect(jar.writes[0]).toContain('Max-Age=86400');
+    expect(signupStarted(jar)).toBe(true);
+    clearSignupStart(jar);
+    expect(signupStarted(jar)).toBe(false);
+    jar.write('lk_su=yes; Path=/');
+    expect(signupStarted(jar)).toBe(false);
+  });
+});
+
+describe("the server's shapes", () => {
+  it('a challenge is 64 lowercase hex, a verifier 43–128 of the PKCE set', () => {
+    expect(validChallenge('a'.repeat(64))).toBe(true);
+    expect(validChallenge('A'.repeat(64))).toBe(false);
+    expect(validChallenge('a'.repeat(63))).toBe(false);
+    expect(validChallenge(undefined)).toBe(false);
+    expect(validVerifier('v'.repeat(43))).toBe(true);
+    expect(validVerifier('v-._~'.repeat(25) + 'abc')).toBe(true);
+    expect(validVerifier('v'.repeat(42))).toBe(false);
+    expect(validVerifier('v'.repeat(129))).toBe(false);
+    expect(validVerifier('v'.repeat(42) + '!')).toBe(false);
+    expect(validVerifier('')).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { authService } from 'api/api';
+import { signOutDevice } from 'api/api';
 import { clearAuthToken } from 'api/auth-headers';
 import { useAdmins } from 'components/managers/tech-card/components/useRoles';
 import { ROUTES } from 'constants/routes';
@@ -47,8 +47,8 @@ export function MyProfile() {
   };
 
   // `log out` here leaves this device: the token's whole chain ends (SignOut device).
-  const logOut = () => {
-    authService.SignOut({ device: true }).catch(() => undefined);
+  const logOut = async () => {
+    await signOutDevice();
     leave();
   };
 
@@ -91,7 +91,7 @@ export function MyProfile() {
               handle={handle}
               specialties={mySpecialties}
               specialtiesEditable={!!handle && !readOnly}
-              onLogOut={logOut}
+              onLogOut={() => void logOut()}
             />
             <ProfileSignIn profile={p} />
           </div>

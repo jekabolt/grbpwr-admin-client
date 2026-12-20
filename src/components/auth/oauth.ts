@@ -3,6 +3,7 @@
 
 import { currentHost, goToUrl, rootUrl } from 'lib/host';
 
+import { markProviderStart } from './handshake';
 import { stubTeamLogo } from './stub-logos';
 
 export type Provider = 'google' | 'apple';
@@ -63,10 +64,21 @@ export function oauthStartUrl(provider: Provider): string {
 /** Leave for the provider: a plain HTML form POST (never fetch), so the API can set its cookie. */
 export function startProvider(provider: Provider, fields: Record<string, string>): void {
   if (import.meta.env.DEV && import.meta.env.VITE_AUTH_STUB) {
-    // the dev stub has no API: land straight on the return page
+    // the dev stub has no API: land straight on the return page, started here like a real one
+    markProviderStart();
     goToUrl(rootUrl('/auth/oauth#code=stub'));
     return;
   }
+  postProviderForm(provider, fields);
+}
+
+/**
+ * The one door to a provider (sign in, sign up, an invite, the profile's `connect`): this browser is
+ * marked as the one that started it (handshake.ts markProviderStart), then the form leaves. The
+ * return page spends a code only with that mark.
+ */
+export function postProviderForm(provider: Provider, fields: Record<string, string>): void {
+  markProviderStart();
   const form = document.createElement('form');
   form.method = 'POST';
   form.action = oauthStartUrl(provider);

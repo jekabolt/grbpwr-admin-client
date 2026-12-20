@@ -7,10 +7,15 @@
 //   receiver  the cookie is there → spend the code with the verifier, delete the cookie at once
 //             no cookie (a link from someone else) → nothing is spent, this browser's session stays
 //
-// The server checks the verifier against the challenge when the code was issued with one; a code
-// from a server or a call without the field is unbound and still needs the cookie here. Every host
-// of the product reads the cookie (`Domain=<base>`); a dev build that pretends to be a host has one
-// origin, so its cookie has no domain.
+// Every call that issues such a code takes the challenge (IssueHandoff, VerifyEmail, AcceptInvite,
+// the console's EnterTeam, IssueRootSignInCode) and the server spends it only with the verifier, so
+// the hand-shake starts BEFORE the call and the same one rides in the link. Every host of the
+// product reads the cookie (`Domain=<base>`); a dev build that pretends to be a host has one origin,
+// so its cookie has no domain.
+//
+// A provider's return (`/auth/oauth#code=…`, no `hs`) has no challenge of ours: every provider start
+// sets the mark `lk_pv` (same attributes, ten minutes, the server's own limit on the round trip),
+// and the return spends its code only when the mark is there (takeProviderStart).
 
 import { currentHost, goToUrl, type HostInfo, teamUrl } from 'lib/host';
 
@@ -18,6 +23,9 @@ import { FROM_ENTER, handoffPath } from './enter';
 
 const PREFIX = 'lk_hs_';
 const TTL_S = 60;
+const PROVIDER = 'lk_pv';
+const PROVIDER_TTL_S = 600;
+const MARK = /^[0-9a-f]{32}$/;
 const ID = /^[0-9a-f]{16}$/;
 const VERIFIER = /^[A-Za-z0-9_-]{43}$/;
 
@@ -119,6 +127,65 @@ export function takeHandshake(id: string, jar: CookieJar = browserJar): string {
   return verifier;
 }
 
+/** The server's own shapes (platformstore/bridge.go): a SHA-256 hex challenge, a PKCE verifier. */
+export const validChallenge = (v: unknown): boolean =>
+  typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
+export const validVerifier = (v: unknown): boolean =>
+  typeof v === 'string' && /^[A-Za-z0-9._~-]{43,128}$/.test(v);
+
+let providerTaken: boolean | null = null;
+
+/** A provider sign-in starts in this browser: its return may spend the code (ten minutes). */
+export function markProviderStart(jar: CookieJar = browserJar): void {
+  const c = globalThis.crypto;
+  if (!c?.getRandomValues) return;
+  providerTaken = null;
+  jar.write(
+    `${PROVIDER}=${hex(c.getRandomValues(new Uint8Array(16)))}; ${attributes(PROVIDER_TTL_S)}`,
+  );
+}
+
+/**
+ * Whether this browser started the provider sign-in that came back; the mark is deleted at once and
+ * the same page asking again gets the same answer.
+ */
+export function takeProviderStart(jar: CookieJar = browserJar): boolean {
+  if (providerTaken !== null) return providerTaken;
+  const raw = readCookie(jar, PROVIDER);
+  jar.write(`${PROVIDER}=; ${attributes(0)}`);
+  providerTaken = MARK.test(raw);
+  return providerTaken;
+}
+
+const SIGNUP = 'lk_su';
+const SIGNUP_TTL_S = 24 * 3600;
+
+/**
+ * A registration was sent from this browser (the form, or `send code` again): the link in its
+ * letter may sign the person in here. A day, the letter's own life.
+ */
+export function markSignupStart(jar: CookieJar = browserJar): void {
+  const c = globalThis.crypto;
+  if (!c?.getRandomValues) return;
+  jar.write(`${SIGNUP}=${hex(c.getRandomValues(new Uint8Array(16)))}; ${attributes(SIGNUP_TTL_S)}`);
+}
+
+/** Whether this browser sent a registration whose letter may sign in here. */
+export function signupStarted(jar: CookieJar = browserJar): boolean {
+  return MARK.test(readCookie(jar, SIGNUP));
+}
+
+/** The letter signed the person in: the mark is spent. */
+export function clearSignupStart(jar: CookieJar = browserJar): void {
+  jar.write(`${SIGNUP}=; ${attributes(0)}`);
+}
+
+/** Tests: forget what this page load has taken. */
+export function resetTaken(): void {
+  taken.clear();
+  providerTaken = null;
+}
+
 /**
  * The verifier a team host spends a hand-off fragment with, or '' when it must not be spent: no
  * hand-shake named, none this browser started, or the root's own answer to an ask after this
@@ -154,9 +221,9 @@ export function handoffUrl(
 }
 
 /**
- * Go spend a hand-off code another call issued (an invite accepted, an email confirmed, the console
- * entering a team): the code itself is not bound, the cookie still decides on the team host.
+ * Go spend a hand-off code another call issued (an invite accepted, the console entering a team):
+ * `hs` is the hand-shake whose challenge that call carried.
  */
-export async function goToHandoff(slug: string, code: string, from = ''): Promise<void> {
-  goToUrl(handoffUrl(slug, code, await startHandshake(), '', from));
+export function goToHandoff(slug: string, code: string, hs: Handshake | null, from = ''): void {
+  goToUrl(handoffUrl(slug, code, hs, '', from));
 }

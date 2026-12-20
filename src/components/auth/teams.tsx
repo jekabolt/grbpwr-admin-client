@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { authService } from 'api/api';
+import { authService, signOutDevice } from 'api/api';
 import { readAuthToken, writeAuthToken } from 'api/auth-headers';
 import type { ListMyTeamsResponse, TeamRef } from 'api/proto-http/auth';
 import { isTokenExpired } from 'components/login/protectedRoute';
@@ -12,7 +12,7 @@ import { AddDoor, Loader, Text, Tile, Tiles } from 'ui';
 import { AddressField, useSlugCheck } from './address';
 import { clearHash, errMessage, errStatus, hashParamFrom } from './api-error';
 import { isFullSignIn, isLimitedRoot, keptRoot, markLimitedRoot, rememberRootNext } from './bridge';
-import { handoffUrl, startHandshake, takeHandshake } from './handshake';
+import { handoffUrl, startHandshake, takeHandshake, takeProviderStart } from './handshake';
 import { isBadLogo, type PickedLogo } from './logo';
 import { LogoStep, TeamMark } from './logo-step';
 import { oauthErrorWord, parseOAuthFragment } from './oauth';
@@ -72,8 +72,9 @@ function useMyTeams(session: RootSession) {
 
 function useLogOut(session: RootSession) {
   const queryClient = useQueryClient();
+  // `log out` is this device's, the same as a team's (api.ts signOutDevice)
   return async () => {
-    await authService.SignOut({ device: undefined }).catch(() => undefined);
+    await signOutDevice();
     queryClient.removeQueries({ queryKey: MY_TEAMS_KEY });
     session.out('/');
   };
@@ -335,8 +336,9 @@ let exchange: Promise<Exchanged> | null = null;
 
 /**
  * `hs`: the hand-shake named next to a code from a team host (handshake.ts): spent only with this
- * browser's cookie. No `hs`: a provider's return, which never replaces another person's live
- * session (bridge.ts keptRoot).
+ * browser's cookie. No `hs`: a provider's return, spent only when this browser started a provider
+ * sign-in (the mark, takeProviderStart) and never over another person's live session (bridge.ts
+ * keptRoot). Without either proof nothing is spent and a live session stays as it is.
  */
 async function exchangeOnce(
   back: ReturnType<typeof parseOAuthFragment>,
@@ -346,7 +348,8 @@ async function exchangeOnce(
   if (!('code' in back)) return { kind: 'error', note: oauthErrorWord(back.error) };
   const stored = readAuthToken();
   const verifier = hs ? takeHandshake(hs) : '';
-  if (hs && !verifier)
+  const started = !hs && takeProviderStart();
+  if (!verifier && !started)
     return isTokenExpired(stored) ? { kind: 'error', note: 'link expired' } : { kind: 'list' };
   try {
     const r = await authService.ExchangeSignInCode({

@@ -9,7 +9,7 @@ import {
 } from 'lib/direct-upload';
 import { reportApiError } from 'lib/observability';
 import { emitWorkspaceSignal, signalOf } from 'lib/workspace/events';
-import { authHeaders } from './auth-headers';
+import { authHeaders, clearAuthToken, readAuthToken } from './auth-headers';
 import { createAdminServiceClient } from './proto-http/admin';
 import { createAuthServiceClient } from './proto-http/auth';
 import { createFrontendServiceClient } from './proto-http/frontend';
@@ -28,10 +28,12 @@ interface ProtoMetaParams {
 
 // A seam row outlives the page that accepted it (L16): the browser finishes a keepalive request after
 // the tab is gone, up to 64 KiB across the page. The whole-card body is over that, and stays ordinary.
+// A log out too: the page leaves at once (signOutDevice).
 const OUTLIVES_THE_PAGE = new Set([
   'ChangeTechCardSeams',
   'UpsertTechCardSeams',
   'DeleteTechCardSeams',
+  'SignOut',
 ]);
 const KEEPALIVE_MAX_CHARS = 20_000;
 // A 401 from these ends the session. Not `api/auth/` (a wrong password is a 401 there too) and not
@@ -182,6 +184,28 @@ export const abortableAdminService = (signal: AbortSignal) =>
 export const frontendService = createFrontendServiceClient(requestHandler);
 export const adminService = createAdminServiceClient(requestHandler);
 export const authService = createAuthServiceClient(requestHandler);
+
+/**
+ * `log out`: this device leaves every session it holds (the team's, the root's, the bridge's). The
+ * log in on this origin is erased first, so nothing on the page can use it again, the server is told
+ * with the token taken before (a keepalive request, it outlives the page), and the caller waits at
+ * most `waitMs` for the answer: a slow or dead server never keeps the person on the page.
+ */
+export async function signOutDevice(waitMs = 2000): Promise<void> {
+  const headers = authHeaders();
+  const had = !!readAuthToken();
+  clearAuthToken();
+  if (!had) return;
+  const call = createAuthServiceClient((params, meta) => send(params, undefined, meta, headers))
+    .SignOut({ device: true })
+    .then(
+      () => undefined,
+      () => undefined,
+    );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([call, new Promise<void>((done) => (timer = setTimeout(done, waitMs)))]);
+  clearTimeout(timer);
+}
 
 /** The auth client with extra request headers (the sign-up «not a robot» answer). */
 export const authServiceWith = (headers: Record<string, string>) =>

@@ -1,6 +1,6 @@
 import { authService, authServiceWith } from 'api/api';
 import { EntryPage } from 'components/public-site/entry-page';
-import { writeAuthToken } from 'api/auth-headers';
+import { readAuthToken, writeAuthToken } from 'api/auth-headers';
 import { goToUrl } from 'lib/host';
 import { type ChangeEvent, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -32,26 +32,53 @@ import {
 import { useSignupProof } from './signup-proof';
 import { slugify } from './slug';
 import { useBrandDraft } from './use-brand-draft';
-import { startHandshake, withHandshake } from './handshake';
-import { afterVerify } from './verify';
+import {
+  clearSignupStart,
+  type Handshake,
+  markSignupStart,
+  signupStarted,
+  startHandshake,
+  withHandshake,
+} from './handshake';
+import { afterVerify, signInHere } from './verify';
 
 /**
  * A confirmed email: signed in → `teams`; an old server → the waiting address (returned) or the
- * team host.
+ * team host. The sign-in lands only where this browser started it (`local`: the code typed here,
+ * or the registration sent from here) and never over another person's live log in: otherwise the
+ * email is confirmed and the plain log in opens (`/login`).
  */
 function useAfterVerify(onSignedIn: () => void) {
-  return (r: Parameters<typeof afterVerify>[0], fallbackSlug: string): string | null => {
+  const navigate = useNavigate();
+  return (
+    r: Parameters<typeof afterVerify>[0],
+    fallbackSlug: string,
+    hs: Handshake | null,
+    local: boolean,
+  ): string | null => {
     const next = afterVerify(r, fallbackSlug);
+    if (next.kind === 'awaiting') return next.slug;
+    const here = signInHere(readAuthToken(), next.kind === 'signed-in' ? next.token : '', local);
+    if (here === 'no') {
+      navigate('/login', { replace: true });
+      return null;
+    }
+    clearSignupStart();
     if (next.kind === 'signed-in') {
-      writeAuthToken(next.token);
+      if (here === 'write') writeAuthToken(next.token);
       onSignedIn();
       return null;
     }
-    if (next.kind === 'awaiting') return next.slug;
     // an old server's code for the team host: spent only in this browser (handshake.ts)
-    void startHandshake().then((hs) => goToUrl(withHandshake(next.url, hs)));
+    goToUrl(withHandshake(next.url, hs));
     return null;
   };
+}
+
+/** A new letter asked from this browser: its link may sign in here (handshake.ts). */
+function resendFromHere(email: string) {
+  markSignupStart();
+  return authService.ResendVerification({ email });
 }
 
 /** Step one's values; `back` from the logo step finds them as they were. */
@@ -113,6 +140,7 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
       joinLink: undefined,
     };
     try {
+      markSignupStart();
       try {
         await authServiceWith(await proof.take()).SignUp(req);
       } catch (e) {
@@ -267,8 +295,14 @@ function ConfirmCode({
     if (code.length < CODE_LEN || busy) return;
     setBusy(true);
     try {
-      const r = await authService.VerifyEmail({ token: '', email: email.trim(), code });
-      setAwaiting(next(r, slug));
+      const hs = await startHandshake();
+      const r = await authService.VerifyEmail({
+        token: '',
+        email: email.trim(),
+        code,
+        challenge: hs?.challenge,
+      });
+      setAwaiting(next(r, slug, hs, true));
     } catch {
       setWrong(true);
       setRound((n) => n + 1);
@@ -295,7 +329,7 @@ function ConfirmCode({
             }}
           />
         </SheetRow>
-        <SheetFoot left={<Resend onResend={() => authService.ResendVerification({ email })} />}>
+        <SheetFoot left={<Resend onResend={() => resendFromHere(email)} />}>
           <span />
         </SheetFoot>
       </SheetForm>
@@ -319,9 +353,19 @@ export function ConfirmLink({ onSignedIn }: { onSignedIn: () => void }) {
     clearHash();
     if (!token) return;
     let live = true;
-    authService
-      .VerifyEmail({ token, email: '', code: '' })
-      .then((r) => live && setAwaiting(next(r, '')))
+    // the registration sent from this browser may sign in here; a link opened anywhere else only
+    // confirms the email (useAfterVerify)
+    const local = signupStarted();
+    void startHandshake()
+      .then(async (hs) => {
+        const r = await authService.VerifyEmail({
+          token,
+          email: '',
+          code: '',
+          challenge: hs?.challenge,
+        });
+        if (live) setAwaiting(next(r, '', hs, local));
+      })
       .catch(() => live && setState('expired'));
     return () => {
       live = false;
@@ -343,7 +387,7 @@ export function ConfirmLink({ onSignedIn }: { onSignedIn: () => void }) {
     if (!email.trim() || busy) return;
     setBusy(true);
     try {
-      await authService.ResendVerification({ email: email.trim() });
+      await resendFromHere(email.trim());
       rememberEmail(email.trim());
       setState('code');
     } finally {
