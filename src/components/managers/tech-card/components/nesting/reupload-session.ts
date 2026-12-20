@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 // Две ручки перезалива DXF, которые живут дольше одного вызова: причина снимка для сохранения,
 // несущего перезалив, и восстановление прошлой версии листа.
 import { DELETE_SNAPSHOT_REASON } from './dxf-delete';
@@ -155,7 +156,7 @@ function storedSeamDeleteRetries(cardId: number): Set<string> {
   if (cached) return cached;
   let keys: string[] = [];
   try {
-    const raw = globalThis.localStorage?.getItem(seamDeleteKey(cardId));
+    const raw = wsLocal?.getItem(seamDeleteKey(cardId));
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     if (Array.isArray(parsed))
       keys = parsed.filter((x): x is string => typeof x === 'string' && !!x);
@@ -169,9 +170,8 @@ function storedSeamDeleteRetries(cardId: number): Set<string> {
 
 function storeSeamDeleteRetries(cardId: number, keys: ReadonlySet<string>): void {
   try {
-    if (keys.size)
-      globalThis.localStorage?.setItem(seamDeleteKey(cardId), JSON.stringify([...keys]));
-    else globalThis.localStorage?.removeItem(seamDeleteKey(cardId));
+    if (keys.size) wsLocal?.setItem(seamDeleteKey(cardId), JSON.stringify([...keys]));
+    else wsLocal?.removeItem(seamDeleteKey(cardId));
   } catch {
     // Best effort: the module copy still retries for this page session.
   }
@@ -248,7 +248,7 @@ export function noteSheetRestore(cardId: number | undefined, restoredAt?: string
   const at = Number.isFinite(parsed) ? parsed : Date.now();
   sheetRestoreAt.set(cardId, Math.max(sheetRestoreAt.get(cardId) ?? 0, at));
   try {
-    globalThis.localStorage?.setItem(sheetRestoreKey(cardId), String(sheetRestoreAt.get(cardId)));
+    wsLocal?.setItem(sheetRestoreKey(cardId), String(sheetRestoreAt.get(cardId)));
   } catch {
     // Best effort: the module copy still protects this page session.
   }
@@ -260,7 +260,7 @@ export function lastSheetRestoreAt(cardId: number | undefined): number | null {
   if (cached != null) return cached;
   let stored = NaN;
   try {
-    stored = Number(globalThis.localStorage?.getItem(sheetRestoreKey(cardId)) ?? '');
+    stored = Number(wsLocal?.getItem(sheetRestoreKey(cardId)) ?? '');
   } catch {
     // No persisted restore marker in this browser.
   }

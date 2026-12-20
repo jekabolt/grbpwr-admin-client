@@ -1,3 +1,4 @@
+import { wsKey, wsLocal } from 'lib/workspace/storage';
 import { useCallback, useSyncExternalStore } from 'react';
 
 /**
@@ -86,7 +87,7 @@ const listeners = new Map<string, Set<() => void>>();
 function load(key: string): readonly string[] {
   if (!detached) {
     try {
-      const fresh = parseRecentText(localStorage.getItem(key), RECENT_TEXT_MAX);
+      const fresh = parseRecentText(wsLocal.getItem(key), RECENT_TEXT_MAX);
       const was = lists.get(key);
       if (!was || was.length !== fresh.length || was.some((t, i) => t !== fresh[i])) {
         lists.set(key, fresh);
@@ -110,7 +111,7 @@ export function rememberRecentText(key: string, text: string, max = RECENT_TEXT_
   lists.set(key, next);
   if (!detached) {
     try {
-      localStorage.setItem(key, JSON.stringify(next));
+      wsLocal.setItem(key, JSON.stringify(next));
     } catch {
       detached = true;
     }
@@ -125,7 +126,7 @@ export function forgetRecentText(key: string, text: string): void {
   lists.set(key, next);
   if (!detached) {
     try {
-      localStorage.setItem(key, JSON.stringify(next));
+      wsLocal.setItem(key, JSON.stringify(next));
     } catch {
       detached = true;
     }
@@ -142,7 +143,7 @@ function subscribe(key: string, notify: () => void): () => void {
   set.add(notify);
   // Another tab wrote the same key: re-read it. `e.key === null` is a `clear()` of the whole store.
   const onStorage = (e: StorageEvent) => {
-    if (e.key !== null && e.key !== key) return;
+    if (e.key !== null && e.key !== wsKey(key)) return;
     const before = lists.get(key);
     if (load(key) !== before) notify();
   };

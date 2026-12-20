@@ -13,6 +13,7 @@ import {
   type common_TechCardOperation,
 } from 'api/proto-http/admin';
 import { withSeamHints } from 'lib/seam-hints';
+import { workspacePath } from 'lib/host';
 import { notify } from 'lib/stores/store';
 import { unitDisplayName } from 'lib/assembly-unit-name';
 import { cn } from 'lib/utility';
@@ -12089,7 +12090,9 @@ export function OperationsField({
                     quiet
                     onClick={() =>
                       window.open(
-                        ROUTES.techCardAssemblyPrint.replace(':id', String(techCardId)),
+                        workspacePath(
+                          ROUTES.techCardAssemblyPrint.replace(':id', String(techCardId)),
+                        ),
                         '_blank',
                         'noopener',
                       )

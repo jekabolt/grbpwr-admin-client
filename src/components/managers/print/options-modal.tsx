@@ -10,6 +10,7 @@ import { wireInt } from 'components/managers/tech-card/components/schema';
 import { useTechCardReleases } from 'components/managers/tech-card/components/useSamples';
 import { ROUTES } from 'constants/routes';
 import { findInDictionary } from 'lib/features/findInDictionary';
+import { workspacePath } from 'lib/host';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { useEffect, useMemo, useState } from 'react';
 import { Button, CheckboxCommon, Chip, ChipRow, ConfirmationModal, Select, Text } from 'ui';
@@ -210,7 +211,7 @@ export function PrintOptionsModal({
       booklets:
         booklets.size === ALL_BOOKLETS.length ? null : ALL_BOOKLETS.filter((b) => booklets.has(b)),
     });
-    window.open(`${printPath(techCardId)}${query}`, '_blank');
+    window.open(workspacePath(`${printPath(techCardId)}${query}`), '_blank');
   };
 
   return (
@@ -343,7 +344,7 @@ export function PrintOptionsModal({
             variant='secondary'
             size='sm'
             onClick={() => {
-              window.open(printPath(techCardId), '_blank');
+              window.open(workspacePath(printPath(techCardId)), '_blank');
               onClose();
             }}
           >
@@ -360,7 +361,7 @@ export function PrintOptionsModal({
               onClick={() => {
                 const qs = colorwayId ? `?colorway=${colorwayId}` : '';
                 window.open(
-                  `${ROUTES.productionRunPrint.replace(':id', String(runId))}${qs}`,
+                  workspacePath(`${ROUTES.productionRunPrint.replace(':id', String(runId))}${qs}`),
                   '_blank',
                 );
                 onClose();

@@ -1,18 +1,4 @@
-// A one-time code that one of our hosts sends to another (a hand-off into a team, the root's sign-in
-// code from `teams`) is spent only in the browser that asked for it:
-//
-//   sender    a random verifier → a cookie `lk_hs_<id>` of the parent domain (60 seconds), and
-//             sha256(verifier) as the challenge of the call that issues the code
-//   link      <host>/…#code=<code>&hs=<id>     the cookie's name, never its value
-//   receiver  the cookie is there → spend the code with the verifier, delete the cookie at once
-//             no cookie (a link from someone else) → nothing is spent, this browser's session stays
-//
-// Every call that issues such a code takes the challenge (IssueHandoff, VerifyEmail, AcceptInvite,
-// the console's EnterTeam, IssueRootSignInCode) and the server spends it only with the verifier, so
-// the hand-shake starts BEFORE the call and the same one rides in the link. Every host of the
-// product reads the cookie (`Domain=<base>`); a dev build that pretends to be a host has one origin,
-// so its cookie has no domain.
-//
+// Only console entry and provider sign-in exchange one-use codes.
 // A provider's return (`/auth/oauth#code=…`, no `hs`): the start is a hand-shake of ten minutes
 // (the server's own limit on the round trip) whose challenge rides in the start form; the server
 // binds the code to it. The mark `lk_pv_<contour>` names that hand-shake, and the return takes it
@@ -29,9 +15,6 @@ import {
   envName,
   readCookie,
 } from 'lib/auth-cookie';
-import { contourUrl, currentHost, goToUrl, type HostInfo, isTeamSlug, teamUrl } from 'lib/host';
-
-import { FROM_ENTER, handoffPath } from './enter';
 
 const PREFIX = 'lk_hs_';
 const TTL_S = 60;
@@ -209,55 +192,10 @@ export function resetTaken(): void {
   providerTaken = null;
 }
 
-/**
- * The verifier a team host spends a hand-off fragment with, or '' when it must not be spent: no
- * hand-shake named, none this browser started, or the root's own answer to an ask after this
- * host's `log out` (`out`).
- */
-export function handoffVerifier(
-  f: { code: string; hs: string; from: string },
-  take: (id: string) => string,
-  out: boolean,
-): string {
-  if (!f.code || !f.hs) return '';
-  if (out && f.from === FROM_ENTER) return '';
-  return take(f.hs);
-}
-
 /** `url` with `hs=<id>` in its fragment; as it is without a hand-shake. */
 export function withHandshake(url: string, hs: Handshake | null): string {
   if (!hs) return url;
   const at = url.indexOf('#');
   if (at < 0) return `${url}#hs=${hs.id}`;
   return `${url}${at === url.length - 1 ? '' : '&'}hs=${hs.id}`;
-}
-
-/**
- * Where an IssueHandoff answer for `slug` leads: its code spent on that team's page (reopening
- * `next`), else the server's address when it is one of this contour (contourUrl), else the team's
- * own page `next`. A slug that is not one team address is refused like a team that does not exist.
- * Every hand-off address is built here.
- */
-export function handoffTarget(
-  slug: string,
-  answer: { code?: string; url?: string },
-  hs: Handshake | null,
-  {
-    next = '',
-    from = '',
-    host = currentHost(),
-  }: { next?: string; from?: string; host?: HostInfo } = {},
-): string {
-  if (!isTeamSlug(slug)) throw new Error('no team');
-  if (answer.code)
-    return teamUrl(slug, withHandshake(handoffPath(answer.code, next, from), hs), host);
-  return contourUrl(answer.url, host) || teamUrl(slug, next || '/', host);
-}
-
-/**
- * Go spend a hand-off code another call issued (an invite accepted, the console entering a team):
- * `hs` is the hand-shake whose challenge that call carried.
- */
-export function goToHandoff(slug: string, code: string, hs: Handshake | null, from = ''): void {
-  goToUrl(handoffTarget(slug, { code }, hs, { from }));
 }

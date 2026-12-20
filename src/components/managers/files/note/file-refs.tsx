@@ -15,6 +15,7 @@ import { FolderTile } from 'components/managers/library/browser/folders';
 import { useLibraryFolders } from 'components/managers/library/hooks/useLibraryFolders';
 import { folderLinkPath } from 'components/shared/markdown/refs';
 import { SECTION } from 'constants/routes';
+import { workspacePath } from 'lib/host';
 import { Media, Placeholder, Tile } from 'ui';
 import { filesService } from '../api/filesService';
 import { errorStatus } from '../api/rpc-error';
@@ -296,7 +297,7 @@ export function FolderRefTile({ id, label }: { id: number; label: string }) {
   const folders = useLibraryFolders(WHOLE_LIBRARY, { enabled: mayOpen });
   const node = folders.byId.get(id);
   const open = () => {
-    if (mayOpen) window.open(folderLinkPath(id), '_blank', 'noopener,noreferrer');
+    if (mayOpen) window.open(workspacePath(folderLinkPath(id)), '_blank', 'noopener,noreferrer');
   };
   return (
     <span className='my-1 inline-block w-32 align-top'>
@@ -351,7 +352,7 @@ export function FileRefTile({
     // когда файл не прочитан и показывать нечего.
     if (file) return setViewing(true);
     const to = fileCardPath(id);
-    if (newTab) window.open(to, '_blank', 'noopener');
+    if (newTab) window.open(workspacePath(to), '_blank', 'noopener');
     else navigate(to);
   };
   const plate = (word: string, tone?: 'error') => (

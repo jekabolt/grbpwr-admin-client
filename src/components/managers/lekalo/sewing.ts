@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { pathOf } from 'lib/grade-map/geom';
 import {
   allowancePressSchema,
@@ -415,7 +416,7 @@ export function applyShirtCustomSeams(
 
 export function readShirtCustomSeams(fixture: ShirtFixture): readonly ShirtCustomSeam[] {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(shirtSeamStorageKey(fixture)) ?? '[]');
+    const value: unknown = JSON.parse(wsLocal.getItem(shirtSeamStorageKey(fixture)) ?? '[]');
     if (!Array.isArray(value)) return [];
     applyShirtCustomSeams(fixture, value);
     if (!fixture.canonicalShirt) return restoredOperationOrder(fixture, value);

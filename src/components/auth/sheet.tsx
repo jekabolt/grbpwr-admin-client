@@ -323,8 +323,8 @@ export function TeamSide({
 }
 
 /** `<slug>.beta.lekalo.studio` after an address field. */
-export function baseSuffix(): string {
-  return `.${currentHost().base}`;
+export function basePrefix(): string {
+  return `${currentHost().base}/`;
 }
 
 /** The legal pages live on the root host; a team host (join) links across to it. */
@@ -414,8 +414,8 @@ export function AwaitingApproval({ slug, email }: { slug: string; email: string 
       <SheetForm title='address'>
         <SheetRow label='address'>
           <Text component='span' className='break-all'>
+            {basePrefix()}
             {slug}
-            {baseSuffix()}
           </Text>
         </SheetRow>
       </SheetForm>

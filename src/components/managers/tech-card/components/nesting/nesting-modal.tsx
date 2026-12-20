@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 // Раскладка (nesting) modal: DXF выкройки одного размера → детали → авто-раскладка на
 // полосе ткани в web worker'е. Расчётный инструмент, который теперь умеет ПЕРСИСТИТЬ
 // результат: «сохранить раскладку» пишет маркер (tech_card_marker) с самодостаточной
@@ -231,7 +232,7 @@ const PRINT_ROLL_STORAGE_KEY = 'grbpwr.printRoll';
 
 function storedPrintRoll(): RollSpec | null {
   try {
-    const raw = window.localStorage.getItem(PRINT_ROLL_STORAGE_KEY);
+    const raw = wsLocal.getItem(PRINT_ROLL_STORAGE_KEY);
     if (!raw) return null;
     const stored = JSON.parse(raw) as { last?: Partial<RollSpec>; testSquare?: boolean } | null;
     const last = stored?.last;

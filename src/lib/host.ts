@@ -1,21 +1,29 @@
-// Which product this tab is, read from its address. One build serves every host:
-//   <base>            root — the sign-up sheet and log in (beta.lekalo.studio)
-//   console.<base>    the operator's console
-//   <slug>.<base>     one team's workspace (one label only)
-//   anything else     legacy: admin[.beta].grbpwr.com, localhost, preview aliases — team #1
-// `VITE_BASE_DOMAIN` names the base. A build without it falls back to the product's own domains
-// (KNOWN_BASES), so on any other host every tab is legacy and the app behaves exactly as before
-// teams existed. `VITE_DEV_HOST` (dev builds only) pretends to be
-// another host so one `yarn dev` can show the root, a team or the console.
+import { classifyPathname, isWorkspaceSlug } from 'constants/routes';
+
+// Which product this tab is, read from its address. Path-based workspaces exist only on the root
+// of a configured base. Any other address is legacy: admin[.beta].grbpwr.com, localhost, preview
+// aliases, and every host when no base is configured. A legacy tab keeps the admin at `/` for the
+// default team and behaves exactly as it did before path-based workspaces existed.
 
 export type HostKind = 'root' | 'console' | 'team' | 'legacy';
 
 export interface HostInfo {
   kind: HostKind;
-  /** The team slug on a team host; `VITE_DEFAULT_TEAM` on a legacy host; '' otherwise. */
+  /** The route workspace slug; `VITE_DEFAULT_TEAM` on a legacy host; '' otherwise. */
   slug: string;
   /** The lekalo base domain ('' when the build has none). */
   base: string;
+}
+
+export type RouteTree = 'admin' | 'console' | 'global';
+
+export interface HostRouting {
+  host: HostInfo;
+  routeTree: RouteTree;
+  /** BrowserRouter basename. Absent for global, console, and legacy routes. */
+  basename?: string;
+  /** Path seen by route-local boot logic after the optional workspace basename. */
+  pathname: string;
 }
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
@@ -35,7 +43,34 @@ export function resolveHost(hostname: string, base: string, defaultTeam: string)
   const label = host.slice(0, -suffix.length);
   if (!LABEL.test(label)) return legacy;
   if (label === 'console') return { kind: 'console', slug: '', base: b };
-  return { kind: 'team', slug: label, base: b };
+  return legacy;
+}
+
+/** The single host/path decision: only a configured base root reads a workspace from the path. */
+export function routingForHost(host: HostInfo, pathname: string): HostRouting {
+  const pagePathname = pathname || '/';
+  if (host.kind === 'console') {
+    return { host, routeTree: 'console', pathname: pagePathname };
+  }
+  if (host.kind !== 'root') {
+    return { host, routeTree: 'admin', pathname: pagePathname };
+  }
+
+  const route = classifyPathname(pagePathname);
+  if (route.kind === 'global') {
+    return { host, routeTree: 'global', pathname: pagePathname };
+  }
+  return {
+    host: { kind: 'team', slug: route.slug, base: host.base },
+    routeTree: 'admin',
+    basename: `/${route.slug}`,
+    pathname: route.pathname,
+  };
+}
+
+/** Applies the shared host/path routing decision and returns its host identity. */
+export function hostForPath(host: HostInfo, pathname: string): HostInfo {
+  return routingForHost(host, pathname).host;
 }
 
 // The product's own base domains, longest first: `beta.lekalo.studio` is the beta root, never the
@@ -51,22 +86,30 @@ export function knownBase(hostname: string): string {
 function currentHostname(): string {
   const dev = import.meta.env.DEV ? import.meta.env.VITE_DEV_HOST : undefined;
   if (dev) return String(dev);
-  return typeof window === 'undefined' ? '' : window.location.hostname;
+  return typeof window === 'undefined' ? '' : String(window.location.hostname ?? '');
 }
 
-let cached: HostInfo | null = null;
+let cached: HostRouting | null = null;
 
-/** The host of this tab. It cannot change without a page load, so it is read once. */
-export function currentHost(): HostInfo {
+/** The host, route tree, and optional workspace basename of this tab. */
+export function currentRouting(): HostRouting {
   if (!cached) {
     const hostname = currentHostname();
-    cached = resolveHost(
-      hostname,
-      String(import.meta.env.VITE_BASE_DOMAIN || knownBase(hostname)),
-      String(import.meta.env.VITE_DEFAULT_TEAM ?? ''),
+    cached = routingForHost(
+      resolveHost(
+        hostname,
+        String(import.meta.env.VITE_BASE_DOMAIN || knownBase(hostname)),
+        String(import.meta.env.VITE_DEFAULT_TEAM ?? ''),
+      ),
+      typeof window === 'undefined' ? '/' : String(window.location.pathname ?? '/'),
     );
   }
   return cached;
+}
+
+/** The host and route workspace of this tab. A workspace switch performs a page navigation. */
+export function currentHost(): HostInfo {
+  return currentRouting().host;
 }
 
 export function useHost(): HostInfo {
@@ -87,20 +130,35 @@ function protocol(): string {
   return typeof window === 'undefined' ? 'https:' : window.location.protocol;
 }
 
-/** `https://<slug>.<base><path>` — a team's own address. */
-export function teamUrl(slug: string, path = '/', h: HostInfo = currentHost()): string {
-  return `${protocol()}//${slug}.${h.base}${path}`;
+function origin(h: HostInfo): string {
+  if (typeof window !== 'undefined') return window.location.origin;
+  return h.base ? `${protocol()}//${h.base}` : '';
 }
 
-/** A team address: exactly one DNS label (what `<slug>.<base>` can carry). */
+/** A router-bypassing workspace path on the current origin. Legacy routes stay at the root. */
+export function workspacePath(
+  path = '/',
+  slug = currentHost().slug,
+  h: HostInfo = currentHost(),
+): string {
+  const suffix = path.startsWith('/') ? path : `/${path}`;
+  if (h.kind === 'legacy' && slug === h.slug) return suffix;
+  return slug ? `/${slug}${suffix}` : suffix;
+}
+
+/** A team's path on this same origin. */
+export function teamUrl(slug: string, path = '/', h: HostInfo = currentHost()): string {
+  return `${origin(h)}${workspacePath(path, slug, h)}`;
+}
+
+/** A workspace slug accepted by the server. */
 export function isTeamSlug(slug: string): boolean {
-  return slug.length <= 63 && LABEL.test(slug) && slug === slug.toLowerCase();
+  return isWorkspaceSlug(slug);
 }
 
 /**
- * `url` when it is an https address of this contour: the base itself or one team label on it, no
- * port, no credentials, and not a neighbouring contour (the beta base seen from the prod base, a
- * longer KNOWN_BASES entry); '' otherwise. A server's fallback address is followed only through this.
+ * `url` when it is an https address on this contour's one root origin, with no port or credentials;
+ * '' otherwise. A server's fallback address is followed only through this.
  */
 export function contourUrl(url: string | null | undefined, h: HostInfo = currentHost()): string {
   if (!url || !h.base) return '';
@@ -113,11 +171,7 @@ export function contourUrl(url: string | null | undefined, h: HostInfo = current
   if (u.protocol !== 'https:' || u.port || u.username || u.password) return '';
   const host = normalize(u.hostname);
   const base = normalize(h.base);
-  if (host === base) return u.href;
-  if (!host.endsWith(`.${base}`)) return '';
-  const label = host.slice(0, -base.length - 1);
-  if (!isTeamSlug(label) || KNOWN_BASES.includes(host)) return '';
-  return u.href;
+  return host === base ? u.href : '';
 }
 
 /**
@@ -134,9 +188,9 @@ export function safeNext(path: string | null | undefined): string {
   return path;
 }
 
-/** `https://<base><path>` — the root (sign-up sheet). */
+/** A root page on this same origin. */
 export function rootUrl(path = '/', h: HostInfo = currentHost()): string {
-  return `${protocol()}//${h.base}${path}`;
+  return `${origin(h)}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
 /**

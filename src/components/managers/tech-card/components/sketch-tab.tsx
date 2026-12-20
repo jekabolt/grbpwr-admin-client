@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { common_MediaFull, common_TechCard, common_TechCardMediaKind } from 'api/proto-http/admin';
 import { techCardMeasurementUnitOptions, techCardMediaKindOptions } from 'constants/filter';
 import { useId, useMemo, useState } from 'react';
@@ -68,7 +69,7 @@ const RAIL_PREF_KEY = 'plm.techcard.gallery.rail';
 
 function readRailPrefs(): RailPrefs {
   try {
-    const raw = localStorage.getItem(RAIL_PREF_KEY);
+    const raw = wsLocal.getItem(RAIL_PREF_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Partial<Record<keyof RailPrefs, unknown>>;
     // Хранилище правит кто угодно: чужая вкладка, ручная чистка, версия клиента постарше. Поэтому
@@ -91,7 +92,7 @@ function useRailMode() {
   const set = (next: RailMode) => {
     setMode(next);
     try {
-      localStorage.setItem(RAIL_PREF_KEY, JSON.stringify({ ...readRailPrefs(), sketch: next }));
+      wsLocal.setItem(RAIL_PREF_KEY, JSON.stringify({ ...readRailPrefs(), sketch: next }));
     } catch {
       // Квота или запрещённое хранилище: режим не переживёт перезагрузку, работать не мешает.
     }

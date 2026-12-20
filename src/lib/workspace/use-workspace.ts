@@ -11,11 +11,14 @@ import {
   type WorkspaceInfo,
 } from './features';
 
-export function toWorkspace(res: GetCurrentAccountResponse | undefined): WorkspaceInfo | null {
+export function toWorkspace(
+  res: GetCurrentAccountResponse | undefined,
+  routeSlug = '',
+): WorkspaceInfo | null {
   const w = res?.workspace;
   if (!w || !w.slug) return null;
   return {
-    slug: w.slug,
+    slug: routeSlug || w.slug,
     name: w.name || w.slug,
     role: w.role ?? '',
     features: w.features ?? [],
@@ -51,22 +54,24 @@ export function useAiOn(): boolean {
 }
 
 export function useWorkspace(): UseWorkspace {
+  const host = currentHost();
+  const routeSlug = host.kind === 'team' ? host.slug : '';
   const q = useQuery({
     queryKey: accountsKeys.current(),
     queryFn: () => adminService.GetCurrentAccount({}),
     staleTime: 5 * 60_000,
     retry: false,
   });
-  const workspace = toWorkspace(q.data);
+  const workspace = toWorkspace(q.data, routeSlug);
   const loaded = !q.isLoading;
   return {
     workspace,
-    slug: workspace?.slug ?? '',
+    slug: routeSlug || workspace?.slug || '',
     name: workspace?.name ?? '',
     role: workspace?.role ?? '',
     features: workspace?.features ?? [],
     readOnly: workspace?.readOnly ?? false,
-    gate: workspaceGate(currentHost().kind, workspace, loaded),
+    gate: workspaceGate(host.kind, workspace, loaded),
     failed: q.isError && !q.data,
     refetch: () => {
       void q.refetch();

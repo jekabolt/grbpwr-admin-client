@@ -23,7 +23,7 @@ export const TEAM_GOOGLE = false as boolean;
 export function TeamPlate({ name, slug: of }: { name?: string; slug?: string }) {
   const slug = of ?? currentHost().slug;
   const logo = useTeamLogo(slug);
-  const word = name === undefined ? '' : name || slug;
+  const word = name === undefined ? '' : name || currentHost().base + '/' + slug;
   return (
     <Section className='flex min-w-0 items-center gap-3 space-y-0 px-block py-3 sm:flex-col sm:justify-center sm:py-block sm:text-center'>
       <TeamMark

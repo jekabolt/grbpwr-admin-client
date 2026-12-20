@@ -63,6 +63,7 @@ import { nameTokens, readName } from 'lib/assembly-skeleton/skeleton/model';
 import { ROLE_BOOK } from 'lib/assembly-skeleton/skeleton/template';
 import { isPoseWire, type SidePart } from 'lib/seams';
 import { viewerOrigin } from 'utils/viewer-origin';
+import { currentHost } from 'lib/host';
 import {
   annotationFromWire,
   wireInt,
@@ -4773,6 +4774,7 @@ function GapsSheet({
 }) {
   const { t } = useT();
   const origin = viewerOrigin();
+  const workspaceSlug = currentHost().slug;
   return (
     <TechpackSheet orient={orient} docline={docline} count={count}>
       <SectionHeader title={t('assembly.gapsTitle')} />
@@ -4794,7 +4796,7 @@ function GapsSheet({
                   className='asm-gap-line'
                   data-gap-list-row={gapKey(gap)}
                   key={gapKey(gap)}
-                  href={gapHref(gap.target, cardId, origin)}
+                  href={gapHref(gap.target, cardId, origin, workspaceSlug)}
                   target='_blank'
                   rel='noreferrer'
                 >

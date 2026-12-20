@@ -1,3 +1,4 @@
+import { operatorPage } from 'api/auth-headers';
 import { useQuery } from '@tanstack/react-query';
 import { adminService } from 'api/api';
 import { accountsKeys } from 'components/managers/accounts/utils/hooks';
@@ -36,9 +37,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const { refetch, workspace } = useWorkspace();
   // the root's sign-in comes back here next time (auth/last-team.ts)
   const host = currentHost();
-  const here = workspace && host.kind === 'team' ? host.slug : '';
+  const here = host.kind === 'team' && workspace ? host.slug : '';
   useEffect(() => {
-    if (here) rememberLastTeam(here);
+    if (here && !operatorPage) rememberLastTeam(here);
   }, [here]);
   const { showMessage } = useSnackBarStore();
   const latest = useRef({ refetch, showMessage });

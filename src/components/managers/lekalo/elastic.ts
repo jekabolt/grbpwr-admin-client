@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { z } from 'zod';
 import { dist, pathOf, pointAt } from 'lib/grade-map/geom';
 import { pairShirtPatternSeam } from './fashioncraft-pattern-seams';
@@ -49,7 +50,7 @@ export function elasticKey(workspace: string) {
 }
 export function readElastic(workspace: string, fixture?: ShirtFixture): Elastic[] {
   try {
-    const saved = localStorage.getItem(elasticKey(workspace));
+    const saved = wsLocal.getItem(elasticKey(workspace));
     if (saved === null && fixture) return sheetElastic(fixture);
     return elasticSchema.parse(JSON.parse(saved ?? '[]'));
   } catch {

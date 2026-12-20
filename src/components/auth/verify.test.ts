@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { afterVerify, signInHere } from './verify';
 
-const base = { teamSlug: 'fold', handoffCode: '', awaitingApproval: false, rootToken: '' };
+const base = { teamSlug: 'fold', awaitingApproval: false, rootToken: '' };
 
 describe('afterVerify', () => {
   it('signs in when the answer carries a root token, also while the team waits', () => {
@@ -23,10 +23,9 @@ describe('afterVerify', () => {
     });
   });
 
-  it('falls back to the team hand-off without a token when the team is ready', () => {
-    const r = afterVerify({ ...base, handoffCode: 'c d' }, '');
-    expect(r.kind).toBe('handoff');
-    expect(r.kind === 'handoff' && r.url).toMatch(/\/\/fold\.[^/]*\/auth#code=c%20d&from=signup$/);
+  it('never spends a legacy code in a confirmation', () => {
+    const oldResponse = { ...base, handoffCode: 'old' };
+    expect(afterVerify(oldResponse, '')).toEqual({ kind: 'login' });
   });
 });
 

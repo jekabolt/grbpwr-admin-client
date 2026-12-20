@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { useSyncExternalStore } from 'react';
 
 /**
@@ -42,7 +43,7 @@ export function readWordsRecord(card: number, screen: WordsFollowScreen): WordsR
   if (cache.has(key)) return cache.get(key) ?? null;
   let rec: WordsRecord | null = null;
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = wsLocal.getItem(key);
     const parsed = raw ? (JSON.parse(raw) as Partial<WordsRecord>) : null;
     if (parsed && typeof parsed.source === 'string' && typeof parsed.text === 'string') {
       rec = { source: parsed.source, text: parsed.text };
@@ -61,7 +62,7 @@ export function writeWordsRecord(card: number, screen: WordsFollowScreen, rec: W
   const key = recordKey(card, screen);
   cache.set(key, rec);
   try {
-    window.localStorage.setItem(key, JSON.stringify(rec));
+    wsLocal.setItem(key, JSON.stringify(rec));
   } catch {
     // нет хранилища — запись живёт до перезагрузки
   }

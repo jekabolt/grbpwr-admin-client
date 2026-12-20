@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 /**
  * ═══ ЛИНЕЙКИ И НАПРАВЛЯЮЩИЕ (E-17) ══════════════════════════════════════════════════════════
  *
@@ -114,7 +115,7 @@ export function putGuides(store: GuideStore, key: string, guides: Guide[]): Guid
 
 function readStore(): GuideStore {
   try {
-    return parseGuideStore(localStorage.getItem(KEY));
+    return parseGuideStore(wsLocal.getItem(KEY));
   } catch {
     // Хранилище может быть запрещено политикой — тогда бросает сам `getItem`, до всякого разбора.
     return EMPTY_STORE;
@@ -123,7 +124,7 @@ function readStore(): GuideStore {
 
 function writeStore(store: GuideStore): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(store));
+    wsLocal.setItem(KEY, JSON.stringify(store));
   } catch {
     // Квота или запрещённое хранилище: разметка не переживёт перезагрузку, но работать не мешает.
   }

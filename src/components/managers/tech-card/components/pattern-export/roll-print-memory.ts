@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 // What the print dialog remembers between prints, in this browser: the last roll (width + sheet
 // profile), the test-square choice, the recent widths (newest first) and the last sizes × copies
 // per card. The marker's download corner reads `last` too (lib/pattern-export/roll-strips.ts).
@@ -20,7 +21,7 @@ const num = (v: unknown): number | null =>
 export function readPrintRoll(): PrintRollMemory {
   const empty: PrintRollMemory = { recent: [], picks: {}, testSquare: true };
   try {
-    const raw = window.localStorage.getItem(PRINT_ROLL_KEY);
+    const raw = wsLocal.getItem(PRINT_ROLL_KEY);
     if (!raw) return empty;
     const v = JSON.parse(raw) as Partial<Record<keyof PrintRollMemory, unknown>>;
     const l = (v.last ?? {}) as Partial<Record<keyof RollSpec, unknown>>;
@@ -63,7 +64,7 @@ export function rememberPrintRoll(roll: RollSpec, cardKey: string, copies: SizeC
       picks: cardKey ? { ...m.picks, [cardKey]: copies } : m.picks,
       testSquare: roll.testSquare !== false,
     };
-    window.localStorage.setItem(PRINT_ROLL_KEY, JSON.stringify(next));
+    wsLocal.setItem(PRINT_ROLL_KEY, JSON.stringify(next));
   } catch {
     // Storage blocked: the next print simply asks again with nothing prefilled.
   }
@@ -78,7 +79,7 @@ export function rememberTestSquare(testSquare: boolean): void {
       last: m.last ? { ...m.last, testSquare } : undefined,
       testSquare,
     };
-    window.localStorage.setItem(PRINT_ROLL_KEY, JSON.stringify(next));
+    wsLocal.setItem(PRINT_ROLL_KEY, JSON.stringify(next));
   } catch {
     // Storage blocked: the next print uses the default test square.
   }

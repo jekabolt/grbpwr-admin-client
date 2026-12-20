@@ -305,7 +305,7 @@ describe('a 401 after a change of rights', () => {
     const answer = Promise.withResolvers<string>();
     page.onRefreshSession(() => answer.promise);
     const done = refuse(page);
-    const { markDeviceSignedOut } = await import('./signout-mark');
+    const { markDeviceSignedOut } = await import('./auth-headers');
     markDeviceSignedOut();
     answer.resolve('swapped');
     await done;
@@ -657,9 +657,9 @@ describe.each(['sign-in', 'logout'])('header snapshots after local %s', (action)
   it('blocks reuse of an auth client with saved headers', async () => {
     const page = await openPage();
     const root = page.api.authServiceWith({ 'Grpc-Metadata-Authorization': 'Bearer root' });
-    await root.JoinTeam({ link: 'invite' });
+    await root.ListMyTeams({});
     changeSession(page);
-    void root.IssueHandoff({ teamSlug: 'team', challenge: 'challenge' });
+    void root.ListMyTeams({});
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 

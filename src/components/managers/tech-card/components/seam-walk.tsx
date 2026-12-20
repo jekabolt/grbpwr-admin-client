@@ -1,3 +1,4 @@
+import { wsSession } from 'lib/workspace/storage';
 // THE SEAM WALK — a full window over ASSEMBLY ORDER: every operation in order, one at a time.
 //
 // It owns no seam logic. The canvas is the real `SeamPickerBody`, the result is the map's `StepView`
@@ -47,7 +48,7 @@ const memoryKey = (cardId: number | undefined) => `plm.techcard.seam-walk.${card
 /** The op a reload comes back to. Session only: the door opens on the selected op otherwise. */
 function readMemory(cardId: number | undefined): number | null {
   try {
-    const value = Number(sessionStorage.getItem(memoryKey(cardId)));
+    const value = Number(wsSession.getItem(memoryKey(cardId)));
     return value > 0 ? value : null;
   } catch {
     return null;
@@ -56,8 +57,8 @@ function readMemory(cardId: number | undefined): number | null {
 
 function writeMemory(cardId: number | undefined, operationNumber: number | null) {
   try {
-    if (operationNumber) sessionStorage.setItem(memoryKey(cardId), String(operationNumber));
-    else sessionStorage.removeItem(memoryKey(cardId));
+    if (operationNumber) wsSession.setItem(memoryKey(cardId), String(operationNumber));
+    else wsSession.removeItem(memoryKey(cardId));
   } catch {
     /* private mode: the walk just reopens on the selected op */
   }

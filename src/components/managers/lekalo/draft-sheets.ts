@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { z } from 'zod';
 import { signedArea } from 'lib/pattern-import/write/geom';
 import type { ShirtPoint } from './fixture';
@@ -68,7 +69,7 @@ export const draftSheetsKey = (workspace: string) => `lekalo:shirt-draft-sheets:
 
 export function readDraftSheets(workspace: string): DraftSheet[] {
   try {
-    return draftSheetsSchema.parse(JSON.parse(localStorage.getItem(draftSheetsKey(workspace)) ?? '[]'));
+    return draftSheetsSchema.parse(JSON.parse(wsLocal.getItem(draftSheetsKey(workspace)) ?? '[]'));
   } catch {
     return [];
   }

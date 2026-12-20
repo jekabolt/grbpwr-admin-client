@@ -21,6 +21,7 @@ const NAV_ITEMS = [...NAV_GROUPS, ADMIN_GROUP]
  * Fail-open while the account is unknown (permissions.ts): the server stays the boundary.
  */
 export function SectionGuard({ children }: { children: ReactNode }) {
+  // BrowserRouter removes the workspace basename, so access rules always see workspace-local paths.
   const { pathname } = useLocation();
   const { resolved, isSuper, hasSection } = usePermissions();
   const access = accessForPath(pathname, NAV_ITEMS);

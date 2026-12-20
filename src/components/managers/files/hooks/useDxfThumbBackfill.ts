@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { useQueryClient } from '@tanstack/react-query';
 import type { LibraryFile } from 'api/proto-http/admin';
 import { isDxfFile } from 'components/managers/tech-card/patterns/dxf-quick-view-modal';
@@ -19,7 +20,7 @@ const FAILED_KEY = 'dxf-thumb-failed';
 
 function failedIds(): Set<number> {
   try {
-    const raw = JSON.parse(localStorage.getItem(FAILED_KEY) ?? '[]');
+    const raw = JSON.parse(wsLocal.getItem(FAILED_KEY) ?? '[]');
     return new Set(Array.isArray(raw) ? raw.map(Number) : []);
   } catch {
     return new Set();
@@ -30,7 +31,7 @@ function rememberFailed(id: number) {
   try {
     const ids = failedIds();
     ids.add(id);
-    localStorage.setItem(FAILED_KEY, JSON.stringify([...ids].slice(-500)));
+    wsLocal.setItem(FAILED_KEY, JSON.stringify([...ids].slice(-500)));
   } catch {
     // Storage full or off: the file is simply tried again next visit.
   }

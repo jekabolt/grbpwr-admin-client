@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 /**
@@ -53,7 +54,7 @@ function keyOf(id: number): string {
 export function readNoteDraft(id: number | undefined): NoteDraft | null {
   if (!id) return null;
   try {
-    const raw = localStorage.getItem(keyOf(id));
+    const raw = wsLocal.getItem(keyOf(id));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<NoteDraft>;
     // Форма проверяется, а не предполагается: ключ в localStorage переживает выкаты клиента, и
@@ -92,7 +93,7 @@ export function useNoteDraft(id: number | undefined) {
     pending.current = null;
     if (!id || !draft) return;
     try {
-      localStorage.setItem(keyOf(id), JSON.stringify(draft));
+      wsLocal.setItem(keyOf(id), JSON.stringify(draft));
       setBlocked(false);
     } catch {
       setBlocked(true);
@@ -118,7 +119,7 @@ export function useNoteDraft(id: number | undefined) {
     pending.current = null;
     if (!id) return;
     try {
-      localStorage.removeItem(keyOf(id));
+      wsLocal.removeItem(keyOf(id));
     } catch {
       /* нечего чистить — и это не повод ронять экран */
     }

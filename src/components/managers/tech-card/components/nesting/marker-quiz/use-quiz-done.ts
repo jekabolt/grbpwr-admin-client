@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 // Квиз раскладки пройден для пары (карточка, слот ткани) — следующее открытие начинается с шага
 // «run». Сами ответы здесь не хранятся: режим настила помнит use-lay-mode, стол — настройки цеха.
 // Хранилище может быть недоступно (приватное окно, запрет сайта) — тогда квиз просто идёт сначала.
@@ -8,7 +9,7 @@ const keyOf = (techCardId: number | undefined, slotKey: string) =>
 
 function read(key: string): boolean {
   try {
-    return window.localStorage.getItem(key) === '1';
+    return wsLocal.getItem(key) === '1';
   } catch {
     return false;
   }
@@ -26,7 +27,7 @@ export function useQuizDone(
   const markDone = useCallback(() => {
     setDone(true);
     try {
-      window.localStorage.setItem(key, '1');
+      wsLocal.setItem(key, '1');
     } catch {
       // Не запомнили — в следующий раз квиз пойдёт с первого шага.
     }

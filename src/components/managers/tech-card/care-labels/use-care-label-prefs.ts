@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 // НАСТРОЙКИ СОСТАВНИКОВ НА КАРТОЧКУ — localStorage `care-labels:v1:<techCardId>` (план §9.3).
 //
 // Что хранится: режим печати, пресет и шаблон QR, запас % и источник количеств. Сами КОЛИЧЕСТВА
@@ -109,7 +110,7 @@ export function parseStored(raw: string | null): CareLabelPrefs {
 function read(techCardId: number | undefined): CareLabelPrefs {
   if (techCardId === undefined) return { ...PREFS_DEFAULTS };
   try {
-    return parseStored(localStorage.getItem(storageKey(techCardId)));
+    return parseStored(wsLocal.getItem(storageKey(techCardId)));
   } catch {
     // Хранилище запрещено политикой — работаем на дефолтах.
     return { ...PREFS_DEFAULTS };
@@ -156,7 +157,7 @@ export function useCareLabelPrefs(techCardId: number | undefined) {
       setPrefs(next);
       if (techCardId === undefined) return;
       try {
-        localStorage.setItem(storageKey(techCardId), JSON.stringify(stored));
+        wsLocal.setItem(storageKey(techCardId), JSON.stringify(stored));
       } catch {
         // Квота / запрет: настройка не переживёт перезагрузку, но работать не мешает.
       }

@@ -64,6 +64,7 @@ describe('measurement protocol v1 guide', () => {
 
   it('converts only the displayed tolerance when the UI uses inches', () => {
     vi.stubGlobal('window', {
+      location: { hostname: 'localhost', pathname: '/' },
       localStorage: {
         getItem: () => 'in',
         setItem: vi.fn(),
