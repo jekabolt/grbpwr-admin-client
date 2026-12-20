@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react';
+import { pendingVoiceMask, scramble } from 'lib/scramble-text';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ChecklistEditor,
   CheckboxCommon,
@@ -10,6 +11,8 @@ import {
   Select,
   Textarea,
   ToggleSwitch,
+  VoiceRecorder,
+  type VoicePhase,
 } from 'ui';
 import { KitDemo, KitMatrix } from './kit-entry';
 
@@ -291,7 +294,71 @@ function ChecklistDemo() {
   );
 }
 
+// The public kit exercises the gesture with a local signal. No mic permission or network.
+function VoiceRecorderDemo() {
+  const [phase, setPhase] = useState<VoicePhase>('idle');
+  const [seconds, setSeconds] = useState(0);
+  const [label, setLabel] = useState('');
+  useEffect(() => {
+    if (phase !== 'transcribing' && phase !== 'done') return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (phase === 'transcribing') {
+      setLabel(reduced ? '…' : pendingVoiceMask());
+      if (reduced) return;
+      const id = window.setInterval(() => setLabel(pendingVoiceMask()), 80);
+      return () => clearInterval(id);
+    }
+    const target = 'Check the sleeve length before cutting.';
+    if (reduced) {
+      setLabel(target);
+      return;
+    }
+    let frame = 0;
+    setLabel(scramble(target, 0));
+    const id = window.setInterval(() => {
+      setLabel(scramble(target, ++frame / 10));
+      if (frame === 10) clearInterval(id);
+    }, 40);
+    return () => clearInterval(id);
+  }, [phase]);
+  const readLevel = useCallback(() => {
+    const t = performance.now() / 190;
+    return Math.abs(Math.sin(t * 0.6) * Math.sin(t * 1.7));
+  }, []);
+  useEffect(() => {
+    if (phase === 'recording') {
+      const timer = window.setInterval(() => setSeconds((s) => s + 1), 1000);
+      return () => window.clearInterval(timer);
+    }
+    if (phase === 'transcribing') {
+      const timer = window.setTimeout(() => setPhase('done'), 1200);
+      return () => window.clearTimeout(timer);
+    }
+  }, [phase]);
+  return (
+    <div className='flex flex-col items-center gap-8 py-3'>
+      <span data-voice-demo className='text-center text-textBaseSize'>
+        {phase === 'done' || phase === 'transcribing'
+          ? label
+          : 'Hold to dictate or tap to lock. Simulated audio.'}
+      </span>
+      <VoiceRecorder
+        phase={phase}
+        seconds={seconds}
+        readLevel={readLevel}
+        onStart={() => {
+          setSeconds(0);
+          setPhase('recording');
+        }}
+        onCancel={() => setPhase('idle')}
+        onStop={() => setPhase('transcribing')}
+      />
+    </div>
+  );
+}
+
 export const inputDemos: KitDemo[] = [
+  { names: ['VoiceRecorder'], keywords: ['mic', 'dictation', 'waveform'], Demo: VoiceRecorderDemo },
   { names: ['Input'], Demo: InputDemo },
   { names: ['Textarea'], Demo: TextareaDemo },
   { names: ['Select', 'SelectTrigger', 'SelectContent', 'SelectItem'], Demo: SelectDemo },

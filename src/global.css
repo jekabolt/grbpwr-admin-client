@@ -738,3 +738,33 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
     rgba(0, 0, 0, 0.05) 5px 6px
   );
 }
+
+@keyframes voice-in {
+  from {
+    opacity: 0;
+    scale: 0.94;
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    filter: blur(0);
+  }
+}
+
+/* Transcription previews never replace text nodes in the editable document. */
+.voice-wait::before {
+  content: attr(data-voice-mask);
+  color: var(--color-labelColor);
+}
+.voice-reveal {
+  position: relative;
+  color: transparent;
+}
+.voice-reveal::before {
+  position: absolute;
+  inset-inline-start: 0;
+  content: attr(data-voice-mask);
+  color: var(--color-textColor);
+  pointer-events: none;
+}

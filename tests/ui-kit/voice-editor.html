@@ -1,0 +1,54 @@
+<!doctype html>
+<html>
+  <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="/src/global.css" />
+  </head>
+  <body class="bg-pageBg p-3">
+    <div id="fixture" class="mx-auto max-w-xl"></div>
+    <script type="module">
+      import React, { useState, StrictMode } from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+      import { MemoryRouter } from 'react-router-dom';
+      import { DescriptionEditor } from '/src/components/managers/tasks/components/description-editor.tsx';
+
+      // Feed the real MediaRecorder and WAV conversion path with a local tone.
+      navigator.mediaDevices.getUserMedia = async () => {
+        const ctx = new AudioContext();
+        const signal = ctx.createOscillator();
+        const output = ctx.createMediaStreamDestination();
+        const gain = ctx.createGain();
+        signal.connect(gain).connect(output);
+        for (let i = 0; i < 80; i++) {
+          gain.gain.linearRampToValueAtTime(
+            0.35 * Math.abs(Math.sin(i / 3) * Math.sin(i)),
+            ctx.currentTime + i / 12,
+          );
+        }
+        signal.start();
+        output.stream.oninactive = () => ctx.close();
+        return output.stream;
+      };
+      function Field() {
+        const [value, setValue] = useState('Sleeve');
+        return React.createElement(DescriptionEditor, {
+          value,
+          onChange: setValue,
+          ariaLabel: 'description',
+        });
+      }
+      createRoot(document.getElementById('fixture')).render(
+        React.createElement(
+          StrictMode,
+          null,
+          React.createElement(
+            QueryClientProvider,
+            { client: new QueryClient() },
+            React.createElement(MemoryRouter, null, React.createElement(Field)),
+          ),
+        ),
+      );
+    </script>
+  </body>
+</html>
