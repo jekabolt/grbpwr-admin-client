@@ -111,6 +111,7 @@ function SiteHeader({ signedIn, home }: { signedIn: boolean; home: string }) {
           ref={toggle}
           type='button'
           className='lk-nav-toggle'
+          aria-label='menu'
           aria-expanded={open}
           aria-controls='lk-nav-links'
           onClick={(event: MouseEvent<HTMLButtonElement>) => {
@@ -118,7 +119,7 @@ function SiteHeader({ signedIn, home }: { signedIn: boolean; home: string }) {
             else setOpen(!open);
           }}
         >
-          {open ? 'close' : 'menu'}
+          menu {open ? '↑' : '↓'}
         </Button>
         <div id='lk-nav-links' className='lk-nav-links' onClick={() => setOpen(false)}>
           <Link
