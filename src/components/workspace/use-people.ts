@@ -276,7 +276,7 @@ export function usePeopleActions() {
     onError: (e) => isOwnerOnly(e) && void reload(),
   });
 
-  // the link on or off; off empties it, on gives the same link back
+  // the link on or off; off empties it, on issues a new link (the old one never works again)
   const setJoinLinkEnabled = useMutation({
     retry: false,
     mutationFn: (enabled: boolean) => adminService.SetTeamJoinLinkEnabled({ enabled }),
