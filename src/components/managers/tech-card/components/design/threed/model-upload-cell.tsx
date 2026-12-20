@@ -400,11 +400,16 @@ export function useBringOwnModel(techCardId: number): BringOwnModel {
             /* THE FACE OF THE DOOR — the mockup's two lines: the title, then the whole gesture in
                one hint. No ⌘V: the clipboard does not carry a model file, and a promised gesture
                that does nothing is worse than a missing one. */
-            <>
+            <span
+              className={cn(
+                placeholderClass({ part: 'plate' }),
+                'flex flex-col items-center gap-1',
+              )}
+            >
               <Glyph name='model' className='hidden @[6rem]:block' />
               <Text
-                size='control'
-                variant='uppercase'
+                size='micro'
+                variant='label'
                 tracking='label'
                 component='span'
                 className='line-clamp-2 break-all leading-tight text-inherit'
@@ -425,7 +430,7 @@ export function useBringOwnModel(techCardId: number): BringOwnModel {
                   .glb · up to 50 MB
                 </Text>
               )}
-            </>
+            </span>
           )}
           {/* ЯРЛЫК — ТОТ ЖЕ, ЧТО У ПЛИТКИ (левый верх, чернила): говорит, что в кадре лежит, когда
               лицом стоит снимок и слово с кадра ушло. */}

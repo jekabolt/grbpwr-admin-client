@@ -20,6 +20,7 @@ import {
   type HeaderWarning,
   Pill,
   PLACEHOLDER_SURFACE,
+  placeholderClass,
   Text,
 } from 'ui';
 import { kindOfName } from '../formats';
@@ -167,12 +168,19 @@ export function FilesStep({
               staged.length === 0 && 'flex-1',
             )}
           >
-            <Text size='control' variant='uppercase' tracking='label' component='span'>
-              {staged.length ? '+ add files' : 'drop pattern files'}
-            </Text>
-            <Text size='micro' variant='label' component='span'>
-              pdf · dxf · plt · svg · ai · scans
-            </Text>
+            <span
+              className={cn(
+                placeholderClass({ part: 'plate' }),
+                'flex flex-col items-center gap-1',
+              )}
+            >
+              <Text size='micro' variant='label' tracking='label' component='span'>
+                {staged.length ? '+ add files' : 'drop pattern files'}
+              </Text>
+              <Text size='nano' variant='label' component='span'>
+                pdf · dxf · plt · svg · ai · scans
+              </Text>
+            </span>
           </div>
 
           {staged.length > 0 && (

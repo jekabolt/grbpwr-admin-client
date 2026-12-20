@@ -2,16 +2,23 @@ import { useQueryClient } from '@tanstack/react-query';
 import { authService } from 'api/api';
 import type { MyProfile } from 'api/proto-http/auth';
 import { errMessage } from 'components/auth/api-error';
-import { readLogo } from 'components/auth/logo';
+import { usePictureDoor } from 'components/managers/library/picker/picture-door';
 import { normalUsername, goodUsername, refusalOf, type Field } from 'components/welcome/model';
 import { useDockBottom } from 'hooks/useDockBottom';
 import { cn } from 'lib/utility';
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
-import { Button, Input, Section, Text, useDoneFlash } from 'ui';
+import {
+  Button,
+  Input,
+  PLACEHOLDER_SURFACE,
+  placeholderClass,
+  Section,
+  Text,
+  useDoneFlash,
+} from 'ui';
 import { SpecialtiesField } from '../components/specialties-field';
 import { type Avatar, runSave } from './model';
 import { BLOCK_BUTTON, Line, myProfileKey } from './parts';
-import { useScreenFileDrop } from 'lib/file-drop';
 
 // The `profile` block of profile `b`: avatar square · first name, last name, @username · email
 // (read only), specialties; `log out` at its foot leaves this device. Names, @username and the
@@ -20,8 +27,6 @@ import { useScreenFileDrop } from 'lib/file-drop';
 
 const SQUARE =
   'relative flex size-30 flex-none items-center justify-center overflow-hidden border bg-bgColor md:size-32';
-const HATCH =
-  'bg-[repeating-linear-gradient(135deg,var(--color-bgColor)_0_6px,var(--color-hairline)_6px_7px)]';
 
 function AvatarSquare({
   src,
@@ -36,48 +41,76 @@ function AvatarSquare({
   onBad: () => void;
   onRemove: () => void;
 }) {
-  const pick = async (file: File | undefined) => {
-    if (!file) return;
-    const read = await readLogo(file);
-    if (!read) return onBad();
-    onPick(read.base64, read.preview);
-  };
-  // A drop anywhere in the window sets the avatar (lib/file-drop).
-  useScreenFileDrop({ enabled: true, label: 'avatar', onFiles: (files) => void pick(files[0]) });
+  // On a team address the square opens the library window (owner 20.12 «Оба через библиотеку»);
+  // without a library right it is the plain file of before. A drop anywhere in the window sets
+  // the avatar too (lib/file-drop, through the same door).
+  const door = usePictureDoor({
+    label: 'avatar',
+    enabled: true,
+    onPicked: (read) => onPick(read.base64, read.preview),
+    onBad,
+  });
+  const face = src ? (
+    <img src={src} alt='avatar' className='block size-full object-cover' />
+  ) : (
+    <Text
+      size='micro'
+      variant={bad ? 'errorLabel' : 'label'}
+      tracking='label'
+      component='span'
+      className={placeholderClass({ part: 'plate' })}
+    >
+      avatar
+    </Text>
+  );
+  const squareClass = cn(
+    SQUARE,
+    'cursor-pointer transition-colors duration-150 ease-out hover:border-textColor',
+    bad ? 'border-error' : 'border-borderColor',
+  );
+  const hatch = src ? undefined : PLACEHOLDER_SURFACE;
   return (
     <div className='flex flex-col items-start gap-2'>
-      <label
-        className={cn(
-          SQUARE,
-          'cursor-pointer transition-colors duration-150 ease-out hover:border-textColor has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-textColor',
-          bad ? 'border-error' : 'border-borderColor',
-          !src && HATCH,
-        )}
-      >
-        <input
-          type='file'
-          accept='image/png,image/jpeg'
+      {door.library ? (
+        <Button
           aria-label='avatar'
           aria-invalid={bad || undefined}
-          className='pointer-events-none absolute size-px opacity-0'
-          onChange={(e) => {
-            void pick(e.target.files?.[0]);
-            e.target.value = '';
-          }}
-        />
-        {src ? (
-          <img src={src} alt='avatar' className='block size-full object-cover' />
-        ) : (
-          <Text size='micro' variant='label' component='span' className='bg-bgColor px-1'>
-            avatar
-          </Text>
-        )}
-      </label>
+          aria-busy={door.busy || undefined}
+          disabled={door.busy}
+          onClick={door.open}
+        >
+          <span className={squareClass} style={hatch}>
+            {face}
+          </span>
+        </Button>
+      ) : (
+        <label
+          style={hatch}
+          className={cn(
+            squareClass,
+            'has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-textColor',
+          )}
+        >
+          <input
+            type='file'
+            accept='image/png,image/jpeg'
+            aria-label='avatar'
+            aria-invalid={bad || undefined}
+            className='pointer-events-none absolute size-px opacity-0'
+            onChange={(e) => {
+              door.pickFile(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+          {face}
+        </label>
+      )}
       {src && (
         <Button variant='underline' onClick={onRemove}>
           remove
         </Button>
       )}
+      {door.window}
     </div>
   );
 }

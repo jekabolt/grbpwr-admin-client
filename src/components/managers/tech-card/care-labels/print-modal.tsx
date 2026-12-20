@@ -410,7 +410,7 @@ export function PrintCompositionModal({
             </tbody>
           </DataTable>
         ) : (
-          <Placeholder label='Loading' className='h-36 w-full' />
+          <Placeholder label='loading' className='h-36 w-full' />
         )}
 
         <Row

@@ -15,9 +15,12 @@ import { cn } from 'lib/utility';
  * Штриховка «места под ответ». Экспортируется, потому что её уже переписывали от руки в
  * четырёх местах: четыре копии одной строки — это четыре разных серых, как только одну из
  * них поправят.
+ *
+ * Одна на всю админку — у пустого (`Placeholder`, `PLACEHOLDER_SURFACE`) и у загрузки: тонкая,
+ * из макета accounts-flow (`.stripe`) — белое поле 6 px и волосяная линия 1 px под 135°.
  */
 export const HATCH =
-  'repeating-linear-gradient(45deg,#f4f4f4,#f4f4f4 6px,#ececec 6px,#ececec 12px)';
+  'repeating-linear-gradient(135deg,var(--color-bgColor) 0 6px,var(--color-hairline) 6px 7px)';
 
 export function SkeletonLine({
   width,
