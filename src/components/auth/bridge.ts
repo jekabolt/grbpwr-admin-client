@@ -22,6 +22,7 @@ import { errMessage, errStatus } from './api-error';
 import {
   type CookieJar,
   handoffUrl,
+  requireHandshake,
   startHandshake,
   takeHandshake,
   withHandshake,
@@ -185,10 +186,11 @@ export async function openOwnTeam(
   ) => Pick<typeof authService, 'IssueHandoff'> = authServiceWith,
   jar?: CookieJar,
 ): Promise<string> {
-  const hs = await startHandshake(jar);
+  // no cookies: nothing is asked (handshake.ts requireHandshake); the caller falls back to the link
+  const hs = await requireHandshake(jar);
   const r = await withRoot({ 'Grpc-Metadata-Authorization': `Bearer ${root}` }).IssueHandoff({
     teamSlug: slug,
-    challenge: hs?.challenge,
+    challenge: hs.challenge,
   });
   return r.code ? handoffUrl(slug, r.code, hs) : r.url || teamUrl(slug);
 }

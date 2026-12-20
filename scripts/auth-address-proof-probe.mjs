@@ -638,6 +638,14 @@ async function startedHere(s, { token = '', back = 'code=mine' } = {}) {
   await s.close();
 }
 
+// the team's name in the header (shell/team-switch.tsx): a popover trigger, the name and a chevron
+const TEAM_NAME = 'button[aria-haspopup="dialog"]:has(> span.truncate + svg)';
+/** A team host's `log out` lives in the list under the team's name (shell/team-switch.tsx). */
+async function teamLogOut(s) {
+  await s.page.locator(TEAM_NAME).click();
+  await s.page.getByText('log out', { exact: true }).first().click();
+}
+
 // ─── К4 · log out команды ───
 console.log('\nК4 · log out команды (сервер молчит 6 с)');
 {
@@ -645,7 +653,7 @@ console.log('\nК4 · log out команды (сервер молчит 6 с)');
   await s.open(`${TEAM}/main`, { token: ANNA });
   await s.page.waitForSelector('#at-main');
   const t0 = Date.now();
-  await s.page.getByText('logout', { exact: true }).first().click();
+  await teamLogOut(s);
   await s.page.waitForTimeout(250);
   const early = await s.state();
   const out = s.called('/api/auth/sign-out');
@@ -686,7 +694,7 @@ console.log('\nК4.4 · SignOut не дошёл: другой адрес пос�
   const s = await stand({ signOutFails: true });
   await s.open(`${TEAM}/main`, { token: ANNA });
   await s.page.waitForSelector('#at-main');
-  await s.page.getByText('logout', { exact: true }).first().click();
+  await teamLogOut(s);
   await s.page.waitForTimeout(400);
   ck(
     'К4.4',
@@ -724,7 +732,7 @@ console.log('\nК4.4 · SignOut не дошёл: другой адрес пос�
   const s = await stand();
   await s.open(`${TEAM}/main`, { token: ANNA });
   await s.page.waitForSelector('#at-main');
-  await s.page.getByText('logout', { exact: true }).first().click();
+  await teamLogOut(s);
   await s.page.waitForTimeout(400);
   await s.open(`${ROOT}/teams`, { token: ANNA_LATER });
   const st = await s.state();
@@ -752,7 +760,7 @@ console.log('\nК1 · log out корня');
   const s = await stand({ meHangs: true });
   await s.open(`${TEAM}/main`, { token: ANNA });
   await s.page.waitForSelector('#at-main');
-  await s.page.getByText('logout', { exact: true }).first().click();
+  await teamLogOut(s);
   await s.page.waitForTimeout(400);
   const out = s.called('/api/auth/sign-out');
   ck(
@@ -807,6 +815,21 @@ console.log('\nК5 · без cookies');
     s.called('/api/auth/issue-handoff').length === 0 && st.text.includes('cookies required'),
     'вход в команду из списка: `cookies required`, кода не просит',
     `${s.called('/api/auth/issue-handoff').length} ${st.text.slice(0, 80)}`,
+  );
+  await s.close();
+}
+
+{
+  const s = await stand({ cookiesOff: true });
+  await s.open(`${TEAM}/main`, { token: ANNA });
+  await s.page.waitForSelector('#at-main');
+  await s.page.locator(TEAM_NAME).click();
+  await s.page.waitForTimeout(400);
+  ck(
+    'К5.4',
+    s.called('/api/auth/issue-root-sign-in-code').length === 0,
+    'список под названием команды без cookies кода не просит',
+    `${s.called('/api/auth/issue-root-sign-in-code').length}`,
   );
   await s.close();
 }
