@@ -280,6 +280,15 @@ export type ExchangeHandoffResponse = {
   token: string | undefined;
 };
 
+export type ExchangeOperatorEntryRequest = {
+  code: string | undefined;
+  verifier: string | undefined;
+};
+
+export type ExchangeOperatorEntryResponse = {
+  token: string | undefined;
+};
+
 export type SignOutRequest = {
   // device is true for the profile's log out: with a team token the whole chain of the token ends (this
   // device leaves every team). false keeps the old behaviour.
@@ -375,6 +384,15 @@ export type InvitedTeam = {
   name: string | undefined;
   // logo_url is the absolute URL of the team's logo; empty when there is none.
   logoUrl: string | undefined;
+};
+
+export type EnterWorkspaceRequest = {
+  teamSlug: string | undefined;
+};
+
+export type EnterWorkspaceResponse = {
+  token: string | undefined;
+  team: TeamRef | undefined;
 };
 
 export type AcceptMyInviteRequest = {
@@ -700,6 +718,11 @@ export interface AuthService {
   IssueHandoff(request: IssueHandoffRequest): Promise<IssueHandoffResponse>;
   // ExchangeHandoff swaps a hand-off code for a team token; the slug travels in Grpc-Metadata-X-Team.
   ExchangeHandoff(request: ExchangeHandoffRequest): Promise<ExchangeHandoffResponse>;
+  // ExchangeOperatorEntry spends the operator-only, one-use entry code issued by the console and
+  // returns the person's workspace token. It needs no Bearer token: the code is bound to verifier
+  // and to the workspace named by X-Team. Invalid, expired, used, wrong-verifier, wrong-workspace or
+  // non-operator entries are refused.
+  ExchangeOperatorEntry(request: ExchangeOperatorEntryRequest): Promise<ExchangeOperatorEntryResponse>;
   // SignOut revokes the session of the calling token. A root token ends the root session and every
   // team session opened from it; a team token ends only itself, unless device is true: then it ends the
   // token's whole chain (the root session plus every team session opened from it).
@@ -721,6 +744,10 @@ export interface AuthService {
   AcceptInvite(request: AcceptInviteRequest): Promise<AcceptInviteResponse>;
   // ListMyTeams lists the teams of the root session's account (root session).
   ListMyTeams(request: ListMyTeamsRequest): Promise<ListMyTeamsResponse>;
+  // EnterWorkspace opens the requested workspace for a person and returns its scoped token and
+  // canonical team. The Bearer must be a live full account (root) session. Errors: bad_team,
+  // sign_in_again, no_access, team_awaiting_approval, preparing, updating, too_many_attempts or try_again.
+  EnterWorkspace(request: EnterWorkspaceRequest): Promise<EnterWorkspaceResponse>;
   // AcceptMyInvite joins a team the root session's account is invited to (ListMyTeamsResponse.invites)
   // and hands the person into it (a full root session; a bridged one answers full_sign_in).
   AcceptMyInvite(request: AcceptMyInviteRequest): Promise<AcceptMyInviteResponse>;
@@ -1056,6 +1083,23 @@ export function createAuthServiceClient(
         method: "ExchangeHandoff",
       }) as Promise<ExchangeHandoffResponse>;
     },
+    ExchangeOperatorEntry(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/operator-entry/exchange`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "ExchangeOperatorEntry",
+      }) as Promise<ExchangeOperatorEntryResponse>;
+    },
     SignOut(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/auth/sign-out`; // eslint-disable-line quotes
       const body = JSON.stringify(request);
@@ -1174,6 +1218,23 @@ export function createAuthServiceClient(
         service: "AuthService",
         method: "ListMyTeams",
       }) as Promise<ListMyTeamsResponse>;
+    },
+    EnterWorkspace(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/workspace/enter`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "EnterWorkspace",
+      }) as Promise<EnterWorkspaceResponse>;
     },
     AcceptMyInvite(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/auth/accept-my-invite`; // eslint-disable-line quotes
