@@ -9,7 +9,7 @@
 }
 
 import { usePaperBrand } from 'lib/workspace/paper-brand-context';
-import { fusingBaseResolver } from 'lib/grade-map/fusing-base-store';
+import { fusingBaseResolver, hasUnsavedFusingKeys } from 'lib/grade-map/fusing-base-store';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { adminService } from 'api/api';
@@ -640,6 +640,11 @@ export function TechCardForm({
         : { ...techCardDefaultData, brand: cardBrand },
     mode: 'onSubmit',
   });
+  // A fusing key waiting to be written (a re-upload's re-check mark, an «ok») is body work too: it
+  // moves no form field, so the form alone would read clean and the save would skip the body.
+  const bodyWorkWithFusing = () =>
+    bodyWorkOf(form) ||
+    (!!numId && hasUnsavedFusingKeys(numId, (base.current.card ?? storedCard())?.techCard?.pieces));
 
   // NF-07 auxiliary items: an aux card produces a packaging material, links no products, and needs
   // an output material set before its first run. Read HERE, above the tab plumbing, because which
@@ -979,7 +984,7 @@ export function TechCardForm({
   useEffect(() => {
     if (!canWriteCard) return;
     const guard = (e: BeforeUnloadEvent) => {
-      const work = isEditMode ? bodyWorkOf(form) : !!form.control._formState.isDirty;
+      const work = isEditMode ? bodyWorkWithFusing() : !!form.control._formState.isDirty;
       const queued = staging
         .peek()
         .some((c) => c.key !== FUSING_SHEETS_KEY || !numId || !fuseOwed(numId));
@@ -1841,7 +1846,7 @@ export function TechCardForm({
         // can say "2 of 4" and mean it. The LIVE dirty flag, not the render snapshot: the auto-stage
         // and the approval doors set a value and save in the same tick (see liveIsDirty). The style
         // facts are not the body's work (M2): the body never writes them.
-        const bodyDirty = bodyWorkOf(form);
+        const bodyDirty = bodyWorkWithFusing();
         // L5 (fusing): the fusible sheets are rebuilt off the stored card, after the body — whenever
         // this body moves the fuse markup or the interlining lines, whichever panel moved them.
         // A rebuild already queued (the PIECES modal, a failed earlier one) is taken over the same way,
@@ -3219,7 +3224,7 @@ export function TechCardForm({
     // LIVE errors (the published ones: an explicit save, a server violation), before any re-render.
     countErrors: () => flattenFieldErrors(form.control._formState.errors as FieldErrors).length,
     // M2: a style fact is work only through the style panel's queue — the body never writes it.
-    bodyWork: () => bodyWorkOf(form),
+    bodyWork: () => bodyWorkWithFusing(),
     getBaseLockVersion: () => base.current.version,
     adoptBase: adoptExternalBase,
   });

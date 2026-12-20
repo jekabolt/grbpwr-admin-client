@@ -48,7 +48,11 @@ import { fusingDartPolygons } from 'lib/fusing-dxf/darts';
 import { mapFuseSpecToSize, type FusingSourcePiece } from 'lib/fusing-dxf/dxf';
 import { chooseBaseSize } from 'lib/fusing-dxf/grade-map-base';
 import type { GradeMapPair } from 'lib/fusing-dxf/grade-map-pair';
-import { useFusingMarkupStale } from 'lib/grade-map/fusing-base-store';
+import {
+  isRecheckStale,
+  useFusingMarkupStale,
+  type FusingRecheckWas,
+} from 'lib/grade-map/fusing-base-store';
 import { fusingInternalLines } from 'lib/fusing-dxf/internal-lines';
 import { fuseAreaMm2, fuseInsetRingMm, generateFuseGeometry } from 'lib/fusing-dxf/geometry';
 import {
@@ -66,6 +70,7 @@ import {
   HeaderWarnings,
   type HeaderWarning,
   Input,
+  Pill,
   Select,
   Text,
 } from 'ui';
@@ -104,6 +109,7 @@ import { defaultGrainLayer, grainLayerOptions } from './grain';
 import { separateForDisplay } from './sheet-separate';
 import { CanvasSegments, PieceSheet, type PieceMark } from './piece-sheet';
 import { FuseFields, type InterliningLine } from './fuse-fields';
+import { fuseSpecForPanelMode } from './fuse-spec';
 import { FuseOverlay } from './fuse-overlay';
 import { createZoneBus, fuseGuessKey, isDrawnZone, NO_GUESS, type FuseGuess } from './fuse-zone';
 import { pieceNetOutline, sewingLineLayer } from './net-outline';
@@ -775,6 +781,7 @@ export function PieceMatchModal({
   interlining,
   interliningOwnerFiles,
   readOnly: readOnlyProp,
+  recheck,
   onClose,
 }: {
   files: NestingFile[] | null; // null = closed
@@ -815,6 +822,17 @@ export function PieceMatchModal({
   // Optional override: the caller may already know the card cannot be edited (no write right).
   // A RELEASED card is detected here on its own either way.
   readOnly?: boolean;
+  /**
+   * Fusing re-check (owner 19.12): the fused pieces whose key no longer matches the file (line
+   * keys, lower-cased), their old contours from this session's re-upload, the piece to open on,
+   * and «ok» (the markup holds: the next save writes the current key).
+   */
+  recheck?: {
+    keys: readonly string[];
+    was: ReadonlyMap<string, FusingRecheckWas>;
+    focusKey?: string;
+    onOk: (lineKey: string) => void;
+  };
   onClose: (applied?: boolean, result?: PieceMatchApplyResult) => void;
 }) {
   const { control, setValue, getValues } = useFormContext<TechCardFormData>();
@@ -1885,6 +1903,35 @@ export function PieceMatchModal({
       return { kind: 'existing', key: row.choice, stored: false };
     return { kind: 'none', stored: !!stored };
   };
+  // Fusing re-check: «recheck N» shows only the flagged pieces, «all» the whole sheet.
+  const recheckKeys = useMemo(() => new Set(recheck?.keys ?? []), [recheck?.keys]);
+  const [recheckOnly, setRecheckOnly] = useState(true);
+  const recheckKeyOfCi = (ci: string): string => {
+    const st = stateOf(ci);
+    const k = st.kind === 'existing' ? st.key.trim().toLowerCase() : '';
+    return k && recheckKeys.has(k) && isRecheckStale(staleByPiece.get(k)) ? k : '';
+  };
+  const recheckLeft = recheck
+    ? recheck.keys.filter((k) => isRecheckStale(staleByPiece.get(k)))
+    : [];
+  const recheckFiltered = !!recheck && recheckOnly && recheckLeft.length > 0;
+  const drawnPieces = recheckFiltered
+    ? sheetPieces.filter((p) => !!recheckKeyOfCi(ciOf(p)))
+    : sheetPieces;
+  const recheckFocused = useRef(false);
+  useEffect(() => {
+    if (!recheck || recheckFocused.current || sheetPieces.length === 0) return;
+    const want = recheck.focusKey?.trim().toLowerCase();
+    const hit =
+      sheetPieces.find((p) => {
+        const k = recheckKeyOfCi(ciOf(p));
+        return k && (!want || k === want);
+      }) ?? sheetPieces.find((p) => !!recheckKeyOfCi(ciOf(p)));
+    if (!hit) return;
+    recheckFocused.current = true;
+    setSelected(ciOf(hit));
+  });
+
   const newNameOf = (row: BlockRow): string =>
     (draftNames[row.block.toLowerCase()] ?? '').trim() || defaultPieceName(row);
   // The piece a NEW block will actually land on — resolved exactly as apply() resolves it: a name
@@ -3077,6 +3124,51 @@ export function PieceMatchModal({
       />
     );
     fuseDock = fuseFields;
+    const recheckKey = recheckKeyOfCi(ci);
+    const recheckReasons = recheckKey ? staleByPiece.get(recheckKey)?.reasons ?? [] : [];
+    const recheckRows = recheckKey && !interlining && (
+      <div className='space-y-1'>
+        <div className='flex items-center justify-between gap-2'>
+          <Text size='micro' variant='label'>
+            shape
+          </Text>
+          <span className='flex gap-1'>
+            {recheckReasons.includes('sizes_changed') && <Pill tone='attention'>new sizes</Pill>}
+            {recheckReasons.some((r) => r !== 'sizes_changed') && (
+              <Pill tone='attention'>changed</Pill>
+            )}
+          </span>
+        </div>
+        {shapeSizes.length > 0 && (
+          <div className='flex items-center justify-between gap-2'>
+            <Text size='micro' variant='label'>
+              sizes
+            </Text>
+            <Text size='micro'>{shapeSizes.join(' ')}</Text>
+          </div>
+        )}
+        {!readOnly && (
+          <div className='flex gap-2'>
+            <Button
+              type='button'
+              variant='secondary'
+              size='xs'
+              onClick={() => setShownFuse(ci, fuseSpecForPanelMode(fuse, 'zone'))}
+            >
+              zone
+            </Button>
+            <Button
+              type='button'
+              variant='secondary'
+              size='xs'
+              onClick={() => recheck?.onOk(recheckKey)}
+            >
+              ok
+            </Button>
+          </div>
+        )}
+      </div>
+    );
     return (
       <div className='space-y-2'>
         {!linked && thisIs}
@@ -3106,6 +3198,7 @@ export function PieceMatchModal({
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => patch({ name: e.target.value })}
           />
         </PanelField>
+        {recheckRows}
         {fuseFields && (
           <div className='hidden sm:block' {...anchor('fusingMode')}>
             {fuseFields}
@@ -3214,8 +3307,8 @@ export function PieceMatchModal({
                 // file kept the previous drawing's viewBox. NOT by the size: a size switch keeps
                 // the operator's zoom and place (owner, 13.11) — the sheet carries its view along.
                 // …and by the zoom: leaving it remounts onto the whole sheet.
-                key={`${sheet.index}|${zoomed ?? ''}`}
-                pieces={sheetPieces}
+                key={`${sheet.index}|${zoomed ?? ''}|${recheckFiltered ? 'recheck' : ''}`}
+                pieces={drawnPieces}
                 grainLayer={grainLayer}
                 innerLayers={innerLayers}
                 keyOf={ciOf}
@@ -3248,25 +3341,35 @@ export function PieceMatchModal({
                   interlining
                     ? undefined
                     : (px) => (
-                        <FuseOverlay
-                          px={px}
-                          pieces={sheetPieces}
-                          ciOf={ciOf}
-                          sel={zoomed}
-                          fuseOf={shownFuseOfCi}
-                          guessOf={shownGuessOfCi}
-                          onChange={setShownFuse}
-                          zoneBus={zoneBus}
-                          zoneOutlines={ownerZoneOutlines}
-                          netOutlineOf={(piece) => netOutlineByPieceId.get(piece.id) ?? null}
-                          linesOf={(piece) =>
-                            fusingInternalLines(
-                              contourOf(ciOf(piece), shownSize) ?? piece,
-                              seamLayer,
-                            )
-                          }
-                          requiredSeamAllowanceMm={requiredSeamAllowanceMm}
-                        />
+                        <>
+                          {recheck && (
+                            <RecheckWas
+                              pieces={drawnPieces}
+                              keyOf={(p) => recheckKeyOfCi(ciOf(p))}
+                              was={recheck.was}
+                              size={bareToken(shownSize)}
+                            />
+                          )}
+                          <FuseOverlay
+                            px={px}
+                            pieces={sheetPieces}
+                            ciOf={ciOf}
+                            sel={zoomed}
+                            fuseOf={shownFuseOfCi}
+                            guessOf={shownGuessOfCi}
+                            onChange={setShownFuse}
+                            zoneBus={zoneBus}
+                            zoneOutlines={ownerZoneOutlines}
+                            netOutlineOf={(piece) => netOutlineByPieceId.get(piece.id) ?? null}
+                            linesOf={(piece) =>
+                              fusingInternalLines(
+                                contourOf(ciOf(piece), shownSize) ?? piece,
+                                seamLayer,
+                              )
+                            }
+                            requiredSeamAllowanceMm={requiredSeamAllowanceMm}
+                          />
+                        </>
                       )
                 }
                 tall
@@ -3274,17 +3377,35 @@ export function PieceMatchModal({
                 topLeft={
                   // One size on screen at a time: a piece is ONE piece across the grade, so
                   // switching changes what you look at, never what gets created.
-                  sizeOptions.length > 1 && (
-                    <CanvasSegments
-                      label='size on screen'
-                      value={shownSize}
-                      onChange={setActiveSize}
-                      options={sizeOptions.map((o) => ({
-                        key: o.size,
-                        label:
-                          o.size || (o.count > 0 && o.uniCount === o.count ? 'UNI' : 'no size'),
-                      }))}
-                    />
+                  (sizeOptions.length > 1 || recheckLeft.length > 0) && (
+                    <span className='flex flex-wrap items-center gap-2'>
+                      {recheckLeft.length > 0 && (
+                        <ChipRow>
+                          <Chip
+                            selected={recheckOnly}
+                            tone='attention'
+                            onClick={() => setRecheckOnly(true)}
+                          >
+                            recheck {recheckLeft.length}
+                          </Chip>
+                          <Chip selected={!recheckOnly} onClick={() => setRecheckOnly(false)}>
+                            all
+                          </Chip>
+                        </ChipRow>
+                      )}
+                      {sizeOptions.length > 1 && (
+                        <CanvasSegments
+                          label='size on screen'
+                          value={shownSize}
+                          onChange={setActiveSize}
+                          options={sizeOptions.map((o) => ({
+                            key: o.size,
+                            label:
+                              o.size || (o.count > 0 && o.uniCount === o.count ? 'UNI' : 'no size'),
+                          }))}
+                        />
+                      )}
+                    </span>
                   )
                 }
               />
@@ -3343,5 +3464,57 @@ export function PieceMatchModal({
         {parse.phase === 'ready' && !sheet && goneQuestion}
       </div>
     </ConfirmationModal>
+  );
+}
+
+/** The old contour (dashed) under each flagged piece, centred on the new one, on the shown size. */
+function RecheckWas({
+  pieces,
+  keyOf,
+  was,
+  size,
+}: {
+  pieces: readonly PieceDTO[];
+  keyOf: (p: PieceDTO) => string;
+  was: ReadonlyMap<string, FusingRecheckWas>;
+  size: string;
+}) {
+  const box = (pts: readonly Pt[]) => {
+    const xs = pts.map((q) => q.x);
+    const ys = pts.map((q) => q.y);
+    return {
+      cx: (Math.min(...xs) + Math.max(...xs)) / 2,
+      cy: (Math.min(...ys) + Math.max(...ys)) / 2,
+    };
+  };
+  return (
+    <g data-recheck-was=''>
+      {pieces.map((p) => {
+        const k = keyOf(p);
+        const old = k ? was.get(k)?.get(size) : undefined;
+        if (!old?.length || !p.poly.length) return null;
+        const a = box(p.poly);
+        const b = box(old);
+        const pts = old
+          .map((q) => {
+            const x = (p.originX ?? 0) + q.x - b.cx + a.cx;
+            const y = -((p.originY ?? 0) + q.y - b.cy + a.cy);
+            return `${x},${y}`;
+          })
+          .join(' ');
+        return (
+          <polygon
+            key={p.id}
+            points={pts}
+            fill='none'
+            stroke='currentColor'
+            strokeOpacity={0.5}
+            strokeWidth={1}
+            strokeDasharray='3 3'
+            vectorEffect='non-scaling-stroke'
+          />
+        );
+      })}
+    </g>
   );
 }

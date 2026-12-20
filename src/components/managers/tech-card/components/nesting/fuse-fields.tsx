@@ -37,6 +37,7 @@ import {
   type FusePanelMode,
   type PieceFuseSpec,
 } from './fuse-spec';
+import type { FusingMarkupStaleReason } from 'lib/grade-map/fusing-base';
 import { zoneRingsMm, ZONE_MAX_HOLES, ZONE_MAX_OUTER_RINGS } from 'lib/fusing-dxf/geometry';
 import { SPLINE_MAX_POINTS } from 'lib/fusing-dxf/spline';
 import {
@@ -143,6 +144,13 @@ const mmGroups = (q: string, presets: number[], extra: string[] = []): ComboboxG
   return [{ key: 'mm', label: 'mm', options: opts.filter((o) => !t || o.value.startsWith(t)) }];
 };
 
+const STALE_WORDS: Record<Exclude<FusingMarkupStaleReason, 'no_key'>, string> = {
+  base_size_changed: 'base changed',
+  contour_changed: 'contour changed',
+  grade_changed: 'contour changed',
+  sizes_changed: 'new sizes',
+};
+
 export function FuseFields({
   spec,
   fused,
@@ -181,7 +189,7 @@ export function FuseFields({
   /** What the shown size built by guess. */
   guessed?: ReadonlySet<FuseGuess>;
   /** The markup was drawn on another base than the pattern file now holds. */
-  stale?: 'base_size_changed' | 'contour_changed';
+  stale?: Exclude<FusingMarkupStaleReason, 'no_key'>;
 }) {
   const on = spec.mode !== '';
   const [more, setMore] = useState(() => fuseOffDefault(spec));
@@ -226,7 +234,7 @@ export function FuseFields({
                   className='uppercase text-error'
                   data-fuse-stale={stale}
                 >
-                  {stale === 'base_size_changed' ? 'base changed' : 'contour changed'}
+                  {STALE_WORDS[stale]}
                 </Text>
               )}
               {on && (

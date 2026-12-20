@@ -145,7 +145,7 @@ import {
 import {
   fusingBaseAttacher,
   fusingBaseFromWire,
-  type FusingBaseKey,
+  type FusingBaseResolve,
 } from 'lib/grade-map/fusing-base';
 import {
   ANNOTATION_CAPS_KEYS,
@@ -3559,7 +3559,7 @@ export function mapFormToTechCardInsert(
   canWriteCosting: boolean = true,
   // grademap P3: piece line key → the fusing markup key of its CURRENT base contour (null = not
   // known). Absent = never send the key (the dirty-check paths compare bodies without it).
-  currentFusingBase?: (pieceLineKey: string) => FusingBaseKey | null,
+  currentFusingBase?: FusingBaseResolve,
 ): common_TechCardInsert {
   // B-2: an IDEA card may carry an empty style_number — the backend now accepts it while
   // stage == IDEA and only enforces a real number when the card moves out (to PROTO+). So we
