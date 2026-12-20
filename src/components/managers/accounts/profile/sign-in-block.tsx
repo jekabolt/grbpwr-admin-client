@@ -15,7 +15,7 @@ import {
 } from './model';
 import { ActLine, BLOCK_BUTTON, myProfileKey, mySessionsKey, Note, Quiet } from './parts';
 
-// The `sign in` block of variant A: two lines. `password` · `changed 3 mo ago` / `not set` with
+// The `sign in` tab of variant C: two lines. `password` · `changed 3 mo ago` / `not set` with
 // `change` / `set password`, which opens current and new in place (no checkbox: a change always
 // ends the other devices; the server mails «password changed»). `google` · the gmail with × (none
 // while it is the only way in), or `not connected` with `connect` (P0 §3.7: a ticket, then a plain
@@ -320,12 +320,13 @@ export function ProfileSignIn({ profile }: { profile: MyProfile }) {
   const note = refused || back;
 
   return (
-    <Section
-      title='sign in'
-      headerClassName='[&_h3]:normal-case'
-      action={note ? <Note bad>{note}</Note> : undefined}
-    >
+    <Section>
       <div className='flex flex-col'>
+        {note && (
+          <div className='flex justify-end'>
+            <Note bad>{note}</Note>
+          </div>
+        )}
         <PasswordLine profile={profile} />
         <ActLine
           label='google'

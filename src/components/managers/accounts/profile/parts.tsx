@@ -96,7 +96,7 @@ export function Note({ bad, children }: { bad?: boolean; children: ReactNode }) 
 }
 
 /**
- * label · value · actions on one line (mockup A's `ln`): the label is quiet, the value takes the
+ * label · value · actions on one line (the mockup's `ln`): the label is quiet, the value takes the
  * rest, small actions sit at the end. `device`: the label is the device in ink, wider; on a phone
  * the value goes under it. `top`: the label sits on the first line of a tall value.
  */
