@@ -261,6 +261,9 @@ function VariantRunPlan({
         // Keep the stored line's stable identity so re-planning UPDATEs that row in place instead
         // of retiring it and its id; mint one only for a colour that has no line yet.
         lineKey: r.lineKey || ulid(),
+        // read-live colour labels: the server fills them, a write never sends them
+        colorwayDisplayName: undefined,
+        colorwayMainHex: undefined,
       }));
     if (payload.length === 0) {
       setFail('enter a planned quantity greater than 0 for at least one colour');
@@ -469,6 +472,9 @@ function SingleOutputRunPlan({
               // Keep the stored line's stable identity so re-planning UPDATEs that row in place
               // instead of retiring it and its id; mint one only for a run that has no line yet.
               lineKey: line?.lineKey || ulid(),
+              // read-live colour labels: the server fills them, a write never sends them
+              colorwayDisplayName: undefined,
+              colorwayMainHex: undefined,
             },
           ],
         },

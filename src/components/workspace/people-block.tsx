@@ -37,7 +37,7 @@ import { SetPasswordSheet, setPasswordRefusal } from './set-password-sheet';
 import { DotsMenu, type MenuToggle } from './person-parts';
 import { useJoinLinkTools } from './team-join-link-tools';
 import { usePeople, usePeopleActions } from './use-people';
-import { teamZones, type Zone, zoneOn, zoneReads, zoneWord } from './zones';
+import { teamZones, type Zone, zoneOn, zonePermissions, zoneReads, zoneWord } from './zones';
 
 // The people block of `/workspace` (mockup v7.4): every line is who · one quiet phrase · three
 // dots. Behind a person's dots: their email, the `admin` / `workshop` / `shop` switches that
@@ -176,6 +176,32 @@ export function WorkspacePeople({
     ];
   };
 
+  /** What an invite gives on joining: `admin` and the zones, written on the click. */
+  const inviteTogglesOf = (i: TeamInvite): MenuToggle[] => {
+    const ref = i.inviteRef ?? '';
+    const admin = i.role === 'owner';
+    const id = (k: string) => `invite:${ref}:${k}`;
+    return [
+      {
+        label: roleWord('owner'),
+        on: admin,
+        busy: busy.has(id('admin')),
+        word: failed.has(id('admin')) ? NOT_SAVED : undefined,
+        onChange: (on) => flip(id('admin'), () => act.toggleInviteAdmin(ref, on)),
+      },
+      ...zones.map(
+        (z: Zone): MenuToggle => ({
+          label: z,
+          on: zoneOn(i, z, sections),
+          locked: admin,
+          busy: busy.has(id(z)),
+          word: !admin && failed.has(id(z)) ? NOT_SAVED : undefined,
+          onChange: (on) => flip(id(z), () => act.toggleInviteZone(ref, z, on)),
+        }),
+      ),
+    ];
+  };
+
   const menuOf = (m: TeamMember) => {
     if (!editor) return undefined;
     // your own line: `leave` alone, and the last admin has no way out
@@ -187,6 +213,8 @@ export function WorkspacePeople({
           items={[{ label: 'leave', onSelect: () => setLeaving(m) }]}
         />
       ) : undefined;
+    // the team's creator as another admin sees them: nothing behind the dots, so no dots
+    if (m.guarded) return undefined;
     return (
       <DotsMenu
         title={personWord(m)}
@@ -235,7 +263,14 @@ export function WorkspacePeople({
     setErr('');
     const known = new Set(invites.map((i) => i.inviteRef ?? ''));
     act.invite.mutate(
-      { email, role: 'member' },
+      // a new person is `team` with the workshop; changed later behind the row's dots
+      {
+        email,
+        role: 'member',
+        permissions: zones.includes('workshop')
+          ? zonePermissions({ role: 'member', permissions: [] }, 'workshop', true, sections)
+          : [],
+      },
       {
         onSuccess: (r) => {
           setEmail('');
@@ -282,6 +317,8 @@ export function WorkspacePeople({
                   <InvitedRow
                     key={i.inviteRef}
                     invite={i}
+                    phrase={zoneWord(i, sections)}
+                    toggles={editor ? inviteTogglesOf(i) : undefined}
                     after={rowWord[i.inviteRef ?? '']}
                     resending={act.resend.isPending && act.resend.variables === i.inviteRef}
                     onResend={() => resend(i.inviteRef ?? '')}
@@ -410,12 +447,17 @@ export function WorkspacePeople({
  */
 function InvitedRow({
   invite,
+  phrase,
+  toggles,
   after,
   resending,
   onResend,
   onRevoke,
 }: {
   invite: TeamInvite;
+  /** `admin`, the zones it gives, or `team` */
+  phrase: string;
+  toggles?: MenuToggle[];
   after?: { word: string; bad: boolean };
   resending: boolean;
   onResend: () => void;
@@ -426,7 +468,7 @@ function InvitedRow({
     <div className={PEOPLE_LINE}>
       <span className='min-w-0 truncate'>{invite.email}</span>
       <Text component='span' variant='label' className='whitespace-nowrap text-right'>
-        <span className='max-md:hidden'>{roleWord(invite.role)} · </span>
+        <span className='max-md:hidden'>{phrase} · </span>
         <span
           className={status.bad ? 'text-error' : after ? 'text-success' : undefined}
           role={after ? (after.bad ? 'alert' : 'status') : undefined}
@@ -436,6 +478,7 @@ function InvitedRow({
       </Text>
       <DotsMenu
         title={invite.email ?? ''}
+        toggles={toggles}
         items={[
           { label: 'resend', onSelect: onResend, disabled: resending },
           { label: 'revoke', onSelect: onRevoke },

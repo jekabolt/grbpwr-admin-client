@@ -17,6 +17,12 @@ import type {
 } from 'api/proto-http/admin';
 
 import { STUB_LOGOS } from 'components/auth/stub-logos';
+import { inviteExpired } from './model';
+import { zonePermissions } from './zones';
+
+/** What a fresh invite gives: the workshop. */
+const WORKSHOP = () =>
+  zonePermissions({ role: 'member', permissions: [] }, 'workshop', true, SECTIONS);
 
 type Scenario = 'owner' | 'new' | 'member' | 'readonly' | 'solo';
 
@@ -126,6 +132,8 @@ const member = (
   // passwords (server #168): a letter needs an email; ada is in another team, so no direct set
   canResetPassword: !!email && !you,
   canSetPassword: username !== 'ada' && !you,
+  creator: false,
+  guarded: false,
 });
 
 function seed(s: Scenario) {
@@ -164,6 +172,9 @@ function seed(s: Scenario) {
     you: m.username === you,
     canResetPassword: !!m.email && m.username !== you,
     canSetPassword: m.username !== 'ada' && m.username !== you,
+    // teo created the team: other admins see the line without dots
+    creator: m.username === 'teo',
+    guarded: m.username === 'teo',
   }));
   return {
     slug: 'ostra',
@@ -200,6 +211,7 @@ function seed(s: Scenario) {
                     sentAt: ago(3 * 3_600_000),
                     expiresAt: new Date(Date.now() + 6 * DAY).toISOString(),
                     status: 'bounced',
+                    permissions: WORKSHOP(),
                   },
                 ]
               : []),
@@ -210,6 +222,7 @@ function seed(s: Scenario) {
               sentAt: ago(2 * DAY),
               expiresAt: new Date(Date.now() + 5 * DAY).toISOString(),
               status: 'pending',
+              permissions: WORKSHOP(),
             },
             {
               inviteRef: 'ref-rue',
@@ -218,6 +231,7 @@ function seed(s: Scenario) {
               sentAt: ago(9 * DAY),
               expiresAt: ago(2 * DAY),
               status: 'expired',
+              permissions: [],
             },
           ] as TeamInvite[]),
   };
@@ -428,12 +442,27 @@ export function workspaceStubAnswer(method: string, body: string | null): unknow
         expiresAt: new Date(Date.now() + 7 * DAY).toISOString(),
         status: 'pending',
         name: undefined,
+        permissions: (req.permissions as TeamInvite['permissions']) ?? [],
       };
       // an open invite to the address is re-sent under its own ref, as the server does
       const open = s.invites.find((i) => i.email === email);
       const out = open ? { ...fresh, inviteRef: open.inviteRef } : fresh;
       s.invites = [out, ...s.invites.filter((i) => i.email !== email)];
       return { invite: out };
+    }
+    case 'SetTeamInviteAccess': {
+      ownerWrite();
+      const i = s.invites.find((x) => x.inviteRef === req.inviteRef);
+      if (!i) refuse(404, 'invite_not_found');
+      if (inviteExpired(i)) refuse(400, 'invite_expired');
+      const role = String(req.role || 'member');
+      const next: TeamInvite = {
+        ...i,
+        role,
+        permissions: role === 'owner' ? [] : (req.permissions as TeamInvite['permissions']) ?? [],
+      };
+      s.invites = s.invites.map((x) => (x === i ? next : x));
+      return { invite: next };
     }
     case 'RevokeTeamInvite':
       ownerWrite();

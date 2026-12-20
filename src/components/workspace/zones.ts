@@ -1,5 +1,5 @@
 import type { AdminPermission, AdminSectionInfo, TeamMember } from 'api/proto-http/admin';
-import { type Level, levelsOf, permissionsOf, roleWord } from './model';
+import { type Access, type Level, levelsOf, permissionsOf, roleWord } from './model';
 
 // Two zones instead of a none / read / write grid (owner, 19.12; mockup v7.4): a `team` person
 // has a zone (its sections on write) or not (none). Tasks, files and media belong to everyone;
@@ -45,21 +45,21 @@ export const teamZones = (sections: AdminSectionInfo[]): Zone[] =>
   ZONES.filter((z) => zoneKeys(z, sections).length > 0);
 
 /** A zone shows on when the person writes in at least one of its own sections. */
-export function zoneOn(m: TeamMember, zone: Zone, sections: AdminSectionInfo[]): boolean {
+export function zoneOn(m: Access, zone: Zone, sections: AdminSectionInfo[]): boolean {
   if (m.role === 'owner') return true;
   const levels = levelsOf(m, sections);
   return zoneKeys(zone, sections).some((k) => levels[k] === 'write');
 }
 
 /** Old rights: a zone shown off that still reads somewhere (grey `read` until the first click). */
-export function zoneReads(m: TeamMember, zone: Zone, sections: AdminSectionInfo[]): boolean {
+export function zoneReads(m: Access, zone: Zone, sections: AdminSectionInfo[]): boolean {
   if (m.role === 'owner' || zoneOn(m, zone, sections)) return false;
   const levels = levelsOf(m, sections);
   return zoneKeys(zone, sections).some((k) => levels[k] === 'read');
 }
 
 /** The line's quiet word: `admin`; else the zones on (`workshop · shop`); else `team`. */
-export function zoneWord(m: TeamMember, sections: AdminSectionInfo[]): string {
+export function zoneWord(m: Access, sections: AdminSectionInfo[]): string {
   if (m.role === 'owner') return roleWord('owner');
   const on = teamZones(sections).filter((z) => zoneOn(m, z, sections));
   return on.length ? on.join(' · ') : roleWord('member');
@@ -70,7 +70,7 @@ export function zoneWord(m: TeamMember, sections: AdminSectionInfo[]): string {
  * `dictionaries` on write while a zone is on; the other zone stays as saved.
  */
 export function withZone(
-  m: TeamMember,
+  m: Access,
   zone: Zone,
   on: boolean,
   sections: AdminSectionInfo[],
@@ -88,7 +88,7 @@ export function withZone(
 
 /** The full grant set SetTeamMemberAccess takes for one zone click. */
 export const zonePermissions = (
-  m: TeamMember,
+  m: Access,
   zone: Zone,
   on: boolean,
   sections: AdminSectionInfo[],

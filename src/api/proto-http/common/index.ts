@@ -2442,6 +2442,11 @@ export type AdminColorwayRef = {
   // OUTPUT-ONLY. The colourway name (dev_name) per storefront language, keyed by Language.id (T45).
   // A language missing here reads dev_name.
   nameI18n: { [key: string]: string } | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside colorway_id, never part of what was planned or signed.
+  displayName: string | undefined;
+  mainHex: string | undefined;
 };
 
 // TechCardSlotAreaEstimate — ОЦЕНКА РАСХОДА ОДНОГО РУЛОННОГО СЛОТА в ЭТОМ колорвее: сколько ткани
@@ -9234,6 +9239,11 @@ export type ProductionRunLine = {
   // save. A product-less line with no variant is the single output line of a legacy single-output
   // aux card, and stays exactly as legal as it was. Like the aux line, a colour line needs no size.
   outputVariantId: number | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside product_id, never part of what was planned or signed.
+  colorwayDisplayName: string | undefined;
+  colorwayMainHex: string | undefined;
 };
 
 // ProductionRunCost is one actual cost article incurred for a run (phase 2). amount is in
@@ -9595,6 +9605,11 @@ export type ProductionRunLay = {
   // дрейф — честная оценка того, что коэффициент обязан покрыть. Применяйся коэффициент к настилу,
   // калибровка стала бы круговой: коэффициент правил бы план, а план — коэффициент.
   actualDriftPercent: googletype_Decimal | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside colorway_id, never part of what was planned or signed.
+  colorwayDisplayName: string | undefined;
+  colorwayMainHex: string | undefined;
 };
 
 // Клетка покрытия (Ф4.5). Считается ПО РАЗМЕЩЕНИЯМ, минимум по всем деталям всех тканей колорвея.

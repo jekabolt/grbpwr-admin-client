@@ -165,6 +165,9 @@ export function BatchComposition({
           // Ключ линии сервер СВЕРЯЕТ, а не выдаёт заново: перевыпустить пришедший ключ значит
           // «эту строку сняли, завели другую» — и снять вместе с ней всё, что на неё ссылается.
           lineKey: prev?.lineKey || ulid(),
+          // read-live colour labels: the server fills them, a write never sends them
+          colorwayDisplayName: undefined,
+          colorwayMainHex: undefined,
         });
       }
     }

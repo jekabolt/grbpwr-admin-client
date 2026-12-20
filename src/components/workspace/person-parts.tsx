@@ -11,7 +11,7 @@ import { avatarName } from './model';
 /** The right column of every line of the block: the dots, the request cross, the link square. */
 export const END_CELL = 'flex w-[1.625rem] flex-none items-center justify-center max-md:w-11';
 
-/** photo · name and quiet @username (the email when the server sends neither) · `you`. */
+/** photo · name and quiet @username (the email when the server sends neither) · `you` · `creator`. */
 export function PersonIdentity({ member }: { member: TeamMember }) {
   return (
     <span className='flex min-w-0 items-center gap-2'>
@@ -30,6 +30,11 @@ export function PersonIdentity({ member }: { member: TeamMember }) {
       {member.you && (
         <Text component='span' variant='label' size='micro' className='flex-none'>
           you
+        </Text>
+      )}
+      {member.creator && (
+        <Text component='span' variant='label' size='micro' className='flex-none'>
+          creator
         </Text>
       )}
     </span>

@@ -461,6 +461,8 @@ export type MyProfile = {
   // closing_teams are the teams where the person is the only active member: they close with the account
   // and come back with it while its 30 days run.
   closingTeams: TeamRef[] | undefined;
+  // teams are the account's teams, as ListMyTeams lists them (the profile's other teams).
+  teams: TeamRef[] | undefined;
 };
 
 // MySession is one signed-in device: a root session plus the team sessions opened from it.
@@ -520,6 +522,26 @@ export type ChangeMyPasswordResponse = {
   passwordChangedAt: wellKnownTimestamp | undefined;
   // signed_out is the number of devices signed out.
   signedOut: number | undefined;
+};
+
+export type AddMyEmailRequest = {
+  // email is the new address (bad_email when it is not one).
+  email: string | undefined;
+  // current_password is the account's password (wrong_password; password_required when the
+  // account has none yet: set one first).
+  currentPassword: string | undefined;
+};
+
+export type AddMyEmailResponse = {
+};
+
+export type ConfirmMyEmailRequest = {
+  // code is the six digits of the letter.
+  code: string | undefined;
+};
+
+export type ConfirmMyEmailResponse = {
+  profile: MyProfile | undefined;
 };
 
 export type ListMySessionsRequest = {
@@ -689,9 +711,17 @@ export interface AuthService {
   UpdateMyProfile(request: UpdateMyProfileRequest): Promise<UpdateMyProfileResponse>;
   // SetMyAvatar sets or removes the calling person's avatar. Errors: bad_avatar.
   SetMyAvatar(request: SetMyAvatarRequest): Promise<SetMyAvatarResponse>;
-  // ChangeMyPassword changes (or, for a Google-only account, sets) the password.
-  // Errors: wrong_password, weak_password, too_many_attempts.
+  // ChangeMyPassword changes (or, for a Google-only account, sets) the password; an account with an email
+  // gets a «password changed» letter with a forgot-password link.
+  // Errors: wrong_password, weak_password, same_password, too_many_attempts.
   ChangeMyPassword(request: ChangeMyPasswordRequest): Promise<ChangeMyPasswordResponse>;
+  // AddMyEmail sends a six-digit code to a new address, for an account that has no email. Always {} for a
+  // usable address (also one that belongs to another account, or over its hourly cap: no letter then).
+  // Errors: email_set (the account has an email), bad_email, too_many_attempts.
+  AddMyEmail(request: AddMyEmailRequest): Promise<AddMyEmailResponse>;
+  // ConfirmMyEmail types the code AddMyEmail sent: the address becomes the account's confirmed email.
+  // Errors: invalid_code, email_taken, email_set.
+  ConfirmMyEmail(request: ConfirmMyEmailRequest): Promise<ConfirmMyEmailResponse>;
   // ListMySessions lists the calling person's live devices (a root session plus its team sessions).
   ListMySessions(request: ListMySessionsRequest): Promise<ListMySessionsResponse>;
   // RevokeMySession signs one device out. Errors: this_device, not_found.
@@ -704,7 +734,8 @@ export interface AuthService {
   UnlinkMyGoogle(request: UnlinkMyGoogleRequest): Promise<UnlinkMyGoogleResponse>;
   // DeleteMyAccount deletes the calling person's account: sign-in closes at once, the teams where the person
   // is the only member close with it, and RestoreAccount brings everything back for 30 days.
-  // Errors: bad_confirm, sole_owner, try_again (a closing team is still provisioning), operator.
+  // Errors: bad_confirm, sole_owner, email_required (no email: no restore letter could reach it; AddMyEmail
+  // first), try_again (a closing team is still provisioning), operator.
   DeleteMyAccount(request: DeleteMyAccountRequest): Promise<DeleteMyAccountResponse>;
   // FinishTeamEntry ends the first-entry screen of the calling team (team token only).
   FinishTeamEntry(request: FinishTeamEntryRequest): Promise<FinishTeamEntryResponse>;
@@ -1282,6 +1313,40 @@ export function createAuthServiceClient(
         service: "AuthService",
         method: "ChangeMyPassword",
       }) as Promise<ChangeMyPasswordResponse>;
+    },
+    AddMyEmail(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/add-my-email`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "AddMyEmail",
+      }) as Promise<AddMyEmailResponse>;
+    },
+    ConfirmMyEmail(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/confirm-my-email`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "ConfirmMyEmail",
+      }) as Promise<ConfirmMyEmailResponse>;
     },
     ListMySessions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/auth/list-my-sessions`; // eslint-disable-line quotes

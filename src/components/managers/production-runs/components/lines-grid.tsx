@@ -324,6 +324,9 @@ export function LinesGrid({
           // reinserting it; minted only for a cell that has no line yet. Never regenerate a key that
           // came from the server — that would silently retire the row it names.
           lineKey: carrier?.lineKey || ulid(),
+          // read-live colour labels: the server fills them, a write never sends them
+          colorwayDisplayName: undefined,
+          colorwayMainHex: undefined,
         });
       }
     }

@@ -2,6 +2,16 @@
 /* eslint-disable camelcase */
 // @ts-nocheck
 
+// UsedValueGroup names a family of free-text columns. The set grows (collections, tags, print colours,
+// suppliers); an unknown group is refused.
+export type UsedValueGroup =
+  | "USED_VALUE_GROUP_UNKNOWN"
+  // Live colourways: the colourway's NAME — product.dev_name, or product.color when it has no name of
+  // its own; one place per colourway, product.color is otherwise a projection of the name — and each
+  // product_colour.label. A colourway that is archived, or whose style is, is not live.
+  | "USED_VALUE_GROUP_COLORWAY_COLOUR"
+  // material.color of non-archived catalogue materials.
+  | "USED_VALUE_GROUP_MATERIAL_COLOUR";
 export type MetricsGranularity =
   | "METRICS_GRANULARITY_UNSPECIFIED"
   | "METRICS_GRANULARITY_DAY"
@@ -1859,6 +1869,46 @@ export type ArchiveColorRequest = {
 
 export type ArchiveColorResponse = {
   revision: common_DictionaryRevision | undefined;
+};
+
+export type ListUsedValuesRequest = {
+  group: UsedValueGroup | undefined;
+  // Optional. With a query: exact key match, then keys (or a word of them) starting with it, then
+  // near spellings (1 edit up to five letters, 2 beyond), nothing else. Without: by count.
+  query: string | undefined;
+  // Default 20, capped at 50.
+  limit: number | undefined;
+};
+
+export type UsedValue = {
+  // The most frequent spelling under key; a tie goes to the earliest stored one.
+  value: string | undefined;
+  // Places (column cells) holding any spelling of key.
+  count: number | undefined;
+  // The normalisation key.
+  key: string | undefined;
+};
+
+export type ListUsedValuesResponse = {
+  values: UsedValue[] | undefined;
+};
+
+// RenameUsedValueRequest rewrites every stored spelling whose key equals key(from) to `to` across all
+// columns of the group, in one transaction. Same-key fixes (capitalisation) and merges into another
+// existing value are both allowed. Frozen places (a released style's colourways) are left as they are
+// and counted in skipped.
+export type RenameUsedValueRequest = {
+  group: UsedValueGroup | undefined;
+  from: string | undefined;
+  // Trimmed, inner whitespace collapsed, NFC; must not be empty; at most 64 characters.
+  to: string | undefined;
+};
+
+export type RenameUsedValueResponse = {
+  // Places rewritten; 0 when nothing matched.
+  changed: number | undefined;
+  // Places holding a matching spelling that are frozen and were not rewritten.
+  skipped: number | undefined;
 };
 
 export type ListCollectionsRequest = {
@@ -12105,6 +12155,11 @@ export type common_AdminColorwayRef = {
   // OUTPUT-ONLY. The colourway name (dev_name) per storefront language, keyed by Language.id (T45).
   // A language missing here reads dev_name.
   nameI18n: { [key: string]: string } | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside colorway_id, never part of what was planned or signed.
+  displayName: string | undefined;
+  mainHex: string | undefined;
 };
 
 // ColorwayLabDipRound is ONE round of the lab-dip approval loop, as it actually happens: a dyehouse
@@ -14235,6 +14290,11 @@ export type common_ProductionRunLine = {
   // save. A product-less line with no variant is the single output line of a legacy single-output
   // aux card, and stays exactly as legal as it was. Like the aux line, a colour line needs no size.
   outputVariantId: number | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside product_id, never part of what was planned or signed.
+  colorwayDisplayName: string | undefined;
+  colorwayMainHex: string | undefined;
 };
 
 // ProductionRunCost is one actual cost article incurred for a run (phase 2). amount is in
@@ -14682,6 +14742,11 @@ export type MaterialPlanContribution = {
   // физических факта: ткань под лекалами и ткань, потерянная на концах каждого слоя.
   layClothLengthCm: googletype_Decimal | undefined;
   layEndLossCm: googletype_Decimal | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside colorway_id, never part of what was planned or signed.
+  colorwayDisplayName: string | undefined;
+  colorwayMainHex: string | undefined;
 };
 
 // MaterialPlanBlocker is a slot × colourway the plan could NOT count — a missing article (no pin,
@@ -14699,6 +14764,11 @@ export type MaterialPlanBlocker = {
   // The readiness gate (Ф6) computes these two facts from THIS list rather than recomputing them,
   // so the key is what keeps one fact from acquiring a second definition.
   key: string | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside colorway_id, never part of what was planned or signed.
+  colorwayDisplayName: string | undefined;
+  colorwayMainHex: string | undefined;
 };
 
 export type GetProductionRunMaterialPlanResponse = {
@@ -14788,6 +14858,11 @@ export type CutPlanRow = {
   // колорвея». Двусмысленный случай (слотов несколько, привязки нет) сюда не попадает вовсе — он
   // уходит в blockers.
   slotInferred: boolean | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside colorway_id, never part of what was planned or signed.
+  colorwayDisplayName: string | undefined;
+  colorwayMainHex: string | undefined;
 };
 
 // CutPlanBlocker — деталь × колорвей, которую наряд НЕ смог привязать к артикулу. Отдельным
@@ -14801,6 +14876,11 @@ export type CutPlanBlocker = {
   colorwayName: string | undefined;
   garments: number | undefined;
   reason: string | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside colorway_id, never part of what was planned or signed.
+  colorwayDisplayName: string | undefined;
+  colorwayMainHex: string | undefined;
 };
 
 export type GetProductionRunCutPlanResponse = {
@@ -14963,6 +15043,11 @@ export type common_ProductionRunLay = {
   // дрейф — честная оценка того, что коэффициент обязан покрыть. Применяйся коэффициент к настилу,
   // калибровка стала бы круговой: коэффициент правил бы план, а план — коэффициент.
   actualDriftPercent: googletype_Decimal | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside colorway_id, never part of what was planned or signed.
+  colorwayDisplayName: string | undefined;
+  colorwayMainHex: string | undefined;
 };
 
 export type common_ProductionRunLaySection = {
@@ -15197,6 +15282,11 @@ export type ProductionRunReadinessColorway = {
   colorwayName: string | undefined;
   ready: boolean | undefined;
   findings: ProductionRunReadinessFinding[] | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside colorway_id, never part of what was planned or signed.
+  colorwayDisplayName: string | undefined;
+  colorwayMainHex: string | undefined;
 };
 
 // Coverage BY THE NORM, per (colourway, article) pair. NOT a lay plan: lays are built after the run
@@ -16905,6 +16995,11 @@ export type OrderPackingSpecItem = {
   // without opening the product. Both empty when the colourway could not be loaded (see below).
   colorCode: string | undefined;
   colorName: string | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside product_id, never part of what was planned or signed.
+  colorwayDisplayName: string | undefined;
+  colorwayMainHex: string | undefined;
 };
 
 // OrderPackingSpecPackaging is one packaging material the order needs (WS2 resolution product → style →
@@ -21281,6 +21376,14 @@ export type TeamMember = {
   // can_set_password: the caller may set this member's password (SetTeamMemberPassword): the caller
   // is an owner, the member is in no other team, is not a platform operator and is not the caller.
   canSetPassword: boolean | undefined;
+  // creator is true for the person who created the team: other owners cannot change or remove them;
+  // they themselves and a platform operator can.
+  creator: boolean | undefined;
+  // guarded is true when other owners cannot change this person's role, rights or password or
+  // remove them: the team's creator, and every owner while the recorded creator is no longer an
+  // active member (refused as no_creator until a platform operator records a new one). A team with
+  // no creator recorded guards nobody. They themselves and an operator can.
+  guarded: boolean | undefined;
 };
 
 // TeamInvite is one invite of the calling team.
@@ -21295,6 +21398,9 @@ export type TeamInvite = {
   status: string | undefined;
   // name is the name the inviter typed; it seeds first/last name of a new account on accept; empty when none.
   name: string | undefined;
+  // permissions are the rights a member invite gives on joining, inside the team's sections; empty for an owner
+  // invite (an owner has everything).
+  permissions: AdminPermission[] | undefined;
 };
 
 export type ListTeamMembersRequest = {
@@ -21344,6 +21450,19 @@ export type ResendTeamInviteRequest = {
 export type ResendTeamInviteResponse = {
 };
 
+export type SetTeamInviteAccessRequest = {
+  inviteRef: string | undefined;
+  // role is member or owner; empty = member.
+  role: string | undefined;
+  // permissions are a member invite's whole new set of rights (empty = none); an owner invite takes none
+  // (owner_full).
+  permissions: AdminPermission[] | undefined;
+};
+
+export type SetTeamInviteAccessResponse = {
+  invite: TeamInvite | undefined;
+};
+
 export type GetTeamJoinLinkRequest = {
 };
 
@@ -21391,6 +21510,12 @@ export type RemoveTeamMemberRequest = {
 };
 
 export type RemoveTeamMemberResponse = {
+};
+
+export type LeaveTeamRequest = {
+};
+
+export type LeaveTeamResponse = {
 };
 
 export type SetTeamMemberRoleRequest = {
@@ -22200,6 +22325,14 @@ export interface AdminService {
   CreateColor(request: CreateColorRequest): Promise<CreateColorResponse>;
   UpdateColor(request: UpdateColorRequest): Promise<UpdateColorResponse>;
   ArchiveColor(request: ArchiveColorRequest): Promise<ArchiveColorResponse>;
+  // Already-used values of a free-text column group, folded by normalisation key. Needs READ on the
+  // records that hold the group's values — products for colourway colours, tech_cards for material
+  // colours — and that section's feature; the handler decides per group (PERMISSION_DENIED otherwise).
+  ListUsedValues(request: ListUsedValuesRequest): Promise<ListUsedValuesResponse>;
+  // Rewrite every spelling of one used value across the group's places. Needs WRITE on the records
+  // that hold them (products for colourway colours, tech_cards for material colours) — the same right
+  // as editing one such record; the dictionaries section grants nothing here.
+  RenameUsedValue(request: RenameUsedValueRequest): Promise<RenameUsedValueResponse>;
   ListCollections(request: ListCollectionsRequest): Promise<ListCollectionsResponse>;
   CreateCollection(request: CreateCollectionRequest): Promise<CreateCollectionResponse>;
   UpdateCollection(request: UpdateCollectionRequest): Promise<UpdateCollectionResponse>;
@@ -24159,6 +24292,10 @@ export interface AdminService {
   RevokeTeamInvite(request: RevokeTeamInviteRequest): Promise<RevokeTeamInviteResponse>;
   // ResendTeamInvite sends the invite letter again.
   ResendTeamInvite(request: ResendTeamInviteRequest): Promise<ResendTeamInviteResponse>;
+  // SetTeamInviteAccess changes a pending invite's role and rights without a letter: the link, its expiry and
+  // sender stay. Owner or entered operator. Accepted or revoked → invite_not_found, expired → invite_expired.
+  // A join under way finishes with the new access.
+  SetTeamInviteAccess(request: SetTeamInviteAccessRequest): Promise<SetTeamInviteAccessResponse>;
   // GetTeamJoinLink returns whether the calling team's join link is on and, while it is on, the link.
   GetTeamJoinLink(request: GetTeamJoinLinkRequest): Promise<GetTeamJoinLinkResponse>;
   // SetTeamJoinLinkEnabled turns the team's join link on or off (team admin only; off by default).
@@ -24175,6 +24312,9 @@ export interface AdminService {
   DeclineTeamJoinRequest(request: DeclineTeamJoinRequestRequest): Promise<DeclineTeamJoinRequestResponse>;
   // RemoveTeamMember removes a member from the calling team.
   RemoveTeamMember(request: RemoveTeamMemberRequest): Promise<RemoveTeamMemberResponse>;
+  // LeaveTeam removes the caller's own membership of the calling team (any member; the profile's leave).
+  // Errors: last_owner (the last working owner hands the team over first), not_member.
+  LeaveTeam(request: LeaveTeamRequest): Promise<LeaveTeamResponse>;
   // SetTeamMemberRole sets a member's role (owner or member).
   SetTeamMemberRole(request: SetTeamMemberRoleRequest): Promise<SetTeamMemberRoleResponse>;
   // SendTeamMemberPasswordReset sends a member of the calling team the reset letter of «forgot
@@ -25280,6 +25420,49 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "ArchiveColor",
       }) as Promise<ArchiveColorResponse>;
+    },
+    ListUsedValues(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/used-values`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.group) {
+        queryParams.push(`group=${encodeURIComponent(request.group.toString())}`)
+      }
+      if (request.query) {
+        queryParams.push(`query=${encodeURIComponent(request.query.toString())}`)
+      }
+      if (request.limit) {
+        queryParams.push(`limit=${encodeURIComponent(request.limit.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListUsedValues",
+      }) as Promise<ListUsedValuesResponse>;
+    },
+    RenameUsedValue(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/used-values/rename`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "RenameUsedValue",
+      }) as Promise<RenameUsedValueResponse>;
     },
     ListCollections(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/dictionaries/collections`; // eslint-disable-line quotes
@@ -34226,6 +34409,26 @@ export function createAdminServiceClient(
         method: "ResendTeamInvite",
       }) as Promise<ResendTeamInviteResponse>;
     },
+    SetTeamInviteAccess(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.inviteRef) {
+        throw new Error("missing required field request.invite_ref");
+      }
+      const path = `api/admin/team/invites/${request.inviteRef}/access`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetTeamInviteAccess",
+      }) as Promise<SetTeamInviteAccessResponse>;
+    },
     GetTeamJoinLink(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/team/join-link`; // eslint-disable-line quotes
       const body = null;
@@ -34336,6 +34539,23 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "RemoveTeamMember",
       }) as Promise<RemoveTeamMemberResponse>;
+    },
+    LeaveTeam(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/leave`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "LeaveTeam",
+      }) as Promise<LeaveTeamResponse>;
     },
     SetTeamMemberRole(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       if (!request.username) {
@@ -34958,6 +35178,8 @@ export type PlatformMember = {
   lastSeenAt: wellKnownTimestamp | undefined;
   // name is the member's display name: trim(first_name + ' ' + last_name); empty when both are empty.
   name: string | undefined;
+  // creator is true for the team's recorded creator (SetTeamCreator).
+  creator: boolean | undefined;
 };
 
 // FeatureInfo is one entry of the feature catalog.
@@ -35116,6 +35338,16 @@ export type ResetOperatorAppRequest = {
 export type ResetOperatorAppResponse = {
 };
 
+export type SetTeamCreatorRequest = {
+  teamSlug: string | undefined;
+  // handle of an active owner of the team.
+  handle: string | undefined;
+};
+
+export type SetTeamCreatorResponse = {
+  members: PlatformMember[] | undefined;
+};
+
 // PlatformService is the operator console over the control plane. A team is
 // addressed by slug, never by id.
 export interface PlatformService {
@@ -35155,6 +35387,10 @@ export interface PlatformService {
   // installation's default, TEAM_STORAGE_CAP_GB). An upload that would take the team over its cap
   // is refused; nothing stored is touched.
   SetTeamStorageCap(request: SetTeamStorageCapRequest): Promise<SetTeamStorageCapResponse>;
+  // SetTeamCreator records who created the team: other owners cannot change that person's role or
+  // rights or remove them. handle must be an active owner of the team. A team without a recorded
+  // creator (team #1) guards every owner from the others until this is set.
+  SetTeamCreator(request: SetTeamCreatorRequest): Promise<SetTeamCreatorResponse>;
   // SetTeamShop closes or reopens a team's shop (lane X18). A closed shop answers "shop closed" to
   // every storefront call; the team cannot reopen it itself.
   SetTeamShop(request: SetTeamShopRequest): Promise<SetTeamShopResponse>;
@@ -35434,6 +35670,26 @@ export function createPlatformServiceClient(
         service: "PlatformService",
         method: "SetTeamStorageCap",
       }) as Promise<SetTeamStorageCapResponse>;
+    },
+    SetTeamCreator(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.teamSlug) {
+        throw new Error("missing required field request.team_slug");
+      }
+      const path = `api/platform/teams/${request.teamSlug}/creator`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "PlatformService",
+        method: "SetTeamCreator",
+      }) as Promise<SetTeamCreatorResponse>;
     },
     SetTeamShop(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       if (!request.teamSlug) {
