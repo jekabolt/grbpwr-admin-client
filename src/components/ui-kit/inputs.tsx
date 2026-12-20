@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChecklistEditor,
   CheckboxCommon,
@@ -10,6 +10,8 @@ import {
   Select,
   Textarea,
   ToggleSwitch,
+  VoiceRecorder,
+  type VoicePhase,
 } from 'ui';
 import { KitDemo, KitMatrix } from './kit-entry';
 
@@ -291,7 +293,51 @@ function ChecklistDemo() {
   );
 }
 
+// The public kit exercises the gesture with a local signal. No mic permission or network.
+function VoiceRecorderDemo() {
+  const [phase, setPhase] = useState<VoicePhase>('idle');
+  const [seconds, setSeconds] = useState(0);
+  const target = useRef<HTMLSpanElement>(null);
+  const sample = useRef(0);
+  const readLevel = useCallback(() => {
+    const t = sample.current++ / 4;
+    return Math.abs(Math.sin(t * 0.6) * Math.sin(t * 1.7));
+  }, []);
+  useEffect(() => {
+    if (phase === 'recording') {
+      const timer = window.setInterval(() => setSeconds((s) => s + 1), 1000);
+      return () => window.clearInterval(timer);
+    }
+    if (phase === 'transcribing') {
+      const timer = window.setTimeout(() => setPhase('done'), 1200);
+      return () => window.clearTimeout(timer);
+    }
+  }, [phase]);
+  return (
+    <div className='flex flex-col items-center gap-8 py-3'>
+      <span ref={target} className='text-center text-textBaseSize'>
+        {phase === 'done'
+          ? 'Check the sleeve length before cutting.'
+          : 'Hold to dictate or tap to lock. Simulated audio.'}
+      </span>
+      <VoiceRecorder
+        phase={phase}
+        seconds={seconds}
+        readLevel={readLevel}
+        onStart={() => {
+          setSeconds(0);
+          setPhase('recording');
+        }}
+        onCancel={() => setPhase('idle')}
+        onStop={() => setPhase('transcribing')}
+        textTarget={() => target.current?.getBoundingClientRect()}
+      />
+    </div>
+  );
+}
+
 export const inputDemos: KitDemo[] = [
+  { names: ['VoiceRecorder'], keywords: ['mic', 'dictation', 'waveform'], Demo: VoiceRecorderDemo },
   { names: ['Input'], Demo: InputDemo },
   { names: ['Textarea'], Demo: TextareaDemo },
   { names: ['Select', 'SelectTrigger', 'SelectContent', 'SelectItem'], Demo: SelectDemo },

@@ -52,13 +52,13 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { Button, Glyph, type GlyphName, Input, Text } from 'ui';
+import { Button, Glyph, type GlyphName, Input, Text, VoiceRecorder } from 'ui';
 import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import { markdownExtensions, MdFileLink, MdImage, MdToken } from './extensions';
 import { useMentionSource } from './use-mention';
 import { MentionPopup, mentionKeyDown, refreshMentions } from './mention';
 import { docToMd, fromEditor, mdToDoc, type JSONNode } from './md-convert';
-import { useVoiceInput, voiceSupported, VoiceBar, VoiceTool } from './voice';
+import { useVoiceInput, voiceSupported, VoiceBar, VOICE_MAX_SECONDS } from './voice';
 
 /**
  * ОДИН ВИЗУАЛЬНЫЙ РЕДАКТОР MARKDOWN — описание задачи, комментарий, заметка в файлах.
@@ -182,12 +182,9 @@ const PROSE = cn(
 /** Запас под прилипшей полосой (полоса, «⋯», окошко ссылки): каретка не уходит под неё. */
 const CARET_CLEARANCE = 140;
 
-/** Полоса «strip» (владелец 17.12, макет 3qswFD3i87NV9vuQBgD3CH): значки без рамок и перегородок,
- * микрофон отдельно справа. Нажатое — чертой под значком: цвет только у линий. */
-/* Клетки сжимаются до 36 px, чтобы на 390 ряд B·I·library·table·H·quote·code + mic стоял одной
- * строкой и в узкой карточке (владелец 18.12: «иконки в ряд вместо точек»). */
+// Formatting stays together on the left. The microphone has its own slot at the right edge.
 const TOOL =
-  'relative flex h-10 min-w-9 max-w-11 flex-1 items-center justify-center md:h-8 md:max-w-9';
+  'relative flex h-10 min-w-0 max-w-11 flex-1 items-center justify-center md:h-8 md:max-w-9';
 const TOOL_ON =
   'after:absolute after:bottom-1 after:left-1/2 after:h-px after:w-3.5 after:-translate-x-1/2 after:bg-textColor';
 const KEEP_FOCUS = {
@@ -422,6 +419,10 @@ export function MarkdownEditor({
     () => editor?.commands.undo(),
   );
   const canDictate = voiceSupported() && !disabled;
+  const dictating = voice.phase !== 'idle' && voice.phase !== 'done';
+  useEffect(() => {
+    if (dictating && !canDictate) voice.onCancel();
+  }, [dictating, canDictate, voice.onCancel]);
 
   useImperativeHandle(handleRef, () => ({
     focus: (at) => editor?.commands.focus(at ?? null),
@@ -615,62 +616,77 @@ export function MarkdownEditor({
             )}
             {showTools && (
               <>
-                <div className={cn('flex px-1', !docked && 'border-t border-hairline')}>
-                  {PRIMARY.map((t) => (
-                    <Button
-                      key={t.label}
-                      type='button'
-                      variant='default'
-                      aria-label={t.label}
-                      aria-pressed={!!t.on}
-                      {...KEEP_FOCUS}
-                      onClick={t.run}
-                      className={cn(TOOL, 'text-textBaseSize', t.on && TOOL_ON)}
-                    >
-                      <span className={t.cls}>{t.glyph}</span>
-                    </Button>
-                  ))}
-                  {library && (
-                    <Button
-                      type='button'
-                      variant='default'
-                      aria-label='library'
-                      {...KEEP_FOCUS}
-                      onClick={() => setPicker('link')}
-                      className={TOOL}
-                    >
-                      <Glyph name='folder' />
-                    </Button>
+                <div
+                  className={cn(
+                    'relative flex items-center pl-1 pr-3 md:pr-1',
+                    !docked && 'border-t border-hairline',
                   )}
-                  <TableSizePicker
-                    cellClassName={TOOL}
-                    icon={<Glyph name='table' />}
-                    onPick={insertTable}
-                    onOpenChange={setTableOpen}
-                  />
-                  {BLOCKS.map((t) => (
-                    <Button
-                      key={t.label}
-                      type='button'
-                      variant='default'
-                      aria-label={t.label}
-                      aria-pressed={!!t.on}
-                      {...KEEP_FOCUS}
-                      onClick={t.run}
-                      className={cn(TOOL, t.on && TOOL_ON)}
-                    >
-                      <Glyph name={t.glyph} />
-                    </Button>
-                  ))}
-                  {canDictate && (
-                    <VoiceTool
-                      voice={voice}
-                      className={cn(
-                        TOOL,
-                        'ml-auto w-13 max-w-none flex-none border-l border-hairline md:w-11 md:max-w-none',
-                      )}
-                      keepFocus={KEEP_FOCUS}
+                >
+                  <div
+                    inert={dictating}
+                    className={cn(
+                      'flex min-w-0 flex-1 items-center motion-safe:transition-opacity motion-safe:duration-150',
+                      dictating ? 'opacity-0' : 'delay-100',
+                    )}
+                  >
+                    {PRIMARY.map((t) => (
+                      <Button
+                        key={t.label}
+                        type='button'
+                        variant='default'
+                        aria-label={t.label}
+                        aria-pressed={!!t.on}
+                        {...KEEP_FOCUS}
+                        onClick={t.run}
+                        className={cn(TOOL, 'text-textBaseSize', t.on && TOOL_ON)}
+                      >
+                        <span className={t.cls}>{t.glyph}</span>
+                      </Button>
+                    ))}
+                    {library && (
+                      <Button
+                        type='button'
+                        variant='default'
+                        aria-label='library'
+                        {...KEEP_FOCUS}
+                        onClick={() => setPicker('link')}
+                        className={TOOL}
+                      >
+                        <Glyph name='folder' />
+                      </Button>
+                    )}
+                    <TableSizePicker
+                      cellClassName={TOOL}
+                      icon={<Glyph name='table' />}
+                      onPick={insertTable}
+                      onOpenChange={setTableOpen}
                     />
+                    {BLOCKS.map((t) => (
+                      <Button
+                        key={t.label}
+                        type='button'
+                        variant='default'
+                        aria-label={t.label}
+                        aria-pressed={!!t.on}
+                        {...KEEP_FOCUS}
+                        onClick={t.run}
+                        className={cn(TOOL, t.on && TOOL_ON)}
+                      >
+                        <Glyph name={t.glyph} />
+                      </Button>
+                    ))}
+                  </div>
+                  {canDictate && (
+                    <div className='ml-4 h-11 w-11 shrink-0 md:h-8 md:w-8'>
+                      <div className='pointer-events-none absolute inset-y-0 left-1 right-3 md:right-1'>
+                        <VoiceRecorder
+                          {...voice}
+                          align='end'
+                          maxSeconds={VOICE_MAX_SECONDS}
+                          textTarget={() => editor.view.coordsAtPos(editor.state.selection.to)}
+                        />
+                      </div>
+                    </div>
                   )}
                 </div>
                 <VoiceBar voice={voice} keepFocus={KEEP_FOCUS} />

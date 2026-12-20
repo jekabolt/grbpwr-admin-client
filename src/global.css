@@ -738,3 +738,23 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
     rgba(0, 0, 0, 0.05) 5px 6px
   );
 }
+
+/* Audio already captured. Sweep the frozen trace while waiting for the transcript. */
+@keyframes voice-wave {
+  0%, 100% { transform: scaleY(0.13); }
+  24% { transform: scaleY(0.72); }
+  48% { transform: scaleY(0.13); }
+}
+
+@keyframes voice-in {
+  from {
+    opacity: 0;
+    scale: 0.94;
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    filter: blur(0);
+  }
+}

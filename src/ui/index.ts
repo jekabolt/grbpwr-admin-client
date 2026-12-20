@@ -233,3 +233,5 @@ export {
   LINE_EMPHASIS,
   LINE_HAIRLINE,
 } from './icons/line';
+/** @primitive Hold or tap to dictate text */
+export { VoiceRecorder, type VoicePhase } from './components/voice-recorder';
