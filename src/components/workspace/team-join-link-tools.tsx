@@ -10,7 +10,8 @@ import { useTeamJoinLink } from './use-people';
 // The join link (mockup v7.4, «копирует сразу»): a square with the copy icon after `invite`, the
 // height and frame of the button, copies the team's link and fills ink for a moment. `new link`
 // sits behind the dots of the `people` head and asks first (the old link and its pending
-// requests go off), then copies the new one.
+// requests go off), then copies the new one. The link starts off: the `link` switch beside
+// `new link` turns it on, and the square shows only while it is on.
 
 /**
  * Safari drops the click's permission after a network wait, so the clipboard write starts inside
@@ -49,8 +50,13 @@ const OFF = (
 );
 
 /** The square for the invite line and the dots for the block head, sharing one copy state. */
-export function useJoinLinkTools(rotate: PeopleActions['rotateJoinLink']) {
+export function useJoinLinkTools(
+  rotate: PeopleActions['rotateJoinLink'],
+  setEnabled: PeopleActions['setJoinLinkEnabled'],
+) {
   const joinLink = useTeamJoinLink();
+  const enabled = !!joinLink.data?.enabled;
+  const [unsaved, setUnsaved] = useState(false);
   const { showMessage } = useSnackBarStore();
   const [asking, setAsking] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -79,7 +85,12 @@ export function useJoinLinkTools(rotate: PeopleActions['rotateJoinLink']) {
     return link;
   };
 
-  const square = (
+  const flip = (on: boolean) => {
+    setUnsaved(false);
+    setEnabled.mutate(on, { onError: () => setUnsaved(true) });
+  };
+
+  const square = enabled && (
     <Button
       variant={copied ? 'main' : 'secondary'}
       type='button'
@@ -97,7 +108,22 @@ export function useJoinLinkTools(rotate: PeopleActions['rotateJoinLink']) {
     <>
       <DotsMenu
         title='people'
-        items={[{ label: 'new link', onSelect: () => setAsking(true), disabled: rotate.isPending }]}
+        toggles={[
+          {
+            label: 'link',
+            on: setEnabled.isPending ? !!setEnabled.variables : enabled,
+            busy: setEnabled.isPending,
+            word: unsaved ? { text: 'not saved', bad: true } : undefined,
+            onChange: flip,
+          },
+        ]}
+        items={[
+          {
+            label: 'new link',
+            onSelect: () => setAsking(true),
+            disabled: !enabled || rotate.isPending,
+          },
+        ]}
       />
       <ConfirmationModal
         open={asking}

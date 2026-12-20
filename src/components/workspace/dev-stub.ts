@@ -138,6 +138,7 @@ function seed(s: Scenario) {
       invites: [] as TeamInvite[],
       joinRequests: [] as TeamJoinRequest[],
       link: 1,
+      linkOn: false,
       specialties: {} as Record<string, string[]>,
     };
   const you = s === 'member' ? 'sam' : 'mira.kolesnikova';
@@ -179,6 +180,7 @@ function seed(s: Scenario) {
     specialties: { ...SEED_SPECIALTIES },
     members: s === 'solo' ? team.slice(0, 1).map((m) => ({ ...m, you: true })) : team,
     link: 1,
+    linkOn: knob('stub.link') === 'on',
     joinRequests:
       s === 'owner'
         ? ([
@@ -220,6 +222,9 @@ function seed(s: Scenario) {
           ] as TeamInvite[]),
   };
 }
+
+const linkOf = (s: { slug: string; link: number }) =>
+  `https://${s.slug}.lekalo.example/join#link=${s.link}`;
 
 function blankBrand(): TeamBrand {
   return {
@@ -305,12 +310,17 @@ export function workspaceStubAnswer(method: string, body: string | null): unknow
         sections: SECTIONS,
       };
     case 'GetTeamJoinLink':
-      return { link: `https://${s.slug}.lekalo.example/join#link=${s.link}` };
+      return { enabled: s.linkOn, link: s.linkOn ? linkOf(s) : '' };
+    case 'SetTeamJoinLinkEnabled':
+      ownerWrite();
+      s.linkOn = !!req.enabled;
+      return { enabled: s.linkOn, link: s.linkOn ? linkOf(s) : '' };
     case 'RotateTeamJoinLink':
       ownerWrite();
+      if (!s.linkOn) refuse(409, 'link_disabled');
       s.link += 1;
       s.joinRequests = [];
-      return { link: `https://${s.slug}.lekalo.example/join#link=${s.link}` };
+      return { link: linkOf(s) };
     case 'ApproveTeamJoinRequest':
     case 'DeclineTeamJoinRequest':
       ownerWrite();
