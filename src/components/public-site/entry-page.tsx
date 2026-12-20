@@ -26,53 +26,21 @@ export function PatternPlate() {
 }
 
 const pages = {
-  login: {
-    title: 'Log in',
-    description: 'Open your Lekalo workspace.',
-    otherText: 'New to Lekalo?',
-    otherLabel: 'Create a workspace',
-    otherPath: '/signup',
-  },
-  signup: {
-    title: 'Create a workspace',
-    description: 'Set up an account and choose an address for your team.',
-    otherText: 'Already have an account?',
-    otherLabel: 'Log in',
-    otherPath: '/login',
-  },
-  new: {
-    title: 'Create a workspace',
-    description: 'Choose a name and a workspace address.',
-    otherText: '',
-    otherLabel: 'Your workspaces',
-    otherPath: '/',
-  },
-  reset: {
-    title: 'Reset your password',
-    description: 'Enter the email address you use for Lekalo.',
-    otherText: '',
-    otherLabel: 'Back to log in',
-    otherPath: '/login',
-  },
-  confirm: {
-    title: 'Confirm your email',
-    description: 'Use the confirmation code sent to your email address.',
-    otherText: '',
-    otherLabel: 'Back to log in',
-    otherPath: '/login',
-  },
+  login: { title: 'log in', otherLabel: 'new workspace', otherPath: '/signup' },
+  signup: { title: 'new workspace', otherLabel: 'log in', otherPath: '/login' },
+  new: { title: 'new workspace', otherLabel: 'workspaces', otherPath: '/' },
+  reset: { title: 'reset password', otherLabel: 'log in', otherPath: '/login' },
+  confirm: { title: 'confirm email', otherLabel: 'log in', otherPath: '/login' },
 };
 
 export function EntryPage({
   mode,
   title,
-  description,
   accountAction,
   children,
 }: {
   mode: keyof typeof pages;
   title?: string;
-  description?: string;
   accountAction?: ReactNode;
   children: ReactNode;
 }) {
@@ -83,11 +51,9 @@ export function EntryPage({
         <div className='lk-entry-content'>
           <div className='lk-entry-heading'>
             <h1 id='lk-entry-title'>{title ?? page.title}</h1>
-            <p>{description ?? page.description}</p>
           </div>
           {children}
           <div className='lk-entry-alternate'>
-            {page.otherText && <span>{page.otherText}</span>}
             <Link to={page.otherPath}>{page.otherLabel}</Link>
             {accountAction}
           </div>

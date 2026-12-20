@@ -21,16 +21,19 @@ export function AuthSheet({ side, children }: { side: ReactNode; children: React
   );
 }
 
+/** `link` — one underlined word at the right of the header (`forgot password`), before the note. */
 export function SheetForm({
   title,
   note,
   noteTone = 'warn',
+  link,
   onSubmit,
   children,
 }: {
   title?: string;
   note?: string;
   noteTone?: 'warn' | 'mut' | 'ok';
+  link?: ReactNode;
   onSubmit?: () => void;
   children: ReactNode;
 }) {
@@ -39,7 +42,14 @@ export function SheetForm({
       title={title}
       headerClassName='[&_*]:normal-case'
       className='lk-sheet-form min-w-0'
-      action={note ? <HeaderNote tone={noteTone}>{note}</HeaderNote> : undefined}
+      action={
+        note || link ? (
+          <>
+            {link}
+            {note && <HeaderNote tone={noteTone}>{note}</HeaderNote>}
+          </>
+        ) : undefined
+      }
     >
       {!title && note && (
         <p className='lk-sheet-note' role='alert'>
@@ -211,6 +221,38 @@ export function SheetValue({ children, onChange }: { children: ReactNode; onChan
   );
 }
 
+/**
+ * An address the person cannot edit here: a locked field in the grid with the others. `onChange` —
+ * a `change` inside the field on the right (where `show` sits on a password) that goes back to
+ * where the address was typed.
+ */
+export function SheetLocked({ value, onChange }: { value: string; onChange?: () => void }) {
+  const field = (
+    <SheetInput
+      type='email'
+      name='email'
+      value={value}
+      autoComplete='username'
+      disabled
+      readOnly
+      className={onChange ? 'pr-18' : undefined}
+    />
+  );
+  if (!onChange) return field;
+  return (
+    <div className='relative'>
+      {field}
+      <Button
+        variant='underline'
+        className='absolute inset-y-px right-px px-2 underline-offset-3'
+        onClick={onChange}
+      >
+        change
+      </Button>
+    </div>
+  );
+}
+
 export function Wordmark({ children }: { children: string }) {
   return (
     <Text component='span' size='statBig' className='block leading-none'>
@@ -226,12 +268,7 @@ export function RootSide({ mode }: { mode: 'signup' | 'login' }) {
   return (
     <Section className={cn(SIDE, 'lk-auth-side')}>
       <div>
-        <h1>{signingUp ? 'Create a workspace.' : 'Your workspace.'}</h1>
-        <p>
-          {signingUp
-            ? 'Set up a place for your team to develop styles and run production.'
-            : 'Sign in to open your apparel workspace.'}
-        </p>
+        <h1>{signingUp ? 'new workspace' : 'workspaces'}</h1>
       </div>
       <div className='lk-auth-actions'>
         <Button
@@ -239,7 +276,7 @@ export function RootSide({ mode }: { mode: 'signup' | 'login' }) {
           size='lg'
           onClick={() => navigate(signingUp ? '/login' : '/signup')}
         >
-          {signingUp ? 'Log in instead' : 'Create workspace'}
+          {signingUp ? 'log in' : 'new workspace'}
         </Button>
       </div>
     </Section>
@@ -351,7 +388,7 @@ export function AccountSide({
       {onLogOut && (
         <div className='lk-auth-actions'>
           <Button variant='simpleReverseWithBorder' size='lg' onClick={onLogOut}>
-            Log out
+            log out
           </Button>
         </div>
       )}
@@ -362,8 +399,8 @@ export function AccountSide({
 /** A server without the root token: the team waits for an operator — its address, nothing to open. */
 export function AwaitingApproval({ slug, email }: { slug: string; email: string }) {
   return (
-    <AuthSheet side={<AccountSide title='Awaiting approval' email={email} />}>
-      <SheetForm title='Workspace address'>
+    <AuthSheet side={<AccountSide title='awaiting approval' email={email} />}>
+      <SheetForm title='address'>
         <SheetRow label='address'>
           <Text component='span' className='break-all'>
             {slug}

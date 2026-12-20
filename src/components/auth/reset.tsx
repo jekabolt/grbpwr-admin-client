@@ -1,27 +1,27 @@
 import { authService } from 'api/api';
 import { EntryPage } from 'components/public-site/entry-page';
+import { goToUrl, teamUrl } from 'lib/host';
 import { useSnackBarStore } from 'lib/stores/store';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { clearHash, hashParam, isRefusal } from './api-error';
 import { CODE_LEN, CodeCells, Resend } from './code-cells';
-import {
-  PasswordInput,
-  SheetFoot,
-  SheetForm,
-  SheetInput,
-  SheetRow,
-  SheetSubmit,
-  SheetValue,
-} from './sheet';
+import { LockedEmail } from './locked-email';
+import { resetReturn } from './reset-return';
+import { PasswordInput, SheetFoot, SheetForm, SheetInput, SheetRow, SheetSubmit } from './sheet';
 
-/** `/reset`: email → code → new password. `/reset#token=` (the letter's link) skips the code. */
+/**
+ * `/reset`: email → code → new password. `/reset#token=` (the letter's link) skips the code;
+ * `&team=` (a letter an owner sent, or `forgot password` on a team's login, which adds `&email=`)
+ * returns to that team's login instead of the root one, on the code path too.
+ */
 export function ResetPassword() {
   const navigate = useNavigate();
   const { showMessage } = useSnackBarStore();
   const loc = useLocation();
   const [token] = useState(() => hashParam('token'));
+  const [team] = useState(() => resetReturn(hashParam('team')));
   const [step, setStep] = useState<'email' | 'code' | 'password'>(token ? 'password' : 'email');
   const [email, setEmail] = useState(
     () => (loc.state as { email?: string } | null)?.email ?? hashParam('email'),
@@ -43,7 +43,7 @@ export function ResetPassword() {
       await authService.RequestPasswordReset({ email: email.trim() });
       setStep('code');
     } catch {
-      setNote('Could not send the code. Try again.');
+      setNote('try again');
     } finally {
       setBusy(false);
     }
@@ -61,7 +61,8 @@ export function ResetPassword() {
         newPassword: password,
       });
       showMessage('password saved', 'success');
-      navigate('/login', { replace: true });
+      if (team) goToUrl(teamUrl(team));
+      else navigate('/login', { replace: true });
     } catch (e) {
       if (!isRefusal(e)) setNote('try again');
       else if (token) setNote('link expired');
@@ -79,7 +80,7 @@ export function ResetPassword() {
     return (
       <EntryPage mode='reset'>
         <SheetForm note={note} onSubmit={send}>
-          <SheetRow label='Email address' htmlFor='email'>
+          <SheetRow label='email' htmlFor='email'>
             <SheetInput
               type='email'
               name='email'
@@ -92,7 +93,7 @@ export function ResetPassword() {
           </SheetRow>
           <SheetFoot>
             <SheetSubmit disabled={!/.+@.+/.test(email.trim())} loading={busy}>
-              Send code
+              send code
             </SheetSubmit>
           </SheetFoot>
         </SheetForm>
@@ -101,14 +102,10 @@ export function ResetPassword() {
 
   if (step === 'code')
     return (
-      <EntryPage
-        mode='reset'
-        title='Check your email'
-        description='Enter the code from your password reset email.'
-      >
+      <EntryPage mode='reset'>
         <SheetForm note={wrong ? 'wrong code' : undefined}>
           <SheetRow label='sent to'>
-            <SheetValue onChange={() => setStep('email')}>{email}</SheetValue>
+            <LockedEmail value={email} onChange={() => setStep('email')} />
           </SheetRow>
           <SheetRow label='code'>
             <CodeCells
@@ -137,18 +134,14 @@ export function ResetPassword() {
     );
 
   return (
-    <EntryPage
-      mode='reset'
-      title='Choose a new password'
-      description='Use at least eight characters.'
-    >
+    <EntryPage mode='reset' title='new password'>
       <SheetForm note={note} onSubmit={save}>
         {!!email && (
           <SheetRow label='email'>
-            <SheetValue>{email}</SheetValue>
+            <LockedEmail value={email} />
           </SheetRow>
         )}
-        <SheetRow label='New password' htmlFor='password'>
+        <SheetRow label='password' htmlFor='password'>
           <PasswordInput
             value={password}
             onChange={setPassword}
@@ -159,7 +152,7 @@ export function ResetPassword() {
         </SheetRow>
         <SheetFoot>
           <SheetSubmit disabled={password.length < 8} loading={busy}>
-            Save password
+            save
           </SheetSubmit>
         </SheetFoot>
       </SheetForm>

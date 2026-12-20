@@ -1,11 +1,13 @@
 import { authService } from 'api/api';
-import { writeAuthToken } from 'api/auth-headers';
+import { deviceGeneration, writeAuthToken } from 'api/auth-headers';
 import type { SignInTarget } from 'api/proto-http/auth';
 import { currentHost, goToUrl, rootUrl } from 'lib/host';
-import { useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
+import { Loader } from 'ui';
 
-import { isRefusal } from './api-error';
-import { TeamMark, useTeamLogo } from './logo-step';
+import { errStatus, isNotMember, isRefusal } from './api-error';
+import { askRoot, clearSignedOut, shouldAskRoot } from './enter';
+import { ProviderButtons } from './providers';
 import {
   AuthSheet,
   PasswordInput,
@@ -17,10 +19,26 @@ import {
   SheetSubmit,
   TeamSide,
 } from './sheet';
+import { TEAM_GOOGLE, teamResetUrl, TeamSheet, useTeamName } from './team-plate';
+
+/** The console keeps its words; a team's address gets the team plate. */
+function LoginSheet({ isConsole, children }: { isConsole: boolean; children: ReactNode }) {
+  if (isConsole)
+    return <AuthSheet side={<TeamSide name='lekalo' sub='console' />}>{children}</AuthSheet>;
+  return <TeamName>{children}</TeamName>;
+}
+
+function TeamName({ children }: { children: ReactNode }) {
+  return <TeamSheet name={useTeamName(currentHost().slug)}>{children}</TeamSheet>;
+}
+
+const NOT_MEMBER = 'not a member';
 
 /**
  * Log in on a team host (side = the team) or on the console host (side = lekalo · console).
  * The token stays in this origin's storage; `onSignedIn` re-renders the guarded page.
+ * A team host first asks the root whether the person is signed in there (enter.ts): if so the
+ * tab comes back signed in at the same page, without the form.
  */
 export function TeamLogin({
   target = 'SIGN_IN_TARGET_TEAM',
@@ -30,7 +48,10 @@ export function TeamLogin({
   onSignedIn: () => void;
 }) {
   const isConsole = target === 'SIGN_IN_TARGET_CONSOLE';
-  const logo = useTeamLogo(isConsole ? '' : currentHost().slug);
+  const [asking] = useState(() => !isConsole && shouldAskRoot());
+  useEffect(() => {
+    if (asking) askRoot();
+  }, [asking]);
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -41,31 +62,49 @@ export function TeamLogin({
     setBusy(true);
     setNote('');
     try {
+      const gen = deviceGeneration();
       const r = await authService.SignIn({ login: login.trim(), password, target });
       if (!r.token) throw Object.assign(new Error('no token'), { status: 401 });
-      writeAuthToken(r.token);
+      if (writeAuthToken(r.token, gen)) clearSignedOut();
       onSignedIn();
     } catch (e) {
-      setNote(isRefusal(e) ? 'wrong password' : 'try again');
+      setNote(
+        errStatus(e) === 429
+          ? 'too many'
+          : isNotMember(e)
+            ? NOT_MEMBER
+            : isRefusal(e)
+              ? 'wrong password'
+              : 'try again',
+      );
       setBusy(false);
     }
   };
 
+  if (asking)
+    return (
+      <LoginSheet isConsole={isConsole}>
+        <SheetForm title='log in'>
+          <div className='flex justify-center py-6'>
+            <Loader />
+          </div>
+        </SheetForm>
+      </LoginSheet>
+    );
+
   return (
-    <AuthSheet
-      side={
-        isConsole ? (
-          <TeamSide name='lekalo' sub='console' />
-        ) : (
-          <TeamSide
-            name={currentHost().slug}
-            brand
-            mark={logo && <TeamMark src={logo} size='plate' />}
-          />
-        )
-      }
-    >
-      <SheetForm title='log in' note={note} onSubmit={submit}>
+    <LoginSheet isConsole={isConsole}>
+      <SheetForm
+        title='log in'
+        note={note}
+        link={
+          note === NOT_MEMBER ? (
+            <SheetLink onClick={() => goToUrl(rootUrl('/login'))}>workspaces</SheetLink>
+          ) : undefined
+        }
+        onSubmit={submit}
+      >
+        {TEAM_GOOGLE && !isConsole && <ProviderButtons fields={() => ({ target: 'signin' })} />}
         <SheetRow label='email'>
           <SheetInput
             name='login'
@@ -86,7 +125,9 @@ export function TeamLogin({
         <SheetFoot
           left={
             isConsole ? undefined : (
-              <SheetLink onClick={() => goToUrl(rootUrl('/reset'))}>forgot password</SheetLink>
+              <SheetLink onClick={() => goToUrl(teamResetUrl(currentHost().slug, login.trim()))}>
+                forgot password
+              </SheetLink>
             )
           }
         >
@@ -95,6 +136,6 @@ export function TeamLogin({
           </SheetSubmit>
         </SheetFoot>
       </SheetForm>
-    </AuthSheet>
+    </LoginSheet>
   );
 }

@@ -1,5 +1,9 @@
 import { currentHost } from 'lib/host';
 
+import { stillUnder } from './signout-mark';
+
+export { deviceGeneration } from './signout-mark';
+
 // The one place that reads the session token and builds the headers every backend call carries.
 // The token lives in this origin's localStorage: each team host keeps its own session.
 
@@ -28,7 +32,23 @@ export function sessionChanged(before: string | null, after: string | null): voi
   if (before && before !== after) replaced.forEach((fn) => fn());
 }
 
-export function writeAuthToken(token: string): void {
+// api.ts: a log in refused because the device logged out while it was on its way is ended there
+let refused: (token: string) => void = () => undefined;
+
+export function onRefusedSignIn(fn: (token: string) => void): void {
+  refused = fn;
+}
+
+/**
+ * Stores a log in, bound to `startedUnder`, the device's log-out generation read before its request
+ * started (deviceGeneration): a log out of this device since then wins — nothing is written, the
+ * server is told to end it, and the answer is false.
+ */
+export function writeAuthToken(token: string, startedUnder: string): boolean {
+  if (!stillUnder(startedUnder)) {
+    if (token) refused(token);
+    return false;
+  }
   const before = readAuthToken();
   try {
     localStorage.setItem(KEY, token);
@@ -36,6 +56,7 @@ export function writeAuthToken(token: string): void {
     /* private window: the session lasts this tab only */
   }
   sessionChanged(before, token);
+  return true;
 }
 
 export function clearAuthToken(): void {

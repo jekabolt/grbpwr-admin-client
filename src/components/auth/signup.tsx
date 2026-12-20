@@ -1,6 +1,6 @@
 import { authService, authServiceWith } from 'api/api';
 import { EntryPage } from 'components/public-site/entry-page';
-import { writeAuthToken } from 'api/auth-headers';
+import { deviceGeneration, readAuthToken, writeAuthToken } from 'api/auth-headers';
 import { goToUrl } from 'lib/host';
 import { type ChangeEvent, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -15,6 +15,7 @@ import {
   rememberedEmail,
 } from './api-error';
 import { CODE_LEN, CodeCells, Resend } from './code-cells';
+import { LockedEmail } from './locked-email';
 import { isBadLogo, type PickedLogo } from './logo';
 import { LogoStep } from './logo-step';
 import { ProviderButtons } from './providers';
@@ -27,29 +28,84 @@ import {
   SheetInput,
   SheetRow,
   SheetSubmit,
-  SheetValue,
 } from './sheet';
 import { useSignupProof } from './signup-proof';
 import { slugify } from './slug';
 import { useBrandDraft } from './use-brand-draft';
-import { afterVerify } from './verify';
+import {
+  clearSignupStart,
+  COOKIES_REQUIRED,
+  type Handshake,
+  isNoCookies,
+  isSignupEmail,
+  markSignupStart,
+  requireHandshake,
+  signupEmail,
+  withHandshake,
+} from './handshake';
+import { afterVerify, signInHere } from './verify';
 
 /**
  * A confirmed email: signed in → `teams`; an old server → the waiting address (returned) or the
- * team host.
+ * team host. The sign-in lands only where this browser started it (`local`: the code typed here,
+ * or the registration of this very account sent from here, ConfirmLink) and never over another
+ * person's live log in: otherwise the email is confirmed and the plain log in opens (`/login`).
  */
 function useAfterVerify(onSignedIn: () => void) {
-  return (r: Parameters<typeof afterVerify>[0], fallbackSlug: string): string | null => {
+  const navigate = useNavigate();
+  return (
+    r: Parameters<typeof afterVerify>[0],
+    fallbackSlug: string,
+    hs: Handshake | null,
+    local: boolean,
+    gen: string,
+  ): string | null => {
     const next = afterVerify(r, fallbackSlug);
+    if (next.kind === 'awaiting') return next.slug;
+    const here = signInHere(readAuthToken(), next.kind === 'signed-in' ? next.token : '', local);
+    if (here === 'no') {
+      navigate('/login', { replace: true });
+      return null;
+    }
+    clearSignupStart();
     if (next.kind === 'signed-in') {
-      writeAuthToken(next.token);
+      if (here === 'write') writeAuthToken(next.token, gen);
       onSignedIn();
       return null;
     }
-    if (next.kind === 'awaiting') return next.slug;
-    goToUrl(next.url);
+    // an old server's code for the team host: spent only in this browser (handshake.ts)
+    goToUrl(withHandshake(next.url, hs));
     return null;
   };
+}
+
+/** A new letter asked from this browser: its link may sign this account in here (handshake.ts). */
+async function resendFromHere(email: string) {
+  const r = await authService.ResendVerification({ email });
+  markSignupStart(email);
+  return r;
+}
+
+/**
+ * The account a confirmation link signed in, read with its own token before anything is stored.
+ * Not the account this browser registered: that session ends at once (this device only) and the
+ * token is dropped. '' when the email could not be read: the link signs in nowhere then too.
+ */
+async function confirmedEmail(token: string): Promise<string> {
+  try {
+    return (
+      (await authServiceWith({ 'Grpc-Metadata-Authorization': `Bearer ${token}` }).ListMyTeams({}))
+        .email ?? ''
+    );
+  } catch {
+    return '';
+  }
+}
+
+function dropSession(token: string): void {
+  void authServiceWith({ 'Grpc-Metadata-Authorization': `Bearer ${token}` })
+    .SignOut({ device: true })
+    .catch(() => undefined);
 }
 
 /** Step one's values; `back` from the logo step finds them as they were. */
@@ -111,6 +167,8 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
       joinLink: undefined,
     };
     try {
+      // the letter's code is spent with a hand-shake: a browser without one stops here
+      await requireHandshake();
       try {
         await authServiceWith(await proof.take()).SignUp(req);
       } catch (e) {
@@ -118,9 +176,14 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
         if (!errMessage(e).includes('bot_check')) throw e;
         await authServiceWith(await proof.take(true)).SignUp(req);
       }
+      markSignupStart(req.email);
       rememberEmail(draft.email.trim());
       setStep('code');
     } catch (e) {
+      if (isNoCookies(e)) {
+        setError(COOKIES_REQUIRED);
+        return;
+      }
       proof.again();
       const msg = errMessage(e);
       if (isBadLogo(msg)) setBad(true);
@@ -144,11 +207,7 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
     );
   if (step === 'logo')
     return (
-      <EntryPage
-        mode='signup'
-        title='Workspace profile'
-        description='Add your studio details and logo.'
-      >
+      <EntryPage mode='signup' title='workspace profile'>
         <LogoStep
           logo={logo}
           onLogo={setLogo}
@@ -208,7 +267,7 @@ function SignUpForm({
     <EntryPage mode='signup'>
       <SheetForm note={note} onSubmit={() => ready && onNext(slug)}>
         <ProviderButtons fields={() => ({ target: 'signin' })} />
-        <SheetRow label='Workspace name' htmlFor='team'>
+        <SheetRow label='name' htmlFor='team'>
           <SheetInput
             name='team'
             value={team}
@@ -219,10 +278,10 @@ function SignUpForm({
             onChange={(e: ChangeEvent<HTMLInputElement>) => set({ team: e.target.value })}
           />
         </SheetRow>
-        <SheetRow label='Workspace address' htmlFor='address'>
+        <SheetRow label='address' htmlFor='address'>
           <AddressField check={check} onChange={(v) => set({ address: v, edited: true })} />
         </SheetRow>
-        <SheetRow label='Email address' htmlFor='email'>
+        <SheetRow label='email' htmlFor='email'>
           <SheetInput
             type='email'
             name='email'
@@ -232,7 +291,7 @@ function SignUpForm({
             onChange={(e: ChangeEvent<HTMLInputElement>) => set({ email: e.target.value })}
           />
         </SheetRow>
-        <SheetRow label='Password' htmlFor='password'>
+        <SheetRow label='password' htmlFor='password'>
           <PasswordInput
             value={password}
             onChange={(v) => set({ password: v })}
@@ -241,7 +300,7 @@ function SignUpForm({
           />
         </SheetRow>
         <SheetFoot left={<AgreeRow checked={agreed} onChange={(v) => set({ agreed: v })} />}>
-          <SheetSubmit disabled={!ready}>Continue</SheetSubmit>
+          <SheetSubmit disabled={!ready}>continue</SheetSubmit>
         </SheetFoot>
       </SheetForm>
     </EntryPage>
@@ -261,7 +320,7 @@ function ConfirmCode({
 }) {
   const next = useAfterVerify(onSignedIn);
   const [awaiting, setAwaiting] = useState<string | null>(null);
-  const [wrong, setWrong] = useState(false);
+  const [wrong, setWrong] = useState('');
   const [busy, setBusy] = useState(false);
   const [round, setRound] = useState(0);
 
@@ -269,10 +328,17 @@ function ConfirmCode({
     if (code.length < CODE_LEN || busy) return;
     setBusy(true);
     try {
-      const r = await authService.VerifyEmail({ token: '', email: email.trim(), code });
-      setAwaiting(next(r, slug));
-    } catch {
-      setWrong(true);
+      const hs = await requireHandshake();
+      const gen = deviceGeneration();
+      const r = await authService.VerifyEmail({
+        token: '',
+        email: email.trim(),
+        code,
+        challenge: hs.challenge,
+      });
+      setAwaiting(next(r, slug, hs, true, gen));
+    } catch (e) {
+      setWrong(isNoCookies(e) ? COOKIES_REQUIRED : 'wrong code');
       setRound((n) => n + 1);
     } finally {
       setBusy(false);
@@ -281,23 +347,23 @@ function ConfirmCode({
 
   if (awaiting !== null) return <AwaitingApproval slug={awaiting} email={email} />;
   return (
-    <EntryPage mode='confirm'>
-      <SheetForm note={wrong ? 'wrong code' : undefined}>
+    <EntryPage mode='confirm' title='check email'>
+      <SheetForm note={wrong || undefined}>
         <SheetRow label='sent to'>
-          <SheetValue onChange={onChangeEmail}>{email}</SheetValue>
+          <LockedEmail value={email} onChange={onChangeEmail} />
         </SheetRow>
         <SheetRow label='code'>
           <CodeCells
             key={round}
-            invalid={wrong}
+            invalid={!!wrong}
             onChange={(c) => {
               if (c.length < CODE_LEN) return;
-              setWrong(false);
+              setWrong('');
               void verify(c);
             }}
           />
         </SheetRow>
-        <SheetFoot left={<Resend onResend={() => authService.ResendVerification({ email })} />}>
+        <SheetFoot left={<Resend onResend={() => resendFromHere(email)} />}>
           <span />
         </SheetFoot>
       </SheetForm>
@@ -310,7 +376,7 @@ export function ConfirmLink({ onSignedIn }: { onSignedIn: () => void }) {
   const navigate = useNavigate();
   const next = useAfterVerify(onSignedIn);
   const [token] = useState(() => hashParam('token'));
-  const [state, setState] = useState<'checking' | 'expired' | 'code'>(
+  const [state, setState] = useState<'checking' | 'expired' | 'cookies' | 'code'>(
     token ? 'checking' : 'expired',
   );
   const [awaiting, setAwaiting] = useState<string | null>(null);
@@ -321,10 +387,26 @@ export function ConfirmLink({ onSignedIn }: { onSignedIn: () => void }) {
     clearHash();
     if (!token) return;
     let live = true;
-    authService
-      .VerifyEmail({ token, email: '', code: '' })
-      .then((r) => live && setAwaiting(next(r, '')))
-      .catch(() => live && setState('expired'));
+    // only the registration of this very account, sent from this browser, signs in here; any other
+    // link only confirms the email and its session ends at once (useAfterVerify, confirmedEmail)
+    const marked = signupEmail();
+    void requireHandshake()
+      .then(async (hs) => {
+        const gen = deviceGeneration();
+        const r = await authService.VerifyEmail({
+          token,
+          email: '',
+          code: '',
+          challenge: hs.challenge,
+        });
+        let local = !!marked;
+        if (r.rootToken) {
+          local = isSignupEmail(await confirmedEmail(r.rootToken), marked);
+          if (!local) dropSession(r.rootToken);
+        }
+        if (live) setAwaiting(next(r, '', hs, local, gen));
+      })
+      .catch((e: unknown) => live && setState(isNoCookies(e) ? 'cookies' : 'expired'));
     return () => {
       live = false;
     };
@@ -345,7 +427,7 @@ export function ConfirmLink({ onSignedIn }: { onSignedIn: () => void }) {
     if (!email.trim() || busy) return;
     setBusy(true);
     try {
-      await authService.ResendVerification({ email: email.trim() });
+      await resendFromHere(email.trim());
       rememberEmail(email.trim());
       setState('code');
     } finally {
@@ -354,14 +436,16 @@ export function ConfirmLink({ onSignedIn }: { onSignedIn: () => void }) {
   };
 
   return (
-    <EntryPage
-      mode='confirm'
-      description='Request a new code if your confirmation link has expired.'
-    >
-      <SheetForm note={state === 'expired' ? 'link expired' : undefined} onSubmit={resend}>
-        <SheetRow label='Email address'>
+    <EntryPage mode='confirm'>
+      <SheetForm
+        note={
+          state === 'expired' ? 'link expired' : state === 'cookies' ? COOKIES_REQUIRED : undefined
+        }
+        onSubmit={resend}
+      >
+        <SheetRow label='email'>
           {known ? (
-            <SheetValue>{known}</SheetValue>
+            <LockedEmail value={known} />
           ) : (
             <SheetInput
               type='email'
@@ -379,7 +463,7 @@ export function ConfirmLink({ onSignedIn }: { onSignedIn: () => void }) {
             disabled={state === 'checking' || !email.trim()}
             loading={busy || state === 'checking'}
           >
-            send new code
+            send code
           </SheetSubmit>
         </SheetFoot>
       </SheetForm>

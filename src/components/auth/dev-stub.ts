@@ -4,6 +4,7 @@
 
 import { currentHost } from 'lib/host';
 
+import { validChallenge, validVerifier } from './handshake';
 import { STUB_LOGOS } from './stub-logos';
 
 const TOKEN = 'eyJhbGciOiJub25lIn0.eyJleHAiOjQxMDI0NDQ4MDB9.stub';
@@ -27,6 +28,7 @@ const DEFAULT_FEATURES = [
 const WAITING = { slug: 'linea', name: 'linea', awaitingApproval: true };
 
 // `your teams` (mockup): own team with a logo, member teams with and without one, one waiting.
+const INVITED = { slug: 'north-atelier', name: 'north atelier', logoUrl: '' };
 const MY_TEAMS = [
   { slug: 'ostra', name: 'ostra', role: 'owner', ready: true, logoUrl: STUB_LOGOS.ostra },
   {
@@ -55,8 +57,12 @@ let joinEmail = '';
  * stub.rootToken=0 (the code answers as the old server: no token; 111111 → awaiting, else the
  * team host). Brand: a website starting with `refuse` → the server's `bad_website`.
  * stub.secondStep=code|setup → the console log-in asks the app code / sets the app up.
+ * stub.bridge=refuse → IssueRootSignInCode refuses (a team's list shows `workspaces`).
  * stub.join=pending|joined|already_member → the public join link's result.
  * stub.entry=1 → the first entry (`/welcome`); username `taken` → `username_taken`.
+ * stub.zones=workshop|shop|none → a plain member with those zones (no-access state, D2).
+ * Invite tokens: `expired`, `has` (an account), `other` (another address than the signed-in
+ * profile's), `net` (no answer). Password `toomany` → 429 on the log-in and the invite.
  */
 function knob(key: string): string {
   try {
@@ -66,12 +72,49 @@ function knob(key: string): string {
   }
 }
 
+/**
+ * `stub.zones` (set: the person is a plain `team` member, not super): `workshop`, `shop`,
+ * `workshop,shop`, or `none` — the zones on. Unset: a super account, as before.
+ */
+function zonesKnob(): string[] | null {
+  const v = knob('stub.zones');
+  if (!v) return null;
+  return v === 'none' ? [] : v.split(',').map((z) => z.trim());
+}
+
+const ZONE_GRANTS: Record<string, string[]> = {
+  workshop: ['models', 'fittings', 'tech_cards', 'inventory', 'production', 'costing'],
+  shop: ['products', 'promo', 'hero', 'archive', 'orders', 'fulfillment', 'settings'],
+};
+const WORKSHOP_READ = /Model|Fitting|TechCard|ProductionRun|Material/;
+
+function zoneGrants(zones: string[]) {
+  const keys = [
+    'tasks',
+    'files',
+    'media',
+    'content',
+    ...zones.flatMap((z) => ZONE_GRANTS[z] ?? []),
+  ];
+  return keys.map((section) => ({ section, access: 'ACCESS_LEVEL_WRITE' }));
+}
+
 function terms(body: string | null): boolean {
   return !!body && (JSON.parse(body) as { termsAccepted?: boolean }).termsAccepted === true;
 }
 
 function refuse(status: number, message: string): never {
   throw Object.assign(new Error(message), { status });
+}
+
+// the server's rule: every hand-off is issued to the browser that asked and spent only with its
+// verifier (platformauth: IssueHandoff, VerifyEmail, AcceptInvite, EnterTeam, IssueRootSignInCode)
+function needChallenge(req: Record<string, unknown>): void {
+  if (!validChallenge(req.challenge)) refuse(400, 'bad_challenge');
+}
+
+function needVerifier(req: Record<string, unknown>): void {
+  if (!validVerifier(req.verifier)) refuse(400, 'invalid code');
 }
 
 function refuseBrand(body: string | null): void {
@@ -99,7 +142,20 @@ let slowOnce = true;
 
 export async function stubAnswer(method: string, body: string | null, path = ''): Promise<unknown> {
   const req = (body ? JSON.parse(body) : {}) as Record<string, string>;
+  // the calls asked, in order, for a probe to read (window.__stubCalls)
+  const calls = ((globalThis as { __stubCalls?: string[] }).__stubCalls ??= []);
+  calls.push(method);
   await wait(250);
+  const zones = zonesKnob();
+  // a workshop read without the workshop zone: the server's rbac refusal (section guard, D2)
+  if (zones && !zones.includes('workshop') && WORKSHOP_READ.test(method)) {
+    // the stub answers before api.ts reads the refusal, so it raises the signal api.ts would
+    const msg = `insufficient permissions for /admin.AdminService/${method}`;
+    const { emitWorkspaceSignal, signalOf } = await import('lib/workspace/events');
+    const signal = signalOf(msg, 403);
+    if (signal) emitWorkspaceSignal(signal);
+    refuse(403, msg);
+  }
   switch (method) {
     case 'CheckTeamSlug':
       return { available: !TAKEN.has(req.slug), suggestion: '' };
@@ -128,6 +184,7 @@ export async function stubAnswer(method: string, body: string | null, path = '')
     case 'SignOut':
       return {};
     case 'VerifyEmail':
+      needChallenge(req);
       if (req.code === '000000' || req.token === 'expired') refuse(400, 'invalid or expired code');
       if (knob('stub.rootToken') !== '0') {
         // the new server: signed in at once, the team waits for the operator
@@ -143,6 +200,12 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       return { teamSlug: 'ostra', handoffCode: 'stub-code' };
     case 'SignIn':
       if (req.password === 'linen2025') refuse(401, 'wrong password');
+      if (req.password === 'toomany') refuse(429, 'too many attempts');
+      // the right password, not a member of this team (stub.card=old → the older server's refusal)
+      if (req.password === 'notmember' && req.target === 'SIGN_IN_TARGET_TEAM') {
+        if (knob('stub.card') === 'old') refuse(401, 'not authenticated');
+        refuse(403, 'not_member');
+      }
       // stub.secondStep=code|setup → the console answers a ticket (switch on); unset = a token
       if (req.target === 'SIGN_IN_TARGET_CONSOLE' && knob('stub.secondStep'))
         return {
@@ -187,9 +250,23 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       const s = knob('stub.signin');
       return { google: s !== 'none', apple: s === '' || s === 'all' };
     }
+    case 'IssueRootSignInCode':
+      needChallenge(req);
+      // stub.bridge=refuse: the bridge says no, the team's list shows only `workspaces`
+      if (knob('stub.bridge') === 'refuse') refuse(403, 'full_sign_in');
+      return { code: 'stub' };
     case 'ExchangeSignInCode':
+      // a provider's code has no verifier; any other is the server's shape or refused
+      if (req.verifier !== undefined) needVerifier(req);
       if (req.code === 'bad') refuse(400, 'invalid code');
-      return { token: TOKEN, teams: [], enterTeamSlug: '' };
+      // the server answers the trade with the person's teams, as ListMyTeams would
+      return {
+        token: TOKEN,
+        teams: signedUp
+          ? [signedUp.team, ...created]
+          : [...(knob('stub.teams') === 'empty' ? [] : MY_TEAMS), ...created],
+        enterTeamSlug: '',
+      };
     case 'ListMyTeams': {
       if (signedUp)
         return {
@@ -204,8 +281,16 @@ export async function stubAnswer(method: string, body: string | null, path = '')
         teams: [...(first ? [] : MY_TEAMS), ...created],
         canCreateTeam: true,
         termsNeeded: first && created.length === 0,
+        // stub.invites=one: a team the person is invited to (the header's `join`)
+        invites: knob('stub.invites') === 'one' ? [INVITED] : [],
       };
     }
+    case 'AcceptMyInvite':
+      needChallenge(req);
+      // stub.invites=bridged: the site's own log in first
+      if (knob('stub.invites') === 'bridged') refuse(400, 'full_sign_in');
+      if (req.teamSlug !== INVITED.slug) refuse(403, 'no access');
+      return { url: '', code: 'stub-code', team: { ...INVITED, role: 'member', ready: true } };
     case 'CreateTeam': {
       if (TAKEN.has(req.teamSlug) || MY_TEAMS.some((t) => t.slug === req.teamSlug))
         refuse(409, 'slug taken');
@@ -222,8 +307,10 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       return { team };
     }
     case 'IssueHandoff':
+      needChallenge(req);
       return { url: '', code: 'stub-code' };
     case 'ExchangeHandoff':
+      needVerifier(req);
       if (req.code === 'slow' && slowOnce) {
         slowOnce = false;
         refuse(503, 'team not ready');
@@ -233,9 +320,20 @@ export async function stubAnswer(method: string, body: string | null, path = '')
     case 'ResetPassword':
       if (req.code === '000000' || req.token === 'expired') refuse(400, 'invalid or expired code');
       return {};
+    case 'GetTeamCard': {
+      // stub.card=old → an older server without the card: the plate shows the address
+      if (knob('stub.card') === 'old') refuse(404, 'Not Found');
+      const team = TEAMS.find((t) => t.slug === req.slug);
+      return { name: team?.name ?? req.slug.replace(/-/g, ' '), logoUrl: '' };
+    }
     case 'GetInvite':
       if (req.token === 'expired') refuse(404, 'invite not found');
-      return { teamName: 'ostra', email: 'mira@ostra.studio', accountExists: false };
+      if (req.token === 'net') refuse(503, 'unavailable');
+      return {
+        teamName: 'ostra',
+        email: req.token === 'other' ? 'kai@ostra.studio' : 'mira@ostra.studio',
+        accountExists: req.token === 'has',
+      };
     case 'JoinLinkInfo':
       if (req.link === 'expired') refuse(404, 'link_invalid');
       return { teamName: 'studio kova' };
@@ -247,6 +345,8 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       return { state: knob('stub.join') || 'pending' };
     case 'AcceptInvite':
       if (!terms(body)) refuse(400, 'terms not accepted');
+      needChallenge(req);
+      if (req.password === 'toomany') refuse(429, 'too many attempts');
       return { teamSlug: currentHost().slug || 'ostra', handoffCode: 'stub-code' };
     case 'GetCurrentAccount': {
       const h = currentHost();
@@ -262,7 +362,9 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       const { stubWorkspace } = await import('components/workspace/dev-stub');
       const ws = stubWorkspace(DEFAULT_FEATURES);
       return {
-        account: { username: ws.you, isSuper: true, permissions: [] },
+        account: zones
+          ? { username: ws.you, isSuper: false, permissions: zoneGrants(zones) }
+          : { username: ws.you, isSuper: true, permissions: [] },
         workspace: {
           ...ws.workspace,
           slug: h.slug,

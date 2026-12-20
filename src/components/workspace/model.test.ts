@@ -1,19 +1,23 @@
 import type { AccessLevel, AdminSectionInfo, TeamInvite, TeamMember } from 'api/proto-http/admin';
 import { describe, expect, it } from 'vitest';
 import {
+  passwordErrorWord,
   avatarName,
   inviteErrorWord,
   inviteExpired,
+  inviteStatus,
   isLastOwner,
   isOwnerOnly,
   levelsOf,
   lineCan,
   lineOpens,
   me,
+  linkRefusal,
   memberRefusal,
   openInvites,
   ownerCount,
   permissionsOf,
+  resendErrorWord,
   sentWord,
   specialtiesWord,
   summary,
@@ -30,6 +34,10 @@ const m = (username: string, role: string, you = false): TeamMember => ({
   name: undefined,
   publicUsername: undefined,
   avatarUrl: undefined,
+  canResetPassword: false,
+  canSetPassword: false,
+  creator: false,
+  guarded: false,
 });
 const inv = (ref: string, extra: Partial<TeamInvite> = {}): TeamInvite => ({
   inviteRef: ref,
@@ -39,6 +47,7 @@ const inv = (ref: string, extra: Partial<TeamInvite> = {}): TeamInvite => ({
   expiresAt: undefined,
   status: 'pending',
   name: undefined,
+  permissions: [],
   ...extra,
 });
 
@@ -80,9 +89,32 @@ describe('invites', () => {
     expect(inviteErrorWord(Object.assign(new Error('x'), { status: 409 }))).toBe('already in team');
     expect(inviteErrorWord(new Error('Error: 409 - already exists'))).toBe('already in team');
     expect(inviteErrorWord(new Error('invalid email'))).toBe('invalid email');
-    expect(memberRefusal(new Error('400 last_owner'))).toBe('last owner');
+    expect(memberRefusal(new Error('400 last_owner'))).toBe('last admin');
     expect(memberRefusal(new Error('boom'), 'not removed')).toBe('not removed');
     expect(inviteErrorWord(new Error('already_member'))).toBe('already in team');
+  });
+  it('three letter refusals read apart', () => {
+    const e = (msg: string, status: number) => Object.assign(new Error(msg), { status });
+    expect(inviteErrorWord(e('letter_cap', 429))).toBe('too many · wait 1h');
+    expect(inviteErrorWord(e('team_letter_cap', 429))).toBe('team limit · wait 1h');
+    expect(inviteErrorWord(e('wrong_status', 400))).toBe('team not active');
+    expect(resendErrorWord(e('team_read_only', 400))).toBe('team not active');
+    expect(resendErrorWord(e('team_letter_cap', 429))).toBe('team limit · wait 1h');
+    expect(resendErrorWord(e('boom', 500))).toBe('not sent');
+  });
+  it('status of an invited row', () => {
+    expect(inviteStatus(inv('a', { status: 'bounced' }), now)).toEqual({
+      word: 'not delivered',
+      bad: true,
+    });
+    expect(inviteStatus(inv('b', { status: 'expired' }), now)).toEqual({
+      word: 'expired',
+      bad: true,
+    });
+    expect(inviteStatus(inv('c', { sentAt: '2026-11-19T10:00:00Z' }), now)).toEqual({
+      word: 'sent 2h',
+      bad: false,
+    });
   });
   it('owner_only is a quiet desync', () => {
     expect(isOwnerOnly(new Error('owner_only'))).toBe(true);
@@ -183,8 +215,26 @@ describe('sentWord', () => {
   it('writes minutes, hours, then days', () => {
     expect(sentWord('2026-11-19T11:59:30Z', now)).toBe('now');
     expect(sentWord('2026-11-19T11:15:00Z', now)).toBe('45 min');
-    expect(sentWord('2026-11-19T07:00:00Z', now)).toBe('5 h');
+    expect(sentWord('2026-11-19T07:00:00Z', now)).toBe('5h');
     expect(sentWord('2026-11-17T10:00:00Z', now)).toBe('2d');
     expect(sentWord(undefined, now)).toBe('');
+  });
+});
+
+describe('link refusals', () => {
+  it('names the cap and an off link, else the fallback', () => {
+    expect(linkRefusal(new Error('rotate_cap'))).toBe('too many · wait 1h');
+    expect(linkRefusal(new Error('join_link_off'))).toBe('link off');
+    expect(linkRefusal(new Error('boom'), 'not rotated')).toBe('not rotated');
+  });
+});
+
+describe('password refusals', () => {
+  it('names the server reason, else the fallback', () => {
+    expect(passwordErrorWord(new Error('rate_limited'), 'not sent')).toBe('too many · wait 1h');
+    expect(passwordErrorWord(new Error('no_email'), 'not sent')).toBe('no email');
+    expect(passwordErrorWord(new Error('other_team'), 'not saved')).toBe('other team');
+    expect(passwordErrorWord(new Error('bad_password'), 'not saved')).toBe('8+ characters');
+    expect(passwordErrorWord(new Error('internal error'), 'not saved')).toBe('not saved');
   });
 });

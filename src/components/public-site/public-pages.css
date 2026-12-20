@@ -22,11 +22,8 @@
   line-height: 1.08;
   text-wrap: balance;
 }
-.lk-site .lk-entry-heading p {
-  margin-top: 9px;
-  font-size: 14px;
-  line-height: 1.45;
-  color: var(--lk-label);
+.lk-site .lk-entry-heading h1 {
+  text-transform: none;
 }
 .lk-site .lk-entry .lk-sheet-form {
   margin-top: 21px;

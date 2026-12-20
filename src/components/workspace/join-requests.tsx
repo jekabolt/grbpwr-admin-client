@@ -1,17 +1,15 @@
 import type { TeamJoinRequest } from 'api/proto-http/admin';
 import { useState } from 'react';
-import { GroupLabel, Text, UndoRow } from 'ui';
+import { GroupLabel, UndoRow } from 'ui';
 import { isOwnerOnly, memberRefusal } from './model';
 import { JoinRequestRow } from './join-request-row';
 import type { PeopleActions } from './use-people';
 
 export function JoinRequests({
   requests,
-  editor,
   actions,
 }: {
   requests: TeamJoinRequest[];
-  editor: boolean;
   actions: Pick<PeopleActions, 'approveJoinRequest' | 'declineJoinRequest'>;
 }) {
   const [declining, setDeclining] = useState<Set<string>>(new Set());
@@ -37,12 +35,7 @@ export function JoinRequests({
 
   return (
     <>
-      <GroupLabel className='[&>span]:normal-case'>
-        pending{' '}
-        <Text component='span' variant='label' size='micro' className='font-normal'>
-          {requests.length}
-        </Text>
-      </GroupLabel>
+      <GroupLabel className='[&>span]:normal-case'>pending</GroupLabel>
       <div className='flex flex-col'>
         {requests.map((request) => {
           const ref = request.requestRef ?? '';
@@ -65,16 +58,15 @@ export function JoinRequests({
             <JoinRequestRow
               key={ref || request.email}
               request={request}
-              editor={editor}
               error={errors[ref]}
               approving={
                 actions.approveJoinRequest.isPending &&
                 actions.approveJoinRequest.variables?.requestRef === ref
               }
-              onApprove={(role) => {
+              onApprove={() => {
                 setError(ref);
                 actions.approveJoinRequest.mutate(
-                  { requestRef: ref, role },
+                  { requestRef: ref, role: 'member' },
                   {
                     onError: (error) =>
                       !isOwnerOnly(error) && setError(ref, memberRefusal(error, 'not approved')),

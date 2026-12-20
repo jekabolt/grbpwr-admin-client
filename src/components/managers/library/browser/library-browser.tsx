@@ -48,16 +48,15 @@ import {
   Input,
   Loader,
   Placeholder,
+  placeholderClass,
   Text,
   Tiles,
-  ViewSwitch,
+  SkeletonBlocks,
   type ScrubMonth,
   useMonthIndex,
 } from 'ui';
 import {
   DEFAULT_SORT,
-  KIND_GROUPS,
-  type KindGroup,
   type LibraryFilter,
   type LibraryItem,
   type LibraryKind,
@@ -120,7 +119,9 @@ import {
   encodePayload,
   planDrop,
 } from './drag';
-import { activeCount, clearFilters, folderFilterOn, groupOn, visibleGroups } from './filters';
+import { FilterBox } from './filter-chips';
+import { LoadingTiles } from './loading-tiles';
+import { activeCount, clearFilters, folderFilterOn } from './filters';
 import {
   DoorTile,
   FolderTile,
@@ -1006,7 +1007,8 @@ export function LibraryBrowser({
   // With a client-side narrowing (labels: printable only) the server total counts rows that are
   // not listed. Count what is shown, and only once every page is in; until then, no count.
   const shown = listItemFilter ? (hasNextPage ? undefined : items.length) : list.total;
-  const countLabel = shown === undefined ? '' : `${shown} ${shown === 1 ? 'item' : 'items'}`;
+  const countLabel =
+    shown === undefined || list.isLoading ? '' : `${shown} ${shown === 1 ? 'item' : 'items'}`;
   const pending = uploader.pending;
   const selCount = selected.length + selectedFolders.length;
   const bulk = page && selCount > 0;
@@ -1476,9 +1478,7 @@ export function LibraryBrowser({
       className={
         page
           ? 'min-w-0 flex-1 lg:max-w-60 lg:flex-none'
-          : visibleGroups(kinds).length > 1
-            ? 'w-full min-w-0 sm:w-48'
-            : 'min-w-0 flex-1 sm:max-w-48'
+          : `min-w-0 flex-1 sm:max-w-60 ${phone ? 'h-10' : 'h-8'}`
       }
     />
   );
@@ -1502,29 +1502,20 @@ export function LibraryBrowser({
     ) : null;
 
   // Picker: one line, search and the kind switch, the count at the right (the mockup's picker).
-  const kindGroups = visibleGroups(kinds);
-  const kindValue: KindGroup | 'all' =
-    kindGroups.find(
-      (g) =>
-        groupOn(state.filter.kinds, g) &&
-        state.filter.kinds.every((k) => KIND_GROUPS[g].includes(k)),
-    ) ?? 'all';
   const pickBar = (
     <div className='flex min-w-0 flex-wrap items-center gap-2'>
       {searchInput}
-      {kindGroups.length > 1 && (
-        <ViewSwitch
-          label='kind'
-          value={kindValue}
-          options={[
-            { value: 'all' as const, label: 'all' },
-            ...kindGroups.map((g) => ({ value: g, label: g })),
-          ]}
-          onChange={(v) =>
-            setFilter({ ...state.filter, kinds: v === 'all' ? [] : [...KIND_GROUPS[v]] })
-          }
-        />
-      )}
+      <FilterBox
+        filter={state.filter}
+        onChange={setFilter}
+        facets={facets}
+        items={items}
+        showAccess={false}
+        showTags={showTags}
+        sort={sort}
+        onSort={setSort}
+        phone={phone}
+      />
       <Text size='micro' variant='label' component='span' className='ml-auto tabular-nums'>
         {countLabel}
       </Text>
@@ -1769,7 +1760,13 @@ export function LibraryBrowser({
    * uploads and the files. The list view puts the folder rows before the file rows.
    */
   const itemsBlock = () => {
-    if (list.isLoading || (sharedOn && sharedQuery.isPending)) return <Loader />;
+    // Loading keeps the shape of the answer: hatched tiles (rows in the list view), no bare line.
+    if (list.isLoading || (sharedOn && sharedQuery.isPending))
+      return view === 'list' ? (
+        <SkeletonBlocks count={8} height={40} />
+      ) : (
+        <LoadingTiles min={gridMin} />
+      );
     if (list.isError || (sharedOn && sharedQuery.isError))
       return <Text variant='label'>not loaded</Text>;
     // The folder tab stands above the tile: the grid leaves it room on every row.
@@ -1835,17 +1832,17 @@ export function LibraryBrowser({
 
   const emptyBlock = (
     <Placeholder className='h-72 w-full'>
-      <div className='flex flex-col items-center gap-2.5 border border-borderColor bg-bgColor px-4 py-3.5'>
-        <Text variant='label' className='normal-case'>
+      <div
+        className={cn(placeholderClass({ part: 'plate' }), 'flex flex-col items-center gap-2.5')}
+      >
+        <Text size='micro' variant='label' tracking='label' component='span'>
           empty
         </Text>
-        <div className='flex gap-2'>
-          {canUpload && (
-            <Button variant='secondary' size='sm' onClick={openPicker}>
-              + upload
-            </Button>
-          )}
-        </div>
+        {canUpload && (
+          <Button variant='secondary' size='sm' onClick={openPicker}>
+            + upload
+          </Button>
+        )}
       </div>
     </Placeholder>
   );
@@ -1931,6 +1928,7 @@ export function LibraryBrowser({
           renaming={renaming && !!openFolder}
           onRenamingChange={setRenaming}
           onGo={go}
+          compact={!page}
           onRename={renameFolder}
           drop={dragging ? { accepts, onDrop: (target) => void dropInto(target) } : undefined}
           extra={
@@ -1953,7 +1951,7 @@ export function LibraryBrowser({
   const phoneStatus = bulk ? null : uploadStatus('h-10 shrink-0 px-2');
   const phoneLayout = (
     <div className={`flex flex-col gap-2.5 ${bulk ? 'pb-20' : ''}`}>
-      {headline}
+      {(page || loc !== 'all') && headline}
       {page ? (
         <LibraryToolbar
           phone
@@ -1986,7 +1984,7 @@ export function LibraryBrowser({
 
   const desktopLayout = (
     <div className='flex flex-col gap-2.5'>
-      {headline}
+      {(page || loc !== 'all') && headline}
       {page ? (bulk ? selectionBar : libraryToolbar) : pickBar}
       {page ? (
         <div

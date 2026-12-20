@@ -14,15 +14,20 @@ import { useScreenFileDrop } from 'lib/file-drop';
 
 /**
  * A team's square: hairline border, the logo fitted inside, empty when there is none (never a
- * hole). `side` — 44px under a sheet's wordmark; `tile` — the full width of a team tile.
+ * hole). `side` — 44px under a sheet's wordmark; `tile` — the full width of a team tile; `sheet` —
+ * the team plate beside a team's sheet (44px on the phone, 120px beside the form). `letter` — the
+ * team's first letter, drawn when it has no logo.
  */
 export function TeamMark({
   src,
   size = 'side',
+  letter,
 }: {
   src?: string;
-  size?: 'side' | 'tile' | 'plate';
+  size?: 'side' | 'tile' | 'plate' | 'sheet';
+  letter?: string;
 }) {
+  const glyph = !src && letter ? letter.trim().charAt(0).toUpperCase() : '';
   return (
     <span
       aria-hidden={src ? undefined : 'true'}
@@ -31,30 +36,51 @@ export function TeamMark({
         size === 'tile' && 'aspect-square w-full p-[22%]',
         size === 'side' && 'size-11 p-1',
         size === 'plate' && 'size-24 p-3 lg:size-40 lg:p-5',
+        size === 'sheet' && 'size-11 p-1.75 sm:size-30 sm:p-4.5',
+        glyph && 'p-0 sm:p-0',
       )}
     >
       {src && <img src={src} alt='' className='block size-full object-contain' />}
+      {glyph && (
+        <svg viewBox='0 0 10 10' className='block size-full text-textColor'>
+          <text
+            x='5'
+            y='5'
+            textAnchor='middle'
+            dominantBaseline='central'
+            fontSize='4'
+            fontWeight='700'
+            fill='currentColor'
+          >
+            {glyph}
+          </text>
+        </svg>
+      )}
     </span>
   );
 }
 
 /**
  * A team's public logo before sign-in (the same address the invite uses): the URL once the picture
- * has loaded, `undefined` while it loads, when the team has none, or when it fails.
+ * has loaded, `undefined` while it loads, `null` when the team has none or it fails.
  */
-export function useTeamLogo(slug: string): string | undefined {
-  const [loaded, setLoaded] = useState<string>();
+export function useTeamLogo(slug: string): string | null | undefined {
+  const [state, setState] = useState<{ src: string; ok: boolean }>();
+  const src = slug ? teamLogoUrl(slug) : '';
   useEffect(() => {
-    const src = slug ? teamLogoUrl(slug) : '';
     if (!src) return;
     const img = new Image();
-    img.onload = () => setLoaded(src);
+    img.onload = () => setState({ src, ok: true });
+    img.onerror = () => setState({ src, ok: false });
     img.src = src;
     return () => {
       img.onload = null;
+      img.onerror = null;
     };
-  }, [slug]);
-  return loaded;
+  }, [src]);
+  if (!src) return null;
+  if (state?.src !== src) return undefined;
+  return state.ok ? src : null;
 }
 
 const SQUARE = 'size-28 max-sm:size-30';
@@ -180,7 +206,7 @@ export function LogoStep({
         </div>
       </div>
       <SheetFoot left={<SheetLink onClick={onBack}>back</SheetLink>}>
-        <SheetSubmit loading={busy}>Create workspace</SheetSubmit>
+        <SheetSubmit loading={busy}>create workspace</SheetSubmit>
       </SheetFoot>
     </SheetForm>
   );

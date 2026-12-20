@@ -1,42 +1,37 @@
-import { authService } from 'api/api';
-import { currentHost, goToUrl, teamUrl } from 'lib/host';
+import { authService, signOutDevice } from 'api/api';
+import { clearAuthToken, readAuthToken } from 'api/auth-headers';
+import { isTokenExpired } from 'components/login/protectedRoute';
+import { currentHost, goToUrl, rootUrl, teamUrl } from 'lib/host';
 import { type ChangeEvent, useEffect, useState } from 'react';
-import { useLocation } from 'react-router-dom';
-import { Loader, Section, Text } from 'ui';
+import { ROUTES } from 'constants/routes';
+import { Navigate, useLocation } from 'react-router-dom';
+import { Loader, Text } from 'ui';
 
-import { clearHash, errMessage, hashParamFrom, isRefusal } from './api-error';
+import { clearHash, errMessage, errStatus, hashParamFrom, isRefusal } from './api-error';
+import { COOKIES_REQUIRED, goToHandoff, isNoCookies, requireHandshake } from './handshake';
 import { JoinByLink } from './join-link';
-import { TeamMark, useTeamLogo } from './logo-step';
 import { ProviderButtons, signInOptions } from './providers';
 import {
   AgreeRow,
-  AuthSheet,
   PasswordInput,
   SheetFoot,
   SheetForm,
   SheetInput,
+  SheetLink,
+  SheetLocked,
   SheetRow,
   SheetSubmit,
-  SheetValue,
-  SIDE,
-  Wordmark,
 } from './sheet';
-
-/**
- * The join sheet's side: the team name, and under it the team's square (spec O §15) — its logo, or
- * the empty square while it loads, when the team has none, or when it fails.
- */
-function JoinSide({ name }: { name: string }) {
-  const logo = useTeamLogo(currentHost().slug);
-  return (
-    <Section className={SIDE}>
-      <Wordmark>{name}</Wordmark>
-      <TeamMark src={logo} size='side' />
-    </Section>
-  );
-}
+import { openTab, TeamSheet } from './team-plate';
 
 type Invite = { teamName: string; email: string; accountExists: boolean };
+
+/**
+ * `ready` — the form (a new person or an account); `other` — this browser is signed in to the
+ * team under another address; `expired` — the server refused the link (accepted, revoked,
+ * expired); `net` — no answer at all.
+ */
+type InviteState = 'loading' | 'ready' | 'other' | 'expired' | 'net';
 
 /** The word for a refused name: the server's own codes, never «link expired». */
 function refusalWord(msg: string): string {
@@ -56,23 +51,35 @@ export function joinTarget(hash: string): { kind: 'link' | 'invite'; value: stri
 export function Join() {
   const { hash } = useLocation();
   const target = joinTarget(hash);
+  // a bare `/join` from someone already in: the team's own pages, not a dead link
+  if (!target.value && !isTokenExpired(readAuthToken()))
+    return <Navigate to={ROUTES.main} replace />;
   return target.kind === 'link' ? (
-    <JoinByLink
-      key={target.value}
-      link={target.value}
-      renderSide={(name) => <JoinSide name={name} />}
-    />
+    <JoinByLink key={target.value} link={target.value} />
   ) : (
     <JoinInvite key={target.value} token={target.value} />
   );
 }
 
+/** The address this browser is signed in to the team with; empty — not signed in. */
+async function signedInAs(): Promise<string> {
+  const token = readAuthToken();
+  if (!token || isTokenExpired(token)) return '';
+  try {
+    return (await authService.GetMyProfile({})).profile?.email ?? '';
+  } catch (e) {
+    if (isRefusal(e)) clearAuthToken();
+    return '';
+  }
+}
+
 /** `/join#token=…`: the invite letter's link. */
 function JoinInvite({ token }: { token: string }) {
   const [invite, setInvite] = useState<Invite | null>(null);
-  const [state, setState] = useState<'loading' | 'ready' | 'expired'>(
-    token ? 'loading' : 'expired',
-  );
+  const [state, setState] = useState<InviteState>(token ? 'loading' : 'expired');
+  // `try again` after no answer: the same load once more
+  const [round, setRound] = useState(0);
+  const [signedIn, setSignedIn] = useState('');
   const [name, setName] = useState('');
   const [agreed, setAgreed] = useState(false);
   // a provider pressed before consent: the consent line turns red, the page stays
@@ -84,25 +91,47 @@ function JoinInvite({ token }: { token: string }) {
   const [nameErr, setNameErr] = useState('');
 
   useEffect(() => {
-    clearHash();
+    // the token is in memory now; a reload of the bare page reads as expired
+    if (round === 0) clearHash();
     if (!token) return;
     let live = true;
-    // the provider buttons come with the form, so nothing jumps in after it
-    Promise.all([authService.GetInvite({ token }), signInOptions()])
-      .then(([r]) => {
-        if (!live) return;
-        setInvite({
-          teamName: r.teamName ?? '',
-          email: r.email ?? '',
-          accountExists: !!r.accountExists,
-        });
-        setState('ready');
-      })
-      .catch(() => live && setState('expired'));
+    const load = async () => {
+      // the provider buttons come with the form, so nothing jumps in after it
+      let r: Awaited<ReturnType<typeof authService.GetInvite>>;
+      try {
+        [r] = await Promise.all([authService.GetInvite({ token }), signInOptions()]);
+      } catch (e) {
+        if (live) setState(isRefusal(e) ? 'expired' : 'net');
+        return;
+      }
+      const email = r.email ?? '';
+      const current = await signedInAs();
+      if (!live) return;
+      const other = current && current.toLowerCase() !== email.toLowerCase() ? current : '';
+      setInvite({ teamName: r.teamName ?? '', email, accountExists: !!r.accountExists });
+      setSignedIn(other);
+      setState(other ? 'other' : 'ready');
+    };
+    void load();
     return () => {
       live = false;
     };
-  }, [token]);
+  }, [token, round]);
+
+  const retry = () => {
+    setState('loading');
+    setRound((n) => n + 1);
+  };
+
+  // the other address leaves this device; the invite then reads as it would for anyone
+  const switchAccount = async () => {
+    setBusy(true);
+    // the other account leaves this device, the same as `log out` (api.ts signOutDevice)
+    await signOutDevice();
+    setSignedIn('');
+    setBusy(false);
+    setState('ready');
+  };
 
   const submit = async () => {
     if (password.length < (invite?.accountExists ? 1 : 8) || !agreed || busy) return;
@@ -110,19 +139,24 @@ function JoinInvite({ token }: { token: string }) {
     setNote('');
     setNameErr('');
     try {
-      // a person's name, the same rule as the profile (first + last); the handle stays the server's
+      // a person's name, the same rule as the profile (first + last); the handle stays the server's.
+      // The hand-off is bound to this browser (handshake.ts): the challenge rides in the call.
+      const hs = await requireHandshake();
       const r = await authService.AcceptInvite({
         token,
         password,
         handle: undefined,
         termsAccepted: true,
         name: invite?.accountExists ? undefined : name.trim() || undefined,
+        challenge: hs.challenge,
       });
-      goToUrl(teamUrl(r.teamSlug ?? '', `/auth#code=${encodeURIComponent(r.handoffCode ?? '')}`));
+      goToHandoff(r.teamSlug ?? '', r.handoffCode ?? '', hs);
     } catch (e) {
       const msg = errMessage(e);
       const bad = refusalWord(msg);
-      if (bad) setNameErr(bad);
+      if (isNoCookies(e)) setNote(COOKIES_REQUIRED);
+      else if (errStatus(e) === 429) setNote('too many');
+      else if (bad) setNameErr(bad);
       else if (!invite?.accountExists && msg.includes('password')) setNote('weak password');
       else
         setNote(
@@ -132,23 +166,57 @@ function JoinInvite({ token }: { token: string }) {
     }
   };
 
+  const ready = state === 'ready' && invite ? invite : null;
+  const headNote = state === 'expired' ? 'link expired' : state === 'net' ? 'no connection' : note;
+
   return (
-    <AuthSheet side={<JoinSide name={invite?.teamName || ''} />}>
+    <TeamSheet name={state === 'loading' ? undefined : invite?.teamName ?? ''}>
       <SheetForm
         title='join'
-        note={state === 'expired' ? 'link expired' : note}
-        onSubmit={state === 'ready' ? submit : undefined}
+        note={headNote}
+        link={
+          ready?.accountExists ? (
+            <SheetLink
+              onClick={() => openTab(rootUrl(`/reset#email=${encodeURIComponent(ready.email)}`))}
+            >
+              forgot password
+            </SheetLink>
+          ) : undefined
+        }
+        onSubmit={ready ? submit : undefined}
       >
         {state === 'loading' && (
           <div className='flex justify-center py-6'>
             <Loader />
           </div>
         )}
-        {state === 'ready' && invite && (
+        {state === 'expired' && (
+          <SheetFoot>
+            <SheetSubmit onClick={() => goToUrl(teamUrl(currentHost().slug))}>log in</SheetSubmit>
+          </SheetFoot>
+        )}
+        {state === 'net' && (
+          <SheetFoot>
+            <SheetSubmit onClick={retry}>try again</SheetSubmit>
+          </SheetFoot>
+        )}
+        {state === 'other' && invite && (
           <>
-            <SheetRow label='email'>
-              <SheetValue>{invite.email}</SheetValue>
+            <SheetRow label='invited'>
+              <SheetLocked value={invite.email} />
             </SheetRow>
+            <SheetRow label='signed in'>
+              <SheetLocked value={signedIn} />
+            </SheetRow>
+            <SheetFoot>
+              <SheetSubmit onClick={switchAccount} loading={busy}>
+                switch account
+              </SheetSubmit>
+            </SheetFoot>
+          </>
+        )}
+        {ready && (
+          <>
             <ProviderButtons
               gate={() => {
                 if (agreed) return true;
@@ -162,7 +230,10 @@ function JoinInvite({ token }: { token: string }) {
                 terms_accepted: agreed ? 'true' : 'false',
               })}
             />
-            {!invite.accountExists && (
+            <SheetRow label='email'>
+              <SheetLocked value={ready.email} />
+            </SheetRow>
+            {!ready.accountExists && (
               <SheetRow label='name'>
                 <SheetInput
                   name='name'
@@ -188,9 +259,9 @@ function JoinInvite({ token }: { token: string }) {
                 value={password}
                 onChange={setPassword}
                 invalid={note === 'wrong password'}
-                placeholder={invite.accountExists ? undefined : '8+ characters'}
-                autoComplete={invite.accountExists ? 'current-password' : 'new-password'}
-                autoFocus={invite.accountExists}
+                placeholder={ready.accountExists ? undefined : '8+ characters'}
+                autoComplete={ready.accountExists ? 'current-password' : 'new-password'}
+                autoFocus={ready.accountExists}
               />
             </SheetRow>
             <SheetFoot
@@ -206,7 +277,7 @@ function JoinInvite({ token }: { token: string }) {
               }
             >
               <SheetSubmit
-                disabled={password.length < (invite.accountExists ? 1 : 8) || !agreed}
+                disabled={password.length < (ready.accountExists ? 1 : 8) || !agreed}
                 loading={busy}
               >
                 join
@@ -215,6 +286,6 @@ function JoinInvite({ token }: { token: string }) {
           </>
         )}
       </SheetForm>
-    </AuthSheet>
+    </TeamSheet>
   );
 }

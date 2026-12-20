@@ -838,6 +838,10 @@
 .lk-site .lk-auth-side h1 {
   font-size: clamp(23px, 3.1cqw, 34px);
   overflow-wrap: anywhere;
+  text-transform: none;
+}
+.lk-site .lk-sheet-form h3 {
+  text-transform: none;
 }
 .lk-site .lk-auth-side p {
   font-size: 14px;

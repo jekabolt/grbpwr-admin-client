@@ -3,6 +3,7 @@ import { adminService } from 'api/api';
 import { accountsKeys } from 'components/managers/accounts/utils/hooks';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { NAV_GROUPS, ADMIN_GROUP, ROUTES } from 'constants/routes';
+import { rememberLastTeam } from 'components/auth/last-team';
 import { currentHost, isLekaloHost } from 'lib/host';
 import { useSnackBarStore } from 'lib/stores/store';
 import { type ReactNode, useEffect, useRef } from 'react';
@@ -32,7 +33,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     refetchInterval: LIVE ? 60_000 : false,
     refetchOnWindowFocus: LIVE,
   });
-  const { refetch } = useWorkspace();
+  const { refetch, workspace } = useWorkspace();
+  // the root's sign-in comes back here next time (auth/last-team.ts)
+  const host = currentHost();
+  const here = workspace && host.kind === 'team' ? host.slug : '';
+  useEffect(() => {
+    if (here) rememberLastTeam(here);
+  }, [here]);
   const { showMessage } = useSnackBarStore();
   const latest = useRef({ refetch, showMessage });
   latest.current = { refetch, showMessage };

@@ -9,7 +9,17 @@ import { adminService } from 'api/api';
 import { MediaSelector } from 'components/managers/media/components/media-selector';
 import { useMediaIntake } from 'components/managers/media/utils/useMediaIntake';
 import { PantonePicker } from 'components/managers/tech-card/components/pantone-picker';
-import { Button, GroupLabel, Section, HeaderCount, Text, Select, Textarea, Glyph } from 'ui';
+import {
+  Button,
+  GroupLabel,
+  Section,
+  HeaderCount,
+  Text,
+  Select,
+  Textarea,
+  Glyph,
+  placeholderClass,
+} from 'ui';
 import {
   ensurePantoneLibrary,
   pantoneLibraryState,
@@ -1968,7 +1978,7 @@ function FieldSelect({
 function LiveWord({ startedAt, word }: { startedAt?: string; word: string }): JSX.Element {
   const elapsed = useElapsed(startedAt);
   return (
-    <span className='flex flex-col items-center gap-0.5'>
+    <span className={cn(placeholderClass({ part: 'plate' }), 'flex flex-col items-center gap-0.5')}>
       <Text size='micro' variant='label' component='span'>
         {word}
       </Text>

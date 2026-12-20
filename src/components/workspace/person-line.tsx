@@ -1,158 +1,44 @@
-import type { AdminSectionInfo, TeamMember } from 'api/proto-http/admin';
-import { SpecialtiesField } from 'components/managers/accounts/components/specialties-field';
-import { cn } from 'lib/utility';
-import { type KeyboardEvent, useEffect, useMemo } from 'react';
-import { useForm } from 'react-hook-form';
-import { FoldCaret, Form, SegmentedField, Text } from 'ui';
-import { type Level, LEVELS, levelsOf, lineCan, lineOpens, summary } from './model';
-import { PersonCross, PersonIdentity, PersonRole } from './person-parts';
+import type { TeamMember } from 'api/proto-http/admin';
+import type { ReactNode } from 'react';
+import { Text } from 'ui';
+import { END_CELL, PersonIdentity } from './person-parts';
 
-// One person of the people block (fix mockup v4 `inline`): the line is who · role · summary ·
-// caret · cross. An editor changes the role in the line and removes with the cross; opened, a
-// member shows one none / read / write strip per section and your own line your specialties.
+// One line of the people block (mockup v7.4): who · one quiet phrase · three dots. The line does
+// not open; everything an editor changes lives behind the dots. A line with nothing behind them
+// (yours, or anyone's for a reader) keeps an empty cell, so the right column stays one vertical.
 
-const LEVEL_ITEMS = LEVELS.map((l) => ({ value: l, label: l }));
-
-/** who · role · summary · caret (a reader's line). */
-const LINE =
-  'grid w-full min-h-9 grid-cols-[minmax(0,1fr)_2.75rem_3.625rem_0.625rem] items-center gap-2 py-1.5 text-left md:grid-cols-[minmax(0,1fr)_6rem_4.5rem_0.75rem] md:gap-3';
-
-/** who · role select · summary · caret · cross (an editor's line); on a phone who takes a row. */
-const LINE_EDIT =
-  'grid w-full min-h-9 grid-cols-[minmax(0,1fr)_5rem_3.625rem_0.625rem_1rem] items-center gap-x-2 gap-y-1.5 py-1.5 text-left max-md:[&>*:first-child]:col-span-full max-md:[&>*:nth-child(2)]:col-start-2 md:grid-cols-[minmax(0,1fr)_6rem_4.5rem_0.75rem_1rem] md:gap-x-3';
+export const PEOPLE_LINE =
+  'grid min-h-9 min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 border-hairline py-0.5 max-md:min-h-11 max-md:gap-2 max-md:py-0 [&+&]:border-t';
 
 export function PersonLine({
   member,
-  members,
-  sections,
-  specialties,
-  editor,
-  paused,
-  open,
-  onToggle,
-  onRole,
-  onExit,
-  onAccess,
+  phrase,
+  after,
+  menu,
 }: {
   member: TeamMember;
-  members: TeamMember[];
-  sections: AdminSectionInfo[];
-  specialties?: string[];
-  editor: boolean;
-  paused: boolean;
-  open: boolean;
-  onToggle: () => void;
-  onRole: (m: TeamMember, role: string) => void;
-  onExit: (m: TeamMember) => void;
-  onAccess: (m: TeamMember, levels: Record<string, Level>) => void;
+  /** `admin`, the zones on, or `team` */
+  phrase: string;
+  /** green `sent` / `saved` after a password write, or the red word of a refused one */
+  after?: { word: string; bad: boolean };
+  /** the dots; none = an empty cell */
+  menu?: ReactNode;
 }) {
-  const can = lineCan(member, members, editor, paused);
-  const opens = lineOpens(can, sections);
-  const shown = opens && open;
-  const sum = summary(member, sections);
-
-  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
-    e.preventDefault();
-    onToggle();
-  };
-
   return (
-    <div className='border-hairline [&+&]:border-t'>
-      <div
-        className={cn(editor ? LINE_EDIT : LINE, opens && 'group/line cursor-pointer')}
-        {...(opens
-          ? {
-              role: 'button',
-              tabIndex: 0,
-              'aria-expanded': shown,
-              onClick: onToggle,
-              onKeyDown: onKey,
-            }
-          : {})}
-      >
-        <PersonIdentity member={member} specialties={specialties} />
-        <PersonRole member={member} canRole={can.role} onRole={(r) => onRole(member, r)} />
-        <span className={cn('whitespace-nowrap text-right', sum === 'full' && 'text-labelColor')}>
-          {sum}
-        </span>
-        {opens ? <FoldCaret open={shown} className='ml-0' /> : <span />}
-        {editor &&
-          (can.exit ? <PersonCross member={member} onExit={() => onExit(member)} /> : <span />)}
-      </div>
-      {shown && (
-        <div className='pb-3.5'>
-          {can.self && (
-            <div className='grid min-h-[2.125rem] grid-cols-[6rem_minmax(0,1fr)] items-start gap-3 border-t border-hairline py-1 [&_*]:normal-case'>
-              <Text component='span' variant='label' size='micro' className='pt-1'>
-                specialties
-              </Text>
-              <SpecialtiesField username={member.username} specialties={specialties} editable />
-            </div>
-          )}
-          {can.secs && sections.length > 0 && (
-            <SectionGrid
-              member={member}
-              sections={sections}
-              editor={editor}
-              onAccess={(levels) => onAccess(member, levels)}
-            />
-          )}
-        </div>
-      )}
+    <div className={PEOPLE_LINE}>
+      <PersonIdentity member={member} />
+      <Text component='span' variant='label' className='whitespace-nowrap text-right'>
+        {phrase}
+        {after && (
+          <span
+            className={after.bad ? 'ml-2 text-error' : 'ml-2 text-success'}
+            role={after.bad ? 'alert' : 'status'}
+          >
+            {after.word}
+          </span>
+        )}
+      </Text>
+      {menu ?? <span className={END_CELL} />}
     </div>
-  );
-}
-
-/** One cell per section; an editor's strip writes the full set on every pick. */
-function SectionGrid({
-  member,
-  sections,
-  editor,
-  onAccess,
-}: {
-  member: TeamMember;
-  sections: AdminSectionInfo[];
-  editor: boolean;
-  onAccess: (levels: Record<string, Level>) => void;
-}) {
-  const values = useMemo(() => levelsOf(member, sections), [member, sections]);
-  const form = useForm<Record<string, Level>>({ values });
-
-  useEffect(() => {
-    if (!editor) return;
-    const sub = form.watch((v, { type }) => {
-      if (type !== 'change') return;
-      onAccess(v as Record<string, Level>);
-    });
-    return () => sub.unsubscribe();
-  }, [editor, form, onAccess]);
-
-  return (
-    <Form {...form}>
-      <div className='grid grid-cols-[repeat(auto-fill,minmax(17.5rem,1fr))] gap-x-6 pt-0.5'>
-        {sections.map((s) => {
-          const key = s.key ?? '';
-          const word = s.title || key;
-          return (
-            <div
-              key={key}
-              className='grid min-h-[2.125rem] grid-cols-[6rem_minmax(0,1fr)] items-center gap-3 border-t border-hairline py-1'
-            >
-              <Text component='span' variant='label' size='micro'>
-                {word}
-              </Text>
-              {editor ? (
-                <SegmentedField name={key} items={LEVEL_ITEMS} lowercase />
-              ) : (
-                <span className={cn(values[key] === 'none' && 'text-labelColor')}>
-                  {values[key]}
-                </span>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </Form>
   );
 }

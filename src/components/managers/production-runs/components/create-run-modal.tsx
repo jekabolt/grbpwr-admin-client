@@ -326,6 +326,9 @@ export function CreateRunModal({
       defectQty: undefined,
       outputVariantId: undefined,
       lineKey: ulid(),
+      // read-live colour labels: the server fills them, a write never sends them
+      colorwayDisplayName: undefined,
+      colorwayMainHex: undefined,
     }));
     create.mutate(
       {

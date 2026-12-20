@@ -1,23 +1,26 @@
 import { authService, authServiceWith } from 'api/api';
-import { currentHost, goToUrl, teamUrl } from 'lib/host';
-import { type ChangeEvent, type ReactNode, useState } from 'react';
+import { currentHost, goToUrl } from 'lib/host';
+import { type ChangeEvent, useState } from 'react';
 import { ViewSwitch } from 'ui';
 
 import { errMessage } from './api-error';
+import { type Handshake, handoffTarget, requireHandshake } from './handshake';
 import { CODE_LEN, CodeCells, Resend } from './code-cells';
 import { joinErrorWord } from './join-link-error';
+import { ProviderButtons } from './providers';
 import {
   AgreeRow,
-  AuthSheet,
   PasswordInput,
   SheetFoot,
   SheetForm,
   SheetInput,
+  SheetLink,
+  SheetLocked,
   SheetRow,
   SheetSubmit,
-  SheetValue,
 } from './sheet';
 import { useSignupProof } from './signup-proof';
+import { openTab, TEAM_GOOGLE, teamResetUrl, TeamSheet } from './team-plate';
 
 type Mode = 'signup' | 'signin';
 
@@ -29,12 +32,10 @@ const MODES = [
 export function JoinLinkAccess({
   link,
   teamName,
-  renderSide,
   onResult,
 }: {
   link: string;
   teamName: string;
-  renderSide: (name: string) => ReactNode;
   onResult: (state: string | undefined, email: string) => void;
 }) {
   const proof = useSignupProof();
@@ -65,14 +66,16 @@ export function JoinLinkAccess({
     return authServiceWith({ 'Grpc-Metadata-Authorization': `Bearer ${signed.token}` });
   };
 
-  const land = async (root: ReturnType<typeof authServiceWith>, state: string | undefined) => {
+  const land = async (
+    root: ReturnType<typeof authServiceWith>,
+    state: string | undefined,
+    hs: Handshake,
+  ) => {
     const result = state?.toLowerCase();
     if (result !== 'joined' && result !== 'already_member') return onResult(state, login);
     const slug = currentHost().slug;
-    const h = await root.IssueHandoff({ teamSlug: slug });
-    goToUrl(
-      h.code ? teamUrl(slug, `/auth#code=${encodeURIComponent(h.code)}`) : h.url || teamUrl(slug),
-    );
+    const h = await root.IssueHandoff({ teamSlug: slug, challenge: hs.challenge });
+    goToUrl(handoffTarget(slug, h, hs));
   };
 
   const signUp = async () => {
@@ -91,6 +94,8 @@ export function JoinLinkAccess({
       joinLink: link,
     };
     try {
+      // the letter's code is spent with a hand-shake: a browser without one stops here
+      await requireHandshake();
       try {
         await authServiceWith(await proof.take()).SignUp(request);
       } catch (e) {
@@ -111,7 +116,9 @@ export function JoinLinkAccess({
     setBusy(true);
     setNote('');
     let root: ReturnType<typeof authServiceWith>;
+    let hs: Handshake;
     try {
+      hs = await requireHandshake();
       root = await rootSession();
     } catch (e) {
       setNote(joinErrorWord(e, 'wrong password'));
@@ -119,7 +126,7 @@ export function JoinLinkAccess({
       return;
     }
     try {
-      await land(root, (await root.JoinTeam({ link })).state);
+      await land(root, (await root.JoinTeam({ link })).state, hs);
     } catch (e) {
       setNote(joinErrorWord(e, 'try again'));
       setBusy(false);
@@ -131,7 +138,9 @@ export function JoinLinkAccess({
     setBusy(true);
     setNote('');
     let state: string | undefined;
+    let hs: Handshake;
     try {
+      hs = await requireHandshake();
       state = (await authService.ConfirmJoinCode({ email: login, code, password })).state;
     } catch (e) {
       setCode('');
@@ -142,7 +151,7 @@ export function JoinLinkAccess({
     }
     if (state?.toLowerCase() === 'pending') return onResult(state, login);
     try {
-      await land(await rootSession(), state);
+      await land(await rootSession(), state, hs);
     } catch (e) {
       setMode('signin');
       setStep('form');
@@ -153,10 +162,17 @@ export function JoinLinkAccess({
 
   if (step === 'code')
     return (
-      <AuthSheet side={renderSide(teamName)}>
+      <TeamSheet name={teamName}>
         <SheetForm title='join' note={note} onSubmit={confirm}>
           <SheetRow label='sent to'>
-            <SheetValue>{login}</SheetValue>
+            <SheetLocked
+              value={login}
+              onChange={() => {
+                setStep('form');
+                setCode('');
+                setNote('');
+              }}
+            />
           </SheetRow>
           <SheetRow label='code'>
             <CodeCells
@@ -176,7 +192,7 @@ export function JoinLinkAccess({
             </SheetSubmit>
           </SheetFoot>
         </SheetForm>
-      </AuthSheet>
+      </TeamSheet>
     );
 
   const changeMode = (next: Mode) => {
@@ -185,7 +201,7 @@ export function JoinLinkAccess({
   };
 
   return (
-    <AuthSheet side={renderSide(teamName)}>
+    <TeamSheet name={teamName}>
       <SheetForm title='join' note={note} onSubmit={mode === 'signup' ? signUp : signIn}>
         <ViewSwitch
           className='[&_*]:normal-case'
@@ -195,6 +211,20 @@ export function JoinLinkAccess({
           onChange={changeMode}
           options={MODES}
         />
+        {TEAM_GOOGLE && (
+          <ProviderButtons
+            gate={() => {
+              if (mode === 'signin' || agreed) return true;
+              document.getElementById('agree')?.focus();
+              return false;
+            }}
+            fields={() => ({
+              target: 'join_link',
+              link,
+              terms_accepted: agreed ? 'true' : 'false',
+            })}
+          />
+        )}
         {mode === 'signup' && (
           <SheetRow label='name'>
             <SheetInput
@@ -232,13 +262,21 @@ export function JoinLinkAccess({
           />
         </SheetRow>
         <SheetFoot
-          left={mode === 'signup' ? <AgreeRow checked={agreed} onChange={setAgreed} /> : undefined}
+          left={
+            mode === 'signup' ? (
+              <AgreeRow checked={agreed} onChange={setAgreed} />
+            ) : (
+              <SheetLink onClick={() => openTab(teamResetUrl(currentHost().slug, login))}>
+                forgot password
+              </SheetLink>
+            )
+          }
         >
           <SheetSubmit disabled={mode === 'signup' ? !signUpReady : !signInReady} loading={busy}>
             request to join
           </SheetSubmit>
         </SheetFoot>
       </SheetForm>
-    </AuthSheet>
+    </TeamSheet>
   );
 }

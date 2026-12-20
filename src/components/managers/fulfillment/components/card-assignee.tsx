@@ -98,18 +98,13 @@ function AssigneeRow({
       aria-pressed={selected}
       className={
         'flex items-center gap-2 px-1 py-1 text-left transition-colors hover:bg-pageBg ' +
-        (selected ? 'text-textColor' : 'text-labelColor')
+        (selected ? 'bg-textColor text-bgColor [&_*]:text-bgColor' : 'text-labelColor')
       }
     >
       <PersonAvatar handle={name} />
       <Text size='micro' component='span' className='tracking-label'>
         {label}
       </Text>
-      {selected && (
-        <Text size='micro' component='span' className='ml-auto'>
-          ✓
-        </Text>
-      )}
     </button>
   );
 }

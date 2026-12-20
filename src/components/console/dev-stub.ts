@@ -14,6 +14,7 @@
 //
 // DeleteTeam accepts only the password `stub-password`; deleted teams stay in memory until reload.
 
+import { validChallenge } from 'components/auth/handshake';
 import type {
   FeatureInfo,
   PlatformMember,
@@ -21,6 +22,7 @@ import type {
   TeamInvite,
   TeamMember,
 } from 'api/proto-http/admin';
+import { aiStubAnswer } from 'components/managers/ai-providers/dev-stub';
 
 const flag = (k: string) => {
   try {
@@ -112,6 +114,7 @@ function team(
       role,
       lastSeenAt: ago(seenMin * 60_000),
       name: undefined,
+      creator: false,
     })),
     ...extra,
   };
@@ -228,6 +231,10 @@ let members: TeamMember[] = [
     name: undefined,
     publicUsername: undefined,
     avatarUrl: undefined,
+    canResetPassword: false,
+    canSetPassword: false,
+    creator: false,
+    guarded: false,
   },
   {
     username: 'tomas',
@@ -239,6 +246,10 @@ let members: TeamMember[] = [
     name: undefined,
     publicUsername: undefined,
     avatarUrl: undefined,
+    canResetPassword: false,
+    canSetPassword: false,
+    creator: false,
+    guarded: false,
   },
   {
     username: 'ana',
@@ -250,6 +261,10 @@ let members: TeamMember[] = [
     name: undefined,
     publicUsername: undefined,
     avatarUrl: undefined,
+    canResetPassword: false,
+    canSetPassword: false,
+    creator: false,
+    guarded: false,
   },
   {
     username: 'lena',
@@ -261,6 +276,10 @@ let members: TeamMember[] = [
     name: undefined,
     publicUsername: undefined,
     avatarUrl: undefined,
+    canResetPassword: false,
+    canSetPassword: false,
+    creator: false,
+    guarded: false,
   },
   {
     username: 'sami',
@@ -272,6 +291,10 @@ let members: TeamMember[] = [
     name: undefined,
     publicUsername: undefined,
     avatarUrl: undefined,
+    canResetPassword: false,
+    canSetPassword: false,
+    creator: false,
+    guarded: false,
   },
 ];
 let invites: TeamInvite[] = [
@@ -283,6 +306,7 @@ let invites: TeamInvite[] = [
     expiresAt: new Date(now + 6 * DAY).toISOString(),
     status: 'pending',
     name: undefined,
+    permissions: [],
   },
   {
     inviteRef: 'ref-felix',
@@ -292,6 +316,7 @@ let invites: TeamInvite[] = [
     expiresAt: ago(8 * DAY),
     status: 'expired',
     name: undefined,
+    permissions: [],
   },
 ];
 
@@ -400,6 +425,8 @@ export function consoleStubAnswer(method: string, body: string | null, path = ''
     }
     case 'EnterTeam':
       if (flag('stub.unauth')) refuse(401, 'unauthorized');
+      // the server's rule: the operator's code is bound to the browser that asked
+      if (!validChallenge(req.challenge)) refuse(400, 'bad_challenge');
       find(slug);
       return { handoffCode: 'stub-code' };
 
@@ -427,6 +454,7 @@ export function consoleStubAnswer(method: string, body: string | null, path = ''
         expiresAt: new Date(Date.now() + 7 * DAY).toISOString(),
         status: 'pending',
         name: undefined,
+        permissions: [],
       };
       const open = invites.find((i) => i.email === email);
       invites = open
@@ -468,6 +496,7 @@ export function consoleStubAnswer(method: string, body: string | null, path = ''
       return {};
     }
     default:
-      return undefined;
+      // the AI providers panel lives on the console host only
+      return aiStubAnswer(method, body);
   }
 }

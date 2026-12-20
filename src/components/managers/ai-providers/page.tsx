@@ -1,14 +1,14 @@
-import { usePermissions } from 'components/managers/accounts/utils/permissions';
-import { ROUTES } from 'constants/routes';
-import { Navigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { CalloutBox, SectionStack, Text, ViewSwitch, type ViewSwitchOption } from 'ui';
 import { useAiConfig } from './utils/hooks';
 import { ProvidersView } from './views/providers';
 import { RoutesView } from './views/routes';
 import { SpendView } from './views/spend';
 
-// admin → AI providers: which services may spend money, which model answers which job, and what
-// it cost. Two views in ?view= (accounting reports pattern: the selection lives in searchParams,
+// The operator console → AI providers: which services may spend money, which model answers which
+// job, and what it cost. Mounted on the console host only (console-layout.tsx); no team host draws
+// it, and the server answers these RPCs to the console's operator alone (console_only), so the page
+// has no gate of its own: the console's sign-in is it. Two views in ?view= (accounting reports pattern: the selection lives in searchParams,
 // so a view is a link); `providers` is the default and is not written into the address.
 type AiView = 'providers' | 'spend';
 
@@ -18,12 +18,6 @@ const VIEWS: readonly ViewSwitchOption<AiView>[] = [
 ];
 
 export function AiProviders() {
-  const { isSuper, resolved, isLoading: accountLoading } = usePermissions();
-  // Super only (owner decision D-03): every AiProviders RPC is SuperOnly on the server, and the
-  // menu draws the entry for supers only. As on /accounts, the screen closes once the account is
-  // known and is not super, and the account goes to its own profile.
-  const denied = resolved && !isSuper;
-
   const [params, setParams] = useSearchParams();
   const view: AiView = params.get('view') === 'spend' ? 'spend' : 'providers';
   const setView = (next: AiView) =>
@@ -37,15 +31,8 @@ export function AiProviders() {
       { replace: true },
     );
 
-  // Not asked before the account is known to be allowed: for anyone else it would only collect a
-  // PermissionDenied on every visit.
-  const config = useAiConfig(!accountLoading && !denied);
+  const config = useAiConfig();
   const data = config.data;
-
-  // While the account is in flight: nothing, rather than the page's title for half a second
-  // before a redirect.
-  if (accountLoading) return null;
-  if (denied) return <Navigate to={ROUTES.me} replace />;
 
   return (
     <div className='flex w-full flex-col gap-4 pb-16'>

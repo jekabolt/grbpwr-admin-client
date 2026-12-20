@@ -96,7 +96,11 @@ export const CODE_LEN = LEN;
 
 const WAIT_S = 45;
 
-/** `resend`, then `sent · resend in 0:45` counting down. Starts counting when the code was just sent. */
+/**
+ * A grey `resend`. For 45 s after a code went out it stays put and does nothing (no countdown on
+ * screen); right after a resend the same place says `sent` until then. Starts waiting when the code
+ * was just sent.
+ */
 export function Resend({
   onResend,
   startWaiting = true,
@@ -108,26 +112,25 @@ export function Resend({
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [, tick] = useState(0);
-  const left = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+  const waiting = until > Date.now();
 
   useEffect(() => {
-    if (left <= 0) return;
-    const t = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(t);
-  }, [left]);
+    if (!waiting) return;
+    const t = setTimeout(() => tick((n) => n + 1), until - Date.now());
+    return () => clearTimeout(t);
+  }, [waiting, until]);
 
-  if (left > 0)
+  if (waiting && sent)
     return (
-      <Text size='micro' variant='label' component='span' className='tabular-nums'>
-        {sent && <span className='text-success'>sent · </span>}
-        resend in 0:{String(left).padStart(2, '0')}
+      <Text size='micro' component='span' className='text-success'>
+        sent
       </Text>
     );
   return (
     <Button
       variant='underline'
       className='text-labelColor hover:text-textColor'
-      disabled={busy}
+      disabled={busy || waiting}
       onClick={async () => {
         setBusy(true);
         try {

@@ -23,6 +23,7 @@ import { FileDropLayer } from 'components/managers/files/components/drop-overlay
 import { Layout } from 'components/shell/layout';
 import { currentHost, titleForHost } from 'lib/host';
 import { EntryGuard, FeatureGuard, WorkspaceProvider } from 'lib/workspace/provider';
+import { SectionGuard } from 'lib/workspace/section-guard';
 import './global.css';
 
 // A deploy replaces every hashed chunk, so a tab that was already open asks for a file that is no
@@ -241,9 +242,6 @@ const Accounts = lazyRoute(() =>
 const MyProfile = lazyRoute(() =>
   import('components/managers/accounts/profile-page').then((m) => ({ default: m.MyProfile })),
 );
-const AiProviders = lazyRoute(() =>
-  import('components/managers/ai-providers/page').then((m) => ({ default: m.AiProviders })),
-);
 // The one library (photos, videos, documents); a project board still renders the files page.
 const FilesLibrary = lazyRoute(() => import('components/managers/library/page/library-page'));
 const FileNote = lazyRoute(() => import('components/managers/files/note/note-page'));
@@ -338,6 +336,9 @@ document.title = titleForHost(HOST, document.title);
 const RootApp = lazyRoute(() => import('components/auth/root-app'));
 const ConsoleApp = lazyRoute(() => import('components/shell/console-layout'));
 const ConsoleHome = lazyRoute(() => import('components/console/console-page'));
+const ConsoleAiProviders = lazyRoute(() =>
+  import('components/managers/ai-providers/page').then((m) => ({ default: m.AiProviders })),
+);
 const WorkspacePage = lazyRoute(() => import('components/workspace/workspace-page'));
 const ShopPage = lazyRoute(() => import('components/shop/shop-page'));
 const MyWork = lazyRoute(() => import('components/home/my-work'));
@@ -424,7 +425,9 @@ const ProtectedLayout = () => (
           <Suspense fallback={<LoadingFallback />}>
             <EntryGuard>
               <FeatureGuard>
-                <Outlet />
+                <SectionGuard>
+                  <Outlet />
+                </SectionGuard>
               </FeatureGuard>
             </EntryGuard>
           </Suspense>
@@ -443,7 +446,9 @@ const ProtectedBare = () => (
         <Suspense fallback={<LoadingFallback />}>
           <EntryGuard>
             <FeatureGuard>
-              <Outlet />
+              <SectionGuard>
+                <Outlet />
+              </SectionGuard>
             </FeatureGuard>
           </EntryGuard>
         </Suspense>
@@ -458,7 +463,7 @@ const HostRoutes = ({ children }: { children: ReactNode }) => (
     {HOST_KIND === 'root' ? (
       <RootApp />
     ) : HOST_KIND === 'console' ? (
-      <ConsoleApp home={<ConsoleHome />} />
+      <ConsoleApp home={<ConsoleHome />} aiProviders={<ConsoleAiProviders />} />
     ) : (
       children
     )}
@@ -498,6 +503,11 @@ const app = (
                 />
                 {HOST_KIND === 'team' && <Route path={ROUTES.handoff} element={<Handoff />} />}
                 {HOST_KIND === 'team' && <Route path={ROUTES.join} element={<Join />} />}
+                {/* Any other address on a team host (the site's `/login`, `/signup`, a stale link)
+                    goes to the team's main page; signed out, the sign-in shows there. */}
+                {HOST_KIND === 'team' && (
+                  <Route path='*' element={<Navigate to={ROUTES.main} replace />} />
+                )}
                 <Route path='/' element={<ProtectedLayout />}>
                   {LEGACY_PROTECTED_REDIRECTS.map(({ from, to }) => (
                     <Route key={from} path={from} element={<Navigate to={to} replace />} />
@@ -530,9 +540,6 @@ const app = (
                   <Route path={ROUTES.settings} element={<Settings />} />
                   <Route path={ROUTES.dictionaries} element={<Dictionaries />} />
                   <Route path={ROUTES.shipping} element={<Shipping />} />
-                  {/* Super only: the page itself sends everyone else to /me (no route guard
-                      exists; each page gates itself, as /accounts does). */}
-                  <Route path={ROUTES.aiProviders} element={<AiProviders />} />
                   <Route path={ROUTES.orderDetails} element={<OrderDetails />} />
                   <Route path={ROUTES.customOrders} element={<CustomOrders />} />
                   <Route path={ROUTES.orders} element={<OrdersCatalog />} />
