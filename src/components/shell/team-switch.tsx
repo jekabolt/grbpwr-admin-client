@@ -12,18 +12,21 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AddDoor, Button, ChevronDownIcon, GenericPopover, Loader } from 'ui';
 
-const ROW = cn(
-  'flex w-full min-w-0 items-center gap-2.5 px-2 py-1 text-left min-h-8 max-lg:min-h-11',
-  'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor',
-);
-const PRESS = 'cursor-pointer hover:bg-pageBg';
+const ROW =
+  'flex w-full min-w-0 items-center gap-2.5 px-2 py-1 text-left min-h-8 max-lg:min-h-11 outline-none';
+// a row reached from the keyboard looks like a row under the pointer: the quiet fill, no ring
+const PRESS = 'cursor-pointer hover:bg-pageBg focus-visible:bg-pageBg';
 // the kit's team square, at the 20px of a list row (TeamMark has no row size of its own)
 // (a picture keeps 3px of air; the letter is the mockup's 10px: 5 of the mark's 10 units)
 const MARK =
   'flex size-5 flex-none [&>span]:size-full [&>span:has(img)]:p-0.75 [&_text]:text-[5px]';
 // the mockup's `+ new workspace`: a row of the list (its size and height), the `+` in the marks'
 // column and the noun under the names (the door draws the `+` as text, about 7px at this size)
-const DOOR = 'mt-1 min-h-8 gap-4 py-1 pl-3.5 text-textBaseSize tracking-normal max-lg:min-h-11';
+// (from the keyboard it inks like under the pointer; the kit's ring stays out of this list)
+const DOOR = cn(
+  'mt-1 min-h-8 gap-4 py-1 pl-3.5 text-textBaseSize tracking-normal max-lg:min-h-11',
+  'outline-none focus-visible:border-textColor focus-visible:text-textColor',
+);
 const RULE = <div className='my-1 border-t border-hairline' role='separator' />;
 const FRESH_MS = 20 * 60_000;
 const OWN_TEAMS_KEY = ['own-teams'] as const;
