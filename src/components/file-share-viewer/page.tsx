@@ -240,6 +240,7 @@ export function FileShareViewerPage() {
                 <iframe
                   src={embedSrc}
                   title={name || 'document'}
+                  sandbox=''
                   className='h-[75vh] w-full border-0'
                 />
               )}

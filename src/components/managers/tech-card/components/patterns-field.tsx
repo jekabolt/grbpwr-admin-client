@@ -6151,6 +6151,7 @@ export function PatternsField({
             <iframe
               src={viewingPdf.src}
               title={viewing ? labelOf(viewing) : 'pattern'}
+              sandbox=''
               className='h-[75vh] w-full border border-borderColor bg-bgColor'
             />
           ) : (

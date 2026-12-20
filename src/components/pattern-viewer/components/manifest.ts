@@ -8,6 +8,7 @@
 // rate limit — неразличимо по построению). Поэтому и здесь ровно два отказа: «ссылка
 // недействительна» (ответ сервера) и «нет сети» (fetch не долетел — это НЕ недействительность,
 // её можно повторить).
+import { isTrustedFileUrl } from 'lib/features/trusted-file-url';
 
 export type PvSize = {
   id?: number;
@@ -87,14 +88,13 @@ export async function fetchManifest(token: string): Promise<ManifestState> {
   }
 }
 
-// Ссылки на файлы приходят С СЕРВЕРА, но ведут в DOM (<object data>, <a href>) и в fetch,
-// поэтому схема проверяется здесь, а не принимается на веру. Сегодня сервер собирает их как
-// PublicBaseURL + "/api/p/" + токен и подделать их некому; пустой PublicBaseURL, однако, даёт
-// ОТНОСИТЕЛЬНЫЙ "/api/p/…", который catch-all rewrite превратит в index.html внутри <object> —
-// админка, отрисованная внутри самой себя вместо выкройки. Заодно это навсегда закрывает
-// javascript:/data: как класс.
+// Ссылки на файлы приходят С СЕРВЕРА, но ведут в DOM (<iframe src>, <a href>) и в fetch,
+// поэтому схема и точный файловый хост проверяются здесь, а не принимаются на веру. Пустой
+// PublicBaseURL даёт ОТНОСИТЕЛЬНЫЙ "/api/p/…", который catch-all rewrite превратит в index.html
+// внутри iframe — админка, отрисованная внутри самой себя вместо выкройки. Заодно это навсегда
+// закрывает javascript:/data: и похожие на доверенный хост адреса как класс.
 export function isSafePatternUrl(url?: string): boolean {
-  return /^https?:\/\//i.test((url ?? '').trim());
+  return isTrustedFileUrl(url);
 }
 
 // view_url — это редирект на presigned-URL хранилища. Для навигации (iframe/скачивание) он
@@ -107,6 +107,8 @@ export async function resolvePatternUrl(viewUrl: string): Promise<string> {
   const res = await fetch(`${viewUrl}${sep}mode=json`, { headers: { Accept: 'application/json' } });
   if (!res.ok) throw new Error(`the file is unavailable (${res.status})`);
   const data = (await res.json()) as { url?: string };
-  if (!data.url) throw new Error('empty mode=json response');
-  return data.url;
+  const resolved = data.url;
+  if (!resolved || !isSafePatternUrl(resolved))
+    throw new Error('the resolved file link looks wrong');
+  return resolved;
 }
