@@ -71,6 +71,16 @@ export function inviteErrorWord(e: unknown): string {
   return 'not sent';
 }
 
+/** The word a refused password write leaves: in the row (reset) or under the field (set). */
+export function passwordErrorWord(e: unknown, fallback: string): string {
+  const msg = errText(e);
+  if (msg.includes('rate_limited')) return 'too many · wait 1h';
+  if (msg.includes('no_email')) return 'no email';
+  if (msg.includes('other_team')) return 'other team';
+  if (msg.includes('bad_password')) return '8+ characters';
+  return fallback;
+}
+
 /** The word a refused `resend` leaves in its row. */
 export const resendErrorWord = (e: unknown) => letterRefusal(e) ?? 'not sent';
 

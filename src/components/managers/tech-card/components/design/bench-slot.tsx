@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { VectorModal } from './modals';
 import { AskModal, PlaceOrDrawCell, Reason } from './core';
-import { TILE_CORNER, TILE_QUIET, Button, Close, Input, Pill, Text } from 'ui';
+import { TILE_CORNER, TILE_QUIET, Button, Close, Input, Pill, placeholderClass, Text } from 'ui';
 import { useDrafted } from './drafted-contract';
 import { batchCaption, pictureHandle } from './handles';
 import { mixedInputNote, provenanceLabel, readProvenance, slotProvenance } from './provenance';
@@ -949,7 +949,13 @@ function EmptyCell({
          ступеньками ровно там, где карточку уже нельзя править. */
       instead={
         disabled ? (
-          <Text size='micro' variant='uppercase' tracking='label' component='span'>
+          <Text
+            size='micro'
+            variant='label'
+            tracking='label'
+            component='span'
+            className={placeholderClass({ part: 'plate' })}
+          >
             empty
           </Text>
         ) : undefined

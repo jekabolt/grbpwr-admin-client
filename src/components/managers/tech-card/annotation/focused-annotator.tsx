@@ -27,6 +27,7 @@ import {
   Close,
   Pill,
   PLACEHOLDER_SURFACE,
+  placeholderClass,
   Text,
   TILE_QUIET,
   Toolbar,
@@ -1355,7 +1356,7 @@ export function FocusedAnnotator({
                         style={PLACEHOLDER_SURFACE}
                         className='flex size-full items-center justify-center text-nano leading-none text-labelColor'
                       >
-                        ?
+                        <span className={placeholderClass({ part: 'plate' })}>?</span>
                       </span>
                     ) : video ? (
                       <video src={url} muted className='size-full object-cover' />

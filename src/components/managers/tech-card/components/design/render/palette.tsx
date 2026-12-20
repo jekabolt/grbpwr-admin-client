@@ -293,7 +293,7 @@ function ClothIntake({
           style={{ ...PLACEHOLDER_SURFACE, aspectRatio: TEXTURE_ASPECT }}
           className={`${placeholderClass({ dashed: true })} w-full`}
         >
-          + cloth
+          <span className={placeholderClass({ part: 'plate' })}>+ cloth</span>
         </span>
       </span>
     );

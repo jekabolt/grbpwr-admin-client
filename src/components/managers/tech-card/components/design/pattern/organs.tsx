@@ -1,6 +1,6 @@
 import { cn } from 'lib/utility';
 import type { JSX, ReactNode } from 'react';
-import { Placeholder, Text } from 'ui';
+import { Placeholder, placeholderClass, Text } from 'ui';
 
 import { BENCH_CELL_PX } from '../bench-slot';
 import { useElapsed } from '../generation';
@@ -153,7 +153,12 @@ export function PendingTile({
   return (
     <div data-pattern-pending='' className={cn('w-full', className)}>
       <Placeholder dashed style={{ aspectRatio: aspect }} className='w-full px-2'>
-        <span className='flex flex-col items-center gap-0.5 text-center'>
+        <span
+          className={cn(
+            placeholderClass({ part: 'plate' }),
+            'flex flex-col items-center gap-0.5 text-center',
+          )}
+        >
           <Text size='micro' variant='label' component='span' className='normal-case'>
             {label}
           </Text>

@@ -13,11 +13,14 @@ export const PEOPLE_LINE =
 export function PersonLine({
   member,
   phrase,
+  after,
   menu,
 }: {
   member: TeamMember;
   /** `admin`, the zones on, or `team` */
   phrase: string;
+  /** green `sent` / `saved` after a password write, or the red word of a refused one */
+  after?: { word: string; bad: boolean };
   /** the dots; none = an empty cell */
   menu?: ReactNode;
 }) {
@@ -26,6 +29,14 @@ export function PersonLine({
       <PersonIdentity member={member} />
       <Text component='span' variant='label' className='whitespace-nowrap text-right'>
         {phrase}
+        {after && (
+          <span
+            className={after.bad ? 'ml-2 text-error' : 'ml-2 text-success'}
+            role={after.bad ? 'alert' : 'status'}
+          >
+            {after.word}
+          </span>
+        )}
       </Text>
       {menu ?? <span className={END_CELL} />}
     </div>

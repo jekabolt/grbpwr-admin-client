@@ -229,7 +229,9 @@ export function StripCell({
           )}
           style={PLACEHOLDER_SURFACE}
         >
-          {empty}
+          {empty != null && empty !== false && (
+            <span className={placeholderClass({ part: 'plate' })}>{empty}</span>
+          )}
         </div>
       )}
 
@@ -346,7 +348,7 @@ export function EmptyStripCell({
             variant='label'
             tracking='label'
             component='span'
-            className='uppercase'
+            className={placeholderClass({ part: 'plate' })}
           >
             {label}
             {required && (
