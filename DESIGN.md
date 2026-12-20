@@ -414,6 +414,9 @@ arbitrary value to cross page layers.
   slide.
 - Media viewers and file readers crossfade in 160ms and out in 130ms; the media stage enters in
   200ms. Composition swaps and annotation spot rings enter in 150ms.
+- `ToggleSwitch`: the square slides and fills in 160ms `cubic-bezier(0.2, 0, 0, 1)`; held down it
+  stretches to 12×8 against its own edge in 100ms; disabled never stretches; nothing moves before
+  the first press.
 - `PictureBusy` uses 1.8s scan and 2.4s wipe loops to distinguish read from cut work. Selected
   annotation callouts use the 1.6s breathing halo.
 - `prefers-reduced-motion` removes the transition or leaves an equivalent static state. The
