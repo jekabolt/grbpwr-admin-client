@@ -14,6 +14,7 @@ const base: MyProfile = {
   googleEmail: '',
   soleOwnerTeams: [],
   closingTeams: [],
+  teams: [],
 };
 
 const team = (slug: string, name: string) => ({
