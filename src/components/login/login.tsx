@@ -1,5 +1,5 @@
 import { authService } from 'api/api';
-import { readAuthToken, writeAuthToken } from 'api/auth-headers';
+import { deviceGeneration, readAuthToken, writeAuthToken } from 'api/auth-headers';
 import { ROUTES } from 'constants/routes';
 import { Field, Formik } from 'formik';
 import { FC, useEffect, useState } from 'react';
@@ -28,9 +28,10 @@ export const LoginBlock: FC<{ onSignedIn?: () => void }> = ({ onSignedIn }) => {
 
   const handleLoginSubmit = async (values: LoginFormValues, { setSubmitting }: any) => {
     try {
+      const gen = deviceGeneration();
       const response = await authService.Login(values);
       if (!response.authToken) throw new Error('Invalid credentials');
-      writeAuthToken(response.authToken);
+      writeAuthToken(response.authToken, gen);
       if (onSignedIn && pathname !== ROUTES.login) onSignedIn();
       else navigate(ROUTES.main, { replace: true });
     } catch (e) {

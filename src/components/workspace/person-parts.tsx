@@ -11,8 +11,11 @@ import { avatarName } from './model';
 /** The right column of every line of the block: the dots, the request cross, the link square. */
 export const END_CELL = 'flex w-[1.625rem] flex-none items-center justify-center max-md:w-11';
 
-/** photo · name and quiet @username (the email when the server sends neither) · `you`. */
+/** photo · name and quiet @username (the email when the server sends neither) · `you` · `creator`. */
 export function PersonIdentity({ member }: { member: TeamMember }) {
+  // a phone line holds the @username alone (mockup 375); the name joins it from tablet up
+  const phone = useMediaQuery(PHONE_QUERY);
+  const handleOnly = phone && !!member.publicUsername?.trim();
   return (
     <span className='flex min-w-0 items-center gap-2'>
       <Avatar
@@ -22,7 +25,7 @@ export function PersonIdentity({ member }: { member: TeamMember }) {
         size={20}
       />
       <PersonName
-        name={member.name}
+        name={handleOnly ? undefined : member.name}
         username={member.publicUsername}
         fallback={member.email}
         className='min-w-0 truncate'
@@ -30,6 +33,11 @@ export function PersonIdentity({ member }: { member: TeamMember }) {
       {member.you && (
         <Text component='span' variant='label' size='micro' className='flex-none'>
           you
+        </Text>
+      )}
+      {member.creator && (
+        <Text component='span' variant='label' size='micro' className='flex-none'>
+          creator
         </Text>
       )}
     </span>
@@ -127,12 +135,15 @@ function MenuBody({
  */
 export function DotsMenu({
   title,
+  plainTitle,
   head,
   toggles,
   items,
 }: {
   /** the drawer's head on a phone */
   title: string;
+  /** the title is data (an @username, an email): shown as written */
+  plainTitle?: boolean;
   head?: string;
   toggles?: MenuToggle[];
   items: PersonMenuItem[];
@@ -165,7 +176,13 @@ export function DotsMenu({
         >
           {dots}
         </Button>
-        <Drawer open={open} onOpenChange={setOpen} title={title} side='bottom'>
+        <Drawer
+          open={open}
+          onOpenChange={setOpen}
+          title={title}
+          side='bottom'
+          plainTitle={plainTitle}
+        >
           {body}
         </Drawer>
       </span>

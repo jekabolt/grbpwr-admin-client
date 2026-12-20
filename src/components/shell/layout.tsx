@@ -1,12 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { authService } from 'api/api';
+import { signOutDevice } from 'api/api';
 import { clearAuthToken } from 'api/auth-headers';
+import { checkSession } from 'api/session';
+import { markSignedOut } from 'components/auth/enter';
 import { accountsKeys } from 'components/managers/accounts/utils/hooks';
 import { ADMIN_GROUP, ROUTES } from 'constants/routes';
-import { currentHost, isLekaloHost, rootUrl } from 'lib/host';
+import { currentHost, isLekaloHost } from 'lib/host';
 import { cn } from 'lib/utility';
 import { useWorkspace } from 'lib/workspace/use-workspace';
-import { FC, ReactNode, useCallback, useState } from 'react';
+import { FC, ReactNode, useCallback, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button, HeaderNote, Pill } from 'ui';
 import { CommandPalette, PALETTE_KEY_HINT, useCommandPaletteShortcut } from './command-palette';
@@ -14,6 +16,7 @@ import { LeftSideNavMenu } from './left-side-nav-menu';
 import { InboxLink } from './inbox-link';
 import { NavDropdownMenu } from './nav-dropdown-menu';
 import { SnackBar } from './snackbar';
+import { TeamSwitch } from './team-switch';
 
 interface LayoutProps {
   children: ReactNode;
@@ -32,11 +35,23 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
   const { pathname } = useLocation();
   const title = lekalo ? workspace?.name || '' : 'grbpwr';
 
-  const handleLogout = () => {
-    // A backend before teams has no SignOut: only a workspace says the call exists.
-    if (workspace) authService.SignOut({ device: undefined }).catch(() => undefined);
-    clearAuthToken();
+  const leaving = useRef(false);
+  const handleLogout = async () => {
+    if (leaving.current) return;
+    leaving.current = true;
+    // this host stays logged out (every tab, every reload) until the person signs in here: the
+    // root's own storage may still hold a token, and must not bring the team back
+    if (team) markSignedOut();
+    // `log out` is this device's: the team's, the root's and the bridge's sessions all end. The
+    // token here is erased at once and the server told with it (api.ts signOutDevice, ≤ 2 s). The
+    // host says which: every lekalo host has SignOut, loaded team or not; the legacy admin has none.
+    if (lekalo) await signOutDevice();
+    else clearAuthToken();
+    leaving.current = false;
     queryClient.removeQueries({ queryKey: accountsKeys.all });
+    // the guard reads the token only when told to; the calls after this carry none, so no 401 tells
+    // it: without this it kept the page and `/` bounced back to /main with an empty shell
+    checkSession();
     navigate(ROUTES.login, { replace: true });
   };
 
@@ -57,14 +72,20 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
       >
         <LeftSideNavMenu onNavOpenChange={setIsNavOpen} />
 
-        <div className='flex min-w-0 grow basis-0 items-center justify-center gap-2'>
-          <Button
-            asChild
-            size='lg'
-            className='min-w-0 truncate text-center transition-colors hover:opacity-70 active:opacity-50'
-          >
-            <Link to='/'>{title}</Link>
-          </Button>
+        {/* the mockup's bar: the middle takes what its name needs, the sides share the rest */}
+        <div className='flex min-w-0 flex-[0_1_auto] items-center justify-center gap-2'>
+          {/* a team host: the name opens the list of the person's teams, profile and log out */}
+          {team ? (
+            <TeamSwitch onLogOut={() => void handleLogout()} />
+          ) : (
+            <Button
+              asChild
+              size='lg'
+              className='min-w-0 truncate text-center transition-colors hover:opacity-70 active:opacity-50'
+            >
+              <Link to='/'>{title}</Link>
+            </Button>
+          )}
           {workspace?.readOnly && (
             <Pill tone='warn' lowercase>
               read only
@@ -73,15 +94,6 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
         </div>
 
         <div className='flex shrink-0 grow basis-0 items-center justify-end gap-1'>
-          {/* teams mode: back to the root's list of own teams (it asks to log in when needed) */}
-          {team && (
-            <Button
-              asChild
-              className='px-2 underline-offset-2 transition-colors hover:underline hover:opacity-70'
-            >
-              <a href={rootUrl('/login')}>teams</a>
-            </Button>
-          )}
           <Button
             className='flex items-center gap-1.5 px-2 underline-offset-2 transition-colors hover:underline hover:opacity-70'
             onClick={() => setPaletteOpen(true)}
@@ -102,7 +114,8 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
               а профиль обязан быть виден каждому. Здесь же он оказывается в единственном месте
               шапки, которое и так про личность вошедшего — «выйти» и «это я» одна категория.
               Ниже lg шапка держит только menu / логотип / logout: там пункт живёт в ящике
-              (MobileNavMenu), иначе три подписи не помещаются в 12 строк высоты. */}
+              (MobileNavMenu), иначе три подписи не помещаются в 12 строк высоты.
+              На хосте команды оба живут в списке под названием команды (TeamSwitch). */}
           {/* Скрытие — на обёртке, а не на самой кнопке: базовый класс `Button` — это `block`,
               cva собирает строку через clsx без tailwind-merge, и `hidden` на кнопке оставил бы
               в разметке оба display-класса, разводя их только порядком правил в таблице стилей.
@@ -133,21 +146,25 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
               </Button>
             </div>
           )}
-          <div className='hidden lg:block'>
-            <Button
-              asChild
-              className='px-2 underline-offset-2 transition-colors hover:underline hover:opacity-70'
-            >
-              <Link to={ROUTES.me}>my profile</Link>
-            </Button>
-          </div>
+          {!team && (
+            <div className='hidden lg:block'>
+              <Button
+                asChild
+                className='px-2 underline-offset-2 transition-colors hover:underline hover:opacity-70'
+              >
+                <Link to={ROUTES.me}>my profile</Link>
+              </Button>
+            </div>
+          )}
           <InboxLink />
-          <Button
-            className='px-2 underline-offset-2 hover:underline transition-colors hover:opacity-70 cursor-pointer'
-            onClick={handleLogout}
-          >
-            logout
-          </Button>
+          {!team && (
+            <Button
+              className='px-2 underline-offset-2 hover:underline transition-colors hover:opacity-70 cursor-pointer'
+              onClick={() => void handleLogout()}
+            >
+              logout
+            </Button>
+          )}
         </div>
       </div>
       <div className='h-full print:h-full print:pt-0 pt-26 px-2.5'>

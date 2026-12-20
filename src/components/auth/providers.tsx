@@ -1,8 +1,10 @@
 import { authService } from 'api/api';
 import type { GetSignInOptionsResponse } from 'api/proto-http/auth';
+import { useSnackBarStore } from 'lib/stores/store';
 import { useEffect, useState } from 'react';
 import { Button, Text } from 'ui';
 
+import { COOKIES_REQUIRED } from './handshake';
 import { type Provider, startProvider } from './oauth';
 
 // Provider buttons above a sheet's fields (mockup `login`, `login-noapple`, `signup`, `invite`):
@@ -53,6 +55,7 @@ export function ProviderButtons({
 }) {
   const [shown, setShown] = useState<Provider[] | null>(known);
   const [leaving, setLeaving] = useState<Provider | null>(null);
+  const { showMessage } = useSnackBarStore();
 
   useEffect(() => {
     let live = true;
@@ -81,7 +84,10 @@ export function ProviderButtons({
             onClick={() => {
               if (gate && !gate()) return;
               setLeaving(p);
-              startProvider(p, fields());
+              startProvider(p, fields()).catch(() => {
+                setLeaving(null);
+                showMessage(COOKIES_REQUIRED, 'error');
+              });
             }}
           >
             <svg viewBox='0 0 24 24' aria-hidden='true' className='size-3.5 flex-none fill-current'>

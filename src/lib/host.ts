@@ -92,6 +92,48 @@ export function teamUrl(slug: string, path = '/', h: HostInfo = currentHost()): 
   return `${protocol()}//${slug}.${h.base}${path}`;
 }
 
+/** A team address: exactly one DNS label (what `<slug>.<base>` can carry). */
+export function isTeamSlug(slug: string): boolean {
+  return slug.length <= 63 && LABEL.test(slug) && slug === slug.toLowerCase();
+}
+
+/**
+ * `url` when it is an https address of this contour: the base itself or one team label on it, no
+ * port, no credentials, and not a neighbouring contour (the beta base seen from the prod base, a
+ * longer KNOWN_BASES entry); '' otherwise. A server's fallback address is followed only through this.
+ */
+export function contourUrl(url: string | null | undefined, h: HostInfo = currentHost()): string {
+  if (!url || !h.base) return '';
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return '';
+  }
+  if (u.protocol !== 'https:' || u.port || u.username || u.password) return '';
+  const host = normalize(u.hostname);
+  const base = normalize(h.base);
+  if (host === base) return u.href;
+  if (!host.endsWith(`.${base}`)) return '';
+  const label = host.slice(0, -base.length - 1);
+  if (!isTeamSlug(label) || KNOWN_BASES.includes(host)) return '';
+  return u.href;
+}
+
+/**
+ * A page of this product to reopen after a hand-off, or '' when `path` is not one: it must stay on
+ * the origin it is opened on (`/…`, never `//host` or `/\host`), carry no control character or
+ * backslash, and not be the hand-off page itself (`/auth…`, which would spend a second code).
+ */
+export function safeNext(path: string | null | undefined): string {
+  if (!path || path.length > 2048) return '';
+  if (!path.startsWith('/') || path.startsWith('//')) return '';
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f\\]/.test(path)) return '';
+  if (/^\/auth(?:[/?#]|$)/.test(path)) return '';
+  return path;
+}
+
 /** `https://<base><path>` — the root (sign-up sheet). */
 export function rootUrl(path = '/', h: HostInfo = currentHost()): string {
   return `${protocol()}//${h.base}${path}`;

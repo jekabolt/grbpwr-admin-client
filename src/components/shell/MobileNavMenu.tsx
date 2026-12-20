@@ -94,22 +94,25 @@ export function MobileNavMenu() {
                 </section>
               ))}
 
-              <section>
-                <Text variant={caps} size='micro' className='text-labelColor'>
-                  {account?.username && !team ? `account · ${account.username}` : 'account'}
-                </Text>
-                <div className='mt-2 grid grid-cols-2 gap-2'>
-                  <DialogPrimitives.Close asChild>
-                    <Link
-                      to={ROUTES.me}
-                      aria-current={profileActive ? 'page' : undefined}
-                      className={tile(profileActive)}
-                    >
-                      my profile
-                    </Link>
-                  </DialogPrimitives.Close>
-                </div>
-              </section>
+              {/* a team host keeps `my profile` and `log out` in the list under its name */}
+              {!team && (
+                <section>
+                  <Text variant={caps} size='micro' className='text-labelColor'>
+                    {account?.username ? `account · ${account.username}` : 'account'}
+                  </Text>
+                  <div className='mt-2 grid grid-cols-2 gap-2'>
+                    <DialogPrimitives.Close asChild>
+                      <Link
+                        to={ROUTES.me}
+                        aria-current={profileActive ? 'page' : undefined}
+                        className={tile(profileActive)}
+                      >
+                        my profile
+                      </Link>
+                    </DialogPrimitives.Close>
+                  </div>
+                </section>
+              )}
             </div>
           </div>
         </DialogPrimitives.Content>

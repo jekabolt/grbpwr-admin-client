@@ -8,7 +8,7 @@ import type {
   TeamMember,
 } from 'api/proto-http/admin';
 import { useSnackBarStore } from 'lib/stores/store';
-import { isOwnerOnly, memberRefusal, normalEmail } from './model';
+import { type Access, isOwnerOnly, memberRefusal, normalEmail } from './model';
 import { restoreZone, type Zone, zoneGrants, zonePermissions } from './zones';
 
 export const peopleKeys = {
@@ -59,9 +59,12 @@ export function usePeopleActions() {
     patch((d) => ({ ...d, joinRequests: fn(d.joinRequests ?? []) }));
   const reload = () => qc.invalidateQueries({ queryKey: key });
   const hold = () => qc.cancelQueries({ queryKey: key });
-  // owner_only: the screen thought the caller was an owner; reload instead of a toast
-  const refused = (e: unknown, fallback?: string) =>
-    isOwnerOnly(e) ? void reload() : showMessage(memberRefusal(e, fallback), 'error');
+  // any refused write: the list may be stale (someone else moved first), so read it again;
+  // owner_only: the screen thought the caller was an owner, no toast
+  const refused = (e: unknown, fallback?: string) => {
+    void reload();
+    if (!isOwnerOnly(e)) showMessage(memberRefusal(e, fallback), 'error');
+  };
 
   const setRole = useMutation({
     // quiet: the menu switch shows its own `not saved`, no toast
@@ -73,7 +76,7 @@ export function usePeopleActions() {
     },
     onError: (e, v) => {
       patchMembers((ms) => ms.map((m) => (m.username === v.username ? { ...m, role: v.was } : m)));
-      if (v.quiet && !isOwnerOnly(e)) return;
+      if (v.quiet && !isOwnerOnly(e)) return void reload();
       refused(e);
     },
     // a demoted admin gets back the zones the server kept for them
@@ -103,7 +106,8 @@ export function usePeopleActions() {
           ms.map((m) => (m.username === v.username ? { ...m, permissions: fresh } : m)),
         );
     },
-    onError: (e) => isOwnerOnly(e) && void reload(),
+    // a newer pick is queued with the whole set: it answers for this one, the list waits for it
+    onError: (_e, v) => lastAccessWrite(qc, v.username) && void reload(),
   });
 
   /** Flip a zone now; the promise answers whether the server kept it. */
@@ -167,23 +171,23 @@ export function usePeopleActions() {
     // a refusal is final (no email, letter cap): no second letter on retry
     retry: false,
     mutationFn: (username: string) => adminService.SendTeamMemberPasswordReset({ username }),
-    onError: (e) => isOwnerOnly(e) && void reload(),
+    onError: () => void reload(),
   });
 
   const setPassword = useMutation({
     retry: false,
     mutationFn: (v: { username: string; newPassword: string }) =>
       adminService.SetTeamMemberPassword(v),
-    onError: (e) => isOwnerOnly(e) && void reload(),
+    onError: () => void reload(),
   });
 
   /** A new invite, or a changed role of an open one (the server re-sends it). */
   const invite = useMutation({
-    mutationFn: (v: { email: string; role: string }) =>
+    mutationFn: (v: { email: string; role: string; permissions?: AdminPermission[] }) =>
       adminService.InviteTeamMember({
         email: normalEmail(v.email),
         role: v.role,
-        permissions: undefined,
+        permissions: v.permissions,
         name: undefined,
       }),
     // the same address again: the server re-sends the open invite and returns the same ref
@@ -195,7 +199,7 @@ export function usePeopleActions() {
       patchInvites((is) => (is.some(same) ? is.map((i) => (same(i) ? fresh : i)) : [fresh, ...is]));
     },
     // the inline word is the page's; owner_only only reloads
-    onError: (e) => isOwnerOnly(e) && void reload(),
+    onError: () => void reload(),
   });
 
   /** The full set of a member's sections (one left out = none); the strip moves at once. */
@@ -246,7 +250,7 @@ export function usePeopleActions() {
       );
       void reload();
     },
-    onError: (e) => isOwnerOnly(e) && void reload(),
+    onError: () => void reload(),
   });
 
   /** Gone at once, no undo: the row comes back only if the server refuses. */
@@ -273,7 +277,15 @@ export function usePeopleActions() {
   const rotateJoinLink = useMutation({
     mutationFn: () => adminService.RotateTeamJoinLink({}),
     onSuccess: (response) => qc.setQueryData(peopleKeys.joinLink(), response),
-    onError: (e) => isOwnerOnly(e) && void reload(),
+    onError: () => void reload(),
+  });
+
+  // the link on or off; off empties it, on issues a new link (the old one never works again)
+  const setJoinLinkEnabled = useMutation({
+    retry: false,
+    mutationFn: (enabled: boolean) => adminService.SetTeamJoinLinkEnabled({ enabled }),
+    onSuccess: (response) => qc.setQueryData(peopleKeys.joinLink(), response),
+    onError: () => void reload(),
   });
 
   const approveJoinRequest = useMutation({
@@ -286,7 +298,7 @@ export function usePeopleActions() {
       void reload();
     },
     // The inline word is the row's; owner_only only reloads.
-    onError: (e) => isOwnerOnly(e) && void reload(),
+    onError: () => void reload(),
   });
 
   const declineJoinRequest = useMutation({
@@ -296,11 +308,63 @@ export function usePeopleActions() {
       void reload();
     },
     // The inline word is the row's; owner_only only reloads.
-    onError: (e) => isOwnerOnly(e) && void reload(),
+    onError: () => void reload(),
   });
+
+  // an invite's access, written on the click with no letter; clicks reach the server in order
+  const setInviteAccess = useMutation({
+    scope: { id: 'invite-access' },
+    retry: false,
+    mutationFn: (v: { inviteRef: string; role: string; permissions: AdminPermission[] }) =>
+      adminService.SetTeamInviteAccess(v),
+    onSuccess: (r) => {
+      const fresh = r.invite;
+      if (fresh) patchInvites((is) => is.map((i) => (i.inviteRef === fresh.inviteRef ? fresh : i)));
+    },
+    onError: () => void reload(),
+  });
+
+  /** One switch of an invite's menu: the list moves at once, a refusal puts it back. */
+  const toggleInvite = async (inviteRef: string, next: (i: TeamInvite) => Access) => {
+    const was = qc
+      .getQueryData<ListTeamMembersResponse>(key)
+      ?.invites?.find((i) => i.inviteRef === inviteRef);
+    if (!was) return false;
+    const to = next(was);
+    const permissions = to.role === 'owner' ? [] : to.permissions ?? [];
+    patchInvites((is) =>
+      is.map((i) => (i.inviteRef === inviteRef ? { ...i, role: to.role, permissions } : i)),
+    );
+    try {
+      await setInviteAccess.mutateAsync({ inviteRef, role: to.role ?? 'member', permissions });
+      return true;
+    } catch {
+      patchInvites((is) => is.map((i) => (i.inviteRef === inviteRef ? was : i)));
+      return false;
+    }
+  };
+
+  const toggleInviteZone = (inviteRef: string, zone: Zone, on: boolean) =>
+    toggleInvite(inviteRef, (i) => ({
+      role: i.role,
+      permissions: zonePermissions(
+        i,
+        zone,
+        on,
+        qc.getQueryData<ListTeamMembersResponse>(key)?.sections ?? [],
+      ),
+    }));
+
+  const toggleInviteAdmin = (inviteRef: string, on: boolean) =>
+    toggleInvite(inviteRef, (i) => ({
+      role: on ? 'owner' : 'member',
+      permissions: on ? [] : i.permissions,
+    }));
 
   return {
     setRole,
+    toggleInviteZone,
+    toggleInviteAdmin,
     setAccess,
     setZone,
     toggleZone,
@@ -312,6 +376,7 @@ export function usePeopleActions() {
     resend,
     revoke,
     rotateJoinLink,
+    setJoinLinkEnabled,
     approveJoinRequest,
     declineJoinRequest,
   };

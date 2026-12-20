@@ -1,15 +1,26 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { authService } from 'api/api';
-import { writeAuthToken } from 'api/auth-headers';
+import { authService, signOutDevice } from 'api/api';
+import { deviceGeneration, readAuthToken, writeAuthToken } from 'api/auth-headers';
 import type { ListMyTeamsResponse, TeamRef } from 'api/proto-http/auth';
+import { isTokenExpired } from 'components/login/protectedRoute';
 import { EntryPage } from 'components/public-site/entry-page';
-import { goToUrl, teamUrl } from 'lib/host';
+import { goToUrl } from 'lib/host';
 import { type ChangeEvent, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AddDoor, Loader, Text, Tile, Tiles } from 'ui';
 
 import { AddressField, useSlugCheck } from './address';
-import { clearHash, errMessage, errStatus } from './api-error';
+import { clearHash, errMessage, errStatus, hashParamFrom } from './api-error';
+import { isFullSignIn, isLimitedRoot, keptRoot, markLimitedRoot, rememberRootNext } from './bridge';
+import {
+  COOKIES_REQUIRED,
+  handoffTarget,
+  isNoCookies,
+  requireHandshake,
+  takeHandshake,
+  takeProviderStart,
+} from './handshake';
+import { lastTeam, markFreshSignIn, openableTeam, takeFreshSignIn } from './last-team';
 import { isBadLogo, type PickedLogo } from './logo';
 import { LogoStep, TeamMark } from './logo-step';
 import { oauthErrorWord, parseOAuthFragment } from './oauth';
@@ -69,8 +80,9 @@ function useMyTeams(session: RootSession) {
 
 function useLogOut(session: RootSession) {
   const queryClient = useQueryClient();
+  // `log out` is this device's, the same as a team's (api.ts signOutDevice)
   return async () => {
-    await authService.SignOut({ device: undefined }).catch(() => undefined);
+    await signOutDevice();
     queryClient.removeQueries({ queryKey: MY_TEAMS_KEY });
     session.out('/');
   };
@@ -116,22 +128,29 @@ export function MyTeams({ session }: { session: RootSession }) {
   const { data, isPending } = useMyTeams(session);
   const [opening, setOpening] = useState('');
   const [note, setNote] = useState('');
+  // a sign-in a moment ago goes straight to the last team (last-team.ts)
+  const [auto, setAuto] = useState(takeFreshSignIn);
   const teams = data?.teams ?? [];
+  const straight = auto && data ? openableTeam(teams, lastTeam()) : '';
 
   const open = async (slug: string) => {
     if (opening) return;
     setOpening(slug);
     setNote('');
     try {
-      const r = await authService.IssueHandoff({ teamSlug: slug });
-      goToUrl(
-        r.code ? teamUrl(slug, `/auth#code=${encodeURIComponent(r.code)}`) : r.url || teamUrl(slug),
-      );
+      const hs = await requireHandshake();
+      const r = await authService.IssueHandoff({ teamSlug: slug, challenge: hs.challenge });
+      goToUrl(handoffTarget(slug, r, hs));
     } catch (e) {
       setOpening('');
-      if (!ended(e)) setNote('try again');
+      setAuto(false);
+      if (isNoCookies(e)) setNote(COOKIES_REQUIRED);
+      else if (!ended(e)) setNote('try again');
     }
   };
+  useEffect(() => {
+    if (straight) void open(straight);
+  }, [straight]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <AuthSheet
@@ -140,7 +159,7 @@ export function MyTeams({ session }: { session: RootSession }) {
       }
     >
       <SheetForm title='workspaces' note={note}>
-        {isPending ? (
+        {isPending || straight ? (
           <div className='flex justify-center py-6'>
             <Loader />
           </div>
@@ -205,6 +224,15 @@ export function NewTeam({ session }: { session: RootSession }) {
   const ready =
     check.status === 'free' && !!draft.team.trim() && (!termsNeeded || draft.agreed) && !!data;
 
+  // a root opened from a team's `teams` cannot create one: the site's own log in, then back here
+  const fullSignIn = () => {
+    rememberRootNext('/new');
+    session.out('/login');
+  };
+  useEffect(() => {
+    if (isLimitedRoot(readAuthToken())) fullSignIn();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const send = async () => {
     if (busy) return;
     setError('');
@@ -238,6 +266,7 @@ export function NewTeam({ session }: { session: RootSession }) {
     } catch (e) {
       setBusy(false);
       if (ended(e)) return;
+      if (isFullSignIn(e)) return fullSignIn();
       const msg = errMessage(e);
       if (isBadLogo(msg)) setBad(true);
       else setError(brand.refused(msg) ? 'check fields' : createError(e));
@@ -321,31 +350,52 @@ type Exchanged =
 /** The code is single use: one exchange per page load, whatever React re-runs. */
 let exchange: Promise<Exchanged> | null = null;
 
-async function exchangeOnce(back: ReturnType<typeof parseOAuthFragment>): Promise<Exchanged> {
+/**
+ * `hs`: the hand-shake named next to a code from a team host (handshake.ts): spent only with this
+ * browser's cookie. No `hs`: a provider's return, spent only with the verifier of the provider
+ * start this browser made (takeProviderStart; the server bound the code to its challenge), and
+ * never over another person's live session (bridge.ts keptRoot). Any return ends the provider
+ * attempt (success, error, cancel). Without a verifier nothing is spent and a live session stays.
+ */
+async function exchangeOnce(
+  back: ReturnType<typeof parseOAuthFragment>,
+  hs: string,
+): Promise<Exchanged> {
+  const verifier = hs ? takeHandshake(hs) : takeProviderStart();
   if (!back) return { kind: 'error', note: 'link expired' };
   if (!('code' in back)) return { kind: 'error', note: oauthErrorWord(back.error) };
+  const stored = readAuthToken();
+  if (!verifier)
+    return isTokenExpired(stored) ? { kind: 'error', note: 'link expired' } : { kind: 'list' };
   try {
-    const r = await authService.ExchangeSignInCode({ code: back.code });
+    const gen = deviceGeneration();
+    const r = await authService.ExchangeSignInCode({ code: back.code, verifier });
     if (!r.token) return { kind: 'error', note: 'link expired' };
-    writeAuthToken(r.token);
+    const kept = keptRoot(stored, r.token, !!hs);
+    if (kept === 'other') return { kind: 'list' };
+    if (kept === 'fresh') {
+      // the device logged out while the code was on its way: no log in, the person signs in again
+      if (!writeAuthToken(r.token, gen)) return { kind: 'list' };
+      if (hs) markLimitedRoot(r.token);
+      else markFreshSignIn();
+    }
     const enter = r.enterTeamSlug;
     if (!enter) return { kind: 'list' };
     // an invite accepted with a provider: straight into that team
-    const h = await authService.IssueHandoff({ teamSlug: enter });
+    const next = await requireHandshake();
+    const h = await authService.IssueHandoff({ teamSlug: enter, challenge: next.challenge });
     return {
       kind: 'enter',
-      url: h.code
-        ? teamUrl(enter, `/auth#code=${encodeURIComponent(h.code)}`)
-        : h.url || teamUrl(enter),
+      url: handoffTarget(enter, h, next),
     };
-  } catch {
-    return { kind: 'error', note: 'link expired' };
+  } catch (e) {
+    return { kind: 'error', note: isNoCookies(e) ? COOKIES_REQUIRED : 'link expired' };
   }
 }
 
 /**
- * `/auth/oauth#code=…` or `#error=<key>`: the one page every provider sign-in returns to. The
- * fragment is read once and wiped from the address bar at once.
+ * `/auth/oauth#code=…` or `#error=<key>`: the one page every provider sign-in returns to, and the
+ * one `teams` of a team host opens (`&hs=`). The fragment is read once and wiped at once.
  */
 export function OAuthReturn({ onSignedIn }: { onSignedIn: () => void }) {
   const navigate = useNavigate();
@@ -353,8 +403,9 @@ export function OAuthReturn({ onSignedIn }: { onSignedIn: () => void }) {
   useEffect(() => {
     if (!exchange) {
       const back = parseOAuthFragment(window.location.hash);
+      const hs = hashParamFrom(window.location.hash, 'hs');
       clearHash();
-      exchange = exchangeOnce(back);
+      exchange = exchangeOnce(back, hs);
     }
     let live = true;
     void exchange.then((r) => {
@@ -369,6 +420,11 @@ export function OAuthReturn({ onSignedIn }: { onSignedIn: () => void }) {
     };
   }, [navigate, onSignedIn]);
 
+  return <RootWaiting />;
+}
+
+/** The root's `log in` sheet while a sign-in is landing or the tab is about to leave for a team. */
+export function RootWaiting() {
   return (
     <AuthSheet side={<RootSide mode='login' />}>
       <SheetForm title='log in'>

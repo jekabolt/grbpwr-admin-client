@@ -104,6 +104,14 @@ export function memberRefusal(e: unknown, fallback = 'not saved'): string {
   return fallback;
 }
 
+/** A join link refusal as one short word: the hourly cap, or a link that is off. */
+export function linkRefusal(e: unknown, fallback = 'not saved'): string {
+  const msg = e instanceof Error ? e.message : String(e ?? '');
+  if (msg.includes('rotate_cap')) return 'too many · wait 1h';
+  if (msg.includes('join_link_off')) return 'link off';
+  return memberRefusal(e, fallback);
+}
+
 export const memberName = (m: TeamMember) => m.username || m.email || '';
 
 /** How a dialog title names a person: `@username`, else the name, else the email. */
@@ -130,8 +138,11 @@ const ACCESS_OF: Record<Level, AccessLevel | undefined> = {
   write: 'ACCESS_LEVEL_WRITE',
 };
 
+/** Who holds rights: a member, or an invite (what the person gets on joining). */
+export type Access = Pick<TeamMember, 'role' | 'permissions'>;
+
 /** A member's level per section key, every listed section present. */
-export function levelsOf(m: TeamMember, sections: AdminSectionInfo[]): Record<string, Level> {
+export function levelsOf(m: Access, sections: AdminSectionInfo[]): Record<string, Level> {
   const given = new Map((m.permissions ?? []).map((p) => [p.section ?? '', levelOf(p.access)]));
   return Object.fromEntries(
     sections.map((s) => [s.key ?? '', given.get(s.key ?? '') ?? 'none'] as const),

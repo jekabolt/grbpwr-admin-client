@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { knownBase, resolveHost, titleForHost } from './host';
+import { contourUrl, isTeamSlug, knownBase, resolveHost, safeNext, titleForHost } from './host';
 
 const BASE = 'beta.lekalo.studio';
 
@@ -77,5 +77,87 @@ describe('titleForHost', () => {
 
   it('keeps the configured title on legacy hosts', () => {
     expect(titleForHost(resolveHost('admin.grbpwr.com', BASE, 'grbpwr'), 'GRBPWR')).toBe('GRBPWR');
+  });
+});
+
+describe('safeNext', () => {
+  it.each([
+    ['/main', '/main'],
+    ['/tasks/12?tab=files', '/tasks/12?tab=files'],
+    ['/files?kind=pictures,video#x', '/files?kind=pictures,video#x'],
+    ['/authors', '/authors'],
+  ])('keeps the page %s', (path, want) => {
+    expect(safeNext(path)).toBe(want);
+  });
+
+  it.each([
+    [''],
+    [null],
+    [undefined],
+    ['main'],
+    ['https://evil.example/'],
+    ['//evil.example/x'],
+    ['/\\evil.example'],
+    ['/a\\b'],
+    ['/x\nSet-Cookie'],
+    ['/auth'],
+    ['/auth#code=1'],
+    ['/auth?next=/main'],
+    ['/auth/enter'],
+    ['/' + 'a'.repeat(2048)],
+  ])('refuses %s', (path) => {
+    expect(safeNext(path)).toBe('');
+  });
+});
+
+describe('isTeamSlug', () => {
+  it.each(['grbpwr', 'acc-switch-a', 'a1'])('%s is a team address', (s) => {
+    expect(isTeamSlug(s)).toBe(true);
+  });
+  it.each(['', '-x', 'x-', 'a.b', 'Ostra', 'a b', 'a'.repeat(64), 'evil.example/x'])(
+    '%s is not',
+    (s) => {
+      expect(isTeamSlug(s)).toBe(false);
+    },
+  );
+});
+
+describe('contourUrl', () => {
+  const beta = resolveHost(BASE, BASE, '');
+  const prod = resolveHost('lekalo.studio', 'lekalo.studio', '');
+  it('keeps https addresses of this contour', () => {
+    expect(contourUrl(`https://${BASE}/login`, beta)).toBe(`https://${BASE}/login`);
+    expect(contourUrl(`https://ostra.${BASE}/main#x=1`, beta)).toBe(
+      `https://ostra.${BASE}/main#x=1`,
+    );
+  });
+  it('refuses everything else', () => {
+    for (const url of [
+      '',
+      null,
+      undefined,
+      'https://evil.example/x',
+      `https://${BASE}.evil.example/`,
+      `https://evil${BASE}/`,
+      `http://ostra.${BASE}/`,
+      `//ostra.${BASE}/`,
+      `/ostra`,
+      `javascript:alert(1)//${BASE}`,
+      `https://a.b.${BASE}/`,
+      `https://ostra.${BASE}:8443/`,
+      `https://me@ostra.${BASE}/`,
+      `https://me:pw@${BASE}/`,
+      'not a url',
+    ])
+      expect(contourUrl(url, beta)).toBe('');
+  });
+  it('refuses the neighbouring contour', () => {
+    expect(contourUrl(`https://${BASE}/`, prod)).toBe('');
+    expect(contourUrl(`https://ostra.${BASE}/`, prod)).toBe('');
+    expect(contourUrl('https://ostra.lekalo.studio/', beta)).toBe('');
+    expect(contourUrl('https://ostra.lekalo.studio/', prod)).toBe('https://ostra.lekalo.studio/');
+  });
+  it('refuses all without a base', () => {
+    expect(contourUrl(`https://${BASE}/`, resolveHost('localhost', '', ''))).toBe('');
   });
 });

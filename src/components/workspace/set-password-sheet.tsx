@@ -64,8 +64,9 @@ export function SetPasswordSheet({
             src={member.avatarUrl || undefined}
             size={20}
           />
+          {/* the person by @handle, as in the mockup; a name only when there is no handle */}
           <PersonName
-            name={member.name}
+            name={member.publicUsername?.trim() ? undefined : member.name}
             username={member.publicUsername}
             fallback={member.email || personWord(member)}
             short

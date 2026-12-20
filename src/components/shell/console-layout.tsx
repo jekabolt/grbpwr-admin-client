@@ -1,6 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { authService } from 'api/api';
-import { clearAuthToken } from 'api/auth-headers';
+import { signOutDevice } from 'api/api';
 import ProtectedRoute from 'components/login/protectedRoute';
 import { Suspense } from 'react';
 import { Navigate, Outlet, Route, Routes, useNavigate } from 'react-router-dom';
@@ -17,9 +16,9 @@ function ConsoleLayout() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { total, loading, error } = useConsoleData();
-  const signOut = () => {
-    authService.SignOut({ device: undefined }).catch(() => undefined);
-    clearAuthToken();
+  // `log out` is this device's, the same as a team's (api.ts signOutDevice)
+  const signOut = async () => {
+    await signOutDevice();
     queryClient.clear();
     navigate('/', { replace: true });
   };
@@ -41,7 +40,7 @@ function ConsoleLayout() {
               {usd(total)}
             </span>
           )}
-          <Button variant='underline' onClick={signOut}>
+          <Button variant='underline' onClick={() => void signOut()}>
             log out
           </Button>
         </div>

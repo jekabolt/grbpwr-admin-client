@@ -168,6 +168,10 @@ export type VerifyEmailRequest = {
   token: string | undefined;
   email: string | undefined;
   code: string | undefined;
+  // challenge binds handoff_code to the browser that asked: 64 lowercase hex, sha256 of a random
+  // verifier the page keeps out of the address (a short cookie of the parent domain).
+  // Required: bad_challenge otherwise, and nothing is spent. ExchangeHandoff needs the verifier.
+  challenge: string | undefined;
 };
 
 export type VerifyEmailResponse = {
@@ -253,6 +257,10 @@ export type OperatorVerifyResponse = {
 
 export type IssueHandoffRequest = {
   teamSlug: string | undefined;
+  // challenge binds the code to the browser that asked: 64 lowercase hex, sha256 of a random
+  // verifier the page keeps out of the address (a short cookie of the parent domain).
+  // Required: bad_challenge otherwise. ExchangeHandoff then needs that verifier.
+  challenge: string | undefined;
 };
 
 export type IssueHandoffResponse = {
@@ -262,6 +270,10 @@ export type IssueHandoffResponse = {
 
 export type ExchangeHandoffRequest = {
   code: string | undefined;
+  // verifier is the value whose sha256 was the code's challenge (IssueHandoff, VerifyEmail,
+  // AcceptInvite, the console's EnterTeam): 43–128 characters of A–Z a–z 0–9 - . _ ~. Required: every
+  // hand-off code is spent only with it; a wrong one leaves the code for its own browser.
+  verifier: string | undefined;
 };
 
 export type ExchangeHandoffResponse = {
@@ -318,6 +330,10 @@ export type AcceptInviteRequest = {
   // first space into first/last name (the rest goes to last; each at most 60 characters); at most 80
   // characters after trimming; a bad value refuses the request with bad_name.
   name: string | undefined;
+  // challenge binds handoff_code to the browser that asked: 64 lowercase hex, sha256 of a random
+  // verifier the page keeps out of the address (a short cookie of the parent domain).
+  // Required: bad_challenge otherwise, and nothing is spent. ExchangeHandoff needs the verifier.
+  challenge: string | undefined;
 };
 
 export type AcceptInviteResponse = {
@@ -372,10 +388,14 @@ export type GetSignInOptionsResponse = {
 export type ExchangeSignInCodeRequest = {
   // code is the one-time code from the #code= fragment of /auth/oauth (60 seconds, single use).
   code: string | undefined;
+  // verifier is the value whose sha256 was the IssueRootSignInCode challenge (43–128 characters of A–Z a–z 0–9 - . _ ~); a code from the bridge is refused without it. A provider sign-in code ignores
+  // it; a malformed one is refused either way.
+  verifier: string | undefined;
 };
 
 export type ExchangeSignInCodeResponse = {
-  // token is a root token, valid for 30 days from sign-in.
+  // token is a root token, valid for 30 days from sign-in; one from IssueRootSignInCode at most an
+  // hour, and no longer than the device it was issued on.
   token: string | undefined;
   teams: TeamRef[] | undefined;
   // enter_team_slug names the team to enter (IssueHandoff) after a provider sign-in that went there:
@@ -396,6 +416,18 @@ export type GetTeamCardResponse = {
   name: string | undefined;
   // logo_url is the team's logo; empty when it has none.
   logoUrl: string | undefined;
+};
+
+export type IssueRootSignInCodeRequest = {
+  // challenge is required: 64 lowercase hex, sha256 of a random verifier the page keeps out of the
+  // address (a short cookie of the parent domain); ExchangeSignInCode needs that verifier, so a code
+  // planted in another browser cannot sign it in.
+  challenge: string | undefined;
+};
+
+export type IssueRootSignInCodeResponse = {
+  // code is spent by ExchangeSignInCode on the root host (in the #code= fragment, never a query).
+  code: string | undefined;
 };
 
 export type SetTeamLogoRequest = {
@@ -429,6 +461,8 @@ export type MyProfile = {
   // closing_teams are the teams where the person is the only active member: they close with the account
   // and come back with it while its 30 days run.
   closingTeams: TeamRef[] | undefined;
+  // teams are the account's teams, as ListMyTeams lists them (the profile's other teams).
+  teams: TeamRef[] | undefined;
 };
 
 // MySession is one signed-in device: a root session plus the team sessions opened from it.
@@ -488,6 +522,26 @@ export type ChangeMyPasswordResponse = {
   passwordChangedAt: wellKnownTimestamp | undefined;
   // signed_out is the number of devices signed out.
   signedOut: number | undefined;
+};
+
+export type AddMyEmailRequest = {
+  // email is the new address (bad_email when it is not one).
+  email: string | undefined;
+  // current_password is the account's password (wrong_password; password_required when the
+  // account has none yet: set one first).
+  currentPassword: string | undefined;
+};
+
+export type AddMyEmailResponse = {
+};
+
+export type ConfirmMyEmailRequest = {
+  // code is the six digits of the letter.
+  code: string | undefined;
+};
+
+export type ConfirmMyEmailResponse = {
+  profile: MyProfile | undefined;
 };
 
 export type ListMySessionsRequest = {
@@ -626,10 +680,23 @@ export interface AuthService {
   CreateTeam(request: CreateTeamRequest): Promise<CreateTeamResponse>;
   // GetSignInOptions tells which provider sign-in buttons to show (public).
   GetSignInOptions(request: GetSignInOptionsRequest): Promise<GetSignInOptionsResponse>;
-  // ExchangeSignInCode swaps the one-time code of a provider sign-in for a root token (public).
+  // ExchangeSignInCode swaps the one-time code of a provider sign-in, or of IssueRootSignInCode, for a
+  // root token (public). A root opened from IssueRootSignInCode is limited: it lists the teams, hands
+  // off into them and signs out; every other root call answers full_sign_in (FailedPrecondition) and
+  // the page asks for the site's own sign-in.
   ExchangeSignInCode(request: ExchangeSignInCodeRequest): Promise<ExchangeSignInCodeResponse>;
   // GetTeamCard is a team's public card by its address: its name and logo (public, per-IP limit).
   GetTeamCard(request: GetTeamCardRequest): Promise<GetTeamCardResponse>;
+  // IssueRootSignInCode trades a live team session for a one-time root sign-in code (60 seconds,
+  // single use, hashed at rest): the team host sends it to https://<base>/auth/oauth#code=<code>,
+  // where ExchangeSignInCode opens a root session of at most an hour on the same device (its
+  // chain: a device sign-out ends it, and nothing opened through it outlives the device's first
+  // session). Team token of a person only (X-Team names its team); root, console, operator-entry
+  // and legacy tokens are sign_in_again; a removed member or revoked session is unauthenticated;
+  // a deleted team is no access; per account at most 60 an hour. full_sign_in (FailedPrecondition)
+  // when the session cannot lend its device (the device's first session ended, or would outlive
+  // this token): the page opens the root's own sign-in instead.
+  IssueRootSignInCode(request: IssueRootSignInCodeRequest): Promise<IssueRootSignInCodeResponse>;
   // SetTeamLogo sets or removes the logo of the calling team (team session, owner only).
   SetTeamLogo(request: SetTeamLogoRequest): Promise<SetTeamLogoResponse>;
   // RequestAccountRestore emails a restore letter (code + link, 1 hour) when login names an account deleted
@@ -644,9 +711,17 @@ export interface AuthService {
   UpdateMyProfile(request: UpdateMyProfileRequest): Promise<UpdateMyProfileResponse>;
   // SetMyAvatar sets or removes the calling person's avatar. Errors: bad_avatar.
   SetMyAvatar(request: SetMyAvatarRequest): Promise<SetMyAvatarResponse>;
-  // ChangeMyPassword changes (or, for a Google-only account, sets) the password.
-  // Errors: wrong_password, weak_password, too_many_attempts.
+  // ChangeMyPassword changes (or, for a Google-only account, sets) the password; an account with an email
+  // gets a «password changed» letter with a forgot-password link.
+  // Errors: wrong_password, weak_password, same_password, too_many_attempts.
   ChangeMyPassword(request: ChangeMyPasswordRequest): Promise<ChangeMyPasswordResponse>;
+  // AddMyEmail sends a six-digit code to a new address, for an account that has no email. Always {} for a
+  // usable address (also one that belongs to another account, or over its hourly cap: no letter then).
+  // Errors: email_set (the account has an email), bad_email, too_many_attempts.
+  AddMyEmail(request: AddMyEmailRequest): Promise<AddMyEmailResponse>;
+  // ConfirmMyEmail types the code AddMyEmail sent: the address becomes the account's confirmed email.
+  // Errors: invalid_code, email_taken, email_set.
+  ConfirmMyEmail(request: ConfirmMyEmailRequest): Promise<ConfirmMyEmailResponse>;
   // ListMySessions lists the calling person's live devices (a root session plus its team sessions).
   ListMySessions(request: ListMySessionsRequest): Promise<ListMySessionsResponse>;
   // RevokeMySession signs one device out. Errors: this_device, not_found.
@@ -659,7 +734,8 @@ export interface AuthService {
   UnlinkMyGoogle(request: UnlinkMyGoogleRequest): Promise<UnlinkMyGoogleResponse>;
   // DeleteMyAccount deletes the calling person's account: sign-in closes at once, the teams where the person
   // is the only member close with it, and RestoreAccount brings everything back for 30 days.
-  // Errors: bad_confirm, sole_owner, try_again (a closing team is still provisioning), operator.
+  // Errors: bad_confirm, sole_owner, email_required (no email: no restore letter could reach it; AddMyEmail
+  // first), try_again (a closing team is still provisioning), operator.
   DeleteMyAccount(request: DeleteMyAccountRequest): Promise<DeleteMyAccountResponse>;
   // FinishTeamEntry ends the first-entry screen of the calling team (team token only).
   FinishTeamEntry(request: FinishTeamEntryRequest): Promise<FinishTeamEntryResponse>;
@@ -1102,6 +1178,23 @@ export function createAuthServiceClient(
         method: "GetTeamCard",
       }) as Promise<GetTeamCardResponse>;
     },
+    IssueRootSignInCode(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/issue-root-sign-in-code`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "IssueRootSignInCode",
+      }) as Promise<IssueRootSignInCodeResponse>;
+    },
     SetTeamLogo(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/auth/set-team-logo`; // eslint-disable-line quotes
       const body = JSON.stringify(request);
@@ -1220,6 +1313,40 @@ export function createAuthServiceClient(
         service: "AuthService",
         method: "ChangeMyPassword",
       }) as Promise<ChangeMyPasswordResponse>;
+    },
+    AddMyEmail(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/add-my-email`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "AddMyEmail",
+      }) as Promise<AddMyEmailResponse>;
+    },
+    ConfirmMyEmail(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/confirm-my-email`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "ConfirmMyEmail",
+      }) as Promise<ConfirmMyEmailResponse>;
     },
     ListMySessions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/auth/list-my-sessions`; // eslint-disable-line quotes
