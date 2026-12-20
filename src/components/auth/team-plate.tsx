@@ -1,5 +1,6 @@
+import { authService } from 'api/api';
 import { currentHost, rootUrl } from 'lib/host';
-import { type ReactNode } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Section, Text } from 'ui';
 
 import { TeamMark, useTeamLogo } from './logo-step';
@@ -19,8 +20,8 @@ export const TEAM_GOOGLE = false as boolean;
  * The team plate: the square and the name, centred in the plate beside the form. `name` — the
  * team's name; empty: its address (the server gives no name); `undefined`: not known yet (loading).
  */
-export function TeamPlate({ name }: { name?: string }) {
-  const slug = currentHost().slug;
+export function TeamPlate({ name, slug: of }: { name?: string; slug?: string }) {
+  const slug = of ?? currentHost().slug;
   const logo = useTeamLogo(slug);
   const word = name === undefined ? '' : name || slug;
   return (
@@ -38,12 +39,42 @@ export function TeamPlate({ name }: { name?: string }) {
 }
 
 /**
+ * The team's name from its public card (the logo's rule: no sign-in). `undefined` while it loads,
+ * `''` when the server gives none (an older server, a refusal): the plate shows the address then.
+ */
+export function useTeamName(slug: string): string | undefined {
+  const [name, setName] = useState<{ slug: string; name: string }>();
+  useEffect(() => {
+    if (!slug) return;
+    let live = true;
+    authService
+      .GetTeamCard({ slug })
+      .then((r) => live && setName({ slug, name: r.name ?? '' }))
+      .catch(() => live && setName({ slug, name: '' }));
+    return () => {
+      live = false;
+    };
+  }, [slug]);
+  if (!slug) return '';
+  return name?.slug === slug ? name.name : undefined;
+}
+
+/**
  * The plate beside one form. The form keeps its own height (a short form beside a tall plate);
  * the phone stacks the foot: the action first, the link or the consent under it.
  */
-export function TeamSheet({ name, children }: { name?: string; children: ReactNode }) {
+export function TeamSheet({
+  name,
+  slug,
+  children,
+}: {
+  name?: string;
+  /** the team's address: by default this host's (the site's own page names the team it shows) */
+  slug?: string;
+  children: ReactNode;
+}) {
   return (
-    <AuthSheet side={<TeamPlate name={name} />}>
+    <AuthSheet side={<TeamPlate name={name} slug={slug} />}>
       <div className='min-w-0 max-sm:[&_.lk-sheet-foot]:flex-col-reverse max-sm:[&_.lk-sheet-foot]:items-stretch'>
         {children}
       </div>
