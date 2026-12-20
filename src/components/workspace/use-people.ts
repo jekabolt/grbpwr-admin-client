@@ -8,7 +8,7 @@ import type {
   TeamMember,
 } from 'api/proto-http/admin';
 import { useSnackBarStore } from 'lib/stores/store';
-import { isOwnerOnly, memberRefusal, normalEmail } from './model';
+import { type Access, isOwnerOnly, memberRefusal, normalEmail } from './model';
 import { restoreZone, type Zone, zoneGrants, zonePermissions } from './zones';
 
 export const peopleKeys = {
@@ -179,11 +179,11 @@ export function usePeopleActions() {
 
   /** A new invite, or a changed role of an open one (the server re-sends it). */
   const invite = useMutation({
-    mutationFn: (v: { email: string; role: string }) =>
+    mutationFn: (v: { email: string; role: string; permissions?: AdminPermission[] }) =>
       adminService.InviteTeamMember({
         email: normalEmail(v.email),
         role: v.role,
-        permissions: undefined,
+        permissions: v.permissions,
         name: undefined,
       }),
     // the same address again: the server re-sends the open invite and returns the same ref
@@ -299,8 +299,60 @@ export function usePeopleActions() {
     onError: (e) => isOwnerOnly(e) && void reload(),
   });
 
+  // an invite's access, written on the click with no letter; clicks reach the server in order
+  const setInviteAccess = useMutation({
+    scope: { id: 'invite-access' },
+    retry: false,
+    mutationFn: (v: { inviteRef: string; role: string; permissions: AdminPermission[] }) =>
+      adminService.SetTeamInviteAccess(v),
+    onSuccess: (r) => {
+      const fresh = r.invite;
+      if (fresh) patchInvites((is) => is.map((i) => (i.inviteRef === fresh.inviteRef ? fresh : i)));
+    },
+    onError: (e) => isOwnerOnly(e) && void reload(),
+  });
+
+  /** One switch of an invite's menu: the list moves at once, a refusal puts it back. */
+  const toggleInvite = async (inviteRef: string, next: (i: TeamInvite) => Access) => {
+    const was = qc
+      .getQueryData<ListTeamMembersResponse>(key)
+      ?.invites?.find((i) => i.inviteRef === inviteRef);
+    if (!was) return false;
+    const to = next(was);
+    const permissions = to.role === 'owner' ? [] : to.permissions ?? [];
+    patchInvites((is) =>
+      is.map((i) => (i.inviteRef === inviteRef ? { ...i, role: to.role, permissions } : i)),
+    );
+    try {
+      await setInviteAccess.mutateAsync({ inviteRef, role: to.role ?? 'member', permissions });
+      return true;
+    } catch {
+      patchInvites((is) => is.map((i) => (i.inviteRef === inviteRef ? was : i)));
+      return false;
+    }
+  };
+
+  const toggleInviteZone = (inviteRef: string, zone: Zone, on: boolean) =>
+    toggleInvite(inviteRef, (i) => ({
+      role: i.role,
+      permissions: zonePermissions(
+        i,
+        zone,
+        on,
+        qc.getQueryData<ListTeamMembersResponse>(key)?.sections ?? [],
+      ),
+    }));
+
+  const toggleInviteAdmin = (inviteRef: string, on: boolean) =>
+    toggleInvite(inviteRef, (i) => ({
+      role: on ? 'owner' : 'member',
+      permissions: on ? [] : i.permissions,
+    }));
+
   return {
     setRole,
+    toggleInviteZone,
+    toggleInviteAdmin,
     setAccess,
     setZone,
     toggleZone,

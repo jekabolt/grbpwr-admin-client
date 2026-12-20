@@ -130,8 +130,11 @@ const ACCESS_OF: Record<Level, AccessLevel | undefined> = {
   write: 'ACCESS_LEVEL_WRITE',
 };
 
+/** Who holds rights: a member, or an invite (what the person gets on joining). */
+export type Access = Pick<TeamMember, 'role' | 'permissions'>;
+
 /** A member's level per section key, every listed section present. */
-export function levelsOf(m: TeamMember, sections: AdminSectionInfo[]): Record<string, Level> {
+export function levelsOf(m: Access, sections: AdminSectionInfo[]): Record<string, Level> {
   const given = new Map((m.permissions ?? []).map((p) => [p.section ?? '', levelOf(p.access)]));
   return Object.fromEntries(
     sections.map((s) => [s.key ?? '', given.get(s.key ?? '') ?? 'none'] as const),
