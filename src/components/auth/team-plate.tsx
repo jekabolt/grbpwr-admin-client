@@ -1,5 +1,6 @@
+import { authService } from 'api/api';
 import { currentHost, rootUrl } from 'lib/host';
-import { type ReactNode } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Section, Text } from 'ui';
 
 import { TeamMark, useTeamLogo } from './logo-step';
@@ -35,6 +36,27 @@ export function TeamPlate({ name }: { name?: string }) {
       </Text>
     </Section>
   );
+}
+
+/**
+ * The team's name from its public card (the logo's rule: no sign-in). `undefined` while it loads,
+ * `''` when the server gives none (an older server, a refusal): the plate shows the address then.
+ */
+export function useTeamName(slug: string): string | undefined {
+  const [name, setName] = useState<{ slug: string; name: string }>();
+  useEffect(() => {
+    if (!slug) return;
+    let live = true;
+    authService
+      .GetTeamCard({ slug })
+      .then((r) => live && setName({ slug, name: r.name ?? '' }))
+      .catch(() => live && setName({ slug, name: '' }));
+    return () => {
+      live = false;
+    };
+  }, [slug]);
+  if (!slug) return '';
+  return name?.slug === slug ? name.name : undefined;
 }
 
 /**
