@@ -21348,6 +21348,18 @@ export type GetTeamJoinLinkRequest = {
 };
 
 export type GetTeamJoinLinkResponse = {
+  // link is empty while the link is off.
+  link: string | undefined;
+  enabled: boolean | undefined;
+};
+
+export type SetTeamJoinLinkEnabledRequest = {
+  enabled: boolean | undefined;
+};
+
+export type SetTeamJoinLinkEnabledResponse = {
+  enabled: boolean | undefined;
+  // link is the new link after turning on, empty after turning off.
   link: string | undefined;
 };
 
@@ -24147,9 +24159,15 @@ export interface AdminService {
   RevokeTeamInvite(request: RevokeTeamInviteRequest): Promise<RevokeTeamInviteResponse>;
   // ResendTeamInvite sends the invite letter again.
   ResendTeamInvite(request: ResendTeamInviteRequest): Promise<ResendTeamInviteResponse>;
-  // GetTeamJoinLink returns the calling team's stable join link.
+  // GetTeamJoinLink returns whether the calling team's join link is on and, while it is on, the link.
   GetTeamJoinLink(request: GetTeamJoinLinkRequest): Promise<GetTeamJoinLinkResponse>;
+  // SetTeamJoinLinkEnabled turns the team's join link on or off (team admin only; off by default).
+  // Turning it on issues a new link; a link handed out before never works again. While it is off the
+  // join page and joining answer like an unknown link and no new requests come in; requests already
+  // pending stay listed and decidable.
+  SetTeamJoinLinkEnabled(request: SetTeamJoinLinkEnabledRequest): Promise<SetTeamJoinLinkEnabledResponse>;
   // RotateTeamJoinLink invalidates the old link and pending requests made through older generations.
+  // An off link is not rotated (FailedPrecondition join_link_off).
   RotateTeamJoinLink(request: RotateTeamJoinLinkRequest): Promise<RotateTeamJoinLinkResponse>;
   // ApproveTeamJoinRequest joins one pending requester with the ordinary invite defaults.
   ApproveTeamJoinRequest(request: ApproveTeamJoinRequestRequest): Promise<ApproveTeamJoinRequestResponse>;
@@ -34224,6 +34242,23 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "GetTeamJoinLink",
       }) as Promise<GetTeamJoinLinkResponse>;
+    },
+    SetTeamJoinLinkEnabled(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/join-link/enabled`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetTeamJoinLinkEnabled",
+      }) as Promise<SetTeamJoinLinkEnabledResponse>;
     },
     RotateTeamJoinLink(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/team/join-link/rotate`; // eslint-disable-line quotes
