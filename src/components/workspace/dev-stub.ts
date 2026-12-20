@@ -196,7 +196,13 @@ function seed(s: Scenario) {
     joinRequests:
       s === 'owner'
         ? ([
-            { requestRef: 'req-pm', email: 'pattern.maker@studio.example', createdAt: ago(DAY) },
+            {
+              requestRef: 'req-pm',
+              email: 'pattern.maker@studio.example',
+              name: 'noor haddad',
+              createdAt: ago(DAY),
+            },
+            { requestRef: 'req-cut', email: 'cutter@studio.example', createdAt: ago(2 * DAY) },
           ] as TeamJoinRequest[])
         : [],
     invites:
