@@ -94,3 +94,68 @@ export function Note({ bad, children }: { bad?: boolean; children: ReactNode }) 
     </Text>
   );
 }
+
+/**
+ * label · value · actions on one line (mockup A's `ln`): the label is quiet, the value takes the
+ * rest, small actions sit at the end. `device`: the label is the device in ink, wider; on a phone
+ * the value goes under it. `top`: the label sits on the first line of a tall value.
+ */
+export function ActLine({
+  label,
+  value,
+  actions,
+  kind,
+}: {
+  label: ReactNode;
+  value: ReactNode;
+  actions?: ReactNode;
+  kind?: 'device' | 'top';
+}) {
+  const device = kind === 'device';
+  return (
+    <div
+      className={cn(
+        'grid min-h-[2.375rem] min-w-0 items-center gap-x-2 py-1 md:gap-x-3 [&+&]:border-t [&+&]:border-hairline',
+        device
+          ? 'grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[8.75rem_minmax(0,1fr)_auto]'
+          : 'grid-cols-[5rem_minmax(0,1fr)_auto] md:grid-cols-[6rem_minmax(0,1fr)_auto]',
+        kind === 'top' && 'items-start',
+      )}
+    >
+      {device ? (
+        <span className='min-w-0 truncate'>{label}</span>
+      ) : (
+        <Text
+          component='span'
+          variant='label'
+          size='micro'
+          className={cn('min-w-0 truncate', kind === 'top' && 'pt-1.5')}
+        >
+          {label}
+        </Text>
+      )}
+      <span
+        className={cn(
+          'flex min-w-0 flex-wrap items-center gap-2.5 break-words',
+          device &&
+            'col-start-1 row-start-2 text-micro md:col-start-auto md:row-start-auto md:text-textBaseSize',
+        )}
+      >
+        {value}
+      </span>
+      <span
+        className={cn(
+          'flex items-center justify-end gap-3',
+          device && 'col-start-2 row-span-2 row-start-1 md:col-start-auto md:row-span-1',
+        )}
+      >
+        {actions}
+      </span>
+    </div>
+  );
+}
+
+/** The quiet half of a value: grey, the same size. */
+export function Quiet({ children }: { children: ReactNode }) {
+  return <span className='text-labelColor'>{children}</span>;
+}

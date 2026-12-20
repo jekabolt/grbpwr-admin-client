@@ -145,6 +145,9 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       return { teamSlug: 'ostra', handoffCode: 'stub-code' };
     case 'SignIn':
       if (req.password === 'linen2025') refuse(401, 'wrong password');
+      // a login with `deleted` plays an account in its 30 days: no token, the restore day
+      if (String(req.login ?? '').includes('deleted'))
+        return { accountDeletedUntil: new Date(Date.now() + 29 * 86_400_000).toISOString() };
       if (req.password === 'toomany') refuse(429, 'too many attempts');
       // stub.secondStep=code|setup → the console answers a ticket (switch on); unset = a token
       if (req.target === 'SIGN_IN_TARGET_CONSOLE' && knob('stub.secondStep'))

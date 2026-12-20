@@ -374,10 +374,12 @@ export function AccountSide({
   title,
   email,
   onLogOut,
+  onProfile,
 }: {
   title: string;
   email: string;
   onLogOut?: () => void;
+  onProfile?: () => void;
 }) {
   return (
     <Section className={cn(SIDE, 'lk-auth-side')}>
@@ -387,6 +389,11 @@ export function AccountSide({
       </div>
       {onLogOut && (
         <div className='lk-auth-actions'>
+          {onProfile && (
+            <Button variant='underline' onClick={onProfile}>
+              my profile
+            </Button>
+          )}
           <Button variant='simpleReverseWithBorder' size='lg' onClick={onLogOut}>
             log out
           </Button>

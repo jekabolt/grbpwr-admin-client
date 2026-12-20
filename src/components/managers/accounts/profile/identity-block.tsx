@@ -4,9 +4,8 @@ import type { MyProfile } from 'api/proto-http/auth';
 import { errMessage } from 'components/auth/api-error';
 import { usePictureDoor } from 'components/managers/library/picker/picture-door';
 import { normalUsername, goodUsername, refusalOf, type Field } from 'components/welcome/model';
-import { useDockBottom } from 'hooks/useDockBottom';
 import { cn } from 'lib/utility';
-import { type ChangeEvent, useEffect, useRef, useState } from 'react';
+import { type ChangeEvent, useEffect, useState } from 'react';
 import {
   Button,
   Input,
@@ -16,14 +15,14 @@ import {
   Text,
   useDoneFlash,
 } from 'ui';
-import { SpecialtiesField } from '../components/specialties-field';
+import { EmailAdd } from './email-add';
 import { type Avatar, runSave } from './model';
-import { BLOCK_BUTTON, Line, myProfileKey } from './parts';
+import { BLOCK_BUTTON, Line, myProfileKey, Note } from './parts';
 
-// The `profile` block of profile `b`: avatar square · first name, last name, @username · email
-// (read only), specialties; `log out` at its foot leaves this device. Names, @username and the
-// avatar save from the dock at the foot of the screen; specialties save as they are picked
-// (the product's SpecialtiesField).
+// The `profile` block of variant A: avatar square · first name, last name, @username, email (a
+// locked field; `add email` when there is none). Names, @username and the avatar save from the
+// block's own foot (`save`, off until something changed). Specialties belong to a team: the team
+// block. No `log out` here — the header's leaves this device, `devices` ends the rest.
 
 const SQUARE =
   'relative flex size-30 flex-none items-center justify-center overflow-hidden border bg-bgColor md:size-32';
@@ -118,19 +117,16 @@ function AvatarSquare({
 export function ProfileIdentity({
   profile,
   handle,
-  specialties,
-  specialtiesEditable,
-  onLogOut,
+  mailOpen,
+  onMailOpen,
 }: {
   profile: MyProfile;
   handle: string;
-  specialties: string[] | undefined;
-  specialtiesEditable: boolean;
-  onLogOut: () => void;
+  mailOpen: boolean;
+  onMailOpen: (open: boolean) => void;
 }) {
   const qc = useQueryClient();
   const saved = useDoneFlash();
-  const dockRef = useRef<HTMLDivElement>(null);
   const start = {
     firstName: profile.firstName ?? '',
     lastName: profile.lastName ?? '',
@@ -168,8 +164,6 @@ export function ProfileIdentity({
     lastName !== start.lastName ||
     normalUsername(username) !== start.username ||
     avatar.kind !== 'keep';
-  const showDock = dirty || saved.on || !!refused;
-  useDockBottom(dockRef, [showDock]);
 
   const shownAvatar =
     avatar.kind === 'new' ? preview : avatar.kind === 'none' ? '' : profile.avatarUrl ?? '';
@@ -215,8 +209,8 @@ export function ProfileIdentity({
   const box = 'h-[1.625rem]';
 
   return (
-    <>
-      <Section title='profile' headerClassName='[&_h3]:normal-case'>
+    <Section title='profile' headerClassName='[&_h3]:normal-case'>
+      <div className='flex flex-col'>
         <div className='grid grid-cols-1 gap-4 md:grid-cols-[8rem_minmax(0,1fr)]'>
           <AvatarSquare
             src={shownAvatar}
@@ -293,45 +287,33 @@ export function ProfileIdentity({
                 />
               </div>
             </Line>
-          </div>
-          <div className='flex min-w-0 flex-col md:col-start-2'>
-            <Line label='email'>
-              <span className='min-w-0 break-words py-1'>{profile.email}</span>
-            </Line>
-            <Line label='specialties' top>
-              <SpecialtiesField
-                username={handle}
-                specialties={specialties}
-                editable={specialtiesEditable}
-              />
+            <Line label='email' top={mailOpen && !profile.email}>
+              {profile.email ? (
+                <Input
+                  name='email'
+                  type='email'
+                  aria-label='email'
+                  value={profile.email}
+                  disabled
+                  readOnly
+                  className={box}
+                />
+              ) : (
+                <EmailAdd open={mailOpen} onOpen={onMailOpen} />
+              )}
             </Line>
           </div>
         </div>
-        <div className='flex justify-end gap-3 border-t border-hairline pt-2.5'>
-          <Button variant='secondary' className={BLOCK_BUTTON} onClick={onLogOut}>
-            log out
-          </Button>
-        </div>
-      </Section>
-
-      {showDock && (
-        <div
-          ref={dockRef}
-          className='fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-3 border-t border-borderColor bg-bgColor px-3 py-2'
-        >
-          {refused ? (
-            <Text component='span' variant='errorLabel' size='small' role='alert'>
-              {refused}
-            </Text>
-          ) : (
-            <Text component='span' variant='label' size='small'>
-              {saved.on && !dirty ? 'saved' : 'unsaved'}
-            </Text>
+        <div className='mt-2.5 flex items-center justify-end gap-3 border-t border-hairline pt-2.5'>
+          {(refused || (saved.on && !dirty)) && (
+            <span className='mr-auto'>
+              {refused ? <Note bad>{refused}</Note> : <Note>saved</Note>}
+            </span>
           )}
           <Button
             type='button'
             variant='main'
-            className='px-4 py-1.5'
+            className={BLOCK_BUTTON}
             disabled={busy || !dirty}
             loading={busy}
             onClick={() => void save()}
@@ -339,7 +321,7 @@ export function ProfileIdentity({
             save
           </Button>
         </div>
-      )}
-    </>
+      </div>
+    </Section>
   );
 }

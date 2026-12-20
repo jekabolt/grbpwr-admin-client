@@ -42,7 +42,7 @@ describe('delete dialog body', () => {
     const html = render({ ...base, closingTeams: [team('mira-lab', 'mira lab')] });
     expect(html).toContain('closes with you');
     expect(html).toContain('mira lab');
-    expect(html).toContain('restore until dec 19');
+    expect(html).toContain('restore until 19 dec');
     expect(html).toContain('type @mira.k');
   });
 
@@ -50,12 +50,19 @@ describe('delete dialog body', () => {
     expect(render(base)).not.toContain('closes with you');
   });
 
-  it('sole owner: the teams and no box', () => {
+  it('no email: asks to add one, no box', () => {
+    const html = render({ ...base, email: '' });
+    expect(html).toContain('add email');
+    expect(html).not.toContain('<input');
+  });
+
+  it('last admin: the teams with hand over and no box', () => {
     const html = render({
       ...base,
       soleOwnerTeams: [team('ostra', 'ostra'), team('ostra-archive', 'ostra archive')],
     });
-    expect(html).toContain('sole owner');
+    expect(html).toContain('last admin');
+    expect(html).toContain('hand over');
     expect(html).toContain('ostra archive');
     expect(html).not.toContain('<input');
     expect(html).not.toContain('restore until');

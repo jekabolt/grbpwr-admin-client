@@ -21381,6 +21381,12 @@ export type RemoveTeamMemberRequest = {
 export type RemoveTeamMemberResponse = {
 };
 
+export type LeaveTeamRequest = {
+};
+
+export type LeaveTeamResponse = {
+};
+
 export type SetTeamMemberRoleRequest = {
   username: string | undefined;
   role: string | undefined;
@@ -24157,6 +24163,9 @@ export interface AdminService {
   DeclineTeamJoinRequest(request: DeclineTeamJoinRequestRequest): Promise<DeclineTeamJoinRequestResponse>;
   // RemoveTeamMember removes a member from the calling team.
   RemoveTeamMember(request: RemoveTeamMemberRequest): Promise<RemoveTeamMemberResponse>;
+  // LeaveTeam removes the caller's own membership of the calling team (any member; the profile's leave).
+  // Errors: last_owner (the last working owner hands the team over first), not_member.
+  LeaveTeam(request: LeaveTeamRequest): Promise<LeaveTeamResponse>;
   // SetTeamMemberRole sets a member's role (owner or member).
   SetTeamMemberRole(request: SetTeamMemberRoleRequest): Promise<SetTeamMemberRoleResponse>;
   // SendTeamMemberPasswordReset sends a member of the calling team the reset letter of «forgot
@@ -34301,6 +34310,23 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "RemoveTeamMember",
       }) as Promise<RemoveTeamMemberResponse>;
+    },
+    LeaveTeam(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/leave`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "LeaveTeam",
+      }) as Promise<LeaveTeamResponse>;
     },
     SetTeamMemberRole(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       if (!request.username) {
