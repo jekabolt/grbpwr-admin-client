@@ -24,8 +24,9 @@ import { BLOCK_BUTTON, Line, myProfileKey, Note } from './parts';
 // block's own foot (`save`, off until something changed). Specialties belong to a team: the team
 // block. No `log out` here — the header's leaves this device, `devices` ends the rest.
 
+// Round, as in mockup A; the library door, the hatch and the plate inside stay as on beta.
 const SQUARE =
-  'relative flex size-30 flex-none items-center justify-center overflow-hidden border bg-bgColor md:size-32';
+  'relative flex size-30 flex-none items-center justify-center overflow-hidden rounded-full border bg-bgColor md:size-32';
 
 function AvatarSquare({
   src,

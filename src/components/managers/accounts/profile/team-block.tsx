@@ -20,10 +20,13 @@ export function ProfileTeam({
   name,
   handle,
   readOnly,
+  lastAdmin,
 }: {
   name: string;
   handle: string;
   readOnly: boolean;
+  // The profile's own word (sole_owner_teams has this team): the same answer the delete dialog uses.
+  lastAdmin: boolean;
 }) {
   const people = usePeople();
   const { data: admins } = useAdmins();
@@ -33,7 +36,7 @@ export function ProfileTeam({
 
   const members = people.data?.members ?? [];
   const self = me(members);
-  const last = !!self && isLastOwner(self, members);
+  const last = lastAdmin || (!!self && isLastOwner(self, members));
   const owner = self?.role === 'owner';
   const specialties = admins?.admins?.find((a) => a.username === handle)?.specialties;
 

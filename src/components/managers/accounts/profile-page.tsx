@@ -142,7 +142,12 @@ export function MyProfile() {
       team={
         slug ? (
           <>
-            <ProfileTeam name={teamName || slug} handle={handle} readOnly={readOnly} />
+            <ProfileTeam
+              name={teamName || slug}
+              handle={handle}
+              readOnly={readOnly}
+              lastAdmin={(p.soleOwnerTeams ?? []).some((t) => t.slug === slug)}
+            />
             <OtherTeams teams={p.teams ?? []} current={slug} />
           </>
         ) : undefined
