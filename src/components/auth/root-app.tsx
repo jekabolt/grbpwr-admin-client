@@ -5,18 +5,19 @@ import { Pricing, PricingPlan } from 'components/public-site/pricing';
 import { PublicSite } from 'components/public-site/site-shell';
 import { SnackBar } from 'components/shell/snackbar';
 import { type ReactNode, useCallback, useEffect, useMemo } from 'react';
-import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 
-import { rememberRootNext, takeRootNext } from './bridge';
+import { invitePath, rememberRootNext, takeRootNext } from './bridge';
 import { ENTER_PATH } from './enter';
 import { EnterTeam } from './enter-team';
+import { JoinInvited } from './join-invited';
 import { LegalPage } from './legal-page';
 import { ResetPassword } from './reset';
 import { RootLogin } from './root-login';
 import { ConfirmLink, SignUp } from './signup';
 import { MY_TEAMS_KEY, MyTeams, NewTeam, OAuthReturn, type RootSession } from './teams';
 
-/** `/new` without a session: the site's log in, then back to `/new` (a team's `new workspace`). */
+/** `/new` or `/invite/…` without a session: the site's log in, then back (a team header's door). */
 function LogInFirst({ next }: { next: string }) {
   useEffect(() => rememberRootNext(next), [next]);
   return <Navigate to='/login' replace />;
@@ -27,6 +28,10 @@ function LogInFirst({ next }: { next: string }) {
  * storage, 30 days): workspace selection at `/` and workspace creation at `/new`.
  * Signed out: the landing at `/`, workspace signup at `/signup`, and log in at `/login`.
  */
+function InviteLogInFirst() {
+  return <LogInFirst next={invitePath(useParams().slug ?? '')} />;
+}
+
 export default function RootApp() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -94,6 +99,10 @@ export default function RootApp() {
           element={
             signedIn ? publicPage(<NewTeam session={session} />) : <LogInFirst next='/new' />
           }
+        />
+        <Route
+          path='/invite/:slug'
+          element={signedIn ? publicPage(<JoinInvited session={session} />) : <InviteLogInFirst />}
         />
         <Route path='/auth/oauth' element={publicPage(<OAuthReturn onSignedIn={onSignedIn} />)} />
         <Route path={ENTER_PATH} element={publicPage(<EnterTeam />)} />

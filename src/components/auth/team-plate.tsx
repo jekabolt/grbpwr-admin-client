@@ -20,8 +20,8 @@ export const TEAM_GOOGLE = false as boolean;
  * The team plate: the square and the name, centred in the plate beside the form. `name` — the
  * team's name; empty: its address (the server gives no name); `undefined`: not known yet (loading).
  */
-export function TeamPlate({ name }: { name?: string }) {
-  const slug = currentHost().slug;
+export function TeamPlate({ name, slug: of }: { name?: string; slug?: string }) {
+  const slug = of ?? currentHost().slug;
   const logo = useTeamLogo(slug);
   const word = name === undefined ? '' : name || slug;
   return (
@@ -63,9 +63,18 @@ export function useTeamName(slug: string): string | undefined {
  * The plate beside one form. The form keeps its own height (a short form beside a tall plate);
  * the phone stacks the foot: the action first, the link or the consent under it.
  */
-export function TeamSheet({ name, children }: { name?: string; children: ReactNode }) {
+export function TeamSheet({
+  name,
+  slug,
+  children,
+}: {
+  name?: string;
+  /** the team's address: by default this host's (the site's own page names the team it shows) */
+  slug?: string;
+  children: ReactNode;
+}) {
   return (
-    <AuthSheet side={<TeamPlate name={name} />}>
+    <AuthSheet side={<TeamPlate name={name} slug={slug} />}>
       <div className='min-w-0 max-sm:[&_.lk-sheet-foot]:flex-col-reverse max-sm:[&_.lk-sheet-foot]:items-stretch'>
         {children}
       </div>

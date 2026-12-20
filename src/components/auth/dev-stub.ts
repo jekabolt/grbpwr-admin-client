@@ -28,6 +28,7 @@ const DEFAULT_FEATURES = [
 const WAITING = { slug: 'linea', name: 'linea', awaitingApproval: true };
 
 // `your teams` (mockup): own team with a logo, member teams with and without one, one waiting.
+const INVITED = { slug: 'north-atelier', name: 'north atelier', logoUrl: '' };
 const MY_TEAMS = [
   { slug: 'ostra', name: 'ostra', role: 'owner', ready: true, logoUrl: STUB_LOGOS.ostra },
   {
@@ -141,6 +142,9 @@ let slowOnce = true;
 
 export async function stubAnswer(method: string, body: string | null, path = ''): Promise<unknown> {
   const req = (body ? JSON.parse(body) : {}) as Record<string, string>;
+  // the calls asked, in order, for a probe to read (window.__stubCalls)
+  const calls = ((globalThis as { __stubCalls?: string[] }).__stubCalls ??= []);
+  calls.push(method);
   await wait(250);
   const zones = zonesKnob();
   // a workshop read without the workshop zone: the server's rbac refusal (section guard, D2)
@@ -277,8 +281,16 @@ export async function stubAnswer(method: string, body: string | null, path = '')
         teams: [...(first ? [] : MY_TEAMS), ...created],
         canCreateTeam: true,
         termsNeeded: first && created.length === 0,
+        // stub.invites=one: a team the person is invited to (the header's `join`)
+        invites: knob('stub.invites') === 'one' ? [INVITED] : [],
       };
     }
+    case 'AcceptMyInvite':
+      needChallenge(req);
+      // stub.invites=bridged: the site's own log in first
+      if (knob('stub.invites') === 'bridged') refuse(400, 'full_sign_in');
+      if (req.teamSlug !== INVITED.slug) refuse(403, 'no access');
+      return { url: '', code: 'stub-code', team: { ...INVITED, role: 'member', ready: true } };
     case 'CreateTeam': {
       if (TAKEN.has(req.teamSlug) || MY_TEAMS.some((t) => t.slug === req.teamSlug))
         refuse(409, 'slug taken');
