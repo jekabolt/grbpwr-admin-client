@@ -35,7 +35,14 @@ const tag = (b: string) => {
   }
 };
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
-const FAST = { settleMs: 5, swapMs: 40, unproven: 3, accountPauses: [5, 5, 5] };
+const FAST = {
+  settleMs: 5,
+  swapMs: 40,
+  unproven: 3,
+  accountPauses: [5, 5, 5],
+  accountMs: 30,
+  writesMs: 500,
+};
 const SLOW = { ...timing, accountPauses: [...timing.accountPauses] };
 
 function storage() {
@@ -245,6 +252,71 @@ describe('a swapped token under a mounted page', () => {
     await vi.waitFor(() => expect(readAuthToken()).toBeNull());
 
     expect(swaps).toBe(FAST.unproven);
+  });
+
+  // second pass, finding 5: the token is cleared only while it is the one this pass was for
+  it('another tab stored a newer token: a failed pass of this one leaves it alone', async () => {
+    answer = (name) => (name === 'accounts' ? 503 : 200);
+    writeAuthToken(NEW, deviceGeneration()); // this tab settles NEW
+    await vi.waitFor(() => expect(log).toContain('accounts new 503'), { interval: 5 });
+    localStorage.setItem('authToken', NEW2); // the other tab's write; its storage event is not here yet
+    const failed = () => log.filter((e) => e.startsWith('accounts ') && e.endsWith(' 503'));
+    await vi.waitFor(() => expect(failed()).toHaveLength(FAST.accountPauses.length + 1));
+    await sleep(20);
+
+    expect(readAuthToken()).toBe(NEW2);
+  });
+
+  // second pass, finding 4: the account read has a deadline, and its old answer goes meanwhile
+  it('an account read that never answers: a bounded end, no old answer on a screen meanwhile', async () => {
+    answer = (name, sid) =>
+      name === 'accounts' && sid === 'new' ? new Promise<number>(() => undefined) : 200;
+    writeAuthToken(NEW, deviceGeneration());
+    const tries = () => log.filter((e) => e === 'accounts new');
+    await vi.waitFor(() => expect(tries()).toHaveLength(2), { interval: 5 });
+
+    expect(mounted.map(under)).toEqual([undefined, undefined, undefined]);
+    await vi.waitFor(() => expect(readAuthToken()).toBeNull());
+    expect(tries()).toHaveLength(FAST.accountPauses.length + 1);
+  });
+
+  // second pass, finding 3: a write of the last person never runs again under the next one
+  it('another account before a write tries again: the next try never runs as them', async () => {
+    const sent: string[] = [];
+    const c = client();
+    const write = c.getMutationCache().build(c, {
+      mutationFn: async () => {
+        sent.push(tag(bearer()));
+        if (sent.length === 1) throw Object.assign(new Error('500'), { status: 500 });
+      },
+      retry: 1,
+      retryDelay: 20,
+    });
+    void write.execute(undefined).catch(() => undefined);
+    await vi.waitFor(() => expect(write.state.failureCount).toBe(1), { interval: 2 });
+    writeAuthToken(OTHER, deviceGeneration());
+    await sleep(60);
+
+    expect(sent).toEqual(['old']);
+  });
+
+  // second pass, finding 2: a write on its way at the swap answers late with an old answer
+  it('a write on its way at the swap: its late answer is read over once it lands', async () => {
+    let land: () => void = () => undefined;
+    const c = client();
+    const write = c.getMutationCache().build(c, {
+      mutationFn: () => new Promise<void>((done) => (land = done)),
+      // the screen's answer as it was under the old token, put back by the write's own callback
+      onSuccess: () => c.setQueryData(LIST, { name: 'models', under: 'old' }),
+    });
+    void write.execute(undefined);
+    writeAuthToken(NEW, deviceGeneration());
+    await vi.waitFor(() => expect(log).toContain('models new 200'));
+    await quiet();
+    land();
+    await vi.waitFor(() => expect(write.state.status).toBe('success'));
+
+    await vi.waitFor(() => expect(under(mounted[2])).toBe('new'));
   });
 
   // finding 6: a swap without a deadline

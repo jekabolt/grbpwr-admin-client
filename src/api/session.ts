@@ -1,4 +1,4 @@
-import type { Query, QueryClient, QueryKey } from '@tanstack/react-query';
+import type { Mutation, Query, QueryClient, QueryKey } from '@tanstack/react-query';
 
 import {
   bearer,
@@ -6,6 +6,7 @@ import {
   deviceGeneration,
   onSessionRenewed,
   onSessionReplaced,
+  readAuthToken,
   sessionChanged,
   writeAuthToken,
 } from './auth-headers';
@@ -53,6 +54,8 @@ export function onRefreshSession(fn: Refresher): void {
  * swapMs: a swap gets this long; past it one more try, then the session ends — never a swap without end.
  * unproven: swaps in a row whose token never got one answer; past this the session ends, not a loop.
  * accountPauses: before the account is read again after a failed try; past the last the session ends.
+ * accountMs: an account read gets this long, then it counts as failed.
+ * writesMs: how long the writes on their way at a swap are waited for, to read the screens once more.
  * Tests shorten them.
  */
 export const timing = {
@@ -60,6 +63,8 @@ export const timing = {
   swapMs: 10_000,
   unproven: 3,
   accountPauses: [1000, 2000, 4000],
+  accountMs: 10_000,
+  writesMs: 30_000,
 };
 let inFlight: { bearer: string; done: Promise<void> } | null = null;
 let unproven = 0;
@@ -186,18 +191,22 @@ export function refreshInFlight(): Promise<void> | undefined {
 }
 
 /**
- * The same person got a new token. Fetches still out with the ended token are dropped (their screen
- * goes back to the state before them, never a silent `loading…`) and answers no screen holds go. The
+ * The same person got `token`. Fetches still out with the ended token are dropped (their screen goes
+ * back to the state before them, never a silent `loading…`) and answers no screen holds go. The
  * account is read first — the menu, the guards and the workspace gate read the rights from it —
- * again after a pause when it fails; then every other answer is emptied, its screen told, and the
- * active ones read again with the new token: nothing read under the old rights stays on a screen past
- * the account's answer (past its first failed try, when it fails). A 401 to the account is the
- * session's to answer; an account that cannot be read ends the session. `stale` says a newer change
- * took over: this pass stops at its next step.
+ * with a deadline, again after a pause when it fails; then every other answer is emptied, its
+ * screen told, and the active ones read again with the new token. A failed or late account read
+ * empties every answer at once, the account too: nothing of the old rights stays on a screen while
+ * it is tried again. A 401 to the account is the session's to answer; an account that cannot be
+ * read ends the session — only while the stored token is still `token` (another tab may have
+ * stored a newer one already: its own pass follows). Writes that were on their way get the active
+ * screens read once more when the last of them answers: a late answer or rollback may have put an
+ * old one back. `stale` says a newer change took over: this pass stops at its next step.
  */
 export async function settleQueries(
   client: QueryClient,
   account: QueryKey,
+  token: string,
   stale: () => boolean = () => false,
 ): Promise<void> {
   const cache = client.getQueryCache();
@@ -205,20 +214,27 @@ export async function settleQueries(
     const own = new Set(cache.findAll({ queryKey: account }));
     return (q: Query) => !own.has(q);
   };
+  const writes = client
+    .getMutationCache()
+    .getAll()
+    .filter((m) => m.state.status === 'pending');
   await client.cancelQueries();
   if (stale()) return;
   const old = others();
   client.removeQueries({ predicate: (q) => old(q) && q.getObserversCount() === 0 });
   for (let i = 0; ; i++) {
     try {
-      await client.refetchQueries({ queryKey: account }, { throwOnError: true });
+      await within(client.refetchQueries({ queryKey: account }, { throwOnError: true }));
       break;
     } catch (e) {
       if (stale() || (e as { status?: number })?.status === 401) return;
-      if (i === 0) cache.findAll({ predicate: others() }).forEach((q) => q.reset());
+      if (e === TIMEOUT) await client.cancelQueries({ queryKey: account });
+      if (i === 0) cache.getAll().forEach((q) => q.reset());
       if (i >= timing.accountPauses.length) {
-        clearAuthToken();
-        checkSession();
+        if (readAuthToken() === token) {
+          clearAuthToken();
+          checkSession();
+        }
         return;
       }
       await sleep(timing.accountPauses[i]);
@@ -227,6 +243,39 @@ export async function settleQueries(
   }
   if (stale()) return;
   await client.resetQueries({ predicate: others() });
+  if ((await answered(client, writes)) && !stale())
+    await client.resetQueries({ predicate: others() });
+}
+
+/** `work`, or TIMEOUT past `timing.accountMs`. */
+async function within<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, fail) => {
+    timer = setTimeout(() => fail(TIMEOUT), timing.accountMs);
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Whether every one of `writes` that is still out answers within `timing.writesMs` (none out: no). */
+function answered(client: QueryClient, writes: Mutation[]): Promise<boolean> {
+  const out = () => writes.some((m) => m.state.status === 'pending');
+  if (!out()) return Promise.resolve(false);
+  return new Promise((done) => {
+    const end = (yes: boolean) => {
+      clearTimeout(timer);
+      off();
+      // after the write's own callbacks: they run as its answer is told
+      setTimeout(() => done(yes), 0);
+    };
+    const timer = setTimeout(() => end(false), timing.writesMs);
+    const off = client.getMutationCache().subscribe(() => {
+      if (!out()) end(true);
+    });
+  });
 }
 
 export type SessionCache = { client: QueryClient; n: number };
@@ -234,29 +283,32 @@ export type SessionCache = { client: QueryClient; n: number };
 /**
  * index.tsx: the query cache of the signed-in person. Another account or a sign-out gets a NEW, empty
  * client and a new `n` the tree remounts on: nothing read, mounted or still on its way under the last
- * person (a late mutation callback included) can show under the next. A renewed token of the same
- * person settles the cache in place, one pass at a time: a newer change stops the older pass; a
- * hidden tab settles when it is shown again.
+ * person (a late mutation callback included) can show under the next, and a write of the last person
+ * waiting for its next try never runs (it would carry the next person's token). A renewed token of
+ * the same person settles the cache in place, one pass at a time: a newer change stops the older
+ * pass; a hidden tab settles when it is shown again.
  */
 export function createSessionCache(make: () => QueryClient, account: QueryKey) {
   let now: SessionCache = { client: make(), n: 0 };
   const subs = new Set<() => void>();
   let epoch = 0;
-  let later = false;
+  let later: string | null = null;
   const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
-  const settle = () => {
+  const settle = (token: string) => {
     const mine = ++epoch;
-    later = hidden();
+    later = hidden() ? token : null;
     if (later) return;
     const client = now.client;
-    void settleQueries(client, account, () => mine !== epoch || client !== now.client);
+    void settleQueries(client, account, token, () => mine !== epoch || client !== now.client);
   };
   const shown = () => {
-    if (later && !hidden()) settle();
+    if (later && !hidden()) settle(later);
   };
   const offReplaced = onSessionReplaced(() => {
     epoch += 1;
-    later = false;
+    later = null;
+    const writes = now.client.getMutationCache();
+    writes.canRun = () => false; // no next try, no new write: the cache is dead
     now.client.clear();
     now = { client: make(), n: now.n + 1 };
     subs.forEach((fn) => fn());

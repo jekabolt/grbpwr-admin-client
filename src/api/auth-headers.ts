@@ -23,7 +23,7 @@ const replaced = new Set<() => void>();
 // Called when the same person in the same team gets a new token (a change of rights swapped it,
 // here or in another tab): the data stays theirs, so the cache is re-read in place, not cleared —
 // clearing it under a mounted page strands every screen on queries nobody fetches again.
-const renewed = new Set<() => void>();
+const renewed = new Set<(token: string) => void>();
 
 export function onSessionReplaced(fn: () => void): () => void {
   replaced.add(fn);
@@ -32,7 +32,8 @@ export function onSessionReplaced(fn: () => void): () => void {
   };
 }
 
-export function onSessionRenewed(fn: () => void): () => void {
+/** `fn` gets the new token. */
+export function onSessionRenewed(fn: (token: string) => void): () => void {
   renewed.add(fn);
   return () => {
     renewed.delete(fn);
@@ -55,8 +56,11 @@ function holder(token: string): string {
 
 export function sessionChanged(before: string | null, after: string | null): void {
   if (!before || before === after) return;
-  const same = !!after && holder(before) !== '' && holder(before) === holder(after);
-  (same ? renewed : replaced).forEach((fn) => fn());
+  if (after && holder(before) !== '' && holder(before) === holder(after)) {
+    renewed.forEach((fn) => fn(after));
+  } else {
+    replaced.forEach((fn) => fn());
+  }
 }
 
 // api.ts: a log in refused because the device logged out while it was on its way is ended there
