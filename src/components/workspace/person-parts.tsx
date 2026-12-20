@@ -141,8 +141,15 @@ export function DotsMenu({
   const byPointer = useRef(false);
   const phone = useMediaQuery(PHONE_QUERY);
   const dots: ReactNode = <Glyph name='more' width={16} height={16} />;
+  // the drawer already heads with the title: a head that repeats it (`@sam` under `@SAM`) goes
+  const sameAsTitle = phone && head?.trim().toLowerCase() === title.trim().toLowerCase();
   const body = (
-    <MenuBody head={head} toggles={toggles} items={items} close={() => setOpen(false)} />
+    <MenuBody
+      head={sameAsTitle ? undefined : head}
+      toggles={toggles}
+      items={items}
+      close={() => setOpen(false)}
+    />
   );
 
   if (phone)

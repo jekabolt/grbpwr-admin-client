@@ -25,6 +25,7 @@ import {
   lineCan,
   normalEmail,
   openInvites,
+  passwordErrorWord,
   personWord,
   roleWord,
   resendErrorWord,
@@ -32,6 +33,7 @@ import {
 } from './model';
 import { JoinRequests } from './join-requests';
 import { PEOPLE_LINE, PersonLine } from './person-line';
+import { SetPasswordSheet, setPasswordRefusal } from './set-password-sheet';
 import { DotsMenu, type MenuToggle } from './person-parts';
 import { useJoinLinkTools } from './team-join-link-tools';
 import { usePeople, usePeopleActions } from './use-people';
@@ -62,6 +64,9 @@ export function WorkspacePeople({
   const qc = useQueryClient();
   const [removing, setRemoving] = useState<TeamMember | null>(null);
   const [leaving, setLeaving] = useState<TeamMember | null>(null);
+  const [settingPassword, setSettingPassword] = useState<TeamMember | null>(null);
+  // per person: green `sent` / `saved` after a password write, or the word of a refused one
+  const [saidOf, setSaidOf] = useState<Record<string, { word: string; bad: boolean }>>({});
   // per invited row: `sent` after a resend, or the word of a refused one
   const [rowWord, setRowWord] = useState<Record<string, { word: string; bad: boolean }>>({});
   // per person and switch: a write in flight, a refused write
@@ -101,6 +106,32 @@ export function WorkspacePeople({
       if (!kept) mark(setFailed, id, true);
     });
   };
+
+  const said = (user: string, w?: { word: string; bad: boolean }) =>
+    setSaidOf((cur) => {
+      const next = { ...cur };
+      if (w) next[user] = w;
+      else delete next[user];
+      return next;
+    });
+
+  const resetPassword = (user: string) => {
+    said(user);
+    act.resetPassword.mutate(user, {
+      onSuccess: () => said(user, { word: 'sent', bad: false }),
+      onError: (x) =>
+        !isOwnerOnly(x) && said(user, { word: passwordErrorWord(x, 'not sent'), bad: true }),
+    });
+  };
+
+  const setPasswordOf = (user: string) => (newPassword: string) =>
+    act.setPassword.mutateAsync({ username: user, newPassword }).then(
+      () => {
+        said(user, { word: 'saved', bad: false });
+        return '';
+      },
+      (x) => setPasswordRefusal(x),
+    );
 
   const resend = (ref: string) => {
     word(ref);
@@ -161,7 +192,24 @@ export function WorkspacePeople({
         title={personWord(m)}
         head={m.email || personWord(m)}
         toggles={togglesOf(m)}
-        items={[{ label: 'remove', onSelect: () => setRemoving(m) }]}
+        items={[
+          // no email, no letter: the line is not there at all (mockup v7.5)
+          ...(m.email
+            ? [
+                {
+                  label: 'reset password',
+                  onSelect: () => resetPassword(m.username ?? ''),
+                  disabled: !m.canResetPassword,
+                },
+              ]
+            : []),
+          {
+            label: 'set password',
+            onSelect: () => setSettingPassword(m),
+            disabled: !m.canSetPassword,
+          },
+          { label: 'remove', onSelect: () => setRemoving(m) },
+        ]}
       />
     );
   };
@@ -218,6 +266,7 @@ export function WorkspacePeople({
                 key={m.username || m.email || ''}
                 member={m}
                 phrase={zoneWord(m, sections)}
+                after={saidOf[m.username ?? '']}
                 menu={menuOf(m)}
               />
             ))}
@@ -322,6 +371,14 @@ export function WorkspacePeople({
           </span>
         )}
       </ConfirmationModal>
+
+      {settingPassword && (
+        <SetPasswordSheet
+          member={settingPassword}
+          onSet={setPasswordOf(settingPassword.username ?? '')}
+          onClose={() => setSettingPassword(null)}
+        />
+      )}
 
       <ConfirmationModal
         open={!!leaving}
