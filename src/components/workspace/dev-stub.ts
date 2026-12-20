@@ -313,11 +313,15 @@ export function workspaceStubAnswer(method: string, body: string | null): unknow
       return { enabled: s.linkOn, link: s.linkOn ? linkOf(s) : '' };
     case 'SetTeamJoinLinkEnabled':
       ownerWrite();
+      if (req.enabled && knob('stub.mail') === 'cap') refuse(429, 'rotate_cap');
+      // turning on issues a new link, as the server does
+      if (req.enabled && !s.linkOn) s.link += 1;
       s.linkOn = !!req.enabled;
       return { enabled: s.linkOn, link: s.linkOn ? linkOf(s) : '' };
     case 'RotateTeamJoinLink':
       ownerWrite();
-      if (!s.linkOn) refuse(409, 'link_disabled');
+      if (!s.linkOn) refuse(400, 'join_link_off');
+      if (knob('stub.mail') === 'cap') refuse(429, 'rotate_cap');
       s.link += 1;
       s.joinRequests = [];
       return { link: linkOf(s) };

@@ -2,7 +2,7 @@ import { useSnackBarStore } from 'lib/stores/store';
 import { cn } from 'lib/utility';
 import { useEffect, useState } from 'react';
 import { Button, ConfirmationModal, CopyIcon, Row, Text } from 'ui';
-import { memberRefusal } from './model';
+import { linkRefusal } from './model';
 import { DotsMenu } from './person-parts';
 import type { PeopleActions } from './use-people';
 import { useTeamJoinLink } from './use-people';
@@ -56,7 +56,7 @@ export function useJoinLinkTools(
 ) {
   const joinLink = useTeamJoinLink();
   const enabled = !!joinLink.data?.enabled;
-  const [unsaved, setUnsaved] = useState(false);
+  const [refusal, setRefusal] = useState('');
   const { showMessage } = useSnackBarStore();
   const [asking, setAsking] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -70,7 +70,7 @@ export function useJoinLinkTools(
   const copy = (resolve: () => Promise<string>, refused: string) =>
     copyLater(resolve).then(
       () => setCopied(true),
-      (e: unknown) => showMessage(memberRefusal(e, isResolve(e) ? refused : 'not copied'), 'error'),
+      (e: unknown) => showMessage(linkRefusal(e, isResolve(e) ? refused : 'not copied'), 'error'),
     );
 
   const current = async () => {
@@ -86,8 +86,8 @@ export function useJoinLinkTools(
   };
 
   const flip = (on: boolean) => {
-    setUnsaved(false);
-    setEnabled.mutate(on, { onError: () => setUnsaved(true) });
+    setRefusal('');
+    setEnabled.mutate(on, { onError: (e) => setRefusal(linkRefusal(e)) });
   };
 
   const square = enabled && (
@@ -113,7 +113,7 @@ export function useJoinLinkTools(
             label: 'link',
             on: setEnabled.isPending ? !!setEnabled.variables : enabled,
             busy: setEnabled.isPending,
-            word: unsaved ? { text: 'not saved', bad: true } : undefined,
+            word: refusal ? { text: refusal, bad: true } : undefined,
             onChange: flip,
           },
         ]}
