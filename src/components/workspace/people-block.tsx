@@ -31,6 +31,7 @@ import {
   validEmail,
 } from './model';
 import { JoinRequests } from './join-requests';
+import { LeaveTeamLine } from './leave-team-line';
 import { PEOPLE_LINE, PersonLine } from './person-line';
 import { SetPasswordSheet, setPasswordRefusal } from './set-password-sheet';
 import { DotsMenu, type MenuToggle } from './person-parts';
@@ -430,18 +431,7 @@ export function WorkspacePeople({
         sheet
         onConfirm={() => leaving && leave(leaving)}
       >
-        {/* as the profile mockup: the team's mark · its name · the role the caller gives up */}
-        {leaving && (
-          <span className='flex min-w-0 items-center gap-2 py-1'>
-            <Avatar name={teamName} size={20} />
-            <Text component='span' className='min-w-0 truncate'>
-              {teamName}
-            </Text>
-            <Text component='span' variant='label'>
-              {zoneWord(leaving, sections)}
-            </Text>
-          </span>
-        )}
+        {leaving && <LeaveTeamLine teamName={teamName} word={zoneWord(leaving, sections)} />}
       </ConfirmationModal>
     </Section>
   );

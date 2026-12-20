@@ -3,6 +3,7 @@ import type { TeamRef } from 'api/proto-http/auth';
 import { errMessage } from 'components/auth/api-error';
 import { useAdmins } from 'components/managers/tech-card/components/useRoles';
 import { isLastOwner, me, roleWord } from 'components/workspace/model';
+import { LeaveTeamLine } from 'components/workspace/leave-team-line';
 import { DotsMenu } from 'components/workspace/person-parts';
 import { usePeople } from 'components/workspace/use-people';
 import { zoneWord } from 'components/workspace/zones';
@@ -65,6 +66,7 @@ export function ProfileTeam({
       action={
         <DotsMenu
           title={name}
+          plainTitle
           items={[{ label: 'leave', disabled: last || !self, onSelect: () => setLeaving(true) }]}
         />
       }
@@ -112,7 +114,9 @@ export function ProfileTeam({
         sheet
         footerHint={refused ? <Note bad>{refused}</Note> : undefined}
       >
-        <ActLine label={name} value={<Quiet>{roleWord(self?.role)}</Quiet>} />
+        {self && (
+          <LeaveTeamLine teamName={name} word={zoneWord(self, people.data?.sections ?? [])} />
+        )}
       </ConfirmationModal>
     </Section>
   );
