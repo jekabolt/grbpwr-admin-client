@@ -704,9 +704,9 @@ export function Tasks() {
                       onClick={() =>
                         setFilters((current) => setFilter(current, { mine: !current.mine }))
                       }
-                      className='min-h-9'
+                      className='min-h-9 px-1 aria-pressed:bg-textColor aria-pressed:text-bgColor aria-pressed:no-underline'
                     >
-                      {filters.mine ? '✓ my tasks' : 'my tasks'}
+                      my tasks
                     </Button>
                   )}
                   <Button

@@ -51,14 +51,11 @@ import {
   placeholderClass,
   Text,
   Tiles,
-  ViewSwitch,
   type ScrubMonth,
   useMonthIndex,
 } from 'ui';
 import {
   DEFAULT_SORT,
-  KIND_GROUPS,
-  type KindGroup,
   type LibraryFilter,
   type LibraryItem,
   type LibraryKind,
@@ -121,7 +118,8 @@ import {
   encodePayload,
   planDrop,
 } from './drag';
-import { activeCount, clearFilters, folderFilterOn, groupOn, visibleGroups } from './filters';
+import { FilterBox } from './filter-chips';
+import { activeCount, clearFilters, folderFilterOn } from './filters';
 import {
   DoorTile,
   FolderTile,
@@ -1474,13 +1472,7 @@ export function LibraryBrowser({
       onChange={(e: ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
       placeholder='search'
       aria-label='search'
-      className={
-        page
-          ? 'min-w-0 flex-1 lg:max-w-60 lg:flex-none'
-          : visibleGroups(kinds).length > 1
-            ? 'w-full min-w-0 sm:w-48'
-            : 'min-w-0 flex-1 sm:max-w-48'
-      }
+      className={page ? 'min-w-0 flex-1 lg:max-w-60 lg:flex-none' : 'min-w-0 flex-1 sm:max-w-60'}
     />
   );
   // Upload state next to the «+»: «2 of 4» while they go, a red
@@ -1503,29 +1495,20 @@ export function LibraryBrowser({
     ) : null;
 
   // Picker: one line, search and the kind switch, the count at the right (the mockup's picker).
-  const kindGroups = visibleGroups(kinds);
-  const kindValue: KindGroup | 'all' =
-    kindGroups.find(
-      (g) =>
-        groupOn(state.filter.kinds, g) &&
-        state.filter.kinds.every((k) => KIND_GROUPS[g].includes(k)),
-    ) ?? 'all';
   const pickBar = (
     <div className='flex min-w-0 flex-wrap items-center gap-2'>
       {searchInput}
-      {kindGroups.length > 1 && (
-        <ViewSwitch
-          label='kind'
-          value={kindValue}
-          options={[
-            { value: 'all' as const, label: 'all' },
-            ...kindGroups.map((g) => ({ value: g, label: g })),
-          ]}
-          onChange={(v) =>
-            setFilter({ ...state.filter, kinds: v === 'all' ? [] : [...KIND_GROUPS[v]] })
-          }
-        />
-      )}
+      <FilterBox
+        filter={state.filter}
+        onChange={setFilter}
+        facets={facets}
+        items={items}
+        showAccess={false}
+        showTags={showTags}
+        sort={sort}
+        onSort={setSort}
+        phone={phone}
+      />
       <Text size='micro' variant='label' component='span' className='ml-auto tabular-nums'>
         {countLabel}
       </Text>
@@ -1932,6 +1915,7 @@ export function LibraryBrowser({
           renaming={renaming && !!openFolder}
           onRenamingChange={setRenaming}
           onGo={go}
+          compact={!page}
           onRename={renameFolder}
           drop={dragging ? { accepts, onDrop: (target) => void dropInto(target) } : undefined}
           extra={
@@ -1954,7 +1938,7 @@ export function LibraryBrowser({
   const phoneStatus = bulk ? null : uploadStatus('h-10 shrink-0 px-2');
   const phoneLayout = (
     <div className={`flex flex-col gap-2.5 ${bulk ? 'pb-20' : ''}`}>
-      {headline}
+      {(page || loc !== 'all') && headline}
       {page ? (
         <LibraryToolbar
           phone
@@ -1987,7 +1971,7 @@ export function LibraryBrowser({
 
   const desktopLayout = (
     <div className='flex flex-col gap-2.5'>
-      {headline}
+      {(page || loc !== 'all') && headline}
       {page ? (bulk ? selectionBar : libraryToolbar) : pickBar}
       {page ? (
         <div
