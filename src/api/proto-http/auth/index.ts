@@ -289,6 +289,14 @@ export type SignOutRequest = {
 export type SignOutResponse = {
 };
 
+export type RefreshTeamSessionRequest = {
+};
+
+export type RefreshTeamSessionResponse = {
+  // token is the new team token, with the person's current rights.
+  token: string | undefined;
+};
+
 export type RequestPasswordResetRequest = {
   email: string | undefined;
 };
@@ -666,6 +674,13 @@ export interface AuthService {
   // team session opened from it; a team token ends only itself, unless device is true: then it ends the
   // token's whole chain (the root session plus every team session opened from it).
   SignOut(request: SignOutRequest): Promise<SignOutResponse>;
+  // RefreshTeamSession swaps a team token that a change of the person's rights in the team ended (an
+  // admin toggled their sections or role) for a new one carrying the current rights, without a new
+  // sign-in. The old token goes in the Authorization header as usual. Single use: the old session is
+  // spent. Refused (unauthenticated) when the old token expired, was ended for any other reason (sign-out,
+  // other devices, password change or reset, removal), its device chain is gone, or the person is no
+  // longer an active member of an active team.
+  RefreshTeamSession(request: RefreshTeamSessionRequest): Promise<RefreshTeamSessionResponse>;
   // RequestPasswordReset sends a reset letter (generic response).
   RequestPasswordReset(request: RequestPasswordResetRequest): Promise<RequestPasswordResetResponse>;
   // ResetPassword sets a new password by link token or by email + code.
@@ -1024,6 +1039,23 @@ export function createAuthServiceClient(
         service: "AuthService",
         method: "SignOut",
       }) as Promise<SignOutResponse>;
+    },
+    RefreshTeamSession(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/team-session/refresh`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "RefreshTeamSession",
+      }) as Promise<RefreshTeamSessionResponse>;
     },
     RequestPasswordReset(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/auth/request-password-reset`; // eslint-disable-line quotes
