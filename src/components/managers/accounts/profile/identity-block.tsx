@@ -1,7 +1,13 @@
+import { AvatarPreview } from 'components/people/avatar-preview';
+import { monsterPNG, savedMonster, rememberMonster } from 'components/people/monster-image';
+import { monster } from 'components/people/monsters';
+import { patternFor } from 'components/people/patterns';
+import { PatternFace } from 'components/people/pattern-face';
+import { MonsterPicker } from './monster-picker';
 import { useQueryClient } from '@tanstack/react-query';
 import { authService } from 'api/api';
 import { readAuthToken } from 'api/auth-headers';
-import type { MyProfile } from 'api/proto-http/auth';
+import type { GetMyProfileResponse, MyProfile } from 'api/proto-http/auth';
 import { errMessage } from 'components/auth/api-error';
 import { tokenClaims } from 'components/auth/verify';
 import { usePictureDoor } from 'components/managers/library/picker/picture-door';
@@ -12,19 +18,12 @@ import {
   type ChangeEvent,
   type KeyboardEvent,
   type ReactNode,
+  useContext,
   useEffect,
   useRef,
   useState,
 } from 'react';
-import {
-  Button,
-  Input,
-  PLACEHOLDER_SURFACE,
-  placeholderClass,
-  Section,
-  Text,
-  useDoneFlash,
-} from 'ui';
+import { Avatar, Button, Input, Section, TrashIcon, useDoneFlash } from 'ui';
 import {
   type NameField,
   type Names,
@@ -37,11 +36,8 @@ import {
 import { EmailAdd } from './email-add';
 import { Line, myProfileKey, Note } from './parts';
 
-// The `profile` tab of variant C: avatar square · first name, last name, @username, email (a
-// locked field; `add email` when there is none). Everything here saves itself (autosave.ts): a
-// name field when it is left or on Enter, the avatar on pick / remove; no `save`, no «are you
-// sure». Specialties belong to a team: the team block. No `log out` here — the header's leaves
-// this device, `devices` ends the rest.
+// Name edits and photo uploads autosave. A monster is previewed until explicitly
+// saved, then follows the same guarded queue as an uploaded photo.
 
 /** The person this tab is signed in as (the token's `uid`; the token itself when it has none). */
 function whoIsSignedIn(): string {
@@ -55,86 +51,121 @@ const namesOf = (p: MyProfile, handle: string): Names => ({
   username: p.publicUsername || handle,
 });
 
-// Round, as in the mockup; the library door, the hatch and the plate inside stay as on beta.
-const SQUARE =
-  'relative flex size-30 flex-none items-center justify-center overflow-hidden rounded-full border bg-bgColor md:size-32';
-
-function AvatarSquare({
+function AvatarRow({
+  displayName,
   src,
+  identity,
+  selected,
+  pending,
+  onReset,
   bad,
   onPick,
   onBad,
   onRemove,
 }: {
   src: string;
+  displayName: string;
+  identity: string;
+  selected?: number;
+  pending: boolean;
+  onReset: () => void;
   bad: boolean;
   onPick: (base64: string, preview: string) => void;
   onBad: () => void;
   onRemove: () => void;
 }) {
-  // On a team address the square opens the library window (owner 20.12 «Оба через библиотеку»);
+  // On a team address the upload action opens the library window
   // without a library right it is the plain file of before. A drop anywhere in the window sets
   // the avatar too (lib/file-drop, through the same door).
   const door = usePictureDoor({
     label: 'avatar',
-    enabled: true,
+    enabled: !pending && selected === undefined,
     onPicked: (read) => onPick(read.base64, read.preview),
     onBad,
   });
-  const face = src ? (
-    <img src={src} alt='avatar' className='block size-full object-cover' />
-  ) : (
-    <Text
-      size='micro'
-      variant={bad ? 'errorLabel' : 'label'}
-      tracking='label'
-      component='span'
-      className={placeholderClass({ part: 'plate' })}
-    >
-      avatar
-    </Text>
-  );
-  const squareClass = cn(
-    SQUARE,
-    'cursor-pointer transition-colors duration-150 ease-out hover:border-textColor',
-    bad ? 'border-error' : 'border-borderColor',
-  );
-  const hatch = src ? undefined : PLACEHOLDER_SURFACE;
+  const id = selected ?? savedMonster(src);
+  const photo = src && id === undefined;
+  const uploadClass = 'h-11 min-w-0 px-3 md:h-9 max-[22.5rem]:px-1.5 whitespace-nowrap';
   return (
-    <div className='flex flex-col items-start gap-2'>
-      {door.library ? (
-        <Button
-          aria-label='avatar'
-          aria-invalid={bad || undefined}
-          aria-busy={door.busy || undefined}
-          disabled={door.busy}
-          onClick={door.open}
-        >
-          <span className={squareClass} style={hatch}>
-            {face}
+    <div className='flex w-full items-center gap-4 max-[22.5rem]:gap-3'>
+      <div className='flex size-26 shrink-0 items-center justify-center max-[22.5rem]:size-22 [&>*]:max-h-full [&>*]:max-w-full'>
+        {photo ? (
+          <Avatar src={src} name={identity} size={104} />
+        ) : (
+          <PatternFace {...(id === undefined ? patternFor(identity) : monster(id))} size={104} />
+        )}
+      </div>
+      <div className='flex min-w-0 flex-1 flex-col items-start gap-3 md:flex-row md:items-center md:justify-between'>
+        <div className='flex w-full min-w-0 flex-col gap-1'>
+          <span className='truncate font-bold'>{displayName || identity}</span>
+          <span className='truncate text-labelColor'>
+            {selected !== undefined
+              ? 'avatar preview'
+              : displayName && !identity.includes('@')
+                ? '@' + identity
+                : 'current avatar'}
           </span>
-        </Button>
-      ) : (
-        <label style={hatch} className={cn(squareClass)}>
-          <input
-            type='file'
-            accept='image/png,image/jpeg'
-            aria-label='avatar'
-            aria-invalid={bad || undefined}
-            className='pointer-events-none absolute size-px opacity-0'
-            onChange={(e) => {
-              door.pickFile(e.target.files?.[0]);
-              e.target.value = '';
-            }}
-          />
-          {face}
-        </label>
-      )}
-      {src && (
-        <Button variant='underline' onClick={onRemove}>
-          remove
-        </Button>
-      )}
+        </div>
+        <div className='flex shrink-0 items-center gap-2'>
+          {selected !== undefined ? (
+            <Button
+              className={uploadClass}
+              variant='secondary'
+              disabled={pending}
+              onClick={onReset}
+            >
+              reset preview
+            </Button>
+          ) : (
+            <>
+              {door.library ? (
+                <Button
+                  variant='secondary'
+                  className={uploadClass}
+                  aria-invalid={bad || undefined}
+                  disabled={pending || door.busy}
+                  onClick={door.open}
+                >
+                  upload photo
+                </Button>
+              ) : (
+                <label
+                  className={cn(
+                    uploadClass,
+                    'relative flex cursor-pointer items-center border border-borderColor hover:border-textColor focus-within:font-bold',
+                  )}
+                >
+                  upload photo
+                  <input
+                    type='file'
+                    accept='image/png,image/jpeg'
+                    aria-label='upload photo'
+                    disabled={pending || door.busy}
+                    aria-invalid={bad || undefined}
+                    className='pointer-events-none absolute size-px opacity-0'
+                    onChange={(e) => {
+                      door.pickFile(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              )}
+              {src && (
+                <Button
+                  variant='secondary'
+                  aria-label='remove avatar'
+                  title='remove avatar'
+                  className='!grid size-11 place-items-center md:size-9'
+                  disabled={pending}
+                  onClick={onRemove}
+                >
+                  <TrashIcon width={16} height={16} aria-hidden />
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
       {door.window}
     </div>
   );
@@ -152,6 +183,14 @@ export function ProfileIdentity({
   onMailOpen: (open: boolean) => void;
 }) {
   const qc = useQueryClient();
+  const preview = useContext(AvatarPreview);
+  const [selected, select] = useState<number>();
+  const [pending, setPending] = useState(false);
+  const portrait = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    preview?.(selected);
+    return () => preview?.(undefined);
+  }, [selected, preview]);
   const server = namesOf(profile, handle);
   const serverKey = `${server.firstName}|${server.lastName}|${server.username}`;
   const [typed, setTyped] = useState<Names>(server);
@@ -180,7 +219,13 @@ export function ProfileIdentity({
       server,
       {
         updateProfile: (r) => authService.UpdateMyProfile(r),
-        setAvatar: (r) => authService.SetMyAvatar(r),
+        setAvatar: async (r, id) => {
+          const { avatarUrl } = await authService.SetMyAvatar(r);
+          if (id !== undefined && avatarUrl) rememberMonster(avatarUrl, id);
+          qc.setQueryData<GetMyProfileResponse>(myProfileKey, (old) =>
+            old?.profile ? { ...old, profile: { ...old.profile, avatarUrl } } : old,
+          );
+        },
       },
       {
         normalUsername,
@@ -195,7 +240,7 @@ export function ProfileIdentity({
           if (!o.ok && o.dropped) return;
           if (o.ok) {
             void qc.invalidateQueries({ queryKey: myProfileKey });
-            if (o.field !== 'avatar') void qc.invalidateQueries({ queryKey: ['admins'] });
+            void qc.invalidateQueries({ queryKey: ['admins'] });
           }
           if (!live.current) {
             // written as the page went: a refusal is still said, with the word it has under the field
@@ -289,13 +334,40 @@ export function ProfileIdentity({
     },
   });
 
+  const saveMonster = async () => {
+    const svg = portrait.current?.querySelector('svg.pattern-face');
+    if (pending || selected === undefined || !(svg instanceof SVGSVGElement)) return;
+    setPending(true);
+    setNotes((n) => ({ ...n, avatar: '' }));
+    try {
+      const png = await monsterPNG(svg);
+      if (!live.current) return;
+      setSentPic(png);
+      const outcome = await queue.current!.avatar(png, selected);
+      if (outcome?.ok) {
+        setPic(undefined);
+        select(undefined);
+      } else if (!outcome || outcome.dropped) {
+        setNotes((n) => ({ ...n, avatar: 'try again' }));
+      }
+    } catch {
+      setNotes((n) => ({ ...n, avatar: 'bad avatar' }));
+    } finally {
+      setPending(false);
+    }
+  };
   const shownAvatar = pic ?? profile.avatarUrl ?? '';
 
   return (
     <Section>
-      <div className='grid grid-cols-1 gap-4 md:grid-cols-[8rem_minmax(0,1fr)]'>
-        <div className='flex flex-col items-start gap-2'>
-          <AvatarSquare
+      <div className='flex flex-col gap-2'>
+        <div ref={portrait} className='border-b border-hairline pb-4'>
+          <AvatarRow
+            displayName={[profile.firstName, profile.lastName].filter(Boolean).join(' ')}
+            selected={selected}
+            identity={profile.publicUsername || handle || profile.email || 'me'}
+            pending={pending}
+            onReset={() => select(undefined)}
             src={shownAvatar}
             bad={!!notes.avatar}
             onPick={(base64, p) => {
@@ -312,75 +384,88 @@ export function ProfileIdentity({
               void queue.current!.avatar('');
             }}
           />
-          <FieldNote
-            bad={notes.avatar}
-            saved={flashes.avatar.on && queue.current.avatarSavedShown(sentPic)}
-          />
+          {notes.avatar && (
+            <div role='alert'>
+              <Note bad>{notes.avatar}</Note>
+            </div>
+          )}
         </div>
-        <div className='flex min-w-0 flex-col'>
-          <Line label='first name'>
-            <Saved
-              note={notes.firstName}
-              saved={flashes.firstName.on && queue.current.savedShown('firstName', typed.firstName)}
+        <MonsterPicker
+          selected={selected}
+          saved={
+            selected === undefined && flashes.avatar.on && queue.current.avatarSavedShown(sentPic)
+          }
+          pending={pending}
+          onSelect={(id) => {
+            select(id);
+            setNotes((n) => ({ ...n, avatar: '' }));
+          }}
+          onSave={() => void saveMonster()}
+        />
+      </div>
+      <div className='mt-5 flex min-w-0 flex-col border-t border-hairline pt-4'>
+        <Line label='first name'>
+          <Saved
+            note={notes.firstName}
+            saved={flashes.firstName.on && queue.current.savedShown('firstName', typed.firstName)}
+          >
+            <Input
+              {...field('firstName')}
+              aria-label='first name'
+              maxLength={60}
+              autoComplete='given-name'
+            />
+          </Saved>
+        </Line>
+        <Line label='last name'>
+          <Saved
+            note={notes.lastName}
+            saved={flashes.lastName.on && queue.current.savedShown('lastName', typed.lastName)}
+          >
+            <Input
+              {...field('lastName')}
+              aria-label='last name'
+              maxLength={60}
+              autoComplete='family-name'
+            />
+          </Saved>
+        </Line>
+        <Line label='username'>
+          <Saved
+            note={notes.username}
+            saved={flashes.username.on && queue.current.savedShown('username', typed.username)}
+          >
+            <span
+              aria-hidden
+              className='pointer-events-none absolute inset-y-px left-px flex select-none items-center pl-2 text-labelColor'
             >
-              <Input
-                {...field('firstName')}
-                aria-label='first name'
-                maxLength={60}
-                autoComplete='given-name'
-              />
-            </Saved>
-          </Line>
-          <Line label='last name'>
-            <Saved
-              note={notes.lastName}
-              saved={flashes.lastName.on && queue.current.savedShown('lastName', typed.lastName)}
-            >
-              <Input
-                {...field('lastName')}
-                aria-label='last name'
-                maxLength={60}
-                autoComplete='family-name'
-              />
-            </Saved>
-          </Line>
-          <Line label='username'>
-            <Saved
-              note={notes.username}
-              saved={flashes.username.on && queue.current.savedShown('username', typed.username)}
-            >
-              <span
-                aria-hidden
-                className='pointer-events-none absolute inset-y-px left-px flex select-none items-center pl-2 text-labelColor'
-              >
-                @
-              </span>
-              <Input
-                {...field('username')}
-                aria-label='username'
-                maxLength={31}
-                autoComplete='username'
-                autoCapitalize='none'
-                className={cn(box, 'pl-5')}
-              />
-            </Saved>
-          </Line>
-          <Line label='email' top={mailOpen && !profile.email}>
-            {profile.email ? (
-              <Input
-                name='email'
-                type='email'
-                aria-label='email'
-                value={profile.email}
-                disabled
-                readOnly
-                className={box}
-              />
-            ) : (
-              <EmailAdd open={mailOpen} onOpen={onMailOpen} />
-            )}
-          </Line>
-        </div>
+              @
+            </span>
+            <Input
+              {...field('username')}
+              aria-label='username'
+              maxLength={31}
+              autoComplete='username'
+              autoCapitalize='none'
+              className={cn(box, 'pl-5')}
+            />
+          </Saved>
+        </Line>
+        <Line label='email' top={mailOpen && !profile.email}>
+          {profile.email ? (
+            <Input
+              name='email'
+              type='email'
+              aria-label='email'
+              value={profile.email}
+              disabled
+              readOnly
+              className={box}
+            />
+          ) : (
+            <EmailAdd open={mailOpen} onOpen={onMailOpen} />
+          )}
+        </Line>
       </div>
     </Section>
   );
@@ -403,9 +488,4 @@ function Saved({ note, saved, children }: { note?: string; saved: boolean; child
       {note && <Note bad>{note}</Note>}
     </div>
   );
-}
-
-function FieldNote({ bad, saved }: { bad?: string; saved: boolean }) {
-  if (bad) return <Note bad>{bad}</Note>;
-  return saved ? <Note>saved</Note> : null;
 }

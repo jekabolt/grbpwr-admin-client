@@ -35,6 +35,7 @@ const TAB_STRIP = cn(
   '[&>[role=radio]]:h-[1.875rem] [&>[role=radio]]:justify-center [&>[role=radio]]:px-3',
   '[&>[role=radio]]:text-textBaseSize [&>[role=radio]]:normal-case [&>[role=radio]]:tracking-normal',
   "after:-ml-px after:flex-1 after:border after:border-borderColor after:bg-bgColor after:content-['']",
+  'max-md:[&>[role=radio]]:whitespace-nowrap max-md:[&>[role=radio]]:px-1',
   'max-md:after:hidden max-md:[&>[role=radio]]:h-10 max-md:[&>[role=radio]]:flex-1',
 );
 
@@ -71,8 +72,8 @@ function ProfileTabs({
         <Text component='span' variant='label' className='ml-auto break-all'>
           {team ? (
             <>
+              {host.slice(0, -team.slug.length)}
               <span className='text-textColor'>{team.slug}</span>
-              {host.slice(team.slug.length)}
             </>
           ) : (
             host

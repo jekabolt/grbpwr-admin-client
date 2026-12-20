@@ -1,7 +1,7 @@
 import { Avatar, PersonName } from 'ui';
 import { swapMentions, usePeopleDirectory } from './directory';
 
-// A person drawn from the directory by handle: the photo circle (initials without one) and the
+// A person drawn from the directory by handle: a photo or generated pattern and the
 // name with the quiet @username. Screens pass the handle the record holds and nothing else.
 
 export function PersonAvatar({
@@ -21,6 +21,7 @@ export function PersonAvatar({
   return (
     <Avatar
       name={p.label.replace(/^@/, '')}
+      identity={p.handle}
       src={p.avatarUrl || undefined}
       size={size}
       title={title ?? p.label}

@@ -10,6 +10,7 @@ import { cn } from 'lib/utility';
 import { useWorkspace } from 'lib/workspace/use-workspace';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { WorkspaceAvatar } from './workspace-avatar';
 import { AddDoor, Button, ChevronDownIcon, GenericPopover, Loader } from 'ui';
 
 const ROW = 'flex w-full min-w-0 items-center gap-2.5 px-2 py-1 text-left min-h-8 max-lg:min-h-11';
@@ -26,7 +27,6 @@ const DOOR = cn(
   'mt-1 min-h-8 gap-4 py-1 pl-3.5 text-textBaseSize tracking-normal max-lg:min-h-11',
   'focus-visible:border-textColor focus-visible:text-textColor',
 );
-const RULE = <div className='my-1 border-t border-hairline' role='separator' />;
 const FRESH_MS = 20 * 60_000;
 const OWN_TEAMS_KEY = ['own-teams'] as const;
 
@@ -38,7 +38,17 @@ function Mark({ name, logo, on }: { name: string; logo?: string; on?: boolean })
   );
 }
 
-export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
+export function TeamSwitch({
+  onLogOut,
+  inline,
+  preview,
+  onNavigate,
+}: {
+  onLogOut: () => void;
+  inline?: boolean;
+  preview?: number;
+  onNavigate?: () => void;
+}) {
   const { workspace, slug } = useWorkspace();
   const [open, setOpen] = useState(false);
   const [wanted, setWanted] = useState(false);
@@ -46,7 +56,7 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
   const list = useQuery({
     queryKey: [...OWN_TEAMS_KEY, slug],
     queryFn: () => authService.ListMyTeams({}),
-    enabled: wanted && !!slug,
+    enabled: (inline || wanted) && !!slug,
     staleTime: FRESH_MS,
     gcTime: FRESH_MS,
     retry: false,
@@ -62,7 +72,10 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
   }, []);
   const want = () => setWanted(true);
   const name = workspace?.name ?? '';
-  const close = () => setOpen(false);
+  const close = () => {
+    setOpen(false);
+    onNavigate?.();
+  };
 
   const enter = (t: TeamRef) => {
     if (opening || !t.slug) return;
@@ -77,6 +90,85 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
     goToUrl(rootUrl(invitePath(to)));
   };
 
+  const projects = (
+    <div className='flex min-w-0 flex-col' aria-busy={!!opening || undefined}>
+      {(inline || others.length > 0) && (
+        <Link
+          to='/'
+          aria-current='true'
+          className={cn(ROW, 'bg-textColor text-bgColor')}
+          onClick={close}
+        >
+          <Mark name={name} logo={workspace?.logoUrl} on />
+          <span className='min-w-0 flex-1 truncate'>{name}</span>
+        </Link>
+      )}
+      {others.map((t) => {
+        const label = t.name || t.slug || '';
+        if (!t.ready || t.awaitingApproval)
+          return (
+            <div key={t.slug} className={cn(ROW, 'text-labelColor')}>
+              <Mark name={label} logo={t.logoUrl} />
+              <span className='min-w-0 flex-1 truncate'>{label}</span>
+            </div>
+          );
+        return (
+          <Button
+            key={t.slug}
+            variant='simpleReverse'
+            className={cn(ROW, PRESS, opening && opening !== t.slug && 'opacity-50')}
+            disabled={!!opening}
+            onClick={() => void enter(t)}
+          >
+            <Mark name={label} logo={t.logoUrl} />
+            <span className='min-w-0 flex-1 truncate'>{label}</span>
+          </Button>
+        );
+      })}
+      {invites.map((t) => {
+        const label = t.name || t.slug || '';
+        return (
+          <div key={`invite-${t.slug}`} className={ROW}>
+            <Mark name={label} logo={t.logoUrl} />
+            <span className='min-w-0 flex-1 truncate'>{label}</span>
+            <Button
+              variant='main'
+              size='xs'
+              className='flex-none px-2 !normal-case !tracking-normal'
+              disabled={!!opening}
+              onClick={() => join(t.slug ?? '')}
+            >
+              join
+            </Button>
+          </div>
+        );
+      })}
+      {list.isPending && (inline || wanted) && <Loader />}
+      {list.isError && (
+        <Button
+          variant='simpleReverse'
+          className={cn(ROW, PRESS)}
+          onClick={() => goToUrl(rootUrl())}
+        >
+          workspaces
+        </Button>
+      )}
+      <AddDoor lowercase className={DOOR} onClick={() => goToUrl(rootUrl(newWorkspacePath()))}>
+        <span className='min-w-0 truncate'>new workspace</span>
+      </AddDoor>
+      <Button
+        variant='simpleReverse'
+        className={cn(ROW, PRESS)}
+        onClick={() => {
+          close();
+          onLogOut();
+        }}
+      >
+        log out
+      </Button>
+    </div>
+  );
+  if (inline) return projects;
   return (
     <GenericPopover
       open={open}
@@ -87,106 +179,41 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
         if (list.isStale && !list.isFetching && list.data) void list.refetch();
       }}
       noTail
+      className='w-96 border-borderColor shadow-none'
       triggerProps={{
-        className: cn(
-          'flex min-w-0 cursor-pointer items-center gap-1 border border-transparent px-2.5 py-1 text-textBaseSize',
-          'hover:border-borderColor data-[state=open]:border-textColor',
-        ),
+        className:
+          'group flex min-w-0 max-w-52 cursor-pointer items-center gap-2 px-2.5 py-1 text-textBaseSize',
         onPointerEnter: want,
         onFocus: want,
       }}
       contentProps={{
         align: 'center',
         sideOffset: 10,
-        className: 'w-[calc(100vw-1.25rem)] lg:w-auto lg:min-w-62',
+        'aria-label': 'projects and profile',
       }}
       openElement={() => (
         <>
-          <span className='min-w-0 truncate'>{name}</span>
-          {/* the mockup's caret stays down; the frame says it is open */}
-          <ChevronDownIcon aria-hidden className='size-3 flex-none opacity-50' />
+          <WorkspaceAvatar size={24} preview={preview} />
+          <span className='min-w-0 truncate font-bold group-hover:underline'>{name}</span>
+          <ChevronDownIcon
+            aria-hidden
+            className='size-3 flex-none opacity-60 motion-safe:transition-transform group-data-[state=open]:rotate-180'
+          />
         </>
       )}
     >
-      <div className='-mx-1 -my-0.5 flex flex-col' aria-busy={!!opening || undefined}>
-        {others.length > 0 && (
-          <Link
-            to='/'
-            aria-current='true'
-            className={cn(ROW, 'bg-textColor text-bgColor')}
-            onClick={close}
-          >
-            <Mark name={name} logo={workspace?.logoUrl} on />
-            <span className='min-w-0 flex-1 truncate'>{name}</span>
-          </Link>
-        )}
-        {others.map((t) => {
-          const label = t.name || t.slug || '';
-          if (!t.ready || t.awaitingApproval)
-            return (
-              <div key={t.slug} className={cn(ROW, 'text-labelColor')}>
-                <Mark name={label} logo={t.logoUrl} />
-                <span className='min-w-0 flex-1 truncate'>{label}</span>
-              </div>
-            );
-          return (
-            <Button
-              key={t.slug}
-              variant='simpleReverse'
-              className={cn(ROW, PRESS, opening && opening !== t.slug && 'opacity-50')}
-              disabled={!!opening}
-              onClick={() => void enter(t)}
-            >
-              <Mark name={label} logo={t.logoUrl} />
-              <span className='min-w-0 flex-1 truncate'>{label}</span>
-            </Button>
-          );
-        })}
-        {invites.map((t) => {
-          const label = t.name || t.slug || '';
-          return (
-            <div key={`invite-${t.slug}`} className={ROW}>
-              <Mark name={label} logo={t.logoUrl} />
-              <span className='min-w-0 flex-1 truncate'>{label}</span>
-              <Button
-                variant='main'
-                size='xs'
-                className='flex-none px-2 !normal-case !tracking-normal'
-                disabled={!!opening}
-                onClick={() => join(t.slug ?? '')}
-              >
-                join
-              </Button>
-            </div>
-          );
-        })}
-        {list.isPending && wanted && <Loader />}
-        {list.isError && (
-          <Button
-            variant='simpleReverse'
-            className={cn(ROW, PRESS)}
-            onClick={() => goToUrl(rootUrl())}
-          >
-            workspaces
-          </Button>
-        )}
-        <AddDoor lowercase className={DOOR} onClick={() => goToUrl(rootUrl(newWorkspacePath()))}>
-          <span className='min-w-0 truncate'>new workspace</span>
-        </AddDoor>
-        {RULE}
-        <Link to={ROUTES.me} className={cn(ROW, PRESS)} onClick={close}>
-          my profile
-        </Link>
-        <Button
-          variant='simpleReverse'
-          className={cn(ROW, PRESS)}
-          onClick={() => {
-            close();
-            onLogOut();
-          }}
+      <div className='workspace-projects grid grid-cols-[7rem_minmax(0,1fr)] gap-4 p-1'>
+        <Link
+          to={ROUTES.me}
+          onClick={close}
+          className='group flex flex-col items-center justify-between gap-2'
         >
-          log out
-        </Button>
+          <WorkspaceAvatar size={112} preview={preview} />
+          <span className='flex h-8 w-full items-center justify-between px-1 group-hover:underline'>
+            my profile <span aria-hidden>↗</span>
+          </span>
+        </Link>
+        {projects}
       </div>
     </GenericPopover>
   );

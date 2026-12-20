@@ -1,0 +1,34 @@
+.pattern-face {
+  display: block;
+  flex: none;
+}
+.pattern-pupil {
+  transform: translate(var(--look-x, 0px), var(--look-y, 0px));
+}
+.pattern-pupil-large {
+  transform: translate(calc(var(--look-x, 0px) * 0.54), calc(var(--look-y, 0px) * 0.82));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pattern-pupil,
+  .pattern-expression {
+    transition: transform 140ms ease-out;
+  }
+  .pattern-expression {
+    transform: translate(calc(var(--look-x, 0px) * 0.48), calc(var(--look-y, 0px) * 0.48));
+  }
+  .pattern-blink {
+    animation: pattern-blink 4.9s infinite;
+    transform-origin: 0 0;
+  }
+  @keyframes pattern-blink {
+    0%,
+    94%,
+    98%,
+    100% {
+      transform: scaleY(1);
+    }
+    96% {
+      transform: scaleY(0.07);
+    }
+  }
+}

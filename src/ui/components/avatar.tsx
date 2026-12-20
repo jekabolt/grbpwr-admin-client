@@ -1,17 +1,7 @@
+import { PatternFace } from 'components/people/pattern-face';
+import { patternFor } from 'components/people/patterns';
 import { cn } from 'lib/utility';
 import { useState } from 'react';
-
-/**
- * The reference's `.pin` at person scale: a filled ink circle carrying two initials,
- * or a dashed empty circle when nobody owns the thing.
- *
- * Shared by the fulfilment board (assignee), the fulfilment filter row, the task
- * card and the task detail rail — before this existed each of them hand-rolled its
- * own circle and they had drifted to three different sizes.
- *
- * The circle is the one place a border radius is legitimate in this design system;
- * `rounded-full` here is not a stray radius.
- */
 
 /** First letters of the first two words, Cyrillic-safe. Falls back to the first two chars. */
 export function initials(name: string): string {
@@ -26,6 +16,7 @@ export function initials(name: string): string {
 
 export function Avatar({
   name,
+  identity,
   src,
   size = 20,
   title,
@@ -33,7 +24,9 @@ export function Avatar({
 }: {
   /** Empty / undefined renders the unassigned state. */
   name?: string;
-  /** The person's photo; the initials stay underneath when it is missing or fails to load. */
+  /** Stable handle, independent of the display name. */
+  identity?: string;
+  /** A missing or broken photo falls back to the person's pattern. */
   src?: string;
   size?: number;
   title?: string;
@@ -42,19 +35,25 @@ export function Avatar({
   const assigned = !!name?.trim();
   const [broken, setBroken] = useState('');
   const photo = !!src && broken !== src;
+  const pattern = assigned && !photo;
   return (
     <span
+      role={pattern ? 'img' : undefined}
+      aria-label={pattern ? name : undefined}
       title={title ?? (assigned ? name : 'unassigned')}
       style={{ width: size, height: size, flex: `0 0 ${size}px` }}
       className={cn(
-        'relative inline-flex items-center justify-center overflow-hidden rounded-full text-nano leading-none',
-        assigned || photo
-          ? 'bg-textColor text-bgColor'
-          : 'border border-dashed border-borderColor text-labelColor',
+        'relative inline-flex items-center justify-center rounded-full text-nano leading-none',
+        pattern
+          ? ''
+          : photo
+            ? 'overflow-hidden'
+            : 'border border-dashed border-borderColor text-labelColor',
         className,
       )}
     >
-      {assigned ? initials(name!) : photo ? '' : '?'}
+      {pattern && <PatternFace {...patternFor(identity?.trim() || name!)} size={size} />}
+      {!assigned && !photo && '?'}
       {photo && (
         <img
           src={src}

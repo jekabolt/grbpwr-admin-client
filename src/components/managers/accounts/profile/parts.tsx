@@ -10,12 +10,12 @@ import { Text } from 'ui';
 export const myProfileKey = ['myProfile'] as const;
 export const mySessionsKey = ['mySessions'] as const;
 
-export function useMyProfile() {
+export function useMyProfile(staleTime = 0) {
   return useQuery({
     queryKey: myProfileKey,
     queryFn: () => authService.GetMyProfile({}),
     retry: false,
-    staleTime: 0,
+    staleTime,
   });
 }
 
