@@ -305,7 +305,7 @@ describe('a 401 after a change of rights', () => {
     const answer = Promise.withResolvers<string>();
     page.onRefreshSession(() => answer.promise);
     const done = refuse(page);
-    const { markDeviceSignedOut } = await import('./signout-mark');
+    const { markDeviceSignedOut } = await import('./auth-headers');
     markDeviceSignedOut();
     answer.resolve('swapped');
     await done;

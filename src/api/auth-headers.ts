@@ -1,34 +1,97 @@
+import { isWorkspaceAddress } from 'constants/workspace-slug';
 import { currentHost } from 'lib/host';
 
-import { stillUnder } from './signout-mark';
+export type Scope = 'root' | 'console' | 'legacy' | { team: string };
+export const TEAM_PREFIX = 'authToken.team.';
+export const GENERATION = 'lekalo.signout.generation';
+const host = currentHost();
+export const pageScope: Scope = host.kind === 'team' ? { team: host.slug } : host.kind;
+export const memberPage = host.kind === 'team' || host.kind === 'root';
 
-export { deviceGeneration } from './signout-mark';
+export function tokenKey(scope: Scope): string {
+  if (typeof scope === 'string') return scope === 'legacy' ? 'authToken' : 'authToken.' + scope;
+  if (!isWorkspaceAddress(scope.team)) throw new Error('invalid workspace');
+  return TEAM_PREFIX + scope.team;
+}
 
-// The one place that reads the session token and builds the headers every backend call carries.
-// The token lives in this origin's localStorage: each team host keeps its own session.
-
-const KEY = 'authToken';
-
-export function readAuthToken(): string | null {
+function read(key: string): string | null {
   try {
-    return localStorage.getItem(KEY);
+    return localStorage.getItem(key) || null;
   } catch {
     return null;
   }
 }
 
-// Only an interactive sign-in in this tab can rebind a live page. A swap writes for
-// the next page. Workers have no page or localStorage of their own.
+if (host.kind !== 'legacy' && typeof window !== 'undefined') {
+  try {
+    for (const key of [
+      'authToken',
+      'authSignOutSeen',
+      'lekalo.enter.asked',
+      'lekalo.signed-out',
+      'lekalo.root.limited',
+    ]) {
+      localStorage.removeItem(key);
+      sessionStorage.removeItem(key);
+    }
+  } catch {
+    // Older keys never participate in a scoped lookup.
+  }
+}
+
+export function deviceGeneration(): string {
+  return read(GENERATION) ?? '0';
+}
+
+function removeMembers() {
+  localStorage.removeItem(tokenKey('root'));
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const key = localStorage.key(i);
+    if (key?.startsWith(TEAM_PREFIX)) localStorage.removeItem(key);
+  }
+}
+
+export function markDeviceSignedOut() {
+  localStorage.setItem(GENERATION, String(Number(deviceGeneration()) + 1));
+}
+
+export function forgetDevice() {
+  markDeviceSignedOut();
+  if (memberPage) removeMembers();
+  else localStorage.removeItem(tokenKey(pageScope));
+}
+
+export function readToken(scope: Scope): string | null {
+  return read(tokenKey(scope));
+}
+
+// Existing guards only have access to their own page. Account RPCs on workspace
+// pages must explicitly request the separately bound root scope.
+export function readAuthToken(): string | null {
+  return readToken(pageScope);
+}
+
 let pageToken = typeof window === 'undefined' ? undefined : readAuthToken();
+const initialRoot = memberPage ? readToken('root') : null;
+const generation = deviceGeneration();
 
 export function pageAuthToken(): string | null {
   return pageToken === undefined ? readAuthToken() : pageToken;
 }
 
-// Called when a stored session is replaced or removed: data read under it must not show under the
-// next one (it may be another account). `index.tsx` clears the query cache here.
-const replaced = new Set<() => void>();
+export function pageRootToken(): string | null {
+  return pageScope === 'root' ? pageAuthToken() : initialRoot;
+}
 
+export function pageMatchesStorage(): boolean {
+  if (typeof window === 'undefined') return true;
+  return (
+    (!memberPage || (deviceGeneration() === generation && readToken('root') === pageRootToken())) &&
+    readAuthToken() === pageAuthToken()
+  );
+}
+
+const replaced = new Set<() => void>();
 export function onSessionReplaced(fn: () => void): () => void {
   replaced.add(fn);
   return () => {
@@ -40,31 +103,65 @@ export function sessionChanged(before: string | null, after: string | null): voi
   if (before && before !== after) replaced.forEach((fn) => fn());
 }
 
-// api.ts: a log in refused because the device logged out while it was on its way is ended there
 let refused: (token: string) => void = () => undefined;
-
 export function onRefusedSignIn(fn: (token: string) => void): void {
   refused = fn;
 }
 
-/**
- * Stores a log in, bound to `startedUnder`, the device's log-out generation read before its request
- * started (deviceGeneration): a log out of this device since then wins — nothing is written, the
- * server is told to end it, and the answer is false. A swap also requires its old token
- * to still be current. Leave the page binding and cache alone until session.ts leaves.
- */
+export function writeWorkspaceToken(
+  slug: string,
+  token: string,
+  startedUnder: string,
+  expected: string | null,
+): boolean {
+  const scope = { team: slug };
+  if (
+    !token ||
+    !pageRootToken() ||
+    !pageMatchesStorage() ||
+    startedUnder !== deviceGeneration() ||
+    readToken(scope) !== expected
+  )
+    return false;
+  try {
+    localStorage.setItem(tokenKey(scope), token);
+    if (startedUnder !== deviceGeneration() || readToken('root') !== pageRootToken()) {
+      if (readToken(scope) === token) localStorage.removeItem(tokenKey(scope));
+      return false;
+    }
+    if (typeof pageScope === 'object' && pageScope.team === slug && !expected) pageToken = token;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function writeAuthToken(token: string, startedUnder: string, swapFrom?: string): boolean {
-  if (!stillUnder(startedUnder)) {
-    if (token) refused(token);
+  if (!token) return false;
+  if (startedUnder !== deviceGeneration()) {
+    refused(token);
     return false;
   }
   const before = readAuthToken();
   if (swapFrom !== undefined && before !== swapFrom) return false;
+  if (memberPage && !pageMatchesStorage()) return false;
+  if (typeof pageScope === 'object') {
+    // Member entry is the only way to bind a workspace. Interactive logins
+    // are handled by the root document.
+    return (
+      swapFrom !== undefined && writeWorkspaceToken(pageScope.team, token, startedUnder, swapFrom)
+    );
+  }
   try {
-    localStorage.setItem(KEY, token);
+    if (pageScope === 'root' && before !== token) removeMembers();
+    localStorage.setItem(tokenKey(pageScope), token);
+    if (memberPage && startedUnder !== deviceGeneration()) {
+      if (readAuthToken() === token) localStorage.removeItem(tokenKey(pageScope));
+      refused(token);
+      return false;
+    }
   } catch {
-    if (swapFrom !== undefined) return false;
-    /* private window: the session lasts this tab only */
+    if (swapFrom !== undefined || memberPage) return false;
   }
   if (swapFrom === undefined) {
     pageToken = token;
@@ -75,42 +172,31 @@ export function writeAuthToken(token: string, startedUnder: string, swapFrom?: s
 
 export function clearAuthToken(swapFrom?: string): void {
   const before = readAuthToken();
-  // A late refusal on this page cannot erase another tab's sign-in.
   if (!before || before !== (swapFrom ?? pageAuthToken())) return;
   try {
-    localStorage.removeItem(KEY);
+    if (pageScope === 'root') forgetDevice();
+    else localStorage.removeItem(tokenKey(pageScope));
   } catch {
-    /* nothing stored */
+    // Blocked storage.
   }
   if (swapFrom === undefined) sessionChanged(before, null);
 }
 
-/** `Bearer <token>`, or '' when signed out. */
-export function bearer(token = readAuthToken()): string {
+export function bearer(token: string | null): string {
   return token ? `Bearer ${token}` : '';
 }
 
-/**
- * The team this tab talks to. A team host names it; a legacy host sends `VITE_DEFAULT_TEAM` only when
- * the build sets it, so a build without it (admin.beta.grbpwr.com today) sends exactly the headers
- * it always did.
- */
 export function teamHeader(): string {
-  const h = currentHost();
-  return h.kind === 'team' || h.kind === 'legacy' ? h.slug : '';
+  return host.kind === 'team' || host.kind === 'legacy' ? host.slug : '';
 }
 
-export function authHeaders(token: string | null): Record<string, string> {
-  const headers: Record<string, string> = {};
-  const auth = bearer(token);
-  if (auth) headers['Grpc-Metadata-Authorization'] = auth;
-  const team = teamHeader();
-  if (team) headers['Grpc-Metadata-X-Team'] = team;
-  return headers;
-}
-
-/** Just the team header, for the few callers that build their own auth line. */
 export function teamHeaders(): Record<string, string> {
   const team = teamHeader();
   return team ? { 'Grpc-Metadata-X-Team': team } : {};
+}
+
+export function authHeaders(token: string | null, workspace = true): Record<string, string> {
+  const headers: Record<string, string> = workspace ? teamHeaders() : {};
+  if (token) headers['Grpc-Metadata-Authorization'] = bearer(token);
+  return headers;
 }

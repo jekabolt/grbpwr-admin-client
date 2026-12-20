@@ -1,5 +1,4 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { authService } from 'api/api';
 import { clearAuthToken } from 'api/auth-headers';
 import type { TeamInvite, TeamMember } from 'api/proto-http/admin';
 import { goToUrl, rootUrl } from 'lib/host';
@@ -247,8 +246,7 @@ export function WorkspacePeople({
   const leave = (m: TeamMember) =>
     act.remove.mutate(m.username ?? '', {
       onSuccess: () => {
-        // no team left behind this token: sign out to the root host
-        authService.SignOut({ device: undefined }).catch(() => undefined);
+        // Leaving a workspace does not end the account session.
         clearAuthToken();
         qc.clear();
         goToUrl(rootUrl('/'));

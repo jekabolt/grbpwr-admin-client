@@ -2,7 +2,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { signOutDevice } from 'api/api';
 import { clearAuthToken } from 'api/auth-headers';
 import { checkSession } from 'api/session';
-import { markSignedOut } from 'components/auth/enter';
 import { accountsKeys } from 'components/managers/accounts/utils/hooks';
 import { ADMIN_GROUP, ROUTES } from 'constants/routes';
 import { currentHost, isLekaloHost } from 'lib/host';
@@ -39,14 +38,12 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
   const handleLogout = async () => {
     if (leaving.current) return;
     leaving.current = true;
-    // this host stays logged out (every tab, every reload) until the person signs in here: the
-    // root's own storage may still hold a token, and must not bring the team back
-    if (team) markSignedOut();
-    // `log out` is this device's: the team's, the root's and the bridge's sessions all end. The
-    // token here is erased at once and the server told with it (api.ts signOutDevice, ≤ 2 s). The
-    // host says which: every lekalo host has SignOut, loaded team or not; the legacy admin has none.
-    if (lekalo) await signOutDevice();
-    else clearAuthToken();
+    if (lekalo) {
+      await signOutDevice();
+      window.location.replace('/login');
+      return;
+    }
+    clearAuthToken();
     leaving.current = false;
     queryClient.removeQueries({ queryKey: accountsKeys.all });
     // the guard reads the token only when told to; the calls after this carry none, so no 401 tells
