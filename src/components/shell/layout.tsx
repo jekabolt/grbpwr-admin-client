@@ -72,7 +72,8 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
       >
         <LeftSideNavMenu onNavOpenChange={setIsNavOpen} />
 
-        <div className='flex min-w-0 grow basis-0 items-center justify-center gap-2'>
+        {/* the mockup's bar: the middle takes what its name needs, the sides share the rest */}
+        <div className='flex min-w-0 flex-[0_1_auto] items-center justify-center gap-2'>
           {/* a team host: the name opens the list of the person's teams, profile and log out */}
           {team ? (
             <TeamSwitch onLogOut={() => void handleLogout()} />

@@ -25,6 +25,12 @@ const PRESS = 'cursor-pointer hover:bg-pageBg';
 // (a picture keeps 3px of air; the letter is the mockup's 10px: 5 of the mark's 10 units)
 const MARK =
   'flex size-5 flex-none [&>span]:size-full [&>span:has(img)]:p-0.75 [&_text]:text-[5px]';
+// the mockup's `+ new workspace`: a row of the list (its size and height), the `+` in the marks'
+// column and the noun under the names; the door draws the `+` as text, one ch wide
+const DOOR = cn(
+  'mt-1 min-h-8 py-1 max-lg:min-h-11 text-textBaseSize tracking-normal',
+  'pl-[calc(17px-0.5ch)] gap-[calc(20px-0.5ch)]',
+);
 const RULE = <div className='my-1 border-t border-hairline' role='separator' />;
 // the bridged root lasts at most an hour: ask again well before it ends
 const FRESH_MS = 20 * 60_000;
@@ -95,16 +101,11 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
         sideOffset: 10,
         className: 'w-[calc(100vw-1.25rem)] lg:w-auto lg:min-w-62',
       }}
-      openElement={(isOpen) => (
+      openElement={() => (
         <>
           <span className='min-w-0 truncate'>{name}</span>
-          <ChevronDownIcon
-            aria-hidden
-            className={cn(
-              'size-3 flex-none opacity-50 transition-transform duration-150 motion-reduce:transition-none',
-              isOpen && 'rotate-180',
-            )}
-          />
+          {/* the mockup's caret stays down; the frame says it is open */}
+          <ChevronDownIcon aria-hidden className='size-3 flex-none opacity-50' />
         </>
       )}
     >
@@ -150,12 +151,8 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
             workspaces
           </Button>
         )}
-        <AddDoor
-          lowercase
-          className='mt-1 min-h-8 py-1 max-lg:min-h-11'
-          onClick={() => goToUrl(rootUrl('/new'))}
-        >
-          new workspace
+        <AddDoor lowercase className={DOOR} onClick={() => goToUrl(rootUrl('/new'))}>
+          <span className='min-w-0 truncate'>new workspace</span>
         </AddDoor>
         {RULE}
         <Link to={ROUTES.me} className={cn(ROW, PRESS)} onClick={close}>
