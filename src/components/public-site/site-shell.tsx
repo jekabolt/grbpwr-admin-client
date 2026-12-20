@@ -48,6 +48,7 @@ function SiteHeader({ signedIn, home }: { signedIn: boolean; home: string }) {
   const { pathname, hash } = useLocation();
   const atWorkflow = pathname === home && hash === '#production-workflow';
   const [open, setOpen] = useState(false);
+  const [pointerMotion, setPointerMotion] = useState(false);
   const hidden = useHeaderHidden(open);
   const nav = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -62,7 +63,10 @@ function SiteHeader({ signedIn, home }: { signedIn: boolean; home: string }) {
       if (!nav.current?.contains(event.target as Node)) setOpen(false);
     };
     const closeOnDesktop = () => {
-      if (!toggle.current?.offsetWidth) setOpen(false);
+      if (!toggle.current?.offsetWidth) {
+        setPointerMotion(false);
+        setOpen(false);
+      }
     };
     document.addEventListener('pointerdown', outside);
     window.addEventListener('resize', closeOnDesktop);
@@ -92,11 +96,13 @@ function SiteHeader({ signedIn, home }: { signedIn: boolean; home: string }) {
       <nav
         ref={nav}
         aria-label='Main navigation'
+        data-motion={pointerMotion}
         onBlur={(event) => {
           if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
             setOpen(false);
         }}
         onKeyDown={(event) => {
+          setPointerMotion(false);
           if (event.target === toggle.current && event.key === 'ArrowDown') {
             event.preventDefault();
             openWithKeyboard();
@@ -115,11 +121,12 @@ function SiteHeader({ signedIn, home }: { signedIn: boolean; home: string }) {
           aria-expanded={open}
           aria-controls='lk-nav-links'
           onClick={(event: MouseEvent<HTMLButtonElement>) => {
+            setPointerMotion(event.detail > 0);
             if (!open && event.detail === 0) openWithKeyboard();
             else setOpen(!open);
           }}
         >
-          menu {open ? '↑' : '↓'}
+          menu <span aria-hidden='true'>↓</span>
         </Button>
         <div id='lk-nav-links' className='lk-nav-links' onClick={() => setOpen(false)}>
           <Link
