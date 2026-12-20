@@ -1,6 +1,6 @@
 import { PdfPreview } from 'lib/features/pdf-preview';
 import { Text } from 'ui';
-import { isSafePatternUrl, resolvePatternUrl, type PvSheet } from './manifest';
+import { isSafePatternUrl, type PvSheet } from './manifest';
 
 export function PdfSheet({ sheet }: { sheet: PvSheet }) {
   const url = (sheet.view_url ?? '').trim();
@@ -13,10 +13,12 @@ export function PdfSheet({ sheet }: { sheet: PvSheet }) {
       </Text>
     );
   }
+  // The token route streams the checked file. A redirect to storage would need bucket CORS.
+  const source = new URL(url);
+  source.searchParams.set('mode', 'pdf');
   return (
     <PdfPreview
-      src={url}
-      resolve={resolvePatternUrl}
+      src={source.href}
       className='h-[70vh] w-full border border-borderColor bg-bgColor'
       title={sheet.name || sheet.filename || 'pattern (PDF)'}
     />

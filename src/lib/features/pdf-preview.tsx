@@ -9,12 +9,10 @@ export function PdfPreview({
   src,
   title,
   className,
-  resolve,
 }: {
   src: string;
   title: string;
   className: string;
-  resolve?: (url: string) => Promise<string>;
 }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [failed, setFailed] = useState(false);
@@ -24,9 +22,9 @@ export function PdfPreview({
     setDoc(null);
     setFailed(false);
     void (async () => {
-      const [pdfjs, url] = await Promise.all([loadPdfjs(), resolve ? resolve(src) : src]);
+      const pdfjs = await loadPdfjs();
       if (stopped) return;
-      task = pdfjs.getDocument({ url, isEvalSupported: false });
+      task = pdfjs.getDocument({ url: src, isEvalSupported: false });
       const loaded = await task.promise;
       if (!stopped) setDoc(loaded);
     })().catch(() => {
@@ -36,7 +34,7 @@ export function PdfPreview({
       stopped = true;
       void task?.destroy().catch(() => {});
     };
-  }, [src, resolve]);
+  }, [src]);
   if (failed)
     return (
       <Text size='micro' variant='label' component='p'>

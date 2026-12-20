@@ -236,7 +236,7 @@ export function FileShareViewerPage() {
                 />
               ) : (
                 <PdfPreview
-                  src={embedSrc}
+                  src={fileEndpoint(token) + '?mode=pdf'}
                   title={name || 'document'}
                   className='h-[75vh] w-full border-0'
                 />
