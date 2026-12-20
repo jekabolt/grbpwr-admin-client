@@ -104,6 +104,14 @@ export function memberRefusal(e: unknown, fallback = 'not saved'): string {
   return fallback;
 }
 
+/** A join link refusal as one short word: the hourly cap, or a link that is off. */
+export function linkRefusal(e: unknown, fallback = 'not saved'): string {
+  const msg = e instanceof Error ? e.message : String(e ?? '');
+  if (msg.includes('rotate_cap')) return 'too many · wait 1h';
+  if (msg.includes('join_link_off')) return 'link off';
+  return memberRefusal(e, fallback);
+}
+
 export const memberName = (m: TeamMember) => m.username || m.email || '';
 
 /** How a dialog title names a person: `@username`, else the name, else the email. */

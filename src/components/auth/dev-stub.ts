@@ -4,6 +4,7 @@
 
 import { currentHost } from 'lib/host';
 
+import { validChallenge, validVerifier } from './handshake';
 import { STUB_LOGOS } from './stub-logos';
 
 const TOKEN = 'eyJhbGciOiJub25lIn0.eyJleHAiOjQxMDI0NDQ4MDB9.stub';
@@ -55,6 +56,7 @@ let joinEmail = '';
  * stub.rootToken=0 (the code answers as the old server: no token; 111111 → awaiting, else the
  * team host). Brand: a website starting with `refuse` → the server's `bad_website`.
  * stub.secondStep=code|setup → the console log-in asks the app code / sets the app up.
+ * stub.bridge=refuse → IssueRootSignInCode refuses (a team's list shows `workspaces`).
  * stub.join=pending|joined|already_member → the public join link's result.
  * stub.entry=1 → the first entry (`/welcome`); username `taken` → `username_taken`.
  * Invite tokens: `expired`, `has` (an account), `other` (another address than the signed-in
@@ -74,6 +76,16 @@ function terms(body: string | null): boolean {
 
 function refuse(status: number, message: string): never {
   throw Object.assign(new Error(message), { status });
+}
+
+// the server's rule: every hand-off is issued to the browser that asked and spent only with its
+// verifier (platformauth: IssueHandoff, VerifyEmail, AcceptInvite, EnterTeam, IssueRootSignInCode)
+function needChallenge(req: Record<string, unknown>): void {
+  if (!validChallenge(req.challenge)) refuse(400, 'bad_challenge');
+}
+
+function needVerifier(req: Record<string, unknown>): void {
+  if (!validVerifier(req.verifier)) refuse(400, 'invalid code');
 }
 
 function refuseBrand(body: string | null): void {
@@ -130,6 +142,7 @@ export async function stubAnswer(method: string, body: string | null, path = '')
     case 'SignOut':
       return {};
     case 'VerifyEmail':
+      needChallenge(req);
       if (req.code === '000000' || req.token === 'expired') refuse(400, 'invalid or expired code');
       if (knob('stub.rootToken') !== '0') {
         // the new server: signed in at once, the team waits for the operator
@@ -190,9 +203,23 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       const s = knob('stub.signin');
       return { google: s !== 'none', apple: s === '' || s === 'all' };
     }
+    case 'IssueRootSignInCode':
+      needChallenge(req);
+      // stub.bridge=refuse: the bridge says no, the team's list shows only `workspaces`
+      if (knob('stub.bridge') === 'refuse') refuse(403, 'full_sign_in');
+      return { code: 'stub' };
     case 'ExchangeSignInCode':
+      // a provider's code has no verifier; any other is the server's shape or refused
+      if (req.verifier !== undefined) needVerifier(req);
       if (req.code === 'bad') refuse(400, 'invalid code');
-      return { token: TOKEN, teams: [], enterTeamSlug: '' };
+      // the server answers the trade with the person's teams, as ListMyTeams would
+      return {
+        token: TOKEN,
+        teams: signedUp
+          ? [signedUp.team, ...created]
+          : [...(knob('stub.teams') === 'empty' ? [] : MY_TEAMS), ...created],
+        enterTeamSlug: '',
+      };
     case 'ListMyTeams': {
       if (signedUp)
         return {
@@ -225,8 +252,10 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       return { team };
     }
     case 'IssueHandoff':
+      needChallenge(req);
       return { url: '', code: 'stub-code' };
     case 'ExchangeHandoff':
+      needVerifier(req);
       if (req.code === 'slow' && slowOnce) {
         slowOnce = false;
         refuse(503, 'team not ready');
@@ -255,6 +284,7 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       return { state: knob('stub.join') || 'pending' };
     case 'AcceptInvite':
       if (!terms(body)) refuse(400, 'terms not accepted');
+      needChallenge(req);
       if (req.password === 'toomany') refuse(429, 'too many attempts');
       return { teamSlug: currentHost().slug || 'ostra', handoffCode: 'stub-code' };
     case 'GetCurrentAccount': {

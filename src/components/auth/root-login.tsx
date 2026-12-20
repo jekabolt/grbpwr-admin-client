@@ -1,5 +1,5 @@
 import { authService } from 'api/api';
-import { writeAuthToken } from 'api/auth-headers';
+import { deviceGeneration, writeAuthToken } from 'api/auth-headers';
 import { EntryPage } from 'components/public-site/entry-page';
 import { type ChangeEvent, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -15,6 +15,7 @@ import {
   SheetRow,
   SheetSubmit,
 } from './sheet';
+import { markFreshSignIn } from './last-team';
 
 /**
  * Root log in on one sheet: a provider, or email / username and password. Either way the root
@@ -35,13 +36,14 @@ export function RootLogin({ onSignedIn }: { onSignedIn: () => void }) {
     setBusy(true);
     setNote('');
     try {
+      const gen = deviceGeneration();
       const r = await authService.SignIn({
         login,
         password,
         target: 'SIGN_IN_TARGET_ROOT',
       });
       if (!r.token) throw Object.assign(new Error('no token'), { status: 401 });
-      writeAuthToken(r.token);
+      if (writeAuthToken(r.token, gen)) markFreshSignIn();
       onSignedIn();
     } catch (e) {
       setBusy(false);

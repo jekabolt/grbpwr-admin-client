@@ -12,6 +12,7 @@ import {
   lineCan,
   lineOpens,
   me,
+  linkRefusal,
   memberRefusal,
   openInvites,
   ownerCount,
@@ -217,6 +218,14 @@ describe('sentWord', () => {
     expect(sentWord('2026-11-19T07:00:00Z', now)).toBe('5h');
     expect(sentWord('2026-11-17T10:00:00Z', now)).toBe('2d');
     expect(sentWord(undefined, now)).toBe('');
+  });
+});
+
+describe('link refusals', () => {
+  it('names the cap and an off link, else the fallback', () => {
+    expect(linkRefusal(new Error('rotate_cap'))).toBe('too many · wait 1h');
+    expect(linkRefusal(new Error('join_link_off'))).toBe('link off');
+    expect(linkRefusal(new Error('boom'), 'not rotated')).toBe('not rotated');
   });
 });
 

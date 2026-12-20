@@ -276,6 +276,14 @@ export function usePeopleActions() {
     onError: (e) => isOwnerOnly(e) && void reload(),
   });
 
+  // the link on or off; off empties it, on gives the same link back
+  const setJoinLinkEnabled = useMutation({
+    retry: false,
+    mutationFn: (enabled: boolean) => adminService.SetTeamJoinLinkEnabled({ enabled }),
+    onSuccess: (response) => qc.setQueryData(peopleKeys.joinLink(), response),
+    onError: (e) => isOwnerOnly(e) && void reload(),
+  });
+
   const approveJoinRequest = useMutation({
     mutationFn: (request: { requestRef: string; role: string }) =>
       adminService.ApproveTeamJoinRequest(request),
@@ -364,6 +372,7 @@ export function usePeopleActions() {
     resend,
     revoke,
     rotateJoinLink,
+    setJoinLinkEnabled,
     approveJoinRequest,
     declineJoinRequest,
   };

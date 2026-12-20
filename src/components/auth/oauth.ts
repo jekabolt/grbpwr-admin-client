@@ -3,6 +3,7 @@
 
 import { currentHost, goToUrl, rootUrl } from 'lib/host';
 
+import { NoCookies, startProviderHandshake } from './handshake';
 import { stubTeamLogo } from './stub-logos';
 
 export type Provider = 'google' | 'apple';
@@ -60,13 +61,31 @@ export function oauthStartUrl(provider: Provider): string {
   return `${apiBase()}/api/auth/oauth/${provider}/start`;
 }
 
-/** Leave for the provider: a plain HTML form POST (never fetch), so the API can set its cookie. */
-export function startProvider(provider: Provider, fields: Record<string, string>): void {
+/**
+ * Leave for the provider to sign in (sign in, sign up, an invite, a join link): a hand-shake of this
+ * browser goes first and its challenge rides in the form; the server binds the code to it and the
+ * return page spends the code only with its verifier (handshake.ts startProviderHandshake). No
+ * cookies: NoCookies, and nothing leaves.
+ */
+export async function startProvider(
+  provider: Provider,
+  fields: Record<string, string>,
+): Promise<void> {
+  const hs = await startProviderHandshake();
+  if (!hs) throw new NoCookies();
   if (import.meta.env.DEV && import.meta.env.VITE_AUTH_STUB) {
-    // the dev stub has no API: land straight on the return page
+    // the dev stub has no API: land straight on the return page, started here like a real one
     goToUrl(rootUrl('/auth/oauth#code=stub'));
     return;
   }
+  postProviderForm(provider, { ...fields, challenge: hs.challenge });
+}
+
+/**
+ * A plain HTML form POST to the provider start (never fetch), so the API can set its cookie. The
+ * profile's `connect` comes back to the profile with no code to spend: it starts no hand-shake.
+ */
+export function postProviderForm(provider: Provider, fields: Record<string, string>): void {
   const form = document.createElement('form');
   form.method = 'POST';
   form.action = oauthStartUrl(provider);
