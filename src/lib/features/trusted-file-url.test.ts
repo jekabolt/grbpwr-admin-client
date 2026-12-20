@@ -9,6 +9,14 @@ describe('trusted file URL', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['', '/', '/backend'])('uses HTTPS page origin for API base %s', (base) => {
+    vi.stubEnv('VITE_SERVER_URL', base);
+    vi.stubGlobal('location', new URL('https://workspace.example/path'));
+    expect(isTrustedFileUrl('https://workspace.example/api/p/file')).toBe(true);
+    expect(isTrustedFileUrl('https://other.example/api/p/file')).toBe(false);
   });
 
   it.each([

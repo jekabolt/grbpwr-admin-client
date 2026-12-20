@@ -1,8 +1,6 @@
-// PDF-лист: view_url прямо в <iframe> — редирект в navigation-контексте легален, CORS не
-// участвует. Мобильные браузеры показывают PDF внутри страницы неровно (iOS — первую страницу,
-// часть Android — ничего), поэтому «скачать» всегда висит на строке листа.
+import { PdfPreview } from 'lib/features/pdf-preview';
 import { Text } from 'ui';
-import { isSafePatternUrl, type PvSheet } from './manifest';
+import { isSafePatternUrl, resolvePatternUrl, type PvSheet } from './manifest';
 
 export function PdfSheet({ sheet }: { sheet: PvSheet }) {
   const url = (sheet.view_url ?? '').trim();
@@ -16,9 +14,9 @@ export function PdfSheet({ sheet }: { sheet: PvSheet }) {
     );
   }
   return (
-    <iframe
+    <PdfPreview
       src={url}
-      sandbox=''
+      resolve={resolvePatternUrl}
       className='h-[70vh] w-full border border-borderColor bg-bgColor'
       title={sheet.name || sheet.filename || 'pattern (PDF)'}
     />

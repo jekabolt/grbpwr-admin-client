@@ -5,10 +5,9 @@ import { mediaProxyAllowedHosts, validateMediaUrl } from '../../../api/media-pro
 
 function configuredApiHost(): string {
   const raw = (import.meta.env.VITE_SERVER_URL as string | undefined)?.trim();
-  if (!raw) return '';
 
   try {
-    const url = new URL(raw);
+    const url = new URL(raw ?? '', globalThis.location?.origin);
     if (
       url.protocol !== 'https:' ||
       url.username !== '' ||
