@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { interliningIdentityKey } from './interlining-import';
 
 const memory = new Map<string, Set<string>>();
@@ -14,7 +15,7 @@ export function readInterliningSkips(
   if (cached) return new Set(cached);
   let values: string[] = [];
   try {
-    const raw = globalThis.localStorage?.getItem(key);
+    const raw = wsLocal?.getItem(key);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     if (Array.isArray(parsed)) {
       values = parsed.filter((value): value is string => typeof value === 'string');
@@ -37,8 +38,8 @@ export function writeInterliningSkips(
   const next = new Set([...identities].map(interliningIdentityKey).filter(Boolean));
   memory.set(key, next);
   try {
-    if (next.size > 0) globalThis.localStorage?.setItem(key, JSON.stringify([...next]));
-    else globalThis.localStorage?.removeItem(key);
+    if (next.size > 0) wsLocal?.setItem(key, JSON.stringify([...next]));
+    else wsLocal?.removeItem(key);
   } catch {
     // Best effort: the in-memory copy still remembers decisions for this page session.
   }

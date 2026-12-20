@@ -1,3 +1,4 @@
+import { wsSession } from 'lib/workspace/storage';
 // The one way a tab recovers from a file of an older deploy: lazy routes (index.tsx) and workers
 // (worker-load.ts) both end here. A reload must never lose unsaved work.
 import { notify } from 'lib/stores/store';
@@ -11,14 +12,14 @@ const RELOAD_WINDOW_MS = 10_000;
 // throws (locked-down privacy mode) must not be what turns a stale file into a crash.
 function read(key: string): string | null {
   try {
-    return sessionStorage.getItem(key);
+    return wsSession.getItem(key);
   } catch {
     return null;
   }
 }
 function write(key: string, value: string): void {
   try {
-    sessionStorage.setItem(key, value);
+    wsSession.setItem(key, value);
   } catch {
     /* storage unavailable: the reload still happens, just unguarded */
   }

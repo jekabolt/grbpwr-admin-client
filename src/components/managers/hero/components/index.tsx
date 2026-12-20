@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { zodResolver } from '@hookform/resolvers/zod';
 
 import { common_HeroFullWithTranslations } from 'api/proto-http/frontend';
@@ -139,7 +140,7 @@ export function Hero() {
 
   useEffect(() => {
     try {
-      setRevertAvailable(!!localStorage.getItem(HERO_SNAPSHOT_KEY));
+      setRevertAvailable(!!wsLocal.getItem(HERO_SNAPSHOT_KEY));
     } catch {
       setRevertAvailable(false);
     }
@@ -217,7 +218,7 @@ export function Hero() {
     // publishing.
     if (publishedSnapshotRef.current) {
       try {
-        localStorage.setItem(
+        wsLocal.setItem(
           HERO_SNAPSHOT_KEY,
           JSON.stringify({
             hero: publishedSnapshotRef.current,
@@ -255,7 +256,7 @@ export function Hero() {
   const handleRevertConfirm = useCallback(() => {
     let raw: string | null = null;
     try {
-      raw = localStorage.getItem(HERO_SNAPSHOT_KEY);
+      raw = wsLocal.getItem(HERO_SNAPSHOT_KEY);
     } catch {
       raw = null;
     }

@@ -1,3 +1,4 @@
+import { wsSession } from 'lib/workspace/storage';
 import type { DesignQuizAnswer, DesignQuizQuestion } from 'api/proto-http/admin';
 import { isEdgeKind, isPaletteKey, isSeamKind, SEAM_LABEL } from './seam-icons';
 
@@ -320,7 +321,7 @@ const sessionKey = (cardId: number) => `quiz:${cardId}`;
 export function readQuizSession(cardId: number): QuizSession | null {
   if (cardId <= 0) return null;
   try {
-    const raw = window.sessionStorage.getItem(sessionKey(cardId));
+    const raw = wsSession.getItem(sessionKey(cardId));
     if (!raw) return null;
     const s = JSON.parse(raw) as QuizSession;
     if (s?.cardId !== cardId || !Array.isArray(s.queue)) return null;
@@ -332,7 +333,7 @@ export function readQuizSession(cardId: number): QuizSession | null {
 
 export function writeQuizSession(s: QuizSession): void {
   try {
-    window.sessionStorage.setItem(sessionKey(s.cardId), JSON.stringify(s));
+    wsSession.setItem(sessionKey(s.cardId), JSON.stringify(s));
   } catch {
     /* хранилище закрыто — продолжения не будет */
   }
@@ -340,7 +341,7 @@ export function writeQuizSession(s: QuizSession): void {
 
 export function clearQuizSession(cardId: number): void {
   try {
-    window.sessionStorage.removeItem(sessionKey(cardId));
+    wsSession.removeItem(sessionKey(cardId));
   } catch {
     /* нечего чистить */
   }

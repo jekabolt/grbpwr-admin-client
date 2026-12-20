@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { common_TechCardListItem, common_TechCardStage } from 'api/proto-http/admin';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -43,7 +44,7 @@ function ageDays(timestamp?: string): number {
 // Collapse state is a UI preference, not data — localStorage, not the URL.
 function readCollapsed(): string[] {
   try {
-    const raw = localStorage.getItem(COLLAPSED_KEY);
+    const raw = wsLocal.getItem(COLLAPSED_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
   } catch {
@@ -59,7 +60,7 @@ export function PipelineBoard() {
     setCollapsed((prev) => {
       const next = open ? prev.filter((s) => s !== stage) : [...new Set([...prev, stage])];
       try {
-        localStorage.setItem(COLLAPSED_KEY, JSON.stringify(next));
+        wsLocal.setItem(COLLAPSED_KEY, JSON.stringify(next));
       } catch {
         // a private-mode / quota failure must not take the board down
       }

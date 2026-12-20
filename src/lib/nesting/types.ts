@@ -452,6 +452,7 @@ export type WorkerRequest =
   // the old Promise.allSettled caller; sourceIndices carries that mapping back explicitly.
   | {
       type: 'parse-sources';
+      cacheName: string;
       id: number;
       sources: Array<{ name: string; url: string }>;
       opts: ParseOpts;

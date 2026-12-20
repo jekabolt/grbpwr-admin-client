@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 // Настройки вида листа деталей (сетка, силуэт, длины сторон, имена, долевая, вершины).
 // Одни на пользователя и на все листы сразу: модуль держит значение, localStorage его помнит.
 import { useCallback, useSyncExternalStore } from 'react';
@@ -24,7 +25,7 @@ const KEY = 'pieceSheet.view.v1';
 
 function read(): SheetViewPrefs {
   try {
-    const raw = typeof window === 'undefined' ? null : window.localStorage.getItem(KEY);
+    const raw = typeof window === 'undefined' ? null : wsLocal.getItem(KEY);
     if (!raw) return SHEET_VIEW_DEFAULTS;
     const o = JSON.parse(raw) as Record<string, unknown>;
     const out = { ...SHEET_VIEW_DEFAULTS };
@@ -55,7 +56,7 @@ export function useSheetViewPrefs(): [
   const set = useCallback((key: keyof SheetViewPrefs, value: boolean) => {
     current = { ...snapshot(), [key]: value };
     try {
-      window.localStorage.setItem(KEY, JSON.stringify(current));
+      wsLocal.setItem(KEY, JSON.stringify(current));
     } catch {
       // приватный режим / квота — настройка живёт до перезагрузки
     }

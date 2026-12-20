@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { cancelSavedJoinFile } from './pattern-import/phase-e-workbench-v2/draft-cad-saved-join-file';
 import { useGuardedPieceJoin } from './guarded-piece-join';
 import {
@@ -3810,7 +3811,7 @@ export function PatternsField({
               readPatternImportDxfPhaseECardSessionV1(techCardId)?.draft.dxfNativeSewingReplay
                 ?.pipeline?.contentBinding?.sourceSha256 ?? null,
           };
-          localStorage.setItem(`dev.workbenchImport.${techCardId}`, JSON.stringify(report));
+          wsLocal.setItem(`dev.workbenchImport.${techCardId}`, JSON.stringify(report));
         } catch {
           // An unavailable local diagnostic must not change the saved import.
         }

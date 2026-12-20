@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 // DEV ONLY (`VITE_AUTH_STUB=1 yarn dev`): the profile calls the server does not answer yet
 // (password, Google, sessions, delete). components/auth/dev-stub.ts owns the profile itself and
 // merges `profileExtras` into it. Knob `stub.profile`: `full` (the mockup's filled profile; '' keeps the
@@ -6,7 +7,7 @@
 
 function knob(): string {
   try {
-    return localStorage.getItem('stub.profile') ?? '';
+    return wsLocal.getItem('stub.profile') ?? '';
   } catch {
     return '';
   }

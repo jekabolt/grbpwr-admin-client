@@ -1,3 +1,4 @@
+import { openWorkspaceDb } from 'lib/workspace/storage';
 import { sha256Hex } from 'lib/features/sha256';
 import {
   projectCurrentModelDisplayedTriangleBodyInputV1,
@@ -91,7 +92,7 @@ export async function fittingCacheKey(
 
 function withStore<T>(mode: IDBTransactionMode, access: (store: IDBObjectStore) => IDBRequest<T>) {
   return new Promise<T>((resolve, reject) => {
-    const opening = indexedDB.open('lekalo:shirt-fitting:1', 1);
+    const opening = openWorkspaceDb('lekalo:shirt-fitting:1', 1);
     opening.onupgradeneeded = () => opening.result.createObjectStore(storeName);
     opening.onerror = () => reject(opening.error);
     opening.onsuccess = () => {

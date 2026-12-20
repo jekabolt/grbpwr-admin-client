@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { z } from 'zod';
 import assembly from './assembly.json';
 import { dist, mod, pathOf, pointAt, pointInRing, project, type Path } from 'lib/grade-map/geom';
@@ -113,7 +114,7 @@ export const shirtMeasurementSpecKey = (fixture: ShirtFixture) =>
 export function readShirtMeasurementSpec(fixture: ShirtFixture) {
   try {
     return shirtMeasurementSpecSchema.parse(
-      JSON.parse(localStorage.getItem(shirtMeasurementSpecKey(fixture)) ?? 'null'),
+      JSON.parse(wsLocal.getItem(shirtMeasurementSpecKey(fixture)) ?? 'null'),
     );
   } catch {
     return emptyMeasurementSpec;
@@ -171,7 +172,7 @@ export const shirtPomsKey = (fixture: ShirtFixture) =>
   `lekalo:shirt-poms:1:${shirtWorkspaceIdentity(fixture)}`;
 export function readShirtPoms(fixture: ShirtFixture): ShirtPom[] {
   try {
-    const saved = localStorage.getItem(shirtPomsKey(fixture));
+    const saved = wsLocal.getItem(shirtPomsKey(fixture));
     return saved === null ? shirtDemoPoms(fixture) : shirtPomsSchema.parse(JSON.parse(saved));
   } catch {
     return [];

@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { z } from 'zod';
 import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import { seamChains } from './seam-chain';
@@ -13,7 +14,7 @@ export const skippedSeamIdsKey = (fixture: ShirtFixture) =>
 
 export function readSkippedSeamIds(fixture: ShirtFixture): readonly string[] {
   try {
-    const stored = localStorage.getItem(skippedSeamIdsKey(fixture));
+    const stored = wsLocal.getItem(skippedSeamIdsKey(fixture));
     if (stored !== null) return skippedSeamIdsSchema.parse(JSON.parse(stored));
   } catch {
     /* No usable local edit. Start with the owner's review list. */

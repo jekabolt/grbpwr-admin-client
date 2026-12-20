@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { format } from 'date-fns';
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -179,7 +180,7 @@ export type DescriptionBackup = { draft: string; base: string };
 
 export function readDescriptionBackup(taskId: number): DescriptionBackup | null {
   try {
-    const raw = localStorage.getItem(DRAFT_KEY(taskId));
+    const raw = wsLocal.getItem(DRAFT_KEY(taskId));
     if (!raw) return null;
     const v = JSON.parse(raw) as Partial<DescriptionBackup>;
     return typeof v.draft === 'string' && typeof v.base === 'string'
@@ -192,7 +193,7 @@ export function readDescriptionBackup(taskId: number): DescriptionBackup | null 
 
 export function clearDescriptionBackup(taskId: number) {
   try {
-    localStorage.removeItem(DRAFT_KEY(taskId));
+    wsLocal.removeItem(DRAFT_KEY(taskId));
   } catch {
     /* storage off — nothing to clear */
   }
@@ -200,7 +201,7 @@ export function clearDescriptionBackup(taskId: number) {
 
 function writeDescriptionBackup(taskId: number, backup: DescriptionBackup) {
   try {
-    localStorage.setItem(DRAFT_KEY(taskId), JSON.stringify(backup));
+    wsLocal.setItem(DRAFT_KEY(taskId), JSON.stringify(backup));
   } catch {
     /* storage full or off — the debounce save still runs */
   }

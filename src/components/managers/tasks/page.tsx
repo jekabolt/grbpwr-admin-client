@@ -1,3 +1,4 @@
+import { wsLocal, wsSession } from 'lib/workspace/storage';
 import { useDockBottom } from 'hooks/useDockBottom';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ARCHIVED_WORD } from 'components/managers/files/components/topic-chips';
@@ -99,7 +100,7 @@ const PHONE_SCREEN_QUERY = '(max-width: 639px)';
 
 function readStoredBoard(): string {
   try {
-    return localStorage.getItem(ACTIVE_BOARD_KEY) ?? '';
+    return wsLocal.getItem(ACTIVE_BOARD_KEY) ?? '';
   } catch {
     return '';
   }
@@ -199,7 +200,7 @@ export function Tasks() {
     // A link that names a board opens that board, whatever view this browser was left on.
     if (params.has('board')) return '';
     try {
-      const v = localStorage.getItem(CLOSED_VIEW_KEY);
+      const v = wsLocal.getItem(CLOSED_VIEW_KEY);
       return v === '1' ? CLOSED_VIEW : v === CALENDAR_VIEW ? CALENDAR_VIEW : '';
     } catch {
       return '';
@@ -216,7 +217,7 @@ export function Tasks() {
   const setClosedView = (on: boolean) => setRailView(on ? CLOSED_VIEW : '');
   useEffect(() => {
     try {
-      localStorage.setItem(CLOSED_VIEW_KEY, railView === CLOSED_VIEW ? '1' : railView || '0');
+      wsLocal.setItem(CLOSED_VIEW_KEY, railView === CLOSED_VIEW ? '1' : railView || '0');
     } catch {
       /* storage blocked: the view just is not remembered */
     }
@@ -234,7 +235,7 @@ export function Tasks() {
   useEffect(() => {
     if (!activeBoard) return;
     try {
-      localStorage.setItem(ACTIVE_BOARD_KEY, String(activeBoard));
+      wsLocal.setItem(ACTIVE_BOARD_KEY, String(activeBoard));
     } catch {
       /* storage blocked: the board just is not remembered */
     }
@@ -460,7 +461,7 @@ export function Tasks() {
   useEffect(() => {
     if ([...FILTER_PARAM_KEYS, 'archived'].some((k) => params.has(k))) return;
     try {
-      const saved = new URLSearchParams(sessionStorage.getItem(FILTERS_KEY) ?? '');
+      const saved = new URLSearchParams(wsSession.getItem(FILTERS_KEY) ?? '');
       const keys = [...FILTER_PARAM_KEYS, 'archived'].filter((k) => saved.has(k));
       if (!keys.length) return;
       editParams((next) => {
@@ -486,7 +487,7 @@ export function Tasks() {
       const own = new URLSearchParams();
       for (const k of [...FILTER_PARAM_KEYS, 'archived'])
         for (const v of params.getAll(k)) own.append(k, v);
-      sessionStorage.setItem(FILTERS_KEY, own.toString());
+      wsSession.setItem(FILTERS_KEY, own.toString());
     } catch {
       /* storage blocked: the set is just not remembered */
     }

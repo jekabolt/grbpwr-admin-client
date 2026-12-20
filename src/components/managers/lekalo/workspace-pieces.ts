@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { z } from 'zod';
 import { Euler, Matrix4, Quaternion } from 'three';
 import { collarPlacements } from './collar-unit-ids';
@@ -133,7 +134,7 @@ export function readWorkspacePattern(fixture: ShirtFixture): WorkspacePatternGeo
   const guides = fixture.sheetLayers?.guides;
   try {
     const saved = workspacePatternSchema.parse(
-      JSON.parse(localStorage.getItem(workspacePatternKey(fixture)) ?? 'null'),
+      JSON.parse(wsLocal.getItem(workspacePatternKey(fixture)) ?? 'null'),
     );
     if (guides?.length && !saved.layerGuides) return { ...saved, layerGuides: guides };
     return saved;

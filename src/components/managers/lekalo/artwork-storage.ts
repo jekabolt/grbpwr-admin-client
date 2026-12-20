@@ -1,3 +1,4 @@
+import { openWorkspaceDb } from 'lib/workspace/storage';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { getShirtArtworkPieces, type ShirtArtworkImage, type ShirtArtworkPiece } from './artwork';
@@ -26,7 +27,7 @@ async function transact<T>(
   request: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const open = indexedDB.open('lekalo-shirt-artwork', 1);
+    const open = openWorkspaceDb('lekalo-shirt-artwork', 1);
     open.onupgradeneeded = () => {
       const prints = open.result.createObjectStore(storeName, { keyPath: ['scope', 'pieceId'] });
       prints.createIndex('by-scope', 'scope');

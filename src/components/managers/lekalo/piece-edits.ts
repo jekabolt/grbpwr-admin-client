@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { fitGrainInside } from 'lib/pattern-import/semantics/grain-inside';
 import { isPatternSlotKey, type PatternSlotKey } from './pattern-slots';
 import { layerSettings } from './sheet-layers';
@@ -268,7 +269,7 @@ export function readShirtPieceEdits(fixture: ShirtFixture): ShirtPieceEdits {
         };
     }
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(shirtPieceStorageKey(fixture)) ?? '{}');
+    const raw: unknown = JSON.parse(wsLocal.getItem(shirtPieceStorageKey(fixture)) ?? '{}');
     if (!raw || typeof raw !== 'object') return initial;
     return {
       ...initial,

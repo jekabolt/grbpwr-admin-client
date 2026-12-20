@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { useCurrentAccount } from 'components/managers/accounts/utils/hooks';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -114,13 +115,13 @@ const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : 
 export function readCalloutsPrefs(key: string | null): CalloutsPrefs {
   if (!key) return {};
   try {
-    let raw = localStorage.getItem(key);
+    let raw = wsLocal.getItem(key);
     // Безымянный ключ был только у доски — у листа переезжать нечему.
     if (!raw && key.startsWith(`${CALLOUTS_PREFS_KEY}.`)) {
-      const legacy = localStorage.getItem(CALLOUTS_PREFS_KEY);
+      const legacy = wsLocal.getItem(CALLOUTS_PREFS_KEY);
       if (legacy) {
-        localStorage.setItem(key, legacy);
-        localStorage.removeItem(CALLOUTS_PREFS_KEY);
+        wsLocal.setItem(key, legacy);
+        wsLocal.removeItem(CALLOUTS_PREFS_KEY);
         raw = legacy;
       }
     }
@@ -173,10 +174,7 @@ export function useCalloutsPrefs(base: string = CALLOUTS_PREFS_KEY) {
     pending.current = null;
     if (!due) return;
     try {
-      localStorage.setItem(
-        due.key,
-        JSON.stringify({ ...readCalloutsPrefs(due.key), ...due.patch }),
-      );
+      wsLocal.setItem(due.key, JSON.stringify({ ...readCalloutsPrefs(due.key), ...due.patch }));
     } catch {
       // Квота или запрещённое хранилище: раскладка не переживёт перезагрузку, и только.
     }

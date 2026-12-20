@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 // WHAT THE CARD IS STILL OWED BY A PAGE THAT IS GONE. The staging queue and the form live in memory;
 // two writes land only after other writes did, and a reload between the two would lose them silently:
 //
@@ -91,7 +92,7 @@ const removalId = (cardId: number, historyKey: string, operationNumber: number) 
 
 function stored(cardId: number): Owed {
   try {
-    const raw = localStorage.getItem(key(cardId));
+    const raw = wsLocal.getItem(key(cardId));
     return raw ? parsedOwed(JSON.parse(raw) as unknown) : {};
   } catch {
     return {};
@@ -118,8 +119,8 @@ function read(cardId: number): Owed {
 function write(cardId: number, owed: Owed): void {
   try {
     if (owed.fuse || owed.links?.length || owed.stepRemovals?.length)
-      localStorage.setItem(key(cardId), JSON.stringify(owed));
-    else localStorage.removeItem(key(cardId));
+      wsLocal.setItem(key(cardId), JSON.stringify(owed));
+    else wsLocal.removeItem(key(cardId));
     memory.delete(cardId);
   } catch {
     memory.set(cardId, owed);

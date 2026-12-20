@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TechCardFormData } from './schema';
 import { deepEqual } from './useTechCardAutosave';
@@ -197,7 +198,7 @@ function isSnapshot(v: unknown): v is TextSnapshot {
 /** Снимки из localStorage, отфильтрованные: чужой отпечаток формы и «будущая» версия — прочь. */
 export function loadHistory(techCardId: number, currentLockVersion: number): HistoryEntry[] {
   try {
-    const raw = localStorage.getItem(PREFIX + techCardId);
+    const raw = wsLocal.getItem(PREFIX + techCardId);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
@@ -218,7 +219,7 @@ export function loadHistory(techCardId: number, currentLockVersion: number): His
 
 function persistHistory(techCardId: number, entries: HistoryEntry[]) {
   try {
-    localStorage.setItem(PREFIX + techCardId, JSON.stringify(entries.slice(-HISTORY_PERSISTED)));
+    wsLocal.setItem(PREFIX + techCardId, JSON.stringify(entries.slice(-HISTORY_PERSISTED)));
   } catch {
     /* квота или запрещённое хранилище — история в памяти всё равно работает */
   }

@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 // DEV ONLY: canned answers for `/shop`, reached through `components/auth/dev-stub` under
 // `VITE_AUTH_STUB=1`. A production build never imports it.
 //
@@ -9,7 +10,7 @@ import type { Shop, ShopDomain } from 'api/proto-http/admin';
 
 function knob(key: string): string {
   try {
-    return localStorage.getItem(key) ?? '';
+    return wsLocal.getItem(key) ?? '';
   } catch {
     return '';
   }

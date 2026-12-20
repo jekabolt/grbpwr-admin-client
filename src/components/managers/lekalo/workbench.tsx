@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import {
   FinishNumberSetting,
   FinishSettingsDialog,
@@ -959,7 +960,7 @@ function storageKey(fixture: ShirtFixture) {
 function restore(fixture: ShirtFixture): readonly ShirtPlacement[] {
   const initial = initialShirtPlacements(fixture);
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(storageKey(fixture)) ?? 'null');
+    const saved: unknown = JSON.parse(wsLocal.getItem(storageKey(fixture)) ?? 'null');
     if (!Array.isArray(saved) || saved.length !== initial.length) return initial;
     saved.forEach(assertDxfGarmentExplicitRigidPlacementV1);
     const valid = initial.every((source, i) => {
@@ -991,7 +992,7 @@ const fittingEngineItems = Object.entries(SHIRT_FITTING_ENGINES).map(([value, { 
 const poseKey = (modelId: number) => `lekalo:shirt-mannequin-pose:${modelId}`;
 function restoreMannequinPose(modelId: number) {
   try {
-    const saved = localStorage.getItem(poseKey(modelId));
+    const saved = wsLocal.getItem(poseKey(modelId));
     return saved ? parseModelMannequinPoseDocumentV2(saved) : undefined;
   } catch {
     return undefined;
@@ -1250,7 +1251,7 @@ function restoreDesign(fixture: ShirtFixture): ShirtDesign {
     pieceColors: {},
   };
   try {
-    const saved = JSON.parse(localStorage.getItem(designStorageKey(fixture)) ?? 'null');
+    const saved = JSON.parse(wsLocal.getItem(designStorageKey(fixture)) ?? 'null');
     return {
       material: VISUAL_UNCALIBRATED_CLOTH_PRESETS.some(({ id }) => id === saved?.material)
         ? String(saved.material)
@@ -1269,7 +1270,7 @@ function restoreDesign(fixture: ShirtFixture): ShirtDesign {
 function restoreColorways(fixture: ShirtFixture): ShirtColorways {
   try {
     const saved = shirtColorwaysSchema.safeParse(
-      JSON.parse(localStorage.getItem(colorwaysStorageKey(fixture)) ?? 'null'),
+      JSON.parse(wsLocal.getItem(colorwaysStorageKey(fixture)) ?? 'null'),
     );
     if (saved.success) return saved.data;
   } catch {
@@ -3094,8 +3095,8 @@ function ShirtWorkbench({
   useEffect(() => {
     if (!persistentLayout) return;
     try {
-      if (localStorage.getItem(tableLayoutKey) !== persistentLayout)
-        localStorage.setItem(tableLayoutKey, persistentLayout);
+      if (wsLocal.getItem(tableLayoutKey) !== persistentLayout)
+        wsLocal.setItem(tableLayoutKey, persistentLayout);
     } catch (reason) {
       setError(true);
       setMessage(reason instanceof Error ? reason.message : String(reason));
@@ -5385,7 +5386,7 @@ function ShirtWorkbench({
       (active.unfastened ?? []).join(',') !== (design.unfastened ?? []).join(',');
     try {
       recordChange(colorways, next, (value) => {
-        localStorage.setItem(colorwaysStorageKey(fixture), JSON.stringify(value));
+        wsLocal.setItem(colorwaysStorageKey(fixture), JSON.stringify(value));
         setColorways(value);
         setError(false);
         if (requiresFit) {
@@ -7024,7 +7025,7 @@ function ShirtWorkbench({
   const recordPieceEdits = useValueHistory<typeof pieceEdits>(
     designHistory.record,
     (key, value) => {
-      localStorage.setItem(key, JSON.stringify(value));
+      wsLocal.setItem(key, JSON.stringify(value));
       discardFitting();
       setPieceEdits(value);
       setError(false);
@@ -7063,7 +7064,7 @@ function ShirtWorkbench({
         'canvasLabel' in changes
       ) {
         recordChange(pieceEdits, next, (value) => {
-          localStorage.setItem(shirtPieceStorageKey(baseFixture), JSON.stringify(value));
+          wsLocal.setItem(shirtPieceStorageKey(baseFixture), JSON.stringify(value));
           setPieceEdits(value);
         });
       } else {
@@ -7133,7 +7134,7 @@ function ShirtWorkbench({
       next,
     );
     recordChange(fasteners, next, (value) => {
-      localStorage.setItem(fastenersKey(baseFixture), JSON.stringify(value));
+      wsLocal.setItem(fastenersKey(baseFixture), JSON.stringify(value));
       setFasteners(value);
       discardFitting();
     });
@@ -7175,9 +7176,9 @@ function ShirtWorkbench({
       { seams: customSeams, index: selectedIndex, mode: seamMode, edits: pieceEdits },
       { seams: next, index: targetIndex, mode: 'single' as const, edits: edited },
       (value) => {
-        localStorage.setItem(shirtSeamStorageKey(baseFixture), JSON.stringify(value.seams));
+        wsLocal.setItem(shirtSeamStorageKey(baseFixture), JSON.stringify(value.seams));
         if (edited !== pieceEdits) {
-          localStorage.setItem(shirtPieceStorageKey(baseFixture), JSON.stringify(value.edits));
+          wsLocal.setItem(shirtPieceStorageKey(baseFixture), JSON.stringify(value.edits));
           setPieceEdits(value.edits);
         }
         if (!liveCommit) {
@@ -7208,7 +7209,7 @@ function ShirtWorkbench({
       }
     const key = skippedSeamIdsKey(sourceFixture);
     recordChange(requestedSkips, [...ids], (value) => {
-      localStorage.setItem(key, JSON.stringify(value));
+      wsLocal.setItem(key, JSON.stringify(value));
       setRequestedSkips(value);
       discardFitting();
       setError(false);
@@ -9411,7 +9412,7 @@ function ShirtWorkbench({
     const fittingChanged =
       JSON.stringify(fittingMarks(patternMarks)) !== JSON.stringify(fittingMarks(next));
     recordChange(patternMarks, next, (value) => {
-      localStorage.setItem(patternMarksKey(baseFixture), JSON.stringify(value));
+      wsLocal.setItem(patternMarksKey(baseFixture), JSON.stringify(value));
       setPatternMarks(value);
       if (fittingChanged) discardFitting();
     });
@@ -9688,7 +9689,7 @@ function ShirtWorkbench({
     const rangeBefore = sizeRange && {
       saved: sizeRangeEdits,
       updates: sizeRange.updates.map(([key]) => {
-        const stored = localStorage.getItem(key);
+        const stored = wsLocal.getItem(key);
         return [key, stored === null ? undefined : JSON.parse(stored)] as const;
       }),
     };
@@ -9778,16 +9779,16 @@ function ShirtWorkbench({
             [elasticKey(identity), value.elastic],
           );
         }
-        const saved = entries.map(([name]) => [name, localStorage.getItem(name)] as const);
+        const saved = entries.map(([name]) => [name, wsLocal.getItem(name)] as const);
         try {
           for (const [name, data] of entries) {
-            if (data === undefined) localStorage.removeItem(name);
-            else localStorage.setItem(name, JSON.stringify(data));
+            if (data === undefined) wsLocal.removeItem(name);
+            else wsLocal.setItem(name, JSON.stringify(data));
           }
         } catch (reason) {
           saved.forEach(([name, data]) => {
-            if (data === null) localStorage.removeItem(name);
-            else localStorage.setItem(name, data);
+            if (data === null) wsLocal.removeItem(name);
+            else wsLocal.setItem(name, data);
           });
           throw reason;
         }
@@ -9876,7 +9877,7 @@ function ShirtWorkbench({
     for (const operation of accepted) projectElastic(dartFixture, patternMarks, operation);
     const key = elasticKey(shirtWorkspaceIdentity(sourceFixture));
     recordChange(elasticOperations, accepted, (value) => {
-      localStorage.setItem(key, JSON.stringify(value));
+      wsLocal.setItem(key, JSON.stringify(value));
       setElasticOperations(value);
       discardFitting();
     });
@@ -9895,7 +9896,7 @@ function ShirtWorkbench({
     applyShirtDarts(dartBaseFixture, accepted, true);
     const key = shirtDartsKey(shirtWorkspaceIdentity(sourceFixture));
     recordChange(darts, accepted, (value) => {
-      localStorage.setItem(key, JSON.stringify(value));
+      wsLocal.setItem(key, JSON.stringify(value));
       setDarts(value);
       discardFitting();
     });
@@ -10231,7 +10232,7 @@ function ShirtWorkbench({
   function writeDraftSheets(next: DraftSheet[]) {
     const key = draftSheetsKey(shirtWorkspaceIdentity(sourceFixture));
     recordChange(draftSheets, next, (value) => {
-      localStorage.setItem(key, JSON.stringify(value));
+      wsLocal.setItem(key, JSON.stringify(value));
       setDraftSheets(value);
     });
   }
@@ -11845,7 +11846,7 @@ function ShirtWorkbench({
 
   function writeSurfaceMeasurements(next: readonly ShirtSurfaceMeasurement[]) {
     recordChange(surfaceMeasurements, next, (value) => {
-      localStorage.setItem(surfaceMeasurementsKey(baseFixture), JSON.stringify(value));
+      wsLocal.setItem(surfaceMeasurementsKey(baseFixture), JSON.stringify(value));
       setSurfaceMeasurements(value);
     });
   }
@@ -11854,7 +11855,7 @@ function ShirtWorkbench({
     if (!verdict.success)
       throw new Error(verdict.error.issues[0]?.message ?? 'Check the measurement details.');
     recordChange(pointsOfMeasure, verdict.data, (value) => {
-      localStorage.setItem(shirtPomsKey(baseFixture), JSON.stringify(value));
+      wsLocal.setItem(shirtPomsKey(baseFixture), JSON.stringify(value));
       setPointsOfMeasure(value);
     });
   }
@@ -11862,7 +11863,7 @@ function ShirtWorkbench({
   function writeMeasurementSpec(next: ShirtMeasurementSpec) {
     const value = shirtMeasurementSpecSchema.parse(next);
     recordChange(measurementSpec, value, (spec) => {
-      localStorage.setItem(shirtMeasurementSpecKey(baseFixture), JSON.stringify(spec));
+      wsLocal.setItem(shirtMeasurementSpecKey(baseFixture), JSON.stringify(spec));
       setMeasurementSpec(spec);
     });
   }
@@ -11880,13 +11881,13 @@ function ShirtWorkbench({
     const rowsKey = shirtPomsKey(baseFixture);
     const specKey = shirtMeasurementSpecKey(baseFixture);
     recordChange(previous, next, ({ rows, spec }) => {
-      const prior = localStorage.getItem(rowsKey);
-      localStorage.setItem(rowsKey, JSON.stringify(rows));
+      const prior = wsLocal.getItem(rowsKey);
+      wsLocal.setItem(rowsKey, JSON.stringify(rows));
       try {
-        localStorage.setItem(specKey, JSON.stringify(spec));
+        wsLocal.setItem(specKey, JSON.stringify(spec));
       } catch (reason) {
-        if (prior === null) localStorage.removeItem(rowsKey);
-        else localStorage.setItem(rowsKey, prior);
+        if (prior === null) wsLocal.removeItem(rowsKey);
+        else wsLocal.setItem(rowsKey, prior);
         throw reason;
       }
       setPointsOfMeasure(rows);
@@ -11899,8 +11900,8 @@ function ShirtWorkbench({
     if (!verdict.success) throw new Error(verdict.error.issues[0]?.message ?? 'Check the callout.');
     recordChange(authoredCallouts, verdict.data, (rows: ShirtCallout[] | undefined) => {
       const key = shirtCalloutsKey(baseFixture);
-      if (rows === undefined) localStorage.removeItem(key);
-      else localStorage.setItem(key, JSON.stringify(rows));
+      if (rows === undefined) wsLocal.removeItem(key);
+      else wsLocal.setItem(key, JSON.stringify(rows));
       setAuthoredCallouts(rows);
     });
     if (activeCallout && !verdict.data.some(({ id }) => id === activeCallout)) {
@@ -12368,7 +12369,7 @@ function ShirtWorkbench({
           [shirtCalloutsKey(replacement), snapshot.callouts],
         ];
         for (const [key, value] of entries)
-          if (value !== undefined) localStorage.setItem(key, JSON.stringify(value));
+          if (value !== undefined) wsLocal.setItem(key, JSON.stringify(value));
       }
       const edited = applyShirtPieceEdits(replacement, edits);
       const construction = readShirtConstructionEdits(edited);
@@ -12517,7 +12518,7 @@ function ShirtWorkbench({
 
   function save() {
     try {
-      if (persistentLayout) localStorage.setItem(tableLayoutKey, persistentLayout);
+      if (persistentLayout) wsLocal.setItem(tableLayoutKey, persistentLayout);
       if (draft.placements) {
         const placements = draft.placements.map((piece) => {
           const normalize = (value: number) => (value === 0 ? 0 : value);
@@ -12542,7 +12543,7 @@ function ShirtWorkbench({
           };
         });
         placements.forEach(assertDxfGarmentExplicitRigidPlacementV1);
-        localStorage.setItem(storageKey(fixture), JSON.stringify(placements));
+        wsLocal.setItem(storageKey(fixture), JSON.stringify(placements));
         setPlacement(placements);
       }
       setError(false);
@@ -12603,7 +12604,7 @@ function ShirtWorkbench({
     if (!priorPose || !pose.binding) return;
     if (savePose) {
       try {
-        localStorage.setItem(
+        wsLocal.setItem(
           poseKey(modelId),
           encodeModelMannequinPoseDocumentV2(pose.binding.document),
         );
@@ -12642,14 +12643,14 @@ function ShirtWorkbench({
         { binding: referencePose, placements: original },
         { binding, placements: staged },
         (value) => {
-          const previous = localStorage.getItem(poseKey);
-          if (value.binding) localStorage.setItem(poseKey, JSON.stringify(value.binding));
-          else localStorage.removeItem(poseKey);
+          const previous = wsLocal.getItem(poseKey);
+          if (value.binding) wsLocal.setItem(poseKey, JSON.stringify(value.binding));
+          else wsLocal.removeItem(poseKey);
           try {
-            localStorage.setItem(storageKey(fixture), JSON.stringify(value.placements));
+            wsLocal.setItem(storageKey(fixture), JSON.stringify(value.placements));
           } catch (reason) {
-            if (previous === null) localStorage.removeItem(poseKey);
-            else localStorage.setItem(poseKey, previous);
+            if (previous === null) wsLocal.removeItem(poseKey);
+            else wsLocal.setItem(poseKey, previous);
             throw reason;
           }
           discardFitting();
@@ -12687,8 +12688,8 @@ function ShirtWorkbench({
     try {
       recordChange(referencePose, undefined, (value) => {
         const key = shirtReferenceKey(fixture);
-        if (value) localStorage.setItem(key, JSON.stringify(value));
-        else localStorage.removeItem(key);
+        if (value) wsLocal.setItem(key, JSON.stringify(value));
+        else wsLocal.removeItem(key);
         setReferencePose(value);
         discardFitting();
       });

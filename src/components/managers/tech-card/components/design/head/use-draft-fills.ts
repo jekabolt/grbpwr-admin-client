@@ -1,3 +1,4 @@
+import { wsKey, wsLocal } from 'lib/workspace/storage';
 import type { common_DesignRun } from 'api/proto-http/admin';
 import { notify } from 'lib/stores/store';
 import { useLayoutEffect } from 'react';
@@ -364,7 +365,7 @@ type StoredDismissed = { token: AnswerToken; list: Dismissal[] };
 function readFillsBlob(card: number): Fill[] {
   if (!(card > 0)) return [];
   try {
-    const raw = localStorage.getItem(fillsKey(card));
+    const raw = wsLocal.getItem(fillsKey(card));
     if (!raw) return [];
     const parsed = JSON.parse(raw) as { v?: unknown; owner?: unknown; fills?: unknown } | null;
     if (!parsed || parsed.v !== 1 || parsed.owner !== card || !Array.isArray(parsed.fills))
@@ -379,7 +380,7 @@ function readFillsBlob(card: number): Fill[] {
 function readDismissedBlob(card: number): StoredDismissed | null {
   if (!(card > 0)) return null;
   try {
-    const raw = localStorage.getItem(dismissedKey(card));
+    const raw = wsLocal.getItem(dismissedKey(card));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as {
       v?: unknown;
@@ -459,15 +460,15 @@ function answerFresh(card: number): void {
 
 /** Журнал — под ключ как есть (пустой — ключ снят); возвращает положенное. Бросает, что бросит `setItem`. */
 function putFills(card: number, list: Fill[]): Fill[] {
-  if (!list.length) localStorage.removeItem(fillsKey(card));
-  else localStorage.setItem(fillsKey(card), JSON.stringify({ v: 1, owner: card, fills: list }));
+  if (!list.length) wsLocal.removeItem(fillsKey(card));
+  else wsLocal.setItem(fillsKey(card), JSON.stringify({ v: 1, owner: card, fills: list }));
   return list;
 }
 
 /** Отказы — под ключ как есть, с меткой; возвращает положенное. Бросает, что бросит `setItem`. */
 function putDismissed(card: number, d: StoredDismissed): Dismissal[] {
   const blob = { v: 1, owner: card, token: d.token, list: d.list };
-  localStorage.setItem(dismissedKey(card), JSON.stringify(blob));
+  wsLocal.setItem(dismissedKey(card), JSON.stringify(blob));
   return d.list;
 }
 
@@ -1006,8 +1007,8 @@ export function useCardMemory(techCardId: number): CardMemory {
     // ЧУЖАЯ ЗАПИСЬ — В ПАМЯТЬ (ревью O-39): событие `storage` приходит только из ДРУГОЙ вкладки,
     // и только ключи ЭТОЙ карточки будят её память; `null` (хранилище очищено) не в счёт.
     const onStorage = (e: StorageEvent) => {
-      if (e.key === fillsKey(techCardId)) st.refresh(techCardId, 'fills');
-      else if (e.key === dismissedKey(techCardId)) st.refresh(techCardId, 'dismissed');
+      if (e.key === wsKey(fillsKey(techCardId))) st.refresh(techCardId, 'fills');
+      else if (e.key === wsKey(dismissedKey(techCardId))) st.refresh(techCardId, 'dismissed');
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);

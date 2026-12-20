@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import type {
   GetDesignBandResponse,
   common_DesignPicture,
@@ -71,14 +72,14 @@ function claimAutoApply(runId: number): boolean {
   claimed.add(runId);
   let ids: number[] = [];
   try {
-    const v = JSON.parse(window.localStorage.getItem(AUTO_KEY) || '[]') as unknown;
+    const v = JSON.parse(wsLocal.getItem(AUTO_KEY) || '[]') as unknown;
     if (Array.isArray(v)) ids = v.map(Number).filter((n) => n > 0);
   } catch {
     /* no storage — the press below still happens once in this mount */
   }
   if (ids.includes(runId)) return false;
   try {
-    window.localStorage.setItem(AUTO_KEY, JSON.stringify([...ids, runId].slice(-200)));
+    wsLocal.setItem(AUTO_KEY, JSON.stringify([...ids, runId].slice(-200)));
   } catch {
     /* best effort */
   }

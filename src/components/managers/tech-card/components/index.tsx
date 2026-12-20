@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 {
   /* «concept & construction description» ПЕРЕЕХАЛ В STUDIO ЦЕЛИКОМ.
                   Он ушёл туда не ради симметрии с прототипом, а потому что там из выносок карточки
@@ -362,12 +363,8 @@ function forgetLocalDrafts() {
   if (localDraftsForgotten) return;
   localDraftsForgotten = true;
   try {
-    const stale: string[] = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key?.startsWith(LOCAL_DRAFT_PREFIX)) stale.push(key);
-    }
-    stale.forEach((key) => localStorage.removeItem(key));
+    const stale = wsLocal.keys(LOCAL_DRAFT_PREFIX);
+    stale.forEach((key) => wsLocal.removeItem(key));
   } catch {
     /* a private window or blocked storage — nothing to forget, nothing to break */
   }

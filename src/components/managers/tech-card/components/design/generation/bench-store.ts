@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { useSyncExternalStore } from 'react';
 
 /**
@@ -164,7 +165,7 @@ const choices = new Map<string, number>();
 
 function storedChoice(card: number, kind: BenchKind): number {
   try {
-    const raw = window.localStorage.getItem(CHOICE_KEY(card, kind));
+    const raw = wsLocal.getItem(CHOICE_KEY(card, kind));
     const id = raw ? Number(raw) : 0;
     return Number.isInteger(id) && id > 0 ? id : 0;
   } catch {
@@ -191,8 +192,8 @@ function writeChoice(card: number, runId: number, kind: BenchKind) {
   if (!card || readChoice(card, kind) === runId) return;
   choices.set(`${kind}:${card}`, runId);
   try {
-    if (runId > 0) window.localStorage.setItem(CHOICE_KEY(card, kind), String(runId));
-    else window.localStorage.removeItem(CHOICE_KEY(card, kind));
+    if (runId > 0) wsLocal.setItem(CHOICE_KEY(card, kind), String(runId));
+    else wsLocal.removeItem(CHOICE_KEY(card, kind));
   } catch {
     // Storage refused: the choice still holds for this page.
   }

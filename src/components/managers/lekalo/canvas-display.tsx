@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { useEffect, useState } from 'react';
 import { Button, ToggleSwitch } from 'ui';
 import { foldDartOutline } from './dart-fold';
@@ -43,7 +44,7 @@ function restoreToggles<Key extends string>(
 
 function readCanvasViewOptions(): CanvasViewOptions {
   try {
-    const saved = JSON.parse(localStorage.getItem(viewOptionsKey) ?? 'null') as Partial<CanvasViewOptions> | null;
+    const saved = JSON.parse(wsLocal.getItem(viewOptionsKey) ?? 'null') as Partial<CanvasViewOptions> | null;
     return {
       display: restoreToggles(initialCanvasDisplay, saved?.display),
       finishView: restoreToggles(initialFinishView, saved?.finishView),
@@ -58,7 +59,7 @@ export function useCanvasViewOptions() {
   const [options, setOptions] = useState(readCanvasViewOptions);
   useEffect(() => {
     try {
-      localStorage.setItem(viewOptionsKey, JSON.stringify(options));
+      wsLocal.setItem(viewOptionsKey, JSON.stringify(options));
     } catch {
       // The canvas settings still work when browser storage is unavailable.
     }
