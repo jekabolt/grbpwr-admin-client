@@ -13,7 +13,6 @@ import {
   Loader,
   PersonName,
   Placeholder,
-  Row,
   Section,
   Text,
 } from 'ui';
@@ -429,11 +428,17 @@ export function WorkspacePeople({
         sheet
         onConfirm={() => leaving && leave(leaving)}
       >
+        {/* as the profile mockup: the team's mark · its name · the role the caller gives up */}
         {leaving && (
-          <>
-            <Row label='you' value={leaving.email} />
-            <Row label='access' value='none' tone='error' />
-          </>
+          <span className='flex min-w-0 items-center gap-2 py-1'>
+            <Avatar name={teamName} size={20} />
+            <Text component='span' className='min-w-0 truncate'>
+              {teamName}
+            </Text>
+            <Text component='span' variant='label'>
+              {zoneWord(leaving, sections)}
+            </Text>
+          </span>
         )}
       </ConfirmationModal>
     </Section>
