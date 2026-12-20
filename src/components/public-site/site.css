@@ -171,7 +171,7 @@
     order: 1;
   }
 
-  .lk-site .lk-header .lk-nav-toggle {
+  .lk-site .lk-header button.lk-nav-toggle {
     display: inline-flex;
     padding-inline: 10px 12px;
     cursor: pointer;
