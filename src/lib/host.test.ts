@@ -6,6 +6,7 @@ import {
   knownBase,
   resolveHost,
   rootUrl,
+  routingForHost,
   safeNext,
   teamUrl,
   titleForHost,
@@ -83,7 +84,7 @@ describe('knownBase', () => {
 describe('titleForHost', () => {
   it('uses the lekalo product name on every lekalo host', () => {
     expect(titleForHost(resolveHost(BASE, BASE, ''), 'GRBPWR')).toBe('lekalo');
-    expect(titleForHost(hostForPath(resolveHost(BASE, BASE, ''), '/team/main'), 'GRBPWR')).toBe(
+    expect(titleForHost(hostForPath(resolveHost(BASE, BASE, ''), '/acme/main'), 'GRBPWR')).toBe(
       'lekalo',
     );
   });
@@ -95,6 +96,86 @@ describe('titleForHost', () => {
 
 describe('path workspace', () => {
   const root = resolveHost(BASE, BASE, '');
+
+  const legacyPaths = [
+    '/',
+    '/main',
+    '/tech-cards/12',
+    '/settings',
+    '/login',
+    '/p/abc',
+    '/ui-kit',
+    '/grbpwr/main',
+  ];
+
+  const legacyHosts = [
+    ['admin.grbpwr.com', BASE],
+    ['admin.beta.grbpwr.com', BASE],
+    ['localhost', BASE],
+    ['grbpwr-admin-git-one-address.vercel.app', BASE],
+    ['beta.lekalo.studio', ''],
+  ];
+
+  it.each(
+    legacyHosts.flatMap(([hostname, base]) => legacyPaths.map((path) => [hostname, base, path])),
+  )('keeps legacy host %s with base %s on the admin tree at %s', (hostname, base, pathname) => {
+    const routing = routingForHost(resolveHost(hostname, base, 'grbpwr'), pathname);
+    expect(routing).toEqual({
+      host: { kind: 'legacy', slug: 'grbpwr', base },
+      routeTree: 'admin',
+      pathname,
+    });
+    expect(routing.basename).toBeUndefined();
+  });
+
+  it.each([
+    ['/', { host: { kind: 'root', slug: '', base: BASE }, routeTree: 'global', pathname: '/' }],
+    [
+      '/main',
+      {
+        host: { kind: 'team', slug: 'main', base: BASE },
+        routeTree: 'admin',
+        basename: '/main',
+        pathname: '/',
+      },
+    ],
+    [
+      '/tech-cards/12',
+      {
+        host: { kind: 'team', slug: 'tech-cards', base: BASE },
+        routeTree: 'admin',
+        basename: '/tech-cards',
+        pathname: '/12',
+      },
+    ],
+    [
+      '/settings',
+      { host: { kind: 'root', slug: '', base: BASE }, routeTree: 'global', pathname: '/settings' },
+    ],
+    [
+      '/login',
+      { host: { kind: 'root', slug: '', base: BASE }, routeTree: 'global', pathname: '/login' },
+    ],
+    [
+      '/p/abc',
+      { host: { kind: 'root', slug: '', base: BASE }, routeTree: 'global', pathname: '/p/abc' },
+    ],
+    [
+      '/ui-kit',
+      { host: { kind: 'root', slug: '', base: BASE }, routeTree: 'global', pathname: '/ui-kit' },
+    ],
+    [
+      '/grbpwr/main',
+      {
+        host: { kind: 'team', slug: 'grbpwr', base: BASE },
+        routeTree: 'admin',
+        basename: '/grbpwr',
+        pathname: '/main',
+      },
+    ],
+  ] as const)('keeps configured root routing for %s', (pathname, want) => {
+    expect(routingForHost(root, pathname)).toEqual(want);
+  });
 
   it('takes workspace identity from the path, including reserved grbpwr', () => {
     expect(hostForPath(root, '/grbpwr/main')).toEqual({
@@ -120,6 +201,11 @@ describe('path workspace', () => {
     expect(workspacePath('tasks?mine=1', 'acme-co')).toBe('/acme-co/tasks?mine=1');
     expect(teamUrl('acme-co', '/tasks', root)).toBe(`https://${BASE}/acme-co/tasks`);
     expect(rootUrl('/login', root)).toBe(`https://${BASE}/login`);
+  });
+
+  it('keeps router-bypassing paths unprefixed on a legacy host', () => {
+    const legacy = resolveHost('admin.grbpwr.com', BASE, 'grbpwr');
+    expect(workspacePath('/tasks', 'grbpwr', legacy)).toBe('/tasks');
   });
 });
 

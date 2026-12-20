@@ -1,7 +1,9 @@
 import { classifyPathname, isWorkspaceSlug } from 'constants/routes';
 
-// Which product this tab is. The host distinguishes the root product from the operator console;
-// the first path segment distinguishes a workspace from a global page on the root product.
+// Which product this tab is, read from its address. Path-based workspaces exist only on the root
+// of a configured base. Any other address is legacy: admin[.beta].grbpwr.com, localhost, preview
+// aliases, and every host when no base is configured. A legacy tab keeps the admin at `/` for the
+// default team and behaves exactly as it did before path-based workspaces existed.
 
 export type HostKind = 'root' | 'console' | 'team' | 'legacy';
 
@@ -11,6 +13,17 @@ export interface HostInfo {
   slug: string;
   /** The lekalo base domain ('' when the build has none). */
   base: string;
+}
+
+export type RouteTree = 'admin' | 'console' | 'global';
+
+export interface HostRouting {
+  host: HostInfo;
+  routeTree: RouteTree;
+  /** BrowserRouter basename. Absent for global, console, and legacy routes. */
+  basename?: string;
+  /** Path seen by route-local boot logic after the optional workspace basename. */
+  pathname: string;
 }
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
@@ -33,13 +46,31 @@ export function resolveHost(hostname: string, base: string, defaultTeam: string)
   return legacy;
 }
 
-/** Applies one-origin path routing to host information. The console remains host-scoped. */
+/** The single host/path decision: only a configured base root reads a workspace from the path. */
+export function routingForHost(host: HostInfo, pathname: string): HostRouting {
+  const pagePathname = pathname || '/';
+  if (host.kind === 'console') {
+    return { host, routeTree: 'console', pathname: pagePathname };
+  }
+  if (host.kind !== 'root') {
+    return { host, routeTree: 'admin', pathname: pagePathname };
+  }
+
+  const route = classifyPathname(pagePathname);
+  if (route.kind === 'global') {
+    return { host, routeTree: 'global', pathname: pagePathname };
+  }
+  return {
+    host: { kind: 'team', slug: route.slug, base: host.base },
+    routeTree: 'admin',
+    basename: `/${route.slug}`,
+    pathname: route.pathname,
+  };
+}
+
+/** Applies the shared host/path routing decision and returns its host identity. */
 export function hostForPath(host: HostInfo, pathname: string): HostInfo {
-  if (host.kind === 'console') return host;
-  const route = classifyPathname(pathname);
-  if (route.kind === 'workspace') return { kind: 'team', slug: route.slug, base: host.base };
-  if (host.kind === 'team') return { kind: 'root', slug: '', base: host.base };
-  return host;
+  return routingForHost(host, pathname).host;
 }
 
 // The product's own base domains, longest first: `beta.lekalo.studio` is the beta root, never the
@@ -58,13 +89,13 @@ function currentHostname(): string {
   return typeof window === 'undefined' ? '' : String(window.location.hostname ?? '');
 }
 
-let cached: HostInfo | null = null;
+let cached: HostRouting | null = null;
 
-/** The host and route workspace of this tab. A workspace switch performs a page navigation. */
-export function currentHost(): HostInfo {
+/** The host, route tree, and optional workspace basename of this tab. */
+export function currentRouting(): HostRouting {
   if (!cached) {
     const hostname = currentHostname();
-    cached = hostForPath(
+    cached = routingForHost(
       resolveHost(
         hostname,
         String(import.meta.env.VITE_BASE_DOMAIN || knownBase(hostname)),
@@ -74,6 +105,11 @@ export function currentHost(): HostInfo {
     );
   }
   return cached;
+}
+
+/** The host and route workspace of this tab. A workspace switch performs a page navigation. */
+export function currentHost(): HostInfo {
+  return currentRouting().host;
 }
 
 export function useHost(): HostInfo {
@@ -99,15 +135,20 @@ function origin(h: HostInfo): string {
   return h.base ? `${protocol()}//${h.base}` : '';
 }
 
-/** A router-bypassing workspace path on the current origin. */
-export function workspacePath(path = '/', slug = currentHost().slug): string {
+/** A router-bypassing workspace path on the current origin. Legacy routes stay at the root. */
+export function workspacePath(
+  path = '/',
+  slug = currentHost().slug,
+  h: HostInfo = currentHost(),
+): string {
   const suffix = path.startsWith('/') ? path : `/${path}`;
+  if (h.kind === 'legacy' && slug === h.slug) return suffix;
   return slug ? `/${slug}${suffix}` : suffix;
 }
 
 /** A team's path on this same origin. */
 export function teamUrl(slug: string, path = '/', h: HostInfo = currentHost()): string {
-  return `${origin(h)}${workspacePath(path, slug)}`;
+  return `${origin(h)}${workspacePath(path, slug, h)}`;
 }
 
 /** A workspace slug accepted by the server. */

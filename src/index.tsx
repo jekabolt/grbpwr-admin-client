@@ -9,7 +9,6 @@ import { CustomerPage } from 'components/managers/customer-support';
 import { Shipping } from 'components/managers/shipping';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import {
-  classifyPathname,
   GLOBAL_DEV_ROUTES,
   GLOBAL_ROUTES,
   LEGACY_PROTECTED_REDIRECTS,
@@ -28,7 +27,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom
 import { TooltipProvider } from 'ui';
 import { FileDropLayer } from 'components/managers/files/components/drop-overlay';
 import { Layout } from 'components/shell/layout';
-import { currentHost, titleForHost } from 'lib/host';
+import { currentRouting, titleForHost } from 'lib/host';
 import { EntryGuard, FeatureGuard, WorkspaceProvider } from 'lib/workspace/provider';
 import { SectionGuard } from 'lib/workspace/section-guard';
 import './global.css';
@@ -70,13 +69,8 @@ function isStaleChunkError(e: unknown): boolean {
   );
 }
 
-const BOOT_ROUTE = classifyPathname(typeof window === 'undefined' ? '/' : window.location.pathname);
-const BOOT_PATHNAME =
-  BOOT_ROUTE.kind === 'workspace'
-    ? BOOT_ROUTE.pathname
-    : typeof window === 'undefined'
-      ? '/'
-      : window.location.pathname;
+const BOOT_ROUTING = currentRouting();
+const BOOT_PATHNAME = BOOT_ROUTING.pathname;
 
 // A fresh load of the new-note page: keys typed before its chunk arrives go into the note.
 if (BOOT_PATHNAME === ROUTES.fileNewNote) {
@@ -345,7 +339,7 @@ const PrintSmokePage = lazyRoute(() =>
 
 // Lekalo hosts (design §4): the root host is only sign-up / log-in, the console host is the
 // operator shell, a team host is this admin plus its own log-in, hand-off and invite pages.
-const HOST = currentHost();
+const HOST = BOOT_ROUTING.host;
 const HOST_KIND = HOST.kind;
 document.title = titleForHost(HOST, document.title);
 const RootApp = lazyRoute(() => import('components/auth/root-app'));
@@ -472,14 +466,14 @@ const ProtectedBare = () => (
   </ProtectedRoute>
 );
 
-const GlobalRoutes = () => (
-  <Routes>
+const standaloneRouteElements = (includeAssemblyCarrier: boolean) => (
+  <>
     <Route path={GLOBAL_ROUTES.patternViewer} element={<PatternViewerPage />} />
     <Route path={GLOBAL_ROUTES.runPackViewer} element={<RunPackViewerPage />} />
     <Route path={GLOBAL_ROUTES.publicFile} element={<FileShareViewerPage />} />
     <Route path={GLOBAL_ROUTES.publicFolder} element={<FolderShareViewerPage />} />
     <Route path={GLOBAL_ROUTES.uiKit} element={<UiKitPage />} />
-    {import.meta.env.DEV && AssemblyCarrierDevPage ? (
+    {includeAssemblyCarrier && import.meta.env.DEV && AssemblyCarrierDevPage ? (
       <Route path={GLOBAL_DEV_ROUTES.assemblyCarrier} element={<AssemblyCarrierDevPage />} />
     ) : null}
     {import.meta.env.DEV && (
@@ -526,6 +520,12 @@ const GlobalRoutes = () => (
         element={ModelCardListDevPage ? <ModelCardListDevPage /> : null}
       />
     )}
+  </>
+);
+
+const GlobalRoutes = () => (
+  <Routes>
+    {standaloneRouteElements(true)}
     <Route path='*' element={<RootApp />} />
   </Routes>
 );
@@ -533,9 +533,9 @@ const GlobalRoutes = () => (
 // Global pages and workspace pages share the root host; only the console remains host-scoped.
 const HostRoutes = ({ children }: { children: ReactNode }) => (
   <Suspense fallback={<LoadingFallback />}>
-    {HOST_KIND === 'console' ? (
+    {BOOT_ROUTING.routeTree === 'console' ? (
       <ConsoleApp home={<ConsoleHome />} aiProviders={<ConsoleAiProviders />} />
-    ) : BOOT_ROUTE.kind === 'global' ? (
+    ) : BOOT_ROUTING.routeTree === 'global' ? (
       <GlobalRoutes />
     ) : (
       children
@@ -557,13 +557,7 @@ const app = (
     >
       <ContextProvider>
         <QueryClientProvider client={queryClient}>
-          <BrowserRouter
-            basename={
-              HOST_KIND !== 'console' && BOOT_ROUTE.kind === 'workspace'
-                ? `/${BOOT_ROUTE.slug}`
-                : undefined
-            }
-          >
+          <BrowserRouter basename={BOOT_ROUTING.basename}>
             {/* One drag placeholder for the whole app: screens register targets (lib/file-drop). */}
             <FileDropLayer />
             <HostRoutes>
@@ -595,6 +589,12 @@ const app = (
                     <Route index element={<Navigate to={ROUTES.main} replace />} />
                   )}
                   <Route path={ROUTES.main} element={<AnalyticsHome />} />
+                  {HOST_KIND === 'legacy' && import.meta.env.DEV && AssemblyCarrierDevPage ? (
+                    <Route
+                      path={GLOBAL_DEV_ROUTES.assemblyCarrier}
+                      element={<AssemblyCarrierDevPage />}
+                    />
+                  ) : null}
                   {/* Media lives in the one library now: old links land on its pictures. */}
                   <Route
                     path={ROUTES.media}
@@ -736,6 +736,7 @@ const app = (
                   <Route path={ROUTES.productionRunPrint} element={<RunPackPrint />} />
                   <Route path={ROUTES.orderInvoice} element={<OrderInvoicePrint />} />
                 </Route>
+                {HOST_KIND === 'legacy' ? standaloneRouteElements(false) : null}
               </Routes>
             </HostRoutes>
           </BrowserRouter>
