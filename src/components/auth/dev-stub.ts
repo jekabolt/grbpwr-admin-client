@@ -106,8 +106,7 @@ function refuse(status: number, message: string): never {
   throw Object.assign(new Error(message), { status });
 }
 
-// the server's rule: every hand-off is issued to the browser that asked and spent only with its
-// verifier (platformauth: IssueHandoff, VerifyEmail, AcceptInvite, EnterTeam, IssueRootSignInCode)
+// Operator entry and provider sign-in require a browser verifier.
 function needVerifier(req: Record<string, unknown>): void {
   if (!validVerifier(req.verifier)) refuse(400, 'invalid code');
 }
@@ -198,11 +197,6 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       if (String(req.login ?? '').includes('deleted'))
         return { accountDeletedUntil: new Date(Date.now() + 29 * 86_400_000).toISOString() };
       if (req.password === 'toomany') refuse(429, 'too many attempts');
-      // the right password, not a member of this team (stub.card=old → the older server's refusal)
-      if (req.password === 'notmember' && req.target === 'SIGN_IN_TARGET_TEAM') {
-        if (knob('stub.card') === 'old') refuse(401, 'not authenticated');
-        refuse(403, 'not_member');
-      }
       // stub.secondStep=code|setup → the console answers a ticket (switch on); unset = a token
       if (req.target === 'SIGN_IN_TARGET_CONSOLE' && knob('stub.secondStep'))
         return {

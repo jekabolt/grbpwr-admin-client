@@ -142,7 +142,6 @@ function JoinInvite({ token }: { token: string }) {
         handle: undefined,
         termsAccepted: true,
         name: invite?.accountExists ? undefined : name.trim() || undefined,
-        challenge: undefined,
       });
       if (!pageRootToken()) {
         const signed = await authService.SignIn({
