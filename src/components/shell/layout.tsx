@@ -43,9 +43,9 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
     // root's own storage may still hold a token, and must not bring the team back
     if (team) markSignedOut();
     // `log out` is this device's: the team's, the root's and the bridge's sessions all end. The
-    // token here is erased at once and the server told with it (api.ts signOutDevice, ≤ 2 s). A
-    // backend before teams has no SignOut: only a workspace says the call exists.
-    if (workspace) await signOutDevice();
+    // token here is erased at once and the server told with it (api.ts signOutDevice, ≤ 2 s). The
+    // host says which: every lekalo host has SignOut, loaded team or not; the legacy admin has none.
+    if (lekalo) await signOutDevice();
     else clearAuthToken();
     leaving.current = false;
     queryClient.removeQueries({ queryKey: accountsKeys.all });

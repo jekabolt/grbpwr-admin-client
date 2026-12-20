@@ -10,19 +10,24 @@
 // обрывается). Страница отдаётся на https://beta.lekalo.studio (корень) и
 // https://acc-switch-a.beta.lekalo.studio (команда), так что хост, куки и Domain= — настоящие.
 //
-//   К2 ссылка подтверждения: метка регистрации + никого → вход; без метки → только подтверждение и
-//      log in; поверх входа другого человека — никогда
-//   К3 возврат провайдера: без метки ничего не тратится; метку ставит каждый старт (вход и привязка в
-//      профиле); с меткой код тратится, метка стирается, чужой вход (и истёкший) остаётся; код моста
-//      тратится только с куки своей пары
-//   К4 log out команды: SignOut {device:true} с прежним токеном и keepalive; вход и метка выхода
-//      стёрты/стоят до ответа; страница на log in при молчащем сервере за ≤ 2.6 с
-//   К1 log out корня — тот же уход с устройства
+//   К2 ссылка подтверждения: метка регистрации ЭТОГО адреса + никого → вход; без метки или с меткой
+//      другого адреса → только подтверждение, сессия ссылки закрыта (SignOut device), обычный log in;
+//      поверх входа другого человека — никогда
+//   К3 возврат провайдера: старт — рукопожатие на 10 минут, challenge в форме, метка = его имя; код
+//      тратится только с его verifier; без метки ничего не тратится; любой возврат (и ошибка) стирает
+//      метку; привязка в профиле метки не ставит; код моста — только с куки своей пары
+//   К4 log out команды: SignOut {device:true} с прежним токеном и keepalive; вход стёрт сразу, метка
+//      выхода устройства стоит; страница на log in при молчащем сервере за ≤ 2.6 с; SignOut не дошёл →
+//      другой адрес при загрузке стирает свой вход и повторяет SignOut своим токеном
+//   К1 log out корня — тот же уход с устройства; log out, пока команда грузится, — тоже
+//   К5 без cookies: `cookies required`, запросов нет
+//   К6 вход в корень → сразу последняя команда; мост из команды и закрытая команда → список
 //
 //   node scripts/auth-address-proof-probe.mjs                  всё зелёное
 //   node scripts/auth-address-proof-probe.mjs --mutate-<name>  названная проверка краснеет (--list)
 import { build as esbuild } from 'esbuild';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
@@ -42,10 +47,16 @@ process.on('unhandledRejection', (e) => dieNotRun(e?.stack ?? String(e)));
 // ─── МУТАЦИИ ─── якорь обязан встретиться в бандле ровно один раз
 const MUTATIONS = {
   'confirm-anywhere': {
-    red: 'К2.2',
-    what: 'ссылка из письма входит в любом браузере',
-    from: 'const local = signupStarted();',
-    to: 'const local = true;',
+    red: 'К2.5',
+    what: 'ссылка из письма входит, чей бы адрес ни был',
+    from: 'local = isSignupEmail(await confirmedEmail(r2.rootToken), marked);',
+    to: 'local = true;',
+  },
+  'confirm-keeps-session': {
+    red: 'К2.5',
+    what: 'сессия чужой ссылки остаётся живой',
+    from: 'if (!local) dropSession(r2.rootToken);',
+    to: '',
   },
   'confirm-over-other': {
     red: 'К2.3',
@@ -56,38 +67,44 @@ const MUTATIONS = {
   'confirm-no-challenge': {
     red: 'К2.1',
     what: 'ссылка подтверждения уходит без challenge',
-    from: 'code: "",\n          challenge: hs?.challenge',
+    from: 'code: "",\n          challenge: hs.challenge',
     to: 'code: "",\n          challenge: void 0',
   },
   'return-unmarked': {
     red: 'К3.1',
     what: 'возврат провайдера тратит код без метки',
-    from: 'const started = !hs && takeProviderStart();',
-    to: 'const started = !hs;',
+    from: 'const verifier = hs ? takeHandshake(hs) : takeProviderStart();',
+    to: 'const verifier = hs ? takeHandshake(hs) : "v".repeat(43);',
   },
-  'start-unmarked': {
+  'error-keeps-mark': {
+    red: 'К3.9',
+    what: 'возврат с ошибкой оставляет метку попытки',
+    from: 'const verifier = hs ? takeHandshake(hs) : takeProviderStart();\n    if (!back2) return { kind: "error", note: "link expired" };\n    if (!("code" in back2)) return { kind: "error", note: oauthErrorWord(back2.error) };',
+    to: 'if (!back2) return { kind: "error", note: "link expired" };\n    if (!("code" in back2)) return { kind: "error", note: oauthErrorWord(back2.error) };\n    const verifier = hs ? takeHandshake(hs) : takeProviderStart();',
+  },
+  'start-no-challenge': {
     red: 'К3.3',
-    what: 'старт провайдера не ставит метку',
-    from: 'markProviderStart();\n    const form = document.createElement("form");',
-    to: 'const form = document.createElement("form");',
+    what: 'старт провайдера уходит без challenge',
+    from: 'postProviderForm(provider, { ...fields, challenge: hs.challenge });',
+    to: 'postProviderForm(provider, fields);',
   },
   'expiry-before-owner': {
     red: 'К3.5',
     what: 'истёкший чужой вход заменяется возвратом',
     from: 'if (!s) return "fresh";',
-    to: 'if (!s || s.exp * 1e3 <= nowMs + 6e4) return "fresh";',
+    to: 'if (!s || s.exp * 1e3 <= Date.now()) return "fresh";',
   },
   'bridge-any-cookie': {
     red: 'К3.7',
     what: 'код моста тратится без куки своей пары',
-    from: 'if (!verifier && !started)',
-    to: 'if (false)',
+    from: 'if (!verifier)\n      return isTokenExpired(stored)',
+    to: 'if (false)\n      return isTokenExpired(stored)',
   },
   'logout-not-device': {
     red: 'К4.1',
     what: 'log out уходит только из одной сессии',
-    from: '.SignOut({ device: true })',
-    to: '.SignOut({ device: void 0 })',
+    from: 'send(params, void 0, meta, headers)).SignOut({ device: true }).then(',
+    to: 'send(params, void 0, meta, headers)).SignOut({ device: void 0 }).then(',
   },
   'logout-token-after': {
     red: 'К4.1',
@@ -110,14 +127,56 @@ const MUTATIONS = {
   'logout-waits': {
     red: 'К4.3',
     what: 'страница ждёт молчащий сервер',
-    from: 'await Promise.race([call2,',
-    to: 'await call2; await Promise.race([call2,',
+    from: 'await Promise.race([\n      endSession(headers),',
+    to: 'await endSession(headers);\n    await Promise.race([\n      endSession(headers),',
   },
   'logout-no-mark': {
     red: 'К4.2',
     what: 'метка выхода команды не ставится',
     from: 'if (team2) markSignedOut();',
     to: '',
+  },
+  'logout-no-device-mark': {
+    red: 'К4.4',
+    what: 'метка выхода устройства не ставится',
+    from: 'markDeviceSignedOut();\n    clearAuthToken();',
+    to: 'clearAuthToken();',
+  },
+  'follow-off': {
+    red: 'К4.4',
+    what: 'другой адрес не смотрит на метку выхода',
+    from: 'const token = tokenToEnd();',
+    to: 'const token = null;',
+  },
+  'follow-no-signout': {
+    red: 'К4.4',
+    what: 'другой адрес стирает вход, но сервер не узнаёт',
+    from: 'void endSession(headers);\n    checkSession();',
+    to: 'checkSession();',
+  },
+  'logout-by-workspace': {
+    red: 'К1.2',
+    what: 'выход с устройства только когда команда уже загружена',
+    from: 'if (lekalo) await signOutDevice();',
+    to: 'if (workspace) await signOutDevice();',
+  },
+  'no-cookies-goes-on': {
+    red: 'К5.1',
+    what: 'без cookies запрос всё равно уходит',
+    from: 'if (!hs) throw new NoCookies();\n    return hs;',
+    to: 'return hs ?? {};',
+  },
+  'last-team-always': {
+    red: 'К6.2',
+    what: 'список всегда уводит в последнюю команду',
+    from: 'const straight = auto && data2 ?',
+    to: 'const straight = data2 ?',
+  },
+  'last-team-never': {
+    red: 'К6.1',
+    what: 'после входа всегда список',
+    from: 'const straight = auto && data2 ?',
+    to: 'const straight = false ?',
   },
 };
 if (process.argv.includes('--list')) {
@@ -199,16 +258,24 @@ for (const k of chosen) {
 
 // ─── ТОКЕНЫ, КУКИ ───
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-const tok = (uid, exp) => `${b64({ alg: 'HS256' })}.${b64({ uid, exp })}.sig`;
 const NOW = Math.floor(Date.now() / 1000);
+const tok = (uid, exp, iat = NOW - 120) => `${b64({ alg: 'HS256' })}.${b64({ uid, exp, iat })}.sig`;
 const ANNA = tok(301, NOW + 30 * 86400);
+const ANNA_ROOT = tok(301, NOW + 30 * 86400, NOW - 300);
+const ANNA_LATER = tok(301, NOW + 30 * 86400, NOW + 600);
 const BORIS = tok(999, NOW + 30 * 86400);
 const BORIS_ENDED = tok(999, NOW - 600);
+const EMAIL = { 301: 'anna@acc-switch.test', 999: 'boris@acc-switch.test' };
 const ROOT = 'https://beta.lekalo.studio';
 const TEAM = 'https://acc-switch-a.beta.lekalo.studio';
 const HS_ID = '0123456789abcdef';
 const HS_VERIFIER = 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG'; // 43, base64url
-const MARK = '0123456789abcdef0123456789abcdef';
+// the contour's names (lib/auth-cookie.ts envName): beta never reads prod's marks
+const C = (name) => `${name}_beta_lekalo_studio`;
+const SIGNUP = C('lk_su');
+const PROVIDER = C('lk_pv');
+const LAST = C('lk_lt');
+const SIGNED_OUT = C('lk_so');
 const cookie = (name, value) => ({
   name,
   value,
@@ -217,6 +284,14 @@ const cookie = (name, value) => ({
   secure: true,
   sameSite: 'Lax',
 });
+const sha256hex = (s) => createHash('sha256').update(s).digest('hex');
+const uidOf = (auth) => {
+  try {
+    return JSON.parse(Buffer.from(auth.replace(/^Bearer /, '').split('.')[1], 'base64url')).uid;
+  } catch {
+    return 0;
+  }
+};
 
 let bad = 0;
 const results = new Map();
@@ -228,12 +303,28 @@ const ck = (id, ok, what, detail = '') => {
 
 const browser = await chromium.launch();
 
+const TEAM_A = { slug: 'acc-switch-a', name: 'acc switch a', role: 'owner', ready: true };
+
 /** One fresh browser (cookies, storage) per scenario. */
-async function stand({ signOutDelayMs = 0 } = {}) {
+async function stand({
+  signOutDelayMs = 0,
+  signOutFails = false,
+  meHangs = false,
+  teams = [],
+  cookiesOff = false,
+} = {}) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   const calls = [];
   page.on('pageerror', (e) => console.log('  [страница]', String(e).slice(0, 300)));
+  if (cookiesOff)
+    await ctx.addInitScript(() => {
+      Object.defineProperty(Document.prototype, 'cookie', {
+        configurable: true,
+        get: () => '',
+        set: () => undefined,
+      });
+    });
   await page.route(/^https:\/\/([a-z0-9-]+\.)?beta\.lekalo\.studio\//, (r) =>
     r.fulfill({
       status: 200,
@@ -257,16 +348,19 @@ async function stand({ signOutDelayMs = 0 } = {}) {
     } catch {
       body = raw;
     }
-    calls.push({ path, body, auth: rq.headers()['grpc-metadata-authorization'] ?? '' });
+    const auth = rq.headers()['grpc-metadata-authorization'] ?? '';
+    calls.push({ path, body, auth });
     if (path === '/api/auth/oauth/google/start')
       return r.fulfill({ status: 200, contentType: 'text/html', body: '<p>provider</p>' });
+    if (path === '/api/auth/sign-out' && signOutFails) return r.abort();
+    if (path === '/api/admin/accounts/me' && meHangs) return; // the team never loads
     let out = {};
     if (path === '/api/auth/verify-email')
       out = { rootToken: ANNA, teamSlug: 'acc-switch-n', awaitingApproval: true, handoffCode: '' };
     else if (path === '/api/auth/exchange-sign-in-code')
       out = { token: ANNA, teams: [], enterTeamSlug: '' };
     else if (path === '/api/auth/list-my-teams')
-      out = { email: 'anna@acc-switch.test', teams: [], canCreateTeam: true };
+      out = { email: EMAIL[uidOf(auth)] ?? '', teams, canCreateTeam: true };
     else if (path === '/api/admin/accounts/me')
       out = {
         workspace: { slug: 'acc-switch-a', name: 'acc switch a', role: 'owner', features: [] },
@@ -308,18 +402,21 @@ async function stand({ signOutDelayMs = 0 } = {}) {
       loc: window.__loc,
       token: localStorage.getItem('authToken'),
       out: localStorage.getItem('lekalo.signed-out'),
-      cookies: document.cookie,
+      text: document.body.innerText,
       fetches: window.__fetches ?? [],
     }));
+  const jar = async () =>
+    Object.fromEntries((await ctx.cookies(ROOT)).map((c) => [c.name, c.value]));
   const called = (path) => calls.filter((c) => c.path === path);
-  return { ctx, page, calls, open, state, called, close: () => ctx.close() };
+  return { ctx, page, calls, open, state, jar, called, close: () => ctx.close() };
 }
 
 // ─── К2 · ссылка из письма ───
 console.log('\nК2 · ссылка подтверждения');
+const ANNA_MARK = cookie(SIGNUP, encodeURIComponent(EMAIL[301]));
 {
   const s = await stand();
-  await s.open(`${ROOT}/confirm#token=letter`, { cookies: [cookie('lk_su', MARK)] });
+  await s.open(`${ROOT}/confirm#token=letter`, { cookies: [ANNA_MARK] });
   const st = await s.state();
   const v = s.called('/api/auth/verify-email');
   ck(
@@ -331,10 +428,10 @@ console.log('\nК2 · ссылка подтверждения');
   ck(
     'К2.1',
     st.token === ANNA && st.loc === '/',
-    'регистрация из этого браузера — вход и список',
+    'регистрация этого адреса из этого браузера — вход и список',
     `${st.loc} ${st.token === ANNA}`,
   );
-  ck('К2.1', !st.cookies.includes('lk_su='), 'метка регистрации потрачена');
+  ck('К2.1', !(SIGNUP in (await s.jar())), 'метка регистрации потрачена');
   await s.close();
 }
 {
@@ -356,7 +453,29 @@ console.log('\nК2 · ссылка подтверждения');
 }
 {
   const s = await stand();
-  await s.open(`${ROOT}/confirm#token=letter`, { token: BORIS, cookies: [cookie('lk_su', MARK)] });
+  await s.open(`${ROOT}/confirm#token=letter`, {
+    cookies: [cookie(SIGNUP, encodeURIComponent(EMAIL[999]))],
+  });
+  const st = await s.state();
+  const out = s.called('/api/auth/sign-out');
+  ck(
+    'К2.5',
+    st.token === null && st.loc === '/login',
+    'чужая ссылка при живой метке другого адреса — не вход, обычный log in',
+    `${st.loc} ${st.token === ANNA ? 'вошёл' : st.token}`,
+  );
+  ck(
+    'К2.5',
+    out.length === 1 && out[0].body?.device === true && out[0].auth === `Bearer ${ANNA}`,
+    'сессия чужой ссылки закрыта её же токеном',
+    JSON.stringify(out.map((c) => [c.body, uidOf(c.auth)])),
+  );
+  ck('К2.5', SIGNUP in (await s.jar()), 'метка своей регистрации осталась');
+  await s.close();
+}
+{
+  const s = await stand();
+  await s.open(`${ROOT}/confirm#token=letter`, { token: BORIS, cookies: [ANNA_MARK] });
   const st = await s.state();
   ck(
     'К2.3',
@@ -398,32 +517,64 @@ console.log('\nК3 · возврат провайдера, код моста');
   );
   await s.close();
 }
-/** The real starter on the root, then the provider's return to /auth/oauth in the same browser. */
-async function startedHere(s, { token = '' } = {}) {
+/** The real starter on the root, then the provider's answer at /auth/oauth in the same browser. */
+async function startedHere(s, { token = '', back = 'code=mine' } = {}) {
   await s.open(`${ROOT}/login`, { token });
   await Promise.all([
     s.page.waitForURL(`${STUB}/api/auth/oauth/google/start`),
-    s.page.evaluate(() => window.__start('google', { target: 'login' })),
+    s.page.evaluate(() => window.__start('google', { target: 'signin' })),
   ]);
-  const marked = (await s.ctx.cookies(ROOT)).some(
-    (c) => c.name === 'lk_pv' && /^[0-9a-f]{32}$/.test(c.value),
-  );
-  await s.open(`${ROOT}/auth/oauth#code=mine`);
-  return marked;
+  const jar = await s.jar();
+  const id = jar[PROVIDER] ?? '';
+  const form = new URLSearchParams(s.called('/api/auth/oauth/google/start')[0]?.body ?? '');
+  const started = {
+    id,
+    marked: /^[0-9a-f]{16}$/.test(id) && !!jar[`lk_hs_${id}`],
+    challenge: form.get('challenge') ?? '',
+    target: form.get('target') ?? '',
+  };
+  await s.open(`${ROOT}/auth/oauth#${back}`);
+  return started;
 }
 {
   const s = await stand();
-  const marked = await startedHere(s);
+  const st0 = await startedHere(s);
   const st = await s.state();
   const x = s.called('/api/auth/exchange-sign-in-code');
-  ck('К3.3', marked, 'старт провайдера ставит метку на базовом домене');
+  ck('К3.3', st0.marked, 'старт провайдера — рукопожатие и метка на базовом домене');
   ck(
     'К3.3',
-    x.length === 1 && !x[0].body?.verifier && st.token === ANNA && st.loc === '/',
-    'возврат с меткой тратит код и входит',
+    /^[0-9a-f]{64}$/.test(st0.challenge) && st0.target === 'signin',
+    'challenge уходит в форме старта',
+    JSON.stringify(st0),
+  );
+  ck(
+    'К3.3',
+    x.length === 1 &&
+      sha256hex(x[0].body?.verifier ?? '') === st0.challenge &&
+      st.token === ANNA &&
+      st.loc === '/',
+    'возврат тратит код verifier-ом своего старта и входит',
     `${x.length} ${st.loc}`,
   );
-  ck('К3.3', !(await s.ctx.cookies(ROOT)).some((c) => c.name === 'lk_pv'), 'метка стёрта');
+  const jar = await s.jar();
+  ck('К3.3', !(PROVIDER in jar) && !(`lk_hs_${st0.id}` in jar), 'метка и рукопожатие стёрты');
+  await s.close();
+}
+{
+  const s = await stand();
+  const st0 = await startedHere(s, { back: 'error=cancelled' });
+  const st = await s.state();
+  const jar = await s.jar();
+  ck(
+    'К3.9',
+    s.called('/api/auth/exchange-sign-in-code').length === 0 &&
+      !(PROVIDER in jar) &&
+      !(`lk_hs_${st0.id}` in jar) &&
+      st.loc === '/login',
+    'возврат с ошибкой стирает метку попытки, ничего не тратит',
+    JSON.stringify(Object.keys(jar)),
+  );
   await s.close();
 }
 {
@@ -461,7 +612,9 @@ async function startedHere(s, { token = '' } = {}) {
 }
 {
   const s = await stand();
-  await s.open(`${ROOT}/auth/oauth#code=bridge&hs=${HS_ID}`, { cookies: [cookie('lk_pv', MARK)] });
+  await s.open(`${ROOT}/auth/oauth#code=bridge&hs=${HS_ID}`, {
+    cookies: [cookie(PROVIDER, 'fedcba9876543210'), cookie('lk_hs_fedcba9876543210', HS_VERIFIER)],
+  });
   ck(
     'К3.7',
     s.called('/api/auth/exchange-sign-in-code').length === 0,
@@ -476,10 +629,11 @@ async function startedHere(s, { token = '' } = {}) {
     s.page.waitForURL(`${STUB}/api/auth/oauth/google/start`),
     s.page.evaluate(() => window.__link('google', { target: 'link', ticket: 't' })),
   ]);
+  const form = new URLSearchParams(s.called('/api/auth/oauth/google/start')[0]?.body ?? '');
   ck(
     'К3.8',
-    (await s.ctx.cookies(ROOT)).some((c) => c.name === 'lk_pv'),
-    'привязка в профиле — тот же старт с меткой',
+    !(PROVIDER in (await s.jar())) && !form.has('challenge'),
+    'привязка в профиле метки и challenge не ставит',
   );
   await s.close();
 }
@@ -527,6 +681,56 @@ console.log('\nК4 · log out команды (сервер молчит 6 с)');
   );
   await s.close();
 }
+console.log('\nК4.4 · SignOut не дошёл: другой адрес после загрузки');
+{
+  const s = await stand({ signOutFails: true });
+  await s.open(`${TEAM}/main`, { token: ANNA });
+  await s.page.waitForSelector('#at-main');
+  await s.page.getByText('logout', { exact: true }).first().click();
+  await s.page.waitForTimeout(400);
+  ck(
+    'К4.4',
+    /^\d+$/.test((await s.jar())[SIGNED_OUT] ?? ''),
+    'метка выхода устройства на базовом домене',
+  );
+  await s.open(`${ROOT}/teams`, { token: ANNA_ROOT });
+  const st = await s.state();
+  const out = s.called('/api/auth/sign-out');
+  ck(
+    'К4.4',
+    st.token === null,
+    'второй адрес после загрузки без входа (до первого запроса)',
+    `${st.loc} ${st.token === ANNA_ROOT ? 'вход остался' : st.token}`,
+  );
+  ck(
+    'К4.4',
+    out.length === 2 && out[1].body?.device === true && out[1].auth === `Bearer ${ANNA_ROOT}`,
+    'и повторяет SignOut device своим токеном',
+    JSON.stringify(out.map((c) => [c.body, c.auth === `Bearer ${ANNA_ROOT}`])),
+  );
+  ck(
+    'К4.4',
+    st.fetches.some((f) => f.url.endsWith('/api/auth/sign-out') && f.keepalive),
+    'повтор — keepalive',
+  );
+  ck(
+    'К4.4',
+    s.called('/api/auth/list-my-teams').every((c) => c.auth !== `Bearer ${ANNA_ROOT}`),
+    'стёртый вход не успел ничего спросить',
+  );
+  await s.close();
+}
+{
+  const s = await stand();
+  await s.open(`${TEAM}/main`, { token: ANNA });
+  await s.page.waitForSelector('#at-main');
+  await s.page.getByText('logout', { exact: true }).first().click();
+  await s.page.waitForTimeout(400);
+  await s.open(`${ROOT}/teams`, { token: ANNA_LATER });
+  const st = await s.state();
+  ck('К4.5', st.token === ANNA_LATER, 'вход, сделанный после выхода, остаётся');
+  await s.close();
+}
 console.log('\nК1 · log out корня');
 {
   const s = await stand();
@@ -542,6 +746,116 @@ console.log('\nК1 · log out корня');
     JSON.stringify(out.map((c) => c.body)),
   );
   ck('К1.1', st.token === null, 'вход корня стёрт');
+  await s.close();
+}
+{
+  const s = await stand({ meHangs: true });
+  await s.open(`${TEAM}/main`, { token: ANNA });
+  await s.page.waitForSelector('#at-main');
+  await s.page.getByText('logout', { exact: true }).first().click();
+  await s.page.waitForTimeout(400);
+  const out = s.called('/api/auth/sign-out');
+  ck(
+    'К1.2',
+    out.length === 1 && out[0].body?.device === true && out[0].auth === `Bearer ${ANNA}`,
+    'log out, пока команда грузится, — уход с устройства',
+    JSON.stringify(out.map((c) => c.body)),
+  );
+  await s.close();
+}
+
+// ─── К5 · без cookies ───
+console.log('\nК5 · без cookies');
+{
+  const s = await stand({ cookiesOff: true });
+  await s.open(`${ROOT}/confirm#token=letter`);
+  const st = await s.state();
+  ck(
+    'К5.1',
+    s.calls.length === 0 && st.text.includes('cookies required'),
+    'ссылка подтверждения: `cookies required`, запросов нет',
+    `${s.calls.map((c) => c.path)} ${st.text.slice(0, 80)}`,
+  );
+  await s.close();
+}
+{
+  const s = await stand({ cookiesOff: true });
+  await s.open(`${ROOT}/login`);
+  const word = await s.page.evaluate(() =>
+    window.__start('google', { target: 'signin' }).then(
+      () => 'ушёл',
+      (e) => String(e?.message ?? e),
+    ),
+  );
+  await s.page.waitForTimeout(300);
+  ck(
+    'К5.2',
+    word === 'cookies required' && s.calls.length === 0,
+    'старт провайдера: `cookies required`, формы нет',
+    `${word} ${s.calls.map((c) => c.path)}`,
+  );
+  await s.close();
+}
+{
+  const s = await stand({ cookiesOff: true, teams: [TEAM_A] });
+  await s.open(`${ROOT}/teams`, { token: ANNA });
+  await s.page.getByText('acc switch a', { exact: true }).first().click();
+  await s.page.waitForTimeout(400);
+  const st = await s.state();
+  ck(
+    'К5.3',
+    s.called('/api/auth/issue-handoff').length === 0 && st.text.includes('cookies required'),
+    'вход в команду из списка: `cookies required`, кода не просит',
+    `${s.called('/api/auth/issue-handoff').length} ${st.text.slice(0, 80)}`,
+  );
+  await s.close();
+}
+
+// ─── К6 · последняя команда ───
+console.log('\nК6 · вход в корень → последняя команда');
+{
+  const s = await stand({ teams: [TEAM_A] });
+  await s.ctx.addCookies([cookie(LAST, 'acc-switch-a')]);
+  await startedHere(s);
+  await s.open(`${ROOT}/teams`);
+  await s.page.waitForURL(`${TEAM}/**`, { timeout: 3000 }).catch(() => undefined);
+  const h = s.called('/api/auth/issue-handoff');
+  ck(
+    'К6.1',
+    s.page.url().startsWith(TEAM) && h.length === 1 && h[0].body?.teamSlug === 'acc-switch-a',
+    'после входа сразу последняя команда',
+    `${s.page.url()} ${h.length}`,
+  );
+  await s.close();
+}
+{
+  const s = await stand({ teams: [TEAM_A] });
+  await s.ctx.addCookies([cookie(LAST, 'acc-switch-a')]);
+  await s.open(`${ROOT}/auth/oauth#code=bridge&hs=${HS_ID}`, {
+    cookies: [cookie(`lk_hs_${HS_ID}`, HS_VERIFIER)],
+  });
+  await s.open(`${ROOT}/teams`);
+  const st = await s.state();
+  ck(
+    'К6.2',
+    st.loc === '/teams' && s.called('/api/auth/issue-handoff').length === 0,
+    '`teams` из команды (мост) — список, не уводит',
+    `${st.loc} ${s.page.url()}`,
+  );
+  await s.close();
+}
+{
+  const s = await stand({ teams: [{ ...TEAM_A, ready: false, awaitingApproval: true }] });
+  await s.ctx.addCookies([cookie(LAST, 'acc-switch-a')]);
+  await startedHere(s);
+  await s.open(`${ROOT}/teams`);
+  const st = await s.state();
+  ck(
+    'К6.3',
+    st.loc === '/teams' && s.called('/api/auth/issue-handoff').length === 0,
+    'последняя команда закрыта — список',
+    `${st.loc} ${s.page.url()}`,
+  );
   await s.close();
 }
 

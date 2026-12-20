@@ -13,7 +13,8 @@ import { authHeaders, clearAuthToken, readAuthToken } from './auth-headers';
 import { createAdminServiceClient } from './proto-http/admin';
 import { createAuthServiceClient } from './proto-http/auth';
 import { createFrontendServiceClient } from './proto-http/frontend';
-import { noteAuthStatus } from './session';
+import { checkSession, noteAuthStatus } from './session';
+import { markDeviceSignedOut, tokenToEnd } from './signout-mark';
 
 interface RequestHandlerParams {
   path: string;
@@ -194,17 +195,49 @@ export const authService = createAuthServiceClient(requestHandler);
 export async function signOutDevice(waitMs = 2000): Promise<void> {
   const headers = authHeaders();
   const had = !!readAuthToken();
+  // the device's mark goes first: an address whose call never got through ends its own log in
+  // the next time it loads or comes to the front (signout-mark.ts)
+  markDeviceSignedOut();
   clearAuthToken();
   if (!had) return;
-  const call = createAuthServiceClient((params, meta) => send(params, undefined, meta, headers))
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    endSession(headers),
+    new Promise<void>((done) => (timer = setTimeout(done, waitMs))),
+  ]);
+  clearTimeout(timer);
+}
+
+/** SignOut device with the headers taken before the token was erased; never throws. */
+function endSession(headers: Record<string, string>): Promise<void> {
+  return createAuthServiceClient((params, meta) => send(params, undefined, meta, headers))
     .SignOut({ device: true })
     .then(
       () => undefined,
       () => undefined,
     );
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([call, new Promise<void>((done) => (timer = setTimeout(done, waitMs)))]);
-  clearTimeout(timer);
+}
+
+/**
+ * A log out of this device this address has not seen yet: its log in is erased (and the query
+ * cache with it, index.tsx onSessionReplaced) and the server told once more, with its own token.
+ */
+export function followDeviceSignOut(): void {
+  const token = tokenToEnd();
+  if (!token) return;
+  const headers = authHeaders();
+  clearAuthToken();
+  void endSession(headers);
+  checkSession();
+}
+
+if (typeof window !== 'undefined') {
+  // on load, before the first render reads the token; again when the tab comes back
+  followDeviceSignOut();
+  window.addEventListener('focus', followDeviceSignOut);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') followDeviceSignOut();
+  });
 }
 
 /** The auth client with extra request headers (the sign-up «not a robot» answer). */

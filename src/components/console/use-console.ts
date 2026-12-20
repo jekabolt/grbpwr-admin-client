@@ -1,6 +1,11 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { clearAuthToken } from 'api/auth-headers';
-import { goToHandoff, type Handshake, startHandshake } from 'components/auth/handshake';
+import {
+  COOKIES_REQUIRED,
+  goToHandoff,
+  isNoCookies,
+  requireHandshake,
+} from 'components/auth/handshake';
 import type { ListTeamsResponse, PlatformTeam } from 'api/proto-http/admin';
 import { currentHost, goToUrl } from 'lib/host';
 import { useSnackBarStore } from 'lib/stores/store';
@@ -125,8 +130,8 @@ export function useConsoleActions() {
   // browser: the challenge rides in the call, the cookie's name in the link (auth/handshake.ts).
   const enter = useMutation({
     mutationFn: async (slug: string) => {
-      const hs: Handshake | null = await startHandshake();
-      const r = await platformService.EnterTeam({ teamSlug: slug, challenge: hs?.challenge });
+      const hs = await requireHandshake();
+      const r = await platformService.EnterTeam({ teamSlug: slug, challenge: hs.challenge });
       return { r, hs };
     },
     onSuccess: ({ r, hs }, slug) => {
@@ -140,7 +145,7 @@ export function useConsoleActions() {
         qc.clear();
         return goToUrl(`${window.location.origin}/`);
       }
-      showMessage(refusalWord(e, 'not opened'), 'error');
+      showMessage(isNoCookies(e) ? COOKIES_REQUIRED : refusalWord(e, 'not opened'), 'error');
     },
   });
 

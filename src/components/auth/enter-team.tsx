@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { errStatus } from './api-error';
 import { FROM_ENTER, parseEnter } from './enter';
-import { handoffUrl, startHandshake } from './handshake';
+import { handoffUrl, requireHandshake } from './handshake';
 import { RootWaiting } from './teams';
 
 /**
@@ -30,9 +30,9 @@ export function EnterTeam() {
       return;
     }
     let live = true;
-    void startHandshake()
+    void requireHandshake()
       .then(async (hs) => {
-        const r = await authService.IssueHandoff({ teamSlug: req.team, challenge: hs?.challenge });
+        const r = await authService.IssueHandoff({ teamSlug: req.team, challenge: hs.challenge });
         if (live) goToUrl(r.code ? handoffUrl(req.team, r.code, hs, req.next, FROM_ENTER) : back);
       })
       .catch((e: unknown) => {

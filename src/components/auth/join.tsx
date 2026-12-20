@@ -8,7 +8,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { Loader, Text } from 'ui';
 
 import { clearHash, errMessage, errStatus, hashParamFrom, isRefusal } from './api-error';
-import { goToHandoff, startHandshake } from './handshake';
+import { COOKIES_REQUIRED, goToHandoff, isNoCookies, requireHandshake } from './handshake';
 import { JoinByLink } from './join-link';
 import { ProviderButtons, signInOptions } from './providers';
 import {
@@ -141,20 +141,21 @@ function JoinInvite({ token }: { token: string }) {
     try {
       // a person's name, the same rule as the profile (first + last); the handle stays the server's.
       // The hand-off is bound to this browser (handshake.ts): the challenge rides in the call.
-      const hs = await startHandshake();
+      const hs = await requireHandshake();
       const r = await authService.AcceptInvite({
         token,
         password,
         handle: undefined,
         termsAccepted: true,
         name: invite?.accountExists ? undefined : name.trim() || undefined,
-        challenge: hs?.challenge,
+        challenge: hs.challenge,
       });
       goToHandoff(r.teamSlug ?? '', r.handoffCode ?? '', hs);
     } catch (e) {
       const msg = errMessage(e);
       const bad = refusalWord(msg);
-      if (errStatus(e) === 429) setNote('too many');
+      if (isNoCookies(e)) setNote(COOKIES_REQUIRED);
+      else if (errStatus(e) === 429) setNote('too many');
       else if (bad) setNameErr(bad);
       else if (!invite?.accountExists && msg.includes('password')) setNote('weak password');
       else
