@@ -1,22 +1,26 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { authService } from 'api/api';
+import { authService, signOutDevice } from 'api/api';
 import type { ListMySessionsResponse } from 'api/proto-http/auth';
 import { errMessage } from 'components/auth/api-error';
+import { DotsMenu } from 'components/workspace/person-parts';
 import { useState } from 'react';
-import { Button, Loader, Section } from 'ui';
-import { deviceWord, serverWord, sessionWord } from './model';
-import { BLOCK_BUTTON, mySessionsKey, Note, PlainRow, ROW_BUTTON, useMySessions } from './parts';
+import { Button, Close, GroupLabel, Loader, Section } from 'ui';
+import { deviceWord, serverWord, sessionWord, shownDevices } from './model';
+import { ActLine, mySessionsKey, Note, Quiet, useMySessions } from './parts';
 
-// The `sessions` block: one row per device (`chrome on macos` · `ip · 2h ago · this device`),
-// `sign out` on every other device, `sign out others` at the foot.
+// The `devices` tab of variant C: `chrome · macos` | `ip · 2h ago` / `this device` | ×. Five
+// rows, then `show all`. The ⋯ above the rows: `sign out others`, `sign out everywhere` (this device
+// too: the others end, then this token's chain, then the login).
 
-export function ProfileSessions() {
+export function ProfileSessions({ onSignedOut }: { onSignedOut: () => void }) {
   const qc = useQueryClient();
   const list = useMySessions(true);
   const [busy, setBusy] = useState('');
   const [refused, setRefused] = useState('');
+  const [all, setAll] = useState(false);
   const sessions = list.data?.sessions ?? [];
   const others = sessions.some((s) => !s.thisDevice);
+  const { shown, more } = shownDevices(sessions, all);
 
   const drop = (keep: (key: string | undefined, me: boolean | undefined) => boolean) =>
     qc.setQueryData<ListMySessionsResponse>(mySessionsKey, (old) =>
@@ -39,31 +43,67 @@ export function ProfileSessions() {
     }
   };
 
+  const everywhere = () =>
+    void run(
+      'all',
+      async () => {
+        await authService.RevokeMyOtherSessions({});
+        await signOutDevice();
+      },
+      onSignedOut,
+    );
+
   const refusedList = list.isError ? serverWord(errMessage(list.error)) : '';
   const note = refused || refusedList;
 
   return (
-    <Section
-      title='sessions'
-      headerClassName='[&_h3]:normal-case'
-      action={note ? <Note bad>{note}</Note> : undefined}
-    >
+    <Section>
+      {(note || sessions.length > 1) && (
+        <GroupLabel
+          flush
+          action={
+            <span className='flex items-center gap-3'>
+              {note && <Note bad>{note}</Note>}
+              {sessions.length > 1 && (
+                <DotsMenu
+                  title='devices'
+                  items={[
+                    {
+                      label: 'sign out others',
+                      disabled: !others || !!busy,
+                      onSelect: () =>
+                        void run(
+                          'others',
+                          () => authService.RevokeMyOtherSessions({}),
+                          () => drop((_, me) => !!me),
+                        ),
+                    },
+                    { label: 'sign out everywhere', disabled: !!busy, onSelect: everywhere },
+                  ]}
+                />
+              )}
+            </span>
+          }
+        >
+          {''}
+        </GroupLabel>
+      )}
       {list.isLoading ? (
         <Loader />
       ) : (
         <div className='flex flex-col'>
-          {sessions.map((s, i) => (
-            <PlainRow
+          {shown.map((s, i) => (
+            <ActLine
               key={s.key || i}
-              word={deviceWord(s)}
-              quiet={sessionWord(s)}
-              control={
+              kind='device'
+              label={deviceWord(s)}
+              value={<Quiet>{sessionWord(s)}</Quiet>}
+              actions={
                 s.thisDevice ? undefined : (
-                  <Button
-                    variant='secondary'
-                    className={ROW_BUTTON}
-                    loading={busy === s.key}
-                    disabled={!!busy && busy !== s.key}
+                  <Close
+                    size='sm'
+                    aria-label='sign out device'
+                    disabled={!!busy}
                     onClick={() =>
                       void run(
                         s.key ?? '',
@@ -71,32 +111,20 @@ export function ProfileSessions() {
                         () => drop((k) => k !== s.key),
                       )
                     }
-                  >
-                    sign out
-                  </Button>
+                  />
                 )
               }
             />
           ))}
+          {more && (
+            <div className='flex pt-1.5'>
+              <Button variant='underline' onClick={() => setAll(true)}>
+                show all
+              </Button>
+            </div>
+          )}
         </div>
       )}
-      <div className='mt-2.5 flex flex-wrap justify-end gap-3 border-t border-hairline pt-2.5'>
-        <Button
-          variant='secondary'
-          className={BLOCK_BUTTON}
-          disabled={!others || (!!busy && busy !== 'others')}
-          loading={busy === 'others'}
-          onClick={() =>
-            void run(
-              'others',
-              () => authService.RevokeMyOtherSessions({}),
-              () => drop((_, me) => !!me),
-            )
-          }
-        >
-          sign out others
-        </Button>
-      </div>
     </Section>
   );
 }

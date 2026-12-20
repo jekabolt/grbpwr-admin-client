@@ -6,6 +6,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 
 import { isRefusal } from './api-error';
 import { ProviderButtons } from './providers';
+import { DeletedAccount } from './restore';
 import {
   PasswordInput,
   SheetFoot,
@@ -29,6 +30,7 @@ export function RootLogin({ onSignedIn }: { onSignedIn: () => void }) {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(state?.note ?? '');
+  const [deleted, setDeleted] = useState('');
   const login = email.trim();
 
   const signIn = async () => {
@@ -42,6 +44,11 @@ export function RootLogin({ onSignedIn }: { onSignedIn: () => void }) {
         password,
         target: 'SIGN_IN_TARGET_ROOT',
       });
+      if (r.accountDeletedUntil && !r.token) {
+        setDeleted(r.accountDeletedUntil);
+        setBusy(false);
+        return;
+      }
       if (!r.token) throw Object.assign(new Error('no token'), { status: 401 });
       if (writeAuthToken(r.token, gen)) markFreshSignIn();
       onSignedIn();
@@ -50,6 +57,13 @@ export function RootLogin({ onSignedIn }: { onSignedIn: () => void }) {
       setNote(isRefusal(e) ? 'wrong password' : 'try again');
     }
   };
+
+  if (deleted)
+    return (
+      <EntryPage mode='login'>
+        <DeletedAccount login={login} until={deleted} />
+      </EntryPage>
+    );
 
   return (
     <EntryPage mode='login'>

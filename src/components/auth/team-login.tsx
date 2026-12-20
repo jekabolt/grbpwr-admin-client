@@ -7,6 +7,7 @@ import { Loader } from 'ui';
 
 import { errStatus, isNotMember, isRefusal } from './api-error';
 import { askRoot, clearSignedOut, shouldAskRoot } from './enter';
+import { DeletedAccount } from './restore';
 import { ProviderButtons } from './providers';
 import {
   AuthSheet,
@@ -56,6 +57,7 @@ export function TeamLogin({
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
+  const [deleted, setDeleted] = useState('');
 
   const submit = async () => {
     if (!login.trim() || !password || busy) return;
@@ -64,6 +66,12 @@ export function TeamLogin({
     try {
       const gen = deviceGeneration();
       const r = await authService.SignIn({ login: login.trim(), password, target });
+      // the right password of a deleted account in its window: the same `restore` as the root's
+      if (r.accountDeletedUntil && !r.token) {
+        setDeleted(r.accountDeletedUntil);
+        setBusy(false);
+        return;
+      }
       if (!r.token) throw Object.assign(new Error('no token'), { status: 401 });
       if (writeAuthToken(r.token, gen)) clearSignedOut();
       onSignedIn();
@@ -89,6 +97,13 @@ export function TeamLogin({
             <Loader />
           </div>
         </SheetForm>
+      </LoginSheet>
+    );
+
+  if (deleted)
+    return (
+      <LoginSheet isConsole={isConsole}>
+        <DeletedAccount login={login.trim()} until={deleted} />
       </LoginSheet>
     );
 

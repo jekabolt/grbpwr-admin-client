@@ -4,7 +4,7 @@ import { HelpCenter, Landing, OurStory } from 'components/public-site/pages';
 import { Pricing, PricingPlan } from 'components/public-site/pricing';
 import { PublicSite } from 'components/public-site/site-shell';
 import { SnackBar } from 'components/shell/snackbar';
-import { type ReactNode, useCallback, useEffect, useMemo } from 'react';
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo } from 'react';
 import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 
 import { invitePath, rememberRootNext, takeRootNext } from './bridge';
@@ -13,9 +13,14 @@ import { EnterTeam } from './enter-team';
 import { JoinInvited } from './join-invited';
 import { LegalPage } from './legal-page';
 import { ResetPassword } from './reset';
+import { RestoreAccount } from './restore';
 import { RootLogin } from './root-login';
 import { ConfirmLink, SignUp } from './signup';
 import { MY_TEAMS_KEY, MyTeams, NewTeam, OAuthReturn, type RootSession } from './teams';
+
+const RootProfile = lazy(() =>
+  import('components/managers/accounts/profile-page').then((m) => ({ default: m.RootProfile })),
+);
 
 /** `/new` or `/invite/…` without a session: the site's log in, then back (a team header's door). */
 function LogInFirst({ next }: { next: string }) {
@@ -108,6 +113,23 @@ export default function RootApp() {
         <Route path={ENTER_PATH} element={publicPage(<EnterTeam />)} />
         <Route path='/confirm' element={publicPage(<ConfirmLink onSignedIn={onSignedIn} />)} />
         <Route path='/reset' element={publicPage(<ResetPassword />)} />
+        <Route path='/restore' element={publicPage(<RestoreAccount onRestored={onSignedIn} />)} />
+        <Route
+          path='/me'
+          element={
+            signedIn ? (
+              publicPage(
+                <main className='lk-app-page bg-pageBg px-[var(--lk-pad)] py-8 text-textBaseSize leading-[1.5] [font-family:var(--font-family-sans)]'>
+                  <Suspense fallback={null}>
+                    <RootProfile onOut={() => session.out('/login')} />
+                  </Suspense>
+                </main>,
+              )
+            ) : (
+              <Navigate to='/login' replace />
+            )
+          }
+        />
         <Route path='/terms' element={publicPage(<LegalPage doc='terms' />)} />
         <Route path='/privacy' element={publicPage(<LegalPage doc='privacy' />)} />
         <Route path='*' element={<Navigate to='/' replace />} />

@@ -200,6 +200,9 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       return { teamSlug: 'ostra', handoffCode: 'stub-code' };
     case 'SignIn':
       if (req.password === 'linen2025') refuse(401, 'wrong password');
+      // a login with `deleted` plays an account in its 30 days: no token, the restore day
+      if (String(req.login ?? '').includes('deleted'))
+        return { accountDeletedUntil: new Date(Date.now() + 29 * 86_400_000).toISOString() };
       if (req.password === 'toomany') refuse(429, 'too many attempts');
       // the right password, not a member of this team (stub.card=old → the older server's refusal)
       if (req.password === 'notmember' && req.target === 'SIGN_IN_TARGET_TEAM') {
