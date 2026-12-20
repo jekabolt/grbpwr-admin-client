@@ -335,6 +335,9 @@ document.title = titleForHost(HOST, document.title);
 const RootApp = lazyRoute(() => import('components/auth/root-app'));
 const ConsoleApp = lazyRoute(() => import('components/shell/console-layout'));
 const ConsoleHome = lazyRoute(() => import('components/console/console-page'));
+const ConsoleAiProviders = lazyRoute(() =>
+  import('components/managers/ai-providers/page').then((m) => ({ default: m.AiProviders })),
+);
 const WorkspacePage = lazyRoute(() => import('components/workspace/workspace-page'));
 const ShopPage = lazyRoute(() => import('components/shop/shop-page'));
 const MyWork = lazyRoute(() => import('components/home/my-work'));
@@ -455,7 +458,7 @@ const HostRoutes = ({ children }: { children: ReactNode }) => (
     {HOST_KIND === 'root' ? (
       <RootApp />
     ) : HOST_KIND === 'console' ? (
-      <ConsoleApp home={<ConsoleHome />} />
+      <ConsoleApp home={<ConsoleHome />} aiProviders={<ConsoleAiProviders />} />
     ) : (
       children
     )}
