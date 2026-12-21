@@ -378,3 +378,33 @@
     max-width: 295px;
   }
 }
+
+.lk-site .lk-walk {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  outline: none;
+}
+.lk-site .lk-walk:active {
+  cursor: grabbing;
+}
+.lk-site .lk-walk-edge,
+.lk-site .lk-walk-trace {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.lk-site .lk-walk-trace {
+  stroke-width: 4;
+}
+.lk-site .lk-walk-contact {
+  stroke: currentColor;
+  fill: var(--lk-highlight);
+  stroke-width: 2;
+}
+.lk-site .lk-walk-contact circle + circle {
+  fill: currentColor;
+}
+.lk-site .lk-walk:is(:hover, :focus-visible, :active) .lk-walk-contact circle:first-child {
+  stroke-width: 4;
+}
