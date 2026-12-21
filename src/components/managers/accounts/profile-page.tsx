@@ -62,7 +62,7 @@ function ProfileSections({
       <div
         role='group'
         aria-label='profile sections'
-        className='border border-borderColor bg-bgColor'
+        className='divide-y divide-borderColor border border-borderColor bg-bgColor'
       >
         {SECTIONS.map((section) => {
           const open = active === section;
@@ -76,7 +76,7 @@ function ProfileSections({
                   aria-controls={panel}
                   aria-expanded={open}
                   className={cn(
-                    'flex h-11 w-full scroll-mt-20 cursor-pointer items-center justify-between px-3.5 hover:bg-pageBg max-[22rem]:px-3 sm:px-4',
+                    'flex h-13 w-full scroll-mt-20 cursor-pointer items-center justify-between px-5 hover:bg-pageBg max-[22rem]:px-4 sm:px-6',
                     'press:!translate-y-0 press:!bg-pageBg press:!text-textColor motion-safe:transition-colors motion-safe:duration-150 [-webkit-tap-highlight-color:transparent]',
                     open && 'font-bold',
                   )}
@@ -92,7 +92,12 @@ function ProfileSections({
                   />
                 </Button>
               </h2>
-              <ProfileFold id={panel} open={open} keepMounted={section === 'profile'}>
+              <ProfileFold
+                id={panel}
+                open={open}
+                keepMounted={section === 'profile'}
+                bodyClassName={section === 'profile' ? 'pb-5 sm:pb-6' : 'pb-2'}
+              >
                 {/* Preserve autosave errors and the avatar selection, but clear password drafts. */}
                 {section === 'profile' && (
                   <ProfileIdentity
@@ -121,7 +126,7 @@ function ProfileSections({
           );
         })}
       </div>
-      <ProfileFold open={active === 'profile'}>
+      <ProfileFold open={active === 'profile'} bodyClassName='pt-3'>
         <ProfileDelete
           profile={{ ...p, publicUsername: p.publicUsername || handle }}
           onDeleted={onOut}

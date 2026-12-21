@@ -6,11 +6,13 @@ export function ProfileFold({
   id,
   open,
   keepMounted = false,
+  bodyClassName,
   children,
 }: {
   id?: string;
   open: boolean;
   keepMounted?: boolean;
+  bodyClassName?: string;
   children: ReactNode;
 }) {
   const panel = useRef<HTMLDivElement>(null);
@@ -56,9 +58,9 @@ export function ProfileFold({
       aria-labelledby={id ? id + '-heading' : undefined}
       inert={!open}
       aria-hidden={!open}
-      className={cn('profile-fold', id && 'mx-3.5 max-[22rem]:mx-3 sm:mx-4')}
+      className={cn('profile-fold', id && 'mx-5 max-[22rem]:mx-4 sm:mx-6')}
     >
-      <div ref={body} className={cn('profile-fold-body', !id && 'pt-3')}>
+      <div ref={body} className={cn('profile-fold-body', bodyClassName)}>
         {(keepMounted || open || present) && children}
       </div>
     </div>
