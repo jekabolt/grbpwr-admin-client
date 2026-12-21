@@ -58,12 +58,12 @@ export function ShopMailer({
     return (
       <Section title='mail' headerClassName='[&_h3]:normal-case'>
         <div className='flex flex-col'>
-          <Line k='sender'>
+          <Line k='sender' plain>
             <span className='min-w-0 break-all'>
               {shownName || from ? `${shownName}${from ? ` <${from}>` : ''}` : <EmptyCell />}
             </span>
           </Line>
-          <Line k='reply to'>
+          <Line k='reply to' plain>
             <span className='min-w-0 break-all'>{initReply || <EmptyCell />}</span>
           </Line>
         </div>
@@ -72,12 +72,14 @@ export function ShopMailer({
 
   return (
     <Section title='mail' headerClassName='[&_h3]:normal-case'>
-      <form onSubmit={submit} className='flex flex-col'>
-        <Line k='sender'>
+      {/* A field names itself by its placeholder: no key beside it, no line between the two. */}
+      <form onSubmit={submit} className='flex flex-col gap-2'>
+        <div className='flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1'>
           <Input
             name='shop-from-name'
+            placeholder='sender name'
             aria-label='sender name'
-            placeholder={brandName || 'name'}
+            title='sender name'
             autoComplete='off'
             value={name}
             aria-invalid={refused?.field === 'name' ? true : undefined}
@@ -92,40 +94,14 @@ export function ShopMailer({
               {`<${from}>`}
             </Text>
           )}
-        </Line>
-        <Line
-          k='reply to'
-          actions={
-            <>
-              {refused && (
-                <Text component='span' variant='errorLabel' size='micro' role='alert'>
-                  {refused.word}
-                </Text>
-              )}
-              {!refused && saved.on && !dirty && (
-                <Text component='span' variant='label' size='micro'>
-                  saved
-                </Text>
-              )}
-              {dirty && (
-                <Button
-                  type='submit'
-                  variant='main'
-                  className='px-3.5 py-1'
-                  disabled={save.isPending}
-                  loading={save.isPending}
-                >
-                  save
-                </Button>
-              )}
-            </>
-          }
-        >
+        </div>
+        <div className='flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1'>
           <Input
             name='shop-reply-to'
+            placeholder='reply to'
             aria-label='reply to'
+            title='reply to'
             type='email'
-            placeholder='studio@brand.com'
             autoComplete='off'
             spellCheck={false}
             value={reply}
@@ -136,7 +112,30 @@ export function ShopMailer({
             }}
             className='h-[1.625rem] max-w-80'
           />
-        </Line>
+          <span className='ml-auto flex items-center gap-3.5'>
+            {refused && (
+              <Text component='span' variant='errorLabel' size='micro' role='alert'>
+                {refused.word}
+              </Text>
+            )}
+            {!refused && saved.on && !dirty && (
+              <Text component='span' variant='label' size='micro'>
+                saved
+              </Text>
+            )}
+            {dirty && (
+              <Button
+                type='submit'
+                variant='main'
+                className='px-3.5 py-1'
+                disabled={save.isPending}
+                loading={save.isPending}
+              >
+                save
+              </Button>
+            )}
+          </span>
+        </div>
       </form>
     </Section>
   );

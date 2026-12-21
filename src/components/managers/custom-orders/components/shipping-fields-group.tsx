@@ -44,7 +44,7 @@ export function ShippingFieldsGroup({ prefix }: { prefix: string }) {
     <div className='flex flex-col gap-4'>
       <GroupLabel flush>shipping address</GroupLabel>
       <InputField name={`${prefix}Address.addressLineOne`} label='street and house number' />
-      <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
+      <div className='grid grid-cols-1 items-end gap-4 sm:grid-cols-2'>
         <SelectField name={`${prefix}Address.country`} label='country' items={countryItems} />
         <InputField name={`${prefix}Address.state`} label='state' />
         <InputField name={`${prefix}Address.city`} label='city' />
@@ -61,7 +61,12 @@ export function ShippingFieldsGroup({ prefix }: { prefix: string }) {
           items={carrierItems}
           valueAsNumber
         />
-        <InputField name='shipmentCost.value' label='shipment cost' placeholder='0.00' />
+        <InputField
+          name='shipmentCost.value'
+          label='shipment cost'
+          labelOutside
+          placeholder='0.00'
+        />
       </div>
     </div>
   );

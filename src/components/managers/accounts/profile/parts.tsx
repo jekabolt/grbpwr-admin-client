@@ -4,8 +4,8 @@ import { cn } from 'lib/utility';
 import type { ReactNode } from 'react';
 import { Text } from 'ui';
 
-// Shared bits of the profile blocks: the two reads, the label · value line, the plain row
-// (word · quiet · control) and the two button sizes the mockup draws.
+// Shared bits of the profile blocks: the two reads, the plain row (word · quiet · control) and
+// the two button sizes the mockup draws.
 
 export const myProfileKey = ['myProfile'] as const;
 export const mySessionsKey = ['mySessions'] as const;
@@ -27,31 +27,6 @@ export function useMySessions(enabled: boolean) {
     staleTime: 0,
     enabled,
   });
-}
-
-/** label · value: two columns from md, the label above the value on a phone. */
-export function Line({
-  label,
-  top,
-  children,
-}: {
-  label: ReactNode;
-  top?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div
-      className={cn(
-        'grid grid-cols-1 gap-1 border-hairline py-1.5 first:pt-0 md:grid-cols-[6rem_minmax(0,1fr)] md:items-center md:gap-3 [&+&]:border-t',
-        top && 'md:items-start',
-      )}
-    >
-      <Text component='span' variant='label' size='micro' className={cn(top && 'md:pt-2')}>
-        {label}
-      </Text>
-      {children}
-    </div>
-  );
 }
 
 /** word · quiet · control on one line; on a phone the quiet half drops under the word. */

@@ -78,13 +78,14 @@ export function CreateSupplierModal({
       <div className='min-w-[min(90vw,22rem)]'>
         <Form {...form}>
           <div className='flex flex-col gap-4'>
-            <InputField name='name' label='name' placeholder='supplier name' autoFocus />
-            <InputField name='vatId' label='VAT id (optional)' placeholder='VAT number' />
-            <TextareaField
-              name='notes'
-              label='notes (optional)'
-              placeholder='anything to remember'
+            <InputField name='name' label='name' autoFocus />
+            <InputField
+              name='vatId'
+              label='VAT id (optional)'
+              labelOutside
+              placeholder='VAT number'
             />
+            <TextareaField name='notes' label='notes (optional)' />
             {refusal && <CalloutBox tone='error'>{refusal}</CalloutBox>}
           </div>
         </Form>

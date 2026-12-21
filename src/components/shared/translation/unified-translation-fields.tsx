@@ -283,29 +283,26 @@ export function UnifiedTranslationFields({ fieldPrefix, fields, editMode = true 
       <div className='space-y-4 pt-1'>
         {fields.map((field) => {
           const fieldValue = fieldValues[field.name] || '';
-          const placeholder =
-            field.placeholder || `enter ${field.label.toLowerCase()} in ${selectedLanguage?.name}`;
+          // The field names itself: its label is the placeholder, not a line above it.
+          const name = `${field.label.toLowerCase()}${field.required === false ? '' : ' *'}`;
           const errorMessage = getFieldError(field.name);
           const over = field.maxLength !== undefined && fieldValue.length > field.maxLength;
 
-          const labelRow = (
-            <div className='flex items-center justify-between'>
-              <Text component='label' size='small' variant='label'>
-                {field.label}
-                {field.required === false ? '' : ' *'}
-              </Text>
-              {field.maxLength !== undefined && (
-                <Text size='small' className={cn({ 'text-error': over })}>
-                  {fieldValue.length}/{field.maxLength}
-                </Text>
-              )}
-            </div>
+          const count = field.maxLength !== undefined && (
+            <Text size='small' className={cn('block text-right', { 'text-error': over })}>
+              {fieldValue.length}/{field.maxLength}
+            </Text>
           );
 
           if (field.type === 'richtext') {
             return (
               <div key={field.name} className='space-y-1'>
-                {labelRow}
+                <div className='flex items-center justify-between'>
+                  <Text component='label' size='small' variant='label'>
+                    {name}
+                  </Text>
+                  {count}
+                </div>
                 <RichTextField
                   name={`${fieldPrefix}.${actualTranslationIndex}.${field.name}`}
                   disabled={!editMode}
@@ -317,13 +314,14 @@ export function UnifiedTranslationFields({ fieldPrefix, fields, editMode = true 
           if (field.type === 'textarea') {
             return (
               <div key={field.name} className='space-y-1'>
-                {labelRow}
                 <textarea
                   value={fieldValue}
                   onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
                     handleFieldChange(field.name, e.target.value)
                   }
-                  placeholder={placeholder}
+                  placeholder={field.placeholder || name}
+                  aria-label={name}
+                  title={name}
                   className={cn(
                     'w-full border leading-4 bg-transparent resize-none min-h-[100px] focus:outline-none p-2',
                     errorMessage || over ? 'border-error' : 'border-borderColor',
@@ -331,6 +329,7 @@ export function UnifiedTranslationFields({ fieldPrefix, fields, editMode = true 
                   rows={field.rows || 4}
                   readOnly={!editMode}
                 />
+                {count}
                 {errorMessage && <Text variant='error'>{errorMessage}</Text>}
               </div>
             );
@@ -338,7 +337,6 @@ export function UnifiedTranslationFields({ fieldPrefix, fields, editMode = true 
 
           return (
             <div key={field.name} className='space-y-1'>
-              {labelRow}
               <div
                 className={cn(
                   'border-b',
@@ -350,11 +348,14 @@ export function UnifiedTranslationFields({ fieldPrefix, fields, editMode = true 
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                     handleFieldChange(field.name, e.target.value)
                   }
-                  placeholder={placeholder}
+                  placeholder={field.placeholder || name}
+                  aria-label={name}
+                  title={name}
                   className='w-full border-none leading-4 bg-transparent'
                   readOnly={!editMode}
                 />
               </div>
+              {count}
               {errorMessage && <Text variant='error'>{errorMessage}</Text>}
             </div>
           );

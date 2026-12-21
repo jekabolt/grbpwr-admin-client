@@ -87,21 +87,18 @@ export function DeleteBody({
       <span className='block border-y border-hairline py-1.5'>
         restore until {untilWord(until)}
       </span>
-      <label className='flex flex-col gap-1.5'>
-        <Text component='span' variant='label' size='micro'>
-          type {want}
-        </Text>
-        <Input
-          name='confirmUsername'
-          aria-label={`type ${want}`}
-          value={typed}
-          autoComplete='off'
-          spellCheck={false}
-          autoCapitalize='none'
-          aria-invalid={invalid || undefined}
-          onChange={(e: ChangeEvent<HTMLInputElement>) => onType(e.target.value)}
-        />
-      </label>
+      <Input
+        name='confirmUsername'
+        placeholder={`type ${want}`}
+        aria-label={`type ${want}`}
+        title={`type ${want}`}
+        value={typed}
+        autoComplete='off'
+        spellCheck={false}
+        autoCapitalize='none'
+        aria-invalid={invalid || undefined}
+        onChange={(e: ChangeEvent<HTMLInputElement>) => onType(e.target.value)}
+      />
     </div>
   );
 }

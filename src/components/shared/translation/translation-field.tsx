@@ -27,7 +27,6 @@ export function TranslationField({ label, fieldPrefix, fieldName, maxLength }: P
   const [selectedLanguageId, setSelectedLanguageId] = useState<number>(LANGUAGES[0].id);
   const [currentInputValue, setCurrentInputValue] = useState<string>('');
 
-  const selectedLanguage = LANGUAGES.find((lang) => lang.id === selectedLanguageId);
   const translationIndex = translations.findIndex((t: any) => t?.languageId === selectedLanguageId);
   const actualTranslationIndex = translationIndex >= 0 ? translationIndex : translations.length;
   const fieldNameWithIndex = `${fieldPrefix}.${actualTranslationIndex}.${fieldName}`;
@@ -131,17 +130,6 @@ export function TranslationField({ label, fieldPrefix, fieldName, maxLength }: P
 
   return (
     <div className='space-y-2'>
-      <div className='flex items-center justify-between'>
-        <Text component='label' size='small' variant='inactive'>
-          {label}
-        </Text>
-        {maxLength !== undefined && (
-          <Text size='small' className={over ? 'text-error' : ''}>
-            {currentInputValue.length}/{maxLength}
-          </Text>
-        )}
-      </div>
-
       <LanguageButtons
         selectedLanguageId={selectedLanguageId}
         isLanguageFilled={isLanguageFilled}
@@ -154,10 +142,17 @@ export function TranslationField({ label, fieldPrefix, fieldName, maxLength }: P
           value={currentInputValue}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleInputChange(e.target.value)}
           onBlur={handleBlur}
-          placeholder={`enter ${label.toLowerCase()} in ${selectedLanguage?.name}`}
+          placeholder={label.toLowerCase()}
+          aria-label={label.toLowerCase()}
+          title={label.toLowerCase()}
           className='w-full border-none leading-4 bg-transparent'
         />
       </div>
+      {maxLength !== undefined && (
+        <Text size='small' className={over ? 'block text-right text-error' : 'block text-right'}>
+          {currentInputValue.length}/{maxLength}
+        </Text>
+      )}
 
       {errorMessage && <Text variant='error'>{errorMessage}</Text>}
     </div>

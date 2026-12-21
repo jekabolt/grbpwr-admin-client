@@ -34,7 +34,7 @@ import {
   syncedInput,
 } from './autosave';
 import { EmailAdd } from './email-add';
-import { Line, myProfileKey, Note } from './parts';
+import { myProfileKey, Note } from './parts';
 
 // Name edits and photo uploads autosave. A monster is previewed until explicitly
 // saved, then follows the same guarded queue as an uploaded photo.
@@ -399,69 +399,70 @@ export function ProfileIdentity({
           onSave={() => void saveMonster()}
         />
       </div>
-      <div className='mt-5 flex min-w-0 flex-col border-t border-hairline pt-4'>
-        <Line label='first name'>
-          <Saved
-            note={notes.firstName}
-            saved={flashes.firstName.on && queue.current.savedShown('firstName', typed.firstName)}
+      {/* A field names itself by its placeholder: no label beside it, no line between fields. */}
+      <div className='mt-5 flex min-w-0 flex-col gap-2 border-t border-hairline pt-4'>
+        <Saved
+          note={notes.firstName}
+          saved={flashes.firstName.on && queue.current.savedShown('firstName', typed.firstName)}
+        >
+          <Input
+            {...field('firstName')}
+            placeholder='first name'
+            aria-label='first name'
+            title='first name'
+            maxLength={60}
+            autoComplete='given-name'
+          />
+        </Saved>
+        <Saved
+          note={notes.lastName}
+          saved={flashes.lastName.on && queue.current.savedShown('lastName', typed.lastName)}
+        >
+          <Input
+            {...field('lastName')}
+            placeholder='last name'
+            aria-label='last name'
+            title='last name'
+            maxLength={60}
+            autoComplete='family-name'
+          />
+        </Saved>
+        <Saved
+          note={notes.username}
+          saved={flashes.username.on && queue.current.savedShown('username', typed.username)}
+        >
+          <span
+            aria-hidden
+            className='pointer-events-none absolute inset-y-px left-px flex select-none items-center pl-2 text-labelColor'
           >
-            <Input
-              {...field('firstName')}
-              aria-label='first name'
-              maxLength={60}
-              autoComplete='given-name'
-            />
-          </Saved>
-        </Line>
-        <Line label='last name'>
-          <Saved
-            note={notes.lastName}
-            saved={flashes.lastName.on && queue.current.savedShown('lastName', typed.lastName)}
-          >
-            <Input
-              {...field('lastName')}
-              aria-label='last name'
-              maxLength={60}
-              autoComplete='family-name'
-            />
-          </Saved>
-        </Line>
-        <Line label='username'>
-          <Saved
-            note={notes.username}
-            saved={flashes.username.on && queue.current.savedShown('username', typed.username)}
-          >
-            <span
-              aria-hidden
-              className='pointer-events-none absolute inset-y-px left-px flex select-none items-center pl-2 text-labelColor'
-            >
-              @
-            </span>
-            <Input
-              {...field('username')}
-              aria-label='username'
-              maxLength={31}
-              autoComplete='username'
-              autoCapitalize='none'
-              className={cn(box, 'pl-5')}
-            />
-          </Saved>
-        </Line>
-        <Line label='email' top={mailOpen && !profile.email}>
-          {profile.email ? (
-            <Input
-              name='email'
-              type='email'
-              aria-label='email'
-              value={profile.email}
-              disabled
-              readOnly
-              className={box}
-            />
-          ) : (
-            <EmailAdd open={mailOpen} onOpen={onMailOpen} />
-          )}
-        </Line>
+            @
+          </span>
+          <Input
+            {...field('username')}
+            placeholder='username'
+            aria-label='username'
+            title='username'
+            maxLength={31}
+            autoComplete='username'
+            autoCapitalize='none'
+            className={cn(box, 'pl-5')}
+          />
+        </Saved>
+        {profile.email ? (
+          <Input
+            name='email'
+            type='email'
+            placeholder='email'
+            aria-label='email'
+            title='email'
+            value={profile.email}
+            disabled
+            readOnly
+            className={box}
+          />
+        ) : (
+          <EmailAdd open={mailOpen} onOpen={onMailOpen} />
+        )}
       </div>
     </Section>
   );

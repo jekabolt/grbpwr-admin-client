@@ -242,7 +242,12 @@ export function BlockEditor({ prefix, block, featuredProducts }: BlockEditorProp
       case 'EMAIL_BLOCK_TYPE_DIVIDER':
         return (
           <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
-            <InputField name={`${prefix}.divider.color`} label='color' placeholder='#000000' />
+            <InputField
+              name={`${prefix}.divider.color`}
+              label='color'
+              labelOutside
+              placeholder='#000000'
+            />
             <InputField
               name={`${prefix}.divider.height`}
               label='thickness (px)'
@@ -295,11 +300,7 @@ export function BlockEditor({ prefix, block, featuredProducts }: BlockEditorProp
                   />
                 </div>
                 <div className='flex-1'>
-                  <InputField
-                    name={`${prefix}.socialLinks.links.${i}.url`}
-                    label='profile url'
-                    placeholder='https://'
-                  />
+                  <InputField name={`${prefix}.socialLinks.links.${i}.url`} label='profile url' />
                 </div>
                 <Button
                   type='button'
@@ -363,11 +364,7 @@ export function BlockEditor({ prefix, block, featuredProducts }: BlockEditorProp
                 }
               />
             </div>
-            <InputField
-              name={`${prefix}.videoThumb.videoUrl`}
-              label='video url'
-              placeholder='https://'
-            />
+            <InputField name={`${prefix}.videoThumb.videoUrl`} label='video url' />
             <UnifiedTranslationFields
               fieldPrefix={translationsPrefix}
               fields={[
