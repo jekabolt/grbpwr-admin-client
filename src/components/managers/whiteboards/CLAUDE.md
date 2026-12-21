@@ -61,7 +61,7 @@ The FigJam behaviour reference is the Figma help centre (`help.figma.com/hc/en-u
 - voting `9359912208663`, comments `1500004290941`.
 
 For exact object properties, use the FigJam node types in developers.figma.com/docs/plugins/working-in-figjam.
-Copy behaviour, never Figma's branding or assets.
+Copy behaviour and FigJam's colours (owner, 21 Dec 2026: canvas object palettes and chrome colours match FigJam). Fonts and icons stay ours; never Figma's logo, icon set or other assets.
 
 ## Architecture
 
