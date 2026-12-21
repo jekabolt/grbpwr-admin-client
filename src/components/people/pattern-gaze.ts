@@ -56,7 +56,7 @@ export function followPointer(face: SVGGElement | null) {
     }
     window.addEventListener('scroll', refresh, true);
     window.addEventListener('resize', refresh);
-    window.addEventListener('pointermove', move, { passive: true });
+    window.addEventListener('pointermove', move, { capture: true, passive: true });
     document.documentElement.addEventListener('pointerleave', rest);
     window.addEventListener('blur', rest);
   }
@@ -71,7 +71,7 @@ export function followPointer(face: SVGGElement | null) {
       observer = undefined;
       window.removeEventListener('scroll', refresh, true);
       window.removeEventListener('resize', refresh);
-      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointermove', move, true);
       document.documentElement.removeEventListener('pointerleave', rest);
       window.removeEventListener('blur', rest);
       cancelAnimationFrame(frame);

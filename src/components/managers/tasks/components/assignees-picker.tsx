@@ -1,6 +1,6 @@
 import { useAdmins } from 'components/managers/tech-card/components/useRoles';
-import { usePeopleDirectory } from 'components/people/directory';
-import { PersonAvatar, PersonLabel } from 'components/people/person';
+import { matchesPerson, personTag, usePeopleDirectory } from 'components/people/directory';
+import { PersonAvatar } from 'components/people/person';
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Arrow, Button, Glyph, Input, Text } from 'ui';
@@ -126,11 +126,7 @@ export function AssigneesPicker({
    */
   const names = [...admins.map((a) => a.username), ...draft.filter((n) => !known.has(n))];
   const q = query.trim().toLowerCase();
-  const shown = q
-    ? names.filter((n) =>
-        [n, who(n).label, who(n).username].some((s) => s.toLowerCase().includes(q)),
-      )
-    : names;
+  const shown = q ? names.filter((name) => matchesPerson(who(name), q)) : names;
 
   const toggle = (name: string) => {
     setDraft((cur) => (cur.includes(name) ? cur.filter((n) => n !== name) : [...cur, name]));
@@ -160,7 +156,7 @@ export function AssigneesPicker({
     }
   };
 
-  const summary = draft.map((n) => who(n).label).join(', ');
+  const summary = draft.map((n) => personTag(who(n))).join(', ');
 
   return (
     <div
@@ -196,13 +192,19 @@ export function AssigneesPicker({
         className={cn(
           // Та же коробка, что у Input, Select и Combobox: пикер не имеет права выглядеть иначе,
           // чем соседние контролы той же рейки.
-          'flex min-h-11 w-full items-center justify-between gap-2 border border-borderColor bg-bgColor px-2 py-1 text-left text-textBaseSize transition-colors focus:border-textColor focus:outline-none sm:min-h-6',
+          'flex min-h-11 w-full items-center justify-between gap-2 border border-borderColor bg-bgColor px-2 py-1 text-left text-textBaseSize transition-colors focus:border-textColor focus:outline-none sm:min-h-8',
           disabled && 'opacity-60',
         )}
       >
         <span className='flex min-w-0 flex-1 items-center gap-1.5'>
-          <AvatarStack names={draft} size={16} />
-          <span className={cn('min-w-0 flex-1 truncate', !summary && 'text-borderColor')}>
+          <AvatarStack names={draft} size={20} />
+          <span
+            className={cn(
+              'min-w-0 flex-1 truncate',
+              summary && 'normal-case',
+              !summary && 'text-borderColor',
+            )}
+          >
             {summary || 'unassigned'}
           </span>
         </span>
@@ -228,9 +230,9 @@ export function AssigneesPicker({
               setActive(e.target.value.trim() ? 0 : -1);
             }}
             onKeyDown={onKeyDown}
-            className='min-h-11 border-0 border-b px-2 py-1 focus:outline-none sm:min-h-6'
+            className='h-11 border-0 border-b px-3 py-1 focus:outline-none sm:h-8'
           />
-          <div className='max-h-60 overflow-auto' role='listbox' aria-multiselectable>
+          <div className='max-h-60 overflow-auto py-1' role='listbox' aria-multiselectable>
             {shown.length === 0 && (
               // ПРОМАХ НАЗЫВАЕТ ЗАПРОС. Пустота читается как «список не загрузился», и человек
               // закрывает пикер вместо того, чтобы стереть одну букву.
@@ -256,7 +258,7 @@ export function AssigneesPicker({
                     inputRef.current?.focus();
                   }}
                   className={cn(
-                    'flex min-h-11 w-full items-center gap-2.5 px-2.5 py-1 text-left leading-tight sm:min-h-8',
+                    'flex min-h-11 w-full items-center gap-2.5 px-3 py-1 text-left leading-tight hover:bg-pageBg sm:min-h-8',
                     i === active && 'bg-pageBg',
                   )}
                 >
@@ -265,13 +267,13 @@ export function AssigneesPicker({
                       (владелец 18.12). */}
                   <span
                     aria-hidden
-                    className='flex size-3.5 shrink-0 items-center justify-center border border-textColor'
+                    className='flex size-4 shrink-0 items-center justify-center border border-textColor'
                   >
-                    {on && <Glyph name='check' className='size-3' />}
+                    {on && <Glyph name='check' className='size-3.5' />}
                   </span>
-                  <PersonAvatar handle={name} size={20} />
-                  <Text component='span' className='min-w-0 truncate'>
-                    <PersonLabel handle={name} />
+                  <PersonAvatar handle={name} size={24} />
+                  <Text component='span' className='min-w-0 normal-case [overflow-wrap:anywhere]'>
+                    {personTag(who(name))}
                   </Text>
                 </Button>
               );

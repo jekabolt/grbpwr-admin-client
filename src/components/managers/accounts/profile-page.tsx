@@ -1,19 +1,10 @@
 import { forgetDevice } from 'api/auth-headers';
 import { useAdmins } from 'components/managers/tech-card/components/useRoles';
-import { currentHost } from 'lib/host';
 import { cn } from 'lib/utility';
 import { useWorkspace } from 'lib/workspace/use-workspace';
 import type { MyProfile as MyProfileData } from 'api/proto-http/auth';
-import { useState } from 'react';
-import {
-  GroupLabel,
-  Loader,
-  Section,
-  SectionStack,
-  Text,
-  ViewSwitch,
-  type ViewSwitchOption,
-} from 'ui';
+import { type MouseEvent, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Button, GroupLabel, Loader, Section, SectionStack, Text } from 'ui';
 import { SpecialtiesField } from './components/specialties-field';
 import { ProfileDelete } from './profile/delete-block';
 import { ProfileIdentity } from './profile/identity-block';
@@ -23,104 +14,118 @@ import { ProfileSignIn } from './profile/sign-in-block';
 import { ProfileTeams } from './profile/team-block';
 import { usePermissions } from './utils/permissions';
 
-type Tab = 'profile' | 'sign in' | 'devices' | 'teams';
-const TABS: ViewSwitchOption<Tab>[] = (['profile', 'sign in', 'devices', 'teams'] as const).map(
-  (t) => ({ value: t, label: t }),
-);
+const SECTIONS = ['profile', 'devices', 'teams'] as const;
+type ProfileSection = (typeof SECTIONS)[number];
 
-// The mockup's tab strip: a white band the width of the column, the tabs sized to their words on
-// a screen and sharing it equally on a phone; words in body size, lowercase.
-const TAB_STRIP = cn(
-  'flex w-full',
-  '[&>[role=radio]]:h-[1.875rem] [&>[role=radio]]:justify-center [&>[role=radio]]:px-3',
-  '[&>[role=radio]]:text-textBaseSize [&>[role=radio]]:normal-case [&>[role=radio]]:tracking-normal',
-  "after:-ml-px after:flex-1 after:border after:border-borderColor after:bg-bgColor after:content-['']",
-  'max-md:[&>[role=radio]]:whitespace-nowrap max-md:[&>[role=radio]]:px-1',
-  'max-md:after:hidden max-md:[&>[role=radio]]:h-10 max-md:[&>[role=radio]]:flex-1',
-);
-
-/**
- * «My profile», variant C (accounts-flow P, mockup CcJEhgKN1DoB8YUxurdUiw): four tabs over one
- * column — profile (with the quiet `delete account` under it), sign in, devices, teams (every team
- * of the person; this address's team opens in place). The same on a team host and on the main
- * address, where no team opens in place. It reads and writes only the person's own account.
- *
- * With teams mode off (grbpwr today) GetMyProfile is Unimplemented: the screen keeps the old
- * profile, specialties only.
- */
-function ProfileTabs({
+function ProfileSections({
   profile: p,
   handle,
-  host,
   team,
   onOut,
 }: {
   profile: MyProfileData;
   handle: string;
-  host: string;
   team?: { slug: string; name: string; readOnly: boolean };
   onOut: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>('profile');
+  const [active, setActive] = useState<ProfileSection | null>('profile');
   const [mailOpen, setMailOpen] = useState(false);
+  const id = useId();
+  const clicked = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    // Closing a long form above the tapped heading can move it behind the floating bar.
+    const button = clicked.current;
+    clicked.current = null;
+    if (button && button.getBoundingClientRect().top < 72) {
+      button.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+  }, [active]);
+
   return (
-    <SectionStack className='pb-16'>
-      <div className='flex flex-wrap items-baseline gap-x-3 gap-y-1.5 border-b border-borderColor pb-3'>
-        <Text component='h1' size='large'>
-          my profile
-        </Text>
-        <Text component='span' variant='label' className='ml-auto break-all'>
-          {team ? (
-            <>
-              {host.slice(0, -team.slug.length)}
-              <span className='text-textColor'>{team.slug}</span>
-            </>
-          ) : (
-            host
-          )}
-        </Text>
+    <div className='mx-auto flex w-full max-w-[51.25rem] flex-col gap-3 pb-16'>
+      <Text component='h1' className='sr-only'>
+        my profile
+      </Text>
+      <div
+        role='group'
+        aria-label='profile sections'
+        className='border border-borderColor bg-bgColor'
+      >
+        {SECTIONS.map((section) => {
+          const open = active === section;
+          const panel = id + '-' + section;
+          return (
+            <section key={section}>
+              <h2>
+                <Button
+                  type='button'
+                  id={panel + '-heading'}
+                  aria-controls={panel}
+                  aria-expanded={open}
+                  className={cn(
+                    'flex h-11 w-full scroll-mt-20 cursor-pointer items-center justify-between px-3.5 hover:bg-pageBg max-[22rem]:px-3 sm:px-4',
+                    open && 'font-bold',
+                  )}
+                  onClick={(event: MouseEvent<HTMLButtonElement>) => {
+                    clicked.current = event.currentTarget;
+                    setActive(open ? null : section);
+                  }}
+                >
+                  {section}
+                  <span
+                    aria-hidden
+                    className='-mr-3 flex w-11 justify-center text-reading leading-none md:mr-0 md:w-[1.625rem]'
+                  >
+                    {open ? '−' : '+'}
+                  </span>
+                </Button>
+              </h2>
+              <div
+                id={panel}
+                role='region'
+                aria-labelledby={panel + '-heading'}
+                hidden={!open}
+                className='mx-3.5 max-[22rem]:mx-3 sm:mx-4'
+              >
+                {/* Preserve autosave errors and the avatar selection, but clear password drafts. */}
+                {section === 'profile' && (
+                  <ProfileIdentity
+                    active={open}
+                    profile={p}
+                    handle={handle}
+                    mailOpen={mailOpen}
+                    onMailOpen={setMailOpen}
+                  >
+                    {open && <ProfileSignIn profile={p} />}
+                  </ProfileIdentity>
+                )}
+                {open && section === 'devices' && <ProfileSessions onSignedOut={onOut} />}
+                {open && section === 'teams' && (
+                  <ProfileTeams
+                    teams={p.teams ?? []}
+                    current={team?.slug ?? ''}
+                    currentName={team?.name ?? ''}
+                    handle={handle}
+                    readOnly={team?.readOnly ?? true}
+                    lastAdmin={!!team && (p.soleOwnerTeams ?? []).some((t) => t.slug === team.slug)}
+                  />
+                )}
+              </div>
+            </section>
+          );
+        })}
       </div>
-      <div className='mx-auto flex w-full max-w-[51.25rem] flex-col gap-3'>
-        <ViewSwitch
-          label='profile tabs'
-          value={tab}
-          options={TABS}
-          onChange={setTab}
-          className={TAB_STRIP}
+      {active === 'profile' && (
+        <ProfileDelete
+          profile={{ ...p, publicUsername: p.publicUsername || handle }}
+          onDeleted={onOut}
+          onAddEmail={() => {
+            setMailOpen(true);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
         />
-        {/* kept mounted on the other tabs: a write refused while away is under its field on return */}
-        <div className={cn('flex flex-col gap-3', tab !== 'profile' && 'hidden')}>
-          <>
-            <ProfileIdentity
-              profile={p}
-              handle={handle}
-              mailOpen={mailOpen}
-              onMailOpen={setMailOpen}
-            />
-            <ProfileDelete
-              profile={{ ...p, publicUsername: p.publicUsername || handle }}
-              onDeleted={onOut}
-              onAddEmail={() => {
-                setMailOpen(true);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-            />
-          </>
-        </div>
-        {tab === 'sign in' && <ProfileSignIn profile={p} />}
-        {tab === 'devices' && <ProfileSessions onSignedOut={onOut} />}
-        {tab === 'teams' && (
-          <ProfileTeams
-            teams={p.teams ?? []}
-            current={team?.slug ?? ''}
-            currentName={team?.name ?? ''}
-            handle={handle}
-            readOnly={team?.readOnly ?? true}
-            lastAdmin={!!team && (p.soleOwnerTeams ?? []).some((t) => t.slug === team.slug)}
-          />
-        )}
-      </div>
-    </SectionStack>
+      )}
+    </div>
   );
 }
 
@@ -130,14 +135,7 @@ export function RootProfile({ onOut }: { onOut: () => void }) {
   if (profile.isLoading) return <Loader />;
   const p = profile.data?.profile;
   if (!p) return null;
-  return (
-    <ProfileTabs
-      profile={p}
-      handle={p.publicUsername ?? ''}
-      host={currentHost().base}
-      onOut={onOut}
-    />
-  );
+  return <ProfileSections profile={p} handle={p.publicUsername ?? ''} onOut={onOut} />;
 }
 
 export function MyProfile() {
@@ -170,12 +168,10 @@ export function MyProfile() {
     );
   }
 
-  const host = slug ? `${currentHost().base}/${slug}` : currentHost().base;
   return (
-    <ProfileTabs
+    <ProfileSections
       profile={p}
       handle={handle}
-      host={host}
       onOut={leave}
       team={slug ? { slug, name: teamName || slug, readOnly } : undefined}
     />

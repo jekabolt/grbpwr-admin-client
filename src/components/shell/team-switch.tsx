@@ -8,7 +8,7 @@ import { ROUTES } from 'constants/routes';
 import { goToUrl, rootUrl, teamUrl } from 'lib/host';
 import { cn } from 'lib/utility';
 import { useWorkspace } from 'lib/workspace/use-workspace';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { WorkspaceAvatar, WorkspaceTag } from './workspace-avatar';
 import { AddDoor, Button, CheckIcon, ChevronDownIcon, GenericPopover, Loader } from 'ui';
@@ -51,6 +51,8 @@ export function TeamSwitch({
 }) {
   const { workspace, slug } = useWorkspace();
   const [open, setOpen] = useState(false);
+  const home = useRef<HTMLAnchorElement>(null);
+  const [menuOffset, setMenuOffset] = useState(0);
   const [wanted, setWanted] = useState(false);
   const [opening, setOpening] = useState('');
   const list = useQuery({
@@ -96,7 +98,7 @@ export function TeamSwitch({
   const projects = (
     <div className='flex min-w-0 flex-col' aria-busy={!!opening || undefined}>
       <Link
-        to='/'
+        to={ROUTES.main}
         aria-current='true'
         className={cn(projectRow, inline ? 'bg-textColor text-bgColor' : PRESS)}
         onClick={close}
@@ -164,7 +166,7 @@ export function TeamSwitch({
           <span aria-hidden className='w-8 shrink-0 text-center'>
             +
           </span>
-          <span>new workspace</span>
+          new workspace
         </Button>
       )}
       <Button
@@ -180,61 +182,73 @@ export function TeamSwitch({
             →
           </span>
         )}
-        <span>log out</span>
+        log out
       </Button>
     </div>
   );
   if (inline) return projects;
   return (
-    <GenericPopover
-      open={open}
-      onOpenChange={(v) => {
-        setOpen(v);
-        if (!v) return;
-        want();
-        if (list.isStale && !list.isFetching && list.data) void list.refetch();
-      }}
-      noTail
-      className='w-64 border-borderColor shadow-none [&>div]:max-h-[calc(var(--radix-popper-available-height)-1rem)]'
-      triggerProps={{
-        className:
-          'group flex min-w-0 max-w-52 cursor-pointer items-center gap-2 px-2.5 py-1 text-textBaseSize',
-        onPointerEnter: want,
-        onFocus: want,
-      }}
-      contentProps={{
-        align: 'center',
-        sideOffset: 10,
-        'aria-label': 'projects and profile',
-      }}
-      openElement={() => (
-        <>
-          <WorkspaceAvatar size={24} preview={preview} />
-          <span className='min-w-0 truncate font-bold group-hover:underline'>{name}</span>
+    <div className='flex min-w-0 max-w-52 items-center'>
+      <Link
+        ref={home}
+        to={ROUTES.main}
+        onClick={close}
+        aria-label={`home, ${name || slug}`}
+        className='group flex h-10 min-w-0 items-center gap-2 pl-2.5'
+      >
+        <WorkspaceAvatar size={24} preview={preview} />
+        <span className='truncate font-bold group-hover:underline'>{name || slug}</span>
+      </Link>
+      <GenericPopover
+        open={open}
+        onOpenChange={(v) => {
+          setOpen(v);
+          if (!v) return;
+          // Radix anchors to the chevron. Centre the panel under the entire project switch.
+          setMenuOffset(-(home.current?.offsetWidth ?? 0) / 2);
+          want();
+          if (list.isStale && !list.isFetching && list.data) void list.refetch();
+        }}
+        noTail
+        className='w-64 border-borderColor shadow-none [&>div]:max-h-[calc(var(--radix-popper-available-height)-1rem)]'
+        triggerProps={{
+          className: 'group grid size-9 shrink-0 cursor-pointer place-items-center hover:bg-pageBg',
+          'aria-label': 'projects and profile',
+          title: 'projects and profile',
+          onPointerEnter: want,
+          onFocus: want,
+        }}
+        contentProps={{
+          align: 'center',
+          style: { left: menuOffset },
+          sideOffset: 10,
+          'aria-label': 'projects and profile',
+        }}
+        openElement={() => (
           <ChevronDownIcon
             aria-hidden
             className='size-3 flex-none opacity-60 motion-safe:transition-transform group-data-[state=open]:rotate-180'
           />
-        </>
-      )}
-    >
-      <div className='workspace-projects'>
-        <Link
-          to={ROUTES.me}
-          onClick={close}
-          className={cn(row, PRESS, 'mb-1.5 border-b border-hairline pt-1.5 pb-3')}
-        >
-          <WorkspaceAvatar size={32} preview={preview} />
-          <span className='flex min-w-0 flex-1 flex-col gap-0.5'>
-            <span>my profile</span>
-            <WorkspaceTag />
-          </span>
-          <span aria-hidden className='w-4 text-center'>
-            ↗
-          </span>
-        </Link>
-        {projects}
-      </div>
-    </GenericPopover>
+        )}
+      >
+        <div className='workspace-projects'>
+          <Link
+            to={ROUTES.me}
+            onClick={close}
+            className={cn(row, PRESS, 'mb-1.5 border-b border-hairline pt-1.5 pb-3')}
+          >
+            <WorkspaceAvatar size={32} preview={preview} />
+            <span className='flex min-w-0 flex-1 flex-col gap-0.5'>
+              <span>my profile</span>
+              <WorkspaceTag />
+            </span>
+            <span aria-hidden className='w-4 text-center'>
+              ↗
+            </span>
+          </Link>
+          {projects}
+        </div>
+      </GenericPopover>
+    </div>
   );
 }

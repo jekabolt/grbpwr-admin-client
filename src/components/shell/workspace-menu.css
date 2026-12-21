@@ -11,10 +11,11 @@
 }
 .workspace-menu {
   --rail: 120px;
+  --home-width: 112px;
   --gutter: 16px;
   --travel: cubic-bezier(0.22, 1, 0.32, 1);
   --duration: 310ms;
-  --expanded: min(288px, calc(100dvh - 16px));
+  --expanded: min(calc(68px + var(--rows) * 44px), calc(100dvh - 16px));
   height: 48px;
   transition: height var(--duration) var(--travel);
   -webkit-tap-highlight-color: transparent;
@@ -25,27 +26,37 @@
 }
 .workspace-portrait {
   position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  width: calc(11px + var(--rail));
+  height: calc(11px + var(--rail));
+}
+.workspace-face {
+  position: absolute;
+  pointer-events: none;
   left: 11px;
   top: 11px;
   width: 120px;
   height: 120px;
-  z-index: 1;
   transform-origin: top left;
   transform: scale(0.2);
   transition: transform var(--duration) var(--travel);
 }
-.workspace-menu[data-open='true'] .workspace-portrait {
+.workspace-menu[data-open='true'] .workspace-face {
   transform: scale(1);
 }
-.workspace-portrait[inert] {
+/* The collapsed menu button spans the entire row up to the tools. */
+.workspace-portrait[inert],
+.workspace-name[inert] {
   pointer-events: none;
 }
 .workspace-name {
   position: absolute;
-  pointer-events: none;
+  z-index: 1;
   left: 43px;
   top: 14px;
-  width: calc(var(--rail) - 39px);
+  width: calc(var(--home-width) - 51px);
   transition:
     transform var(--duration) var(--travel),
     width var(--duration) var(--travel);
@@ -63,8 +74,11 @@
   opacity: 1;
   transition-delay: 100ms;
 }
+.workspace-menu[data-open='false'] .workspace-page,
+.workspace-menu[data-open='true'] .workspace-toggle {
+  margin-left: var(--home-width);
+}
 .workspace-page {
-  margin-left: calc(var(--rail) - 8px);
   transition:
     transform var(--duration) var(--travel),
     border-color 100ms;
@@ -72,7 +86,7 @@
 .workspace-tools {
   transition: transform var(--duration) var(--travel);
 }
-.workspace-menu[data-open='true'] .workspace-tools::before {
+.workspace-menu[data-open='true'] .workspace-toggle::after {
   border-color: transparent;
 }
 .workspace-menu[data-open='true'] .workspace-tools {
@@ -148,13 +162,13 @@
 @media (max-width: 350px) {
   .workspace-menu {
     --rail: 108px;
+    --home-width: 94px;
     --gutter: 12px;
   }
-  .workspace-menu[data-open='true'] .workspace-portrait {
+  .workspace-menu[data-open='true'] .workspace-face {
     transform: scale(0.9);
   }
   .workspace-page {
-    margin-left: 94px;
     gap: 4px;
     padding-inline: 4px;
   }
@@ -167,7 +181,7 @@
   .workspace-menu {
     --rail: 96px;
   }
-  .workspace-menu[data-open='true'] .workspace-portrait {
+  .workspace-menu[data-open='true'] .workspace-face {
     transform: scale(0.6);
   }
   .workspace-menu[data-open='true'] .workspace-name {

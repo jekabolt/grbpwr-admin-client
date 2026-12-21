@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { directoryOf, swapMentions, toPerson } from './directory';
+import { directoryOf, personTag, swapMentions, toPerson } from './directory';
 
 const dir = directoryOf([
   {
@@ -46,6 +46,13 @@ describe('toPerson', () => {
     expect(toPerson('old', dir.get('old')).label).toBe('old');
     expect(toPerson('gone', undefined).label).toBe('gone');
   });
+});
+
+it('uses the public tag even with a display name and falls back to the stored handle', () => {
+  expect(personTag(toPerson('mira', dir.get('mira')))).toBe('@mira.k');
+  expect(personTag(toPerson('gone'))).toBe('@gone');
+  expect(personTag(toPerson('@teo'))).toBe('@teo');
+  expect(personTag(toPerson(''))).toBe('');
 });
 
 describe('swapMentions', () => {

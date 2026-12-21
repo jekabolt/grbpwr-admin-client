@@ -1,6 +1,6 @@
 import { fabrics, pieces, type Expression } from './patterns';
 
-const expressions: Expression[] = [
+export const expressions: Expression[] = [
   { eyes: 'oval', brows: 'none', mouth: 'tiny' },
   { eyes: 'squint', brows: 'focused', mouth: 'smirk' },
   { eyes: 'round', brows: 'arches', mouth: 'scoop' },
@@ -47,7 +47,7 @@ export function dealMonsters(seen: number[] = []) {
   const cuts = shuffledIndices(pieces.length);
   const faces = shuffledIndices(expressions.length);
   const colors = shuffledIndices(fabrics.length);
-  return cuts.slice(0, 8).map((cut, i) => {
+  return cuts.slice(0, 7).map((cut, i) => {
     const color = colors[i % colors.length];
     const id = (face: number) => (cut * expressions.length + face) * fabrics.length + color;
     const index = faces.findIndex((face) => !used.has(id(face)));
