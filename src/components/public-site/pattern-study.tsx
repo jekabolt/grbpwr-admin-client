@@ -1,23 +1,27 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
-
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { profiles, type Profile } from './mannequin-profiles';
+import { MannequinDrawing } from './mannequin-drawing';
 import { wsSession } from 'lib/workspace/storage';
 import { studies, type Study } from './pattern-studies';
 import './pattern-study.css';
 
 const board = { width: 540, height: 384 };
+const mannequin = { name: 'Mannequin' } as const;
+const variants: (Study | typeof mannequin)[] = [...studies, mannequin];
 const studyKey = 'landing.pattern-study';
+const modelKey = 'landing.model-study';
 
-function chooseStudy() {
+function draw<T extends { name: string }>(items: readonly T[], key: string) {
   let previous: string[] = [];
   try {
-    previous = wsSession.getItem(studyKey)?.split(',') ?? [];
+    previous = wsSession.getItem(key)?.split(',') ?? [];
   } catch {
     // The drawing also works with browser storage disabled.
   }
-  // Draw each garment once per round, avoiding a repeat across rounds.
-  let pool = studies.filter(({ name }) => !previous.includes(name));
+  // Draw each study once per round, avoiding a repeat across rounds.
+  let pool = items.filter(({ name }) => !previous.includes(name));
   if (!pool.length) {
-    pool = studies.filter(({ name }) => name !== previous.at(-1));
+    pool = items.filter(({ name }) => name !== previous.at(-1));
     previous = [];
   }
   const study = pool[Math.floor(Math.random() * pool.length)];
@@ -26,6 +30,15 @@ function chooseStudy() {
 
 type Piece = Study['pieces'][number];
 type Drag = { piece: string; pointer: number; x: number; y: number; dx: number; dy: number };
+
+function StudyGrid() {
+  return (
+    <>
+      <path className='lk-study-gridline' d='M32 40H508V344H32ZM32 192H508M270 40V344' />
+      <path className='lk-study-register' d='M23 40H41M32 31V49M499 344H517M508 335V353' />
+    </>
+  );
+}
 
 function CutDrawing({ pieces }: Pick<Study, 'pieces'>) {
   const [active, setActive] = useState(pieces[0]);
@@ -95,8 +108,7 @@ function CutDrawing({ pieces }: Pick<Study, 'pieces'>) {
       onPointerCancel={drop}
       onLostPointerCapture={drop}
     >
-      <path className='lk-study-gridline' d='M32 40H508V344H32ZM32 192H508M270 40V344' />
-      <path className='lk-study-register' d='M23 40H41M32 31V49M499 344H517M508 335V353' />
+      <StudyGrid />
       {[...pieces.filter((piece) => piece !== active), active].map((piece) => {
         const lifted = drag?.piece === piece.id;
         const x = piece.x + (lifted ? drag.dx : 0);
@@ -136,24 +148,51 @@ function CutDrawing({ pieces }: Pick<Study, 'pieces'>) {
   );
 }
 
+function chooseStudy() {
+  const preview = new URLSearchParams(location.search).get('study') === 'mannequin';
+  const selection = preview ? { study: mannequin, history: undefined } : draw(variants, studyKey);
+  const pattern = 'pieces' in selection.study ? selection.study : undefined;
+  const model = pattern ? undefined : draw<Profile>(profiles, modelKey);
+  return { pattern, model, history: selection.history };
+}
+
 export function PatternStudy() {
-  const [{ study, history }] = useState(chooseStudy);
+  const [{ pattern, model, history }] = useState(chooseStudy);
+  const [failed, setFailed] = useState(false);
+  const fallback = useCallback(() => setFailed(true), []);
+  const garment = pattern ?? studies[0];
+  const profile = failed ? undefined : model?.study;
+  const title = profile
+    ? `Fit model / ${profile.heightMm / 10} cm`
+    : `${garment.name} / pattern study`;
 
   useEffect(() => {
     try {
-      wsSession.setItem(studyKey, history);
+      if (history) wsSession.setItem(studyKey, history);
+      if (model) wsSession.setItem(modelKey, model.history);
     } catch {
       // Storage is optional on the public page.
     }
-  }, [history]);
+  }, [history, model]);
 
   return (
-    <figure className='lk-study' aria-label={`${study.name} pattern study`}>
-      <div className='lk-study-bar'>{study.name} / pattern study</div>
+    <figure className='lk-study' aria-label={title}>
+      <div className='lk-study-bar'>{title}</div>
       <div className='lk-study-stage'>
-        <CutDrawing pieces={study.pieces} />
+        {profile ? (
+          <>
+            <svg className='lk-study-canvas' viewBox='0 0 540 384' aria-hidden='true'>
+              <StudyGrid />
+            </svg>
+            <MannequinDrawing profile={profile} onFailure={fallback} />
+          </>
+        ) : (
+          <CutDrawing pieces={garment.pieces} />
+        )}
       </div>
-      <figcaption className='lk-study-caption'>Drag a piece to inspect it.</figcaption>
+      <figcaption className='lk-study-caption'>
+        {profile ? 'Drag to rotate. Tap a line to measure.' : 'Drag a piece to inspect it.'}
+      </figcaption>
     </figure>
   );
 }
