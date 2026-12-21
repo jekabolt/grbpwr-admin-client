@@ -302,7 +302,7 @@ export function ProfileIdentity({
 
   return (
     <>
-      <div className='flex flex-col gap-2'>
+      <div className='flex flex-col gap-3'>
         <div ref={portrait}>
           <AvatarRow
             profile={profile}
@@ -343,7 +343,7 @@ export function ProfileIdentity({
           onSave={() => void saveMonster()}
         />
       </div>
-      <div className='mt-4 flex min-w-0 flex-col'>
+      <div className='mt-5 flex min-w-0 flex-col'>
         <Line label='first name'>
           <Saved
             note={notes.firstName}

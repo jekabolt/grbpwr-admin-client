@@ -79,12 +79,14 @@ export function ProfileSessions({ onSignedOut }: { onSignedOut: () => void }) {
       {note && <Note bad>{note}</Note>}
       {!list.isLoading && !note && !sessions.length && <Note>no devices</Note>}
       {list.isLoading ? (
-        <Loader />
+        <div className='flex h-13 items-center'>
+          <Loader />
+        </div>
       ) : (
         <div className='flex flex-col'>
           {shown.map((s, i) => (
-            <div key={s.key || i} className='flex min-h-11 items-center gap-2'>
-              <div className='grid min-w-0 flex-1 md:grid-cols-[10rem_minmax(0,1fr)] md:gap-3'>
+            <div key={s.key || i} className='flex min-h-13 items-center gap-2'>
+              <div className='grid min-w-0 flex-1 gap-0.5 md:grid-cols-[10rem_minmax(0,1fr)] md:gap-3'>
                 <span className='truncate'>{deviceWord(s)}</span>
                 <span className='break-words text-labelColor max-md:text-micro'>
                   {sessionWord(s)}
@@ -114,7 +116,7 @@ export function ProfileSessions({ onSignedOut }: { onSignedOut: () => void }) {
           ))}
           {more && (
             <Button
-              className='flex h-11 w-full items-center justify-between text-labelColor'
+              className='flex h-13 w-full items-center justify-between text-labelColor'
               onClick={() => setAll(true)}
             >
               show all{' '}

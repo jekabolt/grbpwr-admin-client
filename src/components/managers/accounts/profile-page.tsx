@@ -7,6 +7,7 @@ import { type MouseEvent, useId, useLayoutEffect, useRef, useState } from 'react
 import { Button, GroupLabel, Loader, Section, SectionStack, Text } from 'ui';
 import { SpecialtiesField } from './components/specialties-field';
 import { ProfileDelete } from './profile/delete-block';
+import { ProfileFold } from './profile/fold';
 import { ProfileIdentity } from './profile/identity-block';
 import { useMyProfile } from './profile/parts';
 import { ProfileSessions } from './profile/sessions-block';
@@ -36,20 +37,32 @@ function ProfileSections({
     // Closing a long form above the tapped heading can move it behind the floating bar.
     const button = clicked.current;
     clicked.current = null;
-    if (button && button.getBoundingClientRect().top < 72) {
-      button.scrollIntoView({ block: 'start', behavior: 'instant' });
-    }
+    if (!button || window.scrollY <= 0) return;
+    const reveal = () => {
+      if (button.getBoundingClientRect().top < 72) {
+        button.scrollIntoView({ block: 'start', behavior: 'instant' });
+      }
+    };
+    reveal();
+    const sheet = button.closest('[role=group]')!;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(sheet);
+    const closing = Array.from(sheet.querySelectorAll('.profile-fold[inert]')).flatMap((fold) =>
+      fold.getAnimations().map((transition) => transition.finished),
+    );
+    void Promise.allSettled(closing).then(() => observer.disconnect());
+    return () => observer.disconnect();
   }, [active]);
 
   return (
-    <div className='mx-auto flex w-full max-w-[51.25rem] flex-col gap-3 pb-16'>
+    <div className='profile-sections mx-auto flex w-full max-w-[51.25rem] flex-col pb-16'>
       <Text component='h1' className='sr-only'>
         my profile
       </Text>
       <div
         role='group'
         aria-label='profile sections'
-        className='border border-borderColor bg-bgColor'
+        className='divide-y divide-borderColor border border-borderColor bg-bgColor'
       >
         {SECTIONS.map((section) => {
           const open = active === section;
@@ -63,7 +76,8 @@ function ProfileSections({
                   aria-controls={panel}
                   aria-expanded={open}
                   className={cn(
-                    'flex h-11 w-full scroll-mt-20 cursor-pointer items-center justify-between px-3.5 hover:bg-pageBg max-[22rem]:px-3 sm:px-4',
+                    'flex h-13 w-full scroll-mt-20 cursor-pointer items-center justify-between px-5 hover:bg-pageBg max-[22rem]:px-4 sm:px-6',
+                    'press:!translate-y-0 press:!bg-pageBg press:!text-textColor motion-safe:transition-colors motion-safe:duration-150 [-webkit-tap-highlight-color:transparent]',
                     open && 'font-bold',
                   )}
                   onClick={(event: MouseEvent<HTMLButtonElement>) => {
@@ -74,18 +88,15 @@ function ProfileSections({
                   {section}
                   <span
                     aria-hidden
-                    className='-mr-3 flex w-11 justify-center text-reading leading-none md:mr-0 md:w-[1.625rem]'
-                  >
-                    {open ? '−' : '+'}
-                  </span>
+                    className='profile-fold-mark -mr-3 grid w-11 place-items-center text-reading leading-none md:mr-0 md:w-[1.625rem]'
+                  />
                 </Button>
               </h2>
-              <div
+              <ProfileFold
                 id={panel}
-                role='region'
-                aria-labelledby={panel + '-heading'}
-                hidden={!open}
-                className='mx-3.5 max-[22rem]:mx-3 sm:mx-4'
+                open={open}
+                keepMounted={section === 'profile'}
+                bodyClassName={section === 'profile' ? 'pb-5 sm:pb-6' : 'pb-2'}
               >
                 {/* Preserve autosave errors and the avatar selection, but clear password drafts. */}
                 {section === 'profile' && (
@@ -99,8 +110,8 @@ function ProfileSections({
                     {open && <ProfileSignIn profile={p} />}
                   </ProfileIdentity>
                 )}
-                {open && section === 'devices' && <ProfileSessions onSignedOut={onOut} />}
-                {open && section === 'teams' && (
+                {section === 'devices' && <ProfileSessions onSignedOut={onOut} />}
+                {section === 'teams' && (
                   <ProfileTeams
                     teams={p.teams ?? []}
                     current={team?.slug ?? ''}
@@ -110,12 +121,12 @@ function ProfileSections({
                     lastAdmin={!!team && (p.soleOwnerTeams ?? []).some((t) => t.slug === team.slug)}
                   />
                 )}
-              </div>
+              </ProfileFold>
             </section>
           );
         })}
       </div>
-      {active === 'profile' && (
+      <ProfileFold open={active === 'profile'} bodyClassName='pt-3'>
         <ProfileDelete
           profile={{ ...p, publicUsername: p.publicUsername || handle }}
           onDeleted={onOut}
@@ -124,7 +135,7 @@ function ProfileSections({
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
         />
-      )}
+      </ProfileFold>
     </div>
   );
 }
