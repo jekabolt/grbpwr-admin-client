@@ -64,26 +64,19 @@ export default function RootApp() {
     <PublicSite signedIn={signedIn}>{children}</PublicSite>
   );
 
+  const landing = LandingPreview ? (
+    <Suspense fallback={null}>
+      <LandingPreview signedIn={signedIn} />
+    </Suspense>
+  ) : (
+    publicPage(<Landing signedIn={signedIn} />)
+  );
+
   return (
     <>
       <Routes>
-        <Route
-          path='/'
-          element={publicPage(
-            signedIn ? <MyTeams session={session} /> : <Landing signedIn={signedIn} />,
-          )}
-        />
-        <Route path='/overview' element={publicPage(<Landing signedIn={signedIn} />)} />
-        {LandingPreview && (
-          <Route
-            path='/dev/landing'
-            element={
-              <Suspense fallback={null}>
-                <LandingPreview signedIn={signedIn} />
-              </Suspense>
-            }
-          />
-        )}
+        <Route path='/' element={signedIn ? publicPage(<MyTeams session={session} />) : landing} />
+        <Route path='/overview' element={landing} />
         <Route path='/pricing' element={publicPage(<Pricing />)} />
         <Route path='/pricing/:plan' element={publicPage(<PricingPlan />)} />
         <Route path='/help' element={publicPage(<HelpCenter signedIn={signedIn} />)} />
