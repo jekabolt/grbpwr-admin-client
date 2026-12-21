@@ -1,6 +1,18 @@
-import { personTag, usePeopleDirectory } from 'components/people/directory';
+import { useState } from 'react';
+import { matchesPerson, personTag, usePeopleDirectory } from 'components/people/directory';
 import { cn } from 'lib/utility';
-import { Avatar, Button, CheckIcon, Chip, ChipRow, GenericPopover, GroupLabel } from 'ui';
+import {
+  Avatar,
+  Button,
+  CheckIcon,
+  Chip,
+  ChipRow,
+  Close,
+  GenericPopover,
+  GroupLabel,
+  Input,
+  Text,
+} from 'ui';
 import { isPast } from 'components/home/model';
 import { Task, TaskPriority } from '../api/types';
 import { PRIORITIES, PRIORITY_LABEL } from '../utils/meta';
@@ -228,9 +240,48 @@ function AssigneeFilter({
   onSelect: (name?: string) => void;
 }) {
   const { who } = usePeopleDirectory();
+  const [query, setQuery] = useState('');
+  const needle = query.trim().toLowerCase();
+  const shown = people.filter(({ name }) => !needle || matchesPerson(who(name), needle));
+  const choose = (name: string) => {
+    onSelect(name === selected ? undefined : name);
+    setQuery('');
+  };
   return (
     <div role='group' aria-label='assignees' className='mt-2 flex min-w-0 flex-col'>
-      {people.map(({ name, count }) => {
+      <div className='relative mb-1'>
+        <Input
+          type='text'
+          value={query}
+          placeholder='search assignees'
+          aria-label='search assignees'
+          autoComplete='off'
+          autoCapitalize='none'
+          spellCheck={false}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
+          onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && needle && shown.length === 1) {
+              e.preventDefault();
+              choose(shown[0].name);
+            }
+          }}
+          className='h-11 pr-11 sm:h-8 sm:pr-8'
+        />
+        {query && (
+          <Close
+            type='button'
+            aria-label='clear assignee search'
+            onClick={() => setQuery('')}
+            className='absolute top-0 right-0 size-11 sm:size-8'
+          />
+        )}
+      </div>
+      {!shown.length && (
+        <Text component='span' variant='label' role='status' className='px-2 py-2'>
+          no matching assignees
+        </Text>
+      )}
+      {shown.map(({ name, count }) => {
         const person = who(name);
         const tag = personTag(person);
         const active = name === selected;
@@ -240,7 +291,7 @@ function AssigneeFilter({
             type='button'
             aria-pressed={active}
             aria-label={`${tag} ${count}`}
-            onClick={() => onSelect(active ? undefined : name)}
+            onClick={() => choose(name)}
             className={cn(
               'flex min-h-11 w-full min-w-0 items-center gap-2.5 px-2 py-1 text-left sm:min-h-8',
               active ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg focus-visible:bg-pageBg',

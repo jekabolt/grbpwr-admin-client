@@ -1,5 +1,5 @@
 import { useAdmins } from 'components/managers/tech-card/components/useRoles';
-import { personTag, usePeopleDirectory } from 'components/people/directory';
+import { matchesPerson, personTag, usePeopleDirectory } from 'components/people/directory';
 import { PersonAvatar } from 'components/people/person';
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -126,11 +126,7 @@ export function AssigneesPicker({
    */
   const names = [...admins.map((a) => a.username), ...draft.filter((n) => !known.has(n))];
   const q = query.trim().toLowerCase();
-  const shown = q
-    ? names.filter((n) =>
-        [n, who(n).label, personTag(who(n))].some((s) => s.toLowerCase().includes(q)),
-      )
-    : names;
+  const shown = q ? names.filter((name) => matchesPerson(who(name), q)) : names;
 
   const toggle = (name: string) => {
     setDraft((cur) => (cur.includes(name) ? cur.filter((n) => n !== name) : [...cur, name]));

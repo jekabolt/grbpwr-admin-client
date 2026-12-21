@@ -102,7 +102,18 @@ const checkPeople = async () => {
       el.getBoundingClientRect().right <= innerWidth), 'avatar and visible handle fit');
   }
   if (!(await xFace.isVisible())) return;
-  await xFace.click();
+  const search = page.getByRole('textbox', {name:'search assignees'});
+  const height = page.viewportSize().width < 640 ? 44 : 32;
+  ck((await search.boundingBox()).height === height, 'search matches control height');
+  await search.fill('nobody');
+  ck(await page.getByText('no matching assignees').isVisible(), 'empty result');
+  await face('clear assignee search').click();
+  ck(await xFace.isVisible() && await yFace.isVisible(), 'clear search restores people');
+  await search.fill(' @YAU ');
+  ck(await xFace.isVisible() && !(await yFace.isVisible()), 'filter by public tag');
+  ck((await visible()) === '1,2,3,4,5', 'typing does not filter tasks');
+  await search.press('Enter');
+  ck((await search.inputValue()) === '' && await yFace.isVisible(), 'selection resets search');
   ck((await visible()) === '1,2,5' && (await state()).assignee === 'x', 'filter by stable handle');
   ck((await xFace.getAttribute('aria-pressed')) === 'true', 'selected');
   await xFace.click();

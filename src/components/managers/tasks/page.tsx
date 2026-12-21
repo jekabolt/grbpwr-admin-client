@@ -508,22 +508,29 @@ export function Tasks() {
   }, [visible]);
   const boardById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
 
-  /**
-   * ЛЮДИ РЯДА СЧИТАЮТСЯ ПО НЕСУЖЕННЫМ ЗАДАЧАМ ЭТОЙ ДОСКИ. Не по `visible`: иначе клик по лицу
-   * обнулил бы соседние числа и ряд отвечал бы на вопрос о самом себе. Архивные входят в счёт
-   * ровно тогда, когда зажжён чип archived, — потому что именно тогда они и лежат в `tasks`.
-   */
-  const people = useMemo(() => assigneePiles(tasks, filters.assignee), [tasks, filters.assignee]);
-
   // SEARCH — `?q=` in the address; a non-empty query swaps the board for the results list.
   const search = useSearchQuery();
   const searching = search.query.length > 0 && !closedView;
   const [allBoards, setAllBoards] = useState(true);
   const found = useTaskSearch(search.query);
-  const hits = useMemo(() => {
-    const all = searchTasks(found.data?.tasks ?? [], search.query, found.data?.matches);
-    return allBoards ? all : all.filter((h) => h.task.boardId === activeBoard);
-  }, [found.data, search.query, allBoards, activeBoard]);
+  // The assignee list and counts follow the current search scope, before a person is selected.
+  const searchTasksInScope = useMemo(() => {
+    const results = found.data?.tasks ?? [];
+    return allBoards ? results : results.filter((task) => task.boardId === activeBoard);
+  }, [found.data, allBoards, activeBoard]);
+  const people = useMemo(
+    () => assigneePiles(searching ? searchTasksInScope : tasks, filters.assignee),
+    [searching, searchTasksInScope, tasks, filters.assignee],
+  );
+  const hits = useMemo(
+    () =>
+      searchTasks(
+        applyFilters(searchTasksInScope, filters, account?.username),
+        search.query,
+        found.data?.matches,
+      ),
+    [searchTasksInScope, filters, account?.username, search.query, found.data?.matches],
+  );
   // A hit opens the way a card does: search cleared, its board selected, then the task.
   function openHit(task: Task) {
     search.clear();
