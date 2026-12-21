@@ -5,6 +5,13 @@ type Mannequin = Awaited<ReturnType<typeof import('./mannequin-scene').loadManne
 type Scene = ReturnType<Mannequin['mount']>;
 type Drag = { pointer: number; x: number; y: number; roll: boolean; moved: boolean };
 
+// Keep the readout on the bottom registration line, clear of the moving body.
+function leaderPath(x: number, y: number) {
+  const turn = Math.max(311, x + 9);
+  const end = Math.max(350, turn + 25);
+  return `M${x} ${y} H${turn} Q${turn + 10} ${y} ${turn + 12} ${y + 16} L${end} 308 Q${end + 4} 344 ${end + 44} 344 H470`;
+}
+
 export function MannequinDrawing({
   profile,
   onFailure,
@@ -15,7 +22,7 @@ export function MannequinDrawing({
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<Scene>(undefined);
   const [ready, setReady] = useState(false);
-  const active = useRef(-1);
+  const active = useRef(0);
   const [reading, setReading] = useState<ReturnType<Scene['highlight']>>();
   const drag = useRef<Drag>(undefined);
   const tap = useRef<{ time: number; x: number; y: number }>(undefined);
@@ -28,6 +35,8 @@ export function MannequinDrawing({
       const loaded = await loadMannequin(profile);
       if (cancelled || !canvas.current) return;
       scene.current = loaded.mount(canvas.current);
+      active.current = loaded.initialIndex;
+      setReading(scene.current.highlight(active.current));
       setReady(true);
     }
     start().catch(() => {
@@ -40,12 +49,15 @@ export function MannequinDrawing({
     };
   }, [profile, onFailure]);
 
-  function show(index = -1) {
-    if (!scene.current || active.current === index) return;
-    active.current = index;
+  function show(index = active.current) {
+    if (!scene.current) return;
+    if (index >= 0) active.current = index;
     setReading(scene.current.highlight(index));
   }
-
+  function inspect(x: number, y: number) {
+    const index = scene.current?.pick(x, y);
+    if (index !== undefined && index >= 0 && index !== active.current) show(index);
+  }
   function position(event: PointerEvent<HTMLCanvasElement>) {
     const bounds = event.currentTarget.getBoundingClientRect();
     return {
@@ -63,14 +75,14 @@ export function MannequinDrawing({
     const start = drag.current;
     const { x, y } = position(event);
     if (!start) {
-      if (event.pointerType === 'mouse') show(scene.current?.pick(x, y));
+      if (event.pointerType === 'mouse') inspect(x, y);
       return;
     }
     if (start.pointer !== event.pointerId) return;
     const dx = x - start.x,
       dy = y - start.y;
     if (!start.moved && Math.hypot(dx, dy) < 3) return;
-    show();
+    if (!start.moved) show(-1);
     if (start.roll) {
       // Signed angle between successive rays, continuous across the -π / π boundary.
       scene.current?.rotate(0, 0, Math.atan2(start.y * x - start.x * y, start.x * x + start.y * y));
@@ -85,22 +97,35 @@ export function MannequinDrawing({
     drag.current = undefined;
     const last = tap.current;
     tap.current = undefined;
-    if (start.moved || event.type !== 'pointerup') return;
+    if (start.moved || event.type !== 'pointerup') {
+      show();
+      return;
+    }
     if (
       last &&
       event.timeStamp - last.time < 350 &&
       Math.hypot(event.clientX - last.x, event.clientY - last.y) < 12
     ) {
-      show();
       scene.current?.reset();
+      show();
     } else {
       tap.current = { time: event.timeStamp, x: event.clientX, y: event.clientY };
-      show(scene.current?.pick(start.x, start.y));
+      inspect(start.x, start.y);
     }
   }
 
   return (
     <>
+      {reading && (
+        <svg className='lk-study-canvas lk-study-leader' viewBox='0 0 540 384' aria-hidden='true'>
+          <path
+            d={leaderPath(reading.x, reading.y)}
+            fill='none'
+            stroke='currentColor'
+            vectorEffect='non-scaling-stroke'
+          />
+        </svg>
+      )}
       <canvas
         className='lk-study-model'
         ref={canvas}
@@ -109,10 +134,6 @@ export function MannequinDrawing({
         aria-label='Rotate mannequin. Arrow keys to turn and tilt, Q and E to roll, Home to reset. Press 1, 2 or 3 for chest, waist or hip.'
         onPointerDown={begin}
         onPointerMove={move}
-        onPointerLeave={(event) => {
-          if (event.pointerType === 'mouse') show();
-        }}
-        onBlur={() => show()}
         onPointerUp={stop}
         onPointerCancel={stop}
         onLostPointerCapture={stop}
@@ -121,10 +142,6 @@ export function MannequinDrawing({
           if (!current || event.metaKey || event.ctrlKey || event.altKey) return;
           if (['1', '2', '3'].includes(event.key)) {
             show(Number(event.key) - 1);
-            return;
-          }
-          if (event.key === 'Escape') {
-            show();
             return;
           }
           const step = Math.PI / 18;
@@ -163,13 +180,7 @@ export function MannequinDrawing({
         </span>
       )}
       {reading && (
-        <output
-          className='lk-study-reading'
-          style={{
-            left: `${(reading.x / viewport.width) * 100}%`,
-            top: `${(reading.y / 384) * 100}%`,
-          }}
-        >
+        <output className='lk-study-reading'>
           <span className='sr-only'>{reading.label} </span>
           {reading.cm} cm
         </output>

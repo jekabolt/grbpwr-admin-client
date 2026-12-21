@@ -34,8 +34,8 @@ export async function loadMannequin({ name, heightMm }: Profile) {
       selection: { kind: 'nearest-seed', seedM: [0, y, 0] },
     });
     if (!section.ok || !section.selectedLoop) throw new Error('Missing torso section');
-    const { pointsM, perimeterM, centroidM } = section.selectedLoop;
-    return { label, cm: Math.round(perimeterM * 100), pointsM, centroidM };
+    const { pointsM, perimeterM } = section.selectedLoop;
+    return { label, cm: Math.round(perimeterM * 100), pointsM };
   });
 
   function mount(canvas: HTMLCanvasElement) {
@@ -85,11 +85,11 @@ export async function loadMannequin({ name, heightMm }: Profile) {
         pointsM.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
         true,
       );
-      const band = new THREE.TubeGeometry(curve, 128, height * 0.005, 6, true);
-      const mesh = new THREE.Mesh(band, tape);
-      mesh.visible = false;
+      const guide = new THREE.TubeGeometry(curve, 128, height * 0.002, 6, true);
+      const selected = new THREE.TubeGeometry(curve, 128, height * 0.005, 6, true);
+      const mesh = new THREE.Mesh(guide, tape);
       figure.add(mesh);
-      return mesh;
+      return { mesh, guide, selected };
     });
     let pending = 0;
     function draw() {
@@ -99,19 +99,30 @@ export async function loadMannequin({ name, heightMm }: Profile) {
     function invalidate() {
       if (!pending) pending = requestAnimationFrame(draw);
     }
+    const point = new THREE.Vector3();
     function highlight(index: number) {
-      bands.forEach((band, i) => {
-        band.visible = i === index;
+      bands.forEach(({ mesh, guide, selected }, i) => {
+        mesh.visible = index >= 0;
+        mesh.geometry = i === index ? selected : guide;
       });
       invalidate();
       const ring = rings[index];
       if (!ring) return;
-      const point = figure.localToWorld(new THREE.Vector3(...ring.centroidM));
-      return { label: ring.label, cm: ring.cm, x: point.x + viewport.centreX, y: 180 - point.y };
+      // The leader always leaves the rightmost point of the projected tape.
+      figure.updateWorldMatrix(true, false);
+      let x = -Infinity;
+      let y = 0;
+      for (const xyz of ring.pointsM) {
+        point.set(...xyz).applyMatrix4(figure.matrixWorld);
+        if (point.x > x) {
+          x = point.x;
+          y = point.y;
+        }
+      }
+      return { label: ring.label, cm: ring.cm, x: x + viewport.centreX, y: 180 - y };
     }
 
     // Project the actual tape paths so picking still works from the back and after a roll.
-    const point = new THREE.Vector3();
     function pick(x: number, y: number) {
       figure.updateWorldMatrix(true, false);
       let nearest = -1;
@@ -153,7 +164,10 @@ export async function loadMannequin({ name, heightMm }: Profile) {
     function dispose() {
       observer.disconnect();
       cancelAnimationFrame(pending);
-      bands.forEach((band) => band.geometry.dispose());
+      bands.forEach(({ guide, selected }) => {
+        guide.dispose();
+        selected.dispose();
+      });
       geometry.dispose();
       surface.dispose();
       grid.dispose();
@@ -162,5 +176,5 @@ export async function loadMannequin({ name, heightMm }: Profile) {
     }
     return { rotate, reset, highlight, pick, dispose };
   }
-  return { mount };
+  return { mount, initialIndex: Math.floor(Math.random() * rings.length) };
 }

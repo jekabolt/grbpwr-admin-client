@@ -230,9 +230,18 @@ body:has(.lk-hero-edge-top) {
   text-transform: uppercase;
   pointer-events: none;
 }
+.lk-site .lk-study-leader {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
 .lk-site .lk-study-reading {
   position: absolute;
-  transform: translate(-50%, -50%);
+  top: calc(100% * 344 / 384);
+  right: 9%;
+  transform: translateY(-50%);
+  width: 8ch;
+  text-align: center;
   background: var(--lk-highlight);
   color: var(--lk-white);
   font-size: clamp(10px, 2.45cqw, 14px);
