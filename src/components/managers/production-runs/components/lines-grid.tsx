@@ -423,7 +423,7 @@ export function LinesGrid({
                   <td className={cell}>
                     <span
                       aria-hidden
-                      className='mr-1.5 inline-block size-3 shrink-0 border border-textColor align-[-2px]'
+                      className='mr-1.5 inline-block size-3 shrink-0 border border-textColor align-middle'
                       style={
                         hexFor(r.productId) ? { backgroundColor: hexFor(r.productId) } : undefined
                       }

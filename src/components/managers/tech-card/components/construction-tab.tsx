@@ -560,7 +560,11 @@ export function ConstructionTab({
       return {
         // The operator's word for a colourway, never its numeric id (same rule as colorwayTitle
         // on the colorways tab).
-        label: cw.colorCode?.trim() || cw.baseSku?.trim() || `#${cw.colorwayId}`,
+        label:
+          cw.displayName?.trim() ||
+          cw.colorCode?.trim() ||
+          cw.baseSku?.trim() ||
+          `#${cw.colorwayId}`,
         pinsByLineKey,
       };
     });
@@ -627,7 +631,8 @@ export function ConstructionTab({
       // Правило имени — то же, что у `colorwayArticles` и у печатного комплекта: слово оператора,
       // никогда не числовой id колорвея. Словаря цветов на этой вкладке нет, и заводить ради
       // подписи второй запрос незачем — код колорвея и есть то, чем его называют в цехе.
-      const label = cw.colorCode?.trim() || cw.baseSku?.trim() || `#${cw.colorwayId}`;
+      const label =
+        cw.displayName?.trim() || cw.colorCode?.trim() || cw.baseSku?.trim() || `#${cw.colorwayId}`;
       const map = pieceClothMap(
         slots,
         cw.usages ?? [],
