@@ -11,7 +11,7 @@ import { TeamMark } from 'components/auth/logo-step';
 import { goToUrl, rootUrl, teamUrl } from 'lib/host';
 import { cn } from 'lib/utility';
 import { useState } from 'react';
-import { Button, ConfirmationModal, FoldCaret, Section } from 'ui';
+import { Button, ConfirmationModal, FoldCaret } from 'ui';
 import { SpecialtiesField } from '../components/specialties-field';
 import { serverWord } from './model';
 import { ActLine, Note } from './parts';
@@ -196,22 +196,20 @@ export function ProfileTeams({
       ? [{ slug: current, name: currentName } as TeamRef, ...listed]
       : listed;
   return (
-    <Section>
-      <div className='flex flex-col'>
-        {rows.map((t) =>
-          t.slug === current ? (
-            <CurrentTeam
-              key={t.slug}
-              team={{ ...t, name: currentName || t.name }}
-              handle={handle}
-              readOnly={readOnly}
-              lastAdmin={lastAdmin}
-            />
-          ) : (
-            <OtherTeam key={t.slug} team={t} />
-          ),
-        )}
-      </div>
-    </Section>
+    <div className='flex flex-col'>
+      {rows.map((t) =>
+        t.slug === current ? (
+          <CurrentTeam
+            key={t.slug}
+            team={{ ...t, name: currentName || t.name }}
+            handle={handle}
+            readOnly={readOnly}
+            lastAdmin={lastAdmin}
+          />
+        ) : (
+          <OtherTeam key={t.slug} team={t} />
+        ),
+      )}
+    </div>
   );
 }

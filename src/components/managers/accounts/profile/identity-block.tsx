@@ -22,7 +22,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Avatar, Close, Input, Section, useDoneFlash } from 'ui';
+import { Avatar, Close, Input, useDoneFlash } from 'ui';
 import {
   type NameField,
   type Names,
@@ -50,23 +50,25 @@ const namesOf = (p: MyProfile, handle: string): Names => ({
   username: p.publicUsername || handle,
 });
 
-function AvatarRow({
-  displayName,
-  src,
-  identity,
+export function AvatarRow({
+  profile,
+  handle,
+  src = profile.avatarUrl ?? '',
   selected,
   pending,
   onReset,
   onRemove,
 }: {
-  src: string;
-  displayName: string;
-  identity: string;
+  profile: MyProfile;
+  handle: string;
+  src?: string;
   selected?: number;
-  pending: boolean;
-  onReset: () => void;
-  onRemove: () => void;
+  pending?: boolean;
+  onReset?: () => void;
+  onRemove?: () => void;
 }) {
+  const displayName = [profile.firstName, profile.lastName].filter(Boolean).join(' ');
+  const identity = profile.publicUsername || handle || profile.email || 'me';
   const id = selected ?? savedMonster(src);
   const photo = src && id === undefined;
   const action = selected !== undefined ? 'reset preview' : 'remove avatar';
@@ -78,7 +80,7 @@ function AvatarRow({
         ) : (
           <PatternFace {...(id === undefined ? patternFor(identity) : monster(id))} size={104} />
         )}
-        {(src || selected !== undefined) && (
+        {onRemove && (src || selected !== undefined) && (
           <Close
             size='sm'
             type='button'
@@ -107,12 +109,14 @@ function AvatarRow({
 }
 
 export function ProfileIdentity({
+  active,
   profile,
   handle,
   mailOpen,
   onMailOpen,
   children,
 }: {
+  active: boolean;
   children: ReactNode;
   profile: MyProfile;
   handle: string;
@@ -125,9 +129,10 @@ export function ProfileIdentity({
   const [pending, setPending] = useState(false);
   const portrait = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (!active) return;
     preview?.(selected);
     return () => preview?.(undefined);
-  }, [selected, preview]);
+  }, [active, selected, preview]);
   const server = namesOf(profile, handle);
   const serverKey = `${server.firstName}|${server.lastName}|${server.username}`;
   const [typed, setTyped] = useState<Names>(server);
@@ -296,13 +301,13 @@ export function ProfileIdentity({
   const shownAvatar = pic ?? profile.avatarUrl ?? '';
 
   return (
-    <Section>
+    <>
       <div className='flex flex-col gap-2'>
         <div ref={portrait} className='border-b border-hairline pb-4'>
           <AvatarRow
-            displayName={[profile.firstName, profile.lastName].filter(Boolean).join(' ')}
+            profile={profile}
             selected={selected}
-            identity={profile.publicUsername || handle || profile.email || 'me'}
+            handle={handle}
             pending={pending}
             onReset={() => select(undefined)}
             src={shownAvatar}
@@ -316,6 +321,7 @@ export function ProfileIdentity({
           {notes.avatar && <Note bad>{notes.avatar}</Note>}
         </div>
         <MonsterPicker
+          active={active}
           bad={!!notes.avatar}
           onPick={(base64, p) => {
             setNotes((n) => ({ ...n, avatar: '' }));
@@ -402,7 +408,7 @@ export function ProfileIdentity({
         </Line>
         {children}
       </div>
-    </Section>
+    </>
   );
 }
 

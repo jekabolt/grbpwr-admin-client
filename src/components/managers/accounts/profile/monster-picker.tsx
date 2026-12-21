@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { Button, PLACEHOLDER_SURFACE, placeholderClass } from 'ui';
 
 export function MonsterPicker({
+  active,
   bad,
   onPick,
   onBad,
@@ -15,6 +16,7 @@ export function MonsterPicker({
   onSelect,
   onSave,
 }: {
+  active: boolean;
   bad: boolean;
   onPick: (base64: string, preview: string) => void;
   onBad: () => void;
@@ -26,7 +28,7 @@ export function MonsterPicker({
 }) {
   const door = usePictureDoor({
     label: 'avatar',
-    enabled: !pending,
+    enabled: active && !pending,
     onPicked: (read) => onPick(read.base64, read.preview),
     onBad,
   });

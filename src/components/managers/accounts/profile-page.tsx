@@ -3,39 +3,21 @@ import { useAdmins } from 'components/managers/tech-card/components/useRoles';
 import { cn } from 'lib/utility';
 import { useWorkspace } from 'lib/workspace/use-workspace';
 import type { MyProfile as MyProfileData } from 'api/proto-http/auth';
-import { useState } from 'react';
-import {
-  GroupLabel,
-  Loader,
-  Section,
-  SectionStack,
-  Text,
-  ViewSwitch,
-  type ViewSwitchOption,
-} from 'ui';
+import { type MouseEvent, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Button, GroupLabel, Loader, Section, SectionStack, Text } from 'ui';
 import { SpecialtiesField } from './components/specialties-field';
 import { ProfileDelete } from './profile/delete-block';
-import { ProfileIdentity } from './profile/identity-block';
+import { AvatarRow, ProfileIdentity } from './profile/identity-block';
 import { useMyProfile } from './profile/parts';
 import { ProfileSessions } from './profile/sessions-block';
 import { ProfileSignIn } from './profile/sign-in-block';
 import { ProfileTeams } from './profile/team-block';
 import { usePermissions } from './utils/permissions';
 
-type Tab = 'profile' | 'devices' | 'teams';
-const TABS: ViewSwitchOption<Tab>[] = (['profile', 'devices', 'teams'] as const).map((t) => ({
-  value: t,
-  label: t,
-}));
+const SECTIONS = ['profile', 'devices', 'teams'] as const;
+type ProfileSection = (typeof SECTIONS)[number];
 
-/**
- * Profile includes identity and sign-in settings on both team and root addresses.
- * Devices and teams have their own tabs.
- *
- * With teams mode off (grbpwr today) GetMyProfile is Unimplemented: the screen keeps the old
- * profile, specialties only.
- */
-function ProfileTabs({
+function ProfileSections({
   profile: p,
   handle,
   team,
@@ -46,34 +28,96 @@ function ProfileTabs({
   team?: { slug: string; name: string; readOnly: boolean };
   onOut: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>('profile');
+  const [active, setActive] = useState<ProfileSection | null>('profile');
   const [mailOpen, setMailOpen] = useState(false);
+  const id = useId();
+  const clicked = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    // Closing a long form above the tapped heading can move it behind the floating bar.
+    const button = clicked.current;
+    clicked.current = null;
+    if (button && button.getBoundingClientRect().top < 72) {
+      button.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+  }, [active]);
+
   return (
     <div className='mx-auto flex w-full max-w-[51.25rem] flex-col gap-3 pb-16'>
-      <header className='flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between'>
-        <Text component='h1' className={cn('font-bold', team && 'max-lg:sr-only')}>
-          my profile
-        </Text>
-        <ViewSwitch
-          label='profile tabs'
-          value={tab}
-          options={TABS}
-          columns={3}
-          onChange={setTab}
-          className={cn(
-            'w-full [&>[role=radio]]:h-11 [&>[role=radio]]:justify-center',
-            '[&>[role=radio]]:text-textBaseSize [&>[role=radio]]:normal-case [&>[role=radio]]:tracking-normal',
-            'lg:w-72 lg:[&>[role=radio]]:h-8',
-            !team && 'sm:w-72',
-          )}
-        />
-      </header>
-      {/* kept mounted on the other tabs: a write refused while away is under its field on return */}
-      <div className={cn('flex flex-col gap-3', tab !== 'profile' && 'hidden')}>
-        <ProfileIdentity profile={p} handle={handle} mailOpen={mailOpen} onMailOpen={setMailOpen}>
-          {/* Leave no password draft behind when switching tabs. */}
-          {tab === 'profile' && <ProfileSignIn profile={p} />}
-        </ProfileIdentity>
+      <Text component='h1' className='sr-only'>
+        my profile
+      </Text>
+      <div
+        role='group'
+        aria-label='profile sections'
+        className='divide-y divide-borderColor border border-borderColor bg-bgColor'
+      >
+        {SECTIONS.map((section) => {
+          const open = active === section;
+          const panel = id + '-' + section;
+          return (
+            <section key={section}>
+              <h2>
+                <Button
+                  type='button'
+                  id={panel + '-heading'}
+                  aria-controls={panel}
+                  aria-expanded={open}
+                  className={cn(
+                    'flex h-11 w-full scroll-mt-20 cursor-pointer items-center justify-between px-3.5 hover:bg-pageBg max-[22rem]:px-3 sm:px-4',
+                    open && 'font-bold',
+                  )}
+                  onClick={(event: MouseEvent<HTMLButtonElement>) => {
+                    clicked.current = event.currentTarget;
+                    setActive(open ? null : section);
+                  }}
+                >
+                  {section}
+                  <span aria-hidden className='text-reading leading-none'>
+                    {open ? '−' : '+'}
+                  </span>
+                </Button>
+              </h2>
+              <div
+                id={panel}
+                role='region'
+                aria-labelledby={panel + '-heading'}
+                hidden={!open}
+                className='mx-3.5 border-t border-hairline py-4 max-[22rem]:mx-3 sm:mx-4'
+              >
+                {/* Preserve autosave errors and the avatar selection, but clear password drafts. */}
+                {section === 'profile' && (
+                  <ProfileIdentity
+                    active={open}
+                    profile={p}
+                    handle={handle}
+                    mailOpen={mailOpen}
+                    onMailOpen={setMailOpen}
+                  >
+                    {open && <ProfileSignIn profile={p} />}
+                  </ProfileIdentity>
+                )}
+                {open && section !== 'profile' && (
+                  <div className='mb-4 border-b border-hairline pb-4'>
+                    <AvatarRow profile={p} handle={handle} />
+                  </div>
+                )}
+                {open && section === 'devices' && <ProfileSessions onSignedOut={onOut} />}
+                {open && section === 'teams' && (
+                  <ProfileTeams
+                    teams={p.teams ?? []}
+                    current={team?.slug ?? ''}
+                    currentName={team?.name ?? ''}
+                    handle={handle}
+                    readOnly={team?.readOnly ?? true}
+                    lastAdmin={!!team && (p.soleOwnerTeams ?? []).some((t) => t.slug === team.slug)}
+                  />
+                )}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+      {active === 'profile' && (
         <ProfileDelete
           profile={{ ...p, publicUsername: p.publicUsername || handle }}
           onDeleted={onOut}
@@ -81,17 +125,6 @@ function ProfileTabs({
             setMailOpen(true);
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
-        />
-      </div>
-      {tab === 'devices' && <ProfileSessions onSignedOut={onOut} />}
-      {tab === 'teams' && (
-        <ProfileTeams
-          teams={p.teams ?? []}
-          current={team?.slug ?? ''}
-          currentName={team?.name ?? ''}
-          handle={handle}
-          readOnly={team?.readOnly ?? true}
-          lastAdmin={!!team && (p.soleOwnerTeams ?? []).some((t) => t.slug === team.slug)}
         />
       )}
     </div>
@@ -104,7 +137,7 @@ export function RootProfile({ onOut }: { onOut: () => void }) {
   if (profile.isLoading) return <Loader />;
   const p = profile.data?.profile;
   if (!p) return null;
-  return <ProfileTabs profile={p} handle={p.publicUsername ?? ''} onOut={onOut} />;
+  return <ProfileSections profile={p} handle={p.publicUsername ?? ''} onOut={onOut} />;
 }
 
 export function MyProfile() {
@@ -138,7 +171,7 @@ export function MyProfile() {
   }
 
   return (
-    <ProfileTabs
+    <ProfileSections
       profile={p}
       handle={handle}
       onOut={leave}

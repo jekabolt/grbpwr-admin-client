@@ -4,7 +4,7 @@ import type { ListMySessionsResponse } from 'api/proto-http/auth';
 import { errMessage } from 'components/auth/api-error';
 import { DotsMenu } from 'components/workspace/person-parts';
 import { useState } from 'react';
-import { Button, Close, GroupLabel, Loader, Section } from 'ui';
+import { Button, Close, GroupLabel, Loader } from 'ui';
 import { deviceWord, serverWord, sessionWord, shownDevices } from './model';
 import { ActLine, mySessionsKey, Note, Quiet, useMySessions } from './parts';
 
@@ -57,7 +57,7 @@ export function ProfileSessions({ onSignedOut }: { onSignedOut: () => void }) {
   const note = refused || refusedList;
 
   return (
-    <Section>
+    <>
       {(note || sessions.length > 1) && (
         <GroupLabel
           flush
@@ -125,6 +125,6 @@ export function ProfileSessions({ onSignedOut }: { onSignedOut: () => void }) {
           )}
         </div>
       )}
-    </Section>
+    </>
   );
 }
