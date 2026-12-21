@@ -36,6 +36,12 @@ export function personTag(person: Pick<Person, 'handle' | 'username'>) {
   return value && !value.includes('@') ? `@${value}` : value;
 }
 
+export function matchesPerson(person: Person, needle: string) {
+  return [person.handle, person.name, personTag(person)].some((value) =>
+    value.toLowerCase().includes(needle),
+  );
+}
+
 export function directoryOf(admins: AdminRef[] | undefined): Map<string, AdminRef> {
   const byHandle = new Map<string, AdminRef>();
   for (const a of admins ?? []) if (a.username) byHandle.set(a.username, a);

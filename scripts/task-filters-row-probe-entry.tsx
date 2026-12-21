@@ -1,4 +1,4 @@
-// СТЕНД РЯДА ЛИЦ: настоящий `FiltersBar` раздела задач и настоящий `AvatarPicker` из кита.
+// СТЕНД РЯДА ЛИЦ: настоящий `FiltersBar` раздела задач и мобильный `PhoneFilterGroups`.
 // Люди приходят из настоящего `assigneePiles` по настоящей доске — то есть проверяется вся
 // цепочка «карточки → кучки → ряд → сужение», а не одна её половина.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
