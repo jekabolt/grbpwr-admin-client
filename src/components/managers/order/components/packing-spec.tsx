@@ -173,6 +173,8 @@ export function OrderPackingSpec({ orderUuid }: { orderUuid: string }) {
                   // The garment's own colour: what every component below is resolved AGAINST, so it
                   // belongs in the header rather than repeated per line.
                   const garmentCode = it.colorCode?.trim() ?? '';
+                  const garmentName =
+                    it.colorwayDisplayName?.trim() || it.colorName?.trim() || garmentCode;
                   return (
                     <div key={it.orderItemId} className='space-y-2'>
                       <GroupLabel
@@ -185,11 +187,13 @@ export function OrderPackingSpec({ orderUuid }: { orderUuid: string }) {
                         <span className='inline-flex items-center gap-2'>
                           <Tick />
                           {it.styleName || `style #${it.styleId}`}
-                          {garmentCode ? (
+                          {garmentName ? (
                             <span className='inline-flex items-center gap-1 normal-case'>
-                              <Swatch hex={hexByCode.get(garmentCode)} title={it.colorName ?? ''} />
-                              <span className='uppercase'>{garmentCode}</span>
-                              {it.colorName ? ` · ${it.colorName}` : ''}
+                              <Swatch
+                                hex={it.colorwayMainHex || hexByCode.get(garmentCode)}
+                                title={garmentName}
+                              />
+                              {garmentName}
                             </span>
                           ) : null}
                         </span>

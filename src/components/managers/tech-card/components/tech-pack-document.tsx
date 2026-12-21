@@ -1284,7 +1284,11 @@ export function TechPackDocument({
     if (!cw) return '—';
     const dc = cw.colorCode ? colorByCode.get(cw.colorCode) : undefined;
     return (
-      dc?.name?.trim() || cw.colorCode?.trim() || cw.baseSku?.trim() || `#${cw.colorwayId ?? ''}`
+      cw.displayName?.trim() ||
+      dc?.name?.trim() ||
+      cw.colorCode?.trim() ||
+      cw.baseSku?.trim() ||
+      `#${cw.colorwayId ?? ''}`
     );
   };
   // Mirrors the backend's resolveUsageBom ladder: durable FK, then stable line_key, then the legacy
@@ -2848,18 +2852,18 @@ export function TechPackDocument({
           <div className='space-y-4'>
             {colorways.map((c, i) => {
               const usages = c.usages ?? [];
-              const dictColor = c.colorCode ? colorByCode.get(c.colorCode) : undefined;
+              const swatch =
+                c.mainHex || (c.colorCode ? colorByCode.get(c.colorCode)?.hex : undefined);
               return (
                 <div key={c.colorwayId ?? i} className='break-inside-avoid'>
                   <div className='mb-1 flex items-center gap-2 border-b border-black pb-1 text-control'>
-                    {dictColor?.hex && (
+                    {swatch && (
                       <span
                         className='inline-block size-4 border border-black'
-                        style={{ backgroundColor: dictColor.hex }}
+                        style={{ backgroundColor: swatch }}
                       />
                     )}
                     <span className='font-bold uppercase'>{colorwayLabel(c)}</span>
-                    {c.colorCode && <span className='text-labelColor'>{c.colorCode}</span>}
                     {c.baseSku && internalAllowed(printScope) && (
                       <span className='text-labelColor'>· {c.baseSku}</span>
                     )}

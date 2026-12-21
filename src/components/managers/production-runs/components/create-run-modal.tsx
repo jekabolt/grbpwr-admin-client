@@ -147,10 +147,7 @@ export function CreateRunModal({
   // (techCard.colorways), и тот же ВЫВОД: правила «архивный не предлагаем» и «без продукта не
   // предлагаем» живут в run-composition.ts одним экземпляром на все три поверхности, где эту сетку
   // набирают.
-  const colorways = useMemo(
-    () => runColorwayRows(card?.colorways, dictionary?.colors),
-    [card?.colorways, dictionary?.colors],
-  );
+  const colorways = useMemo(() => runColorwayRows(card?.colorways), [card?.colorways]);
   const unpublishedCount = unpublishedColorwayCount(card?.colorways);
   const colorwayLabel = useMemo(() => {
     const m = new Map(colorways.map((c) => [c.id, c.label]));

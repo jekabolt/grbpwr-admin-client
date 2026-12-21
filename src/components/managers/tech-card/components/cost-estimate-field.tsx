@@ -10,7 +10,6 @@ import {
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { stampWhen } from 'components/managers/production-runs/components/useLays';
 import { techCardBomSectionOptions } from 'constants/filter';
-import { useDictionary } from 'lib/providers/dictionary-provider';
 import { useState } from 'react';
 import {
   BarRow,
@@ -787,7 +786,6 @@ export function CostEstimateField({
   active: boolean;
 }) {
   const { canReadCosting } = usePermissions();
-  const { dictionary } = useDictionary();
   const colorways: common_AdminColorwayRef[] = techCard?.colorways ?? [];
   const [openId, setOpenId] = useState(0);
 
@@ -845,15 +843,14 @@ export function CostEstimateField({
 
   const rows: MatrixRow[] = colorways.map((c, i) => {
     const r = results[i];
-    const dc = c.colorCode ? dictionary?.colors?.find((d) => d.code === c.colorCode) : undefined;
-    // Ровно та же лестница, что и в costing-field.tsx (colorwayLabel): имя из словаря → код цвета →
+    // Ровно та же лестница, что и в costing-field.tsx (colorwayLabel): своё имя колорвея → код цвета →
     // «colourway #id». baseSku идёт приписком, потому что в BOM и на складе ищут именно по нему.
-    const label = dc?.name || c.colorCode || `colorway #${c.colorwayId ?? 0}`;
+    const label = c.displayName?.trim() || c.colorCode || `colorway #${c.colorwayId ?? 0}`;
     const base: MatrixRow = {
       colorwayId: c.colorwayId ?? 0,
       label,
       sku: c.baseSku || '',
-      hex: dc?.hex,
+      hex: c.mainHex || undefined,
       state: 'pending',
     };
     if (!r) return base;

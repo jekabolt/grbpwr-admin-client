@@ -841,7 +841,8 @@ export function renderGroups(
        цвета нет ПО СУЩЕСТВУ, и квадрат не рисуется вовсе (не рисуется пустым: пустой квадратик
        слева от слова читается как невыбранный чекбокс — замерено кругом r3b). */
     const devHex = (ref?.devHex ?? '').trim();
-    const dictHex = (findDictionaryColour(dictColours, ref?.colorCode)?.hex ?? '').trim();
+    const ownHex = (ref?.mainHex ?? '').trim();
+    const dictHex = ownHex || (findDictionaryColour(dictColours, ref?.colorCode)?.hex ?? '').trim();
     const pantone = (ref?.pantone ?? '').trim();
     const code = (ref?.colorCode ?? '').trim();
     /* ИМЯ ГРУППЫ — ТА ЖЕ ЛЕСТНИЦА, ЧТО У ПОЛНОГО ИМЕНИ ПЛИТЫ, вплоть до запасного `CW 5`: колорвей,
@@ -866,7 +867,9 @@ export function renderGroups(
           ? `pantone ${pantone}`
           : `development colour ${devHex} — no pantone named`
         : dictHex
-          ? `dictionary colour${code ? ` ${code}` : ''} — not a pantone reference`
+          ? ownHex
+            ? `colour ${ownHex} — not a pantone reference`
+            : `dictionary colour${code ? ` ${code}` : ''} — not a pantone reference`
           : `${label} names no colour yet`,
       hint:
         id === RENDER_GROUP_LOOSE

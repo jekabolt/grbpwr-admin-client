@@ -1,3 +1,4 @@
+import { colourwayName } from 'components/managers/production-runs/components/run-composition';
 import { common_ProductionRun, common_TechCard } from 'api/proto-http/admin';
 import {
   ALL_BOOKLETS,
@@ -145,14 +146,7 @@ export function PrintOptionsModal({
       label: 'all colourways',
       disabled: runId > 0 && runColorwayIds.length > 1 && colorways.length > 0,
     },
-    ...colorways.map((cw) => {
-      const dc = dictionary?.colors?.find((c) => c.code === cw.colorCode);
-      const name = dc?.name ?? cw.colorCode ?? '';
-      return {
-        value: wireInt(cw.colorwayId),
-        label: `${cw.colorCode ? `${cw.colorCode} · ` : ''}${name}`,
-      };
-    }),
+    ...colorways.map((cw) => ({ value: wireInt(cw.colorwayId), label: colourwayName(cw) })),
   ];
 
   const releaseItems = releases.map((r) => ({

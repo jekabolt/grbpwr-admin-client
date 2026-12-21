@@ -1018,9 +1018,10 @@ export function SidesSection({
           {columns.map((col) => {
             const target = col.colorwayId === targetColorwayId;
             const devHex = (col.ref?.devHex ?? '').trim();
-            const dictHex = (
-              findDictionaryColour(dictionary?.colors, col.ref?.colorCode)?.hex ?? ''
-            ).trim();
+            const ownHex = (col.ref?.mainHex ?? '').trim();
+            const dictHex =
+              ownHex ||
+              (findDictionaryColour(dictionary?.colors, col.ref?.colorCode)?.hex ?? '').trim();
             const hex = devHex || dictHex;
             /**
              * ⚠ У КВАДРАТА ДВА ИСТОЧНИКА И ОДИН ВИД — ЗНАЧИТ РАЗНИЦУ ГОВОРИТ `title`.
@@ -1044,7 +1045,9 @@ export function SidesSection({
                 ? `pantone ${pantone}`
                 : `development colour ${devHex} — no pantone named`
               : dictHex
-                ? `dictionary colour${code ? ` ${code}` : ''} — not a pantone reference`
+                ? ownHex
+                  ? `colour ${ownHex} — not a pantone reference`
+                  : `dictionary colour${code ? ` ${code}` : ''} — not a pantone reference`
                 : `${col.label} names no colour yet`;
             return (
               /* ═══ ЗАГОЛОВОК СТОЛБЦА И ЕСТЬ ВЫБОР ЦЕЛИ (D2) ═══════════════════════════════════

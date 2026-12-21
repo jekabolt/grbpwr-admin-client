@@ -8,6 +8,8 @@ import {
   common_TechCardBomSection,
   googletype_Decimal,
 } from 'api/proto-http/admin';
+import { UsedValueField } from 'components/managers/tech-card/components/used-value-field';
+import { MATERIAL_COLOUR } from 'components/managers/tech-card/components/used-values';
 import { MediaPreviewWithSelector } from 'components/managers/media/components/media-preview-with-selector';
 import { techCardBomSectionOptions } from 'constants/filter';
 import { useDictionary } from 'lib/providers/dictionary-provider';
@@ -1376,16 +1378,18 @@ export function MaterialModal({
                   onChange={(e) => set({ minStock: sanitizeDecimal(e.target.value) })}
                 />
               </label>
-              <label className='flex flex-col gap-1'>
+              <div className='flex flex-col gap-1'>
                 <Text variant='label' size='micro' tracking='label' className='uppercase'>
                   color
                 </Text>
-                <input
-                  className={cell}
+                <UsedValueField
+                  group={MATERIAL_COLOUR}
+                  name='material-color'
                   value={d.color}
-                  onChange={(e) => set({ color: e.target.value })}
+                  onChange={(color) => set({ color })}
+                  placeholder='color'
                 />
-              </label>
+              </div>
               <label className='flex flex-col gap-1'>
                 <Text variant='label' size='micro' tracking='label' className='uppercase'>
                   pantone

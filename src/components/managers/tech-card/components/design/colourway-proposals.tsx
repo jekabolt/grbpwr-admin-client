@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { adminService } from 'api/api';
-import type { common_AdminColorwayRef, common_Color } from 'api/proto-http/admin';
+import type { common_AdminColorwayRef } from 'api/proto-http/admin';
 import {
   useTechCard,
   techCardKeys,
@@ -114,10 +114,10 @@ function Swatch({ hex, title }: { hex?: string; title?: string }): JSX.Element {
 
 /** Предложение → значение общего редактора палитры и обратно (одна пара, чтобы не разойтись). */
 function proposalValue(p: ProposedColourway): PaletteValue {
-  return { name: p.name, rows: p.colours, colorCode: p.colorCode, nameI18n: p.nameI18n };
+  return { name: p.name, rows: p.colours, nameI18n: p.nameI18n };
 }
 function fromValue(v: PaletteValue): Partial<ProposedColourway> {
-  return { name: v.name, colours: v.rows, colorCode: v.colorCode, nameI18n: v.nameI18n };
+  return { name: v.name, colours: v.rows, nameI18n: v.nameI18n };
 }
 
 /**
@@ -208,7 +208,6 @@ function useConfirmColourway(techCardId: number) {
   ): Promise<ColourwayVerdict> {
     const colours = paletteToWire(p.colours);
     const res = await create.mutateAsync({
-      colorCode: p.colorCode,
       development: {
         devCode: undefined,
         name: p.name,
@@ -295,7 +294,6 @@ function useConfirmColourway(techCardId: number) {
 function SavedColourway({
   cw,
   card,
-  dictionaryColour,
   recipeFailed,
   recipeOrphans,
   colourDoor,
@@ -304,7 +302,6 @@ function SavedColourway({
 }: {
   cw: common_AdminColorwayRef;
   card: readonly CardSlot[];
-  dictionaryColour?: common_Color;
   recipeFailed?: string;
   /** Рецепт не писался вовсе: в нём сирота (D-48). Дверь ведёт туда, где её видно. */
   recipeOrphans?: boolean;
@@ -319,10 +316,8 @@ function SavedColourway({
   const id = wireInt(cw.colorwayId);
   const archived = archivedRef(cw);
   const pantone = (cw.pantone ?? '').trim();
-  const hex =
-    (cw.devHex ?? '').trim() || findPantone(pantone)?.hex || (dictionaryColour?.hex ?? '').trim();
-  const colourWords =
-    pantone || (dictionaryColour?.name ?? '').trim() || (cw.colorCode ?? '').trim();
+  const hex = (cw.mainHex ?? '').trim() || (cw.devHex ?? '').trim() || findPantone(pantone)?.hex;
+  const colourWords = pantone;
   const rows = savedSlotRows(cw.usages, card);
   const name = colorwayLabel(cw);
   return (
@@ -551,39 +546,6 @@ export function ColourwayProposals({
     patchProposal(techCardId, id, { slots: patchRow(cur.slots, card, row, patch) });
   };
   /**
-   * ═══ ВЫБРАННОЕ ЗНАЧЕНИЕ ОБЯЗАНО БЫТЬ СРЕДИ ПУНКТОВ — ВСЕГДА, БЕЗ ИСКЛЮЧЕНИЙ ═══════════════
-   *
-   * Список — ЖИВОЙ КАТАЛОГ, а `colorCode` предложения — то, что сервер сверил со словарём В МОМЕНТ
-   * ПРОГОНА. Между прогоном и этим экраном цвет успевают снять в архив, и тогда пункта у него нет:
-   * триггер рисуется ПУСТЫМ, а в сторе лежит код, и ворота, спрашивающие только `!colorCode`,
-   * пропускают `CreateColorway` с цветом, которого экран не показывает.
-   *
-   * ЛЕЧИТСЯ ТЕМ ЖЕ, ЧЕМ У СОСЕДА (`pattern/pattern-library.tsx`): носимый архивный остаётся в
-   * списке, а сирота дописывается своим пунктом. Здесь список — выбор цвета БУДУЩЕГО ПРОДУКТА,
-   * поэтому такой пункт стоит `disabled` и НАЗЫВАЕТ факт, а ворота отказывают словами.
-   *
-   * КЛЮЧ БЕРЁТСЯ У ВСЕХ ПРЕДЛОЖЕНИЙ СРАЗУ (`held`): список тут один на блок.
-   */
-  const held = useMemo(
-    () => new Set(proposals.map((p) => (p.colorCode ?? '').trim()).filter(Boolean)),
-    [proposals],
-  );
-  const colours = useMemo(
-    () => (dictionary?.colors ?? []).filter((c) => !!c.code && (!c.archived || held.has(c.code))),
-    [dictionary?.colors, held],
-  );
-  /** Живой каталог — ТО, ИЗ ЧЕГО МОЖНО ВЫБРАТЬ. Архивные в `colours` есть, но выбирать их нельзя. */
-  const choosable = useMemo(
-    () => new Set(colours.filter((c) => !c.archived).map((c) => c.code ?? '')),
-    [colours],
-  );
-  /** Словарь целиком, включая архив: подпись сохранённого колорвея ищет свой код и там. */
-  const dictionaryByCode = useMemo(
-    () => new Map((dictionary?.colors ?? []).map((c) => [c.code ?? '', c])),
-    [dictionary?.colors],
-  );
-
-  /**
    * ПОДТВЕРЖДЁННОЕ ПРЕДЛОЖЕНИЕ ПРЯЧЕТСЯ, КОГДА ЕГО СОХРАНЁННЫЙ РЯД УЖЕ СТОИТ. До того — перечитывание
    * карточки упало или ещё не пришло — оно стоит рядом «created · re-read the card» (ветка «СОЗДАН, А
    * РЯД НЕ ПРИШЁЛ» ниже): продукт уже есть на сервере, и второй `confirm ▸` у него не появляется ни
@@ -774,7 +736,6 @@ export function ColourwayProposals({
                 key={`saved:${wireInt(cw.colorwayId) || `#${i}`}`}
                 cw={cw}
                 card={card}
-                dictionaryColour={dictionaryByCode.get((cw.colorCode ?? '').trim())}
                 recipeFailed={
                   repaired(cw) ? undefined : failures.get(wireInt(cw.colorwayId))?.words
                 }
@@ -801,11 +762,7 @@ export function ColourwayProposals({
                  который уже есть, — значит править не то. Не синий: это уже не черновик. Когда ряд
                  придёт, предложение уйдёт само (`visible`). */
               if (verdict?.status === 'confirmed') {
-                const hex =
-                  p.hex ||
-                  findPantone(p.pantone)?.hex ||
-                  colours.find((c) => c.code === p.colorCode)?.hex ||
-                  undefined;
+                const hex = p.hex || findPantone(p.pantone)?.hex || undefined;
                 return (
                   <div
                     key={p.id}
@@ -823,10 +780,10 @@ export function ColourwayProposals({
                       {p.colours.length > 0 ? (
                         <PaletteSwatches colours={p.colours} data-cw-created-palette='' />
                       ) : (
-                        <Swatch hex={hex} title={p.pantone || p.colorCode || undefined} />
+                        <Swatch hex={hex} title={p.pantone || undefined} />
                       )}
                       <Text size='micro' component='span' className='uppercase'>
-                        {p.pantone || p.colorCode || <EmptyCell />}
+                        {p.pantone || <EmptyCell />}
                       </Text>
                     </span>
                     <span className='ml-auto flex items-center gap-1.5'>
@@ -853,22 +810,12 @@ export function ColourwayProposals({
               // Ряды — все слоты сохранённой карточки, потом слоты модели, которых на ней нет (O-44 п.2).
               const rows = proposalRows(p.slots, card);
               const bound = recipeSlots(rows);
-              /* Сирота — код, которого в словаре нет ВОВСЕ (цвет удалили, а не сняли в архив). Он
-                 тоже обязан получить свой пункт: иначе триггер снова пуст, а стор снова не пуст. */
-              const orphanCode = !!p.colorCode && !colours.some((c) => c.code === p.colorCode);
               const refusal = confirmRefusal({
                 readOnly,
                 dirty,
                 name: p.name.trim(),
                 hasPalette: p.colours.length > 0,
                 paletteRefusal: paletteRefusal(p.colours),
-                colorCode: p.colorCode,
-                // Словарь «есть» ровно тогда, когда из него есть ЧТО ВЫБРАТЬ: архивный пункт,
-                // оставленный ради видимости своего же значения, выбором не является.
-                dictionaryHasAny: colours.length > 0,
-                dictionaryHasColours: choosable.size > 0,
-                codeChoosable: !p.colorCode || choosable.has(p.colorCode),
-                codeKnown: !p.colorCode || !orphanCode,
                 cardRead,
                 cardSlotCount: card.length,
                 boundCount: bound.length,
@@ -956,10 +903,8 @@ export function ColourwayProposals({
                       name={`proposal-${p.id}`}
                       value={proposalValue(p)}
                       onChange={(next) => patchProposal(techCardId, p.id, fromValue(next))}
-                      colours={colours}
                       languages={dictionary?.languages}
                       readOnly={readOnly}
-                      suggested={colours.find((c) => c.code === p.colorCode)}
                     />
                   </div>
 

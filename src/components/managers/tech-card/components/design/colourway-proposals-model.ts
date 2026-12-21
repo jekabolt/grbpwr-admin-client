@@ -365,16 +365,6 @@ export type ConfirmGateInput = {
   hasPalette: boolean;
   /** Отказ палитры словами (`paletteRefusal`); null — палитра в порядке или её нет. */
   paletteRefusal: string | null;
-  /** Семейство словаря (T45: тег фильтра, может повторяться у колорвеев одного стиля). */
-  colorCode: string;
-  /** Словарь несёт ХОТЬ ЧТО-ТО — включая архивное. Отличает «цветов нет» от «все сняты». */
-  dictionaryHasAny: boolean;
-  /** Есть цвет, который МОЖНО ВЫБРАТЬ (живой либо удержанный живым предложением). */
-  dictionaryHasColours: boolean;
-  /** Код есть в словаре и НЕ снят в архив — то есть им можно красить новое. Пустой код — не спор. */
-  codeChoosable: boolean;
-  /** Код вообще известен словарю (архивный — известен; удалённый — нет). */
-  codeKnown: boolean;
   /**
    * Карточка прочитана — до этого «слотов нет» значит «ещё не знаем», а не «нет». Необязателен:
    * окно рождения (`createRefusal`) берёт отсюда только общие ворота и рецепта не пишет вовсе.
@@ -388,7 +378,7 @@ export type ConfirmGateInput = {
 
 /**
  * ОДИН ОТКАЗ, СЛОВАМИ, И ПОРЯДОК ЭТИХ ОТКАЗОВ — ТОЖЕ РЕШЕНИЕ: сперва то, что человек не может
- * исправить в этом блоке (права, словарь), потом то, что может (сохранить, выбрать код).
+ * исправить в этом блоке (права), потом то, что может (сохранить, заполнить поля).
  *
  * ⚠ «СНАЧАЛА СОХРАНИТЕ КАРТОЧКУ» — ЭТО НЕ ОСТОРОЖНОСТЬ, А ДВЕ ПРИЧИНЫ РАЗОМ. Рецепт ссылается на
  * `bom_line_key` строк, которых на сервере ещё нет (слот, только что заполненный черновиком), —
@@ -396,37 +386,15 @@ export type ConfirmGateInput = {
  * карточки делает CAS, — и несохранённое тело карточки после этого получило бы 409 на СВОЁМ
  * сохранении: человек нажал «confirm», а сломалось «save». Это вторая, и она хуже первой.
  *
- * ⚠ ЗАНЯТОСТИ СЕМЕЙСТВА БОЛЬШЕ НЕТ (T45, решение владельца 4): семейство — тег фильтра, а не
- * SKU, и два колорвея одного стиля законно сидят на одном «BLK» — различает их токен, который
- * чеканит сервер. Прежний отказ «this colour is already on the style» снят вместе с уникальностью
- * (миграция 0377).
- *
- * ⚠ «СВЕРЕН СЕРВЕРОМ» — ЭТО ПРОШЕДШЕЕ ВРЕМЯ, И ДВЕ СТУПЕНИ НИЖЕ ИМЕННО ПРО НЕГО. `color_code`
- * проверен словарём В МОМЕНТ ПРОГОНА (так его и описывает `DesignColourwayProposal`), а живёт
- * предложение в сторе сколько угодно долго: цвет успевают снять в архив или удалить. Пропустить
- * такой код значило бы завести ПРОДУКТ под снятым цветом — ровно то, что архив и закрывает, — и
- * ворота у кнопки прогона стоят здесь по тому же доводу, что у соседа в `pattern-library`. Экран
- * при этом код ПОКАЗЫВАЕТ (пункт `(archived)` / `(not in the dictionary)`): отказ обязан называть
- * то, что человек видит, иначе он спорит с пустым местом.
+ * Семейства среди вопросов нет: сервер подбирает его сам по главному образцу.
  */
 export function confirmRefusal(i: ConfirmGateInput): string | null {
   if (i.readOnly) return 'this card is read-only';
-  // Два РАЗНЫХ тупика, и лекарства у них противоположные. Пустой словарь лечится заведением
-  // цветов; словарь, где все цвета сняты в архив, лечится их возвратом — и старый общий текст
-  // отправлял человека заводить то, что у него уже есть, в полном списке.
-  if (!i.dictionaryHasAny)
-    return 'no colours in the dictionary yet — add them under settings › colors';
-  if (!i.dictionaryHasColours)
-    return 'every colour in the dictionary is archived — un-archive one under settings › colors';
   if (i.dirty) return 'the colourway binds to saved slots — the card is not saved yet';
   // T45: колорвей с палитрой носит своё имя (сервер: name_required_with_palette) — иначе
   // product.color молча читался бы именем семейства, и «black and white» везде звался бы «black».
-  if (i.hasPalette && !i.name)
-    return 'give it a name — a colourway with a palette carries its own name';
+  if (!i.name) return 'give it a name — it is what the colourway is called';
   if (i.paletteRefusal) return i.paletteRefusal;
-  if (!i.colorCode) return 'pick the family — the dictionary tag the catalogue filters on';
-  if (!i.codeKnown) return 'that family is gone from the dictionary — pick another';
-  if (!i.codeChoosable) return 'that family has been archived — pick one still in the dictionary';
   if (i.cardRead === false) return 'reading the card…';
   // Два тупика, и лечатся они по-разному: слотов на сохранённой карточке нет вовсе (сохранить
   // карточку со слотами) — или слоты есть, но ни один не покрашен (выбрать цвет здесь же, в ряду).

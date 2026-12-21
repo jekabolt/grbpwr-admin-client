@@ -1,3 +1,4 @@
+import { colourwayName } from './run-composition';
 import {
   common_ProductionRun,
   common_ProductionRunCutReceipt,
@@ -167,12 +168,10 @@ export function LayPlan({
   const colorwayLabel = useMemo(() => {
     const byId = new Map<number, string>();
     for (const cw of techCard?.colorways ?? []) {
-      const dc = dictionary?.colors?.find((c) => c.code === cw.colorCode);
-      const name = dc?.name ?? cw.colorCode ?? '';
-      byId.set(cw.colorwayId ?? 0, `${cw.colorCode ? `${cw.colorCode} · ` : ''}${name}`);
+      byId.set(cw.colorwayId ?? 0, colourwayName(cw));
     }
     return (id: number) => byId.get(id) || (id > 0 ? `#${id}` : '(no colourway)');
-  }, [techCard?.colorways, dictionary?.colors]);
+  }, [techCard?.colorways]);
 
   const sizeLabel = useMemo(
     () => (id: number) => findInDictionary(dictionary, id, 'size') || String(id),

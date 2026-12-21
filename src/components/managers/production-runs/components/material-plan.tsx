@@ -1,3 +1,4 @@
+import { colourwayName } from './run-composition';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   MaterialPlanBlocker,
@@ -15,7 +16,6 @@ import {
 import { wireInt } from 'components/managers/tech-card/components/schema';
 import { useTechCard } from 'components/managers/tech-cards/components/useTechCardQuery';
 import { ROUTES, SECTION } from 'constants/routes';
-import { useDictionary } from 'lib/providers/dictionary-provider';
 import { notify } from 'lib/stores/store';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -82,7 +82,6 @@ export function MaterialPlan({
 }) {
   const qc = useQueryClient();
   const copied = useDoneFlash();
-  const { dictionary } = useDictionary();
   // Issuing stock is a warehouse write — gate on the same section the warehouse module uses,
   // or a production-only account gets a button that 403s at submit.
   const { canWrite } = usePermissions();
@@ -152,7 +151,7 @@ export function MaterialPlan({
 
   // The run's colourways (products) so an issue can be attributed to the one it was cut for
   // (gap-07 v2 C). R1: a colourway is a product; useTechCard's live AdminColorwayRef[] is the
-  // same source lines-grid.tsx uses — name resolves from dictionary.colors by colour code.
+  // same source lines-grid.tsx uses — the name is the colourway's own.
   const techCardId = run.run?.techCardId ?? 0;
   const { data: techCard } = useTechCard(techCardId ? techCardId : undefined);
   const { data: materialsData } = useMaterials('', true, isAux);
@@ -170,15 +169,8 @@ export function MaterialPlan({
     () =>
       (techCard?.colorways ?? [])
         .filter((cw) => (cw.colorwayId ?? 0) > 0)
-        .map((cw) => {
-          const dc = dictionary?.colors?.find((c) => c.code === cw.colorCode);
-          const name = dc?.name ?? cw.colorCode ?? `#${cw.colorwayId}`;
-          return {
-            productId: cw.colorwayId ?? 0,
-            label: `${cw.colorCode ? `${cw.colorCode} · ` : ''}${name}`,
-          };
-        }),
-    [techCard?.colorways, dictionary?.colors],
+        .map((cw) => ({ productId: cw.colorwayId ?? 0, label: colourwayName(cw) })),
+    [techCard?.colorways],
   );
 
   const [issue, setIssue] = useState<{ target: MovementTarget; qty: string } | undefined>();

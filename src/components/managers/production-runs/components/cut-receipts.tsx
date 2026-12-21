@@ -1,3 +1,4 @@
+import { colourwayName } from './run-composition';
 import {
   common_ProductionRun,
   common_ProductionRunCutReceipt,
@@ -202,12 +203,10 @@ export function CutReceipts({
   const colorwayLabel = useMemo(() => {
     const byId = new Map<number, string>();
     for (const cw of techCard?.colorways ?? []) {
-      const dc = dictionary?.colors?.find((c) => c.code === cw.colorCode);
-      const name = dc?.name ?? cw.colorCode ?? '';
-      byId.set(wireInt(cw.colorwayId), `${cw.colorCode ? `${cw.colorCode} · ` : ''}${name}`);
+      byId.set(wireInt(cw.colorwayId), colourwayName(cw));
     }
     return (cwId: number) => byId.get(cwId) || (cwId > 0 ? `#${cwId}` : '(no colourway)');
-  }, [techCard?.colorways, dictionary?.colors]);
+  }, [techCard?.colorways]);
 
   // Порядок размеров — градация карточки; всё, что встретилось помимо неё (настил или строка
   // приёмки на размер вне градации), приезжает следом, а не теряется.

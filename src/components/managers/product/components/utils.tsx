@@ -46,12 +46,13 @@ export function buildColorwayWrite(
 
   const merchandising: common_ColorwayMerchandisingInsert = {
     preorder: toWellKnownTimestamp(b.preorder),
-    // Optional per-colourway shade override; absent falls back to the dictionary colour's hex.
+    // Per-colourway shade override: no longer edited here, the stored value round-trips.
     colorHexOverride: b.colorHexOverride || undefined,
     salePercentage: b.salePercentage,
     minTier: parseInt(b.minTier || '0'),
-    // REQUIRED canonical FK to Dictionary.colors — the sole colour/SKU identity on writes.
-    colorCode: b.colorCode,
+    // Never sent: the server files the colourway under the family nearest to its main colour and
+    // keeps the stored one on update; an echoed code would read as a choice made by hand.
+    colorCode: undefined,
     dictionaryColor: undefined, // output-only; resolved server-side from color_code
     // ISO 3166-1 alpha-2 manufacture country (the country picker yields alpha-2 codes).
     countryCode: b.countryOfOrigin,

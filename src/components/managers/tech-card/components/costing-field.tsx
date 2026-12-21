@@ -274,10 +274,7 @@ export function CostingField({
   const canPlanRuns = canWrite(SECTION.production) && !!techCardId;
   // Тот же вывод строк, что у модалки создания прогона и у сетки на странице партии (архивные и
   // беспродуктовые колорвеи не предлагаются) — один экземпляр правил на три поверхности.
-  const runColorways = useMemo(
-    () => runColorwayRows(techCard?.colorways, dictionary?.colors),
-    [techCard?.colorways, dictionary?.colors],
-  );
+  const runColorways = useMemo(() => runColorwayRows(techCard?.colorways), [techCard?.colorways]);
   // Кнопок базы — шесть, но ВЫБРАННАЯ партия обязана быть среди них всегда: только что созданный
   // черновик иначе стал бы базой, у которой на экране нет ни одной нажатой кнопки, и экран
   // показывал бы «стиль» при расчёте по партии.
@@ -301,8 +298,7 @@ export function CostingField({
   const colorwayCosts = rollup?.colorwayCosts ?? [];
   // colorway_cost rows are keyed by the real colorwayId (0 = the card's primary/base costing,
   // not tied to one colourway) — resolve labels from the live techCard.colorways
-  // (AdminColorwayRef[], R1: a colourway is a product) + dictionary.colors, same pattern as
-  // construction-tab.tsx.
+  // (AdminColorwayRef[], R1: a colourway is a product), by the colourway's own name.
   // vatCard, NOT techCard: the per-colourway margins in the tiles below read `netPrices` off these
   // refs, and the page's own read is netted at the DOMESTIC rate. Reading them from techCard while
   // the headline follows the picked market produced one screen with two VAT regimes on it and
@@ -312,16 +308,13 @@ export function CostingField({
     id ? storedColorways.find((c) => c.colorwayId === id) : undefined;
   const colorwayLabel = (id?: number) => {
     const cw = colorwayOf(id);
-    const dc = cw ? dictionary?.colors?.find((c) => c.code === cw.colorCode) : undefined;
-    return dc?.name || cw?.colorCode || (id ? `colourway #${id}` : 'base');
+    return cw?.displayName?.trim() || cw?.colorCode || (id ? `colourway #${id}` : 'base');
   };
-  // AdminColorwayRef is output-only and carries no shade of its own (no colorHexOverride, no
-  // resolved dictionaryColor) — only colorCode — so the swatch resolves through the dictionary.
-  // A colour with no hex on file simply gets no swatch, rather than a grey square pretending to
-  // be the colour.
+  // The swatch is the colourway's own main colour, as the server read it. A colourway with no hex
+  // on file simply gets no swatch, rather than a grey square pretending to be the colour.
   const colorwaySwatch = (id?: number) => {
     const cw = colorwayOf(id);
-    return cw ? dictionary?.colors?.find((c) => c.code === cw.colorCode)?.hex : undefined;
+    return cw?.mainHex || undefined;
   };
 
   const materialsTotal = rollup?.materialsTotal ?? [];

@@ -195,12 +195,6 @@ export function ColorwayRecipes({
     for (const s of dictionary?.sizes ?? []) if (s.id != null) m.set(s.id, s.name ?? `#${s.id}`);
     return m;
   }, [dictionary?.sizes]);
-  // Each colourway's dictionary colour — the column swatch when there is no pantone hex.
-  const hexByCode = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const c of dictionary?.colors ?? []) if (c.code && c.hex) m.set(c.code, c.hex);
-    return m;
-  }, [dictionary?.colors]);
   const lockVersion = techCard?.lockVersion ?? 0;
 
   // ПОЛОСА ДИЗАЙНА ЧИТАЕТСЯ ЗДЕСЬ, ОДИН РАЗ НА ВСЮ ВКЛАДКУ: шапке колонки нужен передний рендер
@@ -262,7 +256,6 @@ export function ColorwayRecipes({
       colorwayPins={colorwayPins}
       sizeIds={sizeIds}
       sizeNameById={sizeNameById}
-      hexByCode={hexByCode}
       colours={dictionary?.colors}
       frontUrlById={frontUrlById}
       lockVersion={lockVersion}

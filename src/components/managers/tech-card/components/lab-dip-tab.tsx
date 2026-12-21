@@ -12,7 +12,6 @@ import {
 import { MediaSelector } from 'components/managers/media/components/media-selector';
 import { useResolvedMediaQuery } from 'components/managers/media/utils/useMediaQuery';
 import { techCardKeys } from 'components/managers/tech-cards/components/useTechCardQuery';
-import { useDictionary } from 'lib/providers/dictionary-provider';
 import { cn } from 'lib/utility';
 import { useEffect, useMemo, useState } from 'react';
 import { Button, Chip, HeaderWarnings, Section } from 'ui';
@@ -639,18 +638,12 @@ export function LabDipTab({
   techCardId: number;
   canEdit: boolean;
 }) {
-  const { dictionary } = useDictionary();
   // Архивные — отработанные продукты (тот же предикат, что у колонок матрицы).
   const colorways = useMemo(
     () =>
       (techCard?.colorways ?? []).filter((c) => c.status !== 'COLORWAY_LIFECYCLE_STATUS_ARCHIVED'),
     [techCard?.colorways],
   );
-  const hexByCode = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const c of dictionary?.colors ?? []) if (c.code && c.hex) m.set(c.code, c.hex);
-    return m;
-  }, [dictionary?.colors]);
   const lockVersion = techCard?.lockVersion ?? 0;
 
   // Свотчи: сохранённые id резолвит библиотека; только что выбранный — кэш этой сессии.
@@ -686,7 +679,7 @@ export function LabDipTab({
               colorway={cw}
               techCardId={techCardId}
               lockVersion={lockVersion}
-              hex={colourwaySwatchHex(cw, hexByCode.get(cw.colorCode ?? ''))}
+              hex={colourwaySwatchHex(cw)}
               canEdit={canEdit}
               urlOf={urlOf}
               onPicked={onPicked}

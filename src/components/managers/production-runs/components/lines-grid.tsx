@@ -1,3 +1,4 @@
+import { colourwayName } from './run-composition';
 import { common_ProductionRun, common_ProductionRunLine } from 'api/proto-http/admin';
 import { useTechCard } from 'components/managers/tech-cards/components/useTechCardQuery';
 import { ROUTES } from 'constants/routes';
@@ -47,20 +48,19 @@ export function LinesGrid({
   const { data: techCard } = useTechCard(run.run?.techCardId ? run.run.techCardId : undefined);
   // Colour-model rows/options are the run's tech-card colourways (R1: a colourway is a product;
   // techCardId === styleId). useTechCard already reads the live AdminColorwayRef[] — the same
-  // source construction-tab.tsx uses — so no separate GetColorwaysPaged call is needed. Name
-  // resolves from dictionary.colors by colour code.
+  // source construction-tab.tsx uses — so no separate GetColorwaysPaged call is needed. The name
+  // is the colourway's own.
   const colorways = useMemo(
     () =>
       (techCard?.colorways ?? []).map((cw) => {
-        const dc = dictionary?.colors?.find((c) => c.code === cw.colorCode);
         return {
           productId: cw.colorwayId ?? 0,
-          code: cw.colorCode ?? '',
-          name: dc?.name ?? cw.colorCode ?? '',
+          name: colourwayName(cw),
+          hex: cw.mainHex || undefined,
           id: cw.colorwayId ?? 0,
         };
       }),
-    [techCard?.colorways, dictionary?.colors],
+    [techCard?.colorways],
   );
   const cardSizeIds = useMemo(() => techCard?.techCard?.sizeIds ?? [], [techCard]);
 
@@ -72,10 +72,12 @@ export function LinesGrid({
     return [...cardSizeIds, ...Array.from(new Set(extra))];
   }, [cardSizeIds, lines]);
 
+  const hexFor = (productId: number) =>
+    productId > 0 ? colorways.find((c) => c.productId === productId)?.hex : undefined;
   const labelFor = useMemo(
     () => (productId: number) => {
       const cw = colorways.find((c) => (c.productId ?? 0) === productId && productId > 0);
-      if (cw) return `${cw.code ? `${cw.code} · ` : ''}${cw.name ?? `#${productId}`}`;
+      if (cw) return cw.name || `#${productId}`;
       return productId > 0 ? `#${productId}` : '(unassigned)';
     },
     [colorways],
@@ -119,10 +121,7 @@ export function LinesGrid({
     const pid = c.productId ?? 0;
     if (rows.some((r) => r.productId === pid)) return;
     setDirty(true);
-    setRows((prev) => [
-      ...prev,
-      { productId: pid, label: `${c.code ? `${c.code} · ` : ''}${c.name ?? '(unassigned)'}` },
-    ]);
+    setRows((prev) => [...prev, { productId: pid, label: c.name || '(unassigned)' }]);
   };
 
   const removeRow = (productId: number) => {
@@ -422,6 +421,13 @@ export function LinesGrid({
               {rows.map((r) => (
                 <tr key={r.productId}>
                   <td className={cell}>
+                    <span
+                      aria-hidden
+                      className='mr-1.5 inline-block size-3 shrink-0 border border-textColor align-[-2px]'
+                      style={
+                        hexFor(r.productId) ? { backgroundColor: hexFor(r.productId) } : undefined
+                      }
+                    />
                     {r.label}
                     {r.productId === 0 ? (
                       <>
@@ -496,8 +502,7 @@ export function LinesGrid({
             {colorways.map((c, i) =>
               addable.includes(c) ? (
                 <option key={i} value={i}>
-                  {c.code ? `${c.code} · ` : ''}
-                  {c.name ?? 'untitled'}
+                  {c.name || 'untitled'}
                   {c.productId ? ` · #${c.productId}` : ' · no product'}
                 </option>
               ) : null,

@@ -1,6 +1,4 @@
 import { common_AdminColorwayRef, common_TechCard } from 'api/proto-http/admin';
-import { useDictionary } from 'lib/providers/dictionary-provider';
-import { useMemo } from 'react';
 import { Text } from 'ui';
 import { useTechCard } from './useTechCardQuery';
 
@@ -20,11 +18,11 @@ function mainFabric(card?: common_TechCard): string {
 }
 
 // Тот же порядок, что у свотча колорвея на вкладке колорвеев: экранный hex пантона, затем главный
-// цвет палитры (T45), затем словарное семейство.
-function swatchHex(cw: common_AdminColorwayRef, dictHex?: string): string | undefined {
+// цвет палитры (T45), затем главный цвет колорвея с сервера.
+function swatchHex(cw: common_AdminColorwayRef): string | undefined {
   const dev = (cw.devHex ?? '').trim();
   if (/^#?[0-9a-f]{6}$/i.test(dev)) return dev.startsWith('#') ? dev : `#${dev}`;
-  return (cw.colours?.[0]?.hex ?? '').trim() || dictHex || undefined;
+  return (cw.colours?.[0]?.hex ?? '').trim() || (cw.mainHex ?? '').trim() || undefined;
 }
 
 export function TechCardHoverInfo({
@@ -37,13 +35,6 @@ export function TechCardHoverInfo({
   visible: boolean;
 }) {
   const { data: card } = useTechCard(enabled ? id : undefined);
-  const { dictionary } = useDictionary();
-
-  const hexByCode = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const c of dictionary?.colors ?? []) if (c.code && c.hex) m.set(c.code, c.hex);
-    return m;
-  }, [dictionary?.colors]);
 
   if (!card || !visible) return null;
   const fabric = mainFabric(card);
@@ -63,7 +54,7 @@ export function TechCardHoverInfo({
       {colorways.length > 0 && (
         <span className='flex items-center gap-1'>
           {colorways.slice(0, MAX_SWATCHES).map((cw) => {
-            const hex = swatchHex(cw, hexByCode.get(cw.colorCode ?? ''));
+            const hex = swatchHex(cw);
             return (
               <span
                 key={cw.colorwayId}

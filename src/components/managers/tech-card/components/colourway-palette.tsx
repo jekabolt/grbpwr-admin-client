@@ -1,4 +1,4 @@
-import type { common_Color, common_ColorwayColour, common_Language } from 'api/proto-http/admin';
+import type { common_ColorwayColour, common_Language } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
 import { useMemo, useState, type JSX } from 'react';
 import { AddDoor, Input, Text, FoldCaret, EmptyCell, Close } from 'ui';
@@ -9,29 +9,26 @@ import {
   PALETTE_MAX,
   paletteFromWire,
   rowText,
-  suggestFamily,
-  suggestionWords,
   TOKEN_CAPTION,
   withHex,
   withText,
   type PaletteRow,
 } from './colourway-palette-model';
 import { PantonePicker } from './pantone-picker';
+import { UsedValueField } from './used-value-field';
+import { COLOURWAY_COLOUR } from './used-values';
 
 /**
  * ═══ ОДИН РЕДАКТОР ПАЛИТРЫ НА ТРИ ЭКРАНА (T45) ═════════════════════════════════════════════════
  *
  * Окно рождения колорвея в студии, предложение ИИ под черновиком конструкции и форма продукта
- * задают ОДНИ И ТЕ ЖЕ вопросы в одном порядке: имя → палитра (ряды «pantone или метка · hex»,
- * первый — main, пунктирный «+ colour» под списком, до 8) → семейство (селект словаря с
- * подсказкой «suggested: black» по hex главного) → свёрнутые переводы имени по языкам
- * сторфронта. Три формы с разным порядком вопросов — это три места, где человек ищет своё поле.
+ * задают ОДНИ И ТЕ ЖЕ вопросы в одном порядке: имя (свободное слово с подсказкой «уже вводили»)
+ * → палитра (ряды «pantone или метка · hex», первый — main, «+ colour» под списком, до 8) →
+ * свёрнутые переводы имени по языкам сторфронта.
  *
- * ⚠ СЕМЕЙСТВО ИДЁТ ЗА ПОДСКАЗКОЙ, ПОКА ЧЕЛОВЕК НЕ ВЫБРАЛ САМ, и правило это без флага: при
- * правке палитры семейство переставляется на новую подсказку ровно тогда, когда оно пусто или
- * равно ПРЕЖНЕЙ подсказке (то есть человек от неё не отступал). Выбранное рукой другое семейство
- * правка палитры не трогает. Подсказка считается серверной мерой (`suggestFamily`), либо
- * приходит готовой (`suggested`) — у предложения ИИ семейство сверил сам сервер.
+ * СЕМЕЙСТВО ЗДЕСЬ НЕ СПРАШИВАЕТСЯ И НЕ ОТПРАВЛЯЕТСЯ: сервер сам кладёт колорвей в ближайшее к
+ * главному hex семейство словаря и держит его при обычных сохранениях. Присланный код он читает
+ * как выбор рукой — поэтому редактор его не знает вовсе.
  *
  * Токен SKU здесь НЕ вводится: его чеканит сервер (решение владельца 1), редактор его не знает.
  * Показ токена — `SkuToken` ниже, только чтение.
@@ -40,33 +37,26 @@ import { PantonePicker } from './pantone-picker';
 export type PaletteValue = {
   name: string;
   rows: PaletteRow[];
-  /** Семейство словаря, которое уедет в `merchandising.color_code`; '' — ещё не выбрано. */
-  colorCode: string;
   /** Переводы имени по Language.id (строкой, как на проводе); '' = перевода нет. */
   nameI18n: Record<string, string>;
 };
 
 export function emptyPaletteValue(): PaletteValue {
-  return { name: '', rows: [], colorCode: '', nameI18n: {} };
+  return { name: '', rows: [], nameI18n: {} };
 }
 
-/** Значение из прочитанного колорвея: палитра с провода, семейство как хранится. */
+/** Значение из прочитанного колорвея: палитра с провода. */
 export function paletteValueFromRead(read: {
   name?: string;
   colours?: readonly common_ColorwayColour[] | null;
-  colorCode?: string;
   nameI18n?: Readonly<Record<string, string>> | null;
 }): PaletteValue {
   return {
     name: (read.name ?? '').trim(),
     rows: paletteFromWire(read.colours),
-    colorCode: (read.colorCode ?? '').trim(),
     nameI18n: { ...(read.nameI18n ?? {}) },
   };
 }
-
-const CELL =
-  'block min-h-[22px] w-full appearance-none border border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize focus:border-textColor focus:outline-none disabled:bg-pageBg disabled:text-labelColor';
 
 function Label({ children }: { children: React.ReactNode }): JSX.Element {
   return (
@@ -156,73 +146,29 @@ export function SkuToken({
   );
 }
 
-/** Строка семейства для показа: «BLK · black». */
-export function familyWords(code: string | undefined, colours?: readonly common_Color[]): string {
-  const c = (code ?? '').trim();
-  if (!c) return '';
-  const name = (colours ?? [])
-    .find((x) => x.code === c)
-    ?.name?.trim()
-    .toLowerCase();
-  return name ? `${c} · ${name}` : c;
-}
-
 export function ColourwayPaletteEditor({
   value,
   onChange,
   name,
-  colours,
   languages,
   readOnly = false,
-  suggested,
   withName = true,
   autoFocusName = false,
-  onEnter,
 }: {
   value: PaletteValue;
   onChange: (next: PaletteValue) => void;
   /** Якорь проб и имён пикеров — один на редактор; ряды получают `${name}-${i}`. */
   name: string;
-  /** Словарь цветов (семейства). Архивные показываются только когда уже выбраны. */
-  colours: readonly common_Color[] | undefined;
   /** Языки сторфронта из словаря; неактивные не предлагаются. */
   languages: readonly common_Language[] | undefined;
   readOnly?: boolean;
-  /** Подсказка семейства, сверенная сервером (предложение ИИ). Без неё считается по hex. */
-  suggested?: common_Color;
   /** Имя спрашивает этот редактор (по умолчанию) — или строка вызывающего рядом. */
   withName?: boolean;
   autoFocusName?: boolean;
-  /** Enter в поле имени — отправка формы вызывающего (клавиатура первична). */
-  onEnter?: () => void;
 }): JSX.Element {
   const [i18nOpen, setI18nOpen] = useState(false);
 
-  const main = value.rows[0];
-  const computed = useMemo(() => suggestFamily(main?.hex, colours), [main?.hex, colours]);
-  const suggestion = suggested ?? computed;
-
-  const live = useMemo(
-    () =>
-      (colours ?? [])
-        .filter((c) => !!c.code && (!c.archived || c.code === value.colorCode))
-        .sort((a, b) => (a.code ?? '').localeCompare(b.code ?? '')),
-    [colours, value.colorCode],
-  );
-  const picked = (colours ?? []).find((c) => c.code === value.colorCode);
-  const orphan = !!value.colorCode && !picked;
-
-  /**
-   * Палитра меняется — семейство переставляется на новую подсказку, если человек от прежней не
-   * отступал (пусто или равно прежней). Подсказка «сверху» (`suggested`) не зависит от палитры,
-   * поэтому с ней семейство просто стоит.
-   */
-  const setRows = (rows: PaletteRow[]) => {
-    const before = suggestion?.code ?? '';
-    const after = suggested ? before : suggestFamily(rows[0]?.hex, colours)?.code ?? '';
-    const following = !value.colorCode || value.colorCode === before;
-    onChange({ ...value, rows, colorCode: following && after ? after : value.colorCode });
-  };
+  const setRows = (rows: PaletteRow[]) => onChange({ ...value, rows });
   const setRow = (i: number, row: PaletteRow) =>
     setRows(value.rows.map((r, j) => (j === i ? row : r)));
 
@@ -231,12 +177,6 @@ export function ColourwayPaletteEditor({
     [languages],
   );
   const filled = langs.filter((l) => (value.nameI18n[String(l.id)] ?? '').trim()).length;
-
-  const familyCaption = suggestion
-    ? `${suggestionWords(suggestion)}${
-        value.colorCode === suggestion.code ? ' · nearest to the main colour' : ''
-      }`
-    : 'suggested from the main colour’s hex';
 
   if (readOnly) {
     return (
@@ -252,7 +192,7 @@ export function ColourwayPaletteEditor({
         <div className='flex flex-col gap-0.5'>
           <Label>palette</Label>
           {value.rows.length === 0 ? (
-            <Hint>no palette — the colour reads from the family</Hint>
+            <EmptyCell />
           ) : (
             <div className='flex flex-col'>
               {value.rows.map((r, i) => (
@@ -280,15 +220,6 @@ export function ColourwayPaletteEditor({
             </div>
           )}
         </div>
-        <div className='flex flex-col gap-0.5'>
-          <Label>family</Label>
-          <span className='flex items-center gap-2'>
-            {!!picked?.hex && <Swatch hex={picked.hex} title={picked.code} />}
-            <Text component='span' className='uppercase' data-cw-family-read=''>
-              {familyWords(value.colorCode, colours) || <EmptyCell />}
-            </Text>
-          </span>
-        </div>
         {filled > 0 && (
           <div className='flex flex-col gap-0.5'>
             <Label>name in other languages</Label>
@@ -313,26 +244,17 @@ export function ColourwayPaletteEditor({
   return (
     <div className='flex flex-col gap-5' data-cw-palette={name}>
       {withName && (
-        <label className='flex flex-col gap-0.5'>
+        <div className='flex flex-col gap-0.5'>
           <Label>name</Label>
-          <Input
+          <UsedValueField
+            group={COLOURWAY_COLOUR}
+            name={`${name}-name`}
             value={value.name}
-            maxLength={64}
-            autoFocus={autoFocusName}
             placeholder='name this colourway'
-            data-cw-name=''
-            onChange={(e: { target: { value: string } }) =>
-              onChange({ ...value, name: e.target.value })
-            }
-            onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
-              // Enter отправляет — клавиатура здесь первична (PRODUCT.md). Сравнение по имени
-              // клавиши, не по букве: буквы мертвы на кириллической раскладке.
-              if (e.key !== 'Enter' || !onEnter) return;
-              e.preventDefault();
-              onEnter();
-            }}
+            autoFocus={autoFocusName}
+            onChange={(next) => onChange({ ...value, name: next })}
           />
-        </label>
+        </div>
       )}
 
       {/* ═══ ПАЛИТРА: ряды «pantone или метка · hex», первый — main, дверь «+ colour» под списком.
@@ -401,37 +323,6 @@ export function ColourwayPaletteEditor({
         ) : (
           <Hint>a palette holds up to {PALETTE_MAX} colours</Hint>
         )}
-      </div>
-
-      {/* ═══ СЕМЕЙСТВО: селект словаря + подсказка словами. Подсказка — не выбор, а следствие
-          (по hex главного цвета), поэтому она стоит мелко ПОД селектом, а не пунктом в нём. */}
-      <div className='flex flex-col gap-0.5'>
-        <Label>family</Label>
-        <span className='flex items-center gap-2'>
-          <Swatch hex={picked?.hex || undefined} title={picked?.code} />
-          <select
-            className={cn(CELL, 'w-56')}
-            value={value.colorCode}
-            data-cw-family=''
-            aria-label='dictionary family'
-            onChange={(e) => onChange({ ...value, colorCode: e.target.value })}
-          >
-            {!value.colorCode && <option value=''>— select family —</option>}
-            {live.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.code} · {(c.name ?? '').toLowerCase()}
-                {c.archived ? ' (archived)' : ''}
-              </option>
-            ))}
-            {/* Сирота — своим пунктом: без него у селекта нет пункта под своё же значение. */}
-            {orphan && (
-              <option value={value.colorCode} disabled>
-                {value.colorCode} (not in the dictionary)
-              </option>
-            )}
-          </select>
-        </span>
-        <Hint data-cw-family-suggested={suggestion?.code ?? ''}>{familyCaption}</Hint>
       </div>
 
       {/* ═══ ПЕРЕВОДЫ ИМЕНИ — СВЁРНУТЫ: нужны не каждому колорвею. Пусто = имя оператора. */}

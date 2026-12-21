@@ -81,10 +81,7 @@ export function BatchComposition({
   const isNew = !run;
   const isDraft = run?.run?.status === 'PRODUCTION_RUN_STATUS_DRAFT';
 
-  const colorways = useMemo(
-    () => runColorwayRows(techCard?.colorways, dictionary?.colors),
-    [techCard?.colorways, dictionary?.colors],
-  );
+  const colorways = useMemo(() => runColorwayRows(techCard?.colorways), [techCard?.colorways]);
   const cardSizeIds = useMemo(() => techCard?.techCard?.sizeIds ?? [], [techCard]);
   const lines = useMemo(() => run?.run?.lines ?? [], [run]);
   const columns = useMemo(() => runGridColumns(cardSizeIds, lines), [cardSizeIds, lines]);
