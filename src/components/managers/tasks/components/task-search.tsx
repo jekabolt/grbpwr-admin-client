@@ -41,10 +41,10 @@ export function TaskSearchField({
         onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
           if (e.key === 'Escape') onClear();
         }}
-        className='min-h-11 min-w-0 flex-1 max-sm:text-reading sm:min-h-0'
+        className='h-11 min-w-0 flex-1 max-sm:text-reading sm:h-8'
       />
       {value && (
-        <Chip onClick={onClear} className='min-h-11 shrink-0 sm:min-h-0'>
+        <Chip onClick={onClear} className='min-h-11 shrink-0 sm:min-h-8'>
           clear
         </Chip>
       )}
@@ -72,7 +72,7 @@ export function TaskSearchScope({
         selected={allBoards}
         pressed={allBoards}
         onClick={() => onScope(true)}
-        className='min-h-11 sm:min-h-0'
+        className='min-h-11 sm:min-h-8'
       >
         all boards
       </Chip>
@@ -80,7 +80,7 @@ export function TaskSearchScope({
         selected={!allBoards}
         pressed={!allBoards}
         onClick={() => onScope(false)}
-        className='min-h-11 sm:min-h-0'
+        className='min-h-11 sm:min-h-8'
       >
         {boardName}
       </Chip>
