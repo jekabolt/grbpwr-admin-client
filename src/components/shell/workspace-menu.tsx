@@ -52,7 +52,7 @@ export function WorkspaceMenu({
   const [projects, setProjects] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const close = () => setOpen(false);
-  useEffect(close, [pathname]);
+  useEffect(close, [pathname, hash]);
   useEffect(() => {
     if (!open) return;
     const escape = (event: KeyboardEvent) => {
@@ -86,6 +86,11 @@ export function WorkspaceMenu({
           if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) close();
         }}
       >
+        <Link to={ROUTES.me} className='workspace-portrait' aria-label='my profile' onClick={close}>
+          <span className='workspace-face'>
+            <WorkspaceAvatar size={120} preview={preview} />
+          </span>
+        </Link>
         <div className='flex h-11.5 items-center pr-1.5'>
           <Link
             className='workspace-home group'
@@ -148,16 +153,6 @@ export function WorkspaceMenu({
             <InboxLink icon onClick={close} />
           </div>
         </div>
-        <Link
-          to={ROUTES.me}
-          className='workspace-portrait'
-          inert={!open}
-          aria-label='my profile'
-          tabIndex={-1}
-          onClick={close}
-        >
-          <WorkspaceAvatar size={120} preview={preview} />
-        </Link>
         <div id='workspace-navigation' inert={!open} className='workspace-navigation'>
           <div className='flex min-w-0 flex-col justify-end'>
             <Link

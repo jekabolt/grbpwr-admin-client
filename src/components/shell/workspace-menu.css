@@ -10,6 +10,7 @@
   touch-action: none;
 }
 .workspace-menu {
+  --portrait-width: 44px;
   --rail: 120px;
   --home-width: 112px;
   --gutter: 16px;
@@ -26,20 +27,34 @@
 }
 .workspace-portrait {
   position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  width: var(--portrait-width);
+  height: 46px;
+}
+.workspace-menu[data-open='true'] .workspace-portrait {
+  width: calc(11px + var(--rail));
+  height: calc(11px + var(--rail));
+}
+.workspace-face {
+  position: absolute;
+  pointer-events: none;
   left: 11px;
   top: 11px;
   width: 120px;
   height: 120px;
-  z-index: 1;
   transform-origin: top left;
   transform: scale(0.2);
   transition: transform var(--duration) var(--travel);
 }
-.workspace-menu[data-open='true'] .workspace-portrait {
+.workspace-menu[data-open='true'] .workspace-face {
   transform: scale(1);
 }
-.workspace-portrait[inert] {
-  pointer-events: none;
+.workspace-home {
+  margin-left: var(--portrait-width);
+  flex: 0 0 calc(var(--home-width) - var(--portrait-width));
+  height: 100%;
 }
 .workspace-home {
   flex: 0 0 var(--home-width);
@@ -155,7 +170,7 @@
     --home-width: 94px;
     --gutter: 12px;
   }
-  .workspace-menu[data-open='true'] .workspace-portrait {
+  .workspace-menu[data-open='true'] .workspace-face {
     transform: scale(0.9);
   }
   .workspace-page {
@@ -171,7 +186,7 @@
   .workspace-menu {
     --rail: 96px;
   }
-  .workspace-menu[data-open='true'] .workspace-portrait {
+  .workspace-menu[data-open='true'] .workspace-face {
     transform: scale(0.6);
   }
   .workspace-menu[data-open='true'] .workspace-name {
