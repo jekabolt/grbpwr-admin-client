@@ -1,18 +1,20 @@
-import { isActiveRoute, ROUTES } from 'constants/routes';
+import { HOME_INBOX, isActiveRoute, ROUTES } from 'constants/routes';
 import { useWorkspace } from 'lib/workspace/use-workspace';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from 'ui';
 import { Link, useLocation } from 'react-router-dom';
 import { InboxLink } from './inbox-link';
 import { useMobileGroups } from './MobileNavMenu';
 import { TeamSwitch } from './team-switch';
-import { WorkspaceAvatar } from './workspace-avatar';
+import { WorkspaceAvatar, WorkspaceTag } from './workspace-avatar';
 import './workspace-menu.css';
 
-// The first five fit the panel. Keep all other permitted routes in their original order.
+// Keep the core destinations in a stable order even when another route is active.
 const primary = [
   ROUTES.techCards,
   ROUTES.tasks,
+  ROUTES.models,
+  ROUTES.fittings,
   ROUTES.materials,
   ROUTES.productionRuns,
   ROUTES.files,
@@ -31,27 +33,23 @@ export function WorkspaceMenu({
   onSearch: () => void;
   preview?: number;
 }) {
-  const { name, slug, readOnly, role } = useWorkspace();
-  const { pathname } = useLocation();
+  const { name, slug, readOnly } = useWorkspace();
+  const { pathname, hash } = useLocation();
   const sections = useMobileGroups()
     .flatMap((group) => group.items)
     .map((item) => (item.route === ROUTES.files ? { ...item, label: 'files' } : item))
     .sort((a, b) => rank(a.route) - rank(b.route));
-  const active = sections.findIndex((item) => isActiveRoute(pathname, item.route));
-  if (active >= primary.length) sections.unshift(...sections.splice(active, 1));
-  const current = sections[active >= primary.length ? 0 : active];
+  const current = sections.find((item) => isActiveRoute(pathname, item.route));
   const title =
     pathname === ROUTES.me
       ? 'my profile'
-      : pathname === ROUTES.inbox
+      : pathname === ROUTES.inbox || pathname + hash === HOME_INBOX
         ? 'inbox'
-        : current?.label || 'menu';
+        : pathname === ROUTES.main
+          ? 'home'
+          : current?.label || 'menu';
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState(false);
-  const list = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (open && list.current) list.current.scrollTop = 0;
-  }, [open]);
   const trigger = useRef<HTMLButtonElement>(null);
   const close = () => setOpen(false);
   useEffect(close, [pathname]);
@@ -77,6 +75,11 @@ export function WorkspaceMenu({
       />
       <nav
         aria-label='workspace'
+        style={
+          {
+            '--rows': Math.max(5, Math.min(sections.length, primary.length + 1)),
+          } as React.CSSProperties
+        }
         data-open={open}
         className='workspace-menu fixed inset-x-2.5 top-2 z-[var(--z-nav)] overflow-hidden border border-borderColor bg-bgColor text-textColor print:hidden'
         onBlur={(e) => {
@@ -84,6 +87,19 @@ export function WorkspaceMenu({
         }}
       >
         <div className='flex h-11.5 items-center pr-1.5'>
+          <Link
+            className='workspace-home group'
+            to={ROUTES.main}
+            aria-label={`home, ${name || slug}`}
+            onClick={close}
+          >
+            <span className='workspace-name text-left leading-4.5'>
+              <span className='block truncate font-bold group-hover:underline'>{name || slug}</span>
+              <span className='workspace-role block truncate text-labelColor'>
+                {readOnly ? 'read only' : <WorkspaceTag />}
+              </span>
+            </span>
+          </Link>
           <Button
             ref={trigger}
             type='button'
@@ -96,12 +112,6 @@ export function WorkspaceMenu({
               setOpen(!open);
             }}
           >
-            <span className='workspace-name text-left leading-4.5'>
-              <span className='block truncate font-bold'>{name || slug}</span>
-              <span className='workspace-role block truncate text-labelColor'>
-                {readOnly ? 'read only' : role}
-              </span>
-            </span>
             <span className='workspace-page flex min-w-0 flex-1 items-center justify-center gap-2 border-l border-hairline px-2 leading-4'>
               <span className='truncate'>{open ? 'close' : title}</span>
               <span
@@ -167,12 +177,7 @@ export function WorkspaceMenu({
               {projects ? 'sections' : 'projects'} <span aria-hidden>⇄</span>
             </Button>
           </div>
-          <div
-            ref={list}
-            key={String(projects)}
-            id='workspace-sections'
-            className='workspace-sections min-h-0 overflow-y-auto overscroll-contain'
-          >
+          <MenuList key={String(projects)} open={open}>
             {projects ? (
               <TeamSwitch inline onLogOut={onLogOut} onNavigate={close} />
             ) : (
@@ -192,9 +197,59 @@ export function WorkspaceMenu({
                 </Link>
               ))
             )}
-          </div>
+          </MenuList>
         </div>
       </nav>
     </>
+  );
+}
+
+// A full last row looks like the end of the menu on iOS. Offer a visible way to
+// page through long lists, including in landscape and after projects load.
+function MenuList({ open, children }: { open: boolean; children: ReactNode }) {
+  const list = useRef<HTMLDivElement>(null);
+  const [direction, setDirection] = useState<'more' | 'top' | null>(null);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!open || !el) return;
+    el.scrollTo({ top: 0, behavior: 'instant' });
+    const measure = () => {
+      const room = el.parentElement!.clientHeight;
+      const end = el.scrollHeight - el.clientHeight;
+      setDirection(el.scrollHeight <= room ? null : el.scrollTop >= end - 1 ? 'top' : 'more');
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
+    el.addEventListener('scroll', measure);
+    measure();
+    return () => {
+      observer.disconnect();
+      el.removeEventListener('scroll', measure);
+    };
+  }, [open]);
+
+  return (
+    <div className='flex min-h-0 flex-col'>
+      <div
+        ref={list}
+        id='workspace-sections'
+        className='workspace-sections min-h-0 flex-1 overflow-y-auto overscroll-contain motion-safe:scroll-smooth'
+      >
+        {children}
+      </div>
+      {direction && (
+        <Button
+          className='workspace-row shrink-0 text-labelColor'
+          aria-controls='workspace-sections'
+          onClick={() => {
+            const el = list.current;
+            if (el) el.scrollTo({ top: direction === 'top' ? 0 : el.scrollTop + el.clientHeight });
+          }}
+        >
+          {direction} <span aria-hidden>{direction === 'top' ? '↑' : '↓'}</span>
+        </Button>
+      )}
+    </div>
   );
 }

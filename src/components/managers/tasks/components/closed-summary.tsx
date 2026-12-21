@@ -117,7 +117,7 @@ function ClosedTask({
           </span>
           {closed?.closedBy && (
             <span className='opacity-50'>
-              <AvatarStack names={[closed.closedBy]} />
+              <AvatarStack names={[closed.closedBy]} withTags className='max-w-26' />
             </span>
           )}
         </span>

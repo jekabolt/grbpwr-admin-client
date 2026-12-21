@@ -1,5 +1,5 @@
 import { useInbox, useInboxAllowed } from 'components/managers/tasks/inbox/inbox-data';
-import { ROUTES } from 'constants/routes';
+import { HOME_INBOX, ROUTES } from 'constants/routes';
 import { cn } from 'lib/utility';
 import { Link, useLocation } from 'react-router-dom';
 import { Button } from 'ui';
@@ -7,14 +7,16 @@ import { Button } from 'ui';
 export function InboxLink({ icon = false, onClick }: { icon?: boolean; onClick?: () => void }) {
   const allowed = useInboxAllowed();
   const { data } = useInbox();
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   if (!allowed) return null;
   const unread = data?.unread ?? 0;
   if (icon)
     return (
       <Link
-        to={ROUTES.inbox}
-        aria-current={pathname === ROUTES.inbox ? 'page' : undefined}
+        to={HOME_INBOX}
+        aria-current={
+          pathname + hash === HOME_INBOX || pathname === ROUTES.inbox ? 'page' : undefined
+        }
         aria-label={unread ? `inbox, ${unread} unread` : 'inbox'}
         onClick={onClick}
         className='relative grid size-11 shrink-0 place-items-center transition-colors hover:bg-pageBg aria-[current=page]:bg-pageBg lg:size-9'

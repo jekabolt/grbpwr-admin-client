@@ -3,8 +3,9 @@ import { authService } from 'api/api';
 import type { MyProfile } from 'api/proto-http/auth';
 import { errMessage } from 'components/auth/api-error';
 import { postProviderForm } from 'components/auth/oauth';
-import { type ChangeEvent, useEffect, useState } from 'react';
-import { Button, Close, Input, Section } from 'ui';
+import { type ChangeEvent, type ReactNode, useEffect, useState } from 'react';
+import { cn } from 'lib/utility';
+import { Button, Close, Input, useDoneFlash } from 'ui';
 import {
   googleReturnWord,
   MIN_PASSWORD,
@@ -13,14 +14,10 @@ import {
   passwordWord,
   serverWord,
 } from './model';
-import { ActLine, BLOCK_BUTTON, myProfileKey, mySessionsKey, Note, Quiet } from './parts';
+import { Line, BLOCK_BUTTON, myProfileKey, mySessionsKey, Note, Quiet } from './parts';
 
-// The `sign in` tab of variant C: two lines. `password` · `changed 3 mo ago` / `not set` with
-// `change` / `set password`, which opens current and new in place (no checkbox: a change always
-// ends the other devices; the server mails «password changed»). `google` · the gmail with × (none
-// while it is the only way in), or `not connected` with `connect` (P0 §3.7: a ticket, then a plain
-// form POST to the API host; Google sends the person back to `/profile?google=…`).
-
+// Password edits end the other sessions. Google can only be disconnected
+// when the person has another way to sign in.
 const STUB = import.meta.env.DEV && !!import.meta.env.VITE_AUTH_STUB;
 
 function postLink(ticket: string) {
@@ -55,6 +52,7 @@ export function PasswordBox({
   autoComplete,
   autoFocus,
   className,
+  action,
   onChange,
 }: {
   id: string;
@@ -65,6 +63,7 @@ export function PasswordBox({
   autoComplete: string;
   autoFocus?: boolean;
   className?: string;
+  action?: ReactNode;
   onChange: (v: string) => void;
 }) {
   const [shown, setShown] = useState(false);
@@ -80,16 +79,19 @@ export function PasswordBox({
         autoFocus={autoFocus}
         spellCheck={false}
         aria-invalid={invalid || undefined}
-        className='h-[1.625rem] pr-13'
+        className={cn('h-[1.625rem] placeholder:text-labelColor', action ? 'pr-30' : 'pr-13')}
         onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
       />
-      <Button
-        className='absolute inset-y-px right-px bg-bgColor px-2'
-        aria-pressed={shown}
-        onClick={() => setShown((s) => !s)}
-      >
-        {shown ? 'hide' : 'show'}
-      </Button>
+      <div className='absolute inset-y-px right-px flex items-stretch'>
+        <Button
+          className='bg-bgColor px-2'
+          aria-pressed={shown}
+          onClick={() => setShown((s) => !s)}
+        >
+          {shown ? 'hide' : 'show'}
+        </Button>
+        {action}
+      </div>
     </div>
   );
 }
@@ -106,7 +108,7 @@ function PasswordLine({ profile }: { profile: MyProfile }) {
   );
   const [busy, setBusy] = useState(false);
   const [letter, setLetter] = useState<'' | 'sent' | 'busy'>('');
-  const [done, setDone] = useState(false);
+  const done = useDoneFlash();
 
   const when = passwordWord(set, profile.passwordChangedAt);
 
@@ -143,7 +145,7 @@ function PasswordLine({ profile }: { profile: MyProfile }) {
       void qc.invalidateQueries({ queryKey: myProfileKey });
       void qc.invalidateQueries({ queryKey: mySessionsKey });
       close();
-      setDone(true);
+      done.flash();
     } catch (e) {
       const r = passwordRefusal(errMessage(e));
       if (r.field === 'current') setBadCurrent(current);
@@ -170,96 +172,87 @@ function PasswordLine({ profile }: { profile: MyProfile }) {
   const short = next.length > 0 && next.length < MIN_PASSWORD;
 
   return (
-    <>
-      <ActLine
-        label='password'
-        value={
-          <span className='flex flex-wrap items-baseline gap-3'>
-            <Quiet>{when || 'set'}</Quiet>
-            {done && !open && <Note>saved</Note>}
-          </span>
-        }
-        actions={
-          <Button
-            variant='underline'
-            onClick={() => {
-              if (open) close();
-              else {
-                setDone(false);
-                setOpen(true);
-              }
-            }}
-          >
-            {open ? 'cancel' : set ? 'change' : 'set password'}
-          </Button>
-        }
-      />
-      {open && (
+    <Line label='password' top={open}>
+      {!open ? (
+        <Button
+          type='button'
+          title={when || undefined}
+          aria-label={set ? 'change password' : 'set password'}
+          aria-expanded={false}
+          className='!flex h-[1.625rem] w-full cursor-pointer items-center justify-between border border-borderColor bg-bgColor px-2 hover:border-textColor focus-visible:border-textColor'
+          onClick={() => setOpen(true)}
+        >
+          {set ? <span aria-hidden>••••••••</span> : <Quiet>not set</Quiet>}
+          <span aria-live='polite'>{done.on ? 'saved' : set ? 'change' : 'set password'}</span>
+        </Button>
+      ) : (
         <form
-          className='flex flex-col gap-1.5 pb-2'
+          className='flex min-w-0 flex-col gap-2'
           onSubmit={(e) => {
             e.preventDefault();
             void submit();
           }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && !busy) close();
+          }}
         >
           {set && (
-            <ActLine
-              label='current'
-              value={
-                <PasswordBox
-                  id='currentPassword'
-                  label='current password'
-                  value={current}
-                  invalid={wrong}
-                  autoComplete='current-password'
-                  autoFocus
-                  onChange={(v) => {
-                    setCurrent(v);
-                    if (refused?.field === 'current' && v !== badCurrent) setRefused(null);
-                  }}
-                />
-              }
-            />
-          )}
-          <ActLine
-            label='new'
-            value={
-              <PasswordBox
-                id='newPassword'
-                label='new password'
-                value={next}
-                invalid={badNew || short}
-                placeholder='8+ characters'
-                autoComplete='new-password'
-                autoFocus={!set}
-                onChange={(v) => {
-                  setNext(v);
-                  if (badNew) setRefused(null);
-                }}
-              />
-            }
-          />
-          <div className='flex flex-wrap items-center justify-end gap-3 pt-1'>
-            <span className='mr-auto flex flex-wrap items-center gap-3'>
-              {set &&
-                !!profile.email &&
-                (letter === 'sent' ? (
-                  <Note>letter sent</Note>
-                ) : (
+            <PasswordBox
+              id='currentPassword'
+              label='current password'
+              placeholder='current password'
+              value={current}
+              invalid={wrong}
+              autoComplete='current-password'
+              autoFocus
+              action={
+                !!profile.email && (
                   <Button
-                    variant='underline'
-                    disabled={letter === 'busy'}
+                    aria-label='forgot password'
+                    disabled={!!letter || busy}
+                    className='bg-bgColor pr-2'
                     onClick={() => void forgot()}
                   >
-                    forgot password
+                    <span className='border-l border-borderColor pl-2'>forgot?</span>
                   </Button>
-                ))}
-              {refused && (refused.field !== 'current' || wrong) && <Note bad>{refused.word}</Note>}
-            </span>
+                )
+              }
+              onChange={(v) => {
+                setCurrent(v);
+                if (refused?.field === 'current' && v !== badCurrent) setRefused(null);
+              }}
+            />
+          )}
+          {wrong && <Note bad>{refused.word}</Note>}
+          {letter === 'sent' && <Note>letter sent</Note>}
+          <PasswordBox
+            id='newPassword'
+            label='new password'
+            value={next}
+            invalid={badNew || short}
+            placeholder='new password (8+ characters)'
+            autoComplete='new-password'
+            autoFocus={!set}
+            onChange={(v) => {
+              setNext(v);
+              if (badNew) setRefused(null);
+            }}
+          />
+          {refused && refused.field !== 'current' && <Note bad>{refused.word}</Note>}
+          <div className='flex justify-end gap-2'>
+            <Button
+              type='button'
+              variant='secondary'
+              className={cn(BLOCK_BUTTON, 'md:min-w-24')}
+              disabled={busy}
+              onClick={close}
+            >
+              cancel
+            </Button>
             <Button
               type='submit'
               variant='main'
-              className={BLOCK_BUTTON}
+              className={cn(BLOCK_BUTTON, 'md:min-w-24')}
               loading={busy}
               disabled={!passwordReady(set, current, next, badCurrent)}
             >
@@ -268,7 +261,7 @@ function PasswordLine({ profile }: { profile: MyProfile }) {
           </div>
         </form>
       )}
-    </>
+    </Line>
   );
 }
 
@@ -320,35 +313,34 @@ export function ProfileSignIn({ profile }: { profile: MyProfile }) {
   const note = refused || back;
 
   return (
-    <Section>
-      <div className='flex flex-col'>
-        {note && (
-          <div className='flex justify-end'>
-            <Note bad>{note}</Note>
-          </div>
-        )}
-        <PasswordLine profile={profile} />
-        <ActLine
-          label='google'
-          value={gmail ? gmail : <Quiet>not connected</Quiet>}
-          actions={
-            gmail ? (
-              only ? null : (
-                <Close
-                  size='sm'
-                  aria-label='disconnect google'
-                  disabled={busy}
-                  onClick={() => void disconnect()}
-                />
-              )
-            ) : (
-              <Button variant='underline' disabled={busy} onClick={() => void connect()}>
-                connect
-              </Button>
+    <>
+      <PasswordLine profile={profile} />
+      <Line label='google'>
+        <div className='flex min-h-[1.625rem] min-w-0 items-center gap-2 border border-borderColor bg-pageBg px-2 py-0.5'>
+          <span className='min-w-0 flex-1 text-labelColor [overflow-wrap:anywhere]'>
+            {gmail || 'not connected'}
+          </span>
+          {gmail ? (
+            !only && (
+              <Close
+                size='sm'
+                aria-label='disconnect google'
+                disabled={busy}
+                onClick={() => void disconnect()}
+              />
             )
-          }
-        />
-      </div>
-    </Section>
+          ) : (
+            <Button disabled={busy} onClick={() => void connect()}>
+              connect
+            </Button>
+          )}
+        </div>
+      </Line>
+      {note && (
+        <div className='flex justify-end'>
+          <Note bad>{note}</Note>
+        </div>
+      )}
+    </>
   );
 }

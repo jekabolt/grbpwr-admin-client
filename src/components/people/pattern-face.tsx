@@ -5,7 +5,7 @@ import './pattern-face.css';
 const { ink, paper } = patternInks;
 
 // Draw both eyebrows in a single path so their arches can be asymmetric.
-const brows: Record<Expression['brows'], string> = {
+export const browPaths: Record<Expression['brows'], string> = {
   none: '',
   focused: 'M-17 -19L0 -14L17 -19',
   arches: 'M-18 -14Q-11 -24 0 -16Q11 -24 18 -14',
@@ -27,7 +27,7 @@ const brows: Record<Expression['brows'], string> = {
 function Brows({ style }: { style: Expression['brows'] }) {
   return style === 'none' ? null : (
     <path
-      d={brows[style]}
+      d={browPaths[style]}
       stroke={ink}
       strokeWidth='3.5'
       strokeLinecap='round'
@@ -144,6 +144,8 @@ export function ExpressionArt({
   );
 }
 
+export const portraitScale = (piece: { scale: number }) => piece.scale * 0.82;
+
 export function PatternFace({
   piece,
   eyes,
@@ -153,7 +155,7 @@ export function PatternFace({
   phase,
   size,
 }: ReturnType<typeof patternFor> & { size: number }) {
-  const scale = piece.scale * (size < 32 ? 1.06 : 0.82);
+  const scale = size < 32 ? piece.scale * 1.06 : portraitScale(piece);
   return (
     <svg
       xmlns='http://www.w3.org/2000/svg'

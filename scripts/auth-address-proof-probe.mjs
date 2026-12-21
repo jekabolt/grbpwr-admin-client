@@ -686,11 +686,11 @@ async function startedHere(s, { token = '', back = 'code=mine' } = {}) {
   await s.close();
 }
 
-// the team's name in the header (shell/team-switch.tsx): a popover trigger, the name and a chevron
-const TEAM_NAME = 'button[aria-haspopup="dialog"]:has(> span.truncate + svg)';
+// The project link goes home. Its adjacent button opens the team switcher.
+const TEAM_SWITCH = 'button[aria-haspopup="dialog"][aria-label="projects and profile"]';
 /** A team host's `log out` lives in the list under the team's name (shell/team-switch.tsx). */
 async function teamLogOut(s) {
-  await s.page.locator(TEAM_NAME).click();
+  await s.page.locator(TEAM_SWITCH).click();
   await s.page.getByText('log out', { exact: true }).first().click();
 }
 
@@ -1031,7 +1031,7 @@ console.log('\nК5 · без cookies');
   const s = await stand({ cookiesOff: true });
   await s.open(`${TEAM}/main`, { token: ANNA });
   await s.page.waitForSelector('#at-main');
-  await s.page.locator(TEAM_NAME).click();
+  await s.page.locator(TEAM_SWITCH).click();
   await s.page.waitForTimeout(400);
   ck(
     'К5.4',

@@ -1,6 +1,6 @@
 import { cn } from 'lib/utility';
 import { PersonAvatar } from 'components/people/person';
-import { usePeopleDirectory } from 'components/people/directory';
+import { personTag, usePeopleDirectory } from 'components/people/directory';
 import { Avatar } from 'ui';
 
 /**
@@ -19,19 +19,38 @@ export function AvatarStack({
   names,
   size = 20,
   max = 3,
+  withTags = false,
   className,
 }: {
   names: string[];
   size?: number;
   /** Сколько лиц показать до того, как остальные схлопнутся в «+N». */
   max?: number;
+  withTags?: boolean;
   className?: string;
 }) {
   const { who } = usePeopleDirectory();
   const people = names.filter((n) => !!n.trim());
-  const title = people.length ? people.map((n) => who(n).label).join(', ') : 'unassigned';
+  const title = people.length ? people.map((n) => personTag(who(n))).join(', ') : 'unassigned';
 
   if (people.length === 0) return <Avatar name='' size={size} className={className} />;
+
+  if (withTags)
+    return (
+      <span
+        title={title}
+        className={cn(
+          'inline-flex min-w-0 items-center gap-1 text-micro normal-case tracking-normal',
+          className,
+        )}
+      >
+        <PersonAvatar handle={people[0]} size={size} title={title} />
+        <span className='min-w-0 truncate'>{personTag(who(people[0]))}</span>
+        {people.length > 1 && (
+          <span className='shrink-0 text-labelColor'>+{people.length - 1}</span>
+        )}
+      </span>
+    );
 
   const shown = people.slice(0, max);
   const rest = people.length - shown.length;

@@ -1,5 +1,6 @@
-import { Avatar, PersonName } from 'ui';
-import { swapMentions, usePeopleDirectory } from './directory';
+import type { ComponentProps } from 'react';
+import { Avatar, AvatarPicker, PersonName } from 'ui';
+import { personTag, swapMentions, usePeopleDirectory } from './directory';
 
 // A person drawn from the directory by handle: a photo or generated pattern and the
 // name with the quiet @username. Screens pass the handle the record holds and nothing else.
@@ -24,8 +25,21 @@ export function PersonAvatar({
       identity={p.handle}
       src={p.avatarUrl || undefined}
       size={size}
-      title={title ?? p.label}
+      title={title ?? personTag(p)}
       className={className}
+    />
+  );
+}
+
+export function PeoplePicker({ people, ...props }: ComponentProps<typeof AvatarPicker>) {
+  const { who } = usePeopleDirectory();
+  return (
+    <AvatarPicker
+      {...props}
+      people={people.map((pile) => {
+        const person = who(pile.name);
+        return { ...pile, tag: personTag(person), avatarUrl: person.avatarUrl };
+      })}
     />
   );
 }
@@ -44,7 +58,7 @@ export function PersonLabel({
   return (
     <PersonName
       name={p.name}
-      username={p.username}
+      username={personTag(p).replace(/^@/, '')}
       fallback={p.handle}
       short={short}
       className={className}

@@ -83,7 +83,7 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
 
           {/* the mockup's bar: the middle takes what its name needs, the sides share the rest */}
           <div className='flex min-w-0 flex-[0_1_auto] items-center justify-center gap-2'>
-            {/* a team host: the name opens the list of the person's teams, profile and log out */}
+            {/* The project name goes home. Its chevron opens the workspace and profile menu. */}
             {team ? (
               <TeamSwitch preview={preview} onLogOut={() => void handleLogout()} />
             ) : (
@@ -177,7 +177,12 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
           </div>
         </div>
       )}
-      <div className='h-full print:h-full print:pt-0 pt-26 px-2.5'>
+      <div
+        className={cn(
+          'h-full px-2.5 print:pt-0',
+          team && pathname === ROUTES.me ? 'pt-18 lg:pt-20' : 'pt-26',
+        )}
+      >
         {gate === 'missing' ? (
           <div className='flex justify-center pt-block'>
             <HeaderNote tone='warn'>no workspace</HeaderNote>
