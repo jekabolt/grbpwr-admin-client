@@ -576,6 +576,11 @@ A `Pill` is read-only; a `Chip` is interactive.
 - Focus changes the frame to `textColor`. `aria-invalid` changes it to `error`; the primitive owns
   this styling, not the screen or form wrapper.
 - Use the floating-surface table above for dropdown frames and shadows.
+- **A text field names itself.** Its label is the `placeholder` (plus `aria-label` and `title`),
+  never a line above or beside the box, and no rule is drawn between fields: a column of fields is
+  `flex flex-col gap-2`. `InputField` and `TextareaField` do this from `label`. Only a field whose
+  value alone does not say what it is (number, measure, percent, price, code, date) keeps its label
+  outside (`labelOutside`). Selects, toggles and pickers are not text fields and keep theirs.
 
 ### Stat Grid
 

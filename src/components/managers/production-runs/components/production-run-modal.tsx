@@ -287,15 +287,17 @@ export function ProductionRunModal({
               </label>
             </div>
 
-            <label className='flex flex-col gap-1'>
-              <Text size='small'>notes</Text>
+            <div className='flex flex-col gap-1'>
               <textarea
                 className={cell}
                 rows={2}
                 value={d.notes}
                 onChange={(e) => set({ notes: e.target.value })}
+                placeholder='notes'
+                aria-label='notes'
+                title='notes'
               />
-            </label>
+            </div>
           </div>
 
           <div className='sticky bottom-0 flex flex-wrap justify-end gap-2 border-t border-borderColor bg-bgColor px-4 py-3'>

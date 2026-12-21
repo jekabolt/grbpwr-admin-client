@@ -2,6 +2,7 @@ import { type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 
 import contours from './shirt-contours.json';
+import { SleeveWalk } from './sleeve-walk';
 
 const back = contours.find((piece) => piece.id === 'back')!;
 const collar = contours.find((piece) => piece.id === 'collar')!;
@@ -76,9 +77,7 @@ export function EntryPage({
             </div>
           )}
         </div>
-        <div className='lk-entry-plate' aria-hidden='true'>
-          <PatternPlate />
-        </div>
+        <div className='lk-entry-plate'>{switchMode ? <SleeveWalk /> : <PatternPlate />}</div>
       </div>
     </main>
   );

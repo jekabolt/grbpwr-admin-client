@@ -16,12 +16,12 @@ export function BillingFieldsGroup() {
   return (
     <div className='flex flex-col gap-4'>
       <GroupLabel>billing address</GroupLabel>
-      <InputField name='buyerVatId' label='VAT ID (B2B)' />
+      <InputField name='buyerVatId' label='VAT ID (B2B)' labelOutside />
       <CheckboxField name='billingSameAsShipping' label='billing address same as shipping' />
       {!billingSameAsShipping && (
         <div className='flex flex-col gap-4'>
           <InputField name='billingAddress.addressLineOne' label='street and house number' />
-          <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
+          <div className='grid grid-cols-1 items-end gap-4 sm:grid-cols-2'>
             <SelectField name='billingAddress.country' label='country' items={countryItems} />
             <InputField name='billingAddress.state' label='state' />
             <InputField name='billingAddress.city' label='city' />

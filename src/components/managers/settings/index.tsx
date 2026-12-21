@@ -203,7 +203,7 @@ export function Settings() {
         </Section>
 
         <Section title='announce'>
-          <InputField name='announce.link' label='link' placeholder='Enter link URL' />
+          <InputField name='announce.link' label='link' />
           <TranslationField label='text' fieldPrefix='announce.translations' fieldName='text' />
         </Section>
 

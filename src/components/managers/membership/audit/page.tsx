@@ -73,27 +73,29 @@ export function TierAudit() {
           />
         </div>
         <div className='flex flex-col gap-1'>
-          <Text variant='inactive'>actor</Text>
           <Input
             name='actor'
             type='text'
-            placeholder='actor'
             value={filters.actor ?? ''}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => patch({ actor: e.target.value })}
             className='w-40'
+            placeholder='actor'
+            aria-label='actor'
+            title='actor'
           />
         </div>
         <div className='flex flex-col gap-1'>
-          <Text variant='inactive'>trigger type</Text>
           <Input
             name='triggerType'
             type='text'
-            placeholder='e.g. refund, cron, manual'
             value={filters.triggerType ?? ''}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
               patch({ triggerType: e.target.value })
             }
             className='w-48'
+            placeholder='trigger type'
+            aria-label='trigger type'
+            title='trigger type'
           />
         </div>
         <div className='flex flex-col gap-1'>

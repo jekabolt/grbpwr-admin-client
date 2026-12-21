@@ -4,8 +4,8 @@ import { cn } from 'lib/utility';
 import type { ReactNode } from 'react';
 import { Text } from 'ui';
 
-// Shared bits of the profile blocks: the two reads, the label · value line, the plain row
-// (word · quiet · control) and the two button sizes the mockup draws.
+// Shared bits of the profile blocks: the two reads, the plain row (word · quiet · control) and
+// the two button sizes the mockup draws.
 
 export const myProfileKey = ['myProfile'] as const;
 export const mySessionsKey = ['mySessions'] as const;
@@ -42,7 +42,7 @@ export function Line({
   return (
     <div
       className={cn(
-        'grid grid-cols-1 gap-1 py-1.5 first:pt-0 last:pb-0 md:grid-cols-[6rem_minmax(0,1fr)] md:items-center md:gap-3',
+        'grid grid-cols-1 gap-1.5 py-2 first:pt-0 last:pb-0 md:grid-cols-[6rem_minmax(0,1fr)] md:items-center md:gap-3',
         top && 'md:items-start',
       )}
     >

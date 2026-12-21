@@ -43,6 +43,9 @@ export default function TextareaField({
 }: Props) {
   const { control, trigger, watch, setValue } = useFormContext();
   const value = watch(name) || '';
+  // A text area names itself: the label is its placeholder, aria-label and title (DESIGN.md).
+  const inside = typeof label === 'string' && !srLabel;
+  const named = inside ? { placeholder: label, 'aria-label': label, title: label } : null;
 
   function onBlur() {
     trigger(name);
@@ -54,7 +57,7 @@ export default function TextareaField({
       name={name}
       render={({ field, fieldState }) => (
         <FormItem>
-          {label && <FormLabel className={srLabel ? 'sr-only' : ''}>{label}</FormLabel>}
+          {label && !inside && <FormLabel className={srLabel ? 'sr-only' : ''}>{label}</FormLabel>}
           <FormControl>
             {/* FormControl's aria-invalid lands on this wrapper (it owns the visible border, so the
                 red outline belongs here); the textarea gets its own so screen readers hear it on
@@ -67,6 +70,7 @@ export default function TextareaField({
                 value={field.value || ''}
                 maxLength={maxLength}
                 {...props}
+                {...named}
                 className={cn(props.className, corner && 'pb-7')}
                 onBlur={onBlur}
                 onChange={field.onChange}

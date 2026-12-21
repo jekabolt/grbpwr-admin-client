@@ -1,0 +1,59 @@
+/* Match the travel of the workspace menu. The content keeps its natural scale. */
+.profile-sections {
+  --fold-travel: cubic-bezier(0.22, 1, 0.32, 1);
+  --fold-duration: 460ms;
+  overflow-anchor: none;
+}
+
+.profile-fold {
+  overflow: clip;
+}
+
+.profile-fold[inert] {
+  --fold-duration: 310ms;
+}
+
+.profile-fold-body {
+  display: flow-root;
+}
+
+.profile-fold-mark::before,
+.profile-fold-mark::after {
+  content: '−';
+  grid-area: 1 / 1;
+}
+
+.profile-fold-mark::after {
+  transform: rotate(90deg);
+}
+
+[aria-expanded='true'] > .profile-fold-mark::after {
+  transform: rotate(0);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .profile-fold {
+    transition: height var(--fold-duration) var(--fold-travel);
+  }
+
+  .profile-fold-body {
+    transition:
+      opacity 180ms ease 55ms,
+      transform 380ms var(--fold-travel) 45ms;
+  }
+
+  .profile-fold[inert] > .profile-fold-body {
+    opacity: 0;
+    transform: translateY(-8px);
+    transition:
+      opacity 110ms ease,
+      transform 210ms var(--fold-travel);
+  }
+
+  .profile-fold-mark::after {
+    transition:
+      transform 310ms var(--fold-travel),
+      opacity 150ms ease;
+  }
+}

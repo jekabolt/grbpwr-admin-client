@@ -94,20 +94,12 @@ export function UiKitPage() {
             ui-kit
           </Text>
           <div className='flex flex-wrap items-center gap-2'>
-            <Text
-              component='label'
-              htmlFor='ui-kit-find'
-              size='micro'
-              variant='label'
-              tracking='label'
-              className='uppercase'
-            >
-              find
-            </Text>
             <Input
               name='ui-kit-find'
               value={query}
-              placeholder='Button, pageBg, micro'
+              placeholder='find'
+              aria-label='find'
+              title='find'
               autoComplete='off'
               className='w-60'
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}

@@ -71,19 +71,13 @@ function DeleteTeamSheet({ team, onClose }: { team: PlatformTeam; onClose: () =>
           {keptTillIfDeleted()}
         </div>
         <div className='flex flex-col gap-1'>
-          <Text
-            variant='label'
-            size='micro'
-            tracking='label'
-            component='label'
-            htmlFor='console-delete-password'
-          >
-            password
-          </Text>
           <Input
             ref={field}
             name='console-delete-password'
             type='password'
+            placeholder='password'
+            aria-label='password'
+            title='password'
             autoComplete='current-password'
             value={password}
             aria-invalid={!!error}

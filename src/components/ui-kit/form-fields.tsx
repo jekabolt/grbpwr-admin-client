@@ -126,8 +126,8 @@ export const formDemos: KitDemo[] = [
       grid(
         <>
           <InputField name='name' label='name' />
-          <InputField name='qty' label='qty' />
-          <InputField name='code' label='code' disabled />
+          <InputField name='qty' label='qty' labelOutside />
+          <InputField name='code' label='code' labelOutside disabled />
         </>,
       ),
   },

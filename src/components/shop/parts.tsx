@@ -10,13 +10,21 @@ export function Line({
   k,
   children,
   actions,
+  plain,
 }: {
   k: ReactNode;
   children?: ReactNode;
   actions?: ReactNode;
+  /** The read side of a form: key · value with no rule under it. */
+  plain?: boolean;
 }) {
   return (
-    <div className='grid min-h-9 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-hairline py-1.5 last:border-b-0 md:grid-cols-[10rem_minmax(0,1fr)_auto] md:py-1'>
+    <div
+      className={cn(
+        'grid min-h-9 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-1.5 md:grid-cols-[10rem_minmax(0,1fr)_auto] md:py-1',
+        !plain && 'border-b border-hairline last:border-b-0',
+      )}
+    >
       <Text component='span' variant='label' size='micro' className='min-w-0 break-words'>
         {k}
       </Text>

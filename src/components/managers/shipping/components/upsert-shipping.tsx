@@ -122,8 +122,8 @@ export function UpsertShipping({ id, open, onOpenChange }: UpsertShippingProps) 
           )}
           <div className='grid grid-cols-1 lg:grid-cols-2 gap-10 h-full'>
             <div className='flex flex-col gap-6'>
-              <InputField name='carrier' label='Carrier *' />
-              <TextareaField name='description' label='Description' />
+              <InputField name='carrier' label='carrier *' />
+              <TextareaField name='description' label='description' />
               <div className='flex gap-4 flex-col'>
                 <GroupLabel flush>expected delivery time</GroupLabel>
                 <div className='flex gap-4 items-end'>
@@ -131,11 +131,12 @@ export function UpsertShipping({ id, open, onOpenChange }: UpsertShippingProps) 
                   <InputField name='to' type='number' min='0' placeholder='to' />
                 </div>
               </div>
-              <InputField name='trackingUrl' label='Tracking URL' />
+              <InputField name='trackingUrl' label='tracking url' />
               <div className='flex flex-col gap-4'>
                 <GroupLabel flush>auto-tracking (aftership)</GroupLabel>
                 <InputField
                   name='aftershipSlug'
+                  labelOutside
                   label='AfterShip Slug'
                   placeholder='e.g. dhl (empty = timer-only)'
                 />

@@ -217,15 +217,14 @@ function ArchiveBody({
 
   return (
     <div className='space-y-2'>
-      <Text component='label' size='small' variant='label'>
-        archive
-      </Text>
       <Input
         type='text'
         value={search}
         onChange={(e: ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
-        placeholder='search by heading or tag…'
         className='border px-2 py-1.5'
+        placeholder='archive'
+        aria-label='archive'
+        title='archive'
       />
       {isLoading ? (
         <Text variant='label' size='small'>

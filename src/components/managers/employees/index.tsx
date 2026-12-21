@@ -870,16 +870,18 @@ function EmployeeFormModal({
       width='md'
     >
       <div className='flex flex-col gap-2.5'>
-        <Field label='full name *'>
-          <Input
-            name='fullName'
-            aria-invalid={invalid('fullName')}
-            value={d.fullName}
-            maxLength={MAX_NAME}
-            autoFocus
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => set({ fullName: e.target.value })}
-          />
-        </Field>
+        <Input
+          name='fullName'
+          aria-invalid={invalid('fullName')}
+          value={d.fullName}
+          maxLength={MAX_NAME}
+          autoFocus
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => set({ fullName: e.target.value })}
+          placeholder='full name *'
+          aria-label='full name *'
+          title='full name *'
+        />
+
         <Field label='role'>
           <Input
             name='role'
@@ -948,16 +950,17 @@ function EmployeeFormModal({
             />
           </Field>
         </div>
-        <Field label='note (optional)'>
-          <Input
-            name='note'
-            aria-invalid={invalid('note')}
-            value={d.note}
-            maxLength={MAX_NOTE}
-            placeholder='e.g. night shift, contractor'
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => set({ note: e.target.value })}
-          />
-        </Field>
+
+        <Input
+          name='note'
+          aria-invalid={invalid('note')}
+          value={d.note}
+          maxLength={MAX_NOTE}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => set({ note: e.target.value })}
+          placeholder='note (optional)'
+          aria-label='note (optional)'
+          title='note (optional)'
+        />
 
         {formError && (
           <CalloutBox tone='error'>

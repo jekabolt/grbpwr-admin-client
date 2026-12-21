@@ -22,7 +22,7 @@ import { ActLine, Note } from './parts';
 // the kit's team square at the 20px of a row (as the header's switcher draws it)
 const MARK =
   'flex size-5 flex-none [&>span]:size-full [&>span:has(img)]:p-0.75 [&_text]:text-[5px]';
-const ROW = 'flex min-h-11 min-w-0 items-center gap-2 md:gap-3';
+const ROW = 'flex min-h-13 min-w-0 items-center gap-2 md:gap-3';
 const WORD = 'min-w-16 flex-none text-labelColor';
 const ACCESS = 'min-w-20 flex-none text-labelColor max-md:hidden';
 // the row's end: ⋯ on this team, `open` on another; one width, so role and access line up
@@ -87,7 +87,7 @@ function CurrentTeam({
         <Button
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className='group min-h-11 min-w-0 flex-1 text-left'
+          className='group min-h-13 min-w-0 flex-1 text-left'
         >
           <span className='flex min-w-0 items-center gap-2'>
             <Mark team={team} />

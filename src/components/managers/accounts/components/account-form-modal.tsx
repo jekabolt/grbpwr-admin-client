@@ -15,17 +15,6 @@ interface Props {
   sectionsLoading?: boolean;
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className='flex flex-col gap-1'>
-      <Text variant='label' size='small'>
-        {label}
-      </Text>
-      {children}
-    </label>
-  );
-}
-
 export function AccountFormModal({
   open,
   onOpenChange,
@@ -108,29 +97,27 @@ export function AccountFormModal({
               </Text>
             ) : (
               <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
-                <Field label='username'>
-                  <Input
-                    name='newUsername'
-                    value={username}
-                    autoComplete='off'
-                    className='h-9'
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                      setUsername(e.target.value)
-                    }
-                  />
-                </Field>
-                <Field label='password'>
-                  <Input
-                    name='newPassword'
-                    type='text'
-                    value={password}
-                    autoComplete='new-password'
-                    className='h-9'
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                      setPassword(e.target.value)
-                    }
-                  />
-                </Field>
+                <Input
+                  name='newUsername'
+                  placeholder='username'
+                  aria-label='username'
+                  title='username'
+                  value={username}
+                  autoComplete='off'
+                  className='h-9'
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setUsername(e.target.value)}
+                />
+                <Input
+                  name='newPassword'
+                  type='text'
+                  placeholder='password'
+                  aria-label='password'
+                  title='password'
+                  value={password}
+                  autoComplete='new-password'
+                  className='h-9'
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPassword(e.target.value)}
+                />
               </div>
             )}
 

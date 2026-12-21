@@ -266,7 +266,7 @@ export function BlockEditor({ index, item, productApi }: BlockEditorProps) {
       return (
         <div className='space-y-5 p-3 lg:p-4'>
           <BlockTitle>embed</BlockTitle>
-          <InputField name={`${base}.embedUrl`} label='embed URL' placeholder='https://…' />
+          <InputField name={`${base}.embedUrl`} label='embed url' />
           <CaptionFields index={index} />
         </div>
       );
@@ -298,7 +298,7 @@ export function BlockEditor({ index, item, productApi }: BlockEditorProps) {
               onClear={clearSingle}
             />
           </div>
-          <InputField name={`${base}.link`} label='link (optional)' placeholder='https://…' />
+          <InputField name={`${base}.link`} label='link (optional)' />
           <CaptionFields index={index} />
         </div>
       );

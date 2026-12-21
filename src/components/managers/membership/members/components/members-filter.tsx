@@ -51,17 +51,18 @@ export function MembersFilter({
       </div>
 
       <div className='flex flex-col gap-1'>
-        <Text variant='inactive'>email</Text>
         <Input
           name='email'
           type='text'
-          placeholder='filter by email'
           value={filters.email ?? ''}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
             onFiltersChange({ email: e.target.value })
           }
           disabled={isLoading}
           className='w-48'
+          placeholder='email'
+          aria-label='email'
+          title='email'
         />
       </div>
 

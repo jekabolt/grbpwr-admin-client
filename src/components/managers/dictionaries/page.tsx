@@ -627,15 +627,17 @@ export const Dictionaries: FC = () => {
                   onChange={(e) => setColorForm((f) => ({ ...f, code: e.target.value }))}
                 />
               </Field>
-              <Field label='name'>
-                <input
-                  className={inputCls}
-                  placeholder='black'
-                  disabled={busy}
-                  value={colorForm.name}
-                  onChange={(e) => setColorForm((f) => ({ ...f, name: e.target.value }))}
-                />
-              </Field>
+
+              <input
+                className={inputCls}
+                disabled={busy}
+                value={colorForm.name}
+                onChange={(e) => setColorForm((f) => ({ ...f, name: e.target.value }))}
+                placeholder='name'
+                aria-label='name'
+                title='name'
+              />
+
               <Field label='hex'>
                 <div className='flex items-center gap-2'>
                   <input
@@ -657,26 +659,26 @@ export const Dictionaries: FC = () => {
             </>
           )}
           {tab === 'collections' && (
-            <Field label='name'>
-              <input
-                className={inputCls}
-                placeholder='core'
-                disabled={busy}
-                value={collectionForm.name}
-                onChange={(e) => setCollectionForm({ name: e.target.value })}
-              />
-            </Field>
+            <input
+              className={inputCls}
+              disabled={busy}
+              value={collectionForm.name}
+              onChange={(e) => setCollectionForm({ name: e.target.value })}
+              placeholder='name'
+              aria-label='name'
+              title='name'
+            />
           )}
           {tab === 'tags' && (
-            <Field label='name'>
-              <input
-                className={inputCls}
-                placeholder='new-arrival'
-                disabled={busy}
-                value={tagForm.name}
-                onChange={(e) => setTagForm({ name: e.target.value })}
-              />
-            </Field>
+            <input
+              className={inputCls}
+              disabled={busy}
+              value={tagForm.name}
+              onChange={(e) => setTagForm({ name: e.target.value })}
+              placeholder='name'
+              aria-label='name'
+              title='name'
+            />
           )}
           {tab === 'fibers' && (
             <>
@@ -690,15 +692,16 @@ export const Dictionaries: FC = () => {
                   onChange={(e) => setFiberForm((f) => ({ ...f, code: e.target.value }))}
                 />
               </Field>
-              <Field label='name'>
-                <input
-                  className={inputCls}
-                  placeholder='cotton'
-                  disabled={busy}
-                  value={fiberForm.name}
-                  onChange={(e) => setFiberForm((f) => ({ ...f, name: e.target.value }))}
-                />
-              </Field>
+
+              <input
+                className={inputCls}
+                disabled={busy}
+                value={fiberForm.name}
+                onChange={(e) => setFiberForm((f) => ({ ...f, name: e.target.value }))}
+                placeholder='name'
+                aria-label='name'
+                title='name'
+              />
             </>
           )}
         </div>
@@ -731,14 +734,17 @@ export const Dictionaries: FC = () => {
               <Field label='code'>
                 <input className={inputCls} disabled value={editState.code} />
               </Field>
-              <Field label='name'>
-                <input
-                  className={inputCls}
-                  disabled={busy}
-                  value={editState.name}
-                  onChange={(e) => setEditState({ ...editState, name: e.target.value })}
-                />
-              </Field>
+
+              <input
+                className={inputCls}
+                disabled={busy}
+                value={editState.name}
+                onChange={(e) => setEditState({ ...editState, name: e.target.value })}
+                placeholder='name'
+                aria-label='name'
+                title='name'
+              />
+
               <Field label='hex'>
                 <div className='flex items-center gap-2'>
                   <input
@@ -760,24 +766,26 @@ export const Dictionaries: FC = () => {
             </>
           )}
           {editState?.tab === 'collections' && (
-            <Field label='name'>
-              <input
-                className={inputCls}
-                disabled={busy}
-                value={editState.name}
-                onChange={(e) => setEditState({ ...editState, name: e.target.value })}
-              />
-            </Field>
+            <input
+              className={inputCls}
+              disabled={busy}
+              value={editState.name}
+              onChange={(e) => setEditState({ ...editState, name: e.target.value })}
+              placeholder='name'
+              aria-label='name'
+              title='name'
+            />
           )}
           {editState?.tab === 'tags' && (
-            <Field label='name'>
-              <input
-                className={inputCls}
-                disabled={busy}
-                value={editState.name}
-                onChange={(e) => setEditState({ ...editState, name: e.target.value })}
-              />
-            </Field>
+            <input
+              className={inputCls}
+              disabled={busy}
+              value={editState.name}
+              onChange={(e) => setEditState({ ...editState, name: e.target.value })}
+              placeholder='name'
+              aria-label='name'
+              title='name'
+            />
           )}
         </div>
         {modalError && (
@@ -810,21 +818,23 @@ export const Dictionaries: FC = () => {
             </div>
             <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
               {LABEL_LANGS.map((lang) => (
-                <Field key={lang} label={labelLangTag(lang)}>
-                  <input
-                    className={inputCls}
-                    maxLength={64}
-                    disabled={busy}
-                    data-label-lang={lang}
-                    value={labelEdit.names[lang]}
-                    onChange={(e) =>
-                      setLabelEdit({
-                        ...labelEdit,
-                        names: { ...labelEdit.names, [lang]: e.target.value },
-                      })
-                    }
-                  />
-                </Field>
+                <input
+                  className={inputCls}
+                  maxLength={64}
+                  disabled={busy}
+                  data-label-lang={lang}
+                  value={labelEdit.names[lang]}
+                  onChange={(e) =>
+                    setLabelEdit({
+                      ...labelEdit,
+                      names: { ...labelEdit.names, [lang]: e.target.value },
+                    })
+                  }
+                  key={lang}
+                  placeholder={labelLangTag(lang)}
+                  aria-label={labelLangTag(lang)}
+                  title={labelLangTag(lang)}
+                />
               ))}
             </div>
             <label className='flex items-center gap-2'>

@@ -371,16 +371,14 @@ export function OpexWizard({
                   </Field>
                 )}
 
-                <Field label='label'>
-                  <input
-                    className={fieldCls}
-                    value={d.label}
-                    onChange={(e) => set({ label: e.target.value })}
-                    placeholder={
-                      kind === 'recurring' ? 'e.g. Adobe CC' : 'e.g. legal fee — trademark'
-                    }
-                  />
-                </Field>
+                <input
+                  className={fieldCls}
+                  value={d.label}
+                  onChange={(e) => set({ label: e.target.value })}
+                  placeholder='label'
+                  aria-label='label'
+                  title='label'
+                />
 
                 <div className='grid grid-cols-[1fr_7rem] gap-2'>
                   <Field label='amount'>
@@ -410,13 +408,14 @@ export function OpexWizard({
                   </div>
                 )}
 
-                <Field label='note (optional)'>
-                  <input
-                    className={fieldCls}
-                    value={d.note}
-                    onChange={(e) => set({ note: e.target.value })}
-                  />
-                </Field>
+                <input
+                  className={fieldCls}
+                  value={d.note}
+                  onChange={(e) => set({ note: e.target.value })}
+                  placeholder='note (optional)'
+                  aria-label='note (optional)'
+                  title='note (optional)'
+                />
 
                 {detailsError && (
                   <Text variant='error' size='small'>

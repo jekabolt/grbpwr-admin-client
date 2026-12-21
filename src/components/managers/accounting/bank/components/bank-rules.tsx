@@ -125,21 +125,20 @@ export function BankRules({
 
           {/* Add-rule row. */}
           <div className='flex flex-wrap items-end gap-2'>
-            <label className='flex min-w-[200px] flex-1 flex-col gap-1'>
-              <Text variant='inactive' size='small'>
-                description contains
-              </Text>
+            <div className='flex min-w-[200px] flex-1 flex-col gap-1'>
               <input
                 className={cell}
                 value={pattern}
-                placeholder='e.g. AWS or STRIPE'
                 aria-invalid={addError?.field === 'pattern' || undefined}
                 onChange={(e) => {
                   setAddError(null);
                   setPattern(e.target.value);
                 }}
+                placeholder='description contains'
+                aria-label='description contains'
+                title='description contains'
               />
-            </label>
+            </div>
             <label className='flex min-w-[200px] flex-1 flex-col gap-1'>
               <Text variant='inactive' size='small'>
                 suggest account

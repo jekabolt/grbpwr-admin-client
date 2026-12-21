@@ -814,6 +814,7 @@ export function CardDetails({
                 <InputField
                   name='brand'
                   label='brand'
+                  labelOutside
                   placeholder={brandPlaceholder}
                   disabled={seededLocked}
                 />
@@ -931,6 +932,7 @@ export function CardDetails({
             <InputField
               name='brand'
               label='brand'
+              labelOutside
               placeholder={brandPlaceholder}
               disabled={seededLocked}
             />
