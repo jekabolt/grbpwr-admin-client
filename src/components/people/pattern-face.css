@@ -8,13 +8,14 @@
 .pattern-pupil-large {
   transform: translate(calc(var(--look-x, 0px) * 0.54), calc(var(--look-y, 0px) * 0.82));
 }
+/* Follow the pointer directly even when animation is disabled. */
+.pattern-expression {
+  transform: translate(calc(var(--look-x, 0px) * 0.62), calc(var(--look-y, 0px) * 0.62));
+}
 @media (prefers-reduced-motion: no-preference) {
   .pattern-pupil,
   .pattern-expression {
     transition: transform 100ms ease-out;
-  }
-  .pattern-expression {
-    transform: translate(calc(var(--look-x, 0px) * 0.62), calc(var(--look-y, 0px) * 0.62));
   }
   .pattern-blink {
     animation: pattern-blink 4.9s infinite;
