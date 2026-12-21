@@ -143,7 +143,7 @@ export function MannequinDrawing({
             type='button'
             key={label}
             aria-pressed={active === label}
-            onPointerEnter={(event) => {
+            onPointerEnter={(event: PointerEvent<HTMLButtonElement>) => {
               if (event.pointerType === 'mouse') setActive(label);
             }}
             onClick={() => setActive(label)}
