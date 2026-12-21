@@ -176,6 +176,13 @@
     gap: 1ch;
     padding-inline: 10px 12px;
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .lk-site .lk-header button.lk-nav-toggle:active {
+    background: transparent;
+    color: inherit;
+    translate: none;
   }
 
   .lk-site .lk-nav-toggle[aria-expanded='true'] span {
@@ -227,23 +234,23 @@
     }
 
     .lk-site nav[data-motion='true'] .lk-nav-toggle span {
-      transition: transform 200ms var(--menu-ease);
+      transition: transform 280ms var(--menu-ease);
     }
 
     .lk-site nav[data-motion='true'] .lk-nav-links {
-      transition: clip-path 230ms var(--menu-ease);
+      transition: clip-path 320ms var(--menu-ease);
     }
 
     .lk-site nav[data-motion='true'] .lk-nav-toggle[aria-expanded='false'] + .lk-nav-links {
       transition:
-        clip-path 160ms var(--menu-ease),
-        visibility 0s 160ms;
+        clip-path 200ms var(--menu-ease),
+        visibility 0s 200ms;
     }
 
     .lk-site nav[data-motion='true'] .lk-nav-links a {
       transition:
-        opacity 160ms ease,
-        transform 180ms var(--menu-ease);
+        opacity 180ms ease,
+        transform 230ms var(--menu-ease);
     }
 
     .lk-site nav[data-motion='true'] .lk-nav-links a:nth-child(2) {
@@ -260,7 +267,7 @@
 
     .lk-site .lk-nav-toggle[aria-expanded='false'] + .lk-nav-links a {
       opacity: 0;
-      transform: translateY(-5px);
+      transform: translateY(-8px);
       transition: none;
     }
 

@@ -1,4 +1,5 @@
 .lk-site .lk-pattern-hero {
+  isolation: isolate;
   display: grid;
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
   align-items: center;
@@ -40,64 +41,23 @@
   text-underline-offset: 0.25em;
 }
 .lk-site .lk-study {
-  --study-rule: #ffffff64;
   min-width: 0;
   margin: 0;
+  /* Reserve the sleeve's overhang (31 of 571 units) and its stroke beyond the page padding. */
+  margin-inline-end: max(0px, calc(5.5% + 1px - var(--lk-pad)));
   color: var(--lk-white);
 }
-.lk-site :is(.lk-study-bar, .lk-study-grade-controls) {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  min-width: 0;
-}
 .lk-site .lk-study-bar {
-  min-height: 50px;
-  border-top: 1px solid var(--study-rule);
-  text-transform: uppercase;
-}
-.lk-site :is(.lk-study-views, .lk-study-pieces, .lk-study-sizes) {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 0 3px;
-}
-.lk-site .lk-study button {
-  min-height: 44px;
-  padding: 5px 9px;
-  color: inherit;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-.lk-site .lk-study button:active {
-  background: transparent;
-  translate: none;
-}
-.lk-site .lk-study button:is(:hover, [aria-pressed='true']) {
-  text-decoration: underline;
-  text-underline-offset: 0.25em;
-}
-.lk-site .lk-study button[aria-pressed='true'] {
-  font-weight: 700;
-}
-.lk-site .lk-study-views button[aria-pressed='true'] {
-  background: var(--lk-white);
-  color: var(--lk-highlight);
-  text-decoration: none;
+  min-height: 50px;
+  text-transform: uppercase;
 }
 .lk-site .lk-study-stage {
   background-color: #e8e7f2;
   background-image: radial-gradient(circle, #82809b7d 0.75px, transparent 0.9px);
   background-size: 10px 10px;
   color: #311eee;
-  overflow: clip;
-}
-.lk-site .lk-study[data-view='grade'] .lk-study-stage {
-  background-color: #101015;
-  background-image: radial-gradient(circle, #c0b9e762 0.65px, transparent 0.85px);
-  color: #eeeaff;
 }
 .lk-site .lk-study-canvas {
   display: block;
@@ -106,6 +66,11 @@
   aspect-ratio: 540 / 384;
   user-select: none;
   touch-action: pan-y;
+}
+.lk-site .lk-cut-canvas {
+  position: relative;
+  z-index: 1;
+  overflow: visible;
 }
 .lk-site :is(.lk-study-gridline, .lk-study-register) {
   fill: none;
@@ -160,42 +125,11 @@
   fill: currentColor;
   pointer-events: none;
 }
-.lk-site .lk-grade-guide,
-.lk-site .lk-grade-selected {
-  stroke: currentColor;
-  vector-effect: non-scaling-stroke;
-}
-.lk-site .lk-grade-guide {
-  fill: none;
-  stroke-width: 1px;
-  stroke-opacity: 0.3;
-}
-.lk-site .lk-grade-selected {
-  fill: #765dff2d;
-  stroke: #c8b9ff;
-  stroke-width: 2px;
-}
-.lk-site .lk-grade-size {
-  fill: currentColor;
-  font-size: 58px;
-  font-weight: 700;
-}
 .lk-site .lk-study-caption {
-  display: grid;
-  border-bottom: 1px solid var(--study-rule);
-}
-.lk-site .lk-study-caption p {
   display: flex;
   align-items: center;
   min-height: 45px;
-}
-.lk-site .lk-study-grade-controls,
-.lk-site .lk-study-caption p {
-  border-top: 1px solid var(--study-rule);
-}
-.lk-site .lk-study-sequence {
-  text-decoration: underline;
-  text-underline-offset: 0.25em;
+  text-transform: uppercase;
 }
 .lk-site .lk-pattern-workflow {
   padding: var(--lk-section-pad) var(--lk-pad);
@@ -213,50 +147,39 @@
   }
 }
 
+/* Match the exposed page canvas to the hero during elastic overscroll. */
+html:has(.lk-hero-edge-top),
+body:has(.lk-hero-edge-top) {
+  background-color: var(--color-highlightColor);
+}
+
 .lk-site .lk-hero-edge {
+  position: fixed;
+  inset-inline: 0;
+  background-color: var(--lk-highlight);
+  pointer-events: none;
+  z-index: -1;
+}
+
+.lk-site .lk-hero-edge-top {
+  top: 0;
+  height: max(12px, env(safe-area-inset-top));
+}
+
+.lk-site .lk-hero-edge-bottom {
   display: none;
 }
 
 @media (max-width: 620px) {
   .lk-site .lk-pattern-hero {
-    isolation: isolate;
     min-height: 100lvh;
     align-content: space-evenly;
   }
 
-  body:has(.lk-hero-edge) {
-    background-color: var(--color-highlightColor);
-  }
-
-  /* Safari samples fixed backgrounds at the viewport edges for its two toolbars. */
-  .lk-site .lk-hero-edge {
-    display: block;
-    position: fixed;
-    inset-inline: 0;
-    height: 12px;
-    background-color: var(--lk-highlight);
-    pointer-events: none;
-    z-index: -1;
-  }
-
-  .lk-site .lk-hero-edge-top {
-    top: 0;
-  }
-
   .lk-site .lk-hero-edge-bottom {
+    display: block;
+    height: 12px;
     bottom: 0;
-  }
-}
-
-@container (max-width: 420px) {
-  .lk-site .lk-study button {
-    padding-inline: 5px;
-  }
-  .lk-site .lk-study-pieces {
-    justify-content: space-between;
-  }
-  .lk-site .lk-study-sizes button {
-    min-width: 32px;
   }
 }
 
@@ -267,9 +190,6 @@
   }
   .lk-site .lk-pattern-hero-actions a {
     justify-content: center;
-  }
-  .lk-site .lk-study-subject {
-    display: none;
   }
 }
 

@@ -122,6 +122,15 @@ function SiteHeader({ signedIn, home }: { signedIn: boolean; home: string }) {
           aria-controls='lk-nav-links'
           onClick={(event: MouseEvent<HTMLButtonElement>) => {
             setPointerMotion(event.detail > 0);
+            if (
+              event.detail > 0 &&
+              window.matchMedia('(prefers-reduced-motion: no-preference)').matches
+            ) {
+              event.currentTarget.animate(
+                [{ scale: '1' }, { scale: '0.92', offset: 0.28 }, { scale: '1' }],
+                { duration: 230, easing: 'ease-out' },
+              );
+            }
             if (!open && event.detail === 0) openWithKeyboard();
             else setOpen(!open);
           }}

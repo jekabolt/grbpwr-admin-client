@@ -51,6 +51,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
       <section className='lk-pattern-hero' aria-labelledby='lk-title'>
         {atTop && (
           <>
+            <meta name='theme-color' content='#311eee' />
             <div className='lk-hero-edge lk-hero-edge-top' aria-hidden='true' />
             <div className='lk-hero-edge lk-hero-edge-bottom' aria-hidden='true' />
           </>
