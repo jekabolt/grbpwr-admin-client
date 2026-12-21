@@ -15,7 +15,7 @@
   --gutter: 16px;
   --travel: cubic-bezier(0.22, 1, 0.32, 1);
   --duration: 310ms;
-  --expanded: min(288px, calc(100dvh - 16px));
+  --expanded: min(calc(68px + var(--rows) * 44px), calc(100dvh - 16px));
   height: 48px;
   transition: height var(--duration) var(--travel);
   -webkit-tap-highlight-color: transparent;
