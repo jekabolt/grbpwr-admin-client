@@ -191,7 +191,7 @@ export function PatternStudy() {
         )}
       </div>
       <figcaption className='lk-study-caption'>
-        {profile ? 'Drag to rotate. Double tap to reset.' : 'Drag a piece to inspect it.'}
+        {profile ? 'Drag to rotate. Tap to measure.' : 'Drag a piece to inspect it.'}
       </figcaption>
     </figure>
   );

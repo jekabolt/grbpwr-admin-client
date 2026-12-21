@@ -12,4 +12,4 @@ export const profiles = [
 export type Profile = (typeof profiles)[number];
 
 // Allow for the toes at full tilt. The largest radius of the 400-unit reference models is 210.
-export const viewport = { width: 540, height: 424, centreX: 214, centreY: 212 };
+export const viewport = { width: 540, height: 424, centreX: 270, centreY: 212 };

@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
-import { Button } from 'ui';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { viewport, type Profile } from './mannequin-profiles';
 
 type Mannequin = Awaited<ReturnType<typeof import('./mannequin-scene').loadMannequin>>;
+type Scene = ReturnType<Mannequin['mount']>;
 type Drag = { pointer: number; x: number; y: number; roll: boolean; moved: boolean };
 
 export function MannequinDrawing({
@@ -13,9 +13,10 @@ export function MannequinDrawing({
   onFailure: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const scene = useRef<ReturnType<Mannequin['mount']>>(undefined);
-  const [model, setModel] = useState<Mannequin>();
-  const [active, setActive] = useState('waist');
+  const scene = useRef<Scene>(undefined);
+  const [ready, setReady] = useState(false);
+  const active = useRef(-1);
+  const [reading, setReading] = useState<ReturnType<Scene['highlight']>>();
   const drag = useRef<Drag>(undefined);
   const tap = useRef<{ time: number; x: number; y: number }>(undefined);
 
@@ -27,7 +28,7 @@ export function MannequinDrawing({
       const loaded = await loadMannequin(profile);
       if (cancelled || !canvas.current) return;
       scene.current = loaded.mount(canvas.current);
-      setModel(loaded);
+      setReady(true);
     }
     start().catch(() => {
       if (!cancelled) onFailure();
@@ -39,9 +40,11 @@ export function MannequinDrawing({
     };
   }, [profile, onFailure]);
 
-  useLayoutEffect(() => {
-    scene.current?.highlight(active);
-  }, [model, active]);
+  function show(index = -1) {
+    if (!scene.current || active.current === index) return;
+    active.current = index;
+    setReading(scene.current.highlight(index));
+  }
 
   function position(event: PointerEvent<HTMLCanvasElement>) {
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -58,11 +61,16 @@ export function MannequinDrawing({
   }
   function move(event: PointerEvent<HTMLCanvasElement>) {
     const start = drag.current;
-    if (!start || start.pointer !== event.pointerId) return;
     const { x, y } = position(event);
+    if (!start) {
+      if (event.pointerType === 'mouse') show(scene.current?.pick(x, y));
+      return;
+    }
+    if (start.pointer !== event.pointerId) return;
     const dx = x - start.x,
       dy = y - start.y;
     if (!start.moved && Math.hypot(dx, dy) < 3) return;
+    show();
     if (start.roll) {
       // Signed angle between successive rays, continuous across the -π / π boundary.
       scene.current?.rotate(0, 0, Math.atan2(start.y * x - start.x * y, start.x * x + start.y * y));
@@ -81,10 +89,14 @@ export function MannequinDrawing({
     if (
       last &&
       event.timeStamp - last.time < 350 &&
-      Math.hypot(event.clientX - last.x, event.clientY - last.y) < 18
+      Math.hypot(event.clientX - last.x, event.clientY - last.y) < 12
     ) {
+      show();
       scene.current?.reset();
-    } else tap.current = { time: event.timeStamp, x: event.clientX, y: event.clientY };
+    } else {
+      tap.current = { time: event.timeStamp, x: event.clientX, y: event.clientY };
+      show(scene.current?.pick(start.x, start.y));
+    }
   }
 
   return (
@@ -94,15 +106,27 @@ export function MannequinDrawing({
         ref={canvas}
         tabIndex={0}
         role='group'
-        aria-label='Rotate mannequin. Arrow keys to turn and tilt, Q and E to roll, Home to reset.'
+        aria-label='Rotate mannequin. Arrow keys to turn and tilt, Q and E to roll, Home to reset. Press 1, 2 or 3 for chest, waist or hip.'
         onPointerDown={begin}
         onPointerMove={move}
+        onPointerLeave={(event) => {
+          if (event.pointerType === 'mouse') show();
+        }}
+        onBlur={() => show()}
         onPointerUp={stop}
         onPointerCancel={stop}
         onLostPointerCapture={stop}
         onKeyDown={(event) => {
           const current = scene.current;
           if (!current || event.metaKey || event.ctrlKey || event.altKey) return;
+          if (['1', '2', '3'].includes(event.key)) {
+            show(Number(event.key) - 1);
+            return;
+          }
+          if (event.key === 'Escape') {
+            show();
+            return;
+          }
           const step = Math.PI / 18;
           switch (event.key.toLowerCase()) {
             case 'arrowleft':
@@ -129,30 +153,27 @@ export function MannequinDrawing({
             default:
               return;
           }
+          show();
           event.preventDefault();
         }}
       />
-      {!model && (
+      {!ready && (
         <span className='lk-study-loading' role='status'>
           Loading model…
         </span>
       )}
-      <div className='lk-study-measures'>
-        {model?.rings.map(({ label, cm }) => (
-          <Button
-            type='button'
-            key={label}
-            aria-pressed={active === label}
-            onPointerEnter={(event: PointerEvent<HTMLButtonElement>) => {
-              if (event.pointerType === 'mouse') setActive(label);
-            }}
-            onClick={() => setActive(label)}
-            onFocus={() => setActive(label)}
-          >
-            <span>{label}</span> <span>{cm} cm</span>
-          </Button>
-        ))}
-      </div>
+      {reading && (
+        <output
+          className='lk-study-reading'
+          style={{
+            left: `${(reading.x / viewport.width) * 100}%`,
+            top: `${(reading.y / 384) * 100}%`,
+          }}
+        >
+          <span className='sr-only'>{reading.label} </span>
+          {reading.cm} cm
+        </output>
+      )}
     </>
   );
 }

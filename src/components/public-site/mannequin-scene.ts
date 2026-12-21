@@ -34,8 +34,8 @@ export async function loadMannequin({ name, heightMm }: Profile) {
       selection: { kind: 'nearest-seed', seedM: [0, y, 0] },
     });
     if (!section.ok || !section.selectedLoop) throw new Error('Missing torso section');
-    const { pointsM, perimeterM } = section.selectedLoop;
-    return { label, cm: Math.round(perimeterM * 100), pointsM };
+    const { pointsM, perimeterM, centroidM } = section.selectedLoop;
+    return { label, cm: Math.round(perimeterM * 100), pointsM, centroidM };
   });
 
   function mount(canvas: HTMLCanvasElement) {
@@ -54,6 +54,7 @@ export async function loadMannequin({ name, heightMm }: Profile) {
     const figure = new THREE.Group();
     figure.position.y = -height / 2;
     const pivot = new THREE.Group();
+    pivot.scale.setScalar(400 / height);
     pivot.add(figure);
     scene.add(pivot);
     const blue = getComputedStyle(canvas).color;
@@ -84,8 +85,9 @@ export async function loadMannequin({ name, heightMm }: Profile) {
         pointsM.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
         true,
       );
-      const band = new THREE.TubeGeometry(curve, 128, height * 0.003, 6, true);
+      const band = new THREE.TubeGeometry(curve, 128, height * 0.005, 6, true);
       const mesh = new THREE.Mesh(band, tape);
+      mesh.visible = false;
       figure.add(mesh);
       return mesh;
     });
@@ -97,32 +99,49 @@ export async function loadMannequin({ name, heightMm }: Profile) {
     function invalidate() {
       if (!pending) pending = requestAnimationFrame(draw);
     }
-    function highlight(label: string) {
+    function highlight(index: number) {
       bands.forEach((band, i) => {
-        band.visible = rings[i].label === label;
+        band.visible = i === index;
       });
       invalidate();
+      const ring = rings[index];
+      if (!ring) return;
+      const point = figure.localToWorld(new THREE.Vector3(...ring.centroidM));
+      return { label: ring.label, cm: ring.cm, x: point.x + viewport.centreX, y: 180 - point.y };
+    }
+
+    // Project the actual tape paths so picking still works from the back and after a roll.
+    const point = new THREE.Vector3();
+    function pick(x: number, y: number) {
+      figure.updateWorldMatrix(true, false);
+      let nearest = -1;
+      let distance = 28;
+      rings.forEach((ring, index) => {
+        for (const xyz of ring.pointsM) {
+          point.set(...xyz).applyMatrix4(figure.matrixWorld);
+          const d = Math.hypot(point.x - x, point.y + y);
+          if (d < distance) {
+            distance = d;
+            nearest = index;
+          }
+        }
+      });
+      return nearest;
     }
 
     // Rotate about the model's centre in camera space, independent of the current pose.
     const delta = new THREE.Quaternion();
     const axis = new THREE.Vector3();
-    function orient() {
-      const sideways = Math.abs(axis.set(0, 1, 0).applyQuaternion(pivot.quaternion).x);
-      // Leave space for the readings when the mannequin is lying horizontally.
-      pivot.scale.setScalar((400 - 110 * sideways * sideways) / height);
-      invalidate();
-    }
     function rotate(x: number, y: number, z: number) {
       axis.set(x, y, z);
       const radians = axis.length();
       if (!radians) return;
       pivot.quaternion.premultiply(delta.setFromAxisAngle(axis.normalize(), radians)).normalize();
-      orient();
+      invalidate();
     }
     function reset() {
       pivot.rotation.set(0, THREE.MathUtils.degToRad(-25), 0);
-      orient();
+      invalidate();
     }
     reset();
     const observer = new ResizeObserver(() => {
@@ -141,7 +160,7 @@ export async function loadMannequin({ name, heightMm }: Profile) {
       tape.dispose();
       renderer.dispose();
     }
-    return { rotate, reset, highlight, dispose };
+    return { rotate, reset, highlight, pick, dispose };
   }
-  return { rings, mount };
+  return { mount };
 }
