@@ -329,6 +329,10 @@ export enum ROUTES {
   welcome = '/welcome',
 }
 
+// The workspace inbox is a view of /main. Keep /inbox for direct links and legacy hosts.
+export const HOME_INBOX_HASH = '#inbox';
+export const HOME_INBOX = ROUTES.main + HOME_INBOX_HASH;
+
 /** Protected old addresses: registered under the same auth gate as their destinations. */
 export const LEGACY_PROTECTED_REDIRECTS = [{ from: ROUTES.library, to: ROUTES.files }] as const;
 

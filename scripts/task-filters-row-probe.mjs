@@ -8,7 +8,7 @@
 // доказывает, что эти правила кто-то зовёт: сторож у мёртвого кода зеленеет вечно. Здесь
 // нажимают настоящей мышью по настоящему ряду и смотрят на список карточек под ним.
 //
-//   Ц1 — в ряду ровно три лица с числами 3 · 3 · 1 («никто» — последним);
+//   Ц1 — две кнопки с @username и счётчиками, отдельно unassigned;
 //   Ц2 — щелчок по лицу x сужает доску до 1,2,5 (включая ту, где x ВТОРОЙ);
 //   Ц3 — щелчок по зажжённому лицу снимает сужение;
 //   Ц4 — «my tasks» гасит лицо, лицо гасит «my tasks» — на живом экране, а не в функции.
@@ -61,13 +61,13 @@ await esbuild({
   jsx: 'automatic', minify: false, outfile, logLevel: 'warning',
   loader: { '.svg': 'text', '.png': 'dataurl', '.woff2': 'dataurl', '.css': 'empty' },
   alias: { '@': resolve(REPO, 'src') },
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: { 'import.meta.env': '{}', 'process.env.NODE_ENV': '"production"' },
 }).catch((e) => dieNotRun(`сборка не собралась: ${e.message}`));
 let bundle = readFileSync(outfile, 'utf8');
 rmSync(outfile, { force: true });
 
 if (process.argv.includes('--mutate-no-row')) {
-  const needle = '!!people?.length &&';
+  const needle = 'named.length > 0 &&';
   const n = bundle.split(needle).length - 1;
   if (n !== 1) dieNotRun(`МУТАЦИЯ НЕ ПРИМЕНИЛАСЬ: якорь найден ${n} раз вместо одного`);
   bundle = bundle.replace(needle, 'false &&');
@@ -79,6 +79,7 @@ const ck = (ok, what, d = '') => { if (!ok) bad++; console.log(`${ok ? '  ok  ' 
 
 const browser = await chromium.launch();
 const page = await browser.newPage();
+page.setDefaultTimeout(4500);
 page.on('pageerror', (e) => console.log('  [страница]', String(e).slice(0, 300)));
 await page.route('http://probe.local/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<div id="root"></div>' }));
 await page.goto('http://probe.local/');
@@ -86,48 +87,50 @@ await page.addStyleTag({ content: CSS });
 await page.addScriptTag({ content: bundle });
 await page.waitForSelector('#visible');
 
-const faces = page.locator('button[aria-pressed]').filter({ has: page.locator('span[title]') });
-const row = await page.evaluate(() => {
-  // Лицо = кнопка с aria-pressed, внутри которой кружок Avatar (span[title]).
-  return [...document.querySelectorAll('button[aria-pressed]')]
-    .filter((b) => b.querySelector('span[title]'))
-    // ЧИСЛО БЕРЁТСЯ ИЗ СВОЕГО УЗЛА, а не из `textContent` кнопки: та склеивает инициалы
-    // аватара со счётчиком («X3»), и сравнение с «3» краснело бы по неправильной причине —
-    // тот же приём склейки, что однажды дал ложную ЗЕЛЕНЬ.
-    .map((b) => ({
-      title: b.querySelector('span[title]').getAttribute('title'),
-      text: (b.lastChild?.textContent || '').trim(),
-    }));
-});
-console.log('\nЦИТАТА · что стоит в ряду');
-ck(row.length === 3, 'Ц1 в ряду три кучки', JSON.stringify(row));
-ck(JSON.stringify(row.map((r) => r.text)) === '["3","3","1"]', 'Ц1.1 числа кучек: 3 · 3 · 1', JSON.stringify(row.map((r) => r.text)));
-ck(row[2]?.title === 'unassigned', 'Ц1.2 «никто не взял» стоит последним', JSON.stringify(row.map((r) => r.title)));
-
-const visible = () => page.evaluate(() => document.getElementById('visible').textContent);
-const state = () => page.evaluate(() => document.getElementById('filters').textContent);
-ck((await visible()) === '1,2,3,4,5', 'Ц1.3 до нажатий видны все пять');
-
-if (row.length >= 1) {
-  const xFace = page.locator('button[aria-pressed]', { has: page.locator('span[title="x"]') }).first();
+const filters = page.getByRole('button', { name: 'filters', exact: true });
+const face = (name) => page.getByRole('button', { name, exact: true });
+const xFace = face('@yauhen 3');
+const yFace = face('@a_long_public_username 3');
+const visible = () => page.locator('#visible').textContent();
+const state = async () => JSON.parse(await page.locator('#filters').textContent());
+const checkPeople = async () => {
+  ck(await xFace.isVisible() && await yFace.isVisible(), 'public handles with counts');
+  for (const button of [xFace, yFace]) {
+    if (!(await button.isVisible())) continue;
+    ck(await button.evaluate(el => el.querySelector('svg, img') &&
+      el.innerText.includes('@') && el.scrollWidth <= el.clientWidth &&
+      el.getBoundingClientRect().right <= innerWidth), 'avatar and visible handle fit');
+  }
+  if (!(await xFace.isVisible())) return;
   await xFace.click();
-  ck((await visible()) === '1,2,5', 'Ц2 щелчок по лицу x сузил доску до его трёх', await visible());
-  ck((await xFace.getAttribute('aria-pressed')) === 'true', 'Ц2.1 лицо зажглось');
+  ck((await visible()) === '1,2,5' && (await state()).assignee === 'x', 'filter by stable handle');
+  ck((await xFace.getAttribute('aria-pressed')) === 'true', 'selected');
   await xFace.click();
-  ck((await visible()) === '1,2,3,4,5', 'Ц3 щелчок по зажжённому снял сужение', await visible());
+  ck((await visible()) === '1,2,3,4,5', 'deselect');
+  await face('unassigned').click();
+  ck((await visible()) === '4', 'unassigned only');
+  await face('unassigned').click();
+};
 
-  // Ц4 — взаимоисключение на живом экране.
-  await page.getByRole('button', { name: 'my tasks' }).click();
-  ck(JSON.parse(await state()).mine === true, 'Ц4.0 «my tasks» зажжён');
+await filters.click();
+await checkPeople();
+await page.keyboard.press('Escape');
+await face('my tasks').click();
+ck((await state()).mine, 'my tasks');
+await filters.click();
+if (await xFace.isVisible()) {
   await xFace.click();
-  const s1 = JSON.parse(await state());
-  ck(s1.mine === false && s1.assignee === 'x', 'Ц4 выбор лица ПОГАСИЛ «my tasks»', JSON.stringify(s1));
-  await page.getByRole('button', { name: 'my tasks' }).click();
-  const s2 = JSON.parse(await state());
-  ck(s2.mine === true && s2.assignee === undefined, 'Ц4.1 «my tasks» ПОГАСИЛ лицо', JSON.stringify(s2));
-} else {
-  ck(false, 'Ц2..Ц4 не проверены — ряда лиц на экране нет');
+  ck(!(await state()).mine && (await state()).assignee === 'x', 'person clears my tasks');
+  await page.keyboard.press('Escape');
+  await face('my tasks').click();
+  ck((await state()).mine && (await state()).assignee === undefined, 'my tasks clears person');
 }
+await page.setViewportSize({width: 320, height: 680});
+await page.reload();
+await page.addStyleTag({ content: CSS });
+await page.addScriptTag({ content: bundle });
+await page.waitForSelector('#visible');
+await checkPeople();
 
 await browser.close();
 console.log(bad ? `\nКРАСНАЯ: провалов ${bad}` : '\nЗЕЛЁНАЯ: все проверки прошли');

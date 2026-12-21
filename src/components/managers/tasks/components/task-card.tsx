@@ -1,7 +1,7 @@
 import { useDraggable } from '@dnd-kit/core';
 import type { TaskInboxItem } from 'api/proto-http/admin';
 import { agoWord } from 'components/home/model';
-import { usePeopleDirectory } from 'components/people/directory';
+import { personTag, usePeopleDirectory } from 'components/people/directory';
 import { cn } from 'lib/utility';
 import { useContext, useRef, useState } from 'react';
 import { Button, Chip, ClockIcon, EmptyCell, Glyph, Media, Pill, Text } from 'ui';
@@ -153,7 +153,7 @@ function BlockerLine({ blockers }: { blockers: TaskRelation[] }) {
 // the task, in blue under the title; opening the task reads it.
 function InboxNote({ item }: { item: TaskInboxItem }) {
   const { who } = usePeopleDirectory();
-  const actor = who(item.actor).label;
+  const actor = personTag(who(item.actor));
   const ago = agoWord(item.createdAt, new Date());
   const text =
     item.kind === 'TASK_INBOX_KIND_COMMENT'
@@ -293,8 +293,8 @@ export function TaskCardBody({
                 </Text>
               )}
             </span>
-            <span className='flex shrink-0 items-center gap-2'>
-              <AvatarStack names={t.assignees} />
+            <span className='flex min-w-0 items-center gap-2'>
+              <AvatarStack names={t.assignees} withTags className='max-w-26' />
               <Text
                 size='micro'
                 variant='label'
@@ -403,8 +403,8 @@ export function TaskCardBody({
             )}
             {isArchived && <Pill tone='ink'>archived</Pill>}
           </span>
-          <span className='flex shrink-0 items-center gap-2'>
-            <AvatarStack names={t.assignees} />
+          <span className='flex min-w-0 items-center gap-2'>
+            <AvatarStack names={t.assignees} withTags className='max-w-26' />
             <StatusPicker task={task} onMove={onMove} />
           </span>
         </div>

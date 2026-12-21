@@ -1,4 +1,5 @@
-import { AvatarPicker, Button, Chip, ChipRow, GenericPopover, GroupLabel, Text } from 'ui';
+import { PeoplePicker } from 'components/people/person';
+import { Button, Chip, ChipRow, GenericPopover, GroupLabel, Text } from 'ui';
 import { isPast } from 'components/home/model';
 import { Task, TaskPriority } from '../api/types';
 import { PRIORITIES, PRIORITY_LABEL } from '../utils/meta';
@@ -279,7 +280,7 @@ function FilterGroups({
         </Chip>
       </ChipRow>
       {named.length > 0 && (
-        <AvatarPicker
+        <PeoplePicker
           people={named}
           selected={filters.assignee}
           onSelect={(name) => set({ assignee: name })}

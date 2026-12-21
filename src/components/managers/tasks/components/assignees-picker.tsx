@@ -1,5 +1,5 @@
 import { useAdmins } from 'components/managers/tech-card/components/useRoles';
-import { usePeopleDirectory } from 'components/people/directory';
+import { personTag, usePeopleDirectory } from 'components/people/directory';
 import { PersonAvatar, PersonLabel } from 'components/people/person';
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -128,7 +128,7 @@ export function AssigneesPicker({
   const q = query.trim().toLowerCase();
   const shown = q
     ? names.filter((n) =>
-        [n, who(n).label, who(n).username].some((s) => s.toLowerCase().includes(q)),
+        [n, who(n).label, personTag(who(n))].some((s) => s.toLowerCase().includes(q)),
       )
     : names;
 
@@ -160,7 +160,7 @@ export function AssigneesPicker({
     }
   };
 
-  const summary = draft.map((n) => who(n).label).join(', ');
+  const summary = draft.map((n) => personTag(who(n))).join(', ');
 
   return (
     <div
@@ -202,7 +202,13 @@ export function AssigneesPicker({
       >
         <span className='flex min-w-0 flex-1 items-center gap-1.5'>
           <AvatarStack names={draft} size={16} />
-          <span className={cn('min-w-0 flex-1 truncate', !summary && 'text-borderColor')}>
+          <span
+            className={cn(
+              'min-w-0 flex-1 truncate',
+              summary && 'normal-case',
+              !summary && 'text-borderColor',
+            )}
+          >
             {summary || 'unassigned'}
           </span>
         </span>

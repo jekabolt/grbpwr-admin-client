@@ -1,4 +1,4 @@
-import { isActiveRoute, ROUTES } from 'constants/routes';
+import { HOME_INBOX, isActiveRoute, ROUTES } from 'constants/routes';
 import { useWorkspace } from 'lib/workspace/use-workspace';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'ui';
@@ -6,7 +6,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { InboxLink } from './inbox-link';
 import { useMobileGroups } from './MobileNavMenu';
 import { TeamSwitch } from './team-switch';
-import { WorkspaceAvatar } from './workspace-avatar';
+import { WorkspaceAvatar, WorkspaceTag } from './workspace-avatar';
 import './workspace-menu.css';
 
 // The first five fit the panel. Keep all other permitted routes in their original order.
@@ -31,8 +31,8 @@ export function WorkspaceMenu({
   onSearch: () => void;
   preview?: number;
 }) {
-  const { name, slug, readOnly, role } = useWorkspace();
-  const { pathname } = useLocation();
+  const { name, slug, readOnly } = useWorkspace();
+  const { pathname, hash } = useLocation();
   const sections = useMobileGroups()
     .flatMap((group) => group.items)
     .map((item) => (item.route === ROUTES.files ? { ...item, label: 'files' } : item))
@@ -43,9 +43,11 @@ export function WorkspaceMenu({
   const title =
     pathname === ROUTES.me
       ? 'my profile'
-      : pathname === ROUTES.inbox
+      : pathname === ROUTES.inbox || pathname + hash === HOME_INBOX
         ? 'inbox'
-        : current?.label || 'menu';
+        : pathname === ROUTES.main
+          ? 'home'
+          : current?.label || 'menu';
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState(false);
   const list = useRef<HTMLDivElement>(null);
@@ -84,6 +86,19 @@ export function WorkspaceMenu({
         }}
       >
         <div className='flex h-11.5 items-center pr-1.5'>
+          <Link
+            className='workspace-home group'
+            to={ROUTES.main}
+            aria-label={`home, ${name || slug}`}
+            onClick={close}
+          >
+            <span className='workspace-name text-left leading-4.5'>
+              <span className='block truncate font-bold group-hover:underline'>{name || slug}</span>
+              <span className='workspace-role block truncate text-labelColor'>
+                {readOnly ? 'read only' : <WorkspaceTag />}
+              </span>
+            </span>
+          </Link>
           <Button
             ref={trigger}
             type='button'
@@ -96,12 +111,6 @@ export function WorkspaceMenu({
               setOpen(!open);
             }}
           >
-            <span className='workspace-name text-left leading-4.5'>
-              <span className='block truncate font-bold'>{name || slug}</span>
-              <span className='workspace-role block truncate text-labelColor'>
-                {readOnly ? 'read only' : role}
-              </span>
-            </span>
             <span className='workspace-page flex min-w-0 flex-1 items-center justify-center gap-2 border-l border-hairline px-2 leading-4'>
               <span className='truncate'>{open ? 'close' : title}</span>
               <span

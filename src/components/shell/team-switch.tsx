@@ -8,10 +8,10 @@ import { ROUTES } from 'constants/routes';
 import { goToUrl, rootUrl, teamUrl } from 'lib/host';
 import { cn } from 'lib/utility';
 import { useWorkspace } from 'lib/workspace/use-workspace';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { WorkspaceAvatar } from './workspace-avatar';
-import { AddDoor, Button, ChevronDownIcon, GenericPopover, Loader } from 'ui';
+import { WorkspaceAvatar, WorkspaceTag } from './workspace-avatar';
+import { AddDoor, Button, CheckIcon, ChevronDownIcon, GenericPopover, Loader } from 'ui';
 
 const ROW = 'flex w-full min-w-0 items-center gap-2.5 px-2 py-1 text-left min-h-8 max-lg:min-h-11';
 // a row reached from the keyboard looks like a row under the pointer: the quiet fill
@@ -51,6 +51,8 @@ export function TeamSwitch({
 }) {
   const { workspace, slug } = useWorkspace();
   const [open, setOpen] = useState(false);
+  const home = useRef<HTMLAnchorElement>(null);
+  const [menuOffset, setMenuOffset] = useState(0);
   const [wanted, setWanted] = useState(false);
   const [opening, setOpening] = useState('');
   const list = useQuery({
@@ -90,24 +92,26 @@ export function TeamSwitch({
     goToUrl(rootUrl(invitePath(to)));
   };
 
+  const createWorkspace = () => goToUrl(rootUrl(newWorkspacePath()));
+  const row = inline ? ROW : cn(ROW, 'min-h-9');
+  const projectRow = inline ? row : cn(row, 'gap-4 pl-3.5');
   const projects = (
     <div className='flex min-w-0 flex-col' aria-busy={!!opening || undefined}>
-      {(inline || others.length > 0) && (
-        <Link
-          to='/'
-          aria-current='true'
-          className={cn(ROW, 'bg-textColor text-bgColor')}
-          onClick={close}
-        >
-          <Mark name={name} logo={workspace?.logoUrl} on />
-          <span className='min-w-0 flex-1 truncate'>{name}</span>
-        </Link>
-      )}
+      <Link
+        to={ROUTES.main}
+        aria-current='true'
+        className={cn(projectRow, inline ? 'bg-textColor text-bgColor' : PRESS)}
+        onClick={close}
+      >
+        <Mark name={name} logo={workspace?.logoUrl} on={inline} />
+        <span className='min-w-0 flex-1 truncate'>{name}</span>
+        {!inline && <CheckIcon aria-hidden className='size-4 shrink-0' />}
+      </Link>
       {others.map((t) => {
         const label = t.name || t.slug || '';
         if (!t.ready || t.awaitingApproval)
           return (
-            <div key={t.slug} className={cn(ROW, 'text-labelColor')}>
+            <div key={t.slug} className={cn(projectRow, 'text-labelColor')}>
               <Mark name={label} logo={t.logoUrl} />
               <span className='min-w-0 flex-1 truncate'>{label}</span>
             </div>
@@ -116,7 +120,7 @@ export function TeamSwitch({
           <Button
             key={t.slug}
             variant='simpleReverse'
-            className={cn(ROW, PRESS, opening && opening !== t.slug && 'opacity-50')}
+            className={cn(projectRow, PRESS, opening && opening !== t.slug && 'opacity-50')}
             disabled={!!opening}
             onClick={() => void enter(t)}
           >
@@ -128,7 +132,7 @@ export function TeamSwitch({
       {invites.map((t) => {
         const label = t.name || t.slug || '';
         return (
-          <div key={`invite-${t.slug}`} className={ROW}>
+          <div key={`invite-${t.slug}`} className={projectRow}>
             <Mark name={label} logo={t.logoUrl} />
             <span className='min-w-0 flex-1 truncate'>{label}</span>
             <Button
@@ -147,74 +151,104 @@ export function TeamSwitch({
       {list.isError && (
         <Button
           variant='simpleReverse'
-          className={cn(ROW, PRESS)}
+          className={cn(row, PRESS)}
           onClick={() => goToUrl(rootUrl())}
         >
           workspaces
         </Button>
       )}
-      <AddDoor lowercase className={DOOR} onClick={() => goToUrl(rootUrl(newWorkspacePath()))}>
-        <span className='min-w-0 truncate'>new workspace</span>
-      </AddDoor>
+      {inline ? (
+        <AddDoor lowercase className={DOOR} onClick={createWorkspace}>
+          <span className='min-w-0 truncate'>new workspace</span>
+        </AddDoor>
+      ) : (
+        <Button variant='simpleReverse' className={cn(row, PRESS)} onClick={createWorkspace}>
+          <span aria-hidden className='w-8 shrink-0 text-center'>
+            +
+          </span>
+          new workspace
+        </Button>
+      )}
       <Button
         variant='simpleReverse'
-        className={cn(ROW, PRESS)}
+        className={cn(row, PRESS, !inline && 'mt-1.5 border-t border-hairline pt-2.5 pb-1.5')}
         onClick={() => {
           close();
           onLogOut();
         }}
       >
+        {!inline && (
+          <span aria-hidden className='w-8 shrink-0 text-center'>
+            →
+          </span>
+        )}
         log out
       </Button>
     </div>
   );
   if (inline) return projects;
   return (
-    <GenericPopover
-      open={open}
-      onOpenChange={(v) => {
-        setOpen(v);
-        if (!v) return;
-        want();
-        if (list.isStale && !list.isFetching && list.data) void list.refetch();
-      }}
-      noTail
-      className='w-96 border-borderColor shadow-none'
-      triggerProps={{
-        className:
-          'group flex min-w-0 max-w-52 cursor-pointer items-center gap-2 px-2.5 py-1 text-textBaseSize',
-        onPointerEnter: want,
-        onFocus: want,
-      }}
-      contentProps={{
-        align: 'center',
-        sideOffset: 10,
-        'aria-label': 'projects and profile',
-      }}
-      openElement={() => (
-        <>
-          <WorkspaceAvatar size={24} preview={preview} />
-          <span className='min-w-0 truncate font-bold group-hover:underline'>{name}</span>
+    <div className='flex min-w-0 max-w-52 items-center'>
+      <Link
+        ref={home}
+        to={ROUTES.main}
+        onClick={close}
+        aria-label={`home, ${name || slug}`}
+        className='group flex h-10 min-w-0 items-center gap-2 pl-2.5'
+      >
+        <WorkspaceAvatar size={24} preview={preview} />
+        <span className='truncate font-bold group-hover:underline'>{name || slug}</span>
+      </Link>
+      <GenericPopover
+        open={open}
+        onOpenChange={(v) => {
+          setOpen(v);
+          if (!v) return;
+          // Radix anchors to the chevron. Centre the panel under the entire project switch.
+          setMenuOffset(-(home.current?.offsetWidth ?? 0) / 2);
+          want();
+          if (list.isStale && !list.isFetching && list.data) void list.refetch();
+        }}
+        noTail
+        className='w-64 border-borderColor shadow-none [&>div]:max-h-[calc(var(--radix-popper-available-height)-1rem)]'
+        triggerProps={{
+          className: 'group grid size-9 shrink-0 cursor-pointer place-items-center hover:bg-pageBg',
+          'aria-label': 'projects and profile',
+          title: 'projects and profile',
+          onPointerEnter: want,
+          onFocus: want,
+        }}
+        contentProps={{
+          align: 'center',
+          style: { left: menuOffset },
+          sideOffset: 10,
+          'aria-label': 'projects and profile',
+        }}
+        openElement={() => (
           <ChevronDownIcon
             aria-hidden
             className='size-3 flex-none opacity-60 motion-safe:transition-transform group-data-[state=open]:rotate-180'
           />
-        </>
-      )}
-    >
-      <div className='workspace-projects grid grid-cols-[7rem_minmax(0,1fr)] gap-4 p-1'>
-        <Link
-          to={ROUTES.me}
-          onClick={close}
-          className='group flex flex-col items-center justify-between gap-2'
-        >
-          <WorkspaceAvatar size={112} preview={preview} />
-          <span className='flex h-8 w-full items-center justify-between px-1 group-hover:underline'>
-            my profile <span aria-hidden>↗</span>
-          </span>
-        </Link>
-        {projects}
-      </div>
-    </GenericPopover>
+        )}
+      >
+        <div className='workspace-projects'>
+          <Link
+            to={ROUTES.me}
+            onClick={close}
+            className={cn(row, PRESS, 'mb-1.5 border-b border-hairline pt-1.5 pb-3')}
+          >
+            <WorkspaceAvatar size={32} preview={preview} />
+            <span className='flex min-w-0 flex-1 flex-col gap-0.5'>
+              <span>my profile</span>
+              <WorkspaceTag />
+            </span>
+            <span aria-hidden className='w-4 text-center'>
+              ↗
+            </span>
+          </Link>
+          {projects}
+        </div>
+      </GenericPopover>
+    </div>
   );
 }

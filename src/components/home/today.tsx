@@ -7,7 +7,7 @@ import type { Task } from 'components/managers/tasks/api/types';
 import { tasksKeys } from 'components/managers/tasks/hooks/useTasks';
 import { inboxHref, inboxWhat, useInbox } from 'components/managers/tasks/inbox/inbox-data';
 import { taskPath } from 'components/managers/tasks/utils/task-path';
-import { usePeopleDirectory } from 'components/people/directory';
+import { personTag, usePeopleDirectory } from 'components/people/directory';
 import { cn } from 'lib/utility';
 import { useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -144,7 +144,7 @@ export function TodayOverview({ me, className }: { me: string; className?: strin
         <Column title='since yesterday' count={recent.length}>
           {recent.map((i) => (
             <Line key={`${i.kind}-${i.id}`} to={inboxHref(i)} ticker={i.taskTicker}>
-              {who(i.actor).label} {inboxWhat(i)}
+              {personTag(who(i.actor))} {inboxWhat(i)}
             </Line>
           ))}
         </Column>

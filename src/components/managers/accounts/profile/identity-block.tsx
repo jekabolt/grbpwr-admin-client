@@ -10,7 +10,6 @@ import { readAuthToken } from 'api/auth-headers';
 import type { GetMyProfileResponse, MyProfile } from 'api/proto-http/auth';
 import { errMessage } from 'components/auth/api-error';
 import { tokenClaims } from 'components/auth/verify';
-import { usePictureDoor } from 'components/managers/library/picker/picture-door';
 import { goodUsername, normalUsername, refusalOf } from 'components/welcome/model';
 import { useSnackBarStore } from 'lib/stores/store';
 import { cn } from 'lib/utility';
@@ -23,7 +22,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Avatar, Button, Input, Section, TrashIcon, useDoneFlash } from 'ui';
+import { Avatar, Close, Input, Section, useDoneFlash } from 'ui';
 import {
   type NameField,
   type Names,
@@ -58,9 +57,6 @@ function AvatarRow({
   selected,
   pending,
   onReset,
-  bad,
-  onPick,
-  onBad,
   onRemove,
 }: {
   src: string;
@@ -69,104 +65,43 @@ function AvatarRow({
   selected?: number;
   pending: boolean;
   onReset: () => void;
-  bad: boolean;
-  onPick: (base64: string, preview: string) => void;
-  onBad: () => void;
   onRemove: () => void;
 }) {
-  // On a team address the upload action opens the library window
-  // without a library right it is the plain file of before. A drop anywhere in the window sets
-  // the avatar too (lib/file-drop, through the same door).
-  const door = usePictureDoor({
-    label: 'avatar',
-    enabled: !pending && selected === undefined,
-    onPicked: (read) => onPick(read.base64, read.preview),
-    onBad,
-  });
   const id = selected ?? savedMonster(src);
   const photo = src && id === undefined;
-  const uploadClass = 'h-11 min-w-0 px-3 md:h-9 max-[22.5rem]:px-1.5 whitespace-nowrap';
+  const action = selected !== undefined ? 'reset preview' : 'remove avatar';
   return (
     <div className='flex w-full items-center gap-4 max-[22.5rem]:gap-3'>
-      <div className='flex size-26 shrink-0 items-center justify-center max-[22.5rem]:size-22 [&>*]:max-h-full [&>*]:max-w-full'>
+      <div className='group relative flex size-26 shrink-0 items-center justify-center max-[22.5rem]:size-22 [&>*]:max-h-full [&>*]:max-w-full [&_svg]:max-h-full [&_svg]:max-w-full'>
         {photo ? (
           <Avatar src={src} name={identity} size={104} />
         ) : (
           <PatternFace {...(id === undefined ? patternFor(identity) : monster(id))} size={104} />
         )}
+        {(src || selected !== undefined) && (
+          <Close
+            size='sm'
+            type='button'
+            aria-label={action}
+            title={action}
+            className='absolute top-0 right-0 size-5 bg-bgColor text-reading hover:bg-textColor hover:text-bgColor hover:no-underline motion-safe:transition-opacity [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover:!opacity-100 focus-visible:!opacity-100'
+            disabled={pending}
+            onClick={selected !== undefined ? onReset : onRemove}
+          />
+        )}
       </div>
-      <div className='flex min-w-0 flex-1 flex-col items-start gap-3 md:flex-row md:items-center md:justify-between'>
-        <div className='flex w-full min-w-0 flex-col gap-1'>
-          <span className='truncate font-bold'>{displayName || identity}</span>
-          <span className='truncate text-labelColor'>
-            {selected !== undefined
-              ? 'avatar preview'
-              : displayName && !identity.includes('@')
-                ? '@' + identity
-                : 'current avatar'}
-          </span>
-        </div>
-        <div className='flex shrink-0 items-center gap-2'>
-          {selected !== undefined ? (
-            <Button
-              className={uploadClass}
-              variant='secondary'
-              disabled={pending}
-              onClick={onReset}
-            >
-              reset preview
-            </Button>
-          ) : (
-            <>
-              {door.library ? (
-                <Button
-                  variant='secondary'
-                  className={uploadClass}
-                  aria-invalid={bad || undefined}
-                  disabled={pending || door.busy}
-                  onClick={door.open}
-                >
-                  upload photo
-                </Button>
-              ) : (
-                <label
-                  className={cn(
-                    uploadClass,
-                    'relative flex cursor-pointer items-center border border-borderColor hover:border-textColor focus-within:font-bold',
-                  )}
-                >
-                  upload photo
-                  <input
-                    type='file'
-                    accept='image/png,image/jpeg'
-                    aria-label='upload photo'
-                    disabled={pending || door.busy}
-                    aria-invalid={bad || undefined}
-                    className='pointer-events-none absolute size-px opacity-0'
-                    onChange={(e) => {
-                      door.pickFile(e.target.files?.[0]);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
-              )}
-              {src && (
-                <Button
-                  variant='secondary'
-                  aria-label='remove avatar'
-                  title='remove avatar'
-                  className='!grid size-11 place-items-center md:size-9'
-                  disabled={pending}
-                  onClick={onRemove}
-                >
-                  <TrashIcon width={16} height={16} aria-hidden />
-                </Button>
-              )}
-            </>
-          )}
-        </div>
+      <div className='flex min-w-0 flex-1 flex-col gap-1'>
+        <span className='truncate font-bold'>
+          {displayName || (identity.includes('@') ? identity : '@' + identity)}
+        </span>
+        <span className='truncate text-labelColor'>
+          {selected !== undefined
+            ? 'avatar preview'
+            : displayName && !identity.includes('@')
+              ? '@' + identity
+              : 'current avatar'}
+        </span>
       </div>
-      {door.window}
     </div>
   );
 }
@@ -176,7 +111,9 @@ export function ProfileIdentity({
   handle,
   mailOpen,
   onMailOpen,
+  children,
 }: {
+  children: ReactNode;
   profile: MyProfile;
   handle: string;
   mailOpen: boolean;
@@ -369,14 +306,6 @@ export function ProfileIdentity({
             pending={pending}
             onReset={() => select(undefined)}
             src={shownAvatar}
-            bad={!!notes.avatar}
-            onPick={(base64, p) => {
-              setNotes((n) => ({ ...n, avatar: '' }));
-              setPic(p);
-              setSentPic(base64);
-              void queue.current!.avatar(base64);
-            }}
-            onBad={() => setNotes((n) => ({ ...n, avatar: 'bad avatar' }))}
             onRemove={() => {
               setNotes((n) => ({ ...n, avatar: '' }));
               setPic('');
@@ -387,6 +316,15 @@ export function ProfileIdentity({
           {notes.avatar && <Note bad>{notes.avatar}</Note>}
         </div>
         <MonsterPicker
+          bad={!!notes.avatar}
+          onPick={(base64, p) => {
+            setNotes((n) => ({ ...n, avatar: '' }));
+            select(undefined);
+            setPic(p);
+            setSentPic(base64);
+            void queue.current!.avatar(base64);
+          }}
+          onBad={() => setNotes((n) => ({ ...n, avatar: 'bad avatar' }))}
           selected={selected}
           saved={
             selected === undefined && flashes.avatar.on && queue.current.avatarSavedShown(sentPic)
@@ -462,6 +400,7 @@ export function ProfileIdentity({
             <EmailAdd open={mailOpen} onOpen={onMailOpen} />
           )}
         </Line>
+        {children}
       </div>
     </Section>
   );

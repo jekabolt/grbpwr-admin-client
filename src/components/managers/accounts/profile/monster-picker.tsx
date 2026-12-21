@@ -1,57 +1,81 @@
 import { monster, dealMonsters } from 'components/people/monsters';
 import { PatternFace } from 'components/people/pattern-face';
+import { usePictureDoor } from 'components/managers/library/picker/picture-door';
 import { cn } from 'lib/utility';
 import { useState } from 'react';
-import { Button, Text } from 'ui';
+import { Button, PLACEHOLDER_SURFACE, placeholderClass } from 'ui';
 
 export function MonsterPicker({
+  bad,
+  onPick,
+  onBad,
   selected,
   pending,
   saved,
   onSelect,
   onSave,
 }: {
+  bad: boolean;
+  onPick: (base64: string, preview: string) => void;
+  onBad: () => void;
   selected?: number;
   pending: boolean;
   saved: boolean;
   onSelect: (id?: number) => void;
   onSave: () => void;
 }) {
-  const [history, setHistory] = useState(() => [dealMonsters()]);
-  const [index, setIndex] = useState(0);
-  const shuffle = () => {
-    const next = [...history, dealMonsters(history.flat())].slice(-12);
-    setHistory(next);
-    setIndex(next.length - 1);
-  };
+  const door = usePictureDoor({
+    label: 'avatar',
+    enabled: !pending,
+    onPicked: (read) => onPick(read.base64, read.preview),
+    onBad,
+  });
+  const tile = cn(
+    placeholderClass({ dashed: true, tone: bad ? 'error' : 'default' }),
+    'relative !flex aspect-square w-full min-w-0 cursor-pointer bg-bgColor transition-colors hover:border-textColor hover:text-textColor focus-within:border-textColor',
+  );
+  const upload = (
+    <span className={cn(placeholderClass({ part: 'plate' }), 'whitespace-nowrap leading-4')}>
+      + photo
+    </span>
+  );
+  const [cards, setCards] = useState(() => dealMonsters());
+  const shuffle = () => setCards(dealMonsters(cards));
   return (
-    <div className='flex min-w-0 flex-col gap-2'>
-      <div className='flex items-center justify-between'>
-        <Text component='span'>choose a monster</Text>
-        <div className='flex items-center tabular-nums'>
-          <Button
-            className='size-8 max-md:size-11'
-            aria-label='previous monsters'
-            disabled={!index}
-            onClick={() => setIndex(index - 1)}
-          >
-            ←
-          </Button>
-          <span className='text-labelColor' aria-live='polite'>
-            {index + 1} / {history.length}
-          </span>
-          <Button
-            className='size-8 max-md:size-11'
-            aria-label='next monsters'
-            disabled={index === history.length - 1}
-            onClick={() => setIndex(index + 1)}
-          >
-            →
-          </Button>
-        </div>
-      </div>
+    <div className='flex min-w-0 flex-col gap-2 pt-2'>
       <div className='grid grid-cols-4 gap-2 md:grid-cols-8' role='group' aria-label='monsters'>
-        {history[index].map((id) => {
+        {door.library ? (
+          <Button
+            type='button'
+            className={tile}
+            style={PLACEHOLDER_SURFACE}
+            aria-label='upload photo'
+            aria-busy={door.busy || undefined}
+            title='upload photo'
+            aria-invalid={bad || undefined}
+            disabled={pending || door.busy}
+            onClick={door.open}
+          >
+            {upload}
+          </Button>
+        ) : (
+          <label className={tile} style={PLACEHOLDER_SURFACE} title='upload photo'>
+            {upload}
+            <input
+              type='file'
+              accept='image/png,image/jpeg'
+              aria-label='upload photo'
+              disabled={pending || door.busy}
+              aria-invalid={bad || undefined}
+              className='pointer-events-none absolute size-px opacity-0'
+              onChange={(e) => {
+                door.pickFile(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
+          </label>
+        )}
+        {cards.map((id) => {
           const face = monster(id);
           const active = selected === id;
           return (
@@ -63,7 +87,7 @@ export function MonsterPicker({
               disabled={pending}
               onClick={() => onSelect(active ? undefined : id)}
               className={cn(
-                'relative aspect-square cursor-pointer bg-pageBg p-1 [&>svg]:size-full motion-safe:[&>svg]:transition-transform hover:[&>svg]:scale-105',
+                'relative aspect-square w-full min-w-0 cursor-pointer bg-pageBg [&>svg]:absolute [&>svg]:inset-0 [&>svg]:size-full [&>svg]:p-1 motion-safe:[&>svg]:transition-transform hover:[&>svg]:scale-105',
                 active && 'ring-1 ring-inset ring-textColor',
               )}
             >
@@ -80,6 +104,7 @@ export function MonsterPicker({
           );
         })}
       </div>
+      {door.window}
       <div className='grid grid-cols-2 gap-2'>
         <Button variant='secondary' className='h-11 md:h-9' disabled={pending} onClick={shuffle}>
           shuffle

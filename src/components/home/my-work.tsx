@@ -22,15 +22,15 @@ import { tasksService } from 'components/managers/tasks/api/tasksService';
 import { emptyFormValues, type TaskFormValues } from 'components/managers/tasks/api/types';
 import { TaskCreateModal } from 'components/managers/tasks/components/task-create-modal';
 import { tasksKeys, useTaskBoards } from 'components/managers/tasks/hooks/useTasks';
-import { ROUTES, SECTION } from 'constants/routes';
+import { HOME_INBOX, HOME_INBOX_HASH, ROUTES, SECTION } from 'constants/routes';
 import { findInDictionary } from 'lib/features/findInDictionary';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { cn } from 'lib/utility';
 import { featureOn } from 'lib/workspace/features';
 import { useWorkspace } from 'lib/workspace/use-workspace';
-import { useMemo, useState, type ReactNode } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { AddDoor, Button, EmptyCell, Loader, Section } from 'ui';
+import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { AddDoor, Button, EmptyCell, Loader, Section, ViewSwitch } from 'ui';
 import {
   agoWord,
   dueWord,
@@ -45,6 +45,7 @@ import {
 import { usePeopleDirectory } from 'components/people/directory';
 import { PatternsHome } from 'components/managers/page/components/PatternProjectsSection';
 import { taskPath } from 'components/managers/tasks/utils/task-path';
+import { InboxFeed } from 'components/managers/tasks/inbox/inbox-page';
 import { TodayOverview } from './today';
 
 const TASK_STATUS: Record<string, string> = {
@@ -472,7 +473,33 @@ function RecentFiles({ me, className }: { me: string; className: string }) {
   );
 }
 
+function WorkspaceActivity({ me }: { me: string }) {
+  const { hash } = useLocation();
+  const navigate = useNavigate();
+  const inbox = hash === HOME_INBOX_HASH;
+  return (
+    <div className='min-w-0 lg:col-span-2'>
+      <ViewSwitch<'overview' | 'inbox'>
+        label='workspace activity'
+        value={inbox ? 'inbox' : 'overview'}
+        options={[
+          { value: 'overview', label: 'overview' },
+          { value: 'inbox', label: 'inbox' },
+        ]}
+        onChange={(view) => navigate(view === 'inbox' ? HOME_INBOX : ROUTES.main)}
+        className='mb-2 flex w-full [&>[role=radio]]:h-10 [&>[role=radio]]:flex-1 [&>[role=radio]]:justify-center [&>[role=radio]]:text-textBaseSize [&>[role=radio]]:normal-case [&>[role=radio]]:tracking-normal lg:w-fit lg:[&>[role=radio]]:h-8 lg:[&>[role=radio]]:min-w-28'
+      />
+      {inbox ? <InboxFeed /> : <TodayOverview me={me} />}
+    </div>
+  );
+}
+
 export default function MyWork() {
+  const { key } = useLocation();
+  // Repeated taps on the active destination also bring the first block back into view.
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [key]);
   const { canRead, canWrite, account, homeRoute } = usePermissions();
   const { workspace, readOnly } = useWorkspace();
   const me = account?.username ?? '';
@@ -485,7 +512,7 @@ export default function MyWork() {
   const col = 'flex min-w-0 flex-col gap-gutter max-lg:contents';
   return (
     <div className='grid grid-cols-1 items-start gap-gutter lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]'>
-      {blocks.has('tasks') && <TodayOverview me={me} className='min-w-0 lg:col-span-2' />}
+      {blocks.has('tasks') && <WorkspaceActivity me={me} />}
       {blocks.has('recent') && (
         <div className='min-w-0 lg:col-span-2'>
           <PatternsHome />
