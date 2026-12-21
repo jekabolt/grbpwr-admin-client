@@ -488,12 +488,6 @@ export const ADMIN_GROUP: NavGroup = {
       feature: FEATURE.settings,
     },
     {
-      label: 'dictionaries',
-      route: ROUTES.dictionaries,
-      section: SECTION.settings,
-      feature: FEATURE.core,
-    },
-    {
       label: 'shipping',
       route: ROUTES.shipping,
       section: SECTION.shipping,
@@ -510,6 +504,17 @@ export const ADMIN_GROUP: NavGroup = {
     // server refuses every team sign-in with console_only), so a team never draws it.
   ],
 };
+
+// Screens with an address and an access rule but no door: not in the menu, not in search, never
+// a landing page. The route guards read them next to the nav items.
+export const UNLISTED_ITEMS: NavItem[] = [
+  {
+    label: 'dictionaries',
+    route: ROUTES.dictionaries,
+    section: SECTION.settings,
+    feature: FEATURE.core,
+  },
+];
 
 // Flattened list of every destination, in nav order. Retained for RBAC landing-route
 // resolution (usePermissions().homeRoute picks the first item an account can read).

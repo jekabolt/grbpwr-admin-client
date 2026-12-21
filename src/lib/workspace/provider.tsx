@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { adminService } from 'api/api';
 import { accountsKeys } from 'components/managers/accounts/utils/hooks';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
-import { NAV_GROUPS, ADMIN_GROUP, ROUTES } from 'constants/routes';
+import { NAV_GROUPS, ADMIN_GROUP, ROUTES, UNLISTED_ITEMS } from 'constants/routes';
 import { rememberLastTeam } from 'components/auth/last-team';
 import { currentHost, isLekaloHost } from 'lib/host';
 import { useSnackBarStore } from 'lib/stores/store';
@@ -14,7 +14,7 @@ import { FEATURE, featureForPath, featureOn } from './features';
 import { PaperBrandProvider } from './paper-brand-context';
 import { useWorkspace } from './use-workspace';
 
-const NAV_ITEMS = [...NAV_GROUPS, ADMIN_GROUP].flatMap((g) => g.items);
+const NAV_ITEMS = [...[...NAV_GROUPS, ADMIN_GROUP].flatMap((g) => g.items), ...UNLISTED_ITEMS];
 const LIVE = isLekaloHost();
 
 /**

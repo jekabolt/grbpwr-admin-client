@@ -83,12 +83,24 @@ describe('featureForPath', () => {
 
 describe('core nav items', () => {
   it('keeps accounts and dictionaries on whatever the team switches', async () => {
-    const { ADMIN_GROUP } = await import('constants/routes');
-    const core = ADMIN_GROUP.items.filter(
+    const { ADMIN_GROUP, UNLISTED_ITEMS } = await import('constants/routes');
+    const core = [...ADMIN_GROUP.items, ...UNLISTED_ITEMS].filter(
       (i) => i.label === 'accounts' || i.label === 'dictionaries',
     );
     expect(core).toHaveLength(2);
     for (const item of core) expect(featureOn(ws([]), item.feature)).toBe(true);
+  });
+  it('has no door to dictionaries: no menu, no search, no landing', async () => {
+    const { NAV_GROUPS, ADMIN_GROUP, SIDE_BAR_ITEMS, UNLISTED_ITEMS, ROUTES } = await import(
+      'constants/routes'
+    );
+    const listed = [...NAV_GROUPS, ADMIN_GROUP].flatMap((g) => g.items);
+    expect(listed.some((i) => i.route === ROUTES.dictionaries)).toBe(false);
+    expect(SIDE_BAR_ITEMS.some((i) => i.route === ROUTES.dictionaries)).toBe(false);
+    // the address keeps its access rule
+    expect(accessForPath('/dictionaries', [...listed, ...UNLISTED_ITEMS])?.section).toBe(
+      'settings',
+    );
   });
 });
 

@@ -1,5 +1,5 @@
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
-import { ADMIN_GROUP, NAV_GROUPS, ROUTES } from 'constants/routes';
+import { ADMIN_GROUP, NAV_GROUPS, ROUTES, UNLISTED_ITEMS } from 'constants/routes';
 import { type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Placeholder, Section } from 'ui';
@@ -7,9 +7,10 @@ import { accessForPath } from './features';
 
 // `/main` decides for itself (index.tsx AnalyticsHome): my work on a team host, else analytics or
 // the first readable section
-const NAV_ITEMS = [...NAV_GROUPS, ADMIN_GROUP]
-  .flatMap((g) => g.items)
-  .filter((i) => i.route !== ROUTES.main);
+const NAV_ITEMS = [
+  ...[...NAV_GROUPS, ADMIN_GROUP].flatMap((g) => g.items),
+  ...UNLISTED_ITEMS,
+].filter((i) => i.route !== ROUTES.main);
 
 /**
  * A section the person cannot read (a zone off, a section right taken away, a super-only screen)
