@@ -23,7 +23,7 @@ export default function LandingPreview({ signedIn }: { signedIn: boolean }) {
   const [print, setPrint] = useState<Print>(initialPrint);
   const [revised, setRevised] = useState(false);
   return (
-    <PublicSite home='/dev/landing' signedIn={signedIn}>
+    <PublicSite signedIn={signedIn}>
       <Landing signedIn={signedIn}>
         <div className='lk-preview' id='production-workflow'>
           <nav aria-label='Explore the sample shirt'>
