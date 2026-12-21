@@ -74,8 +74,11 @@
   opacity: 1;
   transition-delay: 100ms;
 }
-.workspace-page {
+.workspace-menu[data-open='false'] .workspace-page,
+.workspace-menu[data-open='true'] .workspace-toggle {
   margin-left: var(--home-width);
+}
+.workspace-page {
   transition:
     transform var(--duration) var(--travel),
     border-color 100ms;
