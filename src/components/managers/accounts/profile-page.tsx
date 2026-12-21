@@ -7,7 +7,7 @@ import { type MouseEvent, useId, useLayoutEffect, useRef, useState } from 'react
 import { Button, GroupLabel, Loader, Section, SectionStack, Text } from 'ui';
 import { SpecialtiesField } from './components/specialties-field';
 import { ProfileDelete } from './profile/delete-block';
-import { AvatarRow, ProfileIdentity } from './profile/identity-block';
+import { ProfileIdentity } from './profile/identity-block';
 import { useMyProfile } from './profile/parts';
 import { ProfileSessions } from './profile/sessions-block';
 import { ProfileSignIn } from './profile/sign-in-block';
@@ -72,7 +72,10 @@ function ProfileSections({
                   }}
                 >
                   {section}
-                  <span aria-hidden className='text-reading leading-none'>
+                  <span
+                    aria-hidden
+                    className='-mr-3 flex w-11 justify-center text-reading leading-none md:mr-0 md:w-[1.625rem]'
+                  >
                     {open ? '−' : '+'}
                   </span>
                 </Button>
@@ -82,7 +85,10 @@ function ProfileSections({
                 role='region'
                 aria-labelledby={panel + '-heading'}
                 hidden={!open}
-                className='mx-3.5 border-t border-hairline py-4 max-[22rem]:mx-3 sm:mx-4'
+                className={cn(
+                  'mx-3.5 max-[22rem]:mx-3 sm:mx-4',
+                  section === 'profile' ? 'pb-4' : 'pb-2',
+                )}
               >
                 {/* Preserve autosave errors and the avatar selection, but clear password drafts. */}
                 {section === 'profile' && (
@@ -95,11 +101,6 @@ function ProfileSections({
                   >
                     {open && <ProfileSignIn profile={p} />}
                   </ProfileIdentity>
-                )}
-                {open && section !== 'profile' && (
-                  <div className='mb-4 border-b border-hairline pb-4'>
-                    <AvatarRow profile={p} handle={handle} />
-                  </div>
                 )}
                 {open && section === 'devices' && <ProfileSessions onSignedOut={onOut} />}
                 {open && section === 'teams' && (

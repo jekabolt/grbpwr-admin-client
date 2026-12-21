@@ -42,7 +42,7 @@ export function Line({
   return (
     <div
       className={cn(
-        'grid grid-cols-1 gap-1 border-hairline py-1.5 first:pt-0 md:grid-cols-[6rem_minmax(0,1fr)] md:items-center md:gap-3 [&+&]:border-t',
+        'grid grid-cols-1 gap-1 py-1.5 first:pt-0 last:pb-0 md:grid-cols-[6rem_minmax(0,1fr)] md:items-center md:gap-3',
         top && 'md:items-start',
       )}
     >

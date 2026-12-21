@@ -4,13 +4,9 @@ import type { ListMySessionsResponse } from 'api/proto-http/auth';
 import { errMessage } from 'components/auth/api-error';
 import { DotsMenu } from 'components/workspace/person-parts';
 import { useState } from 'react';
-import { Button, Close, GroupLabel, Loader } from 'ui';
+import { Button, Close, Loader } from 'ui';
 import { deviceWord, serverWord, sessionWord, shownDevices } from './model';
-import { ActLine, mySessionsKey, Note, Quiet, useMySessions } from './parts';
-
-// The `devices` tab of variant C: `chrome · macos` | `ip · 2h ago` / `this device` | ×. Five
-// rows, then `show all`. The ⋯ above the rows: `sign out others`, `sign out everywhere` (this device
-// too: the others end, then this token's chain, then the login).
+import { mySessionsKey, Note, useMySessions } from './parts';
 
 export function ProfileSessions({ onSignedOut }: { onSignedOut: () => void }) {
   const qc = useQueryClient();
@@ -20,7 +16,10 @@ export function ProfileSessions({ onSignedOut }: { onSignedOut: () => void }) {
   const [all, setAll] = useState(false);
   const sessions = list.data?.sessions ?? [];
   const others = sessions.some((s) => !s.thisDevice);
-  const { shown, more } = shownDevices(sessions, all);
+  // Keep the current device and its session-wide actions visible before “show all”.
+  const current = sessions.find((session) => session.thisDevice);
+  const ordered = current ? [current, ...sessions.filter((s) => s !== current)] : sessions;
+  const { shown, more } = shownDevices(ordered, all);
 
   const drop = (keep: (key: string | undefined, me: boolean | undefined) => boolean) =>
     qc.setQueryData<ListMySessionsResponse>(mySessionsKey, (old) =>
@@ -56,70 +55,70 @@ export function ProfileSessions({ onSignedOut }: { onSignedOut: () => void }) {
   const refusedList = list.isError ? serverWord(errMessage(list.error)) : '';
   const note = refused || refusedList;
 
+  const menu = sessions.length > 1 && (
+    <DotsMenu
+      title='devices'
+      items={[
+        {
+          label: 'sign out others',
+          disabled: !others || !!busy,
+          onSelect: () =>
+            void run(
+              'others',
+              () => authService.RevokeMyOtherSessions({}),
+              () => drop((_, me) => !!me),
+            ),
+        },
+        { label: 'sign out everywhere', disabled: !!busy, onSelect: everywhere },
+      ]}
+    />
+  );
+
   return (
     <>
-      {(note || sessions.length > 1) && (
-        <GroupLabel
-          flush
-          action={
-            <span className='flex items-center gap-3'>
-              {note && <Note bad>{note}</Note>}
-              {sessions.length > 1 && (
-                <DotsMenu
-                  title='devices'
-                  items={[
-                    {
-                      label: 'sign out others',
-                      disabled: !others || !!busy,
-                      onSelect: () =>
-                        void run(
-                          'others',
-                          () => authService.RevokeMyOtherSessions({}),
-                          () => drop((_, me) => !!me),
-                        ),
-                    },
-                    { label: 'sign out everywhere', disabled: !!busy, onSelect: everywhere },
-                  ]}
-                />
-              )}
-            </span>
-          }
-        >
-          {''}
-        </GroupLabel>
-      )}
+      {note && <Note bad>{note}</Note>}
+      {!list.isLoading && !note && !sessions.length && <Note>no devices</Note>}
       {list.isLoading ? (
         <Loader />
       ) : (
         <div className='flex flex-col'>
           {shown.map((s, i) => (
-            <ActLine
-              key={s.key || i}
-              kind='device'
-              label={deviceWord(s)}
-              value={<Quiet>{sessionWord(s)}</Quiet>}
-              actions={
-                s.thisDevice ? undefined : (
-                  <Close
-                    size='sm'
-                    aria-label='sign out device'
-                    disabled={!!busy}
-                    onClick={() =>
-                      void run(
-                        s.key ?? '',
-                        () => authService.RevokeMySession({ key: s.key }),
-                        () => drop((k) => k !== s.key),
-                      )
-                    }
-                  />
-                )
-              }
-            />
+            <div key={s.key || i} className='flex min-h-11 items-center gap-2'>
+              <div className='grid min-w-0 flex-1 md:grid-cols-[10rem_minmax(0,1fr)] md:gap-3'>
+                <span className='truncate'>{deviceWord(s)}</span>
+                <span className='break-words text-labelColor max-md:text-micro'>
+                  {sessionWord(s)}
+                </span>
+              </div>
+              <div className='-mr-3 flex shrink-0 items-center md:mr-0'>
+                {(s.thisDevice || (!current && i === 0)) && menu}
+                {!s.thisDevice && (
+                  <span className='flex size-11 items-center justify-center md:size-[1.625rem]'>
+                    <Close
+                      size='sm'
+                      className='text-textBaseSize hover:no-underline'
+                      aria-label='sign out device'
+                      disabled={!!busy}
+                      onClick={() =>
+                        void run(
+                          s.key ?? '',
+                          () => authService.RevokeMySession({ key: s.key }),
+                          () => drop((k) => k !== s.key),
+                        )
+                      }
+                    />
+                  </span>
+                )}
+              </div>
+            </div>
           ))}
           {more && (
             <div className='flex pt-1.5'>
-              <Button variant='underline' onClick={() => setAll(true)}>
-                show all
+              <Button
+                className='flex h-11 w-full items-center justify-between text-labelColor'
+                onClick={() => setAll(true)}
+              >
+                show all <span aria-hidden>↓</span>
               </Button>
             </div>
           )}

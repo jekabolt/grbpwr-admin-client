@@ -50,10 +50,10 @@ const namesOf = (p: MyProfile, handle: string): Names => ({
   username: p.publicUsername || handle,
 });
 
-export function AvatarRow({
+function AvatarRow({
   profile,
   handle,
-  src = profile.avatarUrl ?? '',
+  src,
   selected,
   pending,
   onReset,
@@ -61,11 +61,11 @@ export function AvatarRow({
 }: {
   profile: MyProfile;
   handle: string;
-  src?: string;
+  src: string;
   selected?: number;
-  pending?: boolean;
-  onReset?: () => void;
-  onRemove?: () => void;
+  pending: boolean;
+  onReset: () => void;
+  onRemove: () => void;
 }) {
   const displayName = [profile.firstName, profile.lastName].filter(Boolean).join(' ');
   const identity = profile.publicUsername || handle || profile.email || 'me';
@@ -80,7 +80,7 @@ export function AvatarRow({
         ) : (
           <PatternFace {...(id === undefined ? patternFor(identity) : monster(id))} size={104} />
         )}
-        {onRemove && (src || selected !== undefined) && (
+        {(src || selected !== undefined) && (
           <Close
             size='sm'
             type='button'
@@ -303,7 +303,7 @@ export function ProfileIdentity({
   return (
     <>
       <div className='flex flex-col gap-2'>
-        <div ref={portrait} className='border-b border-hairline pb-4'>
+        <div ref={portrait}>
           <AvatarRow
             profile={profile}
             selected={selected}
@@ -343,7 +343,7 @@ export function ProfileIdentity({
           onSave={() => void saveMonster()}
         />
       </div>
-      <div className='mt-5 flex min-w-0 flex-col border-t border-hairline pt-4'>
+      <div className='mt-4 flex min-w-0 flex-col'>
         <Line label='first name'>
           <Saved
             note={notes.firstName}
