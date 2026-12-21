@@ -68,6 +68,8 @@ function CutDrawing({ pieces }: Pick<Study, 'pieces'>) {
   function lift(event: PointerEvent<SVGGElement>, piece: Piece) {
     const svg = event.currentTarget.ownerSVGElement;
     if (!svg || !event.isPrimary || event.button !== 0) return;
+    // WebKit can start selecting page text once the pointer leaves the SVG.
+    event.preventDefault();
     const point = xy(svg, event.clientX, event.clientY);
     pointer.current = {
       piece: piece.id,
