@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Input, Section } from 'ui';
 
@@ -32,7 +32,18 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
   const [themeColor] = useState(() =>
     getComputedStyle(document.documentElement).getPropertyValue('--color-highlightColor').trim(),
   );
+  const hero = useRef<HTMLElement>(null);
+  const [heroVisible, setHeroVisible] = useState(true);
   const [atTop, setAtTop] = useState(true);
+
+  useEffect(() => {
+    const section = hero.current;
+    if (!section) return;
+    // Keep the browser tint until the hero has scrolled past the top edge.
+    const observer = new IntersectionObserver(([entry]) => setHeroVisible(entry.isIntersecting));
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const syncTop = () => setAtTop(window.scrollY <= 0);
@@ -51,14 +62,14 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
 
   return (
     <main>
-      <section className='lk-pattern-hero' aria-labelledby='lk-title'>
-        {atTop && (
+      <section ref={hero} className='lk-pattern-hero' aria-labelledby='lk-title'>
+        {heroVisible && (
           <>
             <meta name='theme-color' content={themeColor} />
             <div className='lk-hero-edge lk-hero-edge-top' aria-hidden='true' />
-            <div className='lk-hero-edge lk-hero-edge-bottom' aria-hidden='true' />
           </>
         )}
+        {atTop && <div className='lk-hero-edge lk-hero-edge-bottom' aria-hidden='true' />}
         <div className='lk-pattern-hero-copy'>
           <h1 id='lk-title'>
             <span>From tech card</span> <span>to production.</span>
