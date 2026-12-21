@@ -86,32 +86,37 @@ export function WorkspaceMenu({
           if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) close();
         }}
       >
-        <Link to={ROUTES.me} className='workspace-portrait' aria-label='my profile' onClick={close}>
+        <Link
+          to={ROUTES.me}
+          inert={!open}
+          className='workspace-portrait'
+          aria-label='my profile'
+          onClick={close}
+        >
           <span className='workspace-face'>
             <WorkspaceAvatar size={120} preview={preview} />
           </span>
         </Link>
+        <Link
+          className='workspace-name group text-left leading-4.5'
+          to={ROUTES.main}
+          inert={!open}
+          aria-label={`home, ${name || slug}`}
+          onClick={close}
+        >
+          <span className='block truncate font-bold group-hover:underline'>{name || slug}</span>
+          <span className='workspace-role block truncate text-labelColor'>
+            {readOnly ? 'read only' : <WorkspaceTag />}
+          </span>
+        </Link>
         <div className='flex h-11.5 items-center pr-1.5'>
-          <Link
-            className='workspace-home group'
-            to={ROUTES.main}
-            aria-label={`home, ${name || slug}`}
-            onClick={close}
-          >
-            <span className='workspace-name text-left leading-4.5'>
-              <span className='block truncate font-bold group-hover:underline'>{name || slug}</span>
-              <span className='workspace-role block truncate text-labelColor'>
-                {readOnly ? 'read only' : <WorkspaceTag />}
-              </span>
-            </span>
-          </Link>
           <Button
             ref={trigger}
             type='button'
             aria-expanded={open}
             aria-controls='workspace-navigation'
             aria-label={open ? 'close menu' : `open menu, ${name || slug}, ${title}`}
-            className='workspace-toggle !flex h-full min-w-0 flex-1 cursor-pointer items-center'
+            className='workspace-toggle !flex h-full min-w-0 flex-1 cursor-pointer items-center after:h-4 after:border-r after:border-hairline'
             onClick={() => {
               if (!open) setProjects(false);
               setOpen(!open);
@@ -127,7 +132,7 @@ export function WorkspaceMenu({
               </span>
             </span>
           </Button>
-          <div className='workspace-tools flex items-center before:h-4 before:border-l before:border-hairline'>
+          <div className='workspace-tools flex items-center'>
             <Button
               type='button'
               className='!grid size-11 cursor-pointer place-items-center hover:bg-pageBg'

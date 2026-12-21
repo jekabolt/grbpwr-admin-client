@@ -10,7 +10,6 @@
   touch-action: none;
 }
 .workspace-menu {
-  --portrait-width: 44px;
   --rail: 120px;
   --home-width: 112px;
   --gutter: 16px;
@@ -30,10 +29,6 @@
   left: 0;
   top: 0;
   z-index: 2;
-  width: var(--portrait-width);
-  height: 46px;
-}
-.workspace-menu[data-open='true'] .workspace-portrait {
   width: calc(11px + var(--rail));
   height: calc(11px + var(--rail));
 }
@@ -51,10 +46,10 @@
 .workspace-menu[data-open='true'] .workspace-face {
   transform: scale(1);
 }
-.workspace-home {
-  margin-left: var(--portrait-width);
-  flex: 0 0 calc(var(--home-width) - var(--portrait-width));
-  height: 100%;
+/* The collapsed menu button spans the entire row up to the tools. */
+.workspace-portrait[inert],
+.workspace-name[inert] {
+  pointer-events: none;
 }
 .workspace-name {
   position: absolute;
@@ -79,6 +74,10 @@
   opacity: 1;
   transition-delay: 100ms;
 }
+.workspace-menu[data-open='false'] .workspace-page,
+.workspace-menu[data-open='true'] .workspace-toggle {
+  margin-left: var(--home-width);
+}
 .workspace-page {
   transition:
     transform var(--duration) var(--travel),
@@ -87,7 +86,7 @@
 .workspace-tools {
   transition: transform var(--duration) var(--travel);
 }
-.workspace-menu[data-open='true'] .workspace-tools::before {
+.workspace-menu[data-open='true'] .workspace-toggle::after {
   border-color: transparent;
 }
 .workspace-menu[data-open='true'] .workspace-tools {
