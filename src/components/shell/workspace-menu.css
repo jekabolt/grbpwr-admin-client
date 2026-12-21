@@ -56,10 +56,6 @@
   flex: 0 0 calc(var(--home-width) - var(--portrait-width));
   height: 100%;
 }
-.workspace-home {
-  flex: 0 0 var(--home-width);
-  height: 100%;
-}
 .workspace-name {
   position: absolute;
   z-index: 1;
