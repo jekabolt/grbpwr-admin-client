@@ -7,9 +7,8 @@ type Drag = { pointer: number; x: number; y: number; roll: boolean; moved: boole
 
 // Keep the readout on the bottom registration line, clear of the moving body.
 function leaderPath(x: number, y: number) {
-  const turn = Math.max(311, x + 9);
-  const end = Math.max(350, turn + 25);
-  return `M${x} ${y} H${turn} Q${turn + 10} ${y} ${turn + 12} ${y + 16} L${end} 308 Q${end + 4} 344 ${end + 44} 344 H470`;
+  const turn = Math.max(320, x + 12);
+  return `M${x} ${y} H${turn} L${turn + 36} 344 H470`;
 }
 
 export function MannequinDrawing({

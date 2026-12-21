@@ -80,16 +80,20 @@ export async function loadMannequin({ name, heightMm }: Profile) {
     scene.add(key, new THREE.AmbientLight('rgb(165,153,255)', 1.8));
 
     const tape = new THREE.MeshBasicMaterial({ color: blue });
+    const inactiveTape = new THREE.MeshBasicMaterial({
+      color: blue,
+      transparent: true,
+      opacity: 0.6,
+    });
     const bands = rings.map(({ pointsM }) => {
       const curve = new THREE.CatmullRomCurve3(
         pointsM.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
         true,
       );
-      const guide = new THREE.TubeGeometry(curve, 128, height * 0.002, 6, true);
-      const selected = new THREE.TubeGeometry(curve, 128, height * 0.005, 6, true);
-      const mesh = new THREE.Mesh(guide, tape);
+      const geometry = new THREE.TubeGeometry(curve, 128, height * 0.0016, 6, true);
+      const mesh = new THREE.Mesh(geometry, tape);
       figure.add(mesh);
-      return { mesh, guide, selected };
+      return mesh;
     });
     let pending = 0;
     function draw() {
@@ -101,9 +105,9 @@ export async function loadMannequin({ name, heightMm }: Profile) {
     }
     const point = new THREE.Vector3();
     function highlight(index: number) {
-      bands.forEach(({ mesh, guide, selected }, i) => {
+      bands.forEach((mesh, i) => {
         mesh.visible = index >= 0;
-        mesh.geometry = i === index ? selected : guide;
+        mesh.material = i === index ? tape : inactiveTape;
       });
       invalidate();
       const ring = rings[index];
@@ -164,10 +168,8 @@ export async function loadMannequin({ name, heightMm }: Profile) {
     function dispose() {
       observer.disconnect();
       cancelAnimationFrame(pending);
-      bands.forEach(({ guide, selected }) => {
-        guide.dispose();
-        selected.dispose();
-      });
+      bands.forEach((mesh) => mesh.geometry.dispose());
+      inactiveTape.dispose();
       geometry.dispose();
       surface.dispose();
       grid.dispose();
