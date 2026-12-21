@@ -6,7 +6,7 @@ import { whiteboardKeys } from '../api/useWhiteboards';
 import { whiteboardService } from '../api/whiteboardService';
 import { resolveConnections, type BoardObject } from '../model/objects';
 
-export function useObjectDocument(board: WhiteboardDocument & {uuid: string}, writable: boolean) {
+export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, writable: boolean) {
   const qc = useQueryClient();
   const current = useRef(board.objects ?? []);
   const revision = useRef(board.revision ?? 0);
@@ -27,12 +27,19 @@ export function useObjectDocument(board: WhiteboardDocument & {uuid: string}, wr
     pending.current = pending.current.then(async () => {
       if (batch !== generation.current) return;
       try {
-        const {revision: saved, ...updated} = await whiteboardService.SaveWhiteboardDocument(board.uuid, objects, revision.current);
+        const { revision: saved, ...updated } = await whiteboardService.SaveWhiteboardDocument(
+          board.uuid,
+          objects,
+          revision.current,
+        );
         confirmed.current = objects;
         revision.current = saved;
-        qc.setQueryData(whiteboardKeys.document(board.uuid), {objects, revision: saved});
-        qc.setQueryData<Whiteboard>(whiteboardKeys.detail(board.uuid), row => row && {...row, ...updated});
-        void qc.invalidateQueries({queryKey: [...whiteboardKeys.all, 'list']});
+        qc.setQueryData(whiteboardKeys.document(board.uuid), { objects, revision: saved });
+        qc.setQueryData<Whiteboard>(
+          whiteboardKeys.detail(board.uuid),
+          (row) => row && { ...row, ...updated },
+        );
+        void qc.invalidateQueries({ queryKey: [...whiteboardKeys.all, 'list'] });
       } catch (error) {
         generation.current++;
         past.current = [];

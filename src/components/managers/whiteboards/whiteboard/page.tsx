@@ -4,7 +4,12 @@ import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
 import { BackLink, Input, Pill, Text } from 'ui';
 import { UNTITLED, Whiteboard } from '../api/types';
-import { useActor, useRenameWhiteboard, useWhiteboard, useWhiteboardDocument } from '../api/useWhiteboards';
+import {
+  useActor,
+  useRenameWhiteboard,
+  useWhiteboard,
+  useWhiteboardDocument,
+} from '../api/useWhiteboards';
 import { Canvas } from '../editor/canvas';
 import { Shortcuts } from '../editor/shortcuts';
 import { whenAgo } from '../model/when';
@@ -49,7 +54,12 @@ export function WhiteboardEditor() {
       {isLoading || !whiteboard || !document.data ? (
         <div className='flex-1' />
       ) : (
-        <Canvas key={id} board={{ uuid: id, ...document.data }} author={actor} writable={writable} />
+        <Canvas
+          key={id}
+          board={{ uuid: id, ...document.data }}
+          author={actor}
+          writable={writable}
+        />
       )}
     </div>
   );

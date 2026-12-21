@@ -31,7 +31,7 @@ import {
 import { BoardFind } from './find';
 import { BoardActions } from './actions';
 import { BoardTimer } from '../objects/timer';
-import { TableGrid, emptyTable } from '../objects/table';
+import { TableGrid } from '../objects/table';
 import { ObjectView } from '../objects/board-object';
 import { toggleMark } from '../model/text';
 import { readBoardImage } from './image';
@@ -125,22 +125,10 @@ export function Canvas({
         cam.setTool('select');
         return;
       }
-      item.timer = { seconds: 300 };
-      item.width = 250;
-      item.height = 60;
     }
     if (kind === 'sticky') item.color = stickyColor;
     if (kind === 'shape') item.shape = shape;
-    if (kind === 'table') {
-      item.table = emptyTable();
-      item.width = 300;
-      item.height = 120;
-    }
-    if (kind === 'stamp') {
-      item.text = stamp;
-      item.width = 52;
-      item.height = 52;
-    }
+    if (kind === 'stamp') item.text = stamp;
     if (cam.tool === 'ellipse') item.shape = 'Ellipse';
     if (centered) {
       item.x -= item.width / 2;
@@ -170,6 +158,7 @@ export function Canvas({
     }
     const next = {
       ...item,
+      color: item.kind === 'sticky' ? stickyColor : item.color,
       id: crypto.randomUUID(),
       groupId: undefined,
       text: '',
@@ -553,7 +542,7 @@ export function Canvas({
   const edges = useMemo(() => mindMapEdges(doc.objects), [doc.objects]);
   const visibleEdges = useMemo(() => {
     const view = visibleWorld(cam.camera, cam.size);
-    return edges.filter(edge => edgeInView(edge, view));
+    return edges.filter((edge) => edgeInView(edge, view));
   }, [edges, cam.camera, cam.size]);
   const visibleObjects = useMemo(() => {
     const visible = visibleWorld(cam.camera, cam.size);

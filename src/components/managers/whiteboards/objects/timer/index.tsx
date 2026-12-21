@@ -1,4 +1,4 @@
-import type { TimerData } from '../model/objects';
+import type { TimerData } from '../../model/objects';
 import { useEffect, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { Button, Input } from 'ui';
 export function BoardTimer({
@@ -89,5 +89,19 @@ export function BoardTimer({
         </Button>
       )}
     </div>
+  );
+}
+
+import { Frame, type ViewProps } from '../frame';
+export function TimerView(props: ViewProps) {
+  const { item, editing } = props;
+  return (
+    <Frame {...props}>
+      {!editing && item.timer && (
+        <foreignObject width={item.width} height={item.height} pointerEvents='none'>
+          <BoardTimer data={item.timer} />
+        </foreignObject>
+      )}
+    </Frame>
   );
 }

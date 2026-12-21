@@ -1,15 +1,8 @@
-import type { TableData } from '../model/objects';
+import type { TableData } from '../../model/objects';
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Input } from 'ui';
-import type { BoardObject } from '../model/objects';
+import type { BoardObject } from '../../model/objects';
 
-export function emptyTable(rows = 3, columns = 3): TableData {
-  return {
-    cells: Array.from({ length: rows }, () => Array<string>(columns).fill('')),
-    widths: Array(columns).fill(100),
-    heights: Array(rows).fill(40),
-  };
-}
 type Cell = [number, number];
 
 export function TableGrid({
@@ -189,5 +182,19 @@ export function TableGrid({
         )),
       )}
     </div>
+  );
+}
+
+import { Frame, type ViewProps } from '../frame';
+export function TableView(props: ViewProps) {
+  const { item, editing } = props;
+  return (
+    <Frame {...props}>
+      {!editing && item.table && (
+        <foreignObject width={item.width} height={item.height} pointerEvents='none'>
+          <TableGrid item={item} />
+        </foreignObject>
+      )}
+    </Frame>
   );
 }

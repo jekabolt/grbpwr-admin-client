@@ -1,3 +1,15 @@
+import { stickyDefaults } from '../objects/sticky';
+import { shapeDefaults } from '../objects/shape';
+import { textDefaults } from '../objects/text';
+import { sectionDefaults } from '../objects/section';
+import { drawingDefaults } from '../objects/drawing';
+import { codeDefaults } from '../objects/code';
+import { tableDefaults } from '../objects/table/defaults';
+import { stampDefaults } from '../objects/stamp';
+import { commentDefaults } from '../objects/comment';
+import { mindmapDefaults } from '../objects/mindmap';
+import { imageDefaults } from '../objects/image';
+import { timerDefaults } from '../objects/timer/defaults';
 import type { Point, Rect } from './camera';
 
 export const shapes = [
@@ -74,14 +86,27 @@ export type BoardObject = Rect & {
   locked: boolean;
 };
 
+const defaults = {
+  sticky: stickyDefaults,
+  shape: shapeDefaults,
+  text: textDefaults,
+  section: sectionDefaults,
+  drawing: drawingDefaults,
+  code: codeDefaults,
+  table: tableDefaults,
+  stamp: stampDefaults,
+  comment: commentDefaults,
+  mindmap: mindmapDefaults,
+  image: imageDefaults,
+  timer: timerDefaults,
+};
 export function createObject(kind: ObjectKind, point: Point, author: string): BoardObject {
   return {
     ...point,
     id: crypto.randomUUID(),
     kind,
-    text: kind === 'section' ? 'Section' : '',
-    width: kind === 'section' ? 640 : kind === 'shape' ? 180 : 240,
-    height: kind === 'section' ? 400 : kind === 'sticky' ? 240 : kind === 'shape' ? 120 : 48,
+    text: '',
+    ...defaults[kind](),
     author,
     shape: 'Rectangle',
     color: 'Yellow',
