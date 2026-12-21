@@ -79,7 +79,9 @@ export function ProfileSessions({ onSignedOut }: { onSignedOut: () => void }) {
       {note && <Note bad>{note}</Note>}
       {!list.isLoading && !note && !sessions.length && <Note>no devices</Note>}
       {list.isLoading ? (
-        <Loader />
+        <div className='flex h-11 items-center'>
+          <Loader />
+        </div>
       ) : (
         <div className='flex flex-col'>
           {shown.map((s, i) => (
