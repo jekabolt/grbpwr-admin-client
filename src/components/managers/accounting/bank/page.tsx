@@ -377,18 +377,17 @@ export function AcctBankPage() {
             never just one, or the books will show money leaving one pocket and never arriving in
             the other. The line stays under the “ignored” filter and can still be posted later.
           </Text>
-          <label className='flex flex-col gap-1'>
-            <Text variant='inactive' size='small'>
-              why? (saved on the line — an ignored line books nothing, so this is its only trace)
-            </Text>
+          <div className='flex flex-col gap-1'>
             <input
               className='w-full border border-borderColor bg-bgColor px-2 py-1.5 text-textBaseSize'
               value={ignoreReason}
               maxLength={255}
-              placeholder='e.g. EXCHANGE leg — EUR side posted as #123'
               onChange={(e) => setIgnoreReason(e.target.value)}
+              placeholder='why?'
+              aria-label='why?'
+              title='why?'
             />
-          </label>
+          </div>
         </div>
       </ConfirmationModal>
     </div>

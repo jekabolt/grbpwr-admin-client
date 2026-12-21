@@ -239,15 +239,17 @@ export function LineFormModal({
         <Field label='category'>
           <CategorySelect value={d.category} onChange={(v) => set({ category: v })} />
         </Field>
-        <Field label='label'>
-          <input
-            className={fieldCls}
-            value={d.label}
-            aria-invalid={bad('label') || undefined}
-            onChange={(e) => set({ label: e.target.value })}
-            placeholder='e.g. seamstress Maria'
-          />
-        </Field>
+
+        <input
+          className={fieldCls}
+          value={d.label}
+          aria-invalid={bad('label') || undefined}
+          onChange={(e) => set({ label: e.target.value })}
+          placeholder='label'
+          aria-label='label'
+          title='label'
+        />
+
         <div className='grid grid-cols-[1fr_7rem] gap-2'>
           <Field label='amount'>
             <AmountInput
@@ -260,13 +262,15 @@ export function LineFormModal({
             <CurrencySelect value={d.currency} onChange={(v) => set({ currency: v })} />
           </Field>
         </div>
-        <Field label='note (optional)'>
-          <input
-            className={fieldCls}
-            value={d.note}
-            onChange={(e) => set({ note: e.target.value })}
-          />
-        </Field>
+
+        <input
+          className={fieldCls}
+          value={d.note}
+          onChange={(e) => set({ note: e.target.value })}
+          placeholder='note (optional)'
+          aria-label='note (optional)'
+          title='note (optional)'
+        />
 
         {/* opxVat v2: the document group is optional and folded away by default. */}
         <div className='border-t border-borderColor pt-2.5'>
@@ -342,13 +346,15 @@ export function LineFormModal({
                     placeholder='e.g. PL1234567890'
                   />
                 </Field>
-                <Field label='supplier name'>
-                  <input
-                    className={fieldCls}
-                    value={d.supplierName}
-                    onChange={(e) => set({ supplierName: e.target.value })}
-                  />
-                </Field>
+
+                <input
+                  className={fieldCls}
+                  value={d.supplierName}
+                  onChange={(e) => set({ supplierName: e.target.value })}
+                  placeholder='supplier name'
+                  aria-label='supplier name'
+                  title='supplier name'
+                />
               </div>
               {docIncomplete && (
                 <Text size='micro' variant='label' component='span'>

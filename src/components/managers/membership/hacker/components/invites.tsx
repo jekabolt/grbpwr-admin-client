@@ -49,16 +49,15 @@ export function HackerInvites() {
       {canWrite(SECTION.members) && (
         <div className='flex flex-wrap gap-3 items-end'>
           <div className='flex flex-col gap-1'>
-            <Text variant='inactive' size='small'>
-              Pre-bound email (optional)
-            </Text>
             <Input
               name='inviteEmail'
               type='email'
-              placeholder='someone@example.com'
               value={email}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEmail(e.target.value)}
               className='w-56'
+              placeholder='email (optional)'
+              aria-label='email (optional)'
+              title='email (optional)'
             />
           </div>
           <div className='flex flex-col gap-1'>

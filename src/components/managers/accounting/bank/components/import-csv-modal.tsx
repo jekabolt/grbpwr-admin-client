@@ -95,13 +95,9 @@ export function ImportCsvModal({ onClose }: { onClose: () => void }) {
               </select>
             </label>
 
-            <label className='flex flex-col gap-1'>
-              <Text variant='inactive' size='small'>
-                CSV export
-              </Text>
+            <div className='flex flex-col gap-1'>
               <textarea
                 className={`${cell} min-h-[220px] font-mono`}
-                placeholder='paste the raw CSV here — header row included'
                 value={csvText}
                 aria-invalid={(refusal !== null && !csvText.trim()) || undefined}
                 onChange={(e) => {
@@ -109,8 +105,11 @@ export function ImportCsvModal({ onClose }: { onClose: () => void }) {
                   setCsvText(e.target.value);
                 }}
                 autoFocus
+                placeholder='csv export'
+                aria-label='csv export'
+                title='csv export'
               />
-            </label>
+            </div>
 
             <Text variant='inactive' size='small'>
               Already-imported lines are skipped automatically — re-importing the same export is

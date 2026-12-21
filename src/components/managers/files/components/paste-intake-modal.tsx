@@ -232,15 +232,7 @@ export function PasteIntakeModal({
                   .filter(Boolean)
                   .join(' · ')}
               </Text>
-              <Text
-                size='micro'
-                variant='uppercase'
-                tracking='group'
-                component='p'
-                className='font-bold'
-              >
-                name
-              </Text>
+
               <Input
                 name={`paste-name-${i}`}
                 value={names[i] ?? ''}
@@ -248,6 +240,9 @@ export function PasteIntakeModal({
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                   setNames((prev) => prev.map((v, k) => (k === i ? e.target.value : v)))
                 }
+                placeholder='name'
+                aria-label='name'
+                title='name'
               />
               <Text size='micro' variant='label' component='p'>
                 a picture from the clipboard has no name — if you don't give it one, the library

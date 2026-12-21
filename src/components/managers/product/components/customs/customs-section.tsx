@@ -165,23 +165,22 @@ export function ProductCustomsSection({
         </div>
       </div>
 
-      <label className='flex flex-col gap-1'>
-        <Text variant='label' size='small' component='span'>
-          customs description
-        </Text>
+      <div className='flex flex-col gap-1'>
         <textarea
           name='customs-description'
           rows={2}
           maxLength={2000}
           disabled={!canWrite}
-          placeholder='e.g. Men’s knitted cotton t-shirt'
           className='w-full resize-y rounded-none border border-borderColor bg-bgColor p-2 text-textBaseSize transition-colors focus:border-textColor focus:outline-none disabled:opacity-60'
           value={form.customsDescription}
           onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
             set('customsDescription', e.target.value)
           }
+          placeholder='customs description'
+          aria-label='customs description'
+          title='customs description'
         />
-      </label>
+      </div>
 
       {save.error && (
         <CalloutBox tone='error'>

@@ -268,17 +268,16 @@ export function CompositionWizard({
                         onChange={(e) => setNewCode(e.target.value)}
                       />
                     </label>
-                    <label className='flex min-w-0 flex-col gap-1'>
-                      <Text size='small' variant='inactive' className='normal-case'>
-                        name
-                      </Text>
+                    <div className='flex min-w-0 flex-col gap-1'>
                       <input
-                        aria-label='fibre name'
                         className={cell}
                         value={newName}
                         onChange={(e) => setNewName(e.target.value)}
+                        placeholder='name'
+                        aria-label='name'
+                        title='name'
                       />
-                    </label>
+                    </div>
                     <Button
                       type='button'
                       variant='secondary'

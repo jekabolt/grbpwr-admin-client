@@ -763,15 +763,17 @@ export function CreateRunModal({
                   empty = the BOM estimate; the coverage above is computed from exactly that
                 </Text>
               </label>
-              <label className='flex flex-col gap-1 sm:col-span-2'>
-                <Text size='small'>notes</Text>
+              <div className='flex flex-col gap-1 sm:col-span-2'>
                 <textarea
                   className={cell}
                   rows={2}
                   value={d.notes}
                   onChange={(e) => set({ notes: e.target.value })}
+                  placeholder='notes'
+                  aria-label='notes'
+                  title='notes'
                 />
-              </label>
+              </div>
             </div>
 
             {refusal ? (

@@ -83,7 +83,8 @@ export function ProjectEditModal({
 
   const nameChanged = name.trim() !== (project.name ?? '');
   const descChanged = description.trim() !== (project.description ?? '');
-  const datesChanged = from.trim() !== (project.startsAt ?? '') || to.trim() !== (project.endsAt ?? '');
+  const datesChanged =
+    from.trim() !== (project.startsAt ?? '') || to.trim() !== (project.endsAt ?? '');
   const dirty = nameChanged || descChanged || datesChanged;
 
   const save = async () => {
@@ -130,32 +131,30 @@ export function ProjectEditModal({
     >
       <div className='flex flex-col gap-2'>
         <div className='flex flex-col gap-1'>
-          <Text size='micro' variant='label' tracking='label' className='uppercase'>
-            name
-          </Text>
           <Input
             name='projectName'
             value={name}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
+            placeholder='name'
+            aria-label='name'
+            title='name'
           />
         </div>
 
         <div className='flex flex-col gap-1'>
-          <Text size='micro' variant='label' tracking='label' className='uppercase'>
-            description
-          </Text>
           <textarea
             rows={8}
             value={description}
-            aria-label='project description'
-            placeholder='what is being shot, for whom, and what lands in here'
             onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setDescription(e.target.value)}
             className='w-full border border-borderColor bg-bgColor px-2 py-1.5 text-micro'
+            placeholder='description'
+            aria-label='description'
+            title='description'
           />
           <Text size='micro' variant='label'>
             the same field an ordinary topic has. on a project it is the first paragraph of its
-            page: what this is, who it is for, what lands in it. no length limit — a whole
-            shooting brief goes in.
+            page: what this is, who it is for, what lands in it. no length limit — a whole shooting
+            brief goes in.
           </Text>
         </div>
 
@@ -185,16 +184,16 @@ export function ProjectEditModal({
             </Text>
           )}
           <Text size='micro' variant='label'>
-            empty is not “unfilled”: a clo backup is not an event and has no dates at all. days,
-            not moments — “12–14 september” has no time zone, and had we given it a time we would
-            have to answer whose midnight starts the day.
+            empty is not “unfilled”: a clo backup is not an event and has no dates at all. days, not
+            moments — “12–14 september” has no time zone, and had we given it a time we would have
+            to answer whose midnight starts the day.
           </Text>
         </div>
 
         <Text size='micro' variant='label'>
-          the kind and the archive are not here: dropping the kind zeroes the roles on every file
-          of this project and unlinks the garments and the tasks that point at it — that one lives
-          on the topics screen, with the numbers counted before the press.
+          the kind and the archive are not here: dropping the kind zeroes the roles on every file of
+          this project and unlinks the garments and the tasks that point at it — that one lives on
+          the topics screen, with the numbers counted before the press.
         </Text>
       </div>
     </ConfirmationModal>

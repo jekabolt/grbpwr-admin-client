@@ -107,14 +107,13 @@ export function EntriesFilter({ filters, accounts, isLoading, onChange, onAllTim
       </div>
 
       <div className='flex min-w-48 flex-1 flex-col gap-1'>
-        <Text variant='inactive' size='small'>
-          search
-        </Text>
         <Input
           name='q'
           value={filters.q ?? ''}
-          placeholder='description or #id'
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange({ q: e.target.value })}
+          placeholder='search'
+          aria-label='search'
+          title='search'
         />
       </div>
 
