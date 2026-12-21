@@ -3,10 +3,11 @@ import { authService } from 'api/api';
 import type { MyProfile } from 'api/proto-http/auth';
 import { errMessage } from 'components/auth/api-error';
 import { CODE_LEN, CodeCells } from 'components/auth/code-cells';
-import { type ChangeEvent, useState } from 'react';
+import { cn } from 'lib/utility';
+import { type ChangeEvent, type KeyboardEvent, useState } from 'react';
 import { Button, Input } from 'ui';
 import { serverWord } from './model';
-import { BLOCK_BUTTON, myProfileKey, Note } from './parts';
+import { BLOCK_BUTTON, myProfileKey, Note, Quiet, SIGN_IN_BUTTON, SignInValue } from './parts';
 import { PasswordBox } from './sign-in-block';
 
 // `add email` (accounts-flow P, variant C): only an account with no email has it. The address and
@@ -77,25 +78,50 @@ export function EmailAdd({ open, onOpen }: { open: boolean; onOpen: (open: boole
 
   if (!open)
     return (
-      <span className='flex min-h-[1.625rem] items-center'>
-        <Button variant='underline' onClick={() => onOpen(true)}>
-          add email
-        </Button>
-      </span>
+      <Button
+        type='button'
+        aria-label='add email'
+        aria-expanded={false}
+        className={SIGN_IN_BUTTON}
+        onClick={() => onOpen(true)}
+      >
+        <Quiet>not set</Quiet>
+        <span>add</span>
+      </Button>
     );
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && !busy) close();
+  };
+  const cancel = (
+    <Button
+      type='button'
+      variant='secondary'
+      className={cn(BLOCK_BUTTON, 'md:min-w-24')}
+      disabled={busy}
+      onClick={close}
+    >
+      cancel
+    </Button>
+  );
 
   if (sentTo)
     return (
-      <div className='flex min-w-0 flex-col gap-1.5'>
-        <span className='flex flex-wrap items-center gap-3'>
-          <span className='min-w-0 break-all text-labelColor'>{sentTo}</span>
-          <Button variant='underline' onClick={() => setSentTo('')}>
+      <div className='flex min-w-0 flex-col gap-2' onKeyDown={onKeyDown}>
+        <SignInValue value={sentTo}>
+          <Button
+            type='button'
+            disabled={busy}
+            onClick={() => {
+              setSentTo('');
+              setWrong(false);
+              setRefused('');
+            }}
+          >
             change
           </Button>
-          <Button variant='underline' onClick={close}>
-            cancel
-          </Button>
-        </span>
+        </SignInValue>
+        <Note>enter the code from your email</Note>
         <CodeCells
           key={round}
           autoFocus
@@ -106,63 +132,61 @@ export function EmailAdd({ open, onOpen }: { open: boolean; onOpen: (open: boole
           }}
         />
         {(wrong || refused) && <Note bad>{refused || 'wrong code'}</Note>}
+        <div className='flex justify-end'>{cancel}</div>
       </div>
     );
 
   return (
     <form
-      className='flex min-w-0 flex-col gap-1'
+      className='flex min-w-0 flex-col gap-2'
+      onKeyDown={onKeyDown}
       onSubmit={(e) => {
         e.preventDefault();
         void send();
       }}
     >
-      <span className='flex min-w-0 flex-wrap items-center gap-3'>
-        <Input
-          name='newEmail'
-          type='email'
-          aria-label='email'
-          placeholder='email'
-          value={email}
-          autoFocus
-          autoComplete='email'
-          spellCheck={false}
-          aria-invalid={(!!refused && !wrongPassword) || undefined}
-          className='h-[1.625rem] min-w-0 flex-1'
-          onChange={(e: ChangeEvent<HTMLInputElement>) => {
-            setEmail(e.target.value);
-            setRefused('');
-          }}
-        />
-      </span>
-      <span className='flex min-w-0 flex-wrap items-center gap-3'>
-        <PasswordBox
-          id='emailAddPassword'
-          label='current password'
-          placeholder='current password'
-          value={password}
-          invalid={wrongPassword}
-          autoComplete='current-password'
-          className='flex-1 max-md:basis-full'
-          onChange={(v) => {
-            setPassword(v);
-            if (wrongPassword) setRefused('');
-          }}
-        />
+      <Input
+        name='newEmail'
+        type='email'
+        aria-label='email'
+        placeholder='email address'
+        value={email}
+        autoFocus
+        autoComplete='email'
+        spellCheck={false}
+        aria-invalid={(!!refused && !wrongPassword) || undefined}
+        className='h-[1.625rem] min-w-0 placeholder:text-labelColor'
+        onChange={(e: ChangeEvent<HTMLInputElement>) => {
+          setEmail(e.target.value);
+          setRefused('');
+        }}
+      />
+      {refused && !wrongPassword && <Note bad>{refused}</Note>}
+      <PasswordBox
+        id='emailAddPassword'
+        label='current password'
+        placeholder='current password'
+        value={password}
+        invalid={wrongPassword}
+        autoComplete='current-password'
+        onChange={(v) => {
+          setPassword(v);
+          if (wrongPassword) setRefused('');
+        }}
+      />
+      {wrongPassword && <Note bad>{refused}</Note>}
+      <div className='flex justify-end gap-2'>
+        {cancel}
         <Button
           type='submit'
-          variant='secondary'
-          className={BLOCK_BUTTON}
+          variant='main'
+          className={cn(BLOCK_BUTTON, 'md:min-w-24')}
           disabled={!good}
           loading={busy}
         >
-          send
+          send code
         </Button>
-        <Button variant='underline' onClick={close}>
-          cancel
-        </Button>
-      </span>
-      {refused && <Note bad>{refused}</Note>}
+      </div>
     </form>
   );
 }

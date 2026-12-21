@@ -26,7 +26,7 @@ function update() {
     face.style.setProperty('--look-x', `${x * 4.1}px`);
     face.style.setProperty('--look-y', `${y * 3.2}px`);
   }
-  if (moving.size) refresh();
+  if (moving.size) refreshGaze();
 }
 
 // The menu and profile can move under a stationary pointer. Ignore the SVG's
@@ -39,19 +39,19 @@ function transition({ target, propertyName }: TransitionEvent) {
       moving.add(animation);
       const done = () => {
         moving.delete(animation);
-        refresh();
+        refreshGaze();
       };
       void animation.finished.then(done, done);
     }
   }
-  refresh();
+  refreshGaze();
 }
 
 function move(event: PointerEvent) {
   if (event.pointerType === 'touch' && !event.isPrimary) return;
   clearTimeout(releaseTimer);
   pointer = new DOMPoint(event.clientX, event.clientY);
-  refresh();
+  refreshGaze();
 }
 
 // A tap ends with pointerleave. Keep its target briefly so the glance is visible.
@@ -66,7 +66,7 @@ function leave(event: PointerEvent) {
   if (event.pointerType !== 'touch') rest();
 }
 
-function refresh() {
+export function refreshGaze() {
   if (pointer && !frame) frame = requestAnimationFrame(update);
 }
 
@@ -92,8 +92,8 @@ export function followPointer(face: SVGGElement | null) {
     listeners = new AbortController();
     const { signal } = listeners;
     const capture = { signal, capture: true, passive: true };
-    window.addEventListener('scroll', refresh, capture);
-    window.addEventListener('resize', refresh, { signal });
+    window.addEventListener('scroll', refreshGaze, capture);
+    window.addEventListener('resize', refreshGaze, { signal });
     window.addEventListener('pointermove', move, capture);
     window.addEventListener('pointerdown', move, capture);
     window.addEventListener('pointerup', release, capture);
@@ -104,7 +104,7 @@ export function followPointer(face: SVGGElement | null) {
   }
   if (observer) observer.observe(face);
   else visible.add(face);
-  refresh();
+  refreshGaze();
   return () => {
     observer?.unobserve(face);
     visible.delete(face);

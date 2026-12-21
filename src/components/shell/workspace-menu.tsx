@@ -1,3 +1,4 @@
+import { refreshGaze } from 'components/people/pattern-gaze';
 import { HOME_INBOX, isActiveRoute, ROUTES } from 'constants/routes';
 import { useWorkspace } from 'lib/workspace/use-workspace';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -51,6 +52,8 @@ export function WorkspaceMenu({
   const trigger = useRef<HTMLButtonElement>(null);
   const close = () => setOpen(false);
   useEffect(close, [pathname, hash]);
+  // Reduced motion skips the transition events that normally update the gaze.
+  useLayoutEffect(refreshGaze, [open]);
   useEffect(() => {
     if (!open) return;
     const escape = (event: KeyboardEvent) => {

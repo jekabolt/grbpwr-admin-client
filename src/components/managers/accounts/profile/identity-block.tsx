@@ -33,7 +33,7 @@ import {
   syncedInput,
 } from './autosave';
 import { EmailAdd } from './email-add';
-import { myProfileKey, Note } from './parts';
+import { Line, myProfileKey, Note, SignInValue } from './parts';
 
 // Name edits and photo uploads autosave. A monster is previewed until explicitly
 // saved, then follows the same guarded queue as an uploaded photo.
@@ -393,22 +393,14 @@ export function ProfileIdentity({
               className={cn(box, 'pl-5')}
             />
           </Saved>
+        </div>
+        <Line label='email' top={!profile.email && mailOpen}>
           {profile.email ? (
-            <Input
-              name='email'
-              type='email'
-              placeholder='email'
-              aria-label='email'
-              title='email'
-              value={profile.email}
-              disabled
-              readOnly
-              className={box}
-            />
+            <SignInValue value={profile.email} />
           ) : (
             <EmailAdd open={mailOpen} onOpen={onMailOpen} />
           )}
-        </div>
+        </Line>
         {children}
       </div>
     </>
