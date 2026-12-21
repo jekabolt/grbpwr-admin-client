@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Input, Section } from 'ui';
 
@@ -27,7 +34,7 @@ const workflow = [
   },
 ];
 
-export function Landing({ signedIn }: { signedIn: boolean }) {
+export function Landing({ signedIn, children }: { signedIn: boolean; children?: ReactNode }) {
   const [email, setEmail] = useState('');
   const [themeColor] = useState(() =>
     getComputedStyle(document.documentElement).getPropertyValue('--color-highlightColor').trim(),
@@ -79,20 +86,24 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
             <Button asChild variant='simpleReverse' size='lg'>
               <Link to={signedIn ? '/new' : '/signup'}>Create workspace</Link>
             </Button>
-            <Link to='#production-workflow'>See the production run ↓</Link>
+            <Link to='#production-workflow'>
+              {children ? 'Explore the sample shirt ↓' : 'See the production run ↓'}
+            </Link>
           </div>
         </div>
-        <PatternStudy />
+        <PatternStudy shirtOnly={!!children} />
       </section>
       <div className='lk-pattern-spacer' aria-hidden='true' />
-      <section
-        className='lk-pattern-workflow'
-        id='production-workflow'
-        aria-labelledby='lk-workflow-title'
-      >
-        <h2 id='lk-workflow-title'>Inside Lekalo Studio</h2>
-        <WorkflowScreens />
-      </section>
+      {children ?? (
+        <section
+          className='lk-pattern-workflow'
+          id='production-workflow'
+          aria-labelledby='lk-workflow-title'
+        >
+          <h2 id='lk-workflow-title'>Inside Lekalo Studio</h2>
+          <WorkflowScreens />
+        </section>
+      )}
       <div className='lk-pattern-spacer' aria-hidden='true' />
       <section className='lk-newsletter' id='newsletter' aria-labelledby='lk-newsletter-title'>
         <div className='lk-newsletter-copy'>

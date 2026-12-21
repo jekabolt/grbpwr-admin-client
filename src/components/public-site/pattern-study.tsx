@@ -31,7 +31,7 @@ function draw<T extends { name: string }>(items: readonly T[], key: string) {
 type Piece = Study['pieces'][number];
 type Drag = { piece: string; pointer: number; x: number; y: number; dx: number; dy: number };
 
-function StudyGrid() {
+export function StudyGrid() {
   return (
     <>
       <path className='lk-study-gridline' d='M32 40H508V344H32ZM32 192H508M270 40V344' />
@@ -158,8 +158,10 @@ function chooseStudy() {
   return { pattern, model, history: selection.history };
 }
 
-export function PatternStudy() {
-  const [{ pattern, model, history }] = useState(chooseStudy);
+export function PatternStudy({ shirtOnly = false }: { shirtOnly?: boolean }) {
+  const [{ pattern, model, history }] = useState(() =>
+    shirtOnly ? { pattern: studies[0], model: undefined, history: undefined } : chooseStudy(),
+  );
   const [failed, setFailed] = useState(false);
   const fallback = useCallback(() => setFailed(true), []);
   const garment = pattern ?? studies[0];

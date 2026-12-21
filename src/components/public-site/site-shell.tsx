@@ -237,7 +237,15 @@ function SiteFooter({ home }: { home: string }) {
   );
 }
 
-export function PublicSite({ children, signedIn }: { children: ReactNode; signedIn: boolean }) {
+export function PublicSite({
+  children,
+  signedIn,
+  home = signedIn ? '/overview' : '/',
+}: {
+  children: ReactNode;
+  signedIn: boolean;
+  home?: string;
+}) {
   const { pathname, hash } = useLocation();
   useEffect(() => {
     const title = document.querySelector('.lk-site main h1')?.textContent?.trim();
@@ -249,7 +257,6 @@ export function PublicSite({ children, signedIn }: { children: ReactNode; signed
     }
   }, [pathname, hash]);
 
-  const home = signedIn ? '/overview' : '/';
   return (
     <div id='lk-top' className='lk-site'>
       <SiteHeader signedIn={signedIn} home={home} />
