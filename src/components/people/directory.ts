@@ -30,6 +30,12 @@ export function toPerson(handle: string, ref?: AdminRef): Person {
   };
 }
 
+// The public name can change. Filters and links still use the stable handle.
+export function personTag(person: Pick<Person, 'handle' | 'username'>) {
+  const value = person.username.trim() || person.handle.trim();
+  return value && !value.includes('@') ? `@${value}` : value;
+}
+
 export function directoryOf(admins: AdminRef[] | undefined): Map<string, AdminRef> {
   const byHandle = new Map<string, AdminRef>();
   for (const a of admins ?? []) if (a.username) byHandle.set(a.username, a);
