@@ -18,6 +18,10 @@ import { MyTeams, NewTeam, OAuthReturn, type RootSession } from './teams';
 const RootProfile = lazy(() =>
   import('components/managers/accounts/profile-page').then((m) => ({ default: m.RootProfile })),
 );
+const LandingPreview =
+  import.meta.env.DEV || window.location.hostname === 'beta.lekalo.studio'
+    ? lazy(() => import('components/public-site/preview'))
+    : null;
 
 // Keep only the email when switching between the two account routes.
 function AccountAccess({ signup, onSignedIn }: { signup: boolean; onSignedIn: () => void }) {
@@ -70,6 +74,16 @@ export default function RootApp() {
           )}
         />
         <Route path='/overview' element={publicPage(<Landing signedIn={signedIn} />)} />
+        {LandingPreview && (
+          <Route
+            path='/dev/landing'
+            element={
+              <Suspense fallback={null}>
+                <LandingPreview signedIn={signedIn} />
+              </Suspense>
+            }
+          />
+        )}
         <Route path='/pricing' element={publicPage(<Pricing />)} />
         <Route path='/pricing/:plan' element={publicPage(<PricingPlan />)} />
         <Route path='/help' element={publicPage(<HelpCenter signedIn={signedIn} />)} />
