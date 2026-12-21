@@ -49,7 +49,7 @@ function ProfileSections({
       <div
         role='group'
         aria-label='profile sections'
-        className='divide-y divide-borderColor border border-borderColor bg-bgColor'
+        className='border border-borderColor bg-bgColor'
       >
         {SECTIONS.map((section) => {
           const open = active === section;
@@ -85,10 +85,7 @@ function ProfileSections({
                 role='region'
                 aria-labelledby={panel + '-heading'}
                 hidden={!open}
-                className={cn(
-                  'mx-3.5 max-[22rem]:mx-3 sm:mx-4',
-                  section === 'profile' ? 'pb-4' : 'pb-2',
-                )}
+                className='mx-3.5 max-[22rem]:mx-3 sm:mx-4'
               >
                 {/* Preserve autosave errors and the avatar selection, but clear password drafts. */}
                 {section === 'profile' && (

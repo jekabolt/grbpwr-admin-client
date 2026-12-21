@@ -113,14 +113,15 @@ export function ProfileSessions({ onSignedOut }: { onSignedOut: () => void }) {
             </div>
           ))}
           {more && (
-            <div className='flex pt-1.5'>
-              <Button
-                className='flex h-11 w-full items-center justify-between text-labelColor'
-                onClick={() => setAll(true)}
-              >
-                show all <span aria-hidden>↓</span>
-              </Button>
-            </div>
+            <Button
+              className='flex h-11 w-full items-center justify-between text-labelColor'
+              onClick={() => setAll(true)}
+            >
+              show all{' '}
+              <span aria-hidden className='-mr-3 w-11 text-center md:mr-0 md:w-[1.625rem]'>
+                ↓
+              </span>
+            </Button>
           )}
         </div>
       )}
