@@ -54,6 +54,8 @@
   text-transform: uppercase;
 }
 .lk-site .lk-study-stage {
+  position: relative;
+  container-type: inline-size;
   background-color: #e8e7f2;
   background-image: radial-gradient(circle, #82809b7d 0.75px, transparent 0.9px);
   background-size: 10px 10px;
@@ -197,4 +199,55 @@ body:has(.lk-hero-edge-top) {
   .lk-site :is(.lk-cut-piece, .lk-cut-outline, .lk-cut-shadow) {
     transition: none;
   }
+}
+
+.lk-site .lk-study-model {
+  position: absolute;
+  width: 100%;
+  /* The 424-unit viewport extends 32 units above the board and 8 below. */
+  height: calc(100% * 424 / 384);
+  /* Leave the margins available for scrolling on a touch screen. */
+  clip-path: inset(0 10%);
+  inset: auto 0 calc(-100% * 8 / 384);
+  touch-action: none;
+  color: inherit;
+  cursor: grab;
+}
+.lk-site .lk-study-model:active {
+  cursor: grabbing;
+}
+.lk-site .lk-study-model:focus-visible {
+  outline: none;
+}
+.lk-site .lk-study-stage:has(.lk-study-model:focus-visible) {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+.lk-site .lk-study-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+.lk-site .lk-study-leader {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.lk-site .lk-study-reading {
+  position: absolute;
+  top: calc(100% * 344 / 384);
+  right: 9%;
+  transform: translateY(-50%);
+  width: 8ch;
+  text-align: center;
+  background: var(--lk-highlight);
+  color: var(--lk-white);
+  font-size: clamp(10px, 2.45cqw, 14px);
+  line-height: 1;
+  white-space: nowrap;
+  text-transform: uppercase;
+  padding: 0.3em 0.45em;
+  pointer-events: none;
 }
