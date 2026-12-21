@@ -10,9 +10,9 @@
   touch-action: none;
 }
 .workspace-menu {
+  --portrait-width: 44px;
   --rail: 120px;
   --home-width: 112px;
-  --portrait-width: 44px;
   --gutter: 16px;
   --travel: cubic-bezier(0.22, 1, 0.32, 1);
   --duration: 310ms;
@@ -29,7 +29,7 @@
   position: absolute;
   left: 0;
   top: 0;
-  z-index: 1;
+  z-index: 2;
   width: var(--portrait-width);
   height: 46px;
 }
@@ -59,9 +59,9 @@
 .workspace-name {
   position: absolute;
   z-index: 1;
-  left: var(--portrait-width);
+  left: 43px;
   top: 14px;
-  width: calc(var(--home-width) - var(--portrait-width) - 6px);
+  width: calc(var(--home-width) - 51px);
   transition:
     transform var(--duration) var(--travel),
     width var(--duration) var(--travel);
@@ -73,7 +73,7 @@
 }
 .workspace-menu[data-open='true'] .workspace-name {
   width: calc(var(--rail) - 16px);
-  transform: translate(-25px, calc(var(--rail) * 0.5 + 67px));
+  transform: translate(-24px, calc(var(--rail) * 0.5 + 67px));
 }
 .workspace-menu[data-open='true'] .workspace-role {
   opacity: 1;
@@ -186,7 +186,7 @@
     transform: scale(0.6);
   }
   .workspace-menu[data-open='true'] .workspace-name {
-    transform: translate(-25px, 76px);
+    transform: translate(-24px, 76px);
   }
 }
 @media (prefers-reduced-motion: no-preference) {

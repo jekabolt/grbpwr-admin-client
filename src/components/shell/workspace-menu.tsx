@@ -85,17 +85,12 @@ export function WorkspaceMenu({
           if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) close();
         }}
       >
+        <Link to={ROUTES.me} className='workspace-portrait' aria-label='my profile' onClick={close}>
+          <span className='workspace-face'>
+            <WorkspaceAvatar size={120} preview={preview} />
+          </span>
+        </Link>
         <div className='flex h-11.5 items-center pr-1.5'>
-          <Link
-            to={ROUTES.me}
-            className='workspace-portrait'
-            aria-label='my profile'
-            onClick={close}
-          >
-            <span className='workspace-face'>
-              <WorkspaceAvatar size={120} preview={preview} />
-            </span>
-          </Link>
           <Link
             className='workspace-home group'
             to={ROUTES.main}
