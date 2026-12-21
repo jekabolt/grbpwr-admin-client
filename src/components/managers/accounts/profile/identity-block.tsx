@@ -302,7 +302,7 @@ export function ProfileIdentity({
 
   return (
     <>
-      <div className='flex flex-col gap-2'>
+      <div className='flex flex-col gap-3'>
         <div ref={portrait}>
           <AvatarRow
             profile={profile}
@@ -343,9 +343,9 @@ export function ProfileIdentity({
           onSave={() => void saveMonster()}
         />
       </div>
-      <div className='mt-4 flex min-w-0 flex-col'>
+      <div className='mt-5 flex min-w-0 flex-col'>
         {/* A text field names itself by its placeholder: no label beside it. */}
-        <div className='flex min-w-0 flex-col gap-3 pb-1.5'>
+        <div className='flex min-w-0 flex-col gap-4 pb-2'>
           <Saved
             note={notes.firstName}
             saved={flashes.firstName.on && queue.current.savedShown('firstName', typed.firstName)}
