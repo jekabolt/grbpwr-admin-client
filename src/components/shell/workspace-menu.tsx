@@ -11,6 +11,7 @@ import './workspace-menu.css';
 
 // Keep the core destinations in a stable order even when another route is active.
 const primary = [
+  ROUTES.main,
   ROUTES.techCards,
   ROUTES.tasks,
   ROUTES.models,
@@ -35,19 +36,16 @@ export function WorkspaceMenu({
 }) {
   const { name, slug, readOnly } = useWorkspace();
   const { pathname, hash } = useLocation();
+  // On team hosts /main is the workspace overview, independent of the analytics feature.
   const sections = useMobileGroups()
     .flatMap((group) => group.items)
+    .filter((item) => item.route !== ROUTES.main)
+    .concat({ route: ROUTES.main, label: 'home' })
     .map((item) => (item.route === ROUTES.files ? { ...item, label: 'files' } : item))
     .sort((a, b) => rank(a.route) - rank(b.route));
-  const current = sections.find((item) => isActiveRoute(pathname, item.route));
-  const title =
-    pathname === ROUTES.me
-      ? 'my profile'
-      : pathname === ROUTES.inbox || pathname + hash === HOME_INBOX
-        ? 'inbox'
-        : pathname === ROUTES.main
-          ? 'home'
-          : current?.label || 'menu';
+  const inbox = pathname === ROUTES.inbox || pathname + hash === HOME_INBOX;
+  const current = inbox ? undefined : sections.find((item) => isActiveRoute(pathname, item.route));
+  const title = pathname === ROUTES.me ? 'my profile' : inbox ? 'inbox' : current?.label || 'menu';
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
