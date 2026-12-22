@@ -229,11 +229,13 @@ function StickyArt({ color }: { color: string }) {
 }
 
 function ShapesArt() {
+  // Laid out so the square and the arrow sit whole in the slot and the circle only peeks
+  // in from below, as in FigJam's slot.
   return (
     <svg aria-hidden width='52' height='44' viewBox='0 0 52 44' fill='none'>
       <rect
         x='4'
-        y='9'
+        y='2'
         width='20'
         height='20'
         rx='1'
@@ -242,13 +244,13 @@ function ShapesArt() {
         strokeWidth='1.5'
       />
       <path
-        d='M30 22v-5q0-5 5-5h12M44 9l3 3-3 3'
+        d='M30 14v-4q0-5 5-5h12M44 2l3 3-3 3'
         stroke='#757575'
         strokeWidth='1.5'
         strokeLinecap='round'
         strokeLinejoin='round'
       />
-      <circle cx='38' cy='34' r='9' fill='#ffffff' stroke='#757575' strokeWidth='1.5' />
+      <circle cx='38' cy='30' r='9' fill='#ffffff' stroke='#757575' strokeWidth='1.5' />
     </svg>
   );
 }

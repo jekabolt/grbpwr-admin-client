@@ -1,6 +1,6 @@
 import type { PointerEvent } from 'react';
 import { useRef, useState } from 'react';
-import { resizeFrame, type Corner, type Point, type Rect } from '../model/camera';
+import { resizeFrame, type Handle, type Point, type Rect } from '../model/camera';
 import { marqueeHits } from 'components/managers/tech-card/components/canvas-view';
 import {
   BoardObject,
@@ -22,7 +22,7 @@ type Gesture = {
   frame: Rect | null;
   candidates: { key: string; x: number; y: number; w: number; h: number }[];
   duplicate: boolean;
-  corner: Corner;
+  corner: Handle;
   /** Shift during a resize keeps the proportions, read on every move like FigJam. */
   uniform: boolean;
 };
@@ -37,7 +37,7 @@ export function useObjectGestures(
   const [box, setBox] = useState<Rect | null>(null);
   function begin(e: PointerEvent<SVGSVGElement>, point: Point, writable: boolean) {
     const target = e.target as Element;
-    const corner = target.closest('[data-resize]')?.getAttribute('data-resize') as Corner | null;
+    const corner = target.closest('[data-resize]')?.getAttribute('data-resize') as Handle | null;
     const resize = !!corner;
     const id = target.closest('[data-object]')?.getAttribute('data-object');
     const base = doc.current.current;

@@ -14,6 +14,7 @@ import {
   worldToScreen,
   type Corner,
   type Point,
+  type Rect,
 } from '../model/camera';
 import { StampFace, ToolDock, type DockStyle } from './tool-dock';
 import { InsertMenu } from './insert-menu';
@@ -43,6 +44,7 @@ import { BoardFind } from './find';
 import { BoardActions } from './actions';
 import { BoardTimer } from '../objects/timer';
 import { TableGrid } from '../objects/table';
+import { tableFor } from '../objects/table/defaults';
 import { ObjectView } from '../objects/board-object';
 import { toggleMark } from '../model/text';
 import { readBoardImage } from './image';
@@ -58,6 +60,7 @@ import { useObjectGestures } from './use-object-gestures';
  * transform, with the readout, tools and zoom controls above it.
  */
 const CORNERS: Corner[] = ['nw', 'ne', 'sw', 'se'];
+const SIDES = ['n', 'e', 's', 'w'] as const;
 type Side = 'up' | 'right' | 'down' | 'left';
 type Anchor = { x: number; y: number };
 const SIDE_ANCHORS: Record<Side, [Anchor, Anchor]> = {
@@ -142,6 +145,10 @@ export function Canvas({
   };
   const sectionStart = useRef<Point | null>(null);
   const [sectionRect, setSectionRect] = useState<BoardObject | null>(null);
+  // The table tool's ghost: where the pointer is, and the drag that sizes a new table.
+  const [tableHover, setTableHover] = useState<Point | null>(null);
+  const [tableDraft, setTableDraft] = useState<BoardObject | null>(null);
+  const tableStart = useRef<Point | null>(null);
   const drawing = useDrawing(doc.objects, author, (item) => {
     const rows = doc.current.current;
     doc.commit(assignSections([...rows, item], new Set([item.id])));
@@ -155,7 +162,8 @@ export function Canvas({
     if (doc.commit(assignSections([...items, ...additions, item], affected))) {
       select([item.id]);
       cam.setTool('select');
-      if (item.kind !== 'stamp' && item.kind !== 'image') startEditing(item.id);
+      // FigJam leaves a new table selected, not in a cell.
+      if (!['stamp', 'image', 'table'].includes(item.kind)) startEditing(item.id);
     }
   }
   const [finding, setFinding] = useState(false);
@@ -779,6 +787,13 @@ export function Canvas({
             eraseAt(e.clientX, e.clientY);
             return;
           }
+          if (writable && cam.tool === 'table') {
+            e.preventDefault();
+            tableStart.current = point(e);
+            setTableDraft(createObject('table', point(e), author));
+            e.currentTarget.setPointerCapture(e.pointerId);
+            return;
+          }
           if (writable && cam.tool === 'section') {
             e.preventDefault();
             sectionStart.current = point(e);
@@ -791,7 +806,6 @@ export function Canvas({
             cam.tool === 'mindmap' ||
             cam.tool === 'stamp' ||
             cam.tool === 'comment' ||
-            cam.tool === 'table' ||
             cam.tool === 'code' ||
             cam.tool === 'ellipse' ||
             cam.tool === 'sticky' ||
@@ -810,6 +824,22 @@ export function Canvas({
             return;
           }
           if (drawing.update(e, point(e), false)) return;
+          if (cam.tool === 'table') setTableHover(point(e));
+          const from = tableStart.current;
+          if (from) {
+            const end = point(e);
+            const size = tableFor(Math.abs(end.x - from.x), Math.abs(end.y - from.y));
+            setTableDraft(
+              (draft) =>
+                draft && {
+                  ...draft,
+                  ...size,
+                  x: end.x < from.x ? from.x - size.width : from.x,
+                  y: end.y < from.y ? from.y - size.height : from.y,
+                },
+            );
+            return;
+          }
           const start = sectionStart.current;
           if (!start) return gesture.move(e, point(e));
           const end = point(e);
@@ -830,6 +860,13 @@ export function Canvas({
             return;
           }
           if (drawing.update(e, point(e), true)) return;
+          if (tableStart.current && tableDraft) {
+            insert(tableDraft);
+            tableStart.current = null;
+            setTableDraft(null);
+            setTableHover(null);
+            return;
+          }
           if (sectionStart.current && sectionRect) {
             const start = sectionStart.current;
             const end = point(e);
@@ -846,6 +883,8 @@ export function Canvas({
         }}
         onPointerCancel={(e) => {
           drawing.cancel();
+          tableStart.current = null;
+          setTableDraft(null);
           sectionStart.current = null;
           setSectionRect(null);
           gesture.end(e, point(e), true);
@@ -948,6 +987,14 @@ export function Canvas({
           {drawing.preview && (
             <ObjectView item={drawing.preview} selected={false} editing={false} />
           )}
+          {cam.tool === 'table' && writable && (tableDraft ?? tableHover) && (
+            <TableGhost
+              rect={tableDraft ?? { ...tableHover!, ...tableFor(0, 0) }}
+              table={(tableDraft ?? tableDefaultsFor()).table!}
+              zoom={camera.zoom}
+              hint={!tableDraft}
+            />
+          )}
           {sectionRect && (
             <rect
               x={sectionRect.x}
@@ -972,6 +1019,31 @@ export function Canvas({
               vectorEffect='non-scaling-stroke'
             />
           )}
+          {movableFrame &&
+            writable &&
+            !active &&
+            // FigJam drags a side as well as a corner: an invisible strip along each edge,
+            // drawn under the corner squares so the corners keep their own cursor.
+            SIDES.map((side) => {
+              const f = movableFrame;
+              const grip = 8 / camera.zoom;
+              const across = side === 'n' || side === 's';
+              return (
+                <rect
+                  key={side}
+                  data-resize={side}
+                  aria-label={`Resize selection from the ${side} side`}
+                  x={across ? f.x : f.x + (side === 'e' ? f.width : 0) - grip / 2}
+                  y={across ? f.y + (side === 's' ? f.height : 0) - grip / 2 : f.y}
+                  width={across ? f.width : grip}
+                  height={across ? grip : f.height}
+                  className={cn(
+                    'fill-transparent',
+                    across ? 'cursor-ns-resize' : 'cursor-ew-resize',
+                  )}
+                />
+              );
+            })}
           {movableFrame &&
             writable &&
             !active &&
@@ -1330,5 +1402,41 @@ export function Canvas({
         onFit={cam.fit}
       />
     </div>
+  );
+}
+
+const tableDefaultsFor = () => tableFor(0, 0);
+
+/** FigJam's table ghost: grey cells under the pointer, and the hint until the drag starts. */
+function TableGhost({
+  rect,
+  table,
+  zoom,
+  hint,
+}: {
+  rect: Rect;
+  table: NonNullable<BoardObject['table']>;
+  zoom: number;
+  hint: boolean;
+}) {
+  let x = rect.x,
+    y = rect.y;
+  const rules = [
+    ...table.widths.slice(0, -1).map((w) => `M${(x += w)} ${rect.y}v${rect.height}`),
+    ...table.heights.slice(0, -1).map((h) => `M${rect.x} ${(y += h)}h${rect.width}`),
+  ].join('');
+  return (
+    <g pointerEvents='none'>
+      <rect {...rect} rx={8} className='fill-(--fj-line) opacity-80' />
+      <path d={rules} className='stroke-(--fj-surface)' vectorEffect='non-scaling-stroke' />
+      {hint && (
+        <g transform={`translate(${rect.x} ${rect.y + rect.height + 8 / zoom}) scale(${1 / zoom})`}>
+          <rect width={168} height={22} rx={4} className='fill-(--fj-line)' />
+          <text x={84} y={15} textAnchor='middle' className='fill-(--fj-ink) text-[12px]'>
+            Click and drag to set size
+          </text>
+        </g>
+      )}
+    </g>
   );
 }

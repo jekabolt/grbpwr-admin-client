@@ -136,7 +136,8 @@ export function TableGrid({
       role='grid'
       aria-label='Table cells'
       tabIndex={edit ? 0 : -1}
-      className='grid h-full bg-bgColor text-small outline-none'
+      // FigJam: hairline rules, a rounded outer edge; the gap shows the line colour.
+      className='grid h-full gap-px overflow-hidden rounded-[8px] border border-(--fj-line) bg-(--fj-line) text-small outline-none'
       style={{
         gridTemplateColumns: table.widths.map((n) => n + 'fr').join(' '),
         gridTemplateRows: table.heights.map((n) => n + 'fr').join(' '),
@@ -150,7 +151,7 @@ export function TableGrid({
             key={y + '-' + x}
             role='gridcell'
             aria-selected={!!edit && marked(y, x)}
-            className='overflow-hidden border border-hairline p-1 aria-selected:border-(--fj-select)'
+            className='overflow-hidden bg-(--fj-surface) p-2 aria-selected:outline-2 aria-selected:-outline-offset-2 aria-selected:outline-(--fj-select)'
             onClick={
               edit
                 ? (e) => {

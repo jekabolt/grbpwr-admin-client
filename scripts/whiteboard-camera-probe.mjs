@@ -184,6 +184,18 @@ check('ступень вниз от MIN', zoomStop(MIN_ZOOM, -1) === MIN_ZOOM);
     'Shift с угла nw: правый нижний на месте',
     same(resizeFrame(f, 'nw', -200, 0, true), { x: -100, y: 0, width: 400, height: 200 }),
   );
+  check(
+    'грань e меняет только ширину',
+    same(resizeFrame(f, 'e', 40, 999), { x: 100, y: 100, width: 240, height: 100 }),
+  );
+  check(
+    'грань n держит низ и не трогает ширину',
+    same(resizeFrame(f, 'n', 999, -30), { x: 100, y: 70, width: 200, height: 130 }),
+  );
+  check(
+    'грань w с Shift: пропорции от ширины',
+    same(resizeFrame(f, 'w', -200, 0, true), { x: -100, y: 100, width: 400, height: 200 }),
+  );
 }
 
 // Сетка: шаг на экране не мельче 12px, на 100% — 24.

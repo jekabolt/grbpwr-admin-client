@@ -116,24 +116,29 @@ export function gridStep(zoom: number, base = 24): number {
 }
 
 export type Corner = 'nw' | 'ne' | 'sw' | 'se';
+/** A corner, or one side: FigJam resizes from both. */
+export type Handle = Corner | 'n' | 'e' | 's' | 'w';
 /**
- * The frame after one corner is dragged by (dx, dy): the opposite corner stays put, no side
- * shrinks below `min`, and `uniform` (Shift in FigJam) keeps the proportions by the larger scale.
+ * The frame after one handle is dragged by (dx, dy): the opposite side stays put, a side handle
+ * changes only its own axis, no side shrinks below `min`, and `uniform` (Shift in FigJam) keeps
+ * the proportions by the larger scale.
  */
 export function resizeFrame(
   frame: Rect,
-  corner: Corner,
+  handle: Handle,
   dx: number,
   dy: number,
   uniform = false,
   min = 32,
 ): Rect {
-  const west = corner[1] === 'w';
-  const north = corner[0] === 'n';
-  let width = Math.max(min, frame.width + (west ? -dx : dx));
-  let height = Math.max(min, frame.height + (north ? -dy : dy));
+  const west = handle.includes('w');
+  const north = handle.includes('n');
+  const across = west || handle.includes('e');
+  const down = north || handle.includes('s');
+  let width = across ? Math.max(min, frame.width + (west ? -dx : dx)) : frame.width;
+  let height = down ? Math.max(min, frame.height + (north ? -dy : dy)) : frame.height;
   if (uniform) {
-    const scale = Math.max(width / frame.width, height / frame.height);
+    const scale = Math.max(across ? width / frame.width : 0, down ? height / frame.height : 0);
     width = frame.width * scale;
     height = frame.height * scale;
   }
