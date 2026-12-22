@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { z } from 'zod';
 import {
   createObject,
@@ -6,6 +6,7 @@ import {
   duplicateItems,
   withChildren,
   assignSections,
+  bounds,
   shapes,
   colors,
   tapes,
@@ -109,6 +110,20 @@ const object = z.object({
     )
     .optional(),
 });
+// The last board objects copied in this tab. The menu's Paste cannot read the system
+// clipboard's board format (browsers only hand it to a real paste event), so it reads this.
+let copied: BoardObject[] = [];
+
+/** Copies laid out with their middle at `at`, or 24 px off the originals without one. */
+function placed(rows: BoardObject[], author: string, at?: Point) {
+  const copies = duplicateItems(rows, new Set(rows.map((o) => o.id)), author, at ? 0 : 24);
+  const box = at && bounds(copies);
+  if (!box) return copies;
+  const dx = at.x - (box.x + box.width / 2),
+    dy = at.y - (box.y + box.height / 2);
+  return copies.map((o) => ({ ...o, x: o.x + dx, y: o.y + dy }));
+}
+
 export function useBoardClipboard(
   items: BoardObject[],
   selected: string[],
@@ -137,6 +152,7 @@ export function useBoardClipboard(
       if (!rows.length) return;
       e.preventDefault();
       e.clipboardData.setData(mime, JSON.stringify(rows));
+      copied = rows;
       e.clipboardData.setData('text/plain', rows.map((o) => o.text).join('\n'));
       if (e.type === 'cut' && commit(items.filter((o) => !ids.has(o.id)))) select([]);
     }
@@ -160,7 +176,7 @@ export function useBoardClipboard(
           return;
         }
         if (!data.success) return;
-        copies = duplicateItems(data.data, new Set(data.data.map((o) => o.id)), author, 24);
+        copies = placed(data.data, author);
       } else {
         const text = e.clipboardData.getData('text/plain');
         if (!text) return;
@@ -183,4 +199,26 @@ export function useBoardClipboard(
       window.removeEventListener('paste', paste);
     };
   }, [items, selected, author, writable, commit, select, insertImage, center]);
+
+  /**
+   * The menu's Paste: the last copied objects with their middle at `at`. With `replace`, FigJam's
+   * Paste to replace — one copy centred on each of those objects, which go away.
+   */
+  const pasteCopied = useCallback(
+    (at: Point, replace?: BoardObject[]) => {
+      if (!writable || !copied.length) return;
+      const targets = replace?.filter((o) => !o.locked) ?? [];
+      const gone = withChildren(items, new Set(targets.map((o) => o.id)));
+      const copies = targets.length
+        ? targets.flatMap((o) =>
+            placed(copied, author, { x: o.x + o.width / 2, y: o.y + o.height / 2 }),
+          )
+        : placed(copied, author, at);
+      const ids = new Set(copies.map((o) => o.id));
+      if (commit(assignSections([...items.filter((o) => !gone.has(o.id)), ...copies], ids)))
+        select([...ids]);
+    },
+    [items, author, writable, commit, select],
+  );
+  return { pasteCopied, hasCopied: () => copied.length > 0 };
 }

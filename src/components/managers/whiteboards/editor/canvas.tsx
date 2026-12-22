@@ -1,7 +1,7 @@
 import { mindMapEdges, edgeInView } from '../model/mindmap';
 import { ContextToolbar } from './context-toolbar';
 import { arrange, layoutUnits } from '../model/arrange';
-import { StackMenu } from './stack-menu';
+import { BoardMenu, type MenuEntry } from './board-menu';
 import { ObjectTextEditor } from './object-text-editor';
 import { type CSSProperties, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { notifyFailure } from 'components/shared/notify-failure';
@@ -58,7 +58,7 @@ import { ObjectView } from '../objects/board-object';
 import { toggleMark } from '../model/text';
 import { readBoardImage } from './image';
 import { ImageCrop } from './image-crop';
-import { coverCrop } from '../model/image';
+import { coverCrop, flipImage } from '../model/image';
 import { useBoardClipboard } from './use-clipboard';
 import { useDrawing } from './use-drawing';
 import { useObjectDocument } from './use-object-document';
@@ -131,7 +131,9 @@ export function Canvas({
   const frame = useMemo(() => bounds(selection), [selection]);
   const movableFrame = useMemo(() => bounds(selection.filter((o) => !o.locked)), [selection]);
   const cam = useCamera(viewport, allBounds, frame, writable);
-  useBoardClipboard(
+  const viewCenter = () =>
+    screenToWorld(cam.camera, { x: cam.size.width / 2, y: cam.size.height / 2 });
+  const clipboard = useBoardClipboard(
     doc.objects,
     selected,
     author,
@@ -141,7 +143,7 @@ export function Canvas({
     (image) => {
       if (imagePicker.current) insert(image);
     },
-    () => screenToWorld(cam.camera, { x: cam.size.width / 2, y: cam.size.height / 2 }),
+    viewCenter,
   );
   const gesture = useObjectGestures(doc, selected, select, author);
   const active = writable ? doc.objects.find((o) => o.id === editing && !o.locked) : undefined;
@@ -199,7 +201,10 @@ export function Canvas({
   const [keyboardPoint, setKeyboardPoint] = useState<Point | null>(null);
   const [lineStart, setLineStart] = useState<Point | null>(null);
   const [stickerLibrary, setStickerLibrary] = useState(false);
-  const [stackMenu, setStackMenu] = useState<Point | null>(null);
+  // The right-click menu: where it opened on screen and on the board, and over what.
+  const [boardMenu, setBoardMenu] = useState<{ at: Point; world: Point; object: boolean } | null>(
+    null,
+  );
   function place(kind: ObjectKind, point: Point, shape = shapeChoice, centered = false) {
     const item = createObject(kind, point, author);
     if (kind === 'timer') {
@@ -224,8 +229,6 @@ export function Canvas({
     }
     insert(item);
   }
-  const viewCenter = () =>
-    screenToWorld(cam.camera, { x: cam.size.width / 2, y: cam.size.height / 2 });
   function quickCreate(item: BoardObject, sibling = false, side: Side = 'right') {
     if (item.kind === 'mindmap') {
       const parentNode = sibling ? item.parentNode : item.id;
@@ -332,6 +335,129 @@ export function Canvas({
       ),
     );
   }
+  // Object commands, shared by the keys and the right-click menu.
+  const commands = {
+    remove() {
+      const items = doc.current.current;
+      const gone = withChildren(
+        items,
+        new Set(items.filter((o) => selectedIds.has(o.id) && !o.locked).map((o) => o.id)),
+      );
+      if (gone.size && doc.commit(items.filter((o) => !gone.has(o.id)))) select([]);
+    },
+    order(forward: boolean, end: boolean) {
+      doc.commit(reorder(doc.current.current, selectedIds, forward, end));
+    },
+    group() {
+      if (selection.filter((o) => !o.locked).length > 1)
+        changeSelected({ groupId: crypto.randomUUID() });
+    },
+    ungroup() {
+      const groups = new Set(selection.map((o) => o.groupId).filter(Boolean));
+      if (groups.size)
+        doc.commit(
+          doc.current.current.map((o) =>
+            o.groupId && groups.has(o.groupId) ? { ...o, groupId: undefined } : o,
+          ),
+        );
+    },
+    /** FigJam's Wrap in new section: a section around the selection, with room for its title. */
+    wrap() {
+      const items = doc.current.current;
+      const inside = items.filter((o) => selectedIds.has(o.id) && !o.locked);
+      const box = bounds(inside);
+      if (!box) return;
+      const pad = 48;
+      const section = {
+        ...createObject('section', { x: box.x - pad, y: box.y - pad }, author),
+        width: box.width + 2 * pad,
+        height: box.height + 2 * pad,
+      };
+      const first = items.findIndex((o) => selectedIds.has(o.id));
+      const next = [...items.slice(0, first), section, ...items.slice(first)];
+      if (doc.commit(assignSections(next, withChildren(next, new Set(inside.map((o) => o.id))))))
+        select([section.id]);
+    },
+    lock() {
+      changeSelected({ locked: !selection.every((o) => o.locked) }, true);
+    },
+    unlockAll() {
+      doc.commit(doc.current.current.map((o) => (o.locked ? { ...o, locked: false } : o)));
+    },
+    /** Flips the selected images; other kinds wait for the rotation and flip stage. */
+    flip(axis: 'x' | 'y') {
+      doc.commit(
+        doc.current.current.map((o) =>
+          selectedIds.has(o.id) && !o.locked && o.kind === 'image'
+            ? { ...o, ...flipImage(o, axis) }
+            : o,
+        ),
+      );
+    },
+  };
+  // FigJam's right-click menus, in its order; commands we do not have yet are left out.
+  function objectMenu(): MenuEntry[] {
+    const locked = selection.every((o) => o.locked);
+    return [
+      { label: 'Copy', keys: '⌘C', run: () => document.execCommand('copy') },
+      {
+        label: 'Paste',
+        keys: '⌘V',
+        run: () => clipboard.pasteCopied(boardMenu?.world ?? viewCenter()),
+        disabled: !clipboard.hasCopied(),
+      },
+      {
+        label: 'Paste to replace',
+        keys: '⇧⌘R',
+        run: () => clipboard.pasteCopied(viewCenter(), selection),
+        disabled: !clipboard.hasCopied() || locked,
+      },
+      'divider',
+      { label: 'Delete', keys: '⌫', run: commands.remove, disabled: locked },
+      'divider',
+      { label: 'Bring to front', keys: ']', run: () => commands.order(true, true) },
+      { label: 'Bring forward', keys: '⌘]', run: () => commands.order(true, false) },
+      { label: 'Send backward', keys: '⌘[', run: () => commands.order(false, false) },
+      { label: 'Send to back', keys: '[', run: () => commands.order(false, true) },
+      'divider',
+      ...(selection.some((o) => o.groupId)
+        ? [{ label: 'Ungroup', keys: '⇧⌘G', run: commands.ungroup }]
+        : selection.length > 1
+          ? [{ label: 'Group selection', keys: '⌘G', run: commands.group }]
+          : []),
+      { label: 'Wrap in new section', keys: '⌥⌘G', run: commands.wrap, disabled: locked },
+      'divider',
+      { label: locked ? 'Unlock' : 'Lock', keys: '⇧⌘L', run: commands.lock },
+      { label: 'Unlock all objects', keys: '⌥⇧⌘L', run: commands.unlockAll },
+      ...(selection.some((o) => o.kind === 'image')
+        ? ([
+            'divider',
+            { label: 'Flip horizontal', keys: '⇧H', run: () => commands.flip('x') },
+            { label: 'Flip vertical', keys: '⇧V', run: () => commands.flip('y') },
+          ] as MenuEntry[])
+        : []),
+    ];
+  }
+  function canvasMenu(at: Point): MenuEntry[] {
+    return [
+      {
+        label: 'Paste here',
+        keys: '⌘V',
+        run: () => clipboard.pasteCopied(at),
+        disabled: !clipboard.hasCopied(),
+      },
+      'divider',
+      {
+        label: 'Select all',
+        keys: '⌘A',
+        run: () => select(doc.current.current.filter((o) => !o.locked).map((o) => o.id)),
+      },
+      { label: 'Unlock all objects', keys: '⌥⇧⌘L', run: commands.unlockAll },
+      'divider',
+      { label: 'Zoom to fit', keys: '⇧1', run: cam.fit },
+      { label: 'Zoom to 100%', keys: '⇧0', run: () => cam.zoomTo(1) },
+    ];
+  }
   const erasing = useRef<{ pointer: number; group: symbol } | null>(null);
   function eraseAt(x: number, y: number) {
     const stroke = erasing.current;
@@ -435,9 +561,7 @@ export function Canvas({
       const selectedMovable = items.filter((o) => ids.has(o.id) && !o.locked);
       const keyPlaces = cam.tool === 'line' || cam.tool === 'elbow' || cam.tool === 'stamp';
       if (writable && keyPlaces && !mod && !e.altKey) {
-        const p =
-          keyboardPoint ??
-          screenToWorld(cam.camera, { x: cam.size.width / 2, y: cam.size.height / 2 });
+        const p = keyboardPoint ?? viewCenter();
         const dx = Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft'),
           dy = Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp');
         if (dx || dy) {
@@ -545,9 +669,31 @@ export function Canvas({
         );
         return;
       }
+      if (mod && e.shiftKey && e.altKey && e.code === 'KeyL') {
+        e.preventDefault();
+        commands.unlockAll();
+        return;
+      }
       if (mod && e.shiftKey && e.code === 'KeyL' && selection.length) {
         e.preventDefault();
-        changeSelected({ locked: !selection.every((o) => o.locked) }, true);
+        commands.lock();
+        return;
+      }
+      if (mod && e.shiftKey && e.code === 'KeyR') {
+        e.preventDefault();
+        clipboard.pasteCopied(viewCenter(), selection);
+        return;
+      }
+      if (mod && e.altKey && e.code === 'KeyG' && selection.length) {
+        e.preventDefault();
+        commands.wrap();
+        return;
+      }
+      if (e.shiftKey && !mod && !e.altKey && (e.code === 'KeyH' || e.code === 'KeyV')) {
+        if (selection.some((o) => o.kind === 'image')) {
+          e.preventDefault();
+          commands.flip(e.code === 'KeyH' ? 'x' : 'y');
+        }
         return;
       }
       if (
@@ -564,18 +710,12 @@ export function Canvas({
           select([]);
           return;
         }
-        const groups = new Set(selection.map((o) => o.groupId).filter(Boolean));
-        if (groups.size)
-          doc.commit(
-            items.map((o) =>
-              o.groupId && groups.has(o.groupId) ? { ...o, groupId: undefined } : o,
-            ),
-          );
+        commands.ungroup();
         return;
       }
       if (mod && e.code === 'KeyG' && selectedMovable.length > 1) {
         e.preventDefault();
-        changeSelected({ groupId: crypto.randomUUID() });
+        commands.group();
         return;
       }
       if (
@@ -623,10 +763,10 @@ export function Canvas({
         );
       } else if (e.code === 'BracketRight' || e.code === 'BracketLeft') {
         e.preventDefault();
-        doc.commit(reorder(items, ids, e.code === 'BracketRight', !mod));
+        commands.order(e.code === 'BracketRight', !mod);
       } else if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault();
-        if (doc.commit(items.filter((o) => !members.has(o.id)))) select([]);
+        commands.remove();
       } else if (e.key === 'Enter' && single && !single.locked) {
         e.preventDefault();
         startEditing(single.id);
@@ -783,9 +923,11 @@ export function Canvas({
           if (!writable || typing(e.target)) return;
           const id = (e.target as Element).closest('[data-object]')?.getAttribute('data-object');
           const hit = doc.current.current.find((o) => o.id === id);
-          if (!hit || hit.locked) return;
           e.preventDefault();
           setEditing(null);
+          const menu = { at: { x: e.clientX, y: e.clientY }, world: point(e), object: !!hit };
+          setBoardMenu(menu);
+          if (!hit) return select([]);
           if (!selectedIds.has(hit.id)) {
             select(
               hit.groupId
@@ -793,7 +935,6 @@ export function Canvas({
                 : [hit.id],
             );
           }
-          setStackMenu({ x: e.clientX, y: e.clientY });
         }}
         onPointerDown={(e) => {
           if (cam.panning || e.button !== 0 || !e.isPrimary || typing(e.target)) return;
@@ -1248,16 +1389,15 @@ export function Canvas({
         x {Math.round(at.x)} · y {Math.round(at.y)}
       </div>
 
-      {writable && stackMenu && (
-        <StackMenu
-          at={stackMenu}
+      {writable && boardMenu && (
+        <BoardMenu
+          at={boardMenu.at}
+          label={boardMenu.object ? 'Object' : 'Board'}
+          items={boardMenu.object ? objectMenu() : canvasMenu(boardMenu.world)}
           close={() => {
-            setStackMenu(null);
+            setBoardMenu(null);
             viewport.current?.focus();
           }}
-          run={(forward, end) =>
-            doc.commit(reorder(doc.current.current, selectedIds, forward, end))
-          }
         />
       )}
       {writable && selection.length > 0 && toolbarAt && (
@@ -1403,7 +1543,7 @@ export function Canvas({
               const center =
                 single && (single.kind === 'section' || tool === 'comment')
                   ? { x: single.x + single.width / 2, y: single.y + single.height / 2 }
-                  : screenToWorld(cam.camera, { x: cam.size.width / 2, y: cam.size.height / 2 });
+                  : viewCenter();
               place(tool, center, shape, true);
               return;
             }
