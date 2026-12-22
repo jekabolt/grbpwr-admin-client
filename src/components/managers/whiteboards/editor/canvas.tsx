@@ -765,7 +765,8 @@ export function Canvas({
       }
       if (mod && e.code === 'KeyA') {
         e.preventDefault();
-        select(items.filter((o) => !o.locked).map((o) => o.id));
+        // ⇧⌘A selects what is not selected, as FigJam's Select inverse.
+        select(items.filter((o) => !o.locked && !(e.shiftKey && ids.has(o.id))).map((o) => o.id));
         return;
       }
       if (mod && !e.shiftKey && e.code === 'KeyF') {
