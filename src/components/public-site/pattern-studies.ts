@@ -179,3 +179,34 @@ export const studies = [
 }));
 
 export type Study = (typeof studies)[number];
+
+// SH–01 uses a short sleeve and a separate back yoke.
+const [front, back, , collar] = studies[0].pieces;
+export const shortShirt: Study = {
+  name: 'Short-sleeve shirt',
+  pieces: [
+    front,
+    back,
+    {
+      id: 'sleeve',
+      number: '03',
+      x: 441,
+      y: 184,
+      angle: 16,
+      scale: 0.255,
+      path: 'M-240 -36 C-146 -101 -111 -166 2 -166 C84 -166 127 -78 240 -36 L207 167 H-205Z',
+      notches: ['-125,-124', '2,-165', '108,-119', '-207,150', '209,150'],
+    },
+    collar,
+    {
+      id: 'yoke',
+      number: '05',
+      x: 102,
+      y: 299,
+      angle: 12,
+      scale: 0.204,
+      path: 'M-248 -35 L-90 -84 Q0 -42 90 -84 L248 -35 Q238 22 260 78 H-260 Q-238 22 -248 -35Z',
+      notches: ['-146,-66', '146,-66', '0,78'],
+    },
+  ],
+};

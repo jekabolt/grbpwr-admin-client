@@ -1,0 +1,158 @@
+.lk-preview .lp-document.lp-tailor {
+  padding-block: clamp(32px, 5svh, 64px);
+  color: var(--lk-white);
+  background: var(--lk-highlight);
+}
+.lp-tailor-inner {
+  margin-inline: auto;
+  /* The 540 × 480 pattern shares a row with the shirt. Reserve enough
+     height for the header, intro and prompt when following #fitting. */
+  max-width: clamp(740px, calc(225svh - 630px), 1120px);
+}
+.lk-preview .lp-tailor .lp-intro {
+  align-items: center;
+  margin-bottom: var(--lk-gutter);
+}
+.lk-preview .lp-tailor .lp-intro h2 {
+  max-width: 24ch;
+  flex-basis: 21ch;
+}
+.lp-tailor-board {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  color: var(--lk-ink);
+}
+.lp-tailor-pattern svg {
+  display: block;
+  width: 100%;
+}
+.lp-tailor-pattern text {
+  text-anchor: middle;
+  fill: currentColor;
+  font: 400 16px var(--lk-font);
+}
+.lp-tailor-pattern .lp-folds {
+  opacity: 0.64;
+}
+.lp-tailor-pattern .lk-cut-outline[data-focus='true'] {
+  fill: #cec6ff;
+}
+.lp-tailor-pattern .lp-notch {
+  stroke-width: 2;
+}
+.lp-pocket-piece {
+  animation: lp-pocket-in 360ms ease-out both;
+}
+@keyframes lp-pocket-in {
+  from {
+    opacity: 0;
+    transform: translateY(-13px);
+  }
+}
+.lp-tailor-shirt {
+  background: var(--lk-ground);
+  color: var(--lk-white);
+  position: relative;
+  min-width: 0;
+}
+.lp-tailor-shirt canvas,
+.lp-tailor-shirt svg {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+}
+.lp-tailor-shirt canvas {
+  cursor: grab;
+  touch-action: pan-y pinch-zoom;
+}
+.lp-tailor-shirt canvas:active {
+  cursor: grabbing;
+}
+.lp-tailor-chat {
+  grid-column: 1/-1;
+  background: var(--lk-white);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  gap: 12px;
+}
+.lp-tailor-status {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--lk-highlight);
+  margin-bottom: 4px;
+}
+.lp-tailor-request {
+  min-height: 22px;
+}
+.lp-tailor-request[data-typing='true']::after {
+  content: '';
+  display: inline-block;
+  vertical-align: middle;
+  height: 1em;
+  border-left: 1px solid currentColor;
+}
+.lp-tailor-chat button {
+  min-height: 44px;
+  min-width: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.lp-tailor-spinner {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: lp-tailor-spin 650ms linear infinite;
+}
+@keyframes lp-tailor-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.lp-tailor-board[data-paused='true'] :is(.lp-tailor-spinner, .lp-pocket-piece) {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp-pocket-piece {
+    animation: none;
+  }
+  .lp-tailor-spinner {
+    animation: none;
+    background: currentColor;
+    width: 6px;
+    height: 6px;
+  }
+}
+@container (max-width: 640px) {
+  .lk-preview .lp-tailor .lp-intro {
+    gap: var(--lk-stack);
+  }
+  .lk-preview .lp-tailor .lp-intro h2 {
+    max-width: none;
+  }
+  .lp-tailor-board {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: clamp(300px, calc(60svh - 112px), 440px);
+    margin-inline: auto;
+  }
+  .lp-tailor-shirt {
+    aspect-ratio: 1.3;
+  }
+  .lp-tailor-chat {
+    padding: 10px;
+    gap: 8px;
+  }
+  .lp-tailor-chat button {
+    min-width: 52px;
+  }
+  .lp-tailor-request {
+    min-height: 36px;
+  }
+}

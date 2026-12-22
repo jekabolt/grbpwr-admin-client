@@ -10,16 +10,6 @@
   background: var(--lk-highlight);
   color: var(--lk-white);
 }
-.lk-site .lk-pattern-hero-copy h1 {
-  font-size: clamp(24px, 4.1cqw, 66px);
-  font-weight: 700;
-  line-height: 1.04;
-  letter-spacing: -0.04em;
-  text-wrap: balance;
-}
-.lk-site .lk-pattern-hero-copy h1 span {
-  display: block;
-}
 .lk-site .lk-pattern-hero-copy p {
   max-width: 41ch;
   margin-top: 21px;
@@ -67,7 +57,7 @@
   height: auto;
   aspect-ratio: 540 / 384;
   user-select: none;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
 }
 .lk-site .lk-cut-canvas {
   position: relative;
@@ -93,7 +83,6 @@
 }
 .lk-site .lk-cut-piece {
   cursor: grab;
-  touch-action: none;
   transition: transform 390ms cubic-bezier(0.2, 0.8, 0.26, 1);
 }
 .lk-site .lk-cut-piece[data-lifted='true'] {
@@ -143,9 +132,6 @@
 @container (max-width: 810px) {
   .lk-site .lk-pattern-hero {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .lk-site .lk-pattern-hero-copy h1 {
-    font-size: clamp(29px, 6.7cqw, 50px);
   }
 }
 
@@ -209,7 +195,7 @@ body:has(.lk-hero-edge-top) {
   /* Leave the margins available for scrolling on a touch screen. */
   clip-path: inset(0 10%);
   inset: auto 0 calc(-100% * 8 / 384);
-  touch-action: none;
+  touch-action: pan-y pinch-zoom;
   color: inherit;
   cursor: grab;
 }

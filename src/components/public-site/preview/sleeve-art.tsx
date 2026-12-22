@@ -1,4 +1,5 @@
-import { useId, useRef, useState, type PointerEvent, type KeyboardEvent } from 'react';
+import { dragIntent, type DragIntent } from '../drag-intent';
+import { useId, useMemo, useRef, useState, type PointerEvent, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button } from 'ui';
 import { StudyGrid } from '../pattern-study';
@@ -14,13 +15,16 @@ import {
   type Arm,
 } from './sleeve-curve';
 
+const sizes = ['XS', 'S', 'M', 'L', 'XL'];
+const base = sizes.indexOf('M');
 const original = makeSleeve({});
 const contour = original.d;
 
-function SleeveMarkings({ sleeve }: { sleeve: Sleeve }) {
+function SleeveMarkings({ sleeve, size }: { sleeve: Sleeve; size?: string }) {
   const { outline, marks } = sleeve;
-  const start = outline[1][0] + 74;
-  const end = outline[12][0] - 74;
+  const start = outline[0][1] + 54;
+  const end = outline[7][1] - 54;
+  const mid = (start + end) / 2 + 29;
   return (
     <>
       {marks.map(({ x, y, angle }, index) => (
@@ -33,35 +37,45 @@ function SleeveMarkings({ sleeve }: { sleeve: Sleeve }) {
       ))}
       <path
         className='lp-grain'
-        d={`M${start} 250H${end}m-18 -10l18 10 -18 10M${start + 18} 240l-18 10 18 10`}
+        d={`M300 ${start}V${mid - 30} M290 ${start + 16}l10 -16 10 16 M300 ${mid + 30}V${end}m-10 -16l10 16 10 -16`}
       />
-      <text x={(start + end) / 2} y='320' textAnchor='middle' className='lp-piece-name'>
-        SLV_L
+      <text x='300' y={mid + 10} textAnchor='middle' className='lp-piece-name'>
+        {size ? 'SLV_L / ' + size : 'SLV_L'}
       </text>
     </>
   );
 }
 
-function EdgeLengths({ sleeve, x, y }: { sleeve: Sleeve; x: number; y: number }) {
-  const { outline, lengths, bounds } = sleeve;
-  const { left, right } = bounds;
-  const top = Math.min(outline[9][1], outline[10][1]);
-  const bottom = Math.max(outline[14][1], outline[15][1]);
+function EdgeLengths({
+  sleeve,
+  bounds,
+  x,
+  y,
+}: {
+  sleeve: Sleeve;
+  bounds: Sleeve['bounds'];
+  x: number;
+  y: number;
+}) {
+  const { outline, lengths } = sleeve;
+  const { left, right, top, bottom } = bounds;
   return (
     <g className='lp-edge-lengths' textAnchor='middle' dominantBaseline='central'>
-      <text transform={`translate(${left + (left + x < -24 ? 44 : -34)} 282) rotate(-90)`}>
+      <text x='300' y={top + y < 68 ? outline[0][1] + 32 : top - 32}>
         {lengths.cap}
       </text>
-      <text x={(outline[9][0] + outline[10][0]) / 2} y={top + (top + y < 6 ? 56 : -32)}>
-        {lengths.top}
+      <text
+        transform={`translate(${right + (right + x > 624 ? -58 : 34)} ${outline[5][1]}) rotate(90)`}
+      >
+        {lengths.right}
+      </text>
+      <text x='300' y={bottom + y > 558 ? outline[7][1] - 32 : bottom + 32}>
+        {lengths.hem}
       </text>
       <text
-        transform={`translate(${right + (right + x > 624 ? -34 : 34)} ${outline[12][1]}) rotate(90)`}
+        transform={`translate(${left + (left + x < -24 ? 58 : -34)} ${outline[9][1]}) rotate(-90)`}
       >
-        {lengths.cuff}
-      </text>
-      <text x={(outline[14][0] + outline[15][0]) / 2} y={bottom + (bottom + y > 558 ? -56 : 32)}>
-        {lengths.bottom}
+        {lengths.left}
       </text>
     </g>
   );
@@ -119,24 +133,19 @@ function Tracing({ onComplete }: { onComplete: () => void }) {
   return (
     <g className='lp-processing' aria-hidden>
       <defs>
-        <linearGradient id={id}>
-          <stop stopColor='currentColor' stopOpacity='0' />
-          <stop offset='1' stopColor='currentColor' stopOpacity='0.22' />
-        </linearGradient>
-        <clipPath id={id + '-clip'}>
-          <rect className='lp-sweep' x='-710' width='710' height='564' />
-        </clipPath>
-        <clipPath id={id + '-page'}>
-          <rect width='600' height='564' />
+        <clipPath id={id}>
+          <rect className='lp-sweep' x='-600' width='600' height='564' />
         </clipPath>
       </defs>
-      <path d={contour} className='lp-trace' clipPath={`url(#${id}-clip)`} />
-      <g clipPath={`url(#${id}-page)`}>
-        <g className='lp-sweep' onAnimationEnd={onComplete}>
-          <rect x='-110' width='110' height='564' fill={`url(#${id})`} />
-          <path d='M0 0V564' stroke='currentColor' strokeWidth='4' />
-        </g>
-      </g>
+      <path d={contour} className='lp-trace' clipPath={`url(#${id})`} />
+      <path
+        className='lp-sweep'
+        d='M0 0V564'
+        stroke='currentColor'
+        strokeWidth='1'
+        vectorEffect='non-scaling-stroke'
+        onAnimationEnd={onComplete}
+      />
       <text x='300' y='44' textAnchor='middle'>
         Tracing outline…
       </text>
@@ -144,7 +153,7 @@ function Tracing({ onComplete }: { onComplete: () => void }) {
   );
 }
 
-type Drag = { id: number; start: DOMPoint; origin: Delta; moved: boolean };
+type Drag = { intent: DragIntent; id: number; start: DOMPoint; origin: Delta; moved: boolean };
 function local(e: PointerEvent<SVGGElement>) {
   const matrix = e.currentTarget.ownerSVGElement!.getScreenCTM()!;
   return new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
@@ -158,11 +167,18 @@ export function SleeveArt() {
   const [position, place] = useState(zero);
   const drag = useRef<Drag | null>(null);
   const [selected, select] = useState(-1);
-  const sleeve = makeSleeve(draft);
-  const { outline, d, bounds } = sleeve;
+  const [size, setSize] = useState(base);
+  const grades = useMemo(
+    () => (joined ? sizes.map((_, i) => makeSleeve(draft, i - base)) : [original]),
+    [draft, joined],
+  );
+  const sleeve = joined ? grades[size] : original;
+  const { outline } = sleeve;
+  const outer = grades[grades.length - 1];
+  const { bounds } = outer;
   const offset = (p: Delta) => ({
     x: clamp(p.x, -95 - bounds.left, 695 - bounds.right),
-    y: clamp(p.y, -65 - bounds.top, 629 - bounds.bottom),
+    y: clamp(p.y, 52 - bounds.top, 629 - bounds.bottom),
   });
   const { x, y } = offset(position);
   function control(node: number, arm?: Arm) {
@@ -188,18 +204,27 @@ export function SleeveArt() {
       tabIndex: joined ? 0 : -1,
       onPointerDown(e: PointerEvent<SVGGElement>) {
         if (!joined || !e.isPrimary || e.button !== 0 || drag.current) return;
-        e.preventDefault();
-        select(node);
+        if (e.pointerType !== 'touch') {
+          e.preventDefault();
+          select(node);
+        }
         e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { id: e.pointerId, start: local(e), origin, moved: false };
+        drag.current = {
+          intent: dragIntent(e),
+          id: e.pointerId,
+          start: local(e),
+          origin,
+          moved: false,
+        };
       },
       onPointerMove(e: PointerEvent<SVGGElement>) {
         const action = drag.current;
-        if (!action || action.id !== e.pointerId) return;
+        if (!action || action.id !== e.pointerId || action.intent(e) !== 'drag') return;
         const p = local(e);
         const dx = p.x - action.start.x,
           dy = p.y - action.start.y;
         if (!action.moved && Math.hypot(dx, dy) < 5) return;
+        if (!action.moved) select(node);
         action.moved = true;
         setPoint(action.origin.x + dx, action.origin.y + dy);
       },
@@ -207,10 +232,13 @@ export function SleeveArt() {
         const action = drag.current;
         if (action?.id !== e.pointerId) return;
         drag.current = null;
-        if (!action.moved) tap();
+        if (!action.moved && action.intent(e) !== 'scroll') {
+          select(node);
+          tap();
+        }
       },
-      onLostPointerCapture() {
-        drag.current = null;
+      onLostPointerCapture(e: PointerEvent<SVGGElement>) {
+        if (drag.current?.id === e.pointerId) drag.current = null;
       },
       onKeyDown(e: KeyboardEvent<SVGGElement>) {
         const arrows: Record<string, number[]> = {
@@ -233,7 +261,7 @@ export function SleeveArt() {
     <div
       className='lp-sheets lk-study-stage'
       data-phase={phase}
-      onPointerDown={(e) => {
+      onClick={(e) => {
         if (e.target === e.currentTarget) select(-1);
       }}
     >
@@ -249,9 +277,18 @@ export function SleeveArt() {
         {phase === 'tracing'
           ? 'Joining six PDF pages and tracing the sleeve.'
           : joined
-            ? 'SLV_L is ready to edit.'
+            ? `SLV_L graded from XS to XL. Size ${sizes[size]} is ready to edit.`
             : ''}
       </span>
+      {joined && (
+        <div className='lp-grade-sizes' role='group' aria-label='Sleeve size'>
+          {sizes.map((label, index) => (
+            <Button key={label} aria-pressed={index === size} onClick={() => setSize(index)}>
+              {label}
+            </Button>
+          ))}
+        </div>
+      )}
       <svg
         className='lp-sheet-board'
         viewBox='-74 -44 748 652'
@@ -272,17 +309,29 @@ export function SleeveArt() {
         <Printout assembled={phase !== 'paper'} />
         {phase === 'tracing' && <Tracing onComplete={() => setPhase('editable')} />}
         <g className='lp-result' transform={`translate(${x} ${y})`}>
-          <path className='lk-cut-shadow' d={d} />
+          <path className='lk-cut-shadow' d={outer.d} />
           <g
             className='lp-move-cut'
             role='group'
             aria-label='Move sleeve with pointer or arrow keys'
             {...control(-1)}
           >
-            <path className='lk-cut-outline' d={d} />
-            <SleeveMarkings sleeve={sleeve} />
+            <path className='lk-cut-outline lp-grade-paper' d={outer.d} />
+            {joined &&
+              grades.map((grade, index) => (
+                <path
+                  key={sizes[index]}
+                  className='lp-grade-line'
+                  data-active={index === size}
+                  data-base={index === base}
+                  d={grade.d}
+                  pathLength='1'
+                  style={{ animationDelay: Math.abs(index - base) * 160 + 'ms' }}
+                />
+              ))}
+            <SleeveMarkings sleeve={sleeve} size={sizes[size]} />
           </g>
-          <EdgeLengths sleeve={sleeve} x={x} y={y} />
+          <EdgeLengths sleeve={sleeve} bounds={bounds} x={x} y={y} />
           {handles.map(({ node, name }) => {
             const [cx, cy] = outline[node];
             return (

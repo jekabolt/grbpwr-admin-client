@@ -1,0 +1,94 @@
+/* Material colours for the SH–01 sample and its document flat. */
+.lk-preview {
+  --sh-pearl: #fcfcf7;
+  --sh-horn: #27252a;
+  --sh-metal: #9fa8b6;
+  --sh-twill: #16274c;
+  --sh-rim: #38394455;
+  --sh-thread: #708ab1;
+  --sh-topstitch: #405678;
+  --sh-facing: #395781;
+}
+.lk-preview .lp-first-pack {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  background: var(--lk-ground);
+}
+.lk-preview .lp-comparison {
+  isolation: isolate;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+.lk-preview .lp-comparison > svg {
+  display: block;
+  width: 100%;
+}
+.lk-preview .lp-comparison > svg {
+  position: relative;
+  pointer-events: none;
+  user-select: none;
+}
+.lk-preview .lp-comparison .lp-paper-toggle:focus-visible {
+  outline: 2px solid var(--lk-highlight);
+  outline-offset: -2px;
+}
+.lk-preview .lp-comparison :is(.lp-flat-layer, .lp-photo-layer) {
+  transition: opacity 520ms ease-in-out;
+}
+.lk-preview .lp-detail-guides {
+  transition: opacity 180ms ease-out;
+}
+.lk-preview .lp-detail-guides[aria-hidden='true'] .lp-detail-guide {
+  pointer-events: none;
+}
+.lk-preview .lp-detail-guide {
+  pointer-events: visiblePainted;
+  pointer-events: bounding-box;
+  cursor: pointer;
+  outline: none;
+  touch-action: manipulation;
+}
+.lk-preview .lp-guide-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.lk-preview .lp-detail-guide text {
+  font: 400 32px var(--lk-font);
+  text-transform: uppercase;
+  fill: currentColor;
+  animation: lp-show-caption 160ms ease-out both;
+}
+.lk-preview .lp-detail-guide:focus-visible text {
+  text-decoration: underline;
+}
+@container (max-width: 470px) {
+  .lk-preview .lp-detail-guide text {
+    font-size: 39px;
+  }
+}
+.lk-preview .lp-fabric-mark,
+.lk-preview .lp-fabric-details :is(path, circle, g, stop) {
+  transition:
+    opacity 180ms ease-out,
+    fill 180ms ease-out,
+    fill-opacity 180ms ease-out,
+    stroke 180ms ease-out,
+    stop-color 180ms ease-out;
+}
+@keyframes lp-show-caption {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@container (max-width:820px) {
+  .lk-preview .lp-first-pack {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lk-preview .lp-comparison {
+    grid-row: 1;
+  }
+}
