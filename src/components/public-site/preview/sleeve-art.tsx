@@ -20,6 +20,8 @@ const sizes = ['XS', 'S', 'M', 'L', 'XL'];
 const base = sizes.indexOf('M');
 const original = makeSleeve({});
 const contour = original.d;
+// Match the hero's 1.8-unit dots in this drawing's wider viewBox.
+const dotRadius = (1.8 * 748) / 540;
 
 function SleeveMarkings({ sleeve, size }: { sleeve: Sleeve; size?: string }) {
   const { outline, marks } = sleeve;
@@ -28,13 +30,8 @@ function SleeveMarkings({ sleeve, size }: { sleeve: Sleeve; size?: string }) {
   const mid = (start + end) / 2 + 29;
   return (
     <>
-      {marks.map(({ x, y, angle }, index) => (
-        <path
-          key={index}
-          className='lp-notch'
-          transform={`translate(${x} ${y}) rotate(${angle})`}
-          d='M0 0V15'
-        />
+      {marks.map(({ x, y }, index) => (
+        <circle key={index} className='lk-cut-notch' cx={x} cy={y} r={dotRadius} />
       ))}
       <path
         className='lp-grain'
@@ -350,7 +347,7 @@ export function SleeveArt() {
                 {...control(node)}
               >
                 <circle r='26' fill='transparent' />
-                <circle className='lp-joint' r='4.8' />
+                <circle className='lp-joint' r={dotRadius} />
               </g>
             );
           })}

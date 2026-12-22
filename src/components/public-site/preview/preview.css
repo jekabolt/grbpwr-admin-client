@@ -3,7 +3,7 @@ body:has(.lk-preview) .tsqd-parent-container {
   display: none;
 }
 .lk-site .lk-preview {
-  --head-clearance: calc(11cqw + var(--lk-gutter));
+  --head-clearance: calc(20cqw + var(--lk-gutter));
   font-variant-numeric: tabular-nums;
 }
 .lk-preview :where(.lp-actions, .lp-intro) {
@@ -16,7 +16,7 @@ body:has(.lk-preview) .tsqd-parent-container {
 .lk-preview .lp-style-name {
   display: block;
   padding: 14px var(--lk-pad);
-  border-bottom: 1px solid var(--lk-edge);
+  border-bottom: 1px solid var(--lk-rule);
   text-transform: uppercase;
   font-size: var(--text-textBaseSize);
 }
@@ -32,7 +32,9 @@ body:has(.lk-preview) .tsqd-parent-container {
 .lk-preview .lp-document,
 .lk-preview .lp-start {
   padding: clamp(42px, 6cqw, 100px) var(--lk-pad);
-  border-bottom: 1px solid var(--lk-edge);
+}
+.lk-preview .lp-chapter + .lp-cost {
+  border-top: 1px solid var(--lk-rule);
 }
 .lk-preview .lp-chapter {
   display: grid;
@@ -157,9 +159,9 @@ body:has(.lk-preview) .tsqd-parent-container {
 .lk-preview .lp-placement {
   display: grid;
   grid-template: 100% / 100%;
-  /* The canvas extends 30% above the board. Leave 10% on white and
-     let the other 20% cross the boundary into the grey fit section. */
-  margin-top: 10%;
+  /* The head extends 30% above the board. Overlap the board itself
+     so the colour change stays below the face, even when zoomed out. */
+  margin-top: -6%;
   aspect-ratio: 1.28;
   container-type: inline-size;
 }
@@ -618,7 +620,7 @@ body:has(.lk-preview) .tsqd-parent-container {
 }
 .lk-preview .lp-edit-node:is(:hover, :focus-visible, :active) .lp-joint {
   stroke: currentColor;
-  stroke-width: 4;
+  stroke-width: 2;
 }
 .lk-preview .lp-move-cut:active .lk-cut-outline,
 .lk-preview .lp-result:has(.lp-edit-node:active) .lk-cut-outline {
@@ -639,10 +641,6 @@ body:has(.lk-preview) .tsqd-parent-container {
 }
 .lk-preview .lp-sheets .lp-piece-name {
   font-size: 30px;
-}
-.lk-preview .lp-notch {
-  stroke: currentColor;
-  stroke-width: 3.5;
 }
 .lk-preview .lp-edge-lengths text {
   fill: var(--lk-ink);
@@ -669,9 +667,14 @@ body:has(.lk-preview) .tsqd-parent-container {
   stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
 }
+.lk-preview :is(.lp-first-pack, .lp-models) {
+  --lk-label: var(--lk-white);
+  background: var(--lk-highlight);
+  color: var(--lk-white);
+}
 .lk-preview .lp-models {
-  background: var(--lk-ground);
-  padding-bottom: var(--head-clearance);
+  /* In two columns the head can sit alongside the fit study. */
+  padding-bottom: calc(12cqw + var(--lk-gutter));
 }
 .lk-preview .lp-intro {
   align-items: start;
@@ -691,8 +694,7 @@ body:has(.lk-preview) .tsqd-parent-container {
   text-align: center;
   gap: var(--lk-gutter);
   padding-block: clamp(62px, 7cqw, 108px);
-  border: none;
-  background: var(--lk-ink);
+  background: var(--lk-highlight);
   color: var(--lk-white);
 }
 .lk-site .lp-start h2 {
@@ -703,7 +705,7 @@ body:has(.lk-preview) .tsqd-parent-container {
   justify-content: center;
 }
 .lk-site .lp-start .lp-actions a:first-child:is(:hover, :focus-visible) {
-  background: var(--lk-highlight);
+  background: var(--lk-ink);
   color: var(--lk-white);
   text-decoration: none;
 }
@@ -711,9 +713,19 @@ body:has(.lk-preview) .tsqd-parent-container {
   color: var(--lk-white);
   text-decoration-thickness: 2px;
 }
+.lk-site .lk-preview + .lk-newsletter {
+  background: var(--lk-ink);
+  border-bottom: 1px solid var(--lk-label);
+}
+.lk-site .lk-preview + .lk-newsletter button {
+  border-color: var(--lk-white);
+}
 @container (max-width:820px) {
   .lk-site .lk-preview {
-    --head-clearance: calc(19cqw + var(--lk-gutter));
+    --head-clearance: calc(34cqw + var(--lk-gutter));
+  }
+  .lk-preview .lp-models {
+    padding-bottom: var(--head-clearance);
   }
   .lk-preview .lp-chapter {
     grid-template-columns: minmax(0, 1fr);

@@ -3,9 +3,6 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.22fr);
   }
 }
-.lk-preview .lp-cost {
-  background: var(--lk-ground);
-}
 .lp-batch {
   justify-content: space-between;
   display: flex;
@@ -85,9 +82,19 @@
   stroke: currentColor;
   stroke-width: 4.5;
 }
-.lp-chalk .lp-chalk-details {
+.lp-chalk .lp-chalk-grain,
+.lp-chalk .lp-chalk-seam {
   fill: none;
   stroke-width: 3;
+}
+.lp-chalk .lp-chalk-seam {
+  stroke-width: 2.5;
+  stroke-dasharray: 11 8;
+  opacity: 0.64;
+}
+.lp-chalk circle {
+  fill: currentColor;
+  stroke: none;
 }
 .lp-chalk text {
   font: 400 49px var(--lk-font);

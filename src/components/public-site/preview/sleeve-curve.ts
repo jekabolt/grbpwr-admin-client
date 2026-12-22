@@ -63,7 +63,7 @@ export function makeSleeve(draft: Draft, grade = 0) {
     return [60 + x + delta.x + dx * grade, 115 + y + delta.y + dy * grade];
   });
   const arms: Arm[] = [];
-  const marks: { x: number; y: number; angle: number }[] = [];
+  const marks: Delta[] = [];
   const samples: number[][] = [];
   const lengths = { cap: '', right: '', hem: '', left: '' };
   let d = 'M' + outline[seams.cap[0]];
@@ -98,7 +98,7 @@ export function makeSleeve(draft: Draft, grade = 0) {
         c = arm(i + 1, -1),
         end = outline[nodes[i + 1]];
       d += `C${b} ${c} ${end}`;
-      // Use the rendered cubic for notch normals, bounds and millimetre lengths.
+      // Use the rendered cubic for notch positions, bounds and millimetre lengths.
       const at = (t: number) => {
         const u = 1 - t;
         return [0, 1].map(
@@ -115,10 +115,7 @@ export function makeSleeve(draft: Draft, grade = 0) {
       }
       if (node === 11 || node === 13 || node === 1) {
         const [x, y] = at(0.5);
-        const before = at(0.49),
-          after = at(0.51);
-        const angle = (Math.atan2(after[1] - before[1], after[0] - before[0]) * 180) / Math.PI;
-        marks.push({ x, y, angle });
+        marks.push({ x, y });
       }
     }
     lengths[seam] = (mm / 10).toFixed(1) + ' cm';
