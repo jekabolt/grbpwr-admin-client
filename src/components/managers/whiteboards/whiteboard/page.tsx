@@ -10,14 +10,10 @@ import {
   useWhiteboard,
   useWhiteboardDocument,
 } from '../api/useWhiteboards';
-import { Canvas } from '../editor/canvas';
+import { Canvas, PILL } from '../editor/canvas';
 import { Shortcuts } from '../editor/shortcuts';
 import { whenAgo } from '../model/when';
 import '../figjam.css';
-
-// FigJam's floating pill: the board runs edge to edge and the chrome sits on it.
-const PILL =
-  'pointer-events-auto flex h-12 items-center gap-3 rounded-(--fj-radius) bg-(--fj-surface) px-3 shadow-(--fj-elevation-200)';
 
 /** The editor: a full-window bare route — floating pills over the canvas, no admin chrome. */
 export function WhiteboardEditor() {
@@ -54,16 +50,17 @@ export function WhiteboardEditor() {
           board={{ uuid: id, ...document.data }}
           author={actor}
           writable={writable}
+          title={
+            <>
+              <TitleField whiteboard={whiteboard} writable={writable} />
+              <Pill tone='mut' title='Kept in this browser until the backend ships'>
+                local
+              </Pill>
+            </>
+          }
         />
       )}
-      <header className='pointer-events-none absolute inset-x-3 top-3 flex items-start justify-between gap-3'>
-        <div className={PILL}>
-          <BackLink to={ROUTES.whiteboards}>whiteboards</BackLink>
-          {whiteboard && <TitleField whiteboard={whiteboard} writable={writable} />}
-          <Pill tone='mut' title='Kept in this browser until the backend ships'>
-            local
-          </Pill>
-        </div>
+      <header className='pointer-events-none absolute top-3 right-3'>
         {whiteboard && (
           <div className={PILL}>
             <Shortcuts writable={writable} />

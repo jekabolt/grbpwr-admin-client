@@ -1,9 +1,19 @@
 import { mindMapEdges, edgeInView } from '../model/mindmap';
 import { ContextToolbar } from './context-toolbar';
-import { arrange, layoutUnits } from '../model/arrange';
+import { arrange, layoutUnits, type Arrangement } from '../model/arrange';
 import { BoardMenu, type MenuEntry } from './board-menu';
 import { ObjectTextEditor } from './object-text-editor';
-import { type CSSProperties, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ROUTES } from 'constants/routes';
 import { notifyFailure } from 'components/shared/notify-failure';
 import { cn } from 'lib/utility';
 import { Button, Text } from 'ui';
@@ -69,6 +79,20 @@ import { useObjectGestures } from './use-object-gestures';
  * transform, with the readout, tools and zoom controls above it.
  */
 const CORNERS: Corner[] = ['nw', 'ne', 'sw', 'se'];
+// FigJam's align commands: our action, FigJam's name for it, and the letter after ⌥ that runs it.
+const ALIGNS: [Arrangement, string, string][] = [
+  ['Align left', 'Align left', 'A'],
+  ['Align center', 'Align horizontal centers', 'H'],
+  ['Align right', 'Align right', 'D'],
+  ['Align top', 'Align top', 'W'],
+  ['Align middle', 'Align vertical centers', 'V'],
+  ['Align bottom', 'Align bottom', 'S'],
+];
+// ⌥ + letter aligns, ⌃⌥ + letter distributes or tidies.
+const alignKeys: Record<'alt' | 'ctrl', Record<string, Arrangement | 'Tidy up'>> = {
+  alt: Object.fromEntries(ALIGNS.map(([action, , key]) => [`Key${key}`, action])),
+  ctrl: { KeyH: 'Distribute horizontally', KeyV: 'Distribute vertically', KeyT: 'Tidy up' },
+};
 const SIDES = ['n', 'e', 's', 'w'] as const;
 type Side = 'up' | 'right' | 'down' | 'left';
 type Anchor = { x: number; y: number };
@@ -101,15 +125,23 @@ function sideOffset(item: BoardObject, side: Side) {
   return { x: item.x, y: item.y - dy };
 }
 
+/** FigJam's floating pill: the board runs edge to edge and the chrome sits on it. */
+export const PILL =
+  'pointer-events-auto flex h-12 items-center gap-3 rounded-(--fj-radius) bg-(--fj-surface) px-3 shadow-(--fj-elevation-200)';
+
 export function Canvas({
   board,
   author,
   writable,
+  title,
 }: {
   board: WhiteboardDocument & { uuid: string };
   author: string;
   writable: boolean;
+  /** The board's name and badges, shown after the main menu in the top-left pill. */
+  title?: ReactNode;
 }) {
+  const navigate = useNavigate();
   const viewport = useRef<HTMLDivElement>(null);
   const imagePicker = useRef<HTMLInputElement>(null);
   // The image the picker replaces; none places a new one.
@@ -202,9 +234,11 @@ export function Canvas({
   const [lineStart, setLineStart] = useState<Point | null>(null);
   const [stickerLibrary, setStickerLibrary] = useState(false);
   // The right-click menu: where it opened on screen and on the board, and over what.
-  const [boardMenu, setBoardMenu] = useState<{ at: Point; world: Point; object: boolean } | null>(
-    null,
-  );
+  const [boardMenu, setBoardMenu] = useState<{
+    at: Point;
+    world: Point;
+    kind: 'object' | 'board' | 'main';
+  } | null>(null);
   function place(kind: ObjectKind, point: Point, shape = shapeChoice, centered = false) {
     const item = createObject(kind, point, author);
     if (kind === 'timer') {
@@ -381,6 +415,28 @@ export function Canvas({
     lock() {
       changeSelected({ locked: !selection.every((o) => o.locked) }, true);
     },
+    duplicate() {
+      const items = doc.current.current;
+      const copies = duplicateItems(items, selectedIds, author, 24);
+      if (copies.length && doc.commit([...items, ...copies])) select(copies.map((o) => o.id));
+    },
+    arrange(action: Arrangement, gap?: number) {
+      doc.commit(arrange(doc.current.current, selectedIds, action, gap));
+    },
+    /** Tidy up: three or more loose objects into a grid; undefined when it does not apply. */
+    tidy:
+      selection.length >= 3 &&
+      selection.every((o) => !o.locked && o.kind !== 'drawing' && o.kind !== 'section')
+        ? () => {
+            setGridSelection([]);
+            arrangeGrid(
+              selection
+                .slice()
+                .sort((a, b) => a.y - b.y || a.x - b.x)
+                .map((o) => o.id),
+            );
+          }
+        : undefined,
     unlockAll() {
       doc.commit(doc.current.current.map((o) => (o.locked ? { ...o, locked: false } : o)));
     },
@@ -415,17 +471,24 @@ export function Canvas({
       'divider',
       { label: 'Delete', keys: '⌫', run: commands.remove, disabled: locked },
       'divider',
+      ...objectCommands(),
+    ];
+  }
+  /** Order, group, section, lock and flip: the right-click menu's lower half and main › Object. */
+  function objectCommands(): MenuEntry[] {
+    const locked = selection.every((o) => o.locked);
+    return [
       { label: 'Bring to front', keys: ']', run: () => commands.order(true, true) },
       { label: 'Bring forward', keys: '⌘]', run: () => commands.order(true, false) },
       { label: 'Send backward', keys: '⌘[', run: () => commands.order(false, false) },
       { label: 'Send to back', keys: '[', run: () => commands.order(false, true) },
       'divider',
       ...(selection.some((o) => o.groupId)
-        ? [{ label: 'Ungroup', keys: '⇧⌘G', run: commands.ungroup }]
+        ? [{ label: 'Ungroup', keys: '⌘⌫', run: commands.ungroup }]
         : selection.length > 1
           ? [{ label: 'Group selection', keys: '⌘G', run: commands.group }]
           : []),
-      { label: 'Wrap in new section', keys: '⌥⌘G', run: commands.wrap, disabled: locked },
+      { label: 'Wrap in new section', keys: '⌘S', run: commands.wrap, disabled: locked },
       'divider',
       { label: locked ? 'Unlock' : 'Lock', keys: '⇧⌘L', run: commands.lock },
       { label: 'Unlock all objects', keys: '⌥⇧⌘L', run: commands.unlockAll },
@@ -436,6 +499,94 @@ export function Canvas({
             { label: 'Flip vertical', keys: '⇧V', run: () => commands.flip('y') },
           ] as MenuEntry[])
         : []),
+    ];
+  }
+  // FigJam's main menu, without the items that belong to its product (plugins, desktop app, AI).
+  function mainMenu(): MenuEntry[] {
+    const none = !selection.length;
+    const locked = selection.every((o) => o.locked);
+    return [
+      { label: 'Back to whiteboards', run: () => navigate(ROUTES.whiteboards) },
+      'divider',
+      { label: 'Actions…', keys: '⌘K', run: () => setActions(true), disabled: !writable },
+      'divider',
+      {
+        label: 'Edit',
+        disabled: !writable,
+        items: [
+          { label: 'Undo', keys: '⌘Z', run: () => doc.undo(false) },
+          { label: 'Redo', keys: '⇧⌘Z', run: () => doc.undo(true) },
+          'divider',
+          {
+            label: 'Paste to replace',
+            keys: '⇧⌘R',
+            run: () => clipboard.pasteCopied(viewCenter(), selection),
+            disabled: none || locked || !clipboard.hasCopied(),
+          },
+          { label: 'Duplicate', keys: '⌘D', run: commands.duplicate, disabled: none },
+          { label: 'Delete', keys: '⌫', run: commands.remove, disabled: none || locked },
+          'divider',
+          { label: 'Find', keys: '⌘F', run: () => setFinding(true) },
+          'divider',
+          {
+            label: 'Select all',
+            keys: '⌘A',
+            run: () => select(doc.current.current.filter((o) => !o.locked).map((o) => o.id)),
+          },
+          { label: 'Select none', keys: '⎋', run: () => select([]), disabled: none },
+          {
+            label: 'Select inverse',
+            keys: '⇧⌘A',
+            run: () =>
+              select(
+                doc.current.current
+                  .filter((o) => !o.locked && !selectedIds.has(o.id))
+                  .map((o) => o.id),
+              ),
+          },
+        ],
+      },
+      {
+        label: 'View',
+        items: [
+          { label: 'Zoom in', keys: '+', run: () => cam.zoomStep(1) },
+          { label: 'Zoom out', keys: '−', run: () => cam.zoomStep(-1) },
+          { label: 'Zoom to 100%', keys: '⇧0', run: () => cam.zoomTo(1) },
+          { label: 'Zoom to fit', keys: '⇧1', run: cam.fit },
+          {
+            label: 'Zoom to selection',
+            keys: '⇧2',
+            run: () => frame && cam.reveal(frame),
+            disabled: !frame,
+          },
+        ],
+      },
+      { label: 'Object', disabled: !writable || none, items: objectCommands() },
+      {
+        label: 'Arrange',
+        disabled: !writable || selection.length < 2,
+        items: [
+          ...ALIGNS.map(([action, label, key]) => ({
+            label,
+            keys: `⌥${key}`,
+            run: () => commands.arrange(action),
+          })),
+          'divider',
+          { label: 'Tidy up', keys: '⌃⌥T', run: () => commands.tidy?.(), disabled: !commands.tidy },
+          {
+            label: 'Distribute horizontal spacing',
+            keys: '⌃⌥H',
+            run: () => commands.arrange('Distribute horizontally'),
+            disabled: selection.length < 3,
+          },
+          {
+            label: 'Distribute vertical spacing',
+            keys: '⌃⌥V',
+            run: () => commands.arrange('Distribute vertically'),
+            disabled: selection.length < 3,
+          },
+        ],
+      },
     ];
   }
   function canvasMenu(at: Point): MenuEntry[] {
@@ -684,9 +835,17 @@ export function Canvas({
         clipboard.pasteCopied(viewCenter(), selection);
         return;
       }
-      if (mod && e.altKey && e.code === 'KeyG' && selection.length) {
+      if (mod && !e.shiftKey && !e.altKey && e.code === 'KeyS') {
         e.preventDefault();
-        commands.wrap();
+        if (selection.length) commands.wrap();
+        return;
+      }
+      const align =
+        e.altKey && !e.metaKey && !e.shiftKey && alignKeys[e.ctrlKey ? 'ctrl' : 'alt'][e.code];
+      if (align && selection.length > 1) {
+        e.preventDefault();
+        if (align === 'Tidy up') commands.tidy?.();
+        else commands.arrange(align);
         return;
       }
       if (e.shiftKey && !mod && !e.altKey && (e.code === 'KeyH' || e.code === 'KeyV')) {
@@ -739,8 +898,7 @@ export function Canvas({
       }
       if (mod && e.code === 'KeyD' && selection.length) {
         e.preventDefault();
-        const copies = duplicateItems(items, ids, author, 24);
-        if (doc.commit([...items, ...copies])) select(copies.map((o) => o.id));
+        commands.duplicate();
         return;
       }
       if (!selectedMovable.length) return;
@@ -925,7 +1083,11 @@ export function Canvas({
           const hit = doc.current.current.find((o) => o.id === id);
           e.preventDefault();
           setEditing(null);
-          const menu = { at: { x: e.clientX, y: e.clientY }, world: point(e), object: !!hit };
+          const menu = {
+            at: { x: e.clientX, y: e.clientY },
+            world: point(e),
+            kind: hit ? ('object' as const) : ('board' as const),
+          };
           setBoardMenu(menu);
           if (!hit) return select([]);
           if (!selectedIds.has(hit.id)) {
@@ -1389,11 +1551,62 @@ export function Canvas({
         x {Math.round(at.x)} · y {Math.round(at.y)}
       </div>
 
-      {writable && boardMenu && (
+      <div className={cn(PILL, 'absolute top-3 left-3')} onPointerDown={(e) => e.stopPropagation()}>
+        <Button
+          title='Main menu'
+          aria-label='Main menu'
+          aria-haspopup='menu'
+          aria-expanded={boardMenu?.kind === 'main'}
+          onClick={(e: { currentTarget: HTMLElement }) => {
+            const box = e.currentTarget.getBoundingClientRect();
+            setBoardMenu(
+              boardMenu?.kind === 'main'
+                ? null
+                : { at: { x: box.left - 4, y: box.bottom + 8 }, world: viewCenter(), kind: 'main' },
+            );
+          }}
+          className={cn(
+            'flex h-8 items-center gap-1 rounded-(--fj-radius-small) px-1.5 text-(--fj-ink) hover:bg-(--fj-hover) press:translate-y-0',
+            boardMenu?.kind === 'main' && 'bg-(--fj-accent-soft)',
+          )}
+        >
+          <svg
+            aria-hidden
+            width='20'
+            height='20'
+            viewBox='0 0 20 20'
+            fill='none'
+            stroke='currentColor'
+            strokeWidth='1.5'
+          >
+            <rect x='3' y='3' width='6' height='6' rx='1.5' />
+            <rect x='11' y='3' width='6' height='6' rx='3' />
+            <rect x='3' y='11' width='6' height='6' rx='3' />
+            <rect x='11' y='11' width='6' height='6' rx='1.5' />
+          </svg>
+          <svg aria-hidden width='8' height='8' viewBox='0 0 8 8' fill='none' stroke='currentColor'>
+            <path d='M1.5 3 4 5.5 6.5 3' />
+          </svg>
+        </Button>
+        {title}
+      </div>
+      {boardMenu && (
         <BoardMenu
           at={boardMenu.at}
-          label={boardMenu.object ? 'Object' : 'Board'}
-          items={boardMenu.object ? objectMenu() : canvasMenu(boardMenu.world)}
+          label={
+            boardMenu.kind === 'main'
+              ? 'Main menu'
+              : boardMenu.kind === 'object'
+                ? 'Object'
+                : 'Board'
+          }
+          items={
+            boardMenu.kind === 'main'
+              ? mainMenu()
+              : boardMenu.kind === 'object'
+                ? objectMenu()
+                : canvasMenu(boardMenu.world)
+          }
           close={() => {
             setBoardMenu(null);
             viewport.current?.focus();
@@ -1430,24 +1643,9 @@ export function Canvas({
               )
                 setDock({ sticky: color });
             }}
-            tidy={
-              selection.length >= 3 &&
-              selection.every((o) => !o.locked && o.kind !== 'drawing' && o.kind !== 'section')
-                ? () => {
-                    setGridSelection([]);
-                    arrangeGrid(
-                      selection
-                        .slice()
-                        .sort((a, b) => a.y - b.y || a.x - b.x)
-                        .map((o) => o.id),
-                    );
-                  }
-                : undefined
-            }
+            tidy={commands.tidy}
             layoutCount={layoutCount}
-            arrange={(action, gap) =>
-              doc.commit(arrange(doc.current.current, selectedIds, action, gap))
-            }
+            arrange={commands.arrange}
             cropping={!!cropping && cropping.id === single?.id}
             crop={(on) => setEditing(on && single ? single.id : null)}
             replaceImage={() => single && pickImage(single.id)}

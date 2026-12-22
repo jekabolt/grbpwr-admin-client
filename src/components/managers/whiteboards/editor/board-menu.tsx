@@ -1,14 +1,137 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from 'ui';
+import { cn } from 'lib/utility';
 import type { Point } from '../model/camera';
 
-// FigJam's right-click menu: dark 1E1E1E, radius 13, rows 24 high with the key in grey on the
-// right, groups split by a hairline. Rendered into <body> so a menu opened from inside the
-// board's foreignObject is not scaled or clipped with it.
+// FigJam's dark menus (right-click and the main menu): 1E1E1E, radius 13, rows 24 high with the
+// key in grey on the right, groups split by a hairline, a › row opens its submenu beside it.
+// Rendered into <body> so a menu opened from inside the board's foreignObject is not scaled or
+// clipped with it.
 
-export type MenuItem = { label: string; keys?: string; run: () => void; disabled?: boolean };
+export type MenuItem = {
+  label: string;
+  keys?: string;
+  disabled?: boolean;
+  /** Shows a tick in front: a View option that is on. */
+  checked?: boolean;
+} & ({ run: () => void; items?: never } | { items: MenuEntry[]; run?: never });
 export type MenuEntry = MenuItem | 'divider';
+
+const ROW =
+  'flex h-6 w-full items-center gap-2 rounded-(--fj-radius-small) px-2 text-left text-(--fj-surface) hover:bg-(--fj-select) focus-visible:bg-(--fj-select) focus-visible:outline-0 press:translate-y-0 press:bg-(--fj-select) press:text-(--fj-surface) disabled:opacity-40 disabled:hover:bg-transparent';
+const LIST =
+  'figjam grid min-w-56 rounded-(--fj-radius) bg-(--fj-dark) p-2 text-small text-(--fj-surface) shadow-(--fj-elevation-dark)';
+
+/** The rows of one menu level; a row with items opens the next level on hover or →. */
+function MenuList({
+  items,
+  label,
+  close,
+  back,
+  className,
+}: {
+  items: MenuEntry[];
+  label: string;
+  close: () => void;
+  /** Closes this level only: ← in a submenu returns to its row. */
+  back?: () => void;
+  className?: string;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [leftward, setLeftward] = useState(false);
+  const rows = items.filter((e, i) => e !== 'divider' || (i > 0 && items[i - 1] !== 'divider'));
+  const own = () =>
+    Array.from(
+      list.current?.querySelectorAll<HTMLButtonElement>(':scope > div > button') ?? [],
+    ).filter((b) => !b.disabled);
+  function openSub(entry: MenuItem, row: HTMLElement) {
+    // A submenu that would run off the right edge opens to the left instead.
+    setLeftward(row.getBoundingClientRect().right + 240 > window.innerWidth);
+    setOpen(entry.label);
+  }
+  function key(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.target instanceof Element && e.target.closest('[role=menu]') !== list.current) return;
+    e.stopPropagation();
+    const buttons = own();
+    const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      buttons[(i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+    } else if (e.key === 'ArrowRight' && i >= 0 && buttons[i].getAttribute('aria-haspopup')) {
+      e.preventDefault();
+      buttons[i].click();
+    } else if (e.key === 'ArrowLeft' && back) {
+      e.preventDefault();
+      back();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      close();
+    }
+  }
+  return (
+    <div
+      ref={list}
+      role='menu'
+      aria-label={label}
+      className={cn(LIST, className)}
+      onKeyDown={key}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {rows.map((entry, i) =>
+        entry === 'divider' ? (
+          <span key={i} aria-hidden className='my-1.5 h-px bg-(--fj-dark-line)' />
+        ) : (
+          <div
+            key={entry.label}
+            className='relative'
+            onPointerEnter={(e) =>
+              entry.items && !entry.disabled ? openSub(entry, e.currentTarget) : setOpen(null)
+            }
+          >
+            <Button
+              role='menuitem'
+              aria-haspopup={entry.items ? 'menu' : undefined}
+              aria-expanded={entry.items ? open === entry.label : undefined}
+              disabled={entry.disabled}
+              onClick={(e: { currentTarget: HTMLElement }) => {
+                if (entry.items) return openSub(entry, e.currentTarget);
+                close();
+                entry.run();
+              }}
+              className={cn(ROW, open === entry.label && 'bg-(--fj-select)')}
+            >
+              <span aria-hidden className='w-3 shrink-0'>
+                {entry.checked ? '✓' : ''}
+              </span>
+              <span className='flex-1'>{entry.label}</span>
+              {entry.keys && <span className='text-(--fj-on-dark-muted)'>{entry.keys}</span>}
+              {entry.items && <span aria-hidden>›</span>}
+            </Button>
+            {entry.items && open === entry.label && (
+              <MenuList
+                items={entry.items}
+                label={entry.label}
+                close={close}
+                back={() => {
+                  setOpen(null);
+                  own()
+                    .find((b) => b.textContent?.includes(entry.label))
+                    ?.focus();
+                }}
+                className={cn(
+                  'absolute -top-2 z-10',
+                  leftward ? 'right-full mr-1' : 'left-full ml-1',
+                )}
+              />
+            )}
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
 
 export function BoardMenu({
   at,
@@ -40,47 +163,9 @@ export function BoardMenu({
     window.addEventListener('pointerdown', away, true);
     return () => window.removeEventListener('pointerdown', away, true);
   }, [close]);
-  const rows = items.filter((e, i) => e !== 'divider' || (i > 0 && items[i - 1] !== 'divider'));
   return createPortal(
-    <div
-      ref={menu}
-      role='menu'
-      aria-label={label}
-      className='figjam fixed z-50 grid min-w-56 rounded-(--fj-radius) bg-(--fj-dark) p-2 text-small text-(--fj-surface) shadow-(--fj-elevation-dark)'
-      style={{ left: place.x, top: place.y }}
-      onContextMenu={(e) => e.preventDefault()}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === 'Escape') close();
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-          e.preventDefault();
-          const buttons = Array.from(menu.current?.querySelectorAll('button:not(:disabled)') ?? []);
-          const i = buttons.indexOf(document.activeElement as Element);
-          const next =
-            buttons[(i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length];
-          (next as HTMLButtonElement | undefined)?.focus();
-        }
-      }}
-    >
-      {rows.map((entry, i) =>
-        entry === 'divider' ? (
-          <span key={i} aria-hidden className='my-1.5 h-px bg-(--fj-dark-line)' />
-        ) : (
-          <Button
-            key={entry.label}
-            role='menuitem'
-            disabled={entry.disabled}
-            onClick={() => {
-              close();
-              entry.run();
-            }}
-            className='flex h-6 items-center justify-between gap-6 rounded-(--fj-radius-small) px-2 text-left text-(--fj-surface) hover:bg-(--fj-select) focus-visible:bg-(--fj-select) focus-visible:outline-0 press:bg-(--fj-select) press:text-(--fj-surface) disabled:opacity-40'
-          >
-            {entry.label}
-            {entry.keys && <span className='text-(--fj-on-dark-muted)'>{entry.keys}</span>}
-          </Button>
-        ),
-      )}
+    <div ref={menu} className='fixed z-50' style={{ left: place.x, top: place.y }}>
+      <MenuList items={items} label={label} close={close} />
     </div>,
     document.body,
   );
