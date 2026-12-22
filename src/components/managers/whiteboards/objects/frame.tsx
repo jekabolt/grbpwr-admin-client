@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { BoardObject } from '../model/objects';
+import { boardPaints, type BoardObject } from '../model/objects';
 import { RichText } from './rich-text';
 
 export type ViewProps = { item: BoardObject; selected: boolean; editing: boolean };
@@ -25,7 +25,7 @@ export function Frame({
           width={item.width}
           height={item.height}
           fill='none'
-          className='stroke-highlightColor'
+          className='stroke-(--fj-select)'
           vectorEffect='non-scaling-stroke'
           pointerEvents='none'
         />
@@ -49,7 +49,7 @@ export function Caption({
       pointerEvents='none'
     >
       <div
-        style={{ textAlign: item.alignment, color: item.textColor }}
+        style={{ textAlign: item.alignment, color: item.textColor ?? boardPaints.Black }}
         className={`flex h-full flex-col overflow-hidden whitespace-pre-wrap break-words py-2 text-reading ${className}`}
       >
         <span>

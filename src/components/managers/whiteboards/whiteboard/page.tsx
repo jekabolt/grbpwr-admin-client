@@ -13,8 +13,13 @@ import {
 import { Canvas } from '../editor/canvas';
 import { Shortcuts } from '../editor/shortcuts';
 import { whenAgo } from '../model/when';
+import '../figjam.css';
 
-/** The editor: a full-window bare route — a top strip over the canvas, no admin chrome. */
+// FigJam's floating pill: the board runs edge to edge and the chrome sits on it.
+const PILL =
+  'pointer-events-auto flex h-12 items-center gap-3 rounded-(--fj-radius) bg-(--fj-surface) px-3 shadow-(--fj-elevation-200)';
+
+/** The editor: a full-window bare route — floating pills over the canvas, no admin chrome. */
 export function WhiteboardEditor() {
   const { id = '' } = useParams();
   const { canRead, canWrite, resolved } = usePermissions();
@@ -40,17 +45,7 @@ export function WhiteboardEditor() {
   }
 
   return (
-    <div className='flex h-dvh flex-col bg-pageBg'>
-      <header className='flex flex-wrap items-center gap-4 border-b border-borderColor bg-bgColor px-2.5 py-2'>
-        <BackLink to={ROUTES.whiteboards}>whiteboards</BackLink>
-        {whiteboard && <TitleField whiteboard={whiteboard} writable={writable} />}
-        <Pill tone='mut' title='Kept in this browser until the backend ships'>
-          local
-        </Pill>
-        <span className='ml-auto' />
-        {whiteboard && <Shortcuts writable={writable} />}
-        {whiteboard && <SavedAt iso={whiteboard.updatedAt} />}
-      </header>
+    <div className='figjam relative flex h-dvh flex-col bg-(--fj-canvas)'>
       {isLoading || !whiteboard || !document.data ? (
         <div className='flex-1' />
       ) : (
@@ -61,6 +56,21 @@ export function WhiteboardEditor() {
           writable={writable}
         />
       )}
+      <header className='pointer-events-none absolute inset-x-3 top-3 flex items-start justify-between gap-3'>
+        <div className={PILL}>
+          <BackLink to={ROUTES.whiteboards}>whiteboards</BackLink>
+          {whiteboard && <TitleField whiteboard={whiteboard} writable={writable} />}
+          <Pill tone='mut' title='Kept in this browser until the backend ships'>
+            local
+          </Pill>
+        </div>
+        {whiteboard && (
+          <div className={PILL}>
+            <Shortcuts writable={writable} />
+            <SavedAt iso={whiteboard.updatedAt} />
+          </div>
+        )}
+      </header>
     </div>
   );
 }

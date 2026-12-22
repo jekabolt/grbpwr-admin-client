@@ -48,6 +48,19 @@ export default [
     },
   },
   {
+    // The board editor wears FigJam's chrome by the owner's decision (22 Dec 2026): rounded
+    // pills, elevation and a dark context toolbar, with its tokens in whiteboards/figjam.css.
+    // Primitive ownership stays enforced; see DESIGN.md → "Whiteboard editor".
+    files: ['src/components/managers/whiteboards/**/*.{ts,tsx}'],
+    rules: {
+      'design/no-arbitrary-px': 'off',
+      'design/no-hex-color': 'off',
+      'design/no-non-token-class': 'off',
+      'design/no-radius-shadow': 'off',
+      'design/no-style-design': 'off',
+    },
+  },
+  {
     // Paper prints its own dash: sheet.tsx and the invoice read '—' as «empty» to size a cell.
     files: [...printDocuments, 'src/components/managers/order/components/invoice-document.tsx'],
     rules: { 'design/no-hand-empty-cell': 'off' },

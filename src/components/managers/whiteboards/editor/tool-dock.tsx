@@ -81,28 +81,28 @@ export function ToolDock({
     <div
       role='toolbar'
       aria-label='Tools'
-      className='absolute bottom-4 left-1/2 flex -translate-x-1/2 border border-borderColor bg-bgColor'
+      className='absolute bottom-3 left-1/2 flex h-12 -translate-x-1/2 items-center gap-1 rounded-(--fj-radius) bg-(--fj-surface) px-2 shadow-(--fj-elevation-200)'
       // The dock is chrome, not canvas: a press here must not start a pan underneath.
       onPointerDown={(e) => e.stopPropagation()}
     >
       {TOOLS.map((t, i) => {
         const active = t.id === tool || (t.id === 'shape' && tool === 'ellipse');
+        // FigJam names the key in the tooltip only; the button carries the icon alone.
         const label = `${t.name} (${t.key})`;
         return (
-          <span key={t.id} className='flex'>
-            {i === 2 && <span aria-hidden className='mx-0.5 my-1.5 w-px bg-hairline' />}
+          <span key={t.id} className='flex items-center gap-1'>
+            {i === 2 && <span aria-hidden className='mx-1 h-6 w-px bg-(--fj-line)' />}
             <Button
-              variant={active ? 'simple' : 'simpleReverse'}
               title={label}
               aria-label={label}
               aria-pressed={active}
               disabled={!writable && t.id !== 'hand' && t.id !== 'select'}
               onClick={() => onTool(t.id)}
               className={cn(
-                'flex h-10 w-10 flex-col items-center justify-center gap-px',
+                'flex size-8 items-center justify-center rounded-(--fj-radius-small) disabled:opacity-40',
                 active
-                  ? 'hover:bg-textColor hover:text-bgColor'
-                  : 'hover:bg-pageBg disabled:text-borderColor disabled:hover:bg-bgColor',
+                  ? 'bg-(--fj-accent) text-(--fj-surface) press:bg-(--fj-accent-pressed) press:text-(--fj-surface)'
+                  : 'text-(--fj-ink) hover:bg-(--fj-hover) press:bg-(--fj-line) press:text-(--fj-ink)',
               )}
             >
               <svg
@@ -116,7 +116,6 @@ export function ToolDock({
               >
                 {t.icon}
               </svg>
-              <span className='text-nano'>{t.key}</span>
             </Button>
           </span>
         );

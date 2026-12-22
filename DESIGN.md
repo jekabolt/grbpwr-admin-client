@@ -430,13 +430,13 @@ Document-flow surfaces are flat. The only elevation tokens are:
 
 ### Floating surfaces
 
-| Surface                       | Frame               | Shadow             | Layer         |
-| ----------------------------- | ------------------- | ------------------ | ------------- |
-| `ConfirmationModal`, `Drawer` | `textColor`         | `--shadow-modal`   | `--z-modal`   |
-| `GenericPopover`              | `textColor`         | `--shadow-popover` | `--z-popover` |
-| `DatePicker`                  | `borderColor`       | `--shadow-popover` | `--z-popover` |
-| `Select`, `Combobox`          | `borderColor`       | none               | `--z-popover` |
-| `Tooltip`                     | `borderColor`       | none               | `--z-popover` |
+| Surface                       | Frame         | Shadow             | Layer         |
+| ----------------------------- | ------------- | ------------------ | ------------- |
+| `ConfirmationModal`, `Drawer` | `textColor`   | `--shadow-modal`   | `--z-modal`   |
+| `GenericPopover`              | `textColor`   | `--shadow-popover` | `--z-popover` |
+| `DatePicker`                  | `borderColor` | `--shadow-popover` | `--z-popover` |
+| `Select`, `Combobox`          | `borderColor` | none               | `--z-popover` |
+| `Tooltip`                     | `borderColor` | none               | `--z-popover` |
 
 `ConfirmationModal` is the modal shell: `bgColor`, a `textColor` frame, a `pageBg` header,
 scrolling body, ruled footer, and `sm` / `md` / `lg` widths. `Drawer` uses the same anatomy at the
@@ -487,13 +487,13 @@ with their feature, outside `src/ui`.
 How blocks sit next to each other. Live samples: [/ui-kit#neighbours](/ui-kit#neighbours).
 
 1. **Under.** Blocks are siblings in `SectionStack`, 24px `gutter` apart. Nothing is drawn in the gap: no margin, `<hr>` or `border-b`.
-2. **Beside.** `SectionStack row` (`lg:flex-row gap-gutter`). Two outlines never touch. *(rule, not linted)*
-3. **In: never.** Structure inside a block is `GroupLabel` + `Row`, never a nested `Section`. *(rule, not linted)*
+2. **Beside.** `SectionStack row` (`lg:flex-row gap-gutter`). Two outlines never touch. _(rule, not linted)_
+3. **In: never.** Structure inside a block is `GroupLabel` + `Row`, never a nested `Section`. _(rule, not linted)_
 4. **Own surfaces are siblings.** `StatGrid`, `Tiles`, `Board` and preview iframes sit in the stack next to blocks, never inside a `Section`. `DataTable` is not a surface; it lives inside a block. Modals, drawers and popovers float outside the flow.
 5. **Toolbar** is its own strip in the stack, directly above what it controls, the same 24px away.
 6. **Inside a block:** 16px `block` padding, 10px `stack` between children. Header actions are underlined words; one main action per block.
 7. **Page edge:** the shell keeps 10px (`px-2.5`) to the first block. The ground (`pageBg`) shows only in gaps.
-8. **Warnings** live in the block they concern: `! N` in its header (`HeaderWarnings`) plus red text. A free `CalloutBox` between blocks is old debt (3 sites). *(rule, not linted)*
+8. **Warnings** live in the block they concern: `! N` in its header (`HeaderWarnings`) plus red text. A free `CalloutBox` between blocks is old debt (3 sites). _(rule, not linted)_
 
 ### Blocks and headers
 
@@ -523,7 +523,7 @@ hand-rolled list uses `divide-y divide-hairline` or `last:border-b-0`.
 The final ordinary row has no bottom rule. `Row` / `RowTotal` and `DataTable` / `TotalRow`
 implement this. Feature-local row helpers follow the same rule but are not primitives.
 
-**Owner bans (06.11.26, labels & packaging review).** *(rules, not linted)*
+**Owner bans (06.11.26, labels & packaging review).** _(rules, not linted)_
 
 - **Never two ruled headings in a row.** A `SectionHeader` must not sit straight on a `GroupLabel`
   (PACKAGING → PACK). Drop the sub-group label or put content between them.
@@ -636,6 +636,15 @@ compositions outside `src/ui`.
 
 The shell `SnackBar` is also outside the primitive catalog. It is one inverted `textColor` column
 with internal rules, not a stack of separately framed cards.
+
+### Whiteboard editor
+
+The board editor (`src/components/managers/whiteboards`) copies FigJam's chrome by the owner's
+decision of 22 Dec 2026: rounded floating pills and toolbar, elevation, a dark context toolbar
+over the selection, FigJam's selection blue and accent violet. Its values live in
+`whiteboards/figjam.css`, scoped to the editor root; fonts and icons stay ours, and primitives
+still come only from `ui`. The rest of the admin is unaffected. `design-lint.config.mjs` turns
+the colour, radius and shadow rules off for that folder only.
 
 ## 6. Print documents
 

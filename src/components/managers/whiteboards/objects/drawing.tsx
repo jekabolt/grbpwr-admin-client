@@ -16,7 +16,7 @@ export function DrawingView(props: ViewProps) {
       <polyline
         points={points}
         fill='none'
-        className={selected ? 'stroke-highlightColor' : 'stroke-textColor'}
+        className={selected ? 'stroke-(--fj-select)' : 'stroke-textColor'}
         strokeWidth={item.drawing === 'highlighter' ? 16 : item.drawing === 'tape' ? 10 : 2}
         opacity={item.drawing === 'highlighter' ? 0.28 : 1}
         strokeDasharray={item.drawing === 'tape' ? '6 2' : undefined}

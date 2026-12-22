@@ -1,13 +1,13 @@
 import { mindMapEdges, edgeInView } from '../model/mindmap';
-import { Appearance, ArrangeMenu } from './appearance';
+import { ContextToolbar } from './context-toolbar';
 import { arrange, layoutUnits } from '../model/arrange';
 import { StackMenu } from './stack-menu';
 import { ObjectTextEditor } from './object-text-editor';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { notifyFailure } from 'components/shared/notify-failure';
 import { cn } from 'lib/utility';
-import { Button, Select, Text } from 'ui';
-import { gridStep, screenToWorld, visibleWorld, Point } from '../model/camera';
+import { Button, Text } from 'ui';
+import { gridStep, screenToWorld, visibleWorld, worldToScreen, Point } from '../model/camera';
 import { ToolDock } from './tool-dock';
 import { typing, useCamera } from './use-camera';
 import { ZoomControl } from './zoom-control';
@@ -26,7 +26,6 @@ import {
   ObjectKind,
   reorder,
   Shape,
-  shapes,
 } from '../model/objects';
 import { BoardFind } from './find';
 import { BoardActions } from './actions';
@@ -113,7 +112,7 @@ export function Canvas({
   const [lineStart, setLineStart] = useState<Point | null>(null);
   const [stickerLibrary, setStickerLibrary] = useState(false);
   const [stackMenu, setStackMenu] = useState<Point | null>(null);
-  const [stickyColor, setStickyColor] = useState<keyof typeof colors>('Yellow');
+  const [stickyColor, setStickyColor] = useState<keyof typeof colors>('Blue');
   const [stamp, setStamp] = useState('👍');
   function place(kind: ObjectKind, point: Point, shape = shapeChoice, centered = false) {
     const item = createObject(kind, point, author);
@@ -561,6 +560,18 @@ export function Canvas({
   const ox = (((-camera.x * camera.zoom) % step) + step) % step;
   const oy = (((-camera.y * camera.zoom) % step) + step) % step;
 
+  // FigJam's toolbar floats 16 px over the selection and drops under it when the top would hide
+  // it behind the header pills; its centre stays far enough from the edges to fit on screen.
+  const toolbarAt = frame && {
+    x: Math.min(
+      Math.max(worldToScreen(camera, { x: frame.x + frame.width / 2, y: 0 }).x, 240),
+      cam.size.width - 240,
+    ),
+    ...(worldToScreen(camera, frame).y < 136
+      ? { y: worldToScreen(camera, { x: 0, y: frame.y + frame.height }).y + 16, below: true }
+      : { y: worldToScreen(camera, frame).y - 16, below: false }),
+  };
+
   // The readout follows the cursor; with the cursor off the canvas it shows the view's centre.
   const at = screenToWorld(camera, cam.cursor ?? { x: cam.size.width / 2, y: cam.size.height / 2 });
 
@@ -571,7 +582,7 @@ export function Canvas({
       ref={viewport}
       data-testid='whiteboard-canvas'
       className={cn(
-        'relative flex-1 touch-none select-none overflow-hidden bg-pageBg',
+        'relative flex-1 touch-none select-none overflow-hidden bg-(--fj-canvas)',
         cam.dragging ? 'cursor-grabbing' : cam.panning ? 'cursor-grab' : 'cursor-default',
       )}
       {...cam.handlers}
@@ -602,6 +613,8 @@ export function Canvas({
       )}
       <svg
         className='absolute inset-0 h-full w-full'
+        // Read by strokes that keep FigJam's board-unit width under a non-scaling stroke.
+        style={{ '--board-zoom': camera.zoom } as CSSProperties}
         aria-label='Whiteboard objects'
         onContextMenu={(e) => {
           if (!writable || typing(e.target)) return;
@@ -750,7 +763,7 @@ export function Canvas({
               cx={keyboardPoint.x}
               cy={keyboardPoint.y}
               r={5 / camera.zoom}
-              className='fill-none stroke-highlightColor'
+              className='fill-none stroke-(--fj-select)'
               pointerEvents='none'
             />
           )}
@@ -776,9 +789,7 @@ export function Canvas({
                   r={6 / camera.zoom}
                   data-grid-item={o.id}
                   aria-label='Grid position'
-                  className={
-                    gridSelection.includes(o.id) ? 'fill-textColor' : 'fill-highlightColor'
-                  }
+                  className={gridSelection.includes(o.id) ? 'fill-textColor' : 'fill-(--fj-select)'}
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     if (e.shiftKey) {
@@ -810,13 +821,13 @@ export function Canvas({
               y={sectionRect.y}
               width={sectionRect.width}
               height={sectionRect.height}
-              className='fill-none stroke-highlightColor'
+              className='fill-none stroke-(--fj-select)'
             />
           )}
           {gesture.box && (
             <rect
               {...gesture.box}
-              className='fill-none stroke-highlightColor'
+              className='fill-none stroke-(--fj-select)'
               strokeDasharray='4 3'
               vectorEffect='non-scaling-stroke'
             />
@@ -829,7 +840,7 @@ export function Canvas({
               y={movableFrame.y + movableFrame.height - 5 / camera.zoom}
               width={10 / camera.zoom}
               height={10 / camera.zoom}
-              className='cursor-nwse-resize fill-bgColor stroke-highlightColor'
+              className='cursor-nwse-resize fill-bgColor stroke-(--fj-select)'
               vectorEffect='non-scaling-stroke'
             />
           )}
@@ -908,7 +919,7 @@ export function Canvas({
 
       <div
         data-testid='whiteboard-readout'
-        className='pointer-events-none absolute left-4 top-4 border border-borderColor bg-bgColor px-1.5 py-0.5 text-nano text-labelColor'
+        className='pointer-events-none absolute bottom-4 left-4 rounded-(--fj-radius-small) bg-(--fj-surface) px-1.5 py-0.5 text-nano text-(--fj-ink-muted) shadow-(--fj-elevation-200)'
       >
         x {Math.round(at.x)} · y {Math.round(at.y)}
       </div>
@@ -925,24 +936,17 @@ export function Canvas({
           }
         />
       )}
-      {writable && selection.length > 0 && (
+      {writable && selection.length > 0 && toolbarAt && (
         <div
-          role='toolbar'
-          aria-label='Object properties'
-          className='absolute right-4 top-4 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-2 border border-borderColor bg-bgColor px-2 py-1'
+          key={selected.join()}
+          className={cn('absolute -translate-x-1/2', !toolbarAt.below && '-translate-y-full')}
+          style={{ left: toolbarAt.x, top: toolbarAt.y }}
           onPointerDown={(e) => e.stopPropagation()}
         >
-          {single?.kind === 'shape' && !single.locked && (
-            <Select
-              name='shape-type'
-              placeholder='Shape type'
-              value={single.shape}
-              items={shapes.map((value) => ({ value, label: value }))}
-              onValueChange={(shape) => changeSelected({ shape: shape as Shape })}
-            />
-          )}
-          <Appearance
+          <ContextToolbar
             items={selection.filter((o) => !o.locked)}
+            single={single?.locked ? undefined : single}
+            below={toolbarAt.below || toolbarAt.y < 320}
             change={(kinds, patch) =>
               doc.commit(
                 doc.current.current.map((o) =>
@@ -962,45 +966,34 @@ export function Canvas({
               )
                 setStickyColor(color);
             }}
+            tidy={
+              selection.length >= 3 &&
+              selection.every((o) => !o.locked && o.kind !== 'drawing' && o.kind !== 'section')
+                ? () => {
+                    setGridSelection([]);
+                    arrangeGrid(
+                      selection
+                        .slice()
+                        .sort((a, b) => a.y - b.y || a.x - b.x)
+                        .map((o) => o.id),
+                    );
+                  }
+                : undefined
+            }
+            layoutCount={layoutCount}
+            arrange={(action, gap) =>
+              doc.commit(arrange(doc.current.current, selectedIds, action, gap))
+            }
+            lockLabel={selection.every((o) => o.locked) ? 'Unlock' : 'Lock'}
+            toggleLock={() => changeSelected({ locked: !selection.every((o) => o.locked) }, true)}
           />
-          {selection.length >= 3 &&
-            selection.every((o) => !o.locked && o.kind !== 'drawing' && o.kind !== 'section') && (
-              <Button
-                variant='simpleReverse'
-                onClick={() => {
-                  setGridSelection([]);
-                  arrangeGrid(
-                    selection
-                      .slice()
-                      .sort((a, b) => a.y - b.y || a.x - b.x)
-                      .map((o) => o.id),
-                  );
-                }}
-              >
-                Tidy up
-              </Button>
-            )}
-          {layoutCount > 1 && (
-            <ArrangeMenu
-              count={layoutCount}
-              run={(action, gap) =>
-                doc.commit(arrange(doc.current.current, selectedIds, action, gap))
-              }
-            />
-          )}
-          <Button
-            variant='simpleReverse'
-            onClick={() => changeSelected({ locked: !selection.every((o) => o.locked) }, true)}
-          >
-            {selection.every((o) => o.locked) ? 'Unlock' : 'Lock'}
-          </Button>
         </div>
       )}
       {cam.tool === 'stamp' && writable && (
         <div
           role='toolbar'
           aria-label='Stamps'
-          className='absolute left-4 top-12 flex border border-borderColor bg-bgColor'
+          className='absolute left-3 top-18 flex border border-borderColor bg-bgColor'
         >
           {['👍', '❤️', '⭐', '✅', '❓'].map((icon) => (
             <Button
@@ -1033,7 +1026,7 @@ export function Canvas({
         <div
           role='dialog'
           aria-label='Sticker library'
-          className='absolute left-4 top-12 grid grid-cols-4 border border-borderColor bg-bgColor p-2'
+          className='absolute left-3 top-18 grid grid-cols-4 border border-borderColor bg-bgColor p-2'
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === 'Escape') setStickerLibrary(false);

@@ -1,6 +1,6 @@
 import { Frame, Caption, type ViewProps } from './frame';
-import type { Shape } from '../model/objects';
-const paths: Record<Shape, string> = {
+import { boardPaints, type Shape } from '../model/objects';
+export const shapePaths: Record<Shape, string> = {
   Rectangle: 'M1 1H99V99H1Z',
   'Rounded rectangle': 'M10 1H90Q99 1 99 10V90Q99 99 90 99H10Q1 99 1 90V10Q1 1 10 1Z',
   Ellipse: 'M50 1a49 49 0 1 1 0 98a49 49 0 1 1 0 -98',
@@ -16,7 +16,8 @@ const paths: Record<Shape, string> = {
   Cylinder: 'M1 15C1 -3 99 -3 99 15V85C99 103 1 103 1 85ZM1 15C1 33 99 33 99 15',
   Document: 'M1 1H99V85Q75 72 50 87T1 92Z',
 };
-export const shapeDefaults = () => ({ width: 180, height: 120 });
+// FigJam's new shape: 176 square, white fill, a 4 px dark-grey outline.
+export const shapeDefaults = () => ({ width: 176, height: 176 });
 export function ShapeView(props: ViewProps) {
   const { item } = props;
   const { width, height } = item;
@@ -24,11 +25,14 @@ export function ShapeView(props: ViewProps) {
     <Frame {...props}>
       <svg width={width} height={height} viewBox='0 0 100 100' preserveAspectRatio='none'>
         <path
-          d={paths[item.shape]}
+          d={shapePaths[item.shape]}
           style={{
-            fill: item.fill,
+            fill: item.fill ?? boardPaints.White,
             fillOpacity: item.fillOpacity,
-            stroke: item.strokeStyle === 'None' ? 'none' : item.stroke,
+            stroke: item.strokeStyle === 'None' ? 'none' : item.stroke ?? boardPaints['Dark gray'],
+            // A non-scaling stroke is drawn in screen pixels; the canvas zoom brings it back to
+            // the 4 board units FigJam uses, so the outline thickens with the shape on zoom.
+            strokeWidth: 'calc(4px * var(--board-zoom, 1))',
             strokeDasharray:
               item.strokeStyle === 'Dashed'
                 ? '6 4'
@@ -36,7 +40,6 @@ export function ShapeView(props: ViewProps) {
                   ? '1 3'
                   : undefined,
           }}
-          className='fill-bgColor stroke-textColor'
           vectorEffect='non-scaling-stroke'
         />
       </svg>

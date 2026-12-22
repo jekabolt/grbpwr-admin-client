@@ -33,7 +33,7 @@ export function BoardFind({
     <div
       role='dialog'
       aria-label='Find on board'
-      className='absolute left-4 top-12 w-64 border border-borderColor bg-bgColor p-2'
+      className='absolute right-3 top-18 w-64 border border-borderColor bg-bgColor p-2'
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();

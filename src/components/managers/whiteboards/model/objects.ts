@@ -29,20 +29,45 @@ export const shapes = [
   'Document',
 ] as const;
 export type Shape = (typeof shapes)[number];
+// Sticky fills, in FigJam's swatch order (read from its editor, 22 Dec 2026). Documents store
+// the name, so a stored sticky follows a later change of these values.
 export const colors = {
-  Yellow: '#fff2a8',
-  Pink: '#ffd7df',
-  Blue: '#cde6ff',
-  Green: '#d3ecc4',
   White: '#ffffff',
-  Gray: '#e6e6ee',
-  Teal: '#b3f4ef',
-  Violet: '#d3bdff',
+  Gray: '#e6e6e6',
+  Red: '#ffafa3',
   Orange: '#ffd3a8',
-  Red: '#ffb8a8',
+  Yellow: '#ffe299',
+  Green: '#b3efbd',
+  Teal: '#b3f4ef',
+  Blue: '#a8daff',
+  Violet: '#d3bdff',
+  Pink: '#ffa8db',
 };
-// Paint values belong to the document and its exports, independently of the admin theme.
-export const boardPaints = { ...colors, Black: '#000000' };
+// FigJam's shape, line and text palette: the strong row, then the light row. Paint values belong
+// to the document and its exports, independently of the admin theme.
+export const boardPaints = {
+  Black: '#1e1e1e',
+  'Dark gray': '#757575',
+  Red: '#f24822',
+  Orange: '#ff9e42',
+  Yellow: '#ffc943',
+  Green: '#66d575',
+  Teal: '#5ad8cc',
+  Blue: '#3dadff',
+  Violet: '#874fff',
+  Pink: '#f849c1',
+  White: '#ffffff',
+  Gray: '#b3b3b3',
+  'Light gray': '#d9d9d9',
+  'Light red': '#ffc7c2',
+  'Light orange': '#ffe0c2',
+  'Light yellow': '#ffecbd',
+  'Light green': '#cdf4d3',
+  'Light teal': '#c6faf6',
+  'Light blue': '#c2e5ff',
+  'Light violet': '#dcccff',
+  'Light pink': '#ffc2ec',
+};
 export type DrawingTool = 'marker' | 'highlighter' | 'tape' | 'line' | 'elbow';
 export type ObjectKind =
   | 'sticky'
@@ -109,7 +134,7 @@ export function createObject(kind: ObjectKind, point: Point, author: string): Bo
     ...defaults[kind](),
     author,
     shape: 'Rectangle',
-    color: 'Yellow',
+    color: 'Blue',
     locked: false,
   };
 }

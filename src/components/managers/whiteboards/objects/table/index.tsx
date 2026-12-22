@@ -150,7 +150,7 @@ export function TableGrid({
             key={y + '-' + x}
             role='gridcell'
             aria-selected={!!edit && marked(y, x)}
-            className='overflow-hidden border border-hairline p-1 aria-selected:border-highlightColor'
+            className='overflow-hidden border border-hairline p-1 aria-selected:border-(--fj-select)'
             onClick={
               edit
                 ? (e) => {
