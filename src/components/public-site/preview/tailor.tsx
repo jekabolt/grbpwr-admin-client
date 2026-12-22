@@ -1,16 +1,34 @@
 import { dragIntent, type DragIntent } from '../drag-intent';
 import { useEffect, useRef, useState } from 'react';
-import { Button } from 'ui';
+import { Button, ChevronRightIcon, ResetIcon } from 'ui';
 import { useDrape } from './design';
 import { TailorPattern } from './tailor-pattern';
 import './tailor.css';
 
-const requests = [
-  'Make both sleeves 12 cm longer.',
-  'Make the shirt black and add a chest pocket.',
-];
+const typingDelay = 300;
+const characterMs = 42;
 const second = 5050;
+const sleeveStart = 3420;
+const sleeveDuration = 740;
+const firstDone = sleeveStart + sleeveDuration;
 const end = second + 3860 + 790;
+const requests = [
+  {
+    text: 'Make both sleeves 12 cm longer',
+    result: 'Sleeves · 30 → 42 cm',
+    start: 0,
+    finish: firstDone,
+  },
+  {
+    text: 'Make the shirt black and add a chest pocket',
+    result: 'Black poplin · Chest pocket added',
+    start: second,
+    finish: end,
+  },
+].map((request) => ({
+  ...request,
+  sent: request.start + typingDelay + request.text.length * characterMs,
+}));
 const progress = (time: number, start: number, duration: number) => {
   const x = Math.max(0, Math.min(1, (time - start) / duration));
   return x * x * (3 - 2 * x);
@@ -20,9 +38,13 @@ function usePlayback(ready: boolean) {
   const chat = useRef<HTMLDivElement>(null);
   const [visible, show] = useState(false);
   const [paused, pause] = useState(false);
-  const [time, seek] = useState(0);
+  const [position, seek] = useState(0);
+  const [review, setReview] = useState<number | null>(null);
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const done = time >= end;
+  const done = position >= end;
+  const latest = done ? 2 : position >= firstDone ? 1 : 0;
+  const step = review ?? latest;
+  const time = review === 0 ? 0 : review === 1 ? firstDone : position;
   useEffect(() => {
     const observer = new IntersectionObserver(([entry]) => show(entry.intersectionRatio >= 0.5), {
       threshold: 0.5,
@@ -31,7 +53,7 @@ function usePlayback(ready: boolean) {
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    if (!ready || !visible || done || paused) return;
+    if (!ready || !visible || done || paused || review !== null) return;
     let last = performance.now();
     let frame = requestAnimationFrame(tick);
     function tick(now: number) {
@@ -43,11 +65,73 @@ function usePlayback(ready: boolean) {
       frame = requestAnimationFrame(tick);
     }
     return () => cancelAnimationFrame(frame);
-  }, [ready, visible, done, paused]);
+  }, [ready, visible, done, paused, review]);
   function toggle() {
     pause(!paused);
   }
-  return { chat, time, paused, reduced, done, toggle };
+  function undo() {
+    // Discard a partially typed second request while inspecting the first edit.
+    if (!done) seek(firstDone);
+    setReview(step - 1);
+  }
+  function redo() {
+    setReview(step + 1 === latest ? null : step + 1);
+  }
+  return {
+    chat,
+    time,
+    paused,
+    reduced,
+    toggle,
+    undo,
+    redo,
+    canUndo: step > 0,
+    canRedo: step < latest,
+    original: review === 0,
+    showPlayback: !done && review === null,
+  };
+}
+
+function TailorChat({ time, original }: { time: number; original: boolean }) {
+  if (original) {
+    return (
+      <>
+        <div>SH–01 / Short-sleeve shirt</div>
+        <div className='lp-tailor-status'>Blue poplin · 30 cm sleeves</div>
+      </>
+    );
+  }
+  const active = requests.find(({ sent }) => time < sent);
+  const count = active
+    ? Math.max(0, Math.floor((time - active.start - typingDelay) / characterMs))
+    : 0;
+  return (
+    <>
+      {requests.map(({ text, result, sent, finish }) =>
+        time < sent ? null : (
+          <div className='lp-tailor-turn' key={text}>
+            <div>{`> ${text}`}</div>
+            <div className='lp-tailor-status' role='status'>
+              {time < finish ? (
+                'thinking...'
+              ) : (
+                <details>
+                  <summary>
+                    Worked for {Math.round((finish - sent) / 1000)}s
+                    <ChevronRightIcon width={14} height={14} aria-hidden />
+                  </summary>
+                  {result}
+                </details>
+              )}
+            </div>
+          </div>
+        ),
+      )}
+      <div className='lp-tailor-request' aria-hidden='true'>
+        {`> ${active?.text.slice(0, count) ?? ''}`}
+      </div>
+    </>
+  );
 }
 
 function FlatPreview({ length, dye }: { length: number; dye: number }) {
@@ -74,35 +158,26 @@ function FlatPreview({ length, dye }: { length: number; dye: number }) {
 
 export function Tailor() {
   const { canvas, view, failed } = useDrape('tailor');
-  const { chat, time, paused, reduced, done, toggle } = usePlayback(!!view || failed);
+  const {
+    chat,
+    time,
+    paused,
+    reduced,
+    showPlayback,
+    toggle,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
+    original,
+  } = usePlayback(!!view || failed);
   const [angle, turn] = useState(0);
   const drag = useRef<{ id: number; intent: DragIntent; x: number; angle: number } | null>(null);
   const next = time >= second;
-  const request = requests[next ? 1 : 0];
-  const elapsed = next ? time - second : time;
-  const typed = request.slice(0, Math.max(0, Math.floor((elapsed - 300) / 42)));
-  const typing = typed.length < request.length;
   const patternLength = progress(time, 2650, reduced ? 1 : 620);
-  const sleeve = progress(time, 3420, reduced ? 1 : 740);
+  const sleeve = progress(time, sleeveStart, reduced ? 1 : sleeveDuration);
   const pocket = time >= second + 3140;
   const dye = progress(time, second + 3860, 790);
-  const busy = !typing && (next ? dye < 1 : sleeve < 1);
-  const status =
-    !view && !failed
-      ? 'Loading shirt…'
-      : typing
-        ? 'AI Tailor'
-        : next
-          ? !pocket
-            ? 'Drafting pocket…'
-            : dye < 1
-              ? 'Updating shirt…'
-              : 'Black poplin · Chest pocket added'
-          : patternLength < 1
-            ? 'Extending sleeves…'
-            : sleeve < 1
-              ? 'Updating shirt…'
-              : 'Sleeves · 30 → 42 cm';
   useEffect(() => {
     view?.edit(sleeve, dye);
   }, [view, sleeve, dye]);
@@ -155,17 +230,20 @@ export function Tailor() {
             )}
           </div>
           <div ref={chat} className='lp-tailor-chat'>
-            <div>
-              <div role='status' className='lp-tailor-status'>
-                {busy && <span className='lp-tailor-spinner' aria-hidden='true' />}
-                {status}
-              </div>
-              <span className='sr-only'>{request}</span>
-              <div className='lp-tailor-request' aria-hidden='true' data-typing={typing}>
-                {typed}
-              </div>
-            </div>
-            {!done && (
+            {view || failed ? (
+              <TailorChat time={time} original={original} />
+            ) : (
+              <div role='status'>Loading shirt…</div>
+            )}
+          </div>
+          <div className='lp-tailor-history' role='group' aria-label='AI Tailor edits'>
+            <Button disabled={!canUndo} onClick={undo}>
+              <ResetIcon aria-hidden /> Undo
+            </Button>
+            <Button disabled={!canRedo} onClick={redo}>
+              <ResetIcon aria-hidden /> Redo
+            </Button>
+            {showPlayback && (
               <Button variant='underline' aria-label={action + ' AI Tailor demo'} onClick={toggle}>
                 {action}
               </Button>
