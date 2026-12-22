@@ -1,0 +1,28 @@
+import { monster } from 'components/people/monsters';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, it } from 'vitest';
+import { nextGuest, PasswordMascot } from './password-mascot';
+
+it('changes the cut with every shuffle, including when the previous id is zero', () => {
+  let guest = 0;
+  for (let i = 0; i < 20; i++) {
+    const next = nextGuest(guest);
+    expect(monster(next).piece).not.toBe(monster(guest).piece);
+    guest = next;
+  }
+});
+
+it('keeps the same guest while peeking, closing both eyes and zipping up', () => {
+  const id = nextGuest();
+  const peek = renderToStaticMarkup(<PasswordMascot id={id} state='peek' />);
+  const closed = renderToStaticMarkup(<PasswordMascot id={id} state='closed' />);
+  const sealed = renderToStaticMarkup(<PasswordMascot id={id} state='sealed' />);
+  for (const face of [peek, closed, sealed]) {
+    expect(face).toContain(monster(id).piece.cut);
+    expect(face).toContain(monster(id).color);
+  }
+  expect(peek.match(/pattern-pupil/g)).toHaveLength(1);
+  expect(closed).not.toContain('pattern-pupil');
+  expect(sealed.match(/pattern-pupil/g)).toHaveLength(2);
+  expect(sealed).toContain('lk-zip-pull');
+});

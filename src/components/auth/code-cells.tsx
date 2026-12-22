@@ -96,53 +96,73 @@ export const CODE_LEN = LEN;
 
 const WAIT_S = 45;
 
-/**
- * A grey `resend`. For 45 s after a code went out it stays put and does nothing (no countdown on
- * screen); right after a resend the same place says `sent` until then. Starts waiting when the code
- * was just sent.
- */
+/** The confirmation screen shows the remaining time. Other flows keep their compact link. */
 export function Resend({
   onResend,
   startWaiting = true,
+  countdown = false,
+  onError,
 }: {
   onResend: () => Promise<unknown>;
   startWaiting?: boolean;
+  countdown?: boolean;
+  onError?: (error: unknown) => void;
 }) {
   const [until, setUntil] = useState(() => (startWaiting ? Date.now() + WAIT_S * 1000 : 0));
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [, tick] = useState(0);
-  const waiting = until > Date.now();
+  const [now, setNow] = useState(Date.now);
+  const remaining = Math.max(0, until - now);
+  const waiting = remaining > 0;
 
   useEffect(() => {
     if (!waiting) return;
-    const t = setTimeout(() => tick((n) => n + 1), until - Date.now());
+    const t = setTimeout(
+      () => setNow(Date.now()),
+      countdown ? Math.min(1000, remaining) : remaining,
+    );
     return () => clearTimeout(t);
-  }, [waiting, until]);
+  }, [waiting, countdown, remaining]);
 
-  if (waiting && sent)
+  if (!countdown && waiting && sent)
     return (
       <Text size='micro' component='span' className='text-success'>
         sent
       </Text>
     );
+  let label = 'resend';
+  if (countdown) {
+    label = busy ? 'sending…' : 'resend code';
+    if (waiting) {
+      const seconds = String(Math.ceil(remaining / 1000)).padStart(2, '0');
+      label = (sent ? 'sent · ' : '') + 'resend code in 0:' + seconds;
+    }
+  }
   return (
     <Button
-      variant='underline'
-      className='text-labelColor hover:text-textColor'
+      variant={countdown ? 'secondary' : 'underline'}
+      className={
+        countdown
+          ? 'h-11 w-full tabular-nums disabled:!text-labelColor'
+          : 'text-labelColor hover:text-textColor'
+      }
       disabled={busy || waiting}
       onClick={async () => {
         setBusy(true);
         try {
           await onResend();
           setSent(true);
-          setUntil(Date.now() + WAIT_S * 1000);
+          const time = Date.now();
+          setNow(time);
+          setUntil(time + WAIT_S * 1000);
+        } catch (e) {
+          onError?.(e);
         } finally {
           setBusy(false);
         }
       }}
     >
-      resend
+      {label}
     </Button>
   );
 }

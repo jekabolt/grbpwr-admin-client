@@ -44,6 +44,13 @@ export function offeredSpecialties(vocabulary: string[], mine: string[]): string
   return all;
 }
 
+export function withOther(mine: string[], typed: string | null) {
+  const value = typed?.trim();
+  return value && !mine.some((s) => s.toLowerCase() === value.toLowerCase())
+    ? [...mine, value]
+    : mine;
+}
+
 export type Photo = { kind: 'keep' } | { kind: 'none' } | { kind: 'new'; base64: string };
 
 export interface EntryDraft {

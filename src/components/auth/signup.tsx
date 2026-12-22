@@ -14,6 +14,7 @@ import {
   rememberedEmail,
 } from './api-error';
 import { CODE_LEN, CodeCells, Resend } from './code-cells';
+import { type Guest, nextGuest, PasswordMascot } from './password-mascot';
 import { LockedEmail } from './locked-email';
 import { isBadLogo, type PickedLogo } from './logo';
 import { LogoStep } from './logo-step';
@@ -124,6 +125,8 @@ export function createError(e: unknown): string {
 }
 
 export function SignUp({ email, onSignedIn }: { email: AccountEmail; onSignedIn: () => void }) {
+  // One visitor for the whole signup, independent of the avatar chosen on /welcome.
+  const [guest, setGuest] = useState(() => nextGuest());
   const [step, setStep] = useState<'form' | 'logo' | 'code'>('form');
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [slug, setSlug] = useState('');
@@ -183,6 +186,7 @@ export function SignUp({ email, onSignedIn }: { email: AccountEmail; onSignedIn:
       <ConfirmCode
         email={email.value}
         slug={slug}
+        guest={guest}
         onSignedIn={onSignedIn}
         onChangeEmail={() => {
           setError('');
@@ -213,6 +217,7 @@ export function SignUp({ email, onSignedIn }: { email: AccountEmail; onSignedIn:
     );
   return (
     <SignUpForm
+      guest={{ id: guest, shuffle: () => setGuest(nextGuest(guest)) }}
       email={email}
       draft={draft}
       onDraft={setDraft}
@@ -228,6 +233,7 @@ export function SignUp({ email, onSignedIn }: { email: AccountEmail; onSignedIn:
 }
 
 function SignUpForm({
+  guest,
   email,
   draft,
   onDraft,
@@ -235,6 +241,7 @@ function SignUpForm({
   onNext,
 }: {
   email: AccountEmail;
+  guest: Guest;
   draft: Draft;
   onDraft: (d: Draft) => void;
   note: string;
@@ -254,6 +261,7 @@ function SignUpForm({
   return (
     <AccountForm
       mode='signup'
+      guest={guest}
       email={email}
       password={password}
       onPasswordChange={(password) => set({ password })}
@@ -269,7 +277,11 @@ function SignUpForm({
         invalid={!draft.edited && check.status === 'bad'}
         onChange={(e: ChangeEvent<HTMLInputElement>) => set({ team: e.target.value })}
       />
-      <AddressField check={check} onChange={(v) => set({ address: v, edited: true })} />
+      <AddressField
+        hideAvailable
+        check={check}
+        onChange={(v) => set({ address: v, edited: true })}
+      />
       <AgreeRow checked={agreed} onChange={(v) => set({ agreed: v })} />
       <SheetSubmit disabled={!ready}>continue</SheetSubmit>
     </AccountForm>
@@ -279,11 +291,13 @@ function SignUpForm({
 function ConfirmCode({
   email,
   slug = '',
+  guest,
   onSignedIn,
   onChangeEmail,
 }: {
   email: string;
   slug?: string;
+  guest?: number;
   onSignedIn: () => void;
   onChangeEmail: () => void;
 }) {
@@ -314,7 +328,11 @@ function ConfirmCode({
 
   if (awaiting !== null) return <AwaitingApproval slug={awaiting} email={email} />;
   return (
-    <EntryPage mode='confirm' title='check email'>
+    <EntryPage
+      mode='confirm'
+      title='check email'
+      mascot={guest !== undefined ? <PasswordMascot id={guest} state='sealed' /> : undefined}
+    >
       <SheetForm note={wrong || undefined}>
         <SheetRow label='sent to'>
           <LockedEmail value={email} onChange={onChangeEmail} />
@@ -330,9 +348,15 @@ function ConfirmCode({
             }}
           />
         </SheetRow>
-        <SheetFoot left={<Resend onResend={() => resendFromHere(email)} />}>
-          <span />
-        </SheetFoot>
+        <Resend
+          countdown
+          onResend={async () => {
+            setWrong('');
+            await resendFromHere(email);
+            setRound((n) => n + 1);
+          }}
+          onError={(e) => setWrong(isNoCookies(e) ? COOKIES_REQUIRED : 'try again')}
+        />
       </SheetForm>
     </EntryPage>
   );

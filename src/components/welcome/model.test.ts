@@ -8,6 +8,7 @@ import {
   refusalOf,
   runContinue,
   STARTER_SPECIALTIES,
+  withOther,
 } from './model';
 
 describe('username', () => {
@@ -38,6 +39,20 @@ describe('offeredSpecialties', () => {
   it('own words come last, once', () => {
     expect(offeredSpecialties(['fit'], ['Fit', 'cutter'])).toEqual(['fit', 'cutter']);
   });
+});
+
+describe('withOther', () => {
+  it('accepts a trimmed custom specialty without changing the existing choices', () => {
+    const picked = ['designer'];
+    expect(withOther(picked, '  print design ')).toEqual(['designer', 'print design']);
+    expect(picked).toEqual(['designer']);
+  });
+  it.each([null, '   ', ' DESIGNER '])(
+    'ignores a closed, blank or duplicate field (%s)',
+    (draft) => {
+      expect(withOther(['designer'], draft)).toEqual(['designer']);
+    },
+  );
 });
 
 function calls() {

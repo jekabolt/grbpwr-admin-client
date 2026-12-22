@@ -39,16 +39,19 @@ export function EntryPage({
   mode,
   title,
   accountAction,
+  mascot,
   switchMode,
   children,
 }: {
   mode: keyof typeof pages;
   title?: string;
   accountAction?: ReactNode;
+  mascot?: ReactNode;
   switchMode?: boolean;
   children: ReactNode;
 }) {
   const page = pages[mode];
+  const backInHeading = mode === 'reset' || mode === 'confirm';
   return (
     <main className='lk-entry' aria-labelledby='lk-entry-title'>
       <div className='lk-entry-layout'>
@@ -57,7 +60,7 @@ export function EntryPage({
             <h1 id='lk-entry-title' className={switchMode ? 'sr-only' : undefined}>
               {switchMode && mode === 'signup' ? 'sign up' : title ?? page.title}
             </h1>
-            {mode === 'reset' && (
+            {backInHeading && (
               <Link className='lk-entry-back' to={page.otherPath}>
                 <span aria-hidden='true'>←</span> {page.otherLabel}
               </Link>
@@ -70,14 +73,17 @@ export function EntryPage({
             )}
           </div>
           {children}
-          {!switchMode && mode !== 'reset' && (
+          {!switchMode && !backInHeading && (
             <div className='lk-entry-alternate'>
               <Link to={page.otherPath}>{page.otherLabel}</Link>
               {accountAction}
             </div>
           )}
         </div>
-        <div className='lk-entry-plate'>{switchMode ? <SleeveWalk /> : <PatternPlate />}</div>
+        <div className='lk-entry-plate'>
+          {switchMode ? <SleeveWalk /> : <PatternPlate />}
+          {mascot}
+        </div>
       </div>
     </main>
   );

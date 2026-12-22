@@ -175,6 +175,7 @@ export function PasswordInput({
   value,
   onChange,
   onForgot,
+  onVisibilityChange,
   invalid,
   autoComplete = 'current-password',
   placeholder,
@@ -184,6 +185,7 @@ export function PasswordInput({
   value: string;
   onChange: (v: string) => void;
   onForgot?: () => void;
+  onVisibilityChange?: (shown: boolean) => void;
   invalid?: boolean;
   autoComplete?: string;
   placeholder?: string;
@@ -210,7 +212,11 @@ export function PasswordInput({
         <Button
           variant='simpleReverse'
           className='px-2 text-labelColor hover:text-textColor'
-          onClick={() => setShown((s) => !s)}
+          onMouseDown={onVisibilityChange ? (e: React.MouseEvent) => e.preventDefault() : undefined}
+          onClick={() => {
+            setShown(!shown);
+            onVisibilityChange?.(!shown);
+          }}
         >
           {shown ? 'hide' : 'show'}
         </Button>

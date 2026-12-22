@@ -5,13 +5,16 @@
 }
 .lk-site .lk-entry-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.92fr);
+  --plate-width: calc(100% * 0.92 / 1.92);
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) var(--plate-width);
   max-width: 1072px;
   margin-inline: auto;
 }
 .lk-site .lk-entry-content {
+  --entry-pad: clamp(18px, 3.2cqw, 47px);
   min-width: 0;
-  padding: clamp(18px, 3.2cqw, 47px);
+  padding: var(--entry-pad);
   border: 1px solid var(--lk-edge);
   background: var(--lk-white);
   font-size: var(--text-textBaseSize);
@@ -27,18 +30,36 @@
   letter-spacing: normal;
   text-transform: none;
 }
-.lk-site .lk-entry-content:is([data-switch-mode], [data-mode='reset']) {
+.lk-site .lk-entry-content:is([data-switch-mode], [data-mode='reset'], [data-mode='confirm']) {
   display: flex;
   flex-direction: column;
   justify-content: center;
 }
-.lk-site [data-mode='reset'] .lk-entry-heading {
+.lk-site .lk-entry-content[data-switch-mode] {
+  --field-gap: 16px;
+  --field-inset: 12px;
+  /* Centre the visible form, accounting for the space above the tab text. */
+  padding-top: calc(var(--entry-pad) - 16px);
+}
+.lk-site :is([data-mode='reset'], [data-mode='confirm']) .lk-entry-heading {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
   min-height: 48px;
   border-bottom: 1px solid var(--lk-rule);
+}
+.lk-site [data-mode='confirm'] [aria-label='code'] {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(6px, 1cqw, 12px);
+}
+.lk-site .lk-entry-content[data-mode='confirm'] [aria-label='code'] input {
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  aspect-ratio: 1;
+  align-self: start;
 }
 .lk-site .lk-entry-back {
   display: inline-flex;
@@ -72,13 +93,32 @@
 .lk-site .lk-entry-content[data-switch-mode] form,
 .lk-site .lk-credentials {
   display: grid;
-  gap: 12px;
+  gap: var(--field-gap, 12px);
+}
+.lk-site .lk-entry-content[data-switch-mode] .lk-providers {
+  gap: var(--field-gap);
+}
+.lk-site
+  .lk-entry-content[data-switch-mode]
+  :is(.lk-credentials input, form > input, .lk-address-field) {
+  padding-inline-start: var(--field-inset);
+}
+.lk-site [data-switch-mode] .lk-credentials button:last-child:not(.lk-shuffle-guest) {
+  padding-inline-end: var(--field-inset);
+}
+.lk-site [data-mode='signup'] .lk-credentials input[name='password'] {
+  padding-inline-end: calc(4ch + 2 * var(--field-inset));
 }
 .lk-site .lk-entry .lk-providers {
   padding: 0;
 }
-.lk-site .lk-entry .lk-providers button {
+.lk-site .lk-entry .lk-providers button,
+.lk-site .lk-entry-content[data-switch-mode] button[type='submit'] {
   min-height: 45px;
+}
+.lk-site .lk-entry-content[data-switch-mode] .lk-provider-or {
+  /* Keep the rule one grid gap away from each neighbouring field. */
+  height: 1px;
 }
 .lk-site .lk-entry .lk-provider-or {
   padding: 0;
@@ -97,7 +137,8 @@
 .lk-site .lk-entry-content[data-switch-mode] .lk-agreement {
   color: var(--lk-label);
   gap: 1ch;
-  margin-block: -6px;
+  /* Centre the 14px checkbox while preserving the 36px link targets. */
+  margin-block: -11px;
 }
 .lk-site .lk-agreement :is(label, a) {
   display: inline-flex;
@@ -112,7 +153,7 @@
   text-underline-offset: 3px;
 }
 .lk-site .lk-entry .lk-sheet-form {
-  margin-top: 21px;
+  margin-top: var(--field-gap, 21px);
   padding: 0;
   border: 0;
 }
@@ -209,6 +250,56 @@
   align-items: center;
   min-width: 0;
   padding: 20px;
+}
+.lk-site .lk-entry-plate:has(> .pattern-face) {
+  position: relative;
+}
+.lk-site .lk-entry-plate:has(> .pattern-face) .lk-pattern-plate {
+  visibility: hidden;
+}
+.lk-site .lk-entry-plate > .pattern-face {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(66%, 300px);
+  height: auto;
+}
+/* Keep the button in the password field's tab order, over the illustration. */
+.lk-site .lk-entry-layout:has(.lk-shuffle-guest) .lk-pattern-plate {
+  visibility: hidden;
+}
+.lk-site .lk-shuffle-guest {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  right: calc(var(--plate-width) / 2);
+  transform: translate(50%, -50%);
+  width: min(32%, 300px);
+  aspect-ratio: 1;
+  cursor: pointer;
+}
+.lk-site .lk-shuffle-guest .pattern-face {
+  width: 100%;
+  height: 100%;
+}
+.lk-site .lk-shuffle-guest:focus-visible {
+  outline: 1px solid var(--lk-white);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lk-zip-teeth {
+    animation: lk-zip-teeth 420ms ease-out both;
+  }
+  .lk-zip-pull {
+    animation: lk-zip-pull 420ms ease-out both;
+  }
+}
+@keyframes lk-zip-teeth {
+  from { clip-path: inset(-10% 100% -10% -10%) fill-box; }
+  to { clip-path: inset(-10%) fill-box; }
+}
+@keyframes lk-zip-pull {
+  from { transform: translateX(-24px); }
+  to { transform: translateX(0); }
 }
 .lk-site .lk-pattern-plate {
   display: block;
@@ -331,7 +422,10 @@
 }
 
 @container (max-width: 760px) {
-  .lk-site .lk-entry-content:is([data-switch-mode], [data-mode='reset']) {
+  .lk-site .lk-entry-content[data-switch-mode] {
+    padding-top: calc(var(--entry-pad) - 18px);
+  }
+  .lk-site .lk-entry-content:is([data-mode='reset'], [data-mode='confirm']) {
     padding-top: 4px;
   }
   .lk-site .lk-entry-modes {
@@ -352,6 +446,29 @@
   }
   .lk-site .lk-entry-plate {
     padding: 16px;
+  }
+  .lk-site .lk-entry-plate > .pattern-face {
+    width: clamp(140px, 42cqw, 230px);
+  }
+  .lk-site .lk-password {
+    position: relative;
+  }
+  .lk-site .lk-entry-layout:has(.lk-shuffle-guest) .lk-pattern-plate {
+    visibility: visible;
+  }
+  .lk-site .lk-shuffle-guest {
+    transform: translateY(-50%);
+    right: calc(4ch + 2 * var(--field-inset));
+    width: 40px;
+  }
+  .lk-site .lk-shuffle-guest:focus-visible {
+    outline-color: var(--lk-ink);
+  }
+  .lk-site .lk-password:has(input:placeholder-shown) .lk-shuffle-guest {
+    display: none;
+  }
+  .lk-site [data-mode='signup'] .lk-password:has(.lk-shuffle-guest) input:not(:placeholder-shown) {
+    padding-inline-end: calc(4ch + 2 * var(--field-inset) + 44px);
   }
   .lk-site .lk-entry-plate .lk-pattern-plate {
     width: 100%;
