@@ -42,7 +42,6 @@
 }
 .lk-preview .lp-detail-guide {
   pointer-events: visiblePainted;
-  pointer-events: bounding-box;
   cursor: pointer;
   outline: none;
   touch-action: manipulation;

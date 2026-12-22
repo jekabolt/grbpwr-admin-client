@@ -1,3 +1,4 @@
+import { useCanvasGrab } from '../use-canvas-grab';
 import { dragIntent, type DragIntent } from '../drag-intent';
 import { useEffect, useRef, useState, type PointerEvent, type KeyboardEvent } from 'react';
 import { Button, ZoomInIcon, ZoomOutIcon } from 'ui';
@@ -129,6 +130,9 @@ function PlacementBoard({ print, spec, onChange }: Props) {
     dy: number;
     turning: boolean;
   } | null>(null);
+  useCanvasGrab(canvas, drag);
+  const flat = useRef<SVGSVGElement>(null);
+  useCanvasGrab(flat, drag);
   function change({ x, y, left }: Placement) {
     // Keep the centre inside the cut edge, including the curved armhole.
     const inset = y < 245 ? 90 : 36;
@@ -155,7 +159,7 @@ function PlacementBoard({ print, spec, onChange }: Props) {
       Math.max(Math.abs(p.x - print.x), Math.abs(p.y - print.y)) < print.width / 2;
     const turning = e.currentTarget instanceof HTMLCanvasElement && !inside;
     drag.current = {
-      intent: dragIntent(e),
+      intent: dragIntent(e, !turning),
       id: e.pointerId,
       turning,
       dx: turning ? e.clientX : p && inside ? p.x - print.x : 0,
@@ -195,11 +199,15 @@ function PlacementBoard({ print, spec, onChange }: Props) {
     e.preventDefault();
     change({ ...print, x: print.x + delta[0], y: print.y + delta[1] });
   }
+  function release(e: PointerEvent<Element>) {
+    if (drag.current?.id === e.pointerId) drag.current = null;
+  }
   const pointer = {
     onPointerDown: start,
     onPointerMove: move,
     onPointerUp: (e: PointerEvent<Element>) => {
       const d = drag.current;
+      release(e);
       if (
         d?.id !== e.pointerId ||
         d.turning ||
@@ -211,9 +219,8 @@ function PlacementBoard({ print, spec, onChange }: Props) {
       if (p && Math.max(Math.abs(p.x - print.x), Math.abs(p.y - print.y)) >= print.width / 2)
         change(p);
     },
-    onLostPointerCapture: (e: PointerEvent<Element>) => {
-      if (drag.current?.id === e.pointerId) drag.current = null;
-    },
+    onPointerCancel: release,
+    onLostPointerCapture: release,
     onKeyDown: arrows,
     tabIndex: 0,
   };
@@ -228,6 +235,7 @@ function PlacementBoard({ print, spec, onChange }: Props) {
       <div className='lp-piece'>
         <strong>{print.left ? 'Left' : 'Right'} front</strong>
         <svg
+          ref={flat}
           viewBox={`-20 -20 ${cut.width + 40} ${cut.height + 40}`}
           {...pointer}
           aria-label='Move artwork on flat pattern using pointer or arrow keys'

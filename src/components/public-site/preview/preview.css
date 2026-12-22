@@ -103,7 +103,7 @@ body:has(.lk-preview) .tsqd-parent-container {
 }
 .lk-preview .lp-reference {
   cursor: grab;
-  touch-action: pan-y pinch-zoom;
+  touch-action: pinch-zoom;
   user-select: none;
 }
 .lk-preview .lp-reference:active {
@@ -193,6 +193,7 @@ body:has(.lk-preview) .tsqd-parent-container {
   pointer-events: visiblePainted;
 }
 .lk-preview .lp-piece svg {
+  touch-action: pinch-zoom;
   height: auto;
 }
 .lk-preview .lp-piece strong,
@@ -201,9 +202,11 @@ body:has(.lk-preview) .tsqd-parent-container {
   white-space: nowrap;
   letter-spacing: -0.03em;
 }
-.lk-preview .lp-piece svg,
 .lk-preview .lp-drape canvas {
   touch-action: pan-y pinch-zoom;
+}
+.lk-preview .lp-piece svg,
+.lk-preview .lp-drape canvas {
   width: 100%;
   cursor: grab;
   user-select: none;
@@ -460,6 +463,7 @@ body:has(.lk-preview) .tsqd-parent-container {
   -webkit-tap-highlight-color: transparent;
 }
 .lk-preview .lp-paper-toggle {
+  touch-action: manipulation;
   position: absolute;
   inset: 0;
   width: 100%;
@@ -544,7 +548,7 @@ body:has(.lk-preview) .tsqd-parent-container {
 }
 .lk-preview .lp-sheets[data-phase='editable'] :is(.lp-move-cut, .lp-edit-node) {
   pointer-events: visiblePainted;
-  touch-action: pan-y pinch-zoom;
+  touch-action: pinch-zoom;
   cursor: grab;
 }
 .lk-preview .lp-sheets[data-phase='editable'] :is(.lp-move-cut, .lp-edit-node):active {
@@ -560,7 +564,7 @@ body:has(.lk-preview) .tsqd-parent-container {
   max-height: 48px;
 }
 .lk-site .lp-grade-sizes button {
-  width: clamp(36px, 9cqw, 52px);
+  width: clamp(44px, 9cqw, 52px);
   color: var(--lk-highlight);
   background: transparent;
   touch-action: manipulation;
@@ -601,6 +605,16 @@ body:has(.lk-preview) .tsqd-parent-container {
 }
 .lk-preview .lp-joint {
   fill: currentColor;
+}
+@media (any-pointer: coarse) {
+  .lk-preview .lp-edit-node circle[fill='transparent'] {
+    stroke: transparent;
+    stroke-width: 10px;
+    vector-effect: non-scaling-stroke;
+  }
+  .lk-site .lp-grade-sizes button {
+    min-height: 40px;
+  }
 }
 .lk-preview .lp-edit-node:is(:hover, :focus-visible, :active) .lp-joint {
   stroke: currentColor;

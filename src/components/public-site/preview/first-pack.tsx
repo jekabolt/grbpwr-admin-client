@@ -335,7 +335,7 @@ function Comparison({ spec, firstVisit, choose }: PackProps) {
                 <path className='lp-guide-line' d={line} markerEnd={`url(#${id}-arrow)`} />
                 <path
                   d={line}
-                  fill='transparent'
+                  fill='none'
                   stroke='transparent'
                   strokeWidth='40'
                   vectorEffect='non-scaling-stroke'

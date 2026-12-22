@@ -1,3 +1,4 @@
+import { useCanvasGrab } from './use-canvas-grab';
 import { dragIntent, type DragIntent } from './drag-intent';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { viewport, type Profile } from './mannequin-profiles';
@@ -32,6 +33,7 @@ export function MannequinDrawing({
   const active = useRef(0);
   const [reading, setReading] = useState<ReturnType<Scene['highlight']>>();
   const drag = useRef<Drag>(undefined);
+  useCanvasGrab(canvas, drag);
   const tap = useRef<{ time: number; x: number; y: number }>(undefined);
 
   useEffect(() => {
@@ -76,8 +78,9 @@ export function MannequinDrawing({
     if (!event.isPrimary || event.button !== 0) return;
     const { x, y } = position(event);
     event.currentTarget.setPointerCapture(event.pointerId);
+    const direct = event.pointerType === 'touch' && !!scene.current?.onBody(x, y);
     drag.current = {
-      intent: dragIntent(event),
+      intent: dragIntent(event, direct),
       pointer: event.pointerId,
       x,
       y,

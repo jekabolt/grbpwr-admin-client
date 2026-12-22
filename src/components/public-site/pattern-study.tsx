@@ -1,4 +1,5 @@
 import { dragIntent, type DragIntent } from './drag-intent';
+import { useCanvasGrab } from './use-canvas-grab';
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { profiles, type Profile } from './mannequin-profiles';
 import { MannequinDrawing } from './mannequin-drawing';
@@ -53,6 +54,8 @@ function CutDrawing({ pieces }: Pick<Study, 'pieces'>) {
   const [active, setActive] = useState(pieces[0]);
   const [drag, setDrag] = useState<Drag>();
   const pointer = useRef<Drag>(undefined);
+  const boardRef = useRef<SVGSVGElement>(null);
+  useCanvasGrab(boardRef, pointer);
 
   function xy(svg: SVGSVGElement, clientX: number, clientY: number) {
     const matrix = svg.getScreenCTM();
@@ -67,7 +70,7 @@ function CutDrawing({ pieces }: Pick<Study, 'pieces'>) {
     if (event.pointerType !== 'touch') event.preventDefault();
     const point = xy(svg, event.clientX, event.clientY);
     pointer.current = {
-      intent: dragIntent(event),
+      intent: dragIntent(event, true),
       piece,
       pointer: event.pointerId,
       x: point.x,
@@ -102,6 +105,7 @@ function CutDrawing({ pieces }: Pick<Study, 'pieces'>) {
 
   return (
     <svg
+      ref={boardRef}
       className='lk-study-canvas lk-cut-canvas'
       viewBox={`0 0 ${board.width} ${board.height}`}
       aria-hidden='true'

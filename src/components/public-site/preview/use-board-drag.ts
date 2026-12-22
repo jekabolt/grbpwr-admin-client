@@ -39,7 +39,7 @@ export function useBoardDrag(select: (index: number) => void) {
     }
     node.setPointerCapture(e.pointerId);
     drag.current = {
-      intent: dragIntent(e),
+      intent: dragIntent(e, true),
       pointer: e.pointerId,
       x: e.clientX,
       y: e.clientY,
@@ -67,6 +67,9 @@ export function useBoardDrag(select: (index: number) => void) {
     shift(index, e.key === 'Home' ? { x: 0, y: 0 } : placement(e.currentTarget)(...point));
   }
 
+  function release(event: PointerEvent<HTMLElement>) {
+    if (drag.current?.pointer === event.pointerId) drag.current = null;
+  }
   return (index: number) => {
     const point = offsets[index];
     return {
@@ -79,10 +82,10 @@ export function useBoardDrag(select: (index: number) => void) {
       onPointerUp: (event: PointerEvent<HTMLElement>) => {
         const d = drag.current;
         if (d?.pointer === event.pointerId && d.intent(event) === 'pending') select(index);
+        release(event);
       },
-      onLostPointerCapture: (event: PointerEvent<HTMLElement>) => {
-        if (drag.current?.pointer === event.pointerId) drag.current = null;
-      },
+      onPointerCancel: release,
+      onLostPointerCapture: release,
       onKeyDown: (event: KeyboardEvent<HTMLElement>) => nudge(event, index),
     };
   };
