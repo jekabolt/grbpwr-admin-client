@@ -1,6 +1,7 @@
 import type { PointerEvent } from 'react';
 import { useRef, useState } from 'react';
 import { resizeFrame, type Handle, type Point, type Rect } from '../model/camera';
+import { cropTo, fullImage, resizeCrop } from '../model/image';
 import { marqueeHits } from 'components/managers/tech-card/components/canvas-view';
 import {
   BoardObject,
@@ -110,10 +111,19 @@ export function useObjectGestures(
       select([...g.ids]);
     }
     const f = g.frame;
+    const resized = g.base.filter((o) => g.ids.has(o.id));
+    // FigJam's per-kind rules: a lone image's side crops it (the picture stays put), stickies
+    // and images keep their proportions from any handle, everything else follows the handle.
+    const side = g.corner.length === 1;
+    const crop = side && resized.length === 1 && resized[0].kind === 'image';
+    const uniform =
+      g.uniform || resized.some((o) => o.kind === 'sticky' || (o.kind === 'image' && !side));
     const next = g.base.map((o) => {
       if (!g.ids.has(o.id)) return o;
       if (g.mode === 'move' || !f) return { ...o, x: o.x + dx, y: o.y + dy };
-      const r = resizeFrame(f, g.corner, dx, dy, g.uniform);
+      if (crop)
+        return { ...o, ...cropTo(resizeCrop(o, fullImage(o), g.corner, dx, dy), fullImage(o)) };
+      const r = resizeFrame(f, g.corner, dx, dy, uniform);
       const sx = r.width / f.width,
         sy = r.height / f.height;
       return {

@@ -31,7 +31,7 @@ const BUTTON =
 const PANEL =
   'absolute left-1/2 w-max -translate-x-1/2 rounded-(--fj-radius) bg-(--fj-dark) p-2 shadow-(--fj-elevation-dark)';
 
-type Panel = 'shape' | 'sticky' | 'fill' | 'line' | 'text' | 'arrange' | 'ratio' | 'alt';
+type Panel = 'shape' | 'sticky' | 'fill' | 'cells' | 'line' | 'text' | 'arrange' | 'ratio' | 'alt';
 type StyleChange = (kinds: ObjectKind[], patch: Partial<BoardObject>) => void;
 
 function sharedValue<T>(values: T[]): T | undefined {
@@ -201,6 +201,7 @@ export function ContextToolbar({
   cropping,
   crop,
   replaceImage,
+  cells,
 }: {
   items: BoardObject[];
   single: BoardObject | undefined;
@@ -217,6 +218,8 @@ export function ContextToolbar({
   cropping: boolean;
   crop: (on: boolean) => void;
   replaceImage: () => void;
+  /** The single selected table: its chosen cells' colour, and Merge when several are chosen. */
+  cells?: { fill: string | undefined; paint: (hex: string) => void; merge?: () => void };
 }) {
   const [open, setOpen] = useState<Panel | null>(null);
   const [gap, setGap] = useState('');
@@ -314,6 +317,42 @@ export function ContextToolbar({
         </div>,
       ),
     );
+  if (cells) {
+    groups.push(
+      control(
+        'cells',
+        'Color',
+        <Dot color={cells.fill} />,
+        <Swatches
+          paints={Object.entries(colors)}
+          value={cells.fill === '' ? colors.White : cells.fill}
+          columns={10}
+          pick={(name, hex) => cells.paint(name === 'White' ? '' : hex)}
+        />,
+      ),
+    );
+    if (cells.merge)
+      groups.push(
+        <Button
+          title='Merge cells ⌥M'
+          aria-label='Merge cells'
+          onClick={cells.merge}
+          className={BUTTON}
+        >
+          <svg
+            aria-hidden
+            width='16'
+            height='16'
+            viewBox='0 0 16 16'
+            fill='none'
+            stroke='currentColor'
+          >
+            <rect x='1.5' y='3.5' width='13' height='9' rx='1' />
+            <path d='M5 8h6M9 6l2 2-2 2M7 6 5 8l2 2' />
+          </svg>
+        </Button>,
+      );
+  }
   if (shapeItems.length)
     groups.push(
       control(

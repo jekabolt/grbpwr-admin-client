@@ -84,6 +84,17 @@ const object = z.object({
       cells: z.array(z.array(z.string())),
       widths: z.array(z.number().positive()),
       heights: z.array(z.number().positive()),
+      fills: z.array(z.array(z.string())).optional(),
+      merges: z
+        .array(
+          z.object({
+            row: z.number().int().min(0),
+            col: z.number().int().min(0),
+            rows: z.number().int().positive(),
+            cols: z.number().int().positive(),
+          }),
+        )
+        .optional(),
     })
     .optional(),
   alignment: z.enum(['left', 'center', 'right']).optional(),

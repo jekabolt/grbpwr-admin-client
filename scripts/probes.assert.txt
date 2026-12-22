@@ -82,3 +82,4 @@ scripts/words-brief-probe.mjs
 scripts/work-picker-probe.mjs
 scripts/md-roundtrip-probe.mjs
 scripts/auth-address-proof-probe.mjs
+scripts/whiteboard-table-probe.mjs

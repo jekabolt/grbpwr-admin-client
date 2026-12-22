@@ -39,11 +39,20 @@ import {
   ObjectKind,
   reorder,
   Shape,
+  type TableData,
 } from '../model/objects';
 import { BoardFind } from './find';
 import { BoardActions } from './actions';
 import { BoardTimer } from '../objects/timer';
-import { TableGrid } from '../objects/table';
+import { TableEditor, tableChrome } from '../objects/table';
+import {
+  fillArea,
+  sharedFill,
+  tableSize,
+  toggleMerge,
+  wholeTable,
+  type Area,
+} from '../model/table';
 import { tableFor } from '../objects/table/defaults';
 import { ObjectView } from '../objects/board-object';
 import { toggleMark } from '../model/text';
@@ -143,6 +152,9 @@ export function Canvas({
     if (kind === 'link') return;
     setEditing(id);
   };
+  // Where the double-click that opened a table landed, and which of its cells are chosen.
+  const [tableEntry, setTableEntry] = useState<Point | undefined>();
+  const [tableArea, setTableArea] = useState<Area | null>(null);
   const sectionStart = useRef<Point | null>(null);
   const [sectionRect, setSectionRect] = useState<BoardObject | null>(null);
   // The table tool's ghost: where the pointer is, and the drag that sizes a new table.
@@ -647,6 +659,29 @@ export function Canvas({
 
   // FigJam's toolbar floats 40 px over the selection, clear of the quick-create dot, and drops under it when the top would hide
   // it behind the header pills; its centre stays far enough from the edges to fit on screen.
+  // A selected table colours every cell; an open one colours and merges the chosen cells.
+  const tableItem = single?.kind === 'table' && !single.locked ? single : undefined;
+  const cellArea =
+    tableItem?.table &&
+    (active?.id === tableItem.id && tableArea ? tableArea : wholeTable(tableItem.table));
+  const changeTable = (next: (t: TableData) => TableData) =>
+    doc.commit(
+      doc.current.current.map((o) =>
+        o.id === tableItem?.id && o.table ? { ...o, table: next(o.table) } : o,
+      ),
+    );
+  const tableCells =
+    tableItem?.table && cellArea
+      ? {
+          fill: sharedFill(tableItem.table, cellArea),
+          paint: (hex: string) => changeTable((t) => fillArea(t, cellArea, hex)),
+          merge:
+            active?.id === tableItem.id &&
+            (cellArea.top !== cellArea.bottom || cellArea.left !== cellArea.right)
+              ? () => changeTable((t) => toggleMerge(t, cellArea))
+              : undefined,
+        }
+      : undefined;
   const toolbarAt = frame && {
     x: Math.min(
       Math.max(worldToScreen(camera, { x: frame.x + frame.width / 2, y: 0 }).x, 240),
@@ -898,8 +933,10 @@ export function Canvas({
             .elementFromPoint(e.clientX, e.clientY)
             ?.closest('[data-object]')
             ?.getAttribute('data-object');
-          if (writable && !cam.panning && id && doc.objects.some((o) => o.id === id && !o.locked))
+          if (writable && !cam.panning && id && doc.objects.some((o) => o.id === id && !o.locked)) {
+            setTableEntry(point(e));
             startEditing(id);
+          }
         }}
       >
         <defs>
@@ -1119,27 +1156,37 @@ export function Canvas({
             </foreignObject>
           )}
           {active?.kind === 'table' && active.table && (
-            <foreignObject x={active.x} y={active.y} width={active.width} height={active.height}>
-              <TableGrid
+            // Wider than the table by the editor's reach, so its pills and dots are not clipped.
+            <foreignObject
+              x={active.x - tableChrome(camera.zoom)}
+              y={active.y - tableChrome(camera.zoom)}
+              width={active.width + 2 * tableChrome(camera.zoom)}
+              height={active.height + 2 * tableChrome(camera.zoom)}
+            >
+              <TableEditor
                 key={active.id}
                 item={active}
-                edit
+                zoom={camera.zoom}
+                at={tableEntry}
+                report={setTableArea}
                 close={() => setEditing(null)}
-                save={(table) => {
-                  const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
+                save={(table) =>
                   doc.commit(
                     doc.current.current.map((o) =>
                       o.id === active.id && o.table
                         ? {
                             ...o,
                             table,
-                            width: (o.width * sum(table.widths)) / sum(o.table.widths),
-                            height: (o.height * sum(table.heights)) / sum(o.table.heights),
+                            // Keep any scale the frame was given: a line resized in the
+                            // editor grows the table by that much on the board.
+                            width: (o.width * tableSize(table).width) / tableSize(o.table).width,
+                            height:
+                              (o.height * tableSize(table).height) / tableSize(o.table).height,
                           }
                         : o,
                     ),
-                  );
-                }}
+                  )
+                }
               />
             </foreignObject>
           )}
@@ -1264,6 +1311,7 @@ export function Canvas({
             cropping={!!cropping && cropping.id === single?.id}
             crop={(on) => setEditing(on && single ? single.id : null)}
             replaceImage={() => single && pickImage(single.id)}
+            cells={tableCells}
             lockLabel={selection.every((o) => o.locked) ? 'Unlock' : 'Lock'}
             toggleLock={() => changeSelected({ locked: !selection.every((o) => o.locked) }, true)}
           />

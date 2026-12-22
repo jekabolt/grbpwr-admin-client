@@ -143,7 +143,15 @@ export type ObjectKind =
   | 'image'
   | 'link'
   | 'timer';
-export type TableData = { cells: string[][]; widths: number[]; heights: number[] };
+export type TableData = {
+  cells: string[][];
+  widths: number[];
+  heights: number[];
+  /** Cell backgrounds, '' for none; absent while no cell has one. */
+  fills?: string[][];
+  /** Merged areas: each keeps its text in the top-left cell. */
+  merges?: { row: number; col: number; rows: number; cols: number }[];
+};
 export type TimerData = { seconds: number; endsAt?: number };
 export type BoardObject = Rect & {
   id: string;
