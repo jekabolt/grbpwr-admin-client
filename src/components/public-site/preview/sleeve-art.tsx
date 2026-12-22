@@ -1,4 +1,5 @@
 import { dragIntent, type DragIntent } from '../drag-intent';
+import { useCanvasGrab } from '../use-canvas-grab';
 import { useId, useMemo, useRef, useState, type PointerEvent, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button } from 'ui';
@@ -166,6 +167,8 @@ export function SleeveArt() {
   const [draft, setDraft] = useState<Draft>({});
   const [position, place] = useState(zero);
   const drag = useRef<Drag | null>(null);
+  const board = useRef<SVGSVGElement>(null);
+  useCanvasGrab(board, drag);
   const [selected, select] = useState(-1);
   const [size, setSize] = useState(base);
   const grades = useMemo(
@@ -200,6 +203,9 @@ export function SleeveArt() {
       if (origin.x === dx && origin.y === dy) setPoint(0, 0);
       else setPoint(dx, dy);
     }
+    function release(e: PointerEvent<SVGGElement>) {
+      if (drag.current?.id === e.pointerId) drag.current = null;
+    }
     return {
       tabIndex: joined ? 0 : -1,
       onPointerDown(e: PointerEvent<SVGGElement>) {
@@ -210,7 +216,7 @@ export function SleeveArt() {
         }
         e.currentTarget.setPointerCapture(e.pointerId);
         drag.current = {
-          intent: dragIntent(e),
+          intent: dragIntent(e, true),
           id: e.pointerId,
           start: local(e),
           origin,
@@ -237,9 +243,8 @@ export function SleeveArt() {
           tap();
         }
       },
-      onLostPointerCapture(e: PointerEvent<SVGGElement>) {
-        if (drag.current?.id === e.pointerId) drag.current = null;
-      },
+      onPointerCancel: release,
+      onLostPointerCapture: release,
       onKeyDown(e: KeyboardEvent<SVGGElement>) {
         const arrows: Record<string, number[]> = {
           ArrowLeft: [-5, 0],
@@ -290,6 +295,7 @@ export function SleeveArt() {
         </div>
       )}
       <svg
+        ref={board}
         className='lp-sheet-board'
         viewBox='-74 -44 748 652'
         role='group'

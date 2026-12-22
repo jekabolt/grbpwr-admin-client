@@ -74,7 +74,14 @@ export async function loadMannequin({ name, heightMm }: Profile) {
       opacity: 0.095,
       depthWrite: false,
     });
-    figure.add(new THREE.Mesh(geometry, surface), new THREE.Mesh(geometry, grid));
+    const body = new THREE.Mesh(geometry, surface);
+    figure.add(body, new THREE.Mesh(geometry, grid));
+    const ray = new THREE.Raycaster();
+    function onBody(x: number, y: number) {
+      body.updateWorldMatrix(true, false);
+      ray.set(new THREE.Vector3(x, -y, camera.position.z), new THREE.Vector3(0, 0, -1));
+      return ray.intersectObject(body, false).length > 0;
+    }
     const key = new THREE.DirectionalLight('white', 2.4);
     key.position.set(-2, 3, 3);
     scene.add(key, new THREE.AmbientLight('rgb(165,153,255)', 1.8));
@@ -176,7 +183,7 @@ export async function loadMannequin({ name, heightMm }: Profile) {
       tape.dispose();
       renderer.dispose();
     }
-    return { rotate, reset, highlight, pick, dispose };
+    return { rotate, reset, highlight, pick, onBody, dispose };
   }
   return { mount, initialIndex: Math.floor(Math.random() * rings.length) };
 }
