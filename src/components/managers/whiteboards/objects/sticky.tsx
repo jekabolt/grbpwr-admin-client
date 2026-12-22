@@ -3,7 +3,7 @@ import { colors } from '../model/objects';
 export const stickyDefaults = () => ({ width: 240, height: 240 });
 export function StickyView(props: ViewProps) {
   return (
-    <Frame {...props} fill={colors[props.item.color]}>
+    <Frame {...props} raised fill={colors[props.item.color]}>
       <Caption
         {...props}
         footer={<small className='mt-auto pt-2 text-micro'>{props.item.author}</small>}

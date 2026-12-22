@@ -1,6 +1,6 @@
 import type { PointerEvent } from 'react';
 import { useRef, useState } from 'react';
-import type { Point, Rect } from '../model/camera';
+import { resizeFrame, type Corner, type Point, type Rect } from '../model/camera';
 import { marqueeHits } from 'components/managers/tech-card/components/canvas-view';
 import {
   BoardObject,
@@ -22,6 +22,9 @@ type Gesture = {
   frame: Rect | null;
   candidates: { key: string; x: number; y: number; w: number; h: number }[];
   duplicate: boolean;
+  corner: Corner;
+  /** Shift during a resize keeps the proportions, read on every move like FigJam. */
+  uniform: boolean;
 };
 
 export function useObjectGestures(
@@ -34,7 +37,8 @@ export function useObjectGestures(
   const [box, setBox] = useState<Rect | null>(null);
   function begin(e: PointerEvent<SVGSVGElement>, point: Point, writable: boolean) {
     const target = e.target as Element;
-    const resize = !!target.closest('[data-resize]');
+    const corner = target.closest('[data-resize]')?.getAttribute('data-resize') as Corner | null;
+    const resize = !!corner;
     const id = target.closest('[data-object]')?.getAttribute('data-object');
     const base = doc.current.current;
     let ids = resize ? selected : [];
@@ -72,6 +76,8 @@ export function useObjectGestures(
               .map(({ id: key, x, y, width: w, height: h }) => ({ key, x, y, w, h }))
           : [],
       duplicate: e.altKey && mode === 'move',
+      corner: corner ?? 'se',
+      uniform: false,
     };
   }
   function update(point: Point) {
@@ -107,12 +113,13 @@ export function useObjectGestures(
     const next = g.base.map((o) => {
       if (!g.ids.has(o.id)) return o;
       if (g.mode === 'move' || !f) return { ...o, x: o.x + dx, y: o.y + dy };
-      const sx = Math.max(32, f.width + dx) / f.width,
-        sy = Math.max(32, f.height + dy) / f.height;
+      const r = resizeFrame(f, g.corner, dx, dy, g.uniform);
+      const sx = r.width / f.width,
+        sy = r.height / f.height;
       return {
         ...o,
-        x: f.x + (o.x - f.x) * sx,
-        y: f.y + (o.y - f.y) * sy,
+        x: r.x + (o.x - f.x) * sx,
+        y: r.y + (o.y - f.y) * sy,
         width: Math.max(32, o.width * sx),
         height: Math.max(32, o.height * sy),
       };
@@ -122,6 +129,7 @@ export function useObjectGestures(
   function move(e: PointerEvent<SVGSVGElement>, point: Point) {
     if (active.current?.pointer !== e.pointerId) return;
     const drag = active.current;
+    drag.uniform = e.shiftKey;
     if (e.altKey && drag.mode === 'move' && drag.base === doc.current.current)
       drag.duplicate = true;
     const next = update(point);

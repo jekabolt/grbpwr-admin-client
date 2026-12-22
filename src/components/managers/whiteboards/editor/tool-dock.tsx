@@ -72,7 +72,10 @@ export function ToolDock({
   tool,
   writable,
   onTool,
+  children,
 }: {
+  /** Controls after the tools, behind their own divider: FigJam's "+". */
+  children?: ReactNode;
   writable: boolean;
   tool: Tool;
   onTool: (t: Tool) => void;
@@ -120,6 +123,8 @@ export function ToolDock({
           </span>
         );
       })}
+      {children && <span aria-hidden className='mx-1 h-6 w-px bg-(--fj-line)' />}
+      {children}
     </div>
   );
 }

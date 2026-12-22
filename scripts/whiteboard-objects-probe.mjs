@@ -22,6 +22,7 @@ const {
   bounds,
   intersects,
   reorder,
+  normaliseLink,
   whiteboardService: service,
 } = await import(
   'data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].contents).toString('base64')
@@ -53,7 +54,7 @@ await service.UpdateWhiteboard(board.uuid, { title: 'Renamed' });
 await assert.rejects(() => service.SaveWhiteboardDocument(board.uuid, [], 0), /changed/);
 assert.deepEqual((await service.GetWhiteboardDocument(board.uuid)).objects, objects);
 const other = await service.AddWhiteboard({ title: 'Another board' });
-assert.deepEqual(await service.GetWhiteboardDocument(other.uuid), {objects: [], revision: 0});
+assert.deepEqual(await service.GetWhiteboardDocument(other.uuid), { objects: [], revision: 0 });
 
 const section = createObject('section', { x: -20, y: -20 }, 'owner');
 const contained = assignSections([section, a, b], new Set([a.id, b.id]));
@@ -95,4 +96,12 @@ const aligned = arrange(
 assert(aligned[0].x > section.x);
 assert.equal(aligned[1].x - a.x, aligned[0].x - section.x);
 assert.equal(aligned[3], locked);
+// Link cards open on a click, so only web addresses get in.
+assert.equal(normaliseLink('figma.com/board'), 'https://figma.com/board');
+assert.equal(normaliseLink('  http://example.com/a?b=1 '), 'http://example.com/a?b=1');
+assert.equal(normaliseLink('javascript:alert(1)'), null);
+assert.equal(normaliseLink('data:text/html,x'), null);
+assert.equal(normaliseLink('two words'), null);
+assert.equal(normaliseLink('hello'), null);
+assert.equal(createObject('link', { x: 0, y: 0 }, 'author').width, 320);
 console.log('whiteboard objects ok');

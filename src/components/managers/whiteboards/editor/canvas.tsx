@@ -7,8 +7,16 @@ import { type CSSProperties, useEffect, useId, useMemo, useRef, useState } from 
 import { notifyFailure } from 'components/shared/notify-failure';
 import { cn } from 'lib/utility';
 import { Button, Text } from 'ui';
-import { gridStep, screenToWorld, visibleWorld, worldToScreen, Point } from '../model/camera';
+import {
+  gridStep,
+  screenToWorld,
+  visibleWorld,
+  worldToScreen,
+  type Corner,
+  type Point,
+} from '../model/camera';
 import { ToolDock } from './tool-dock';
+import { InsertMenu } from './insert-menu';
 import { typing, useCamera } from './use-camera';
 import { ZoomControl } from './zoom-control';
 
@@ -43,6 +51,38 @@ import { useObjectGestures } from './use-object-gestures';
  * The infinite canvas: a dot grid that moves with the camera, one SVG world layer under a single
  * transform, with the readout, tools and zoom controls above it.
  */
+const CORNERS: Corner[] = ['nw', 'ne', 'sw', 'se'];
+type Side = 'up' | 'right' | 'down' | 'left';
+type Anchor = { x: number; y: number };
+const SIDE_ANCHORS: Record<Side, [Anchor, Anchor]> = {
+  right: [
+    { x: 1, y: 0.5 },
+    { x: 0, y: 0.5 },
+  ],
+  left: [
+    { x: 0, y: 0.5 },
+    { x: 1, y: 0.5 },
+  ],
+  down: [
+    { x: 0.5, y: 1 },
+    { x: 0.5, y: 0 },
+  ],
+  up: [
+    { x: 0.5, y: 0 },
+    { x: 0.5, y: 1 },
+  ],
+};
+/** FigJam's quick-create gaps: 64 between stickies, 144 between shapes for the connector. */
+function sideOffset(item: BoardObject, side: Side) {
+  const gap = item.kind === 'shape' ? 144 : item.kind === 'sticky' ? 64 : 24;
+  const dx = item.width + gap,
+    dy = item.height + gap;
+  if (side === 'right') return { x: item.x + dx, y: item.y };
+  if (side === 'left') return { x: item.x - dx, y: item.y };
+  if (side === 'down') return { x: item.x, y: item.y + dy };
+  return { x: item.x, y: item.y - dy };
+}
+
 export function Canvas({
   board,
   author,
@@ -83,7 +123,8 @@ export function Canvas({
   const active = writable ? doc.objects.find((o) => o.id === editing && !o.locked) : undefined;
   const single = selection.length === 1 ? selection[0] : undefined;
   const startEditing = (id: string) => {
-    if (doc.current.current.find((o) => o.id === id)?.kind === 'image') return;
+    const kind = doc.current.current.find((o) => o.id === id)?.kind;
+    if (kind === 'image' || kind === 'link') return;
     setEditing(id);
   };
   const sectionStart = useRef<Point | null>(null);
@@ -101,7 +142,7 @@ export function Canvas({
     if (doc.commit(assignSections([...items, ...additions, item], affected))) {
       select([item.id]);
       cam.setTool('select');
-      if (item.kind !== 'stamp' && item.kind !== 'image') startEditing(item.id);
+      if (item.kind !== 'stamp') startEditing(item.id);
     }
   }
   const [finding, setFinding] = useState(false);
@@ -135,7 +176,9 @@ export function Canvas({
     }
     insert(item);
   }
-  function quickCreate(item: BoardObject, sibling = false) {
+  const viewCenter = () =>
+    screenToWorld(cam.camera, { x: cam.size.width / 2, y: cam.size.height / 2 });
+  function quickCreate(item: BoardObject, sibling = false, side: Side = 'right') {
     if (item.kind === 'mindmap') {
       const parentNode = sibling ? item.parentNode : item.id;
       const peers = doc.current.current.filter(
@@ -157,16 +200,17 @@ export function Canvas({
     }
     const next = {
       ...item,
-      color: item.kind === 'sticky' ? stickyColor : item.color,
       id: crypto.randomUUID(),
       groupId: undefined,
       text: '',
       marks: undefined,
       author,
-      x: item.x + item.width + 24,
+      ...sideOffset(item, side),
     };
     if (item.kind === 'shape') {
-      const start = { x: item.x + item.width, y: item.y + item.height / 2 };
+      // The connector leaves the side that was clicked and enters the copy's opposite side.
+      const [from, to] = SIDE_ANCHORS[side];
+      const start = { x: item.x + item.width * from.x, y: item.y + item.height * from.y };
       insert(next, [
         {
           ...createObject('drawing', start, author),
@@ -178,8 +222,8 @@ export function Canvas({
             { x: 1, y: 0 },
           ],
           sectionId: item.sectionId,
-          startAnchor: { id: item.id, x: 1, y: 0.5 },
-          endAnchor: { id: next.id, x: 0, y: 0.5 },
+          startAnchor: { id: item.id, ...from },
+          endAnchor: { id: next.id, ...to },
         },
       ]);
     } else insert(next);
@@ -832,18 +876,78 @@ export function Canvas({
               vectorEffect='non-scaling-stroke'
             />
           )}
-          {movableFrame && writable && !active && (
+          {frame && selection.length > 1 && (
             <rect
-              data-resize='true'
-              aria-label='Resize selection'
-              x={movableFrame.x + movableFrame.width - 5 / camera.zoom}
-              y={movableFrame.y + movableFrame.height - 5 / camera.zoom}
-              width={10 / camera.zoom}
-              height={10 / camera.zoom}
-              className='cursor-nwse-resize fill-bgColor stroke-(--fj-select)'
+              {...frame}
+              className='pointer-events-none fill-none stroke-(--fj-select)'
               vectorEffect='non-scaling-stroke'
             />
           )}
+          {movableFrame &&
+            writable &&
+            !active &&
+            CORNERS.map((corner) => (
+              <rect
+                key={corner}
+                data-resize={corner}
+                aria-label={`Resize selection from the ${corner} corner`}
+                x={movableFrame.x + (corner[1] === 'e' ? movableFrame.width : 0) - 4 / camera.zoom}
+                y={movableFrame.y + (corner[0] === 's' ? movableFrame.height : 0) - 4 / camera.zoom}
+                width={8 / camera.zoom}
+                height={8 / camera.zoom}
+                rx={1.5 / camera.zoom}
+                className={cn(
+                  'fill-(--fj-surface) stroke-(--fj-select)',
+                  corner === 'nw' || corner === 'se' ? 'cursor-nwse-resize' : 'cursor-nesw-resize',
+                )}
+                vectorEffect='non-scaling-stroke'
+              />
+            ))}
+          {writable &&
+            single &&
+            !single.locked &&
+            (single.kind === 'sticky' || single.kind === 'shape') &&
+            (['up', 'right', 'down', 'left'] as const).map((side) => {
+              // FigJam's quick-create dot: a small soft dot that grows into a "+" on hover.
+              const cx =
+                single.x +
+                single.width * (side === 'left' ? 0 : side === 'right' ? 1 : 0.5) +
+                (side === 'left' ? -24 : side === 'right' ? 24 : 0) / camera.zoom;
+              const cy =
+                single.y +
+                single.height * (side === 'up' ? 0 : side === 'down' ? 1 : 0.5) +
+                (side === 'up' ? -24 : side === 'down' ? 24 : 0) / camera.zoom;
+              const u = 1 / camera.zoom;
+              return (
+                <g
+                  key={side}
+                  role='button'
+                  aria-label={`Add ${single.kind} ${side === 'up' ? 'above' : side === 'down' ? 'below' : `to the ${side}`}`}
+                  className='group cursor-pointer'
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    setEditing(null);
+                    quickCreate(single, false, side);
+                  }}
+                >
+                  <circle cx={cx} cy={cy} r={12 * u} className='fill-transparent' />
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={5 * u}
+                    className='fill-(--fj-select-soft) group-hover:opacity-0'
+                  />
+                  <g className='opacity-0 group-hover:opacity-100'>
+                    <circle cx={cx} cy={cy} r={12 * u} className='fill-(--fj-select)' />
+                    <path
+                      d={`M${cx - 5 * u} ${cy}h${10 * u}M${cx} ${cy - 5 * u}v${10 * u}`}
+                      className='stroke-(--fj-surface)'
+                      strokeWidth={1.5 * u}
+                    />
+                  </g>
+                </g>
+              );
+            })}
           {active?.kind === 'timer' && active.timer && (
             <foreignObject x={active.x} y={active.y} width={active.width} height={active.height}>
               <BoardTimer
@@ -1082,7 +1186,24 @@ export function Canvas({
           }}
         />
       )}
-      <ToolDock writable={writable} tool={cam.tool} onTool={cam.setTool} />
+      <ToolDock writable={writable} tool={cam.tool} onTool={cam.setTool}>
+        <InsertMenu
+          writable={writable}
+          mindmap={() => place('mindmap', viewCenter(), undefined, true)}
+          code={() => place('code', viewCenter(), undefined, true)}
+          timer={() => place('timer', viewCenter(), undefined, true)}
+          media={() => imagePicker.current?.click()}
+          link={(href) => {
+            const item = createObject('link', viewCenter(), author);
+            insert({
+              ...item,
+              x: item.x - item.width / 2,
+              y: item.y - item.height / 2,
+              text: href,
+            });
+          }}
+        />
+      </ToolDock>
       <ZoomControl
         zoom={camera.zoom}
         onStep={cam.zoomStep}

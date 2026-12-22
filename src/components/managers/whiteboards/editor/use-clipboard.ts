@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { z } from 'zod';
 import {
   createObject,
+  normaliseLink,
   duplicateItems,
   withChildren,
   assignSections,
@@ -30,6 +31,7 @@ const object = z.object({
     'mindmap',
     'comment',
     'image',
+    'link',
     'drawing',
   ]),
   x: z.number(),
@@ -134,7 +136,11 @@ export function useBoardClipboard(
       } else {
         const text = e.clipboardData.getData('text/plain');
         if (!text) return;
-        copies = [{ ...createObject('text', center(), author), text }];
+        // A pasted address becomes a link card, as in FigJam; any other text stays text.
+        const href = normaliseLink(text);
+        copies = [
+          { ...createObject(href ? 'link' : 'text', center(), author), text: href ?? text },
+        ];
       }
       e.preventDefault();
       const ids = new Set(copies.map((o) => o.id));

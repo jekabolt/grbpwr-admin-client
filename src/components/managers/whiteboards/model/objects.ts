@@ -1,5 +1,6 @@
 import { stickyDefaults } from '../objects/sticky';
 import { shapeDefaults } from '../objects/shape';
+import { linkDefaults } from '../objects/link';
 import { textDefaults } from '../objects/text';
 import { sectionDefaults } from '../objects/section';
 import { drawingDefaults } from '../objects/drawing';
@@ -81,6 +82,7 @@ export type ObjectKind =
   | 'comment'
   | 'mindmap'
   | 'image'
+  | 'link'
   | 'timer';
 export type TableData = { cells: string[][]; widths: number[]; heights: number[] };
 export type TimerData = { seconds: number; endsAt?: number };
@@ -123,6 +125,7 @@ const defaults = {
   comment: commentDefaults,
   mindmap: mindmapDefaults,
   image: imageDefaults,
+  link: linkDefaults,
   timer: timerDefaults,
 };
 export function createObject(kind: ObjectKind, point: Point, author: string): BoardObject {
@@ -312,4 +315,20 @@ export function resolveConnections(items: BoardObject[]) {
       endAnchor: o.endAnchor && byId.has(o.endAnchor.id) ? o.endAnchor : undefined,
     };
   });
+}
+
+/**
+ * A web address a link card may hold, or null. Bare domains get https; anything but http(s)
+ * (javascript:, data:, file:) is refused, because the card opens it with a click.
+ */
+export function normaliseLink(raw: string): string | null {
+  const text = raw.trim();
+  if (!text || /\s/.test(text)) return null;
+  try {
+    const url = new URL(/^[a-z][a-z\d+.-]*:/i.test(text) ? text : `https://${text}`);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    return url.hostname.includes('.') || url.hostname === 'localhost' ? url.href : null;
+  } catch {
+    return null;
+  }
 }

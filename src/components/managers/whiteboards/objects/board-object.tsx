@@ -12,6 +12,7 @@ import { CommentView } from './comment';
 import { MindmapView } from './mindmap';
 import { ImageView } from './image';
 import { TimerView } from './timer';
+import { LinkView } from './link';
 const views = {
   sticky: StickyView,
   shape: ShapeView,
@@ -25,6 +26,7 @@ const views = {
   mindmap: MindmapView,
   image: ImageView,
   timer: TimerView,
+  link: LinkView,
 };
 export const ObjectView = memo(function ObjectView(props: ViewProps) {
   const View = views[props.item.kind];

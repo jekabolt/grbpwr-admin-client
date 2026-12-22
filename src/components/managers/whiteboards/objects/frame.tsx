@@ -10,14 +10,21 @@ export function Frame({
   children,
   fill = 'transparent',
   outlined = false,
-}: ViewProps & { children?: ReactNode; fill?: string; outlined?: boolean }) {
+  raised = false,
+}: ViewProps & { children?: ReactNode; fill?: string; outlined?: boolean; raised?: boolean }) {
   return (
     <g transform={`translate(${item.x} ${item.y})`} data-object={item.id} aria-label={item.kind}>
       <rect
         width={item.width}
         height={item.height}
         className={outlined ? 'stroke-borderColor fill-bgColor' : undefined}
-        style={{ fill: outlined && fill === 'transparent' ? undefined : fill }}
+        style={{
+          fill: outlined && fill === 'transparent' ? undefined : fill,
+          // FigJam lifts a sticky off the board with a soft two-layer shadow.
+          filter: raised
+            ? 'drop-shadow(0 1px 3px rgb(0 0 0 / 0.1)) drop-shadow(0 3px 8px rgb(0 0 0 / 0.1))'
+            : undefined,
+        }}
       />
       {children}
       {selected && (

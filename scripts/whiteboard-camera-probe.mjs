@@ -33,6 +33,7 @@ const {
   fitBounds,
   wheelZoomFactor,
   gridStep,
+  resizeFrame,
   MIN_ZOOM,
   MAX_ZOOM,
   FIT_PADDING,
@@ -149,6 +150,40 @@ check('ступень вниз от MIN', zoomStop(MIN_ZOOM, -1) === MIN_ZOOM);
 
   const small = { x: 10, y: 10, width: 200, height: 200 };
   check('fit маленький: не крупнее 100%', fitBounds(small, vp).zoom === 1);
+}
+
+// Ресайз за угол: противоположный угол стоит, сторона не меньше 32, Shift держит пропорции.
+{
+  const f = { x: 100, y: 100, width: 200, height: 100 };
+  const same = (a, b) => ['x', 'y', 'width', 'height'].every((k) => near(a[k], b[k], 1e-9));
+  check(
+    'угол se тянет вправо-вниз',
+    same(resizeFrame(f, 'se', 20, 10), { x: 100, y: 100, width: 220, height: 110 }),
+  );
+  check(
+    'угол nw держит правый нижний',
+    same(resizeFrame(f, 'nw', 20, 10), { x: 120, y: 110, width: 180, height: 90 }),
+  );
+  check(
+    'угол ne держит левый нижний',
+    same(resizeFrame(f, 'ne', 20, -10), { x: 100, y: 90, width: 220, height: 110 }),
+  );
+  check(
+    'угол sw держит правый верхний',
+    same(resizeFrame(f, 'sw', -20, 10), { x: 80, y: 100, width: 220, height: 110 }),
+  );
+  check(
+    'сжатие упирается в 32 и угол не уезжает',
+    same(resizeFrame(f, 'nw', 500, 500), { x: 268, y: 168, width: 32, height: 32 }),
+  );
+  check(
+    'Shift: пропорции по большему масштабу',
+    same(resizeFrame(f, 'se', 200, 10, true), { x: 100, y: 100, width: 400, height: 200 }),
+  );
+  check(
+    'Shift с угла nw: правый нижний на месте',
+    same(resizeFrame(f, 'nw', -200, 0, true), { x: -100, y: 0, width: 400, height: 200 }),
+  );
 }
 
 // Сетка: шаг на экране не мельче 12px, на 100% — 24.

@@ -114,3 +114,33 @@ export function gridStep(zoom: number, base = 24): number {
   while (step < 12) step *= 2;
   return step;
 }
+
+export type Corner = 'nw' | 'ne' | 'sw' | 'se';
+/**
+ * The frame after one corner is dragged by (dx, dy): the opposite corner stays put, no side
+ * shrinks below `min`, and `uniform` (Shift in FigJam) keeps the proportions by the larger scale.
+ */
+export function resizeFrame(
+  frame: Rect,
+  corner: Corner,
+  dx: number,
+  dy: number,
+  uniform = false,
+  min = 32,
+): Rect {
+  const west = corner[1] === 'w';
+  const north = corner[0] === 'n';
+  let width = Math.max(min, frame.width + (west ? -dx : dx));
+  let height = Math.max(min, frame.height + (north ? -dy : dy));
+  if (uniform) {
+    const scale = Math.max(width / frame.width, height / frame.height);
+    width = frame.width * scale;
+    height = frame.height * scale;
+  }
+  return {
+    x: west ? frame.x + frame.width - width : frame.x,
+    y: north ? frame.y + frame.height - height : frame.y,
+    width,
+    height,
+  };
+}
