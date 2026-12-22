@@ -23,6 +23,10 @@ const {
   intersects,
   reorder,
   normaliseLink,
+  withChildren,
+  hiddenContents,
+  sectionDepth,
+  sortStickies,
   whiteboardService: service,
 } = await import(
   'data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].contents).toString('base64')
@@ -104,4 +108,36 @@ assert.equal(normaliseLink('data:text/html,x'), null);
 assert.equal(normaliseLink('two words'), null);
 assert.equal(normaliseLink('hello'), null);
 assert.equal(createObject('link', { x: 0, y: 0 }, 'author').width, 320);
+// Sections nest: the smallest section around an object owns it, children come along at any depth,
+// and hidden contents reach through inner sections.
+{
+  const outer = { ...createObject('section', { x: 0, y: 0 }, 'a'), width: 1000, height: 1000 };
+  const inner = { ...createObject('section', { x: 100, y: 100 }, 'a'), width: 400, height: 400 };
+  const note = createObject('sticky', { x: 150, y: 150 }, 'a');
+  const loose = createObject('sticky', { x: 600, y: 600 }, 'a');
+  const items = assignSections([outer, inner, note, loose], new Set([inner.id, note.id, loose.id]));
+  const [, nested, owned, free] = items;
+  assert.equal(nested.sectionId, outer.id);
+  assert.equal(owned.sectionId, inner.id);
+  assert.equal(free.sectionId, outer.id);
+  assert.deepEqual(
+    [...withChildren(items, new Set([outer.id]))].sort(),
+    [outer.id, inner.id, note.id, loose.id].sort(),
+  );
+  assert.equal(sectionDepth(items, nested), 1);
+  const hiding = items.map((o) => (o.id === outer.id ? { ...o, contentsHidden: true } : o));
+  assert.deepEqual([...hiddenContents(hiding)].sort(), [inner.id, note.id, loose.id].sort());
+}
+// Sort stickies by colour: one row per colour, in the palette's order.
+{
+  const notes = ['Blue', 'Yellow', 'Blue'].map((color, i) => ({
+    ...createObject('sticky', { x: i * 300, y: 0 }, 'a'),
+    color,
+  }));
+  const sorted = sortStickies(notes, new Set(notes.map((o) => o.id)), 'color');
+  assert.equal(sorted[1].y, 0);
+  assert.equal(sorted[0].y, sorted[2].y);
+  assert(sorted[0].y > 0);
+  assert.equal(sorted[2].x - sorted[0].x, sorted[0].width + 24);
+}
 console.log('whiteboard objects ok');

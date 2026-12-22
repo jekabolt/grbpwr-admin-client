@@ -1,9 +1,121 @@
-import { Frame, Caption, type ViewProps } from './frame';
+import { createContext, useContext, type ReactNode } from 'react';
+import { sectionPaints, type BoardObject } from '../model/objects';
+import type { ViewProps } from './frame';
+
 export const sectionDefaults = () => ({ width: 640, height: 400, text: 'Section' });
-export function SectionView(props: ViewProps) {
+
+/** The camera zoom, for the parts of a section FigJam keeps at a fixed screen size. */
+export const BoardZoom = createContext(1);
+
+/** A swatch gives the pale fill and the border; a border picked on its own overrides the latter. */
+export function sectionColors(item: BoardObject) {
+  const pair = item.fill ? sectionPaints[item.fill.toLowerCase()] : undefined;
+  return {
+    fill: pair?.fill ?? item.fill ?? '#ffffff',
+    stroke: item.stroke ?? pair?.stroke ?? '#e6e6e6',
+  };
+}
+
+// The title tag takes the border's colour; on a dark border its text turns white.
+export function tagText(hex: string) {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.4 ? '#ffffff' : '#1e1e1e';
+}
+
+export const TAG =
+  'inline-flex h-6 max-w-full items-center truncate rounded-[5px] px-1.5 text-[14px] leading-6 font-semibold shadow-[inset_0_0_0_1px_rgb(0_0_0/0.08)]';
+
+/** World-placed, screen-sized: the tag sits 8 px inside the top-left corner at every zoom. */
+export function Screen({ item, children }: { item: BoardObject; children: ReactNode }) {
+  const zoom = useContext(BoardZoom);
   return (
-    <Frame {...props} outlined fill={props.item.fill}>
-      <Caption {...props} />
-    </Frame>
+    <foreignObject x={item.x} y={item.y} width={item.width} height={40 / zoom}>
+      <div
+        className='p-2'
+        style={{
+          width: item.width * zoom,
+          transform: `scale(${1 / zoom})`,
+          transformOrigin: '0 0',
+        }}
+      >
+        {children}
+      </div>
+    </foreignObject>
+  );
+}
+
+export function SectionView({ item, selected, editing }: ViewProps) {
+  const zoom = useContext(BoardZoom);
+  const { fill, stroke } = sectionColors(item);
+  const hidden = !!item.contentsHidden;
+  const hatch = `section-hatch-${item.id}`;
+  return (
+    <g data-object={item.id} aria-label='section'>
+      {hidden && (
+        <defs>
+          <pattern
+            id={hatch}
+            width={10 / zoom}
+            height={10 / zoom}
+            patternUnits='userSpaceOnUse'
+            patternTransform='rotate(45)'
+          >
+            <rect width={10 / zoom} height={10 / zoom} fill='#f4f4f4' />
+            <line y2={10 / zoom} stroke='#e6e6e6' strokeWidth={3 / zoom} />
+          </pattern>
+        </defs>
+      )}
+      <rect
+        x={item.x}
+        y={item.y}
+        width={item.width}
+        height={item.height}
+        fill={hidden ? `url(#${hatch})` : fill}
+        stroke={item.strokeStyle === 'None' ? 'none' : hidden ? '#e6e6e6' : stroke}
+        strokeWidth={2}
+        strokeDasharray={item.strokeStyle === 'Dashed' ? '16 10' : undefined}
+      />
+      {hidden && (
+        // FigJam's closed eye, centred, at a fixed screen size.
+        <path
+          transform={`translate(${item.x + item.width / 2} ${item.y + item.height / 2}) scale(${1 / zoom})`}
+          d='M-28 -8q28 22 56 0M-22 -3l-6 5M-9 3l-2 7M9 3l2 7M22 -3l6 5'
+          fill='none'
+          stroke='#757575'
+          strokeWidth={3}
+          strokeLinecap='round'
+          pointerEvents='none'
+        />
+      )}
+      {!editing && (
+        <Screen item={item}>
+          <span
+            className={TAG}
+            style={
+              hidden
+                ? { background: '#f0f0f0', color: '#b3b3b3' }
+                : { background: stroke, color: tagText(stroke) }
+            }
+          >
+            {item.text || 'Section'}
+          </span>
+        </Screen>
+      )}
+      {selected && (
+        <rect
+          x={item.x}
+          y={item.y}
+          width={item.width}
+          height={item.height}
+          fill='none'
+          className='stroke-(--fj-select)'
+          vectorEffect='non-scaling-stroke'
+          pointerEvents='none'
+        />
+      )}
+    </g>
   );
 }

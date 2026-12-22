@@ -1,4 +1,10 @@
-import { useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { cn } from 'lib/utility';
 import { Button, Input } from 'ui';
 import {
@@ -9,7 +15,8 @@ import {
   type ObjectKind,
   type Shape,
 } from '../model/objects';
-import { arrangements, type Arrangement } from '../model/arrange';
+import type { Arrangement } from '../model/arrange';
+import { BoardMenu } from './board-menu';
 import {
   cropTo,
   fitRatio,
@@ -22,6 +29,7 @@ import {
   type Ratio,
 } from '../model/image';
 import { shapePaths } from '../objects/shape';
+import { sectionColors } from '../objects/section';
 
 // FigJam's dark toolbar over the selection: one row of controls, each opening its own panel on
 // the side away from the selection. Only the controls that apply to the selected kinds show.
@@ -31,7 +39,19 @@ const BUTTON =
 const PANEL =
   'absolute left-1/2 w-max -translate-x-1/2 rounded-(--fj-radius) bg-(--fj-dark) p-2 shadow-(--fj-elevation-dark)';
 
-type Panel = 'shape' | 'sticky' | 'fill' | 'cells' | 'line' | 'text' | 'arrange' | 'ratio' | 'alt';
+type Panel =
+  | 'shape'
+  | 'sticky'
+  | 'fill'
+  | 'cells'
+  | 'line'
+  | 'text'
+  | 'align'
+  | 'ratio'
+  | 'alt'
+  | 'section'
+  | 'border'
+  | 'lock';
 type StyleChange = (kinds: ObjectKind[], patch: Partial<BoardObject>) => void;
 
 function sharedValue<T>(values: T[]): T | undefined {
@@ -73,7 +93,29 @@ const ICONS = {
   flipY: 'M1.5 8h13M4 6l8-4v4zM4 10l8 4v-4z',
   done: 'M3 8.5l3 3 7-7',
   border: 'M2.5 2.5h11v11h-11zM5 5h6v6H5z',
+  rename: 'M9.5 5.5h-8v5h8M12 2.5v11M10.5 2.5h3M10.5 13.5h3M14.5 5.5v5h-2',
+  eye: 'M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8zM8 6.25a1.75 1.75 0 1 0 0 3.5 1.75 1.75 0 0 0 0-3.5z',
+  eyeClosed: 'M2 6.5q6 5.5 12 0M4.25 8.75 3.25 10.25M8 10v1.75M11.75 8.75l1 1.5',
+  lock: 'M4.5 7.5h7v6h-7zM6 7.5v-2a2 2 0 0 1 4 0v2',
+  shrink: 'M2 2l4 4M6 3v3H3M14 2l-4 4M10 3v3h3M2 14l4-4M3 10h3v3M14 14l-4-4M13 10h-3v3',
+  tidy: 'M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z',
+  section: 'M2.5 4.5h11v9h-11zM2.5 4.5v-2h5v2',
+  'Align left': 'M2.5 2v12M5 5.5h8M5 10.5h5',
+  'Align center': 'M8 2v12M4 5.5h8M5.5 10.5h5',
+  'Align right': 'M13.5 2v12M3 5.5h8M6 10.5h5',
+  'Align top': 'M2 2.5h12M5.5 5v8M10.5 5v5',
+  'Align middle': 'M2 8h12M5.5 4v8M10.5 5.5v5',
+  'Align bottom': 'M2 13.5h12M5.5 3v8M10.5 6v5',
 };
+const ALIGNS = [
+  'Align left',
+  'Align center',
+  'Align right',
+  'Align top',
+  'Align middle',
+  'Align bottom',
+] as const;
+const ALIGN_KEYS = ['⌥A', '⌥H', '⌥D', '⌥W', '⌥V', '⌥S'];
 
 function Dot({ color }: { color: string | undefined }) {
   return (
@@ -196,8 +238,9 @@ export function ContextToolbar({
   tidy,
   arrange,
   layoutCount,
-  lockLabel,
-  toggleLock,
+  wrap,
+  sortStickies,
+  section,
   cropping,
   crop,
   replaceImage,
@@ -210,10 +253,20 @@ export function ContextToolbar({
   change: StyleChange;
   sticky: (color: keyof typeof colors) => void;
   tidy?: () => void;
-  arrange: (action: Arrangement, gap?: number) => void;
+  arrange: (action: Arrangement) => void;
   layoutCount: number;
-  lockLabel: string;
-  toggleLock: () => void;
+  wrap: () => void;
+  sortStickies: (by: 'color' | 'author') => void;
+  /** The single selected section's own commands. */
+  section?: {
+    rename: () => void;
+    toggleHidden: () => void;
+    /** 'all' locks the section with its contents, 'background' the section alone. */
+    lock: (scope: 'all' | 'background' | null) => void;
+    locked: 'all' | 'background' | null;
+    /** Absent while the section is empty. */
+    fit?: () => void;
+  };
   /** The single selected image is in crop mode. */
   cropping: boolean;
   crop: (on: boolean) => void;
@@ -222,9 +275,10 @@ export function ContextToolbar({
   cells?: { fill: string | undefined; paint: (hex: string) => void; merge?: () => void };
 }) {
   const [open, setOpen] = useState<Panel | null>(null);
-  const [gap, setGap] = useState('');
+  // Organize opens FigJam's dark menu (with its submenu) under its button.
+  const [organize, setOrganize] = useState<{ x: number; y: number } | null>(null);
   const shapeItems = items.filter((o) => o.kind === 'shape');
-  const filled = items.filter((o) => o.kind === 'shape' || o.kind === 'section');
+  const filled = items.filter((o) => o.kind === 'shape');
   const texts = items.filter((o) => o.kind === 'text');
   const notes = items.filter((o) => o.kind === 'sticky');
   const fill = sharedValue(filled.map((o) => o.fill ?? boardPaints.White));
@@ -262,6 +316,17 @@ export function ContextToolbar({
     );
   }
 
+  const iconButton = (label: string, icon: keyof typeof ICONS, onClick: () => void, on = false) => (
+    <Button
+      title={label}
+      aria-label={label}
+      aria-pressed={on}
+      onClick={onClick}
+      className={cn(BUTTON, on && 'bg-(--fj-accent)')}
+    >
+      <Icon d={ICONS[icon]} />
+    </Button>
+  );
   const groups: ReactNode[] = [];
   if (notes.length)
     groups.push(
@@ -299,6 +364,82 @@ export function ContextToolbar({
         </div>,
       ),
     );
+  if (single?.kind === 'section' && section) {
+    const { stroke } = sectionColors(single);
+    groups.push(
+      <span className='flex items-center gap-1'>
+        {control(
+          'section',
+          'Section color',
+          <Dot color={single.fill ?? boardPaints.White} />,
+          <PaintChoice
+            value={single.fill ?? boardPaints.White}
+            save={(hex) => change(['section'], { fill: hex, stroke: undefined })}
+          />,
+        )}
+        {control(
+          'border',
+          'Border',
+          <Icon d='M2.5 4h11M2.5 8h11M2.5 12h11' />,
+          <div className='grid gap-2'>
+            <Segment
+              options={['Solid', 'Dashed', 'None'] as const}
+              value={single.strokeStyle === 'Dotted' ? undefined : single.strokeStyle ?? 'Solid'}
+              pick={(strokeStyle) => change(['section'], { strokeStyle })}
+            />
+            <PaintChoice value={stroke} save={(hex) => change(['section'], { stroke: hex })} />
+          </div>,
+        )}
+      </span>,
+      <span className='flex items-center gap-1'>
+        {iconButton('Rename section', 'rename', section.rename)}
+        {iconButton(
+          single.contentsHidden ? 'Show contents' : 'Hide contents',
+          single.contentsHidden ? 'eyeClosed' : 'eye',
+          section.toggleHidden,
+          !!single.contentsHidden,
+        )}
+        <span className='flex items-center'>
+          {iconButton(
+            section.locked ? 'Unlock' : 'Lock all',
+            'lock',
+            () => section.lock(section.locked ? null : 'all'),
+            !!section.locked,
+          )}
+          {control(
+            'lock',
+            'Lock options',
+            null,
+            <div className='grid w-48 gap-0.5'>
+              {(
+                [
+                  ['all', 'Lock all'],
+                  ['background', 'Lock background only'],
+                ] as const
+              ).map(([scope, label]) => (
+                <Button
+                  key={scope}
+                  aria-pressed={section.locked === scope}
+                  className={cn(
+                    BUTTON,
+                    'justify-start',
+                    section.locked === scope && 'bg-(--fj-accent)',
+                  )}
+                  onClick={() => {
+                    section.lock(section.locked === scope ? null : scope);
+                    setOpen(null);
+                  }}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>,
+          )}
+        </span>
+        {section.fit && iconButton('Resize to fit', 'shrink', section.fit)}
+      </span>,
+    );
+  }
   if (filled.length)
     groups.push(
       control(
@@ -313,7 +454,7 @@ export function ContextToolbar({
               pick={(mode) => change(['shape'], { fillOpacity: FILL_MODES[mode] })}
             />
           )}
-          <PaintChoice value={fill} save={(hex) => change(['shape', 'section'], { fill: hex })} />
+          <PaintChoice value={fill} save={(hex) => change(['shape'], { fill: hex })} />
         </div>,
       ),
     );
@@ -382,17 +523,6 @@ export function ContextToolbar({
     );
   const image = single?.kind === 'image' ? single : undefined;
   const imageChange = (patch: Partial<BoardObject>) => change(['image'], patch);
-  const iconButton = (label: string, icon: keyof typeof ICONS, onClick: () => void, on = false) => (
-    <Button
-      title={label}
-      aria-label={label}
-      aria-pressed={on}
-      onClick={onClick}
-      className={cn(BUTTON, on && 'bg-(--fj-accent)')}
-    >
-      <Icon d={ICONS[icon]} />
-    </Button>
-  );
   const imageExtras = image && (
     <span className='flex items-center gap-1'>
       {iconButton(
@@ -504,54 +634,52 @@ export function ContextToolbar({
       </span>,
       imageExtras,
     );
-  if (layoutCount > 1)
+  if (layoutCount > 1) {
+    // FigJam's multi-select tail: the align panel, then tidy and wrap, or Organize when the
+    // objects cannot be tidied but hold stickies.
     groups.push(
       control(
-        'arrange',
-        'Arrange',
-        <span>Arrange</span>,
-        <div className='grid w-52 gap-1'>
-          {tidy && (
-            <Button className={cn(BUTTON, 'justify-start')} onClick={tidy}>
-              Tidy up
-            </Button>
-          )}
-          {arrangements.map((action) => (
+        'align',
+        'Align',
+        <Icon d={ICONS['Align left']} />,
+        <div className='flex gap-1'>
+          {ALIGNS.map((action, i) => (
             <Button
               key={action}
-              disabled={action.startsWith('Distribute') && gap === '' && layoutCount < 3}
-              className={cn(BUTTON, 'justify-start')}
-              onClick={() =>
-                arrange(
-                  action,
-                  action.startsWith('Distribute') && gap !== '' ? Number(gap) : undefined,
-                )
-              }
+              title={`${action} ${ALIGN_KEYS[i]}`}
+              aria-label={action}
+              className={BUTTON}
+              onClick={() => arrange(action)}
             >
-              {action}
+              <Icon d={ICONS[action]} />
             </Button>
           ))}
-          <Input
-            name='object-gap'
-            type='number'
-            min={0}
-            aria-label='Object gap'
-            placeholder='Auto spacing'
-            value={gap}
-            className='border-(--fj-dark-line) bg-transparent text-(--fj-surface)'
-            onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => e.stopPropagation()}
-            onChange={(e: ChangeEvent<HTMLInputElement>) =>
-              setGap(e.target.value === '' ? '' : String(Math.max(0, Number(e.target.value))))
-            }
-          />
         </div>,
       ),
     );
-  groups.push(
-    <Button className={BUTTON} onClick={toggleLock}>
-      {lockLabel}
-    </Button>,
-  );
+    groups.push(
+      tidy || !notes.length ? (
+        <span className='flex items-center gap-1'>
+          {tidy && iconButton('Tidy up ⌃⌥T', 'tidy', tidy)}
+          {iconButton('Wrap in new section ⌘S', 'section', wrap)}
+        </span>
+      ) : (
+        <Button
+          aria-haspopup='menu'
+          aria-expanded={!!organize}
+          className={cn(BUTTON, 'px-2', organize && 'bg-(--fj-dark-hover)')}
+          onClick={(e: MouseEvent<HTMLButtonElement>) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            setOrganize(organize ? null : { x: r.left, y: r.bottom + 8 });
+          }}
+        >
+          <Icon d={ICONS.tidy} />
+          Organize
+          <Chevron />
+        </Button>
+      ),
+    );
+  }
 
   return (
     <div
@@ -565,6 +693,23 @@ export function ContextToolbar({
           {group}
         </span>
       ))}
+      {organize && (
+        <BoardMenu
+          at={organize}
+          label='Organize'
+          close={() => setOrganize(null)}
+          items={[
+            {
+              label: 'Sort stickies by',
+              items: [
+                { label: 'Color', run: () => sortStickies('color') },
+                { label: 'Author', run: () => sortStickies('author') },
+              ],
+            },
+            { label: 'Wrap in new section', keys: '⌘S', run: wrap },
+          ]}
+        />
+      )}
     </div>
   );
 }

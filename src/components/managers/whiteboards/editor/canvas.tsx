@@ -1,6 +1,6 @@
 import { mindMapEdges, edgeInView } from '../model/mindmap';
 import { ContextToolbar } from './context-toolbar';
-import { arrange, layoutUnits, type Arrangement } from '../model/arrange';
+import { arrange, layoutUnits, sortStickies, type Arrangement } from '../model/arrange';
 import { BoardMenu, type MenuEntry } from './board-menu';
 import { ObjectTextEditor } from './object-text-editor';
 import {
@@ -42,6 +42,8 @@ import {
   anchorAt,
   duplicateItems,
   withChildren,
+  hiddenContents,
+  sectionDepth,
   BoardObject,
   colors,
   createObject,
@@ -65,6 +67,8 @@ import {
 } from '../model/table';
 import { tableFor } from '../objects/table/defaults';
 import { ObjectView } from '../objects/board-object';
+import { BoardZoom } from '../objects/section';
+import { SectionTitleEditor } from './section-title';
 import { toggleMark } from '../model/text';
 import { readBoardImage } from './image';
 import { ImageCrop } from './image-crop';
@@ -201,9 +205,10 @@ export function Canvas({
   });
   function insert(item: BoardObject, additions: BoardObject[] = []) {
     const items = doc.current.current;
+    // A new section takes in whatever lies inside it, even inside a larger section.
     const affected =
       item.kind === 'section'
-        ? new Set(items.filter((o) => !o.sectionId).map((o) => o.id))
+        ? new Set([...items.filter((o) => withinRect(item, o)).map((o) => o.id), item.id])
         : new Set([item.id]);
     if (doc.commit(assignSections([...items, ...additions, item], affected))) {
       select([item.id]);
@@ -407,8 +412,25 @@ export function Canvas({
         width: box.width + 2 * pad,
         height: box.height + 2 * pad,
       };
+      // Objects that share a section get their new one inside it; the outer sections grow to
+      // hold it, so it never ends up under the section it came from.
+      const parents = new Set(inside.map((o) => o.sectionId));
+      const parent = parents.size === 1 ? [...parents][0] : undefined;
+      const grown = new Map<string, Rect>();
+      for (let at = parent, need: Rect = section; at; ) {
+        const outer = grown.get(at) ?? items.find((o) => o.id === at);
+        if (!outer) break;
+        const box = bounds([outer, need])!;
+        grown.set(at, box);
+        need = box;
+        at = items.find((o) => o.id === at)?.sectionId;
+      }
       const first = items.findIndex((o) => selectedIds.has(o.id));
-      const next = [...items.slice(0, first), section, ...items.slice(first)];
+      const next = [
+        ...items.slice(0, first),
+        { ...section, sectionId: parent },
+        ...items.slice(first),
+      ].map((o) => (grown.has(o.id) ? { ...o, ...grown.get(o.id) } : o));
       if (doc.commit(assignSections(next, withChildren(next, new Set(inside.map((o) => o.id))))))
         select([section.id]);
     },
@@ -437,6 +459,47 @@ export function Canvas({
             );
           }
         : undefined,
+    /** Sort stickies by colour or author, FigJam's Organize. */
+    sort(by: 'color' | 'author') {
+      doc.commit(sortStickies(doc.current.current, selectedIds, by));
+    },
+    /** A section's lock: with its contents, alone, or off (which frees its contents too). */
+    lockSection(section: BoardObject, scope: 'all' | 'background' | null) {
+      const items = doc.current.current;
+      const inside = withChildren(items, new Set([section.id]));
+      doc.commit(
+        items.map((o) =>
+          o.id === section.id
+            ? { ...o, locked: !!scope }
+            : inside.has(o.id) && scope !== 'background'
+              ? { ...o, locked: scope === 'all' }
+              : o,
+        ),
+      );
+    },
+    /** FigJam's Resize to fit: the section shrinks or grows to its contents plus 48. */
+    fitSection(section: BoardObject) {
+      const items = doc.current.current;
+      const box = bounds(items.filter((o) => o.sectionId === section.id));
+      if (!box) return;
+      const pad = 48;
+      doc.commit(
+        assignSections(
+          items.map((o) =>
+            o.id === section.id
+              ? {
+                  ...o,
+                  x: box.x - pad,
+                  y: box.y - pad,
+                  width: box.width + 2 * pad,
+                  height: box.height + 2 * pad,
+                }
+              : o,
+          ),
+          new Set([section.id]),
+        ),
+      );
+    },
     unlockAll() {
       doc.commit(doc.current.current.map((o) => (o.locked ? { ...o, locked: false } : o)));
     },
@@ -865,7 +928,7 @@ export function Canvas({
           doc.commit(
             items
               .filter((o) => o.id !== single.id)
-              .map((o) => (o.sectionId === single.id ? { ...o, sectionId: undefined } : o)),
+              .map((o) => (o.sectionId === single.id ? { ...o, sectionId: single.sectionId } : o)),
           );
           select([]);
           return;
@@ -939,12 +1002,16 @@ export function Canvas({
     const view = visibleWorld(cam.camera, cam.size);
     return edges.filter((edge) => edgeInView(edge, view));
   }, [edges, cam.camera, cam.size]);
+  const hidden = useMemo(() => hiddenContents(doc.objects), [doc.objects]);
   const visibleObjects = useMemo(() => {
     const visible = visibleWorld(cam.camera, cam.size);
+    // Sections under content, and an inner section over the one around it.
+    const rank = (o: BoardObject) =>
+      o.kind === 'section' ? sectionDepth(doc.objects, o) : Number.MAX_SAFE_INTEGER;
     return doc.objects
-      .filter((o) => intersects(o, visible) || o.id === editing)
-      .sort((a, b) => Number(b.kind === 'section') - Number(a.kind === 'section'));
-  }, [cam.camera, cam.size, doc.objects, editing]);
+      .filter((o) => !hidden.has(o.id) && (intersects(o, visible) || o.id === editing))
+      .sort((a, b) => rank(a) - rank(b));
+  }, [cam.camera, cam.size, doc.objects, editing, hidden]);
 
   // useId's characters (colons, guillemets) vary by React version; url(#…) wants a plain name.
   const gridId = `wb-grid-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -1256,282 +1323,313 @@ export function Canvas({
           </pattern>
         </defs>
         <rect width='100%' height='100%' fill={`url(#${gridId})`} />
-        <g
-          transform={`scale(${camera.zoom}) translate(${-camera.x} ${-camera.y})`}
-          data-testid='whiteboard-world'
-        >
-          {visibleEdges.map(({ id, ...line }) => (
-            <line key={id} {...line} className='stroke-textColor' pointerEvents='none' />
-          ))}
-          {visibleObjects.map((item) => (
-            <ObjectView
-              key={item.id}
-              item={item}
-              editing={item.id === active?.id}
-              selected={selectedIds.has(item.id)}
-            />
-          ))}
-          {keyboardPoint && ['line', 'elbow', 'stamp'].includes(cam.tool) && (
-            <circle
-              cx={keyboardPoint.x}
-              cy={keyboardPoint.y}
-              r={5 / camera.zoom}
-              className='fill-none stroke-(--fj-select)'
-              pointerEvents='none'
-            />
-          )}
-          {burst && (
-            <text
-              x={burst.point.x}
-              y={burst.point.y}
-              className='pointer-events-none animate-bounce text-statBig'
-            >
-              {burst.emoji}
-            </text>
-          )}
-          {writable &&
-            gridOrder.length >= 3 &&
-            gridOrder.every((id) => selectedIds.has(id)) &&
-            selection
-              .filter((o) => gridOrder.includes(o.id) && !o.locked)
-              .map((o) => (
-                <circle
-                  key={o.id}
-                  cx={o.x + o.width / 2}
-                  cy={o.y + o.height / 2}
-                  r={6 / camera.zoom}
-                  data-grid-item={o.id}
-                  aria-label='Grid position'
-                  className={gridSelection.includes(o.id) ? 'fill-textColor' : 'fill-(--fj-select)'}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    if (e.shiftKey) {
-                      setGridSelection((ids) =>
-                        ids.includes(o.id) ? ids.filter((id) => id !== o.id) : [...ids, o.id],
-                      );
-                      return;
-                    }
-                    const ids = gridSelection.includes(o.id) ? gridSelection : [o.id];
-                    setGridSelection(ids);
-                    gridDrag.current = { id: o.id, ids, swap: e.metaKey || e.ctrlKey };
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                  }}
-                  onPointerUp={(e) => {
-                    e.stopPropagation();
-                    finishGridDrag(e.clientX, e.clientY);
-                  }}
-                  onPointerCancel={() => {
-                    gridDrag.current = null;
-                  }}
-                />
-              ))}
-          {drawing.preview && (
-            <ObjectView item={drawing.preview} selected={false} editing={false} />
-          )}
-          {cam.tool === 'table' && writable && (tableDraft ?? tableHover) && (
-            <TableGhost
-              rect={tableDraft ?? { ...tableHover!, ...tableFor(0, 0) }}
-              table={(tableDraft ?? tableDefaultsFor()).table!}
-              zoom={camera.zoom}
-              hint={!tableDraft}
-            />
-          )}
-          {sectionRect && (
-            <rect
-              x={sectionRect.x}
-              y={sectionRect.y}
-              width={sectionRect.width}
-              height={sectionRect.height}
-              className='fill-none stroke-(--fj-select)'
-            />
-          )}
-          {gesture.box && (
-            <rect
-              {...gesture.box}
-              className='fill-none stroke-(--fj-select)'
-              strokeDasharray='4 3'
-              vectorEffect='non-scaling-stroke'
-            />
-          )}
-          {frame && selection.length > 1 && (
-            <rect
-              {...frame}
-              className='pointer-events-none fill-none stroke-(--fj-select)'
-              vectorEffect='non-scaling-stroke'
-            />
-          )}
-          {movableFrame &&
-            writable &&
-            !active &&
-            // FigJam drags a side as well as a corner: an invisible strip along each edge,
-            // drawn under the corner squares so the corners keep their own cursor.
-            SIDES.map((side) => {
-              const f = movableFrame;
-              const grip = 8 / camera.zoom;
-              const across = side === 'n' || side === 's';
-              return (
-                <rect
-                  key={side}
-                  data-resize={side}
-                  aria-label={`Resize selection from the ${side} side`}
-                  x={across ? f.x : f.x + (side === 'e' ? f.width : 0) - grip / 2}
-                  y={across ? f.y + (side === 's' ? f.height : 0) - grip / 2 : f.y}
-                  width={across ? f.width : grip}
-                  height={across ? grip : f.height}
-                  className={cn(
-                    'fill-transparent',
-                    across ? 'cursor-ns-resize' : 'cursor-ew-resize',
-                  )}
-                />
-              );
-            })}
-          {movableFrame &&
-            writable &&
-            !active &&
-            CORNERS.map((corner) => (
-              <rect
-                key={corner}
-                data-resize={corner}
-                aria-label={`Resize selection from the ${corner} corner`}
-                x={movableFrame.x + (corner[1] === 'e' ? movableFrame.width : 0) - 4 / camera.zoom}
-                y={movableFrame.y + (corner[0] === 's' ? movableFrame.height : 0) - 4 / camera.zoom}
-                width={8 / camera.zoom}
-                height={8 / camera.zoom}
-                rx={1.5 / camera.zoom}
-                className={cn(
-                  'fill-(--fj-surface) stroke-(--fj-select)',
-                  corner === 'nw' || corner === 'se' ? 'cursor-nwse-resize' : 'cursor-nesw-resize',
-                )}
-                vectorEffect='non-scaling-stroke'
+        <BoardZoom.Provider value={camera.zoom}>
+          <g
+            transform={`scale(${camera.zoom}) translate(${-camera.x} ${-camera.y})`}
+            data-testid='whiteboard-world'
+          >
+            {visibleEdges.map(({ id, ...line }) => (
+              <line key={id} {...line} className='stroke-textColor' pointerEvents='none' />
+            ))}
+            {visibleObjects.map((item) => (
+              <ObjectView
+                key={item.id}
+                item={item}
+                editing={item.id === active?.id}
+                selected={selection.length === 1 && selectedIds.has(item.id)}
               />
             ))}
-          {writable &&
-            single &&
-            !single.locked &&
-            (single.kind === 'sticky' || single.kind === 'shape') &&
-            (['up', 'right', 'down', 'left'] as const).map((side) => {
-              // FigJam's quick-create dot: a small soft dot that grows into a "+" on hover.
-              const cx =
-                single.x +
-                single.width * (side === 'left' ? 0 : side === 'right' ? 1 : 0.5) +
-                (side === 'left' ? -24 : side === 'right' ? 24 : 0) / camera.zoom;
-              const cy =
-                single.y +
-                single.height * (side === 'up' ? 0 : side === 'down' ? 1 : 0.5) +
-                (side === 'up' ? -24 : side === 'down' ? 24 : 0) / camera.zoom;
-              const u = 1 / camera.zoom;
-              return (
-                <g
-                  key={side}
-                  role='button'
-                  aria-label={`Add ${single.kind} ${side === 'up' ? 'above' : side === 'down' ? 'below' : `to the ${side}`}`}
-                  className='group cursor-pointer'
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    setEditing(null);
-                    quickCreate(single, false, side);
-                  }}
-                >
-                  <circle cx={cx} cy={cy} r={12 * u} className='fill-transparent' />
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={5 * u}
-                    className='fill-(--fj-select-soft) group-hover:opacity-0'
-                  />
-                  <g className='opacity-0 group-hover:opacity-100'>
-                    <circle cx={cx} cy={cy} r={12 * u} className='fill-(--fj-select)' />
-                    <path
-                      d={`M${cx - 5 * u} ${cy}h${10 * u}M${cx} ${cy - 5 * u}v${10 * u}`}
-                      className='stroke-(--fj-surface)'
-                      strokeWidth={1.5 * u}
-                    />
-                  </g>
-                </g>
-              );
-            })}
-          {active?.kind === 'timer' && active.timer && (
-            <foreignObject x={active.x} y={active.y} width={active.width} height={active.height}>
-              <BoardTimer
-                close={() => setEditing(null)}
-                data={active.timer}
-                save={(timer) => changeSelected({ timer })}
+            {keyboardPoint && ['line', 'elbow', 'stamp'].includes(cam.tool) && (
+              <circle
+                cx={keyboardPoint.x}
+                cy={keyboardPoint.y}
+                r={5 / camera.zoom}
+                className='fill-none stroke-(--fj-select)'
+                pointerEvents='none'
               />
-            </foreignObject>
-          )}
-          {active?.kind === 'table' && active.table && (
-            // Wider than the table by the editor's reach, so its pills and dots are not clipped.
-            <foreignObject
-              x={active.x - tableChrome(camera.zoom)}
-              y={active.y - tableChrome(camera.zoom)}
-              width={active.width + 2 * tableChrome(camera.zoom)}
-              height={active.height + 2 * tableChrome(camera.zoom)}
-            >
-              <TableEditor
-                key={active.id}
-                item={active}
+            )}
+            {burst && (
+              <text
+                x={burst.point.x}
+                y={burst.point.y}
+                className='pointer-events-none animate-bounce text-statBig'
+              >
+                {burst.emoji}
+              </text>
+            )}
+            {writable &&
+              gridOrder.length >= 3 &&
+              gridOrder.every((id) => selectedIds.has(id)) &&
+              selection
+                .filter((o) => gridOrder.includes(o.id) && !o.locked)
+                .map((o) => (
+                  <circle
+                    key={o.id}
+                    cx={o.x + o.width / 2}
+                    cy={o.y + o.height / 2}
+                    r={6 / camera.zoom}
+                    data-grid-item={o.id}
+                    aria-label='Grid position'
+                    className={
+                      gridSelection.includes(o.id) ? 'fill-textColor' : 'fill-(--fj-select)'
+                    }
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      if (e.shiftKey) {
+                        setGridSelection((ids) =>
+                          ids.includes(o.id) ? ids.filter((id) => id !== o.id) : [...ids, o.id],
+                        );
+                        return;
+                      }
+                      const ids = gridSelection.includes(o.id) ? gridSelection : [o.id];
+                      setGridSelection(ids);
+                      gridDrag.current = { id: o.id, ids, swap: e.metaKey || e.ctrlKey };
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    }}
+                    onPointerUp={(e) => {
+                      e.stopPropagation();
+                      finishGridDrag(e.clientX, e.clientY);
+                    }}
+                    onPointerCancel={() => {
+                      gridDrag.current = null;
+                    }}
+                  />
+                ))}
+            {drawing.preview && (
+              <ObjectView item={drawing.preview} selected={false} editing={false} />
+            )}
+            {cam.tool === 'table' && writable && (tableDraft ?? tableHover) && (
+              <TableGhost
+                rect={tableDraft ?? { ...tableHover!, ...tableFor(0, 0) }}
+                table={(tableDraft ?? tableDefaultsFor()).table!}
                 zoom={camera.zoom}
-                at={tableEntry}
-                report={setTableArea}
-                close={() => setEditing(null)}
-                save={(table) =>
+                hint={!tableDraft}
+              />
+            )}
+            {sectionRect && (
+              <rect
+                x={sectionRect.x}
+                y={sectionRect.y}
+                width={sectionRect.width}
+                height={sectionRect.height}
+                className='fill-none stroke-(--fj-select)'
+              />
+            )}
+            {gesture.box && (
+              <rect
+                {...gesture.box}
+                className='fill-none stroke-(--fj-select)'
+                strokeDasharray='4 3'
+                vectorEffect='non-scaling-stroke'
+              />
+            )}
+            {selection.length > 1 &&
+              // FigJam outlines each object of a multiple selection in a lighter blue.
+              selection.map((o) => (
+                <rect
+                  key={o.id}
+                  x={o.x}
+                  y={o.y}
+                  width={o.width}
+                  height={o.height}
+                  className='pointer-events-none fill-none stroke-(--fj-select-soft)'
+                  vectorEffect='non-scaling-stroke'
+                />
+              ))}
+            {frame && selection.length > 1 && (
+              <rect
+                {...frame}
+                className='pointer-events-none fill-none stroke-(--fj-select)'
+                vectorEffect='non-scaling-stroke'
+              />
+            )}
+            {movableFrame &&
+              writable &&
+              !active &&
+              // FigJam drags a side as well as a corner: an invisible strip along each edge,
+              // drawn under the corner squares so the corners keep their own cursor.
+              SIDES.map((side) => {
+                const f = movableFrame;
+                const grip = 8 / camera.zoom;
+                const across = side === 'n' || side === 's';
+                return (
+                  <rect
+                    key={side}
+                    data-resize={side}
+                    aria-label={`Resize selection from the ${side} side`}
+                    x={across ? f.x : f.x + (side === 'e' ? f.width : 0) - grip / 2}
+                    y={across ? f.y + (side === 's' ? f.height : 0) - grip / 2 : f.y}
+                    width={across ? f.width : grip}
+                    height={across ? grip : f.height}
+                    className={cn(
+                      'fill-transparent',
+                      across ? 'cursor-ns-resize' : 'cursor-ew-resize',
+                    )}
+                  />
+                );
+              })}
+            {movableFrame &&
+              writable &&
+              !active &&
+              CORNERS.map((corner) => (
+                <rect
+                  key={corner}
+                  data-resize={corner}
+                  aria-label={`Resize selection from the ${corner} corner`}
+                  x={
+                    movableFrame.x + (corner[1] === 'e' ? movableFrame.width : 0) - 4 / camera.zoom
+                  }
+                  y={
+                    movableFrame.y + (corner[0] === 's' ? movableFrame.height : 0) - 4 / camera.zoom
+                  }
+                  width={8 / camera.zoom}
+                  height={8 / camera.zoom}
+                  rx={1.5 / camera.zoom}
+                  className={cn(
+                    'fill-(--fj-surface) stroke-(--fj-select)',
+                    corner === 'nw' || corner === 'se'
+                      ? 'cursor-nwse-resize'
+                      : 'cursor-nesw-resize',
+                  )}
+                  vectorEffect='non-scaling-stroke'
+                />
+              ))}
+            {writable &&
+              single &&
+              !single.locked &&
+              (single.kind === 'sticky' || single.kind === 'shape') &&
+              (['up', 'right', 'down', 'left'] as const).map((side) => {
+                // FigJam's quick-create dot: a small soft dot that grows into a "+" on hover.
+                const cx =
+                  single.x +
+                  single.width * (side === 'left' ? 0 : side === 'right' ? 1 : 0.5) +
+                  (side === 'left' ? -24 : side === 'right' ? 24 : 0) / camera.zoom;
+                const cy =
+                  single.y +
+                  single.height * (side === 'up' ? 0 : side === 'down' ? 1 : 0.5) +
+                  (side === 'up' ? -24 : side === 'down' ? 24 : 0) / camera.zoom;
+                const u = 1 / camera.zoom;
+                return (
+                  <g
+                    key={side}
+                    role='button'
+                    aria-label={`Add ${single.kind} ${side === 'up' ? 'above' : side === 'down' ? 'below' : `to the ${side}`}`}
+                    className='group cursor-pointer'
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      setEditing(null);
+                      quickCreate(single, false, side);
+                    }}
+                  >
+                    <circle cx={cx} cy={cy} r={12 * u} className='fill-transparent' />
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={5 * u}
+                      className='fill-(--fj-select-soft) group-hover:opacity-0'
+                    />
+                    <g className='opacity-0 group-hover:opacity-100'>
+                      <circle cx={cx} cy={cy} r={12 * u} className='fill-(--fj-select)' />
+                      <path
+                        d={`M${cx - 5 * u} ${cy}h${10 * u}M${cx} ${cy - 5 * u}v${10 * u}`}
+                        className='stroke-(--fj-surface)'
+                        strokeWidth={1.5 * u}
+                      />
+                    </g>
+                  </g>
+                );
+              })}
+            {active?.kind === 'timer' && active.timer && (
+              <foreignObject x={active.x} y={active.y} width={active.width} height={active.height}>
+                <BoardTimer
+                  close={() => setEditing(null)}
+                  data={active.timer}
+                  save={(timer) => changeSelected({ timer })}
+                />
+              </foreignObject>
+            )}
+            {active?.kind === 'table' && active.table && (
+              // Wider than the table by the editor's reach, so its pills and dots are not clipped.
+              <foreignObject
+                x={active.x - tableChrome(camera.zoom)}
+                y={active.y - tableChrome(camera.zoom)}
+                width={active.width + 2 * tableChrome(camera.zoom)}
+                height={active.height + 2 * tableChrome(camera.zoom)}
+              >
+                <TableEditor
+                  key={active.id}
+                  item={active}
+                  zoom={camera.zoom}
+                  at={tableEntry}
+                  report={setTableArea}
+                  close={() => setEditing(null)}
+                  save={(table) =>
+                    doc.commit(
+                      doc.current.current.map((o) =>
+                        o.id === active.id && o.table
+                          ? {
+                              ...o,
+                              table,
+                              // Keep any scale the frame was given: a line resized in the
+                              // editor grows the table by that much on the board.
+                              width: (o.width * tableSize(table).width) / tableSize(o.table).width,
+                              height:
+                                (o.height * tableSize(table).height) / tableSize(o.table).height,
+                            }
+                          : o,
+                      ),
+                    )
+                  }
+                />
+              </foreignObject>
+            )}
+            {cropping && (
+              <ImageCrop
+                key={cropping.id}
+                item={cropping}
+                zoom={camera.zoom}
+                commit={(patch) =>
                   doc.commit(
-                    doc.current.current.map((o) =>
-                      o.id === active.id && o.table
-                        ? {
-                            ...o,
-                            table,
-                            // Keep any scale the frame was given: a line resized in the
-                            // editor grows the table by that much on the board.
-                            width: (o.width * tableSize(table).width) / tableSize(o.table).width,
-                            height:
-                              (o.height * tableSize(table).height) / tableSize(o.table).height,
-                          }
-                        : o,
-                    ),
+                    doc.current.current.map((o) => (o.id === cropping.id ? { ...o, ...patch } : o)),
                   )
                 }
               />
-            </foreignObject>
-          )}
-          {cropping && (
-            <ImageCrop
-              key={cropping.id}
-              item={cropping}
-              zoom={camera.zoom}
-              commit={(patch) =>
-                doc.commit(
-                  doc.current.current.map((o) => (o.id === cropping.id ? { ...o, ...patch } : o)),
-                )
-              }
-            />
-          )}
-          {active && !['table', 'timer', 'image'].includes(active.kind) && (
-            <ObjectTextEditor
-              next={(backward) => {
-                const siblings = doc.current.current.filter(
-                  (o) =>
-                    o.sectionId === active.sectionId &&
-                    !o.locked &&
-                    !['timer', 'drawing', 'image', 'table', 'stamp'].includes(o.kind),
-                );
-                if (!siblings.length) return;
-                const index = siblings.findIndex((o) => o.id === active.id);
-                const next =
-                  siblings[(index + (backward ? -1 : 1) + siblings.length) % siblings.length];
-                select([next.id]);
-                startEditing(next.id);
-                cam.reveal(next);
-              }}
-              key={active.id}
-              active={active}
-              doc={doc}
-              quickCreate={quickCreate}
-              changeSelected={changeSelected}
-              close={() => setEditing(null)}
-            />
-          )}
-        </g>
+            )}
+            {active?.kind === 'section' && (
+              <SectionTitleEditor
+                key={active.id}
+                item={active}
+                save={(text) => changeSelected({ text })}
+                close={() => setEditing(null)}
+              />
+            )}
+            {active && !['table', 'timer', 'image', 'section'].includes(active.kind) && (
+              <ObjectTextEditor
+                next={(backward) => {
+                  const siblings = doc.current.current.filter(
+                    (o) =>
+                      o.sectionId === active.sectionId &&
+                      !o.locked &&
+                      !['timer', 'drawing', 'image', 'table', 'stamp'].includes(o.kind),
+                  );
+                  if (!siblings.length) return;
+                  const index = siblings.findIndex((o) => o.id === active.id);
+                  const next =
+                    siblings[(index + (backward ? -1 : 1) + siblings.length) % siblings.length];
+                  select([next.id]);
+                  startEditing(next.id);
+                  cam.reveal(next);
+                }}
+                key={active.id}
+                active={active}
+                doc={doc}
+                quickCreate={quickCreate}
+                changeSelected={changeSelected}
+                close={() => setEditing(null)}
+              />
+            )}
+          </g>
+        </BoardZoom.Provider>
       </svg>
 
       {!doc.objects.length && (
@@ -1623,7 +1721,7 @@ export function Canvas({
         >
           <ContextToolbar
             items={selection.filter((o) => !o.locked)}
-            single={single?.locked ? undefined : single}
+            single={single?.locked && single.kind !== 'section' ? undefined : single}
             below={toolbarAt.below || toolbarAt.y < 320}
             change={(kinds, patch) =>
               doc.commit(
@@ -1651,8 +1749,26 @@ export function Canvas({
             crop={(on) => setEditing(on && single ? single.id : null)}
             replaceImage={() => single && pickImage(single.id)}
             cells={tableCells}
-            lockLabel={selection.every((o) => o.locked) ? 'Unlock' : 'Lock'}
-            toggleLock={() => changeSelected({ locked: !selection.every((o) => o.locked) }, true)}
+            wrap={commands.wrap}
+            sortStickies={commands.sort}
+            section={
+              single?.kind === 'section'
+                ? {
+                    rename: () => startEditing(single.id),
+                    toggleHidden: () =>
+                      changeSelected({ contentsHidden: !single.contentsHidden || undefined }),
+                    lock: (scope) => commands.lockSection(single, scope),
+                    locked: !single.locked
+                      ? null
+                      : doc.objects.some((o) => o.sectionId === single.id && !o.locked)
+                        ? 'background'
+                        : 'all',
+                    fit: doc.objects.some((o) => o.sectionId === single.id)
+                      ? () => commands.fitSection(single)
+                      : undefined,
+                  }
+                : undefined
+            }
           />
         </div>
       )}
@@ -1793,6 +1909,12 @@ export function Canvas({
 }
 
 const tableDefaultsFor = () => tableFor(0, 0);
+
+const withinRect = (outer: Rect, o: Rect) =>
+  o.x >= outer.x &&
+  o.y >= outer.y &&
+  o.x + o.width <= outer.x + outer.width &&
+  o.y + o.height <= outer.y + outer.height;
 
 /** FigJam's table ghost: grey cells under the pointer, and the hint until the drag starts. */
 function TableGhost({

@@ -8,6 +8,7 @@ import {
   assignSections,
   bounds,
   duplicateItems,
+  hiddenContents,
   withChildren,
 } from '../model/objects';
 import type { useObjectDocument } from './use-object-document';
@@ -54,6 +55,8 @@ export function useObjectGestures(
         ? [...new Set([...ids, ...peers])]
         : ids.filter((key) => !peers.includes(key));
     }
+    // Objects in a section with hidden contents are out of the marquee's reach.
+    const hidden = hiddenContents(base);
     const roots = new Set(ids.filter((key) => e.altKey || !base.find((o) => o.id === key)?.locked));
     const members = resize ? roots : withChildren(base, roots);
     const movable = base.filter((o) => members.has(o.id));
@@ -73,7 +76,7 @@ export function useObjectGestures(
       candidates:
         mode === 'box'
           ? base
-              .filter((o) => !o.locked)
+              .filter((o) => !o.locked && !hidden.has(o.id))
               .map(({ id: key, x, y, width: w, height: h }) => ({ key, x, y, w, h }))
           : [],
       duplicate: e.altKey && mode === 'move',

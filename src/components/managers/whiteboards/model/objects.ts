@@ -86,6 +86,31 @@ export const boardPaints = {
   'Light violet': '#dcccff',
   'Light pink': '#ffc2ec',
 };
+// FigJam's section swatches (read from its editor, 22 Dec 2026): each swatch, by its place in
+// boardPaints, gives the section a pale fill and a border that also paints the title tag.
+export const sectionPaints: Record<string, { fill: string; stroke: string }> = {
+  [boardPaints.Black]: { fill: '#dddddd', stroke: '#2c2c2c' },
+  [boardPaints['Dark gray']]: { fill: '#eaeaea', stroke: '#757575' },
+  [boardPaints.Red]: { fill: '#ffe2e0', stroke: '#f24822' },
+  [boardPaints.Orange]: { fill: '#ffead6', stroke: '#ff9e42' },
+  [boardPaints.Yellow]: { fill: '#fff3d6', stroke: '#ffc943' },
+  [boardPaints.Green]: { fill: '#ddf8e2', stroke: '#66d575' },
+  [boardPaints.Teal]: { fill: '#defcfa', stroke: '#5ad8cc' },
+  [boardPaints.Blue]: { fill: '#dbf0ff', stroke: '#3dadff' },
+  [boardPaints.Violet]: { fill: '#eae1ff', stroke: '#874fff' },
+  [boardPaints.Pink]: { fill: '#ffd6f2', stroke: '#f849c1' },
+  [boardPaints.White]: { fill: '#ffffff', stroke: '#e6e6e6' },
+  [boardPaints.Gray]: { fill: '#f4f4f4', stroke: '#b3b3b3' },
+  [boardPaints['Light gray']]: { fill: '#f9f9f9', stroke: '#d9d9d9' },
+  [boardPaints['Light red']]: { fill: '#fff5f5', stroke: '#ffc7c2' },
+  [boardPaints['Light orange']]: { fill: '#fff7f0', stroke: '#ffe0c2' },
+  [boardPaints['Light yellow']]: { fill: '#fffbf0', stroke: '#ffecbd' },
+  [boardPaints['Light green']]: { fill: '#ebffee', stroke: '#cdf4d3' },
+  [boardPaints['Light teal']]: { fill: '#f1fefd', stroke: '#c6faf6' },
+  [boardPaints['Light blue']]: { fill: '#f5fbff', stroke: '#c2e5ff' },
+  [boardPaints['Light violet']]: { fill: '#f8f5ff', stroke: '#dcccff' },
+  [boardPaints['Light pink']]: { fill: '#fff0fa', stroke: '#ffc2ec' },
+};
 export type DrawingTool = 'marker' | 'highlighter' | 'tape' | 'line' | 'elbow' | 'curve' | 'plain';
 /** FigJam's four connectors: bent, curved, straight, and a line with no endpoints. */
 export const connectorTools = ['elbow', 'curve', 'line', 'plain'] as const;
@@ -181,6 +206,8 @@ export type BoardObject = Rect & {
   drawing?: DrawingTool;
   table?: TableData;
   sectionId?: string;
+  /** A section whose contents are hidden: they are neither drawn nor picked. */
+  contentsHidden?: boolean;
   groupId?: string;
   startAnchor?: Point & { id: string };
   endAnchor?: Point & { id: string };
@@ -283,31 +310,60 @@ function reorderBand(
   return order.every((item, index) => item === items[index]) ? items : order;
 }
 
-// A section owns its children by ID, even while a copy overlaps the original.
+// A section owns its children by ID, even while a copy overlaps the original; sections nest,
+// so a section brings its children's children too.
 export function withChildren(items: BoardObject[], roots: Set<string>) {
   const members = new Set(roots);
-  for (const item of items) {
-    if (item.sectionId && roots.has(item.sectionId)) members.add(item.id);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const item of items) {
+      if (item.sectionId && members.has(item.sectionId) && !members.has(item.id)) {
+        members.add(item.id);
+        grew = true;
+      }
+    }
   }
   return members;
 }
 
+const contains = (s: Rect, o: Rect) =>
+  o.x >= s.x && o.y >= s.y && o.x + o.width <= s.x + s.width && o.y + o.height <= s.y + s.height;
+
+/** Gives each changed object the smallest section around it; a section can sit in a larger one. */
 export function assignSections(items: BoardObject[], changed: Set<string>) {
   const sections = items
     .filter((o) => o.kind === 'section')
     .sort((a, b) => a.width * a.height - b.width * b.height);
   return items.map((o) => {
-    if (o.kind === 'section' || !changed.has(o.id) || (o.sectionId && changed.has(o.sectionId)))
-      return o;
+    if (!changed.has(o.id) || (o.sectionId && changed.has(o.sectionId))) return o;
+    const area = o.width * o.height;
     const owner = sections.find(
-      (s) =>
-        o.x >= s.x &&
-        o.y >= s.y &&
-        o.x + o.width <= s.x + s.width &&
-        o.y + o.height <= s.y + s.height,
+      (s) => s.id !== o.id && contains(s, o) && (o.kind !== 'section' || s.width * s.height > area),
     );
     return o.sectionId === owner?.id ? o : { ...o, sectionId: owner?.id };
   });
+}
+
+/** Objects inside sections whose contents are hidden, at any depth. */
+export function hiddenContents(items: BoardObject[]) {
+  const byId = new Map(items.map((o) => [o.id, o]));
+  const ids = new Set<string>();
+  for (const o of items) {
+    for (let at = o.sectionId, n = 0; at && n < items.length; at = byId.get(at)?.sectionId, n++)
+      if (byId.get(at)?.contentsHidden) {
+        ids.add(o.id);
+        break;
+      }
+  }
+  return ids;
+}
+
+/** How many sections an object sits in: an inner section is drawn over its outer one. */
+export function sectionDepth(items: BoardObject[], item: BoardObject) {
+  const byId = new Map(items.map((o) => [o.id, o]));
+  let depth = 0;
+  for (let at = item.sectionId; at && depth < items.length; at = byId.get(at)?.sectionId) depth++;
+  return depth;
 }
 
 export function duplicateItems(
