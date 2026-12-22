@@ -1,8 +1,9 @@
+import { dragIntent, type DragIntent } from './drag-intent';
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { profiles, type Profile } from './mannequin-profiles';
 import { MannequinDrawing } from './mannequin-drawing';
 import { wsSession } from 'lib/workspace/storage';
-import { studies, type Study } from './pattern-studies';
+import { shortShirt, studies, type Study } from './pattern-studies';
 import './pattern-study.css';
 
 const board = { width: 540, height: 384 };
@@ -29,7 +30,15 @@ function draw<T extends { name: string }>(items: readonly T[], key: string) {
 }
 
 type Piece = Study['pieces'][number];
-type Drag = { piece: string; pointer: number; x: number; y: number; dx: number; dy: number };
+type Drag = {
+  intent: DragIntent;
+  piece: Piece;
+  pointer: number;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+};
 
 export function StudyGrid() {
   return (
@@ -44,20 +53,6 @@ function CutDrawing({ pieces }: Pick<Study, 'pieces'>) {
   const [active, setActive] = useState(pieces[0]);
   const [drag, setDrag] = useState<Drag>();
   const pointer = useRef<Drag>(undefined);
-  const canvas = useRef<SVGSVGElement>(null);
-
-  useEffect(() => {
-    const svg = canvas.current;
-    if (!svg) return;
-    // Mobile browsers can apply the root SVG's pan-y even on a draggable group.
-    function keepPieceDrag(event: TouchEvent) {
-      if (event.target instanceof Element && event.target.closest('.lk-cut-piece')) {
-        event.preventDefault();
-      }
-    }
-    svg.addEventListener('touchstart', keepPieceDrag, { passive: false });
-    return () => svg.removeEventListener('touchstart', keepPieceDrag);
-  }, []);
 
   function xy(svg: SVGSVGElement, clientX: number, clientY: number) {
     const matrix = svg.getScreenCTM();
@@ -69,24 +64,28 @@ function CutDrawing({ pieces }: Pick<Study, 'pieces'>) {
     const svg = event.currentTarget.ownerSVGElement;
     if (!svg || !event.isPrimary || event.button !== 0) return;
     // WebKit can start selecting page text once the pointer leaves the SVG.
-    event.preventDefault();
+    if (event.pointerType !== 'touch') event.preventDefault();
     const point = xy(svg, event.clientX, event.clientY);
     pointer.current = {
-      piece: piece.id,
+      intent: dragIntent(event),
+      piece,
       pointer: event.pointerId,
       x: point.x,
       y: point.y,
       dx: 0,
       dy: 0,
     };
-    setDrag(pointer.current);
-    setActive(piece);
+    if (event.pointerType !== 'touch') {
+      setDrag(pointer.current);
+      setActive(piece);
+    }
     svg.setPointerCapture(event.pointerId);
   }
 
   function move(event: PointerEvent<SVGSVGElement>) {
     const current = pointer.current;
-    if (!current || current.pointer !== event.pointerId) return;
+    if (!current || current.pointer !== event.pointerId || current.intent(event) !== 'drag') return;
+    if (active !== current.piece) setActive(current.piece);
     const point = xy(event.currentTarget, event.clientX, event.clientY);
     const dx = Math.max(-68, Math.min(68, point.x - current.x));
     const dy = Math.max(-64, Math.min(64, point.y - current.y));
@@ -94,14 +93,15 @@ function CutDrawing({ pieces }: Pick<Study, 'pieces'>) {
   }
 
   function drop(event: PointerEvent<SVGSVGElement>) {
-    if (pointer.current?.pointer !== event.pointerId) return;
+    const current = pointer.current;
+    if (current?.pointer !== event.pointerId) return;
+    if (event.type === 'pointerup' && current.intent(event) === 'pending') setActive(current.piece);
     pointer.current = undefined;
     setDrag(undefined);
   }
 
   return (
     <svg
-      ref={canvas}
       className='lk-study-canvas lk-cut-canvas'
       viewBox={`0 0 ${board.width} ${board.height}`}
       aria-hidden='true'
@@ -112,7 +112,7 @@ function CutDrawing({ pieces }: Pick<Study, 'pieces'>) {
     >
       <StudyGrid />
       {[...pieces.filter((piece) => piece !== active), active].map((piece) => {
-        const lifted = drag?.piece === piece.id;
+        const lifted = drag?.piece === piece;
         const x = piece.x + (lifted ? drag.dx : 0);
         const y = piece.y + (lifted ? drag.dy : 0);
         return (
@@ -160,7 +160,7 @@ function chooseStudy() {
 
 export function PatternStudy({ shirtOnly = false }: { shirtOnly?: boolean }) {
   const [{ pattern, model, history }] = useState(() =>
-    shirtOnly ? { pattern: studies[0], model: undefined, history: undefined } : chooseStudy(),
+    shirtOnly ? { pattern: shortShirt, model: undefined, history: undefined } : chooseStudy(),
   );
   const [failed, setFailed] = useState(false);
   const fallback = useCallback(() => setFailed(true), []);

@@ -1,39 +1,18 @@
-import { useRef, useState, type PointerEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { monster } from 'components/people/monsters';
 import { PatternFace } from 'components/people/pattern-face';
+import { useBoardDrag } from './use-board-drag';
 import block from './block.svg';
-import flat from './flat.webp';
+import sketch from './sketch.webp';
 import sample from './sample-01.webp';
 
 const references = [
-  { item: 'sketch', name: 'Technical flat', src: flat },
-  { item: 'look', name: 'Poplin shirt reference', src: sample },
+  { item: 'sketch', name: 'Pencil sketch of the short-sleeve shirt', src: sketch },
+  { item: 'look', name: 'Short-sleeve poplin shirt reference', src: sample },
   { item: 'swatch', name: 'Colour swatches', src: null },
   { item: 'graphic', name: 'Print artwork', src: block },
 ];
-
-type Point = { x: number; y: number };
-type Drag = Point & { pointer: number; place: (x: number, y: number) => Point };
-
-// Measure the rotated corners once per gesture. Store the result in board
-// units so the layout follows the board when the viewport changes.
-function placement(node: HTMLDivElement) {
-  const board = node.parentElement!.getBoundingClientRect();
-  const item = node.getBoundingClientRect();
-  // Take over the live position, even halfway through a collaborator's drag.
-  const [x, y = 0] = getComputedStyle(node).translate.split(' ').map(parseFloat);
-  const edge = Math.min(board.width * 0.035, 36);
-  const vertical = Math.min(edge, item.height / 4);
-  const left = board.left - edge - item.left;
-  const right = board.right + edge - item.right;
-  const top = board.top - vertical - item.top;
-  const bottom = board.bottom + vertical - item.bottom;
-  return (dx: number, dy: number) => ({
-    x: (100 * (x + Math.max(left, Math.min(right, dx)))) / board.width,
-    y: (100 * (y + Math.max(top, Math.min(bottom, dy)))) / board.height,
-  });
-}
 
 const faces = { Mia: monster(260), Alex: monster(539) };
 
@@ -51,42 +30,32 @@ function Collaborator({ name }: { name: keyof typeof faces }) {
 export function Moodboard() {
   const [params] = useSearchParams();
   const previewMotion = params.get('preview') !== 'still';
-  const [offsets, setOffsets] = useState<Record<number, Point>>({});
+  const board = useRef<HTMLDivElement>(null);
+  const [started, setStarted] = useState(false);
+  useEffect(() => {
+    if (!board.current || !previewMotion || started) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.intersectionRatio < 0.3) return;
+        setStarted(true);
+        observer.disconnect();
+      },
+      { threshold: 0.3 },
+    );
+    observer.observe(board.current);
+    return () => observer.disconnect();
+  }, [previewMotion, started]);
+
   const [active, select] = useState(-1);
-  const drag = useRef<Drag | null>(null);
-  function shift(index: number, point: Point) {
-    setOffsets((prev) => ({ ...prev, [index]: point }));
-  }
-  function lift(e: PointerEvent<HTMLDivElement>, index: number) {
-    if (e.button !== 0 || !e.isPrimary) return;
-    const node = e.currentTarget;
-    const place = placement(node);
-    shift(index, place(0, 0));
-    node.setPointerCapture(e.pointerId);
-    select(index);
-    drag.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, place };
-  }
-  function move(e: PointerEvent, index: number) {
-    const d = drag.current;
-    if (d?.pointer === e.pointerId) shift(index, d.place(e.clientX - d.x, e.clientY - d.y));
-  }
-  function nudge(e: KeyboardEvent<HTMLDivElement>, index: number) {
-    const positions: Record<string, [number, number]> = {
-      ArrowLeft: [-8, 0],
-      ArrowRight: [8, 0],
-      ArrowUp: [0, -8],
-      ArrowDown: [0, 8],
-      Home: [0, 0],
-    };
-    const point = positions[e.key];
-    if (!point) return;
-    e.preventDefault();
-    select(index);
-    shift(index, e.key === 'Home' ? { x: 0, y: 0 } : placement(e.currentTarget)(...point));
-  }
+  const bind = useBoardDrag(select);
   return (
     <section className='lp-chapter lp-mood' id='moodboard' aria-labelledby='moodboard-heading'>
-      <div className='lp-board lk-study-stage' data-preview-motion={previewMotion}>
+      <div
+        ref={board}
+        className='lp-board lk-study-stage'
+        data-preview-motion={previewMotion}
+        data-started={started}
+      >
         {references.map(({ item, name, src }, index) => (
           <div
             key={item}
@@ -95,18 +64,7 @@ export function Moodboard() {
             role='group'
             aria-label={name}
             tabIndex={0}
-            style={{
-              translate: offsets[index]
-                ? offsets[index].x + 'cqw ' + offsets[index].y + 'cqh'
-                : '0px',
-              animation: offsets[index] ? 'none' : undefined,
-            }}
-            onPointerDown={(e) => lift(e, index)}
-            onPointerMove={(e) => move(e, index)}
-            onLostPointerCapture={() => {
-              drag.current = null;
-            }}
-            onKeyDown={(e) => nudge(e, index)}
+            {...bind(index)}
           >
             {src ? (
               <img draggable={false} src={src} alt={name} loading='lazy' />

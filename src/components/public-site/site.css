@@ -364,6 +364,7 @@
 }
 
 .lk-site .lk-pattern-hero,
+.lk-site .lk-preview,
 .lk-site .lk-pattern-workflow,
 .lk-site .lk-newsletter,
 .lk-site .lk-story,
@@ -374,6 +375,7 @@
 }
 
 .lk-site .lk-pattern-workflow > h2,
+.lk-site .lk-preview h2,
 .lk-site .lk-newsletter h2,
 .lk-site .lk-story-body h2,
 .lk-site .lk-legal-document h2,
@@ -512,6 +514,7 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.lk-site .lk-pattern-hero-copy h1,
 .lk-site .lk-pricing h1,
 .lk-site .lk-page-heading h1 {
   font-size: var(--lk-title);

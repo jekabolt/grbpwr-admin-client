@@ -2,7 +2,9 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import model from './drape.glb?url';
 import cut from './front.json';
+import type { ShirtSpec } from './first-pack';
 import type { Print } from './design';
+import { prepareTailoring } from './tailor-mesh';
 
 import {
   cottonWeaveRepeatMmV1,
@@ -54,7 +56,7 @@ export async function prepareDrape() {
         o.material.dispose();
       }
     });
-  function mount(canvas: HTMLCanvasElement) {
+  function mount(canvas: HTMLCanvasElement, mode: 'placement' | 'tailor') {
     const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true });
     const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
     camera.position.z = 2;
@@ -89,7 +91,11 @@ export async function prepareDrape() {
     map.colorSpace = T.SRGBColorSpace;
     map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
     map.flipY = false;
-    const cotton = getComputedStyle(canvas).getPropertyValue('--shirt-cotton').trim();
+    const styles = getComputedStyle(canvas);
+    const color = (key: string) => styles.getPropertyValue(key).trim();
+    const cotton = color('--shirt-cotton');
+    const buttons = ['--sh-pearl', '--sh-horn', '--sh-metal'].map(color);
+    const collars = [cotton, color('--sh-pearl'), color('--sh-twill')];
     const weave = shirtCotton(cotton);
     scene.traverse((o) => {
       if (!(o instanceof T.Mesh)) return;
@@ -112,6 +118,7 @@ export async function prepareDrape() {
       }
       if (o.name === 'FP_R' || o.name === 'FP_L') panels.push(o);
     });
+    const tailor = mode === 'tailor' ? prepareTailoring(scene) : null;
     let frame = 0;
     function draw() {
       if (!frame)
@@ -126,10 +133,10 @@ export async function prepareDrape() {
       if (!w || !h) return;
       // Keep the 1.72 m crown in frame. The transparent top of the canvas
       // extends above the dotted board so the head rotates in the margin.
-      const width = detail ? 0.73 : 1.32;
-      camera.left = -0.63 * width;
+      const width = tailor ? Math.max(1.43, (1.06 * w) / h) : detail ? 0.73 : 1.32;
+      camera.left = (tailor ? -0.5 : -0.63) * width;
       camera.right = camera.left + width;
-      camera.top = 1.745;
+      camera.top = tailor ? 1.765 : 1.745;
       camera.bottom = camera.top - (h / w) * width;
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
@@ -182,6 +189,23 @@ export async function prepareDrape() {
       }
       draw();
     }
+    function setTrims({ buttons: finish, collar, diameter, stitch }: ShirtSpec) {
+      scene.traverse((o) => {
+        if (!(o instanceof T.Mesh)) return;
+        if (o.name.startsWith('CLR_')) o.material.color.set(collars[collar]);
+        if (o.name.startsWith('hemSL_'))
+          o.material.color.set(stitch === 2 ? buttons[0] : color('--sh-topstitch'));
+        if (o.name.startsWith('placket-button-')) {
+          // The model's discs have a 10 mm diameter and local Z faces out.
+          o.scale.set(diameter / 10, diameter / 10, 1);
+          o.material.color.set(buttons[finish]);
+          o.material.metalness = finish === 2 ? 0.6 : 0;
+        }
+        if (o.name.startsWith('eyeplacket-button-'))
+          o.material.color.set(buttons[finish === 1 ? 0 : 1]);
+      });
+      draw();
+    }
     function rotate(angle: number) {
       scene.rotation.y = angle;
       scene.updateMatrixWorld();
@@ -200,7 +224,11 @@ export async function prepareDrape() {
       detail = closeUp;
       frameShirt();
     }
-    return { rotate, pick, paint, zoom, dispose };
+    function edit(extension: number, dye: number) {
+      tailor?.(extension, dye);
+      draw();
+    }
+    return { rotate, pick, paint, setTrims, zoom, edit, dispose };
   }
   return { mount, disposeModel };
 }

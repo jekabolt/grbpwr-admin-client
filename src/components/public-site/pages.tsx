@@ -93,7 +93,6 @@ export function Landing({ signedIn, children }: { signedIn: boolean; children?: 
         </div>
         <PatternStudy shirtOnly={!!children} />
       </section>
-      <div className='lk-pattern-spacer' aria-hidden='true' />
       {children ?? (
         <section
           className='lk-pattern-workflow'
@@ -104,7 +103,6 @@ export function Landing({ signedIn, children }: { signedIn: boolean; children?: 
           <WorkflowScreens />
         </section>
       )}
-      <div className='lk-pattern-spacer' aria-hidden='true' />
       <section className='lk-newsletter' id='newsletter' aria-labelledby='lk-newsletter-title'>
         <div className='lk-newsletter-copy'>
           <h2 id='lk-newsletter-title'>The Lekalo newsletter</h2>

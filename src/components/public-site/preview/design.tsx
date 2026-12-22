@@ -1,14 +1,17 @@
+import { dragIntent, type DragIntent } from '../drag-intent';
 import { useEffect, useRef, useState, type PointerEvent, type KeyboardEvent } from 'react';
 import { Button, ZoomInIcon, ZoomOutIcon } from 'ui';
 import { StudyGrid } from '../pattern-study';
+import type { ShirtSpec } from './first-pack';
 import block from './block.svg';
 import cut from './front.json';
-import flat from './flat.webp';
+import embroidery from './embroidery.png';
 import sample from './sample-01.webp';
 
 type Placement = { x: number; y: number; left: boolean };
-export type Print = Placement & { width: number };
-type Props = { print: Print; onChange: (p: Print) => void };
+export type Print = Placement & { width: number; mark: number };
+export const artworkFor = (mark: number) => (mark ? embroidery : block);
+type Props = { print: Print; spec: ShirtSpec; onChange: (p: Placement) => void };
 type Drape = ReturnType<Awaited<ReturnType<typeof import('./shirt-scene').prepareDrape>>['mount']>;
 // Match stations on the right front, mirrored for the left front.
 const notches = [
@@ -19,24 +22,21 @@ const notches = [
   [319.5, 712.4],
   [266.28, 60.57],
 ];
-export const initialPrint = { width: 203, x: 182, y: 295, left: false };
+export const initialPrint = { x: 182, y: 295, left: false };
 const limit = (v: number, lo: number, hi: number) => Math.round(Math.min(hi, Math.max(lo, v)));
 
-export function Shirt({ print, drawing = false }: { print: Print; drawing?: boolean }) {
-  // Register this design on the long-sleeve flat and the sample photo.
-  const scale = drawing ? 0.076 : 0.073;
+function Shirt({ print }: { print: Print }) {
+  const scale = 0.073;
   const side = print.left ? 1 : -1;
   const x = print.left ? print.x : cut.width - print.x;
   return (
-    <div className='lp-shirt' data-flat={drawing}>
+    <div className='lp-shirt'>
       <img
-        width={drawing ? 1254 : 1122}
-        height={drawing ? 1254 : 1402}
+        width={1122}
+        height={1402}
         loading='lazy'
-        src={drawing ? flat : sample}
-        alt={
-          drawing ? 'Technical flat of the poplin shirt' : 'Poplin shirt with the selected print'
-        }
+        src={sample}
+        alt='Short-sleeve poplin shirt with the selected artwork'
       />
       <div
         className='lp-stamp'
@@ -47,12 +47,12 @@ export function Shirt({ print, drawing = false }: { print: Print; drawing?: bool
         }}
       >
         <img
-          src={block}
+          src={artworkFor(print.mark)}
           alt=''
           style={{
             left: 50 + side * (1 + x * scale) + '%',
             width: print.width * scale + '%',
-            top: (drawing ? 11 : 7) + print.y * (drawing ? 0.105 : 0.104) + '%',
+            top: 7 + print.y * 0.104 + '%',
           }}
         />
       </div>
@@ -60,42 +60,56 @@ export function Shirt({ print, drawing = false }: { print: Print; drawing?: bool
   );
 }
 
-function PlacementBoard({ print, onChange }: Props) {
+export function useDrape(mode: 'placement' | 'tailor') {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState<Drape>();
   const [failed, fail] = useState(false);
+  useEffect(() => {
+    let closed = false;
+    let mounted: Drape | undefined;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting || closed) return;
+        observer.disconnect();
+        import('./shirt-scene')
+          .then((m) => m.prepareDrape())
+          .then((model) => {
+            if (closed || !canvas.current) {
+              model.disposeModel();
+              return;
+            }
+            mounted = model.mount(canvas.current, mode);
+            setView(mounted);
+          })
+          .catch(() => {
+            if (!closed) fail(true);
+          });
+      },
+      { rootMargin: '500px' },
+    );
+    if (canvas.current) observer.observe(canvas.current);
+    return () => {
+      observer.disconnect();
+      closed = true;
+      mounted?.dispose();
+    };
+  }, [mode]);
+  return { canvas, view, failed };
+}
+
+function PlacementBoard({ print, spec, onChange }: Props) {
+  const { canvas, view, failed } = useDrape('placement');
   const [detail, setDetail] = useState(true);
   const [angle, turn] = useState(print.left ? -0.22 : 0.22);
   const [image, loaded] = useState<HTMLImageElement>();
   useEffect(() => {
     const img = new Image();
     img.onload = () => loaded(img);
-    img.src = block;
+    img.src = artworkFor(print.mark);
     return () => {
       img.onload = null;
     };
-  }, []);
-  useEffect(() => {
-    let closed = false;
-    let mounted: Drape | undefined;
-    import('./shirt-scene')
-      .then((m) => m.prepareDrape())
-      .then((model) => {
-        if (closed || !canvas.current) {
-          model.disposeModel();
-          return;
-        }
-        mounted = model.mount(canvas.current);
-        setView(mounted);
-      })
-      .catch(() => {
-        if (!closed) fail(true);
-      });
-    return () => {
-      closed = true;
-      mounted?.dispose();
-    };
-  }, []);
+  }, [print.mark]);
   useEffect(() => {
     view?.zoom(detail);
   }, [detail, view]);
@@ -105,12 +119,21 @@ function PlacementBoard({ print, onChange }: Props) {
   useEffect(() => {
     if (image) view?.paint(print, image);
   }, [print, image, view]);
-  const drag = useRef<{ id: number; dx: number; dy: number; turning: boolean } | null>(null);
+  useEffect(() => {
+    view?.setTrims(spec);
+  }, [spec, view]);
+  const drag = useRef<{
+    intent: DragIntent;
+    id: number;
+    dx: number;
+    dy: number;
+    turning: boolean;
+  } | null>(null);
   function change({ x, y, left }: Placement) {
     // Keep the centre inside the cut edge, including the curved armhole.
     const inset = y < 245 ? 90 : 36;
     const u = limit(left ? cut.width - x : x, inset, 303);
-    onChange({ ...print, left, x: left ? Math.round(cut.width - u) : u, y: limit(y, 96, 717) });
+    onChange({ left, x: left ? Math.round(cut.width - u) : u, y: limit(y, 96, 717) });
   }
   function locate(e: PointerEvent<Element>) {
     if (e.currentTarget instanceof SVGSVGElement) {
@@ -122,8 +145,8 @@ function PlacementBoard({ print, onChange }: Props) {
     return view?.pick(e.clientX, e.clientY);
   }
   function start(e: PointerEvent<Element>) {
-    if (e.button !== 0 || drag.current) return;
-    e.preventDefault();
+    if (!e.isPrimary || e.button !== 0 || drag.current) return;
+    if (e.pointerType !== 'touch') e.preventDefault();
     const p = locate(e);
     e.currentTarget.setPointerCapture(e.pointerId);
     const inside =
@@ -132,16 +155,17 @@ function PlacementBoard({ print, onChange }: Props) {
       Math.max(Math.abs(p.x - print.x), Math.abs(p.y - print.y)) < print.width / 2;
     const turning = e.currentTarget instanceof HTMLCanvasElement && !inside;
     drag.current = {
+      intent: dragIntent(e),
       id: e.pointerId,
       turning,
       dx: turning ? e.clientX : p && inside ? p.x - print.x : 0,
       dy: p && inside ? p.y - print.y : 0,
     };
-    if (p && !inside && !turning) change(p);
+    if (p && !inside && !turning && e.pointerType !== 'touch') change(p);
   }
   function move(e: PointerEvent<Element>) {
     const d = drag.current;
-    if (!d || d.id !== e.pointerId) return;
+    if (!d || d.id !== e.pointerId || d.intent(e) !== 'drag') return;
     if (d.turning) {
       const delta = e.clientX - d.dx;
       d.dx = e.clientX;
@@ -174,8 +198,21 @@ function PlacementBoard({ print, onChange }: Props) {
   const pointer = {
     onPointerDown: start,
     onPointerMove: move,
-    onLostPointerCapture: () => {
-      drag.current = null;
+    onPointerUp: (e: PointerEvent<Element>) => {
+      const d = drag.current;
+      if (
+        d?.id !== e.pointerId ||
+        d.turning ||
+        d.intent(e) !== 'pending' ||
+        !(e.currentTarget instanceof SVGSVGElement)
+      )
+        return;
+      const p = locate(e);
+      if (p && Math.max(Math.abs(p.x - print.x), Math.abs(p.y - print.y)) >= print.width / 2)
+        change(p);
+    },
+    onLostPointerCapture: (e: PointerEvent<Element>) => {
+      if (drag.current?.id === e.pointerId) drag.current = null;
     },
     onKeyDown: arrows,
     tabIndex: 0,
@@ -193,7 +230,7 @@ function PlacementBoard({ print, onChange }: Props) {
         <svg
           viewBox={`-20 -20 ${cut.width + 40} ${cut.height + 40}`}
           {...pointer}
-          aria-label='Move print on flat pattern using pointer or arrow keys'
+          aria-label='Move artwork on flat pattern using pointer or arrow keys'
         >
           <defs>
             <clipPath id='shirt-cut'>
@@ -204,7 +241,7 @@ function PlacementBoard({ print, onChange }: Props) {
           <path className='lk-cut-outline' d={path} />
           <g clipPath='url(#shirt-cut)'>
             <image
-              href={block}
+              href={artworkFor(print.mark)}
               x={print.x - print.width / 2}
               y={print.y - print.width / 2}
               width={print.width}
@@ -232,7 +269,7 @@ function PlacementBoard({ print, onChange }: Props) {
           <canvas
             ref={canvas}
             {...pointer}
-            aria-label='Drag the print to move it. Drag the fabric or use the left and right arrow keys to rotate. Home faces forward.'
+            aria-label='Drag the artwork to move it. Drag the fabric or use the left and right arrow keys to rotate. Home faces forward.'
           />
         )}
         {!view && !failed && <span>Loading 3D…</span>}
@@ -257,9 +294,9 @@ export function PrintPlacement(props: Props) {
   return (
     <section className='lp-chapter lp-design' id='design' aria-labelledby='design-heading'>
       <div className='lp-copy'>
-        <h2 id='design-heading'>Place your print in 3D.</h2>
+        <h2 id='design-heading'>Place your {props.print.mark ? 'embroidery' : 'print'} in 3D.</h2>
         <p>
-          Move the print on the shirt and see its position on the flat pattern. Drag the fabric to
+          Move the artwork on the shirt and see its position on the flat pattern. Drag the fabric to
           turn the mannequin and check how the artwork wraps around the body.
         </p>
       </div>

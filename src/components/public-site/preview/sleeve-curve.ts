@@ -1,71 +1,72 @@
-import trace from './trace.json';
-
-const points = trace.poly.slice(0, -1);
 export type Delta = { x: number; y: number };
 export const zero = { x: 0, y: 0 };
 export const clamp = (n: number, min: number, max: number) =>
   Math.round(Math.max(min, Math.min(n, max)));
-export const handles = [
-  { node: 1, name: 'Sleeve cap', tap: [-28, 0] },
-  { node: 4, name: 'Upper cap, inner curve', tap: [-18, -10] },
-  { node: 6, name: 'Upper cap, outer curve', tap: [18, 12] },
-  { node: 8, name: 'Upper arm, top', tap: [0, -32] },
-  { node: 9, name: 'Upper seam, top', tap: [0, -30] },
-  { node: 10, name: 'Forearm, top', tap: [0, 30] },
-  { node: 11, name: 'Cuff, top', tap: [-48, 16] },
-  { node: 12, name: 'Cuff, centre', tap: [-48, 0] },
-  { node: 13, name: 'Cuff, bottom', tap: [-48, -16] },
-  { node: 14, name: 'Forearm, bottom', tap: [0, -30] },
-  { node: 15, name: 'Upper seam, bottom', tap: [0, 30] },
-  { node: 16, name: 'Upper arm, bottom', tap: [0, 32] },
-  { node: 18, name: 'Lower cap, outer curve', tap: [18, -12] },
-  { node: 20, name: 'Lower cap, inner curve', tap: [-18, 10] },
+// SH–01 left sleeve, in millimetres from the top of the cap.
+const anchors = [
+  { x: 242, y: 0, name: 'Sleeve cap', tap: [0, -24] },
+  { x: 295, y: 11, name: 'Right cap, upper', tap: [10, -16] },
+  { x: 352, y: 50, name: 'Right cap, centre', tap: [18, -10] },
+  { x: 418, y: 101, name: 'Right cap, lower', tap: [-15, 12] },
+  { x: 480, y: 130, name: 'Right underarm', tap: [22, 8] },
+  { x: 464, y: 232, name: 'Right seam', tap: [-22, 0] },
+  { x: 447, y: 333, name: 'Right hem corner', tap: [-18, -20] },
+  { x: 241, y: 333, name: 'Hem centre', tap: [0, 28] },
+  { x: 35, y: 333, name: 'Left hem corner', tap: [18, -20] },
+  { x: 17, y: 232, name: 'Left seam', tap: [22, 0] },
+  { x: 0, y: 130, name: 'Left underarm', tap: [-22, 8] },
+  { x: 58, y: 84, name: 'Left cap, lower', tap: [15, 12] },
+  { x: 113, y: 39, name: 'Left cap, centre', tap: [-18, -10] },
+  { x: 174, y: 10, name: 'Left cap, upper', tap: [-10, -16] },
 ];
+export const handles = anchors.map(({ name, tap }, node) => ({ name, tap, node }));
 export type Draft = Partial<Record<string, Delta>>;
-
 export function edit(draft: Draft, node: number, dx: number, dy: number) {
-  const next = { ...draft };
-  if (node >= 11 && node <= 13) {
-    // All three cuff handles move together along the grain.
-    const x = clamp(dx, -96, 48);
-    for (const i of [11, 12, 13]) {
-      next[i] = { x, y: i === node && i !== 12 ? clamp(dy, -48, 48) : draft[i]?.y ?? 0 };
-    }
-  } else if (node === 1) {
-    next[node] = { x: clamp(dx, -42, 16), y: 0 };
-  } else if (node < 8 || node > 16) {
-    next[node] = { x: clamp(dx, -20, 20), y: clamp(dy, -17, 17) };
-  } else {
-    const limit = node === 8 || node === 16 ? 32 : 48;
-    next[node] = { x: clamp(dx, -32, 32), y: clamp(dy, -limit, limit) };
-  }
-  return next;
+  return { ...draft, [node]: { x: clamp(dx, -22, 22), y: clamp(dy, -32, 32) } };
 }
 
-// Each seam has its own end tangents, so corners stay sharp while interior
-// anchors follow the slope of their neighbours. Node IDs refer to the PDF trace.
+// Separate tangents at each seam retain sharp corners.
 const seams = {
-  top: [8, 9, 10, 11],
-  cuff: [11, 12, 13],
-  bottom: [13, 14, 15, 16],
-  cap: [16, 18, 20, 1, 4, 6, 8],
+  cap: [10, 11, 12, 13, 0, 1, 2, 3, 4],
+  right: [4, 5, 6],
+  hem: [6, 7, 8],
+  left: [8, 9, 10],
 };
 export type Arm = { key: string; node: number; name: string; point: number[] };
 export type Sleeve = ReturnType<typeof makeSleeve>;
 
 const distance = (a: number[], b: number[]) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
-export function makeSleeve(draft: Draft) {
-  const outline = points.map(([x, y], i) => {
+// Demo grade rules in millimetres per size, relative to the traced M.
+// Both sides widen at the underarm, tapering to a smaller increment at the hem.
+const gradeSteps = [
+  [0, -8],
+  [3, -8],
+  [6, -7],
+  [9, -5],
+  [12, -3],
+  [11, 3],
+  [10, 9],
+  [0, 9],
+  [-10, 9],
+  [-11, 3],
+  [-12, -3],
+  [-9, -5],
+  [-6, -7],
+  [-3, -8],
+];
+
+export function makeSleeve(draft: Draft, grade = 0) {
+  const outline = anchors.map(({ x, y }, i) => {
     const delta = draft[i] ?? zero;
-    const dy = i === 12 ? ((draft[11]?.y ?? 0) + (draft[13]?.y ?? 0)) / 2 : delta.y;
-    return [x + delta.x, y + dy];
+    const [dx, dy] = gradeSteps[i];
+    return [60 + x + delta.x + dx * grade, 115 + y + delta.y + dy * grade];
   });
   const arms: Arm[] = [];
   const marks: { x: number; y: number; angle: number }[] = [];
   const samples: number[][] = [];
-  const lengths = { top: '', cuff: '', bottom: '', cap: '' };
-  let d = 'M' + outline[8];
+  const lengths = { cap: '', right: '', hem: '', left: '' };
+  let d = 'M' + outline[seams.cap[0]];
   for (const seam of Object.keys(seams) as (keyof typeof seams)[]) {
     const nodes = seams[seam];
     let mm = 0;
@@ -112,7 +113,7 @@ export function makeSleeve(draft: Draft) {
         mm += distance(previous, point);
         previous = point;
       }
-      if (node === 18 || node === 1 || node === 4) {
+      if (node === 11 || node === 13 || node === 1) {
         const [x, y] = at(0.5);
         const before = at(0.49),
           after = at(0.51);

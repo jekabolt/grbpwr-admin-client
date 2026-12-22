@@ -1,9 +1,17 @@
+import { dragIntent, type DragIntent } from './drag-intent';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { viewport, type Profile } from './mannequin-profiles';
 
 type Mannequin = Awaited<ReturnType<typeof import('./mannequin-scene').loadMannequin>>;
 type Scene = ReturnType<Mannequin['mount']>;
-type Drag = { pointer: number; x: number; y: number; roll: boolean; moved: boolean };
+type Drag = {
+  intent: DragIntent;
+  pointer: number;
+  x: number;
+  y: number;
+  roll: boolean;
+  moved: boolean;
+};
 
 // Keep the readout on the bottom registration line, clear of the moving body.
 function leaderPath(x: number, y: number) {
@@ -68,7 +76,14 @@ export function MannequinDrawing({
     if (!event.isPrimary || event.button !== 0) return;
     const { x, y } = position(event);
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { pointer: event.pointerId, x, y, roll: Math.hypot(x, y) > 158, moved: false };
+    drag.current = {
+      intent: dragIntent(event),
+      pointer: event.pointerId,
+      x,
+      y,
+      roll: Math.hypot(x, y) > 158,
+      moved: false,
+    };
   }
   function move(event: PointerEvent<HTMLCanvasElement>) {
     const start = drag.current;
@@ -77,7 +92,7 @@ export function MannequinDrawing({
       if (event.pointerType === 'mouse') inspect(x, y);
       return;
     }
-    if (start.pointer !== event.pointerId) return;
+    if (start.pointer !== event.pointerId || start.intent(event) !== 'drag') return;
     const dx = x - start.x,
       dy = y - start.y;
     if (!start.moved && Math.hypot(dx, dy) < 3) return;
@@ -96,7 +111,7 @@ export function MannequinDrawing({
     drag.current = undefined;
     const last = tap.current;
     tap.current = undefined;
-    if (start.moved || event.type !== 'pointerup') {
+    if (start.moved || event.type !== 'pointerup' || start.intent(event) === 'scroll') {
       show();
       return;
     }
