@@ -10,6 +10,17 @@ import {
   type Shape,
 } from '../model/objects';
 import { arrangements, type Arrangement } from '../model/arrange';
+import {
+  cropTo,
+  fitRatio,
+  flipImage,
+  fullImage,
+  imageZoom,
+  ratios,
+  turnImage,
+  zoomImage,
+  type Ratio,
+} from '../model/image';
 import { shapePaths } from '../objects/shape';
 
 // FigJam's dark toolbar over the selection: one row of controls, each opening its own panel on
@@ -20,7 +31,7 @@ const BUTTON =
 const PANEL =
   'absolute left-1/2 w-max -translate-x-1/2 rounded-(--fj-radius) bg-(--fj-dark) p-2 shadow-(--fj-elevation-dark)';
 
-type Panel = 'shape' | 'sticky' | 'fill' | 'line' | 'text' | 'arrange';
+type Panel = 'shape' | 'sticky' | 'fill' | 'line' | 'text' | 'arrange' | 'ratio' | 'alt';
 type StyleChange = (kinds: ObjectKind[], patch: Partial<BoardObject>) => void;
 
 function sharedValue<T>(values: T[]): T | undefined {
@@ -34,6 +45,35 @@ function Chevron() {
     </svg>
   );
 }
+
+function Icon({ d }: { d: string }) {
+  return (
+    <svg
+      aria-hidden
+      width='16'
+      height='16'
+      viewBox='0 0 16 16'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth='1.25'
+      strokeLinecap='round'
+      strokeLinejoin='round'
+    >
+      <path d={d} />
+    </svg>
+  );
+}
+
+const ICONS = {
+  replace: 'M2.5 3.5h11v9h-11zM2.5 10l3-3 3 3 2-2 3 3M11 1.5v4M9 3.5h4',
+  crop: 'M4.5 1.5v10h10M1.5 4.5h10v10',
+  fit: 'M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4',
+  rotate: 'M13 8a5 5 0 1 1-1.5-3.5M13 2v3h-3',
+  flipX: 'M8 1.5v13M6 4L2 12h4zM10 4l4 8h-4z',
+  flipY: 'M1.5 8h13M4 6l8-4v4zM4 10l8 4v-4z',
+  done: 'M3 8.5l3 3 7-7',
+  border: 'M2.5 2.5h11v11h-11zM5 5h6v6H5z',
+};
 
 function Dot({ color }: { color: string | undefined }) {
   return (
@@ -158,6 +198,9 @@ export function ContextToolbar({
   layoutCount,
   lockLabel,
   toggleLock,
+  cropping,
+  crop,
+  replaceImage,
 }: {
   items: BoardObject[];
   single: BoardObject | undefined;
@@ -170,6 +213,10 @@ export function ContextToolbar({
   layoutCount: number;
   lockLabel: string;
   toggleLock: () => void;
+  /** The single selected image is in crop mode. */
+  cropping: boolean;
+  crop: (on: boolean) => void;
+  replaceImage: () => void;
 }) {
   const [open, setOpen] = useState<Panel | null>(null);
   const [gap, setGap] = useState('');
@@ -293,6 +340,130 @@ export function ContextToolbar({
         <Dot color={textColor} />,
         <PaintChoice value={textColor} save={(hex) => change(['text'], { textColor: hex })} />,
       ),
+    );
+  const image = single?.kind === 'image' ? single : undefined;
+  const imageChange = (patch: Partial<BoardObject>) => change(['image'], patch);
+  const iconButton = (label: string, icon: keyof typeof ICONS, onClick: () => void, on = false) => (
+    <Button
+      title={label}
+      aria-label={label}
+      aria-pressed={on}
+      onClick={onClick}
+      className={cn(BUTTON, on && 'bg-(--fj-accent)')}
+    >
+      <Icon d={ICONS[icon]} />
+    </Button>
+  );
+  const imageExtras = image && (
+    <span className='flex items-center gap-1'>
+      {iconButton(
+        'Image border',
+        'border',
+        () => imageChange({ imageBorder: !image.imageBorder }),
+        !!image.imageBorder,
+      )}
+      {control(
+        'alt',
+        'Add image description',
+        <span>Alt text</span>,
+        <div className='grid w-64 gap-2 text-small text-(--fj-on-dark-muted)'>
+          Adding alt text for images helps visually impaired users, or those using screen readers.
+          <Input
+            key={image.alt}
+            name='image-alt'
+            aria-label='Image description'
+            placeholder='Add image description'
+            defaultValue={image.alt ?? ''}
+            className='border-(--fj-dark-line) bg-transparent text-(--fj-surface)'
+            onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+              e.stopPropagation();
+              if (e.key === 'Enter')
+                imageChange({ alt: e.currentTarget.value.trim() || undefined });
+            }}
+            onBlur={(e: ChangeEvent<HTMLInputElement>) => {
+              const alt = e.target.value.trim() || undefined;
+              if (alt !== image.alt) imageChange({ alt });
+            }}
+          />
+        </div>,
+      )}
+    </span>
+  );
+  if (image && cropping) {
+    const full = fullImage(image);
+    const ratio: Ratio = image.imageShape === 'circle' ? 'Circle' : 'Custom';
+    return (
+      <div
+        role='toolbar'
+        aria-label='Crop image'
+        className='flex h-12 items-center gap-1 rounded-(--fj-radius) bg-(--fj-dark) px-2 shadow-(--fj-elevation-dark)'
+      >
+        <Input
+          name='image-scale'
+          type='range'
+          aria-label='Scale image'
+          min={1}
+          max={4}
+          step={0.05}
+          value={imageZoom(image, full)}
+          className='mx-2 min-h-0 w-32 appearance-auto border-0 bg-transparent p-0 accent-(--fj-surface)'
+          onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => e.stopPropagation()}
+          onChange={(e: ChangeEvent<HTMLInputElement>) =>
+            imageChange(cropTo(image, zoomImage(image, full, Number(e.target.value))))
+          }
+        />
+        {control(
+          'ratio',
+          'Aspect ratio',
+          <Icon d={ICONS.crop} />,
+          <div className='grid w-40 gap-0.5'>
+            {(Object.keys(ratios) as Ratio[]).map((name) => (
+              <Button
+                key={name}
+                aria-pressed={name === ratio}
+                className={cn(BUTTON, 'justify-between', name === ratio && 'bg-(--fj-accent)')}
+                onClick={() => {
+                  const value = ratios[name];
+                  imageChange({
+                    ...(value < 0 ? {} : cropTo(fitRatio(image, full, value), full)),
+                    imageShape: name === 'Circle' ? 'circle' : undefined,
+                  });
+                  setOpen(null);
+                }}
+              >
+                {name}
+                <span className='text-(--fj-on-dark-muted)'>
+                  {name === 'Square' || name === 'Circle'
+                    ? '1:1'
+                    : name === 'Landscape'
+                      ? '4:3'
+                      : name === 'Portrait'
+                        ? '3:4'
+                        : name === 'Wide'
+                          ? '16:9'
+                          : ''}
+                </span>
+              </Button>
+            ))}
+          </div>,
+        )}
+        {iconButton('Resize to fit', 'fit', () => imageChange(cropTo(full, full)))}
+        {iconButton('Rotate image', 'rotate', () => imageChange(turnImage(image)))}
+        {iconButton('Flip horizontal', 'flipX', () => imageChange(flipImage(image, 'x')))}
+        {iconButton('Flip vertical', 'flipY', () => imageChange(flipImage(image, 'y')))}
+        <span aria-hidden className='mx-1 h-6 w-px bg-(--fj-dark-line)' />
+        {iconButton('Finish editing', 'done', () => crop(false))}
+        {imageExtras}
+      </div>
+    );
+  }
+  if (image)
+    groups.push(
+      <span className='flex items-center gap-1'>
+        {iconButton('Replace image', 'replace', replaceImage)}
+        {iconButton('Crop image', 'crop', () => crop(true))}
+      </span>,
+      imageExtras,
     );
   if (layoutCount > 1)
     groups.push(

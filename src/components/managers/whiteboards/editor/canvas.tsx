@@ -42,6 +42,8 @@ import { TableGrid } from '../objects/table';
 import { ObjectView } from '../objects/board-object';
 import { toggleMark } from '../model/text';
 import { readBoardImage } from './image';
+import { ImageCrop } from './image-crop';
+import { coverCrop } from '../model/image';
 import { useBoardClipboard } from './use-clipboard';
 import { useDrawing } from './use-drawing';
 import { useObjectDocument } from './use-object-document';
@@ -94,6 +96,12 @@ export function Canvas({
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const imagePicker = useRef<HTMLInputElement>(null);
+  // The image the picker replaces; none places a new one.
+  const replacing = useRef<string | null>(null);
+  const pickImage = (replace: string | null = null) => {
+    replacing.current = replace;
+    imagePicker.current?.click();
+  };
   const doc = useObjectDocument(board, writable);
   const [selected, select] = useState<string[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
@@ -122,9 +130,10 @@ export function Canvas({
   const gesture = useObjectGestures(doc, selected, select, author);
   const active = writable ? doc.objects.find((o) => o.id === editing && !o.locked) : undefined;
   const single = selection.length === 1 ? selection[0] : undefined;
+  const cropping = active?.kind === 'image' ? active : undefined;
   const startEditing = (id: string) => {
     const kind = doc.current.current.find((o) => o.id === id)?.kind;
-    if (kind === 'image' || kind === 'link') return;
+    if (kind === 'link') return;
     setEditing(id);
   };
   const sectionStart = useRef<Point | null>(null);
@@ -142,7 +151,7 @@ export function Canvas({
     if (doc.commit(assignSections([...items, ...additions, item], affected))) {
       select([item.id]);
       cam.setTool('select');
-      if (item.kind !== 'stamp') startEditing(item.id);
+      if (item.kind !== 'stamp' && item.kind !== 'image') startEditing(item.id);
     }
   }
   const [finding, setFinding] = useState(false);
@@ -332,6 +341,11 @@ export function Canvas({
         (e.target instanceof Element && e.target.closest('[role="listbox"],[role="option"]'))
       )
         return;
+      if (cropping && (e.key === 'Enter' || e.key === 'Escape')) {
+        e.preventDefault();
+        setEditing(null);
+        return;
+      }
       const mod = e.metaKey || e.ctrlKey;
       const ids = new Set(selected);
       const items = doc.current.current;
@@ -448,7 +462,7 @@ export function Canvas({
       if (!writable) return;
       if (mod && e.shiftKey && e.code === 'KeyK') {
         e.preventDefault();
-        imagePicker.current?.click();
+        pickImage();
         return;
       }
       if (e.altKey && !mod && e.code === 'Digit2') {
@@ -604,7 +618,7 @@ export function Canvas({
   const ox = (((-camera.x * camera.zoom) % step) + step) % step;
   const oy = (((-camera.y * camera.zoom) % step) + step) % step;
 
-  // FigJam's toolbar floats 16 px over the selection and drops under it when the top would hide
+  // FigJam's toolbar floats 40 px over the selection, clear of the quick-create dot, and drops under it when the top would hide
   // it behind the header pills; its centre stays far enough from the edges to fit on screen.
   const toolbarAt = frame && {
     x: Math.min(
@@ -612,8 +626,8 @@ export function Canvas({
       cam.size.width - 240,
     ),
     ...(worldToScreen(camera, frame).y < 136
-      ? { y: worldToScreen(camera, { x: 0, y: frame.y + frame.height }).y + 16, below: true }
-      : { y: worldToScreen(camera, frame).y - 16, below: false }),
+      ? { y: worldToScreen(camera, { x: 0, y: frame.y + frame.height }).y + 40, below: true }
+      : { y: worldToScreen(camera, frame).y - 40, below: false }),
   };
 
   // The readout follows the cursor; with the cursor off the canvas it shows the view's centre.
@@ -630,6 +644,30 @@ export function Canvas({
         cam.dragging ? 'cursor-grabbing' : cam.panning ? 'cursor-grab' : 'cursor-default',
       )}
       {...cam.handlers}
+      onDragOver={(e) => {
+        if (writable && e.dataTransfer.types.includes('Files')) e.preventDefault();
+      }}
+      onDrop={async (e) => {
+        const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'));
+        if (!writable || !files.length) return;
+        e.preventDefault();
+        const at = point(e);
+        try {
+          // Several pictures land side by side, the row centred on the drop point like FigJam's.
+          const read = await Promise.all(files.map((file) => readBoardImage(file, at, author)));
+          let x = at.x - (read.reduce((sum, o) => sum + o.width, 0) + (read.length - 1) * 24) / 2;
+          const images = read.map((image) => {
+            const placed = { ...image, x, y: at.y - image.height / 2 };
+            x += image.width + 24;
+            return placed;
+          });
+          const ids = new Set(images.map((o) => o.id));
+          if (doc.commit(assignSections([...doc.current.current, ...images], ids)))
+            select([...ids]);
+        } catch (error) {
+          notifyFailure('WHITEBOARD', 'Image could not be opened.', error);
+        }
+      }}
     >
       {writable && (
         <input
@@ -642,13 +680,32 @@ export function Canvas({
             const file = event.target.files?.[0];
             event.target.value = '';
             if (!file) return;
+            const target = doc.current.current.find((o) => o.id === replacing.current);
+            replacing.current = null;
             try {
               const center = screenToWorld(cam.camera, {
                 x: cam.size.width / 2,
                 y: cam.size.height / 2,
               });
               const image = await readBoardImage(file, center, author);
-              if (imagePicker.current) insert(image);
+              if (!imagePicker.current) return;
+              // Replacing keeps the frame on the board and fills it with the new picture.
+              if (target)
+                doc.commit(
+                  doc.current.current.map((o) =>
+                    o.id === target.id
+                      ? {
+                          ...o,
+                          imageSrc: image.imageSrc,
+                          crop: coverCrop(o.width / o.height, image.width / image.height),
+                          imageTurn: undefined,
+                          flipX: undefined,
+                          flipY: undefined,
+                        }
+                      : o,
+                  ),
+                );
+              else insert(image);
             } catch (error) {
               notifyFailure('WHITEBOARD', 'Image could not be opened.', error);
             }
@@ -982,7 +1039,19 @@ export function Canvas({
               />
             </foreignObject>
           )}
-          {active && active.kind !== 'table' && active.kind !== 'timer' && (
+          {cropping && (
+            <ImageCrop
+              key={cropping.id}
+              item={cropping}
+              zoom={camera.zoom}
+              commit={(patch) =>
+                doc.commit(
+                  doc.current.current.map((o) => (o.id === cropping.id ? { ...o, ...patch } : o)),
+                )
+              }
+            />
+          )}
+          {active && !['table', 'timer', 'image'].includes(active.kind) && (
             <ObjectTextEditor
               next={(backward) => {
                 const siblings = doc.current.current.filter(
@@ -1088,6 +1157,9 @@ export function Canvas({
             arrange={(action, gap) =>
               doc.commit(arrange(doc.current.current, selectedIds, action, gap))
             }
+            cropping={!!cropping && cropping.id === single?.id}
+            crop={(on) => setEditing(on && single ? single.id : null)}
+            replaceImage={() => single && pickImage(single.id)}
             lockLabel={selection.every((o) => o.locked) ? 'Unlock' : 'Lock'}
             toggleLock={() => changeSelected({ locked: !selection.every((o) => o.locked) }, true)}
           />
@@ -1192,7 +1264,7 @@ export function Canvas({
           mindmap={() => place('mindmap', viewCenter(), undefined, true)}
           code={() => place('code', viewCenter(), undefined, true)}
           timer={() => place('timer', viewCenter(), undefined, true)}
-          media={() => imagePicker.current?.click()}
+          media={() => pickImage()}
           link={(href) => {
             const item = createObject('link', viewCenter(), author);
             insert({

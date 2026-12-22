@@ -43,6 +43,20 @@ const object = z.object({
     .string()
     .regex(/^data:image\/(png|jpeg|webp|gif);base64,/)
     .optional(),
+  crop: z
+    .object({
+      x: z.number(),
+      y: z.number(),
+      width: z.number().positive(),
+      height: z.number().positive(),
+    })
+    .optional(),
+  imageTurn: z.number().int().min(0).max(3).optional(),
+  flipX: z.boolean().optional(),
+  flipY: z.boolean().optional(),
+  imageShape: z.literal('circle').optional(),
+  imageBorder: z.boolean().optional(),
+  alt: z.string().max(1000).optional(),
   author: z.string(),
   locked: z.boolean(),
   groupId: z.string().optional(),

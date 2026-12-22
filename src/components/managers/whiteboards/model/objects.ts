@@ -97,6 +97,14 @@ export type BoardObject = Rect & {
   alignment?: 'left' | 'center' | 'right';
   marks?: import('./text').TextMark[];
   imageSrc?: string;
+  /** Image crop window, quarter turns and mirrors: see model/image.ts. */
+  crop?: Rect;
+  imageTurn?: number;
+  flipX?: boolean;
+  flipY?: boolean;
+  imageShape?: 'circle';
+  imageBorder?: boolean;
+  alt?: string;
   parentNode?: string;
   timer?: TimerData;
   points?: Point[];
