@@ -39,9 +39,11 @@ export const isBadCheck = (c: SlugCheck) => c.status === 'bad' || c.status === '
 
 export function AddressField({
   check,
+  hideAvailable = false,
   onChange,
 }: {
   check: SlugCheck;
+  hideAvailable?: boolean;
   onChange: (value: string) => void;
 }) {
   const bad = isBadCheck(check);
@@ -63,7 +65,11 @@ export function AddressField({
           }
         />
       </label>
-      <span id='address-status' role='status' className={bad ? 'text-error' : 'text-success'}>
+      <span
+        id='address-status'
+        role='status'
+        className={bad ? 'text-error' : hideAvailable ? 'sr-only' : 'text-success'}
+      >
         {check.word}
       </span>
     </div>

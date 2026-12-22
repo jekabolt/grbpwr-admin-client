@@ -1,6 +1,8 @@
 import { EntryPage } from 'components/public-site/entry-page';
-import { type ChangeEvent, type ReactNode } from 'react';
+import { type ChangeEvent, type ReactNode, useState } from 'react';
 
+import { Button } from 'ui';
+import { type Guest, PasswordMascot } from './password-mascot';
 import { ProviderButtons } from './providers';
 import { PasswordInput, SheetForm, SheetInput } from './sheet';
 
@@ -11,6 +13,7 @@ export type AccountEmail = {
 
 export function AccountForm({
   mode,
+  guest,
   email,
   password,
   onPasswordChange,
@@ -21,6 +24,7 @@ export function AccountForm({
   children,
 }: {
   mode: 'login' | 'signup';
+  guest?: Guest;
   email: AccountEmail;
   password: string;
   onPasswordChange: (password: string) => void;
@@ -31,6 +35,8 @@ export function AccountForm({
   children: ReactNode;
 }) {
   const signup = mode === 'signup';
+  const [active, setActive] = useState(false);
+  const [shown, setShown] = useState(false);
   return (
     <EntryPage mode={mode} switchMode>
       <SheetForm note={note} onSubmit={onSubmit}>
@@ -52,15 +58,36 @@ export function AccountForm({
           <label className='sr-only' htmlFor='password'>
             password
           </label>
-          <PasswordInput
-            value={password}
-            autoComplete={signup ? 'new-password' : 'current-password'}
-            placeholder={signup ? 'password (8+ characters)' : 'password'}
-            readOnly={busy}
-            invalid={note === 'wrong password'}
-            onChange={onPasswordChange}
-            onForgot={onForgot}
-          />
+          <div
+            className='lk-password'
+            onFocus={() => setActive(true)}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) setActive(false);
+            }}
+          >
+            <PasswordInput
+              onVisibilityChange={signup ? setShown : undefined}
+              value={password}
+              autoComplete={signup ? 'new-password' : 'current-password'}
+              placeholder={signup ? 'password (8+ characters)' : 'password'}
+              readOnly={busy}
+              invalid={note === 'wrong password'}
+              onChange={onPasswordChange}
+              onForgot={onForgot}
+            />
+            {guest && active && (
+              <Button
+                type='button'
+                className='lk-shuffle-guest'
+                aria-label='shuffle monster'
+                title='shuffle monster'
+                onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
+                onClick={guest.shuffle}
+              >
+                <PasswordMascot id={guest.id} state={shown ? 'closed' : 'peek'} />
+              </Button>
+            )}
+          </div>
         </div>
         {children}
       </SheetForm>

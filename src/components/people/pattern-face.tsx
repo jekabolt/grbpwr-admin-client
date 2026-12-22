@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { followPointer } from './pattern-gaze';
 import { patternInks, type Expression, type patternFor } from './patterns';
 import './pattern-face.css';
@@ -154,7 +155,8 @@ export function PatternFace({
   color,
   phase,
   size,
-}: ReturnType<typeof patternFor> & { size: number }) {
+  children,
+}: ReturnType<typeof patternFor> & { size: number; children?: ReactNode }) {
   const scale = size < 32 ? piece.scale * 1.06 : portraitScale(piece);
   return (
     <svg
@@ -166,17 +168,21 @@ export function PatternFace({
       viewBox='0 0 100 100'
       fill={ink}
     >
-      <g transform={`rotate(${piece.tilt} 50 50)`}>
-        <path d={piece.cut} fill={color} />
-        <g ref={followPointer} transform={`translate(${piece.x} ${piece.y}) scale(${scale})`}>
-          <g className='pattern-expression'>
-            <ExpressionArt
-              eyes={eyes}
-              brows={brows}
-              mouth={mouth}
-              phase={phase}
-              small={size < 32}
-            />
+      <g className='pattern-body'>
+        <g transform={`rotate(${piece.tilt} 50 50)`}>
+          <path d={piece.cut} fill={color} />
+          <g ref={followPointer} transform={`translate(${piece.x} ${piece.y}) scale(${scale})`}>
+            <g className='pattern-expression'>
+              {children ?? (
+                <ExpressionArt
+                  eyes={eyes}
+                  brows={brows}
+                  mouth={mouth}
+                  phase={phase}
+                  small={size < 32}
+                />
+              )}
+            </g>
           </g>
         </g>
       </g>

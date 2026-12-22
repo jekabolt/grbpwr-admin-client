@@ -33,8 +33,9 @@ export function savedMonster(url?: string) {
 }
 
 export async function monsterPNG(svg: SVGSVGElement) {
-  // Serialize the artwork, never the transient gaze or a half-closed eyelid.
+  // Strip the body lean, gaze and blink before exporting the resting pose.
   const copy = svg.cloneNode(true) as SVGSVGElement;
+  copy.removeAttribute('style');
   copy.setAttribute('width', '256');
   copy.setAttribute('height', '256');
   copy.querySelectorAll('[style]').forEach((node) => node.removeAttribute('style'));

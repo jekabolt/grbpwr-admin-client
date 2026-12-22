@@ -4,35 +4,30 @@ import type { GetCurrentAccountResponse } from 'api/proto-http/admin';
 import { errMessage } from 'components/auth/api-error';
 import { readLogo } from 'components/auth/logo';
 import { TeamMark } from 'components/auth/logo-step';
-import {
-  AuthSheet,
-  SheetFoot,
-  SheetForm,
-  SheetInput,
-  SheetLink,
-  SheetRow,
-  SheetSubmit,
-  TeamSide,
-} from 'components/auth/sheet';
+import { AuthSheet, SheetForm, SheetInput, Wordmark } from 'components/auth/sheet';
+import { monsterPNG, rememberMonster } from 'components/people/monster-image';
+import { dealMonsters } from 'components/people/monsters';
 import { accountsKeys, useCurrentAccount } from 'components/managers/accounts/utils/hooks';
 import { useAdmins } from 'components/managers/tech-card/components/useRoles';
 import { ROUTES } from 'constants/routes';
+import { useScreenFileDrop } from 'lib/file-drop';
 import { cn } from 'lib/utility';
 import { useWorkspace } from 'lib/workspace/use-workspace';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { AddDoor, Button, Chip, ChipRow, Input, Loader } from 'ui';
+import { Button, Close, Loader, Section } from 'ui';
 
+import { AvatarPicker } from './avatar-picker';
 import {
   type Field,
   goodUsername,
   normalUsername,
   offeredSpecialties,
   type Photo,
+  withOther,
   refusalOf,
   runContinue,
 } from './model';
-import { useScreenFileDrop } from 'lib/file-drop';
 
 // `/welcome` — first entry `a` (P0 §4): once per team, right after joining it. The team plate on
 // the left; on the right the person's photo, name, @username and specialties. `continue` saves it
@@ -101,10 +96,55 @@ function WelcomeForm(props: {
   const [username, setUsername] = useState(props.username);
   const [photo, setPhoto] = useState<Photo>({ kind: props.avatarUrl ? 'keep' : 'none' });
   const [preview, setPreview] = useState(props.avatarUrl);
+  const portrait = useRef<HTMLDivElement>(null);
+  // The first item is the portrait. An empty slot stands for the person's own photo.
+  const [cards, setCards] = useState<(number | undefined)[]>(() => {
+    const next: number[] = [];
+    for (let i = 0; i < 5; i++) next.push(...dealMonsters(next));
+    return props.avatarUrl ? [undefined, ...next.slice(1)] : next;
+  });
+  const selected = cards[0];
+  const [other, setOther] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
   const [mine, setMine] = useState<string[]>(props.specialties);
   const [busy, setBusy] = useState<'' | 'continue' | 'skip'>('');
   const [note, setNote] = useState('');
   const [bad, setBad] = useState<Field>('');
+
+  const pending = !!busy || reading;
+  const select = (id?: number) => {
+    setCards((current) => {
+      const next = [...current];
+      const index = next.indexOf(id);
+      // Put the previous portrait in the slot that was just picked.
+      next[index < 0 ? next.length - 1 : index] = current[0];
+      next[0] = id;
+      return next;
+    });
+    if (bad === 'photo') {
+      setNote('');
+      setBad('');
+    }
+  };
+  const pickFile = async (file?: File) => {
+    if (!file || pending) return;
+    setReading(true);
+    const picked = await readLogo(file).catch(() => null);
+    setReading(false);
+    if (!picked) {
+      setBad('photo');
+      setNote('bad photo');
+      return;
+    }
+    select();
+    setPreview(picked.preview);
+    setPhoto({ kind: 'new', base64: picked.base64 });
+  };
+  useScreenFileDrop({
+    enabled: !pending,
+    label: 'photo',
+    onFiles: (files) => void pickFile(files[0]),
+  });
 
   const offered = useMemo(
     () => offeredSpecialties(props.vocabulary, mine),
@@ -138,7 +178,7 @@ function WelcomeForm(props: {
   };
 
   const submit = async () => {
-    if (busy) return;
+    if (pending) return;
     if (!goodUsername(username)) {
       setNote('bad username');
       setBad('username');
@@ -148,12 +188,28 @@ function WelcomeForm(props: {
     setNote('');
     setBad('');
     try {
+      let avatar = photo;
+      if (selected !== undefined) {
+        const svg = portrait.current?.querySelector<SVGSVGElement>('svg.pattern-face');
+        if (!svg) throw new Error('bad_avatar');
+        avatar = { kind: 'new', base64: await monsterPNG(svg) };
+      }
       await runContinue(
-        { firstName, lastName, username, photo, hadPhoto: !!props.avatarUrl, specialties: mine },
+        {
+          firstName,
+          lastName,
+          username,
+          photo: avatar,
+          hadPhoto: !!props.avatarUrl,
+          specialties: withOther(mine, other),
+        },
         props.paused,
         {
           updateProfile: (r) => authService.UpdateMyProfile(r),
-          setAvatar: (r) => authService.SetMyAvatar(r),
+          setAvatar: async (r) => {
+            const { avatarUrl } = await authService.SetMyAvatar(r);
+            if (selected !== undefined && avatarUrl) rememberMonster(avatarUrl, selected);
+          },
           setSpecialties: (r) =>
             adminService.SetAccountSpecialties({
               username: props.handle,
@@ -170,7 +226,7 @@ function WelcomeForm(props: {
   };
 
   const skip = async () => {
-    if (busy) return;
+    if (pending) return;
     setBusy('skip');
     setNote('');
     try {
@@ -191,57 +247,62 @@ function WelcomeForm(props: {
   return (
     <AuthSheet
       side={
-        <TeamSide
-          name={props.teamName}
-          sub={props.email}
-          brand
-          mark={props.logoUrl ? <TeamMark src={props.logoUrl} size='plate' /> : undefined}
-        />
+        <Section className='flex min-w-0 items-center sm:justify-center'>
+          <div className='flex min-w-0 items-center gap-3 sm:flex-col sm:text-center'>
+            <TeamMark src={props.logoUrl} letter={props.teamName} size='sheet' />
+            <div className='flex min-w-0 flex-col gap-1 sm:w-full sm:gap-2 [overflow-wrap:anywhere]'>
+              <Wordmark>{props.teamName}</Wordmark>
+              <span className='text-labelColor text-micro'>{props.email}</span>
+            </div>
+          </div>
+        </Section>
       }
     >
       <SheetForm title='profile' note={note} onSubmit={() => void submit()}>
-        <div className='grid grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-3 pb-2 pt-3.5 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-5'>
-          <PhotoSquare
-            preview={photo.kind === 'none' ? '' : preview}
+        <fieldset disabled={pending} className='flex min-w-0 flex-col gap-5'>
+          <AvatarPicker
+            cards={cards.slice(1)}
+            portrait={portrait}
+            src={preview}
+            identity={username || props.handle || props.email || 'me'}
+            selected={selected}
+            onSelect={select}
             bad={bad === 'photo'}
-            onPick={(picked) => {
-              if (!picked) {
-                setBad('photo');
-                setNote('bad photo');
-                return;
-              }
-              if (bad === 'photo') {
-                setBad('');
-                setNote('');
-              }
-              setPreview(picked.preview);
-              setPhoto({ kind: 'new', base64: picked.base64 });
+            onPick={pickFile}
+            onRemove={() => {
+              setPreview('');
+              setPhoto({ kind: 'none' });
+              select();
             }}
-            onRemove={() => setPhoto({ kind: 'none' })}
           />
-          <div className='flex min-w-0 flex-col [&>*:first-child]:pt-0'>
-            <SheetRow label='first name'>
+          <div className='grid grid-cols-2 gap-y-3 gap-x-1.5 sm:gap-x-2'>
+            <label className='flex min-w-0 flex-col gap-1.5'>
+              <span className='text-labelColor'>first name</span>
               <SheetInput
                 name='firstName'
                 value={firstName}
                 maxLength={60}
                 autoComplete='given-name'
                 invalid={bad === 'name'}
+                className='h-10'
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setFirstName(e.target.value)}
               />
-            </SheetRow>
-            <SheetRow label='last name'>
+            </label>
+            <label className='flex min-w-0 flex-col gap-1.5'>
+              <span className='text-labelColor'>last name</span>
               <SheetInput
                 name='lastName'
                 value={lastName}
                 maxLength={60}
                 autoComplete='family-name'
                 invalid={bad === 'name'}
+                className='h-10'
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setLastName(e.target.value)}
               />
-            </SheetRow>
-            <SheetRow label='username'>
-              <div className='relative min-w-0'>
+            </label>
+            <label className='flex min-w-0 flex-col gap-1.5 col-span-2'>
+              <span className='text-labelColor'>username</span>
+              <span className='relative block min-w-0'>
                 <span
                   aria-hidden
                   className='pointer-events-none absolute inset-y-px left-px flex select-none items-center pl-2 text-labelColor'
@@ -256,7 +317,7 @@ function WelcomeForm(props: {
                   autoComplete='username'
                   autoCapitalize='none'
                   invalid={bad === 'username'}
-                  className='pl-5'
+                  className='h-10 pl-5'
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                     setUsername(normalUsername(e.target.value));
                     if (bad === 'username') {
@@ -265,168 +326,143 @@ function WelcomeForm(props: {
                     }
                   }}
                 />
-              </div>
-            </SheetRow>
+              </span>
+            </label>
           </div>
-        </div>
-        {!props.paused && (
-          <div className='border-t border-hairline'>
-            <SheetRow label='specialties' top>
-              <Specialties offered={offered} mine={mine} onToggle={toggle} />
-            </SheetRow>
-          </div>
-        )}
-        <SheetFoot left={<SheetLink onClick={() => void skip()}>skip</SheetLink>}>
-          <SheetSubmit loading={busy === 'continue'} disabled={busy === 'skip'}>
+          {!props.paused && (
+            <Specialties
+              offered={offered}
+              mine={mine}
+              onToggle={toggle}
+              other={other}
+              onOther={setOther}
+              onAdd={() => {
+                setMine(withOther(mine, other));
+                setOther(null);
+              }}
+            />
+          )}
+        </fieldset>
+        <div className='mt-6 grid grid-cols-2 items-center gap-1.5 sm:gap-2'>
+          <Button
+            variant='secondary'
+            className='h-11'
+            loading={busy === 'skip'}
+            disabled={pending}
+            onClick={() => void skip()}
+          >
+            skip
+          </Button>
+          <Button
+            type='submit'
+            variant='main'
+            loading={busy === 'continue'}
+            disabled={pending}
+            className='h-11'
+          >
             continue
-          </SheetSubmit>
-        </SheetFoot>
+          </Button>
+        </div>
       </SheetForm>
     </AuthSheet>
   );
 }
 
-const SQUARE = 'size-22 sm:size-28';
-
-/** The photo square: the add door, or the picked photo (click it to pick another) with `remove`. */
-function PhotoSquare({
-  preview,
-  bad,
-  onPick,
-  onRemove,
-}: {
-  preview: string;
-  bad: boolean;
-  onPick: (picked: Awaited<ReturnType<typeof readLogo>>) => void;
-  onRemove: () => void;
-}) {
-  const file = useRef<HTMLInputElement>(null);
-  const pick = async (f: File | undefined) => {
-    if (f) onPick(await readLogo(f));
-  };
-  // A drop anywhere in the window takes the picture (lib/file-drop).
-  useScreenFileDrop({ enabled: true, label: 'photo', onFiles: (files) => void pick(files[0]) });
-  const drop = {
-    onDragOver: (e: React.DragEvent) => e.preventDefault(),
-    onDrop: (e: React.DragEvent) => {
-      e.preventDefault();
-      void pick(e.dataTransfer.files?.[0]);
-    },
-  };
-  const input = (
-    <input
-      ref={file}
-      type='file'
-      accept='image/png,image/jpeg'
-      aria-label='photo'
-      aria-invalid={bad || undefined}
-      tabIndex={preview ? 0 : -1}
-      className='pointer-events-none absolute size-px opacity-0'
-      onChange={(e) => {
-        void pick(e.target.files?.[0]);
-        e.target.value = '';
-      }}
-    />
-  );
-  if (!preview)
-    return (
-      <div className='relative'>
-        {input}
-        <AddDoor
-          {...drop}
-          shape='tile'
-          lowercase
-          aria-invalid={bad || undefined}
-          className={cn(SQUARE, bad && 'border-error')}
-          onClick={() => file.current?.click()}
-        >
-          photo
-        </AddDoor>
-      </div>
-    );
-  return (
-    <div className='relative flex flex-col items-start gap-2'>
-      <label
-        {...drop}
-        className={cn(
-          'relative flex flex-none cursor-pointer overflow-hidden border bg-bgColor hover:border-textColor',
-          SQUARE,
-          bad ? 'border-error' : 'border-borderColor',
-        )}
-      >
-        {input}
-        <img src={preview} alt='photo' className='block size-full object-cover' />
-      </label>
-      <SheetLink onClick={onRemove}>remove</SheetLink>
-    </div>
-  );
-}
-
-// the team's own words keep their case, as in the mockup
-const WORD = 'normal-case tracking-normal';
-
-/** The team's words as chips (the chosen ones inked), then `+ add a specialty` for an own word. */
 function Specialties({
   offered,
   mine,
   onToggle,
+  other,
+  onOther,
+  onAdd,
 }: {
   offered: string[];
   mine: string[];
   onToggle: (s: string) => void;
+  other: string | null;
+  onOther: (s: string | null) => void;
+  onAdd: () => void;
 }) {
-  const [adding, setAdding] = useState(false);
-  const [typed, setTyped] = useState('');
-  const has = (s: string) => mine.some((x) => x.toLowerCase() === s.toLowerCase());
-  const commit = () => {
-    const v = typed.trim();
-    setTyped('');
-    setAdding(false);
-    if (v && !has(v)) onToggle(v);
-  };
+  const style =
+    'flex min-w-0 items-center justify-between gap-1 border px-2 py-2 min-h-10 text-left whitespace-normal [overflow-wrap:anywhere] hover:border-textColor';
   return (
-    <ChipRow>
-      {offered.map((s) => (
-        <Chip
-          key={s}
-          selected={has(s)}
-          pressed={has(s)}
-          className={WORD}
-          onClick={() => onToggle(s)}
-        >
-          {s}
-        </Chip>
-      ))}
-      {adding ? (
-        <span className='inline-flex items-center gap-1'>
-          <Input
-            name='newSpecialty'
-            aria-label='new specialty'
-            value={typed}
-            autoFocus
-            autoComplete='off'
-            className='w-40'
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTyped(e.target.value)}
-            onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
-              if (e.key === 'Escape') {
-                setTyped('');
-                setAdding(false);
-                return;
-              }
-              if (e.key !== 'Enter') return;
-              e.preventDefault();
-              commit();
-            }}
-          />
-          <Button size='xs' variant='secondary' onClick={commit}>
-            add
+    <div className='flex flex-col gap-2'>
+      <span className='text-labelColor'>specialties</span>
+      <div
+        role='group'
+        aria-label='specialties'
+        className='grid grid-cols-2 gap-1.5 sm:gap-2 md:grid-cols-3'
+      >
+        {offered.map((s) => {
+          const active = mine.some((x) => x.toLowerCase() === s.toLowerCase());
+          return (
+            <Button
+              key={s}
+              aria-pressed={active}
+              onClick={() => onToggle(s)}
+              className={cn(
+                style,
+                active
+                  ? 'border-textColor bg-textColor text-bgColor'
+                  : 'border-borderColor bg-bgColor text-textColor',
+              )}
+            >
+              {s}
+              <span aria-hidden className={cn('shrink-0', !active && 'invisible')}>
+                ✓
+              </span>
+            </Button>
+          );
+        })}
+        {other === null ? (
+          <Button
+            onClick={() => onOther('')}
+            className={cn(
+              style,
+              'border-borderColor',
+              offered.length % 2 === 0 && 'max-md:col-span-2',
+              offered.length % 3 === 0 && 'md:col-span-3',
+              offered.length % 3 === 1 && 'md:col-span-2',
+            )}
+          >
+            other<span aria-hidden>+</span>
           </Button>
-        </span>
-      ) : (
-        <Chip dashed className={WORD} onClick={() => setAdding(true)}>
-          + add a specialty
-        </Chip>
-      )}
-    </ChipRow>
+        ) : (
+          <div className='col-span-full flex items-center gap-2'>
+            <SheetInput
+              name='newSpecialty'
+              aria-label='new specialty'
+              placeholder='new specialty'
+              value={other}
+              autoFocus
+              autoComplete='off'
+              className='min-w-0 flex-1 h-10'
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => onOther(e.target.value)}
+              onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === 'Escape') onOther(null);
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  onAdd();
+                }
+              }}
+            />
+            <Button
+              variant='secondary'
+              className='h-10 px-4'
+              disabled={!other.trim()}
+              onClick={onAdd}
+            >
+              add
+            </Button>
+            <Close
+              aria-label='cancel specialty'
+              className='size-10'
+              onClick={() => onOther(null)}
+            />
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
