@@ -28,6 +28,23 @@ export const shapes = [
   'Arrow',
   'Cylinder',
   'Document',
+  // FigJam's More shapes panel, Basic and Flowchart (read 22 Dec 2026).
+  'Downward triangle',
+  'Plus',
+  'Left arrow',
+  'Chevron',
+  'Speech bubble',
+  'Left parallelogram',
+  'Horizontal cylinder',
+  'File',
+  'Folder',
+  'Multiple documents',
+  'Predefined process',
+  'Shield',
+  'Manual input',
+  'Internal storage',
+  'Or',
+  'Summing junction',
 ] as const;
 export type Shape = (typeof shapes)[number];
 // Sticky fills, in FigJam's swatch order (read from its editor, 22 Dec 2026). Documents store
@@ -69,7 +86,49 @@ export const boardPaints = {
   'Light violet': '#dcccff',
   'Light pink': '#ffc2ec',
 };
-export type DrawingTool = 'marker' | 'highlighter' | 'tape' | 'line' | 'elbow';
+export type DrawingTool = 'marker' | 'highlighter' | 'tape' | 'line' | 'elbow' | 'curve' | 'plain';
+/** FigJam's four connectors: bent, curved, straight, and a line with no endpoints. */
+export const connectorTools = ['elbow', 'curve', 'line', 'plain'] as const;
+export const isConnector = (tool: string | undefined) =>
+  (connectorTools as readonly string[]).includes(tool ?? '');
+// FigJam's drawing tray (read 22 Dec 2026): stroke widths in board units and the swatches.
+export const strokeWidths = {
+  marker: { Thin: 4, Thick: 8 },
+  highlighter: { Thin: 24, Thick: 40 },
+} as const;
+export const TAPE_WIDTH = 56;
+export const markerPaints = {
+  Black: boardPaints.Black,
+  Red: boardPaints.Red,
+  Orange: boardPaints.Orange,
+  Yellow: boardPaints.Yellow,
+  Green: boardPaints.Green,
+  Blue: boardPaints.Blue,
+  Violet: boardPaints.Violet,
+  White: boardPaints.White,
+};
+export const highlighterPaints = {
+  Gray: '#afafaf',
+  Pink: '#ffa0f9',
+  Orange: '#ffb868',
+  Yellow: '#fff234',
+  Green: '#aeff61',
+  Teal: '#7efff7',
+  Violet: '#bc9bff',
+  White: '#ffffff',
+};
+/** Washi tape patterns, our own drawings in FigJam's places (see objects/drawing.tsx). */
+export const tapes = [
+  'Grid',
+  'Confetti',
+  'Checks',
+  'Night',
+  'Stripes',
+  'Dots',
+  'Waves',
+  'Kraft',
+] as const;
+export type Tape = (typeof tapes)[number];
 export type ObjectKind =
   | 'sticky'
   | 'shape'
@@ -96,6 +155,9 @@ export type BoardObject = Rect & {
   textColor?: string;
   alignment?: 'left' | 'center' | 'right';
   marks?: import('./text').TextMark[];
+  /** Drawing stroke width in board units; tape pattern. */
+  strokeWidth?: number;
+  tape?: Tape;
   imageSrc?: string;
   /** Image crop window, quarter turns and mirrors: see model/image.ts. */
   crop?: Rect;

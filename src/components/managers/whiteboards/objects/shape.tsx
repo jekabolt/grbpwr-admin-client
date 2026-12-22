@@ -15,6 +15,30 @@ export const shapePaths: Record<Shape, string> = {
   Arrow: 'M1 32H60V1L99 50 60 99V68H1Z',
   Cylinder: 'M1 15C1 -3 99 -3 99 15V85C99 103 1 103 1 85ZM1 15C1 33 99 33 99 15',
   Document: 'M1 1H99V85Q75 72 50 87T1 92Z',
+  'Downward triangle': 'M1 1H99L50 99Z',
+  Plus: 'M35 1H65V35H99V65H65V99H35V65H1V35H35Z',
+  'Left arrow': 'M99 32H40V1L1 50 40 99V68H99Z',
+  Chevron: 'M1 1H75L99 50 75 99H1L25 50Z',
+  'Speech bubble': 'M1 1H99V75H40L20 99V75H1Z',
+  'Left parallelogram': 'M1 1H75L99 99H25Z',
+  'Horizontal cylinder': 'M15 1H85C103 1 103 99 85 99H15C-3 99 -3 1 15 1ZM85 1C67 1 67 99 85 99',
+  File: 'M1 1H70L99 30V99H1ZM70 1V30H99',
+  Folder: 'M1 1H40L50 12H99V99H1Z',
+  'Multiple documents': 'M13 1H99V78H13ZM7 6H93V88H7ZM1 12H87V99H1Z',
+  'Predefined process': 'M1 1H99V99H1ZM12 1V99M88 1V99',
+  Shield: 'M1 1H99V60L50 99 1 60Z',
+  'Manual input': 'M1 20L99 1V99H1Z',
+  'Internal storage': 'M1 1H99V99H1ZM1 20H99M20 1V99',
+  Or: 'M50 1a49 49 0 1 1 0 98a49 49 0 1 1 0 -98M50 1V99M1 50H99',
+  'Summing junction': 'M50 1a49 49 0 1 1 0 98a49 49 0 1 1 0 -98M15 15L85 85M85 15L15 85',
+};
+/** FigJam's names where ours differ (stored documents keep the old ones). */
+export const shapeNames: Partial<Record<Shape, string>> = {
+  Rectangle: 'Square',
+  Arrow: 'Right arrow',
+  Parallelogram: 'Right-leaning parallelogram',
+  'Left parallelogram': 'Left-leaning parallelogram',
+  'Downward triangle': 'Downward-pointing triangle',
 };
 // FigJam's new shape: 176 square, white fill, a 4 px dark-grey outline.
 export const shapeDefaults = () => ({ width: 176, height: 176 });

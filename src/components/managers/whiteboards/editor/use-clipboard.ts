@@ -8,6 +8,7 @@ import {
   assignSections,
   shapes,
   colors,
+  tapes,
   type BoardObject,
 } from '../model/objects';
 import type { Point } from '../model/camera';
@@ -74,7 +75,9 @@ const object = z.object({
   startAnchor: z.object({ id: z.string(), x: z.number(), y: z.number() }).optional(),
   endAnchor: z.object({ id: z.string(), x: z.number(), y: z.number() }).optional(),
   points: z.array(z.object({ x: z.number(), y: z.number() })).optional(),
-  drawing: z.enum(['line', 'elbow', 'marker', 'highlighter', 'tape']).optional(),
+  drawing: z.enum(['line', 'elbow', 'curve', 'plain', 'marker', 'highlighter', 'tape']).optional(),
+  strokeWidth: z.number().positive().max(200).optional(),
+  tape: z.enum(tapes).optional(),
   timer: z.object({ seconds: z.number(), endsAt: z.number().optional() }).optional(),
   table: z
     .object({

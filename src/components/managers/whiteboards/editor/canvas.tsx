@@ -15,7 +15,7 @@ import {
   type Corner,
   type Point,
 } from '../model/camera';
-import { ToolDock } from './tool-dock';
+import { StampFace, ToolDock, type DockStyle } from './tool-dock';
 import { InsertMenu } from './insert-menu';
 import { typing, useCamera } from './use-camera';
 import { ZoomControl } from './zoom-control';
@@ -23,6 +23,10 @@ import { ZoomControl } from './zoom-control';
 import type { WhiteboardDocument } from '../api/types';
 import {
   bounds,
+  boardPaints,
+  highlighterPaints,
+  markerPaints,
+  strokeWidths,
   assignSections,
   anchorAt,
   duplicateItems,
@@ -157,13 +161,25 @@ export function Canvas({
   const [finding, setFinding] = useState(false);
   const [recentActions, setRecentActions] = useState<string[]>([]);
   const [actions, setActions] = useState(false);
-  const [shapeChoice, setShapeChoice] = useState<Shape>('Rectangle');
+  // What the bottom toolbar's trays chose: pens, sticky colour, shape, its fill and the stamp.
+  const [dock, setDockState] = useState<DockStyle>({
+    marker: { stroke: markerPaints.Black, strokeWidth: strokeWidths.marker.Thin },
+    highlighter: { stroke: highlighterPaints.Yellow, strokeWidth: strokeWidths.highlighter.Thin },
+    tape: 'Grid',
+    sticky: 'Blue',
+    shape: 'Rectangle',
+    shapeFill: boardPaints.White,
+    stamp: '👍',
+  });
+  const setDock = (patch: Partial<DockStyle>) => setDockState((d) => ({ ...d, ...patch }));
+  const shapeChoice = dock.shape;
+  const stamp = dock.stamp;
+  const setStamp = (next: string) => setDock({ stamp: next });
+  const setShapeChoice = (shape: Shape) => setDock({ shape });
   const [keyboardPoint, setKeyboardPoint] = useState<Point | null>(null);
   const [lineStart, setLineStart] = useState<Point | null>(null);
   const [stickerLibrary, setStickerLibrary] = useState(false);
   const [stackMenu, setStackMenu] = useState<Point | null>(null);
-  const [stickyColor, setStickyColor] = useState<keyof typeof colors>('Blue');
-  const [stamp, setStamp] = useState('👍');
   function place(kind: ObjectKind, point: Point, shape = shapeChoice, centered = false) {
     const item = createObject(kind, point, author);
     if (kind === 'timer') {
@@ -175,8 +191,11 @@ export function Canvas({
         return;
       }
     }
-    if (kind === 'sticky') item.color = stickyColor;
-    if (kind === 'shape') item.shape = shape;
+    if (kind === 'sticky') item.color = dock.sticky;
+    if (kind === 'shape') {
+      item.shape = shape;
+      if (dock.shapeFill !== boardPaints.White) item.fill = dock.shapeFill;
+    }
     if (kind === 'stamp') item.text = stamp;
     if (cam.tool === 'ellipse') item.shape = 'Ellipse';
     if (centered) {
@@ -736,7 +755,20 @@ export function Canvas({
         onPointerDown={(e) => {
           if (cam.panning || e.button !== 0 || !e.isPrimary || typing(e.target)) return;
           setEditing(null);
-          if (writable && drawing.begin(e, point(e), cam.tool)) return;
+          if (
+            writable &&
+            drawing.begin(
+              e,
+              point(e),
+              cam.tool,
+              cam.tool === 'marker' || cam.tool === 'highlighter'
+                ? dock[cam.tool]
+                : cam.tool === 'tape'
+                  ? { tape: dock.tape }
+                  : {},
+            )
+          )
+            return;
           if (writable && cam.tool === 'stamp' && e.shiftKey) {
             setBurst({ point: point(e), emoji: stamp });
             return;
@@ -1137,7 +1169,7 @@ export function Canvas({
                   ),
                 )
               )
-                setStickyColor(color);
+                setDock({ sticky: color });
             }}
             tidy={
               selection.length >= 3 &&
@@ -1165,27 +1197,6 @@ export function Canvas({
           />
         </div>
       )}
-      {cam.tool === 'stamp' && writable && (
-        <div
-          role='toolbar'
-          aria-label='Stamps'
-          className='absolute left-3 top-18 flex border border-borderColor bg-bgColor'
-        >
-          {['👍', '❤️', '⭐', '✅', '❓'].map((icon) => (
-            <Button
-              key={icon}
-              variant='simpleReverse'
-              aria-pressed={icon === stamp}
-              onClick={() => {
-                setStamp(icon);
-                viewport.current?.focus();
-              }}
-            >
-              {icon}
-            </Button>
-          ))}
-        </div>
-      )}
       {finding && (
         <BoardFind
           items={doc.objects}
@@ -1202,28 +1213,52 @@ export function Canvas({
         <div
           role='dialog'
           aria-label='Sticker library'
-          className='absolute left-3 top-18 grid grid-cols-4 border border-borderColor bg-bgColor p-2'
+          className='absolute bottom-18 left-1/2 grid -translate-x-1/2 grid-cols-6 gap-1 rounded-(--fj-radius) bg-(--fj-surface) p-2 shadow-(--fj-elevation-400)'
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === 'Escape') setStickerLibrary(false);
           }}
         >
-          {['👍', '❤️', '⭐', '✅', '❓', '🎯', '💡', '🎉', '🔍', '🚩', '📌', '💬'].map(
-            (emoji, i) => (
-              <Button
-                autoFocus={i === 0}
-                variant='simpleReverse'
-                key={emoji}
-                onClick={() => {
-                  setStamp(emoji);
-                  cam.setTool('stamp');
-                  setStickerLibrary(false);
-                }}
-              >
-                {emoji}
-              </Button>
-            ),
-          )}
+          {[
+            '👍',
+            '👎',
+            '❤️',
+            '⭐',
+            '✅',
+            '❓',
+            '🎯',
+            '💡',
+            '🎉',
+            '🔍',
+            '🚩',
+            '📌',
+            '💬',
+            '🔥',
+            '👀',
+            '😂',
+            '😍',
+            '🤔',
+            '😮',
+            '😢',
+            '🙌',
+            '👏',
+            '💯',
+            '🚀',
+          ].map((emoji, i) => (
+            <Button
+              autoFocus={i === 0}
+              key={emoji}
+              aria-label={emoji}
+              className='flex size-10 items-center justify-center rounded-(--fj-radius-small) text-[24px] hover:bg-(--fj-hover)'
+              onClick={() => {
+                setStamp(emoji);
+                cam.setTool('stamp');
+                setStickerLibrary(false);
+              }}
+            >
+              <StampFace stamp={emoji} />
+            </Button>
+          ))}
         </div>
       )}
       {actions && writable && (
@@ -1258,7 +1293,19 @@ export function Canvas({
           }}
         />
       )}
-      <ToolDock writable={writable} tool={cam.tool} onTool={cam.setTool}>
+      <ToolDock
+        writable={writable}
+        tool={cam.tool}
+        onTool={(t) => {
+          cam.setTool(t);
+          viewport.current?.focus();
+        }}
+        style={dock}
+        setStyle={setDock}
+        author={author}
+        onActions={() => setActions(true)}
+        onEmoji={() => setStickerLibrary(true)}
+      >
         <InsertMenu
           writable={writable}
           mindmap={() => place('mindmap', viewCenter(), undefined, true)}

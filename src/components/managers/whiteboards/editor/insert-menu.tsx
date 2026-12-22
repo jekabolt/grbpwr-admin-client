@@ -105,20 +105,21 @@ export function InsertMenu({
   return (
     <span className='relative flex'>
       <Button
-        title='More'
+        title='Widgets, stickers, templates and more'
         aria-label='More'
         aria-expanded={open}
         disabled={!writable}
         onClick={() => (open ? close() : setOpen(true))}
         className={cn(
-          'flex size-8 items-center justify-center rounded-(--fj-radius-small) disabled:opacity-40',
+          // FigJam's "+" is the one round, grey-filled button on the bar.
+          'ml-1 flex size-8 items-center justify-center rounded-full disabled:opacity-40',
           open
             ? 'bg-(--fj-accent) text-(--fj-surface) press:bg-(--fj-accent-pressed) press:text-(--fj-surface)'
-            : 'text-(--fj-ink) hover:bg-(--fj-hover) press:bg-(--fj-line) press:text-(--fj-ink)',
+            : 'bg-(--fj-hover) text-(--fj-ink) hover:bg-(--fj-line) press:bg-(--fj-line) press:text-(--fj-ink)',
         )}
       >
-        <svg aria-hidden width='16' height='16' viewBox='0 0 16 16' stroke='currentColor'>
-          <path d='M8 2.5v11M2.5 8h11' strokeWidth='1.3' />
+        <svg aria-hidden width='18' height='18' viewBox='0 0 16 16' stroke='currentColor'>
+          <path d='M8 2.5v11M2.5 8h11' strokeWidth='1.2' />
         </svg>
       </Button>
       {open && (

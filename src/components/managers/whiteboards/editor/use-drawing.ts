@@ -1,7 +1,13 @@
 import { useRef, useState, type PointerEvent } from 'react';
 import { simplifyPath } from 'components/managers/tech-card/annotation/geometry';
 import type { Point } from '../model/camera';
-import { anchorAt, createObject, type BoardObject, type DrawingTool } from '../model/objects';
+import {
+  anchorAt,
+  createObject,
+  isConnector,
+  type BoardObject,
+  type DrawingTool,
+} from '../model/objects';
 import type { Tool } from './use-camera';
 
 export function useDrawing(
@@ -11,11 +17,17 @@ export function useDrawing(
 ) {
   const stroke = useRef<{ pointer: number; item: BoardObject; points: Point[] } | null>(null);
   const [preview, setPreview] = useState<BoardObject | null>(null);
-  function begin(e: PointerEvent<SVGSVGElement>, p: Point, tool: Tool) {
-    if (!['marker', 'highlighter', 'tape', 'line', 'elbow'].includes(tool)) return false;
-    const item = createObject('drawing', p, author);
+  /** `style` is the tray's choice for this tool: colour, width, tape. */
+  function begin(
+    e: PointerEvent<SVGSVGElement>,
+    p: Point,
+    tool: Tool,
+    style: Pick<BoardObject, 'stroke' | 'strokeWidth' | 'tape'> = {},
+  ) {
+    if (!['marker', 'highlighter', 'tape'].includes(tool) && !isConnector(tool)) return false;
+    const item = { ...createObject('drawing', p, author), ...style };
     item.drawing = tool as DrawingTool;
-    if (tool === 'elbow' || tool === 'line') item.startAnchor = anchorAt(items, p);
+    if (isConnector(tool)) item.startAnchor = anchorAt(items, p);
     stroke.current = { pointer: e.pointerId, item, points: [p] };
     e.currentTarget.setPointerCapture(e.pointerId);
     return true;
@@ -24,7 +36,7 @@ export function useDrawing(
     const s = stroke.current;
     if (!s || s.pointer !== e.pointerId) return false;
     const first = s.points[0];
-    const line = s.item.drawing === 'line' || s.item.drawing === 'elbow';
+    const line = isConnector(s.item.drawing);
     if (line || e.shiftKey) {
       s.points =
         s.item.drawing === 'elbow' ? [first, { x: point.x, y: first.y }, point] : [first, point];
