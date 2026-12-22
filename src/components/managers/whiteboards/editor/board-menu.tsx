@@ -42,6 +42,8 @@ function MenuList({
   const [open, setOpen] = useState<string | null>(null);
   const [leftward, setLeftward] = useState(false);
   const rows = items.filter((e, i) => e !== 'divider' || (i > 0 && items[i - 1] !== 'divider'));
+  // The tick column only exists in a list that has options to tick, as in FigJam's View menu.
+  const ticks = rows.some((e) => e !== 'divider' && e.checked !== undefined);
   const own = () =>
     Array.from(
       list.current?.querySelectorAll<HTMLButtonElement>(':scope > div > button') ?? [],
@@ -102,9 +104,11 @@ function MenuList({
               }}
               className={cn(ROW, open === entry.label && 'bg-(--fj-select)')}
             >
-              <span aria-hidden className='w-3 shrink-0'>
-                {entry.checked ? '✓' : ''}
-              </span>
+              {ticks && (
+                <span aria-hidden className='w-3 shrink-0'>
+                  {entry.checked ? '✓' : ''}
+                </span>
+              )}
               <span className='flex-1'>{entry.label}</span>
               {entry.keys && <span className='text-(--fj-on-dark-muted)'>{entry.keys}</span>}
               {entry.items && <span aria-hidden>›</span>}
