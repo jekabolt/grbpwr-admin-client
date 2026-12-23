@@ -171,7 +171,7 @@ export function TeamSwitch({
         noTail
         className='w-64 border-borderColor shadow-none [&>div]:max-h-[calc(var(--radix-popper-available-height)-1rem)]'
         triggerProps={{
-          className: 'group grid size-9 shrink-0 cursor-pointer place-items-center hover:bg-pageBg',
+          className: 'group grid size-9 shrink-0 cursor-pointer place-items-center',
           'aria-label': 'projects and profile',
           title: 'projects and profile',
           onPointerEnter: want,
@@ -186,7 +186,7 @@ export function TeamSwitch({
         openElement={() => (
           <ChevronDownIcon
             aria-hidden
-            className='size-3 flex-none opacity-60 motion-safe:transition-transform group-data-[state=open]:rotate-180'
+            className='size-3 flex-none opacity-60 motion-safe:transition group-hover:opacity-100 group-focus-visible:opacity-100 group-data-[state=open]:rotate-180 group-data-[state=open]:opacity-100'
           />
         )}
       >

@@ -50,7 +50,7 @@ export function Line({
         component='span'
         variant='label'
         size='micro'
-        className={cn(top && 'md:flex md:h-10 md:items-center')}
+        className={cn(top && 'md:flex md:h-11 md:items-center')}
       >
         {label}
       </Text>
@@ -80,7 +80,7 @@ export function PlainRow({
   );
 }
 
-export const PROFILE_FIELD = 'min-h-11 md:min-h-10';
+export const PROFILE_FIELD = 'min-h-11';
 
 export function SignInValue({ value, children }: { value: string; children?: ReactNode }) {
   return (
