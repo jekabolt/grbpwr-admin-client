@@ -44,6 +44,7 @@ import {
   withChildren,
   hiddenContents,
   sectionDepth,
+  centredIn,
   BoardObject,
   colors,
   createObject,
@@ -208,7 +209,7 @@ export function Canvas({
     // A new section takes in whatever lies inside it, even inside a larger section.
     const affected =
       item.kind === 'section'
-        ? new Set([...items.filter((o) => withinRect(item, o)).map((o) => o.id), item.id])
+        ? new Set([...items.filter((o) => centredIn(item, o)).map((o) => o.id), item.id])
         : new Set([item.id]);
     if (doc.commit(assignSections([...items, ...additions, item], affected))) {
       select([item.id]);
@@ -1909,12 +1910,6 @@ export function Canvas({
 }
 
 const tableDefaultsFor = () => tableFor(0, 0);
-
-const withinRect = (outer: Rect, o: Rect) =>
-  o.x >= outer.x &&
-  o.y >= outer.y &&
-  o.x + o.width <= outer.x + outer.width &&
-  o.y + o.height <= outer.y + outer.height;
 
 /** FigJam's table ghost: grey cells under the pointer, and the hint until the drag starts. */
 function TableGhost({

@@ -125,6 +125,11 @@ assert.equal(createObject('link', { x: 0, y: 0 }, 'author').width, 320);
     [outer.id, inner.id, note.id, loose.id].sort(),
   );
   assert.equal(sectionDepth(items, nested), 1);
+  // FigJam's centre rule: a sticky sticking out still belongs while its centre is inside.
+  const across = createObject('sticky', { x: 880, y: 300 }, 'a');
+  const outside = createObject('sticky', { x: 900, y: 300 }, 'a');
+  const edges = assignSections([outer, across, outside], new Set([across.id, outside.id]));
+  assert.deepEqual([edges[1].sectionId, edges[2].sectionId], [outer.id, undefined]);
   const hiding = items.map((o) => (o.id === outer.id ? { ...o, contentsHidden: true } : o));
   assert.deepEqual([...hiddenContents(hiding)].sort(), [inner.id, note.id, loose.id].sort());
 }

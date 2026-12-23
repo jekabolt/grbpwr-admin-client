@@ -28,13 +28,22 @@ export function tagText(hex: string) {
 export const TAG =
   'inline-flex h-6 max-w-full items-center truncate rounded-[5px] px-1.5 text-[14px] leading-6 font-semibold shadow-[inset_0_0_0_1px_rgb(0_0_0/0.08)]';
 
-/** World-placed, screen-sized: the tag sits 8 px inside the top-left corner at every zoom. */
+/**
+ * World-placed, screen-sized. As in FigJam, a top-level section wears its tag above its top edge
+ * (8 px gap, flush left); zoomed out past a third, and in a nested section, it moves 8 px inside.
+ */
 export function Screen({ item, children }: { item: BoardObject; children: ReactNode }) {
   const zoom = useContext(BoardZoom);
+  const above = !item.sectionId && zoom >= 1 / 3;
   return (
-    <foreignObject x={item.x} y={item.y} width={item.width} height={40 / zoom}>
+    <foreignObject
+      x={item.x}
+      y={above ? item.y - 32 / zoom : item.y}
+      width={item.width}
+      height={(above ? 32 : 40) / zoom}
+    >
       <div
-        className='p-2'
+        className={above ? 'pb-2' : 'p-2'}
         style={{
           width: item.width * zoom,
           transform: `scale(${1 / zoom})`,

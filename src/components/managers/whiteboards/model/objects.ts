@@ -326,8 +326,11 @@ export function withChildren(items: BoardObject[], roots: Set<string>) {
   return members;
 }
 
-const contains = (s: Rect, o: Rect) =>
-  o.x >= s.x && o.y >= s.y && o.x + o.width <= s.x + s.width && o.y + o.height <= s.y + s.height;
+/** FigJam's rule: an object belongs to a section when its centre is inside, however far it sticks out. */
+export function centredIn(s: Rect, o: Rect) {
+  const [cx, cy] = [o.x + o.width / 2, o.y + o.height / 2];
+  return cx >= s.x && cy >= s.y && cx <= s.x + s.width && cy <= s.y + s.height;
+}
 
 /** Gives each changed object the smallest section around it; a section can sit in a larger one. */
 export function assignSections(items: BoardObject[], changed: Set<string>) {
@@ -338,7 +341,8 @@ export function assignSections(items: BoardObject[], changed: Set<string>) {
     if (!changed.has(o.id) || (o.sectionId && changed.has(o.sectionId))) return o;
     const area = o.width * o.height;
     const owner = sections.find(
-      (s) => s.id !== o.id && contains(s, o) && (o.kind !== 'section' || s.width * s.height > area),
+      (s) =>
+        s.id !== o.id && centredIn(s, o) && (o.kind !== 'section' || s.width * s.height > area),
     );
     return o.sectionId === owner?.id ? o : { ...o, sectionId: owner?.id };
   });
