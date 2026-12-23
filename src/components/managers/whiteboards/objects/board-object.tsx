@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import type { ViewProps } from './frame';
+import type { BoardObject } from '../model/objects';
 import { StickyView } from './sticky';
 import { ShapeView } from './shape';
 import { TextView } from './text';
@@ -29,6 +30,18 @@ const views = {
   link: LinkView,
 };
 export const ObjectView = memo(function ObjectView(props: ViewProps) {
-  const View = views[props.item.kind];
-  return <View {...props} />;
+  const { item } = props;
+  const View = views[item.kind];
+  // Views draw square to the board; a turn wraps them all, so picking follows the turned shape.
+  return item.rotation ? (
+    <g transform={turn(item)}>
+      <View {...props} />
+    </g>
+  ) : (
+    <View {...props} />
+  );
 });
+
+/** SVG transform that turns an object about its centre; empty when it is square to the board. */
+export const turn = (o: Pick<BoardObject, 'x' | 'y' | 'width' | 'height' | 'rotation'>) =>
+  o.rotation ? `rotate(${o.rotation} ${o.x + o.width / 2} ${o.y + o.height / 2})` : undefined;

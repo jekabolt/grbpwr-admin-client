@@ -36,6 +36,16 @@ Reason tags: **owner** — the owner's decision · **later** — a separate task
 - **later** — An empty board opens bare: FigJam's "Start with a template" and its template
   gallery are not copied (its AI panel is excluded by the task).
 
+## Rotation, flip, resize (stage 3)
+
+- **edge** — A set turned together goes back to a board-aligned box afterwards; FigJam keeps the
+  set's box turned while it stays selected.
+- **edge** — A scaled sticky scales its type only: its padding and author line keep their size,
+  and the size menu shows the exact scaled value (28.9) where FigJam shows it rounded.
+- **edge** — FigJam tilts a new stamp a little at random; ours land straight.
+- **edge** — The crop editor of a turned image opens square to the board.
+- **edge** — The turn cursor is our own curved arrow, not FigJam's.
+
 ## Already known from earlier stages
 
 - **later** — Pages (one canvas per board) and Spec blocks: separate tasks.

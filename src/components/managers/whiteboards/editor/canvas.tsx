@@ -53,6 +53,9 @@ import {
   reorder,
   Shape,
   type TableData,
+  isConnector,
+  outline,
+  turns,
 } from '../model/objects';
 import { BoardFind } from './find';
 import { BoardActions } from './actions';
@@ -68,7 +71,7 @@ import {
   type Area,
 } from '../model/table';
 import { tableFor } from '../objects/table/defaults';
-import { ObjectView } from '../objects/board-object';
+import { ObjectView, turn } from '../objects/board-object';
 import { BoardZoom } from '../objects/section';
 import { SectionTitleEditor } from './section-title';
 import { textSizes, toggleMark } from '../model/text';
@@ -110,6 +113,10 @@ const SIZE_KEYS: Record<string, number> = {
   Digit1: textSizes.Huge,
 };
 const SIDES = ['n', 'e', 's', 'w'] as const;
+// A curved double arrow, FigJam's turn cursor; drawn white-edged so it reads on any fill.
+const ROTATE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
+  "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><path d='M6 15a7 7 0 0 1 9-9m-3-2 3 2-2 3M18 9a7 7 0 0 1-9 9m3 2-3-2 2-3' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/><path d='M6 15a7 7 0 0 1 9-9m-3-2 3 2-2 3M18 9a7 7 0 0 1-9 9m3 2-3-2 2-3' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/></svg>",
+)}") 12 12, alias`;
 type Side = 'up' | 'right' | 'down' | 'left';
 type Anchor = { x: number; y: number };
 const SIDE_ANCHORS: Record<Side, [Anchor, Anchor]> = {
@@ -178,6 +185,15 @@ export function Canvas({
   const allBounds = useMemo(() => bounds(doc.objects), [doc.objects]);
   const frame = useMemo(() => bounds(selection), [selection]);
   const movableFrame = useMemo(() => bounds(selection.filter((o) => !o.locked)), [selection]);
+  // Handles: a lone turned object gets its own turned box; a set gets the board-aligned one.
+  // FigJam turns only when every movable object in the selection can turn.
+  const movable = selection.filter((o) => !o.locked);
+  const turnedHandles = movable.length === 1 && movable[0].rotation ? movable[0] : undefined;
+  // A lone connector has no box in FigJam: it is reshaped by its ends.
+  const loneConnector =
+    movable.length === 1 && movable[0].kind === 'drawing' && isConnector(movable[0].drawing);
+  const handleFrame = loneConnector ? null : turnedHandles ?? movableFrame;
+  const canTurn = movable.length > 0 && movable.every(turns);
   const cam = useCamera(viewport, allBounds, frame, writable);
   const viewCenter = () =>
     screenToWorld(cam.camera, { x: cam.size.width / 2, y: cam.size.height / 2 });
@@ -535,7 +551,7 @@ export function Canvas({
     unlockAll() {
       doc.commit(doc.current.current.map((o) => (o.locked ? { ...o, locked: false } : o)));
     },
-    /** Flips the selected images; other kinds wait for the rotation and flip stage. */
+    /** Flips the selected images: FigJam flips nothing else (read 23 Dec 2026). */
     flip(axis: 'x' | 'y') {
       doc.commit(
         doc.current.current.map((o) =>
@@ -1486,6 +1502,7 @@ export function Canvas({
                   y={o.y}
                   width={o.width}
                   height={o.height}
+                  transform={turn(o)}
                   className='pointer-events-none fill-none stroke-(--fj-select-soft)'
                   vectorEffect='non-scaling-stroke'
                 />
@@ -1497,70 +1514,97 @@ export function Canvas({
                 vectorEffect='non-scaling-stroke'
               />
             )}
-            {movableFrame &&
-              writable &&
-              !active &&
-              // FigJam drags a side as well as a corner: an invisible strip along each edge,
-              // drawn under the corner squares so the corners keep their own cursor.
-              SIDES.map((side) => {
-                const f = movableFrame;
-                const grip = 8 / camera.zoom;
-                const across = side === 'n' || side === 's';
-                return (
+            {handleFrame && writable && !active && (
+              <g transform={turnedHandles && turn(turnedHandles)}>
+                {
+                  // FigJam drags a side as well as a corner: an invisible strip along each edge,
+                  // drawn under the corner squares so the corners keep their own cursor.
+                  SIDES.map((side) => {
+                    const f = handleFrame;
+                    const grip = 8 / camera.zoom;
+                    const across = side === 'n' || side === 's';
+                    return (
+                      <rect
+                        key={side}
+                        data-resize={side}
+                        aria-label={`Resize selection from the ${side} side`}
+                        x={across ? f.x : f.x + (side === 'e' ? f.width : 0) - grip / 2}
+                        y={across ? f.y + (side === 's' ? f.height : 0) - grip / 2 : f.y}
+                        width={across ? f.width : grip}
+                        height={across ? grip : f.height}
+                        className={cn(
+                          'fill-transparent',
+                          across ? 'cursor-ns-resize' : 'cursor-ew-resize',
+                        )}
+                      />
+                    );
+                  })
+                }
+                {canTurn &&
+                  // FigJam turns from just outside a corner.
+                  CORNERS.map((corner) => (
+                    <rect
+                      key={`turn-${corner}`}
+                      data-rotate={corner}
+                      aria-label={`Rotate selection from the ${corner} corner`}
+                      x={
+                        handleFrame.x +
+                        (corner[1] === 'e'
+                          ? handleFrame.width + 2 / camera.zoom
+                          : -18 / camera.zoom)
+                      }
+                      y={
+                        handleFrame.y +
+                        (corner[0] === 's'
+                          ? handleFrame.height + 2 / camera.zoom
+                          : -18 / camera.zoom)
+                      }
+                      width={16 / camera.zoom}
+                      height={16 / camera.zoom}
+                      className='fill-transparent'
+                      style={{ cursor: ROTATE_CURSOR }}
+                    />
+                  ))}
+                {CORNERS.map((corner) => (
                   <rect
-                    key={side}
-                    data-resize={side}
-                    aria-label={`Resize selection from the ${side} side`}
-                    x={across ? f.x : f.x + (side === 'e' ? f.width : 0) - grip / 2}
-                    y={across ? f.y + (side === 's' ? f.height : 0) - grip / 2 : f.y}
-                    width={across ? f.width : grip}
-                    height={across ? grip : f.height}
+                    key={corner}
+                    data-resize={corner}
+                    aria-label={`Resize selection from the ${corner} corner`}
+                    x={
+                      handleFrame.x + (corner[1] === 'e' ? handleFrame.width : 0) - 4 / camera.zoom
+                    }
+                    y={
+                      handleFrame.y + (corner[0] === 's' ? handleFrame.height : 0) - 4 / camera.zoom
+                    }
+                    width={8 / camera.zoom}
+                    height={8 / camera.zoom}
+                    rx={1.5 / camera.zoom}
                     className={cn(
-                      'fill-transparent',
-                      across ? 'cursor-ns-resize' : 'cursor-ew-resize',
+                      'fill-(--fj-surface) stroke-(--fj-select)',
+                      corner === 'nw' || corner === 'se'
+                        ? 'cursor-nwse-resize'
+                        : 'cursor-nesw-resize',
                     )}
+                    vectorEffect='non-scaling-stroke'
                   />
-                );
-              })}
-            {movableFrame &&
-              writable &&
-              !active &&
-              CORNERS.map((corner) => (
-                <rect
-                  key={corner}
-                  data-resize={corner}
-                  aria-label={`Resize selection from the ${corner} corner`}
-                  x={
-                    movableFrame.x + (corner[1] === 'e' ? movableFrame.width : 0) - 4 / camera.zoom
-                  }
-                  y={
-                    movableFrame.y + (corner[0] === 's' ? movableFrame.height : 0) - 4 / camera.zoom
-                  }
-                  width={8 / camera.zoom}
-                  height={8 / camera.zoom}
-                  rx={1.5 / camera.zoom}
-                  className={cn(
-                    'fill-(--fj-surface) stroke-(--fj-select)',
-                    corner === 'nw' || corner === 'se'
-                      ? 'cursor-nwse-resize'
-                      : 'cursor-nesw-resize',
-                  )}
-                  vectorEffect='non-scaling-stroke'
-                />
-              ))}
+                ))}
+              </g>
+            )}
             {writable &&
               single &&
               !single.locked &&
               (single.kind === 'sticky' || single.kind === 'shape') &&
               (['up', 'right', 'down', 'left'] as const).map((side) => {
-                // FigJam's quick-create dot: a small soft dot that grows into a "+" on hover.
+                // FigJam's quick-create dot: a small soft dot that grows into a "+" on hover,
+                // beside the board-aligned box even when the shape is turned.
+                const box = outline(single);
                 const cx =
-                  single.x +
-                  single.width * (side === 'left' ? 0 : side === 'right' ? 1 : 0.5) +
+                  box.x +
+                  box.width * (side === 'left' ? 0 : side === 'right' ? 1 : 0.5) +
                   (side === 'left' ? -24 : side === 'right' ? 24 : 0) / camera.zoom;
                 const cy =
-                  single.y +
-                  single.height * (side === 'up' ? 0 : side === 'down' ? 1 : 0.5) +
+                  box.y +
+                  box.height * (side === 'up' ? 0 : side === 'down' ? 1 : 0.5) +
                   (side === 'up' ? -24 : side === 'down' ? 24 : 0) / camera.zoom;
                 const u = 1 / camera.zoom;
                 return (
@@ -1658,29 +1702,32 @@ export function Canvas({
               />
             )}
             {active && !['table', 'timer', 'image', 'section'].includes(active.kind) && (
-              <ObjectTextEditor
-                next={(backward) => {
-                  const siblings = doc.current.current.filter(
-                    (o) =>
-                      o.sectionId === active.sectionId &&
-                      !o.locked &&
-                      !['timer', 'drawing', 'image', 'table', 'stamp'].includes(o.kind),
-                  );
-                  if (!siblings.length) return;
-                  const index = siblings.findIndex((o) => o.id === active.id);
-                  const next =
-                    siblings[(index + (backward ? -1 : 1) + siblings.length) % siblings.length];
-                  select([next.id]);
-                  startEditing(next.id);
-                  cam.reveal(next);
-                }}
-                key={active.id}
-                active={active}
-                doc={doc}
-                quickCreate={quickCreate}
-                changeSelected={changeSelected}
-                close={() => setEditing(null)}
-              />
+              // A turned object is edited in place, turned with it.
+              <g transform={turn(active)}>
+                <ObjectTextEditor
+                  next={(backward) => {
+                    const siblings = doc.current.current.filter(
+                      (o) =>
+                        o.sectionId === active.sectionId &&
+                        !o.locked &&
+                        !['timer', 'drawing', 'image', 'table', 'stamp'].includes(o.kind),
+                    );
+                    if (!siblings.length) return;
+                    const index = siblings.findIndex((o) => o.id === active.id);
+                    const next =
+                      siblings[(index + (backward ? -1 : 1) + siblings.length) % siblings.length];
+                    select([next.id]);
+                    startEditing(next.id);
+                    cam.reveal(next);
+                  }}
+                  key={active.id}
+                  active={active}
+                  doc={doc}
+                  quickCreate={quickCreate}
+                  changeSelected={changeSelected}
+                  close={() => setEditing(null)}
+                />
+              </g>
             )}
           </g>
         </BoardZoom.Provider>

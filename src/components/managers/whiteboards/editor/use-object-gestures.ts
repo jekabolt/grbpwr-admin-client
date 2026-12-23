@@ -7,15 +7,20 @@ import {
   BoardObject,
   assignSections,
   bounds,
+  centre,
   duplicateItems,
   hiddenContents,
+  outline,
+  turnPoint,
   withChildren,
 } from '../model/objects';
+import { textSize } from '../model/text';
+import { fittedHeight, withFontSize } from './text-fit';
 import type { useObjectDocument } from './use-object-document';
 
 type Gesture = {
   pointer: number;
-  mode: 'box' | 'move' | 'resize';
+  mode: 'box' | 'move' | 'resize' | 'rotate';
   start: Point;
   base: BoardObject[];
   ids: Set<string>;
@@ -29,6 +34,49 @@ type Gesture = {
   uniform: boolean;
 };
 
+/** FigJam turns in 5° steps, 15° with Shift (read 23 Dec 2026). */
+const snap = (degrees: number, coarse: boolean) => {
+  const step = coarse ? 15 : 5;
+  const turned = Math.round(degrees / step) * step;
+  return norm(turned);
+};
+const norm = (degrees: number) => (((degrees % 360) + 540) % 360) - 180;
+const angle = (p: Point, c: Point) => (Math.atan2(p.y - c.y, p.x - c.x) * 180) / Math.PI;
+
+/**
+ * One object resized from a handle in its own, possibly turned, frame. FigJam's per-kind rules:
+ * text sides set the wrap width and corners scale the type, a sticky scales with its text,
+ * stickies, stamps and images keep their proportions from any handle; the rest follow the handle.
+ */
+function resizeOne(o: BoardObject, corner: Handle, dx: number, dy: number, shift: boolean) {
+  const turned = o.rotation ?? 0;
+  const local = turnPoint({ x: dx, y: dy }, { x: 0, y: 0 }, -turned);
+  const side = corner.length === 1;
+  // A lone picture's side crops it; the picture itself stays put.
+  if (o.kind === 'image' && side)
+    return { ...o, ...cropTo(resizeCrop(o, fullImage(o), corner, local.x, local.y), fullImage(o)) };
+  if (o.kind === 'text' && side && (corner === 'n' || corner === 's')) return o;
+  const uniform =
+    shift ||
+    o.kind === 'sticky' ||
+    o.kind === 'stamp' ||
+    (o.kind === 'text' && !side) ||
+    (o.kind === 'image' && !side);
+  const r = resizeFrame(o, corner, local.x, local.y, uniform);
+  let next: BoardObject = { ...o, ...r };
+  if ((o.kind === 'text' && !side) || o.kind === 'sticky')
+    next = withFontSize(next, Math.round(textSize(o) * (r.width / o.width) * 10) / 10);
+  else if (o.kind === 'text') next = { ...next, height: fittedHeight(next) };
+  // The handle's opposite stays put on the board: move the centre along the turned frame.
+  const moved = turnPoint(
+    { x: centre(next).x - centre(o).x, y: centre(next).y - centre(o).y },
+    { x: 0, y: 0 },
+    turned,
+  );
+  const c = { x: centre(o).x + moved.x, y: centre(o).y + moved.y };
+  return { ...next, x: c.x - next.width / 2, y: c.y - next.height / 2 };
+}
+
 export function useObjectGestures(
   doc: ReturnType<typeof useObjectDocument>,
   selected: string[],
@@ -40,7 +88,8 @@ export function useObjectGestures(
   function begin(e: PointerEvent<SVGSVGElement>, point: Point, writable: boolean) {
     const target = e.target as Element;
     const corner = target.closest('[data-resize]')?.getAttribute('data-resize') as Handle | null;
-    const resize = !!corner;
+    const rotate = !!target.closest('[data-rotate]');
+    const resize = !!corner || rotate;
     const id = target.closest('[data-object]')?.getAttribute('data-object');
     const base = doc.current.current;
     let ids = resize ? selected : [];
@@ -61,7 +110,7 @@ export function useObjectGestures(
     const members = resize ? roots : withChildren(base, roots);
     const movable = base.filter((o) => members.has(o.id));
     select(!id && !resize && e.shiftKey ? selected : ids);
-    const mode = resize ? 'resize' : id ? 'move' : 'box';
+    const mode = rotate ? 'rotate' : resize ? 'resize' : id ? 'move' : 'box';
     if (mode !== 'box' && (!writable || !movable.length)) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     active.current = {
@@ -77,7 +126,10 @@ export function useObjectGestures(
         mode === 'box'
           ? base
               .filter((o) => !o.locked && !hidden.has(o.id))
-              .map(({ id: key, x, y, width: w, height: h }) => ({ key, x, y, w, h }))
+              .map((o) => {
+                const { x, y, width: w, height: h } = outline(o);
+                return { key: o.id, x, y, w, h };
+              })
           : [],
       duplicate: e.altKey && mode === 'move',
       corner: corner ?? 'se',
@@ -115,26 +167,47 @@ export function useObjectGestures(
     }
     const f = g.frame;
     const resized = g.base.filter((o) => g.ids.has(o.id));
-    // FigJam's per-kind rules: a lone image's side crops it (the picture stays put), stickies
-    // and images keep their proportions from any handle, everything else follows the handle.
+    if (g.mode === 'rotate' && f) {
+      // A lone object turns about its own centre and snaps its own angle; a set turns about the
+      // middle of its box by a snapped amount.
+      const c = resized.length === 1 ? centre(resized[0]) : centre(f);
+      const raw = angle(point, c) - angle(g.start, c);
+      const by =
+        resized.length === 1
+          ? snap((resized[0].rotation ?? 0) + raw, g.uniform) - (resized[0].rotation ?? 0)
+          : snap(raw, g.uniform);
+      return g.base.map((o) => {
+        if (!g.ids.has(o.id)) return o;
+        const at = turnPoint(centre(o), c, by);
+        const rotation = norm((o.rotation ?? 0) + by) || undefined;
+        return { ...o, x: at.x - o.width / 2, y: at.y - o.height / 2, rotation };
+      });
+    }
+    if (g.mode === 'resize' && resized.length === 1)
+      return g.base.map((o) => (g.ids.has(o.id) ? resizeOne(o, g.corner, dx, dy, g.uniform) : o));
+    // A set scales as one box; it keeps its proportions when any member must.
     const side = g.corner.length === 1;
-    const crop = side && resized.length === 1 && resized[0].kind === 'image';
     const uniform =
-      g.uniform || resized.some((o) => o.kind === 'sticky' || (o.kind === 'image' && !side));
+      g.uniform ||
+      resized.some(
+        (o) => o.kind === 'sticky' || o.kind === 'stamp' || (o.kind === 'image' && !side),
+      );
     const next = g.base.map((o) => {
       if (!g.ids.has(o.id)) return o;
       if (g.mode === 'move' || !f) return { ...o, x: o.x + dx, y: o.y + dy };
-      if (crop)
-        return { ...o, ...cropTo(resizeCrop(o, fullImage(o), g.corner, dx, dy), fullImage(o)) };
       const r = resizeFrame(f, g.corner, dx, dy, uniform);
       const sx = r.width / f.width,
         sy = r.height / f.height;
+      // Scale about the centre, so a turned member keeps its place inside the box.
+      const c = centre(o);
+      const width = Math.max(32, o.width * sx),
+        height = Math.max(32, o.height * sy);
       return {
         ...o,
-        x: r.x + (o.x - f.x) * sx,
-        y: r.y + (o.y - f.y) * sy,
-        width: Math.max(32, o.width * sx),
-        height: Math.max(32, o.height * sy),
+        x: r.x + (c.x - f.x) * sx - width / 2,
+        y: r.y + (c.y - f.y) * sy - height / 2,
+        width,
+        height,
       };
     });
     return next;

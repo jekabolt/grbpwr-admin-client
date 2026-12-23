@@ -199,6 +199,8 @@ export type BoardObject = Rect & {
   /** Image crop window, quarter turns and mirrors: see model/image.ts. */
   crop?: Rect;
   imageTurn?: number;
+  /** Turn about the centre, in degrees clockwise; only kinds that `turns` allows carry one. */
+  rotation?: number;
   flipX?: boolean;
   flipY?: boolean;
   imageShape?: 'circle';
@@ -257,13 +259,44 @@ export function intersects(a: Rect, b: Rect) {
   );
 }
 
-export function bounds(items: Rect[]): Rect | null {
+/**
+ * FigJam turns shapes, text, pictures, stamps and drawings (read 23 Dec 2026); stickies, sections,
+ * tables, code blocks and connectors stay square to the board.
+ */
+export const turns = (o: Pick<BoardObject, 'kind' | 'drawing'>) =>
+  ['shape', 'text', 'image', 'stamp'].includes(o.kind) ||
+  (o.kind === 'drawing' && !isConnector(o.drawing));
+
+export const centre = (r: Rect): Point => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+
+/** `p` turned by `degrees` clockwise about `c`. */
+export function turnPoint(p: Point, c: Point, degrees: number): Point {
+  if (!degrees) return p;
+  const a = (degrees * Math.PI) / 180,
+    cos = Math.cos(a),
+    sin = Math.sin(a);
+  const dx = p.x - c.x,
+    dy = p.y - c.y;
+  return { x: c.x + dx * cos - dy * sin, y: c.y + dx * sin + dy * cos };
+}
+
+/** The board-aligned box around an object, turned or not. */
+export function outline(o: Rect & { rotation?: number }): Rect {
+  if (!o.rotation) return { x: o.x, y: o.y, width: o.width, height: o.height };
+  const a = (o.rotation * Math.PI) / 180;
+  const width = Math.abs(o.width * Math.cos(a)) + Math.abs(o.height * Math.sin(a));
+  const height = Math.abs(o.width * Math.sin(a)) + Math.abs(o.height * Math.cos(a));
+  const c = centre(o);
+  return { x: c.x - width / 2, y: c.y - height / 2, width, height };
+}
+
+export function bounds(items: (Rect & { rotation?: number })[]): Rect | null {
   if (!items.length) return null;
   let x = Infinity,
     y = Infinity,
     right = -Infinity,
     bottom = -Infinity;
-  for (const item of items) {
+  for (const item of items.map(outline)) {
     x = Math.min(x, item.x);
     y = Math.min(y, item.y);
     right = Math.max(right, item.x + item.width);
@@ -409,16 +442,19 @@ export function duplicateItems(
 }
 
 export function anchorAt(items: BoardObject[], p: Point) {
+  // A turned host is tested in its own frame, so the anchor turns with it.
+  const local = (o: BoardObject) => turnPoint(p, centre(o), -(o.rotation ?? 0));
   const target = items.findLast(
     (o) =>
       !o.locked &&
       o.kind !== 'drawing' &&
       o.kind !== 'section' &&
-      intersects(o, { ...p, width: 0, height: 0 }),
+      intersects(o, { ...local(o), width: 0, height: 0 }),
   );
   if (!target) return undefined;
-  const x = (p.x - target.x) / target.width,
-    y = (p.y - target.y) / target.height;
+  const q = local(target);
+  const x = (q.x - target.x) / target.width,
+    y = (q.y - target.y) / target.height;
   const side = Math.min(x, 1 - x, y, 1 - y);
   return {
     id: target.id,
@@ -434,7 +470,11 @@ export function resolveConnections(items: BoardObject[]) {
     const endpoint = (anchor: BoardObject['startAnchor'], p: Point) => {
       const host = anchor && byId.get(anchor.id);
       return host && anchor
-        ? { x: host.x + host.width * anchor.x, y: host.y + host.height * anchor.y }
+        ? turnPoint(
+            { x: host.x + host.width * anchor.x, y: host.y + host.height * anchor.y },
+            centre(host),
+            host.rotation ?? 0,
+          )
         : { x: o.x + o.width * p.x, y: o.y + o.height * p.y };
     };
     const a = endpoint(o.startAnchor, o.points[0]),

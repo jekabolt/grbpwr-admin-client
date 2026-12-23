@@ -34,6 +34,8 @@ const {
   linkAll,
   hexToHsv,
   hsvToHex,
+  outline,
+  turns,
   whiteboardService: service,
 } = await import(
   'data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].contents).toString('base64')
@@ -175,5 +177,35 @@ console.log('whiteboard objects ok');
   for (const hex of ['#3dadff', '#f24822', '#1e1e1e', '#ffffff'])
     assert.equal(hsvToHex(hexToHsv(hex)), hex);
   assert.equal(hexToHsv('#fff'), null);
+}
+{
+  // A turned object: its board box, what may turn, and a connector that follows the turn.
+  const square = { ...createObject('shape', { x: 0, y: 0 }, 'probe'), width: 100, height: 100 };
+  const tilted = { ...square, rotation: 45 };
+  const box = outline(tilted);
+  assert(
+    Math.abs(box.width - 100 * Math.SQRT2) < 1e-9 &&
+      Math.abs(box.x - (50 - 50 * Math.SQRT2)) < 1e-9,
+  );
+  assert.deepEqual(bounds([tilted]), box);
+  assert(turns(square) && !turns(createObject('sticky', { x: 0, y: 0 }, 'probe')));
+  assert(
+    !turns({ kind: 'drawing', drawing: 'elbow' }) && turns({ kind: 'drawing', drawing: 'marker' }),
+  );
+  // The top-right corner of a square turned 90° clockwise sits at its bottom right.
+  const line = {
+    ...createObject('drawing', { x: 300, y: 300 }, 'probe'),
+    drawing: 'line',
+    points: [
+      { x: 0, y: 0 },
+      { x: 1, y: 1 },
+    ],
+    startAnchor: { id: square.id, x: 1, y: 0 },
+  };
+  const [, joined] = resolveConnections([{ ...square, rotation: 90 }, line]);
+  assert.deepEqual([Math.round(joined.x), Math.round(joined.y)], [100, 100]);
+  const hit = anchorAt([{ ...square, rotation: 90 }], { x: 100, y: 99 });
+  assert.equal(hit.id, square.id);
+  assert.deepEqual([Math.round(hit.x * 100) / 100, Math.round(hit.y * 100) / 100], [0.99, 0]);
 }
 console.log('whiteboard text ok');
