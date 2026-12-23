@@ -274,19 +274,42 @@
 .lk-site .lk-workspace-guest:focus-visible {
   outline: 1px solid var(--lk-white);
 }
-/* Keep the button in the password field's tab order, over the illustration. */
-.lk-site .lk-entry-layout:has(.lk-shuffle-guest) .lk-pattern-plate {
-  visibility: hidden;
+/* Start restoring the walk just before the guest clears the bottom edge. */
+.lk-site .lk-entry-layout .lk-walk {
+  transition: opacity 460ms cubic-bezier(.4, 0, .25, 1), visibility 0s;
 }
-.lk-site .lk-shuffle-guest {
+.lk-site .lk-entry-layout:has(.lk-guest-stage:not([inert])) .lk-walk {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease-out, visibility 0s 160ms;
+}
+.lk-site .lk-entry-layout:has(.lk-guest-stage[inert]) .lk-walk {
+  pointer-events: none;
+  transition-delay: 440ms;
+}
+/* Keep the button in the password field's tab order, over the illustration. */
+.lk-site .lk-guest-stage {
   position: absolute;
   z-index: 1;
-  top: 50%;
-  right: calc(var(--plate-width) / 2);
-  transform: translate(50%, -50%);
-  width: min(32%, 300px);
+  inset: 0 0 0 auto;
+  width: var(--plate-width);
+  display: grid;
+  place-items: center;
+  container-type: size;
+  overflow: clip;
+  pointer-events: none;
+  --guest-size: min(51.3%, 230.4px);
+  --guest-drop: lk-guest-drop 900ms ease-in-out both;
+}
+.lk-site .lk-shuffle-guest {
+  width: var(--guest-size);
   aspect-ratio: 1;
   cursor: pointer;
+  pointer-events: auto;
+}
+.lk-site .lk-guest-stage[inert] .lk-shuffle-guest {
+  pointer-events: none;
 }
 .lk-site .lk-shuffle-guest .pattern-face {
   width: 100%;
@@ -294,6 +317,55 @@
 }
 .lk-site .lk-shuffle-guest:focus-visible {
   outline: 1px solid var(--lk-white);
+}
+/* Lower the centre as the cut squashes so its bottom stays on the landing line. */
+@keyframes lk-guest-drop {
+  0% {
+    transform: translateY(calc(-50cqh - 65%)) rotate(-12deg);
+    animation-timing-function: cubic-bezier(.42, 0, .8, .54);
+  }
+  34% {
+    transform: translateY(-7%) rotate(2deg) scale(.91, 1.16);
+    animation-timing-function: ease-out;
+  }
+  42%, 46% {
+    transform: translateY(26%) rotate(1deg) scale(1.48, .39);
+    animation-timing-function: ease-in;
+  }
+  53% {
+    transform: translateY(-9%) rotate(-2deg) scale(.86, 1.21);
+    animation-timing-function: ease-out;
+  }
+  68% {
+    transform: translateY(-32%) rotate(-6deg) scale(1.03, .97);
+    animation-timing-function: ease-in;
+  }
+  84% { transform: translateY(-4%) rotate(2deg) scale(.95, 1.09); }
+  89% {
+    transform: translateY(6%) rotate(1deg) scale(1.12, .86);
+    animation-timing-function: ease-out;
+  }
+  100% { transform: none; }
+}
+@keyframes lk-guest-fall {
+  0% { translate: 0 0; rotate: 0deg; }
+  28% {
+    translate: 0 -5%;
+    rotate: -5deg;
+    animation-timing-function: cubic-bezier(.45, 0, .8, .52);
+  }
+  100% { translate: 0 calc(50cqh + 75%); rotate: 21deg; }
+}
+.lk-site .lk-shuffle-guest {
+  animation: var(--guest-drop);
+}
+.lk-site .lk-guest-stage[inert] .lk-shuffle-guest {
+  animation: var(--guest-drop), lk-guest-fall 610ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lk-site .lk-entry-layout:not([data-preview-motion]) .lk-guest-stage .lk-shuffle-guest {
+    animation: none;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .lk-zip-teeth {
@@ -453,40 +525,28 @@
   .lk-site .lk-entry-layout {
     grid-template-columns: minmax(0, 1fr);
     max-width: 525px;
+    --plate-pad: 16px;
+    --plate-art-height: clamp(180px, 60cqw, 280px);
   }
   .lk-site .lk-entry-plate {
-    padding: 16px;
+    padding: var(--plate-pad);
   }
   .lk-site .lk-entry-guest {
     aspect-ratio: auto;
-    height: clamp(180px, 60cqw, 280px);
+    height: var(--plate-art-height);
   }
   .lk-site .lk-entry-guest > :is(.pattern-face, .lk-workspace-guest) {
     width: clamp(140px, 42cqw, 230px);
   }
-  .lk-site .lk-password {
-    position: relative;
-  }
-  .lk-site .lk-entry-layout:has(.lk-shuffle-guest) .lk-pattern-plate {
-    visibility: visible;
-  }
-  .lk-site .lk-shuffle-guest {
-    transform: translateY(-50%);
-    right: calc(4ch + 2 * var(--field-inset));
-    width: 40px;
-  }
-  .lk-site .lk-shuffle-guest:focus-visible {
-    outline-color: var(--lk-ink);
-  }
-  .lk-site .lk-password:has(input:placeholder-shown) .lk-shuffle-guest {
-    display: none;
-  }
-  .lk-site [data-mode='signup'] .lk-password:has(.lk-shuffle-guest) input:not(:placeholder-shown) {
-    padding-inline-end: calc(4ch + 2 * var(--field-inset) + 44px);
+  .lk-site .lk-guest-stage {
+    inset: auto 0 0;
+    width: 100%;
+    height: calc(var(--plate-art-height) + 2 * var(--plate-pad));
+    --guest-size: min(57.6cqh, 55.8cqw, 177.3px);
   }
   .lk-site .lk-entry-plate .lk-pattern-plate {
     width: 100%;
-    height: clamp(180px, 60cqw, 280px);
+    height: var(--plate-art-height);
   }
   .lk-site .lk-reading-layout {
     grid-template-columns: minmax(0, 1fr);

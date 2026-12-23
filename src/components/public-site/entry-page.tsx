@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useSearchParams } from 'react-router-dom';
 import { Button } from 'ui';
 
 import contours from './shirt-contours.json';
@@ -56,10 +56,21 @@ export function EntryPage({
   children: ReactNode;
 }) {
   const page = pages[mode];
+  const [params] = useSearchParams();
+  // Carry only the explicit motion preview between the two beta forms.
+  const preview =
+    switchMode &&
+    params.get('motion') === 'preview' &&
+    window.location.hostname === 'beta.lekalo.studio'
+      ? '?motion=preview'
+      : '';
   const backInHeading = !!onBack || mode === 'reset' || mode === 'confirm';
   return (
     <main className='lk-entry' aria-labelledby='lk-entry-title'>
-      <div className='lk-entry-layout'>
+      <div
+        className='lk-entry-layout'
+        data-preview-motion={import.meta.env.DEV || !!preview || undefined}
+      >
         <div
           className='lk-entry-content'
           data-mode={mode}
@@ -83,8 +94,8 @@ export function EntryPage({
             )}
             {switchMode && (
               <nav className='lk-entry-modes' aria-label='Account access'>
-                <NavLink to='/login'>log in</NavLink>
-                <NavLink to='/signup'>sign up</NavLink>
+                <NavLink to={`/login${preview}`}>log in</NavLink>
+                <NavLink to={`/signup${preview}`}>sign up</NavLink>
               </nav>
             )}
           </div>

@@ -48,7 +48,13 @@ export function WorkspaceMascot({ guest }: { guest: Guest }) {
 const { ink } = patternInks;
 
 // The same cut on both screens. Only the expression changes.
-export function PasswordMascot({ id, state }: { id: number; state: 'peek' | 'closed' | 'sealed' }) {
+export function PasswordMascot({
+  id,
+  state,
+}: {
+  id: number;
+  state: 'peek' | 'closed' | 'sealed' | 'scream';
+}) {
   const face = {
     ...monster(id),
     eyes: state === 'peek' ? 'wink' : 'oval',
@@ -57,7 +63,12 @@ export function PasswordMascot({ id, state }: { id: number; state: 'peek' | 'clo
   } as const;
   return (
     <PatternFace {...face} size={300} trackWhileMounted>
-      {state === 'closed' ? (
+      {state === 'scream' ? (
+        <>
+          <ExpressionArt eyes='wide' brows='worried' mouth='none' />
+          <ellipse cy='21' rx='6' ry='7' fill={ink} />
+        </>
+      ) : state === 'closed' ? (
         <g fill='none' stroke={ink} strokeWidth={3.5} strokeLinecap='round' strokeLinejoin='round'>
           <path d='M-17 -6L-4 0L-17 5M17 -6L4 0L17 5' />
           <path d='M-6 17Q0 22 6 17' strokeWidth={2.5} />
