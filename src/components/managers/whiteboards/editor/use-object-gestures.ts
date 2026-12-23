@@ -12,6 +12,7 @@ import {
   hiddenContents,
   outline,
   turnPoint,
+  turns,
   withChildren,
 } from '../model/objects';
 import { textSize } from '../model/text';
@@ -43,6 +44,10 @@ const snap = (degrees: number, coarse: boolean) => {
 const norm = (degrees: number) => (((degrees % 360) + 540) % 360) - 180;
 const angle = (p: Point, c: Point) => (Math.atan2(p.y - c.y, p.x - c.x) * 180) / Math.PI;
 
+/** The type grows with the box, as a FigJam sticky's and text's do from a corner. */
+const scaleType = (o: BoardObject, next: BoardObject) =>
+  withFontSize(next, Math.round(textSize(o) * (next.width / o.width) * 10) / 10);
+
 /**
  * One object resized from a handle in its own, possibly turned, frame. FigJam's per-kind rules:
  * text sides set the wrap width and corners scale the type, a sticky scales with its text,
@@ -52,9 +57,6 @@ function resizeOne(o: BoardObject, corner: Handle, dx: number, dy: number, shift
   const turned = o.rotation ?? 0;
   const local = turnPoint({ x: dx, y: dy }, { x: 0, y: 0 }, -turned);
   const side = corner.length === 1;
-  // A lone picture's side crops it; the picture itself stays put.
-  if (o.kind === 'image' && side)
-    return { ...o, ...cropTo(resizeCrop(o, fullImage(o), corner, local.x, local.y), fullImage(o)) };
   if (o.kind === 'text' && side && (corner === 'n' || corner === 's')) return o;
   const uniform =
     shift ||
@@ -62,11 +64,15 @@ function resizeOne(o: BoardObject, corner: Handle, dx: number, dy: number, shift
     o.kind === 'stamp' ||
     (o.kind === 'text' && !side) ||
     (o.kind === 'image' && !side);
-  const r = resizeFrame(o, corner, local.x, local.y, uniform);
-  let next: BoardObject = { ...o, ...r };
-  if ((o.kind === 'text' && !side) || o.kind === 'sticky')
-    next = withFontSize(next, Math.round(textSize(o) * (r.width / o.width) * 10) / 10);
-  else if (o.kind === 'text') next = { ...next, height: fittedHeight(next) };
+  let next: BoardObject;
+  if (o.kind === 'image' && side) {
+    // A lone picture's side crops it; the picture itself stays put.
+    next = { ...o, ...cropTo(resizeCrop(o, fullImage(o), corner, local.x, local.y), fullImage(o)) };
+  } else {
+    next = { ...o, ...resizeFrame(o, corner, local.x, local.y, uniform) };
+    if ((o.kind === 'text' && !side) || o.kind === 'sticky') next = scaleType(o, next);
+    else if (o.kind === 'text') next = { ...next, height: fittedHeight(next) };
+  }
   // The handle's opposite stays put on the board: move the centre along the turned frame.
   const moved = turnPoint(
     { x: centre(next).x - centre(o).x, y: centre(next).y - centre(o).y },
@@ -179,7 +185,8 @@ export function useObjectGestures(
       return g.base.map((o) => {
         if (!g.ids.has(o.id)) return o;
         const at = turnPoint(centre(o), c, by);
-        const rotation = norm((o.rotation ?? 0) + by) || undefined;
+        // FigJam carries a sticky in a turned set round the middle but keeps it square.
+        const rotation = turns(o) ? norm((o.rotation ?? 0) + by) || undefined : o.rotation;
         return { ...o, x: at.x - o.width / 2, y: at.y - o.height / 2, rotation };
       });
     }
@@ -202,13 +209,14 @@ export function useObjectGestures(
       const c = centre(o);
       const width = Math.max(32, o.width * sx),
         height = Math.max(32, o.height * sy);
-      return {
+      const scaled = {
         ...o,
         x: r.x + (c.x - f.x) * sx - width / 2,
         y: r.y + (c.y - f.y) * sy - height / 2,
         width,
         height,
       };
+      return o.kind === 'sticky' ? scaleType(o, scaled) : scaled;
     });
     return next;
   }

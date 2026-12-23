@@ -186,14 +186,15 @@ export function Canvas({
   const frame = useMemo(() => bounds(selection), [selection]);
   const movableFrame = useMemo(() => bounds(selection.filter((o) => !o.locked)), [selection]);
   // Handles: a lone turned object gets its own turned box; a set gets the board-aligned one.
-  // FigJam turns only when every movable object in the selection can turn.
   const movable = selection.filter((o) => !o.locked);
   const turnedHandles = movable.length === 1 && movable[0].rotation ? movable[0] : undefined;
   // A lone connector has no box in FigJam: it is reshaped by its ends.
   const loneConnector =
     movable.length === 1 && movable[0].kind === 'drawing' && isConnector(movable[0].drawing);
   const handleFrame = loneConnector ? null : turnedHandles ?? movableFrame;
-  const canTurn = movable.length > 0 && movable.every(turns);
+  // FigJam turns a set when anything in it turns; the rest is carried round square to the board.
+  // A section is left out: its contents would stay behind.
+  const canTurn = movable.some(turns) && !movable.some((o) => o.kind === 'section');
   const cam = useCamera(viewport, allBounds, frame, writable);
   const viewCenter = () =>
     screenToWorld(cam.camera, { x: cam.size.width / 2, y: cam.size.height / 2 });
