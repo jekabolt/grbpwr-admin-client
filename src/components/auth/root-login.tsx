@@ -8,6 +8,7 @@ import { isRefusal } from './api-error';
 import { AccountForm, type AccountEmail } from './account-form';
 import { type DeletedLogin, deletedLoginOf } from './deleted-login';
 import { DeletedAccount } from './restore';
+import { useGuest } from './password-mascot';
 import { SheetSubmit } from './sheet';
 
 /**
@@ -16,6 +17,7 @@ import { SheetSubmit } from './sheet';
  */
 export function RootLogin({ email, onSignedIn }: { email: AccountEmail; onSignedIn: () => void }) {
   const navigate = useNavigate();
+  const guest = useGuest();
   // a provider sign-in that came back with an error lands here with its word
   const { state } = useLocation() as { state: { note?: string } | null };
   const [password, setPassword] = useState('');
@@ -63,6 +65,7 @@ export function RootLogin({ email, onSignedIn }: { email: AccountEmail; onSigned
   return (
     <AccountForm
       mode='login'
+      guest={guest}
       email={email}
       password={password}
       note={note}

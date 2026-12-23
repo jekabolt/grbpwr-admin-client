@@ -35,6 +35,8 @@ import { ROUTES } from 'constants/routes';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AddDoor,
+  PLACEHOLDER_SURFACE,
+  placeholderClass,
   Button,
   GroupLabel,
   HeaderWarnings,
@@ -1066,13 +1068,20 @@ export function BomField({
         style={{
           width: TILE,
           height: TILE,
+          ...(empty && PLACEHOLDER_SURFACE),
           backgroundColor: !empty && !url && fill ? fill : undefined,
         }}
       >
         {empty ? (
           <>
             <TrimPictogram kind={slotPictogram(l)} className='size-16 text-textColor opacity-15' />
-            {!hold.held && <span className='text-micro uppercase tracking-label'>+ material</span>}
+            {!hold.held && (
+              <span
+                className={cn(placeholderClass({ part: 'plate' }), 'text-micro tracking-label')}
+              >
+                + material
+              </span>
+            )}
           </>
         ) : url ? (
           <img src={url} alt={m?.name || role} className='size-full object-cover' />

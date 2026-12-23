@@ -1,7 +1,7 @@
 import { useDroppable } from '@dnd-kit/core';
 import { cn } from 'lib/utility';
 import { Fragment } from 'react';
-import { AddDoor, BoardColumn as BoardLane, BoardEmpty } from 'ui';
+import { AddDoor, BoardColumn as BoardLane, BoardEmpty, Placeholder } from 'ui';
 import { Task, TaskStatus } from '../api/types';
 import { STATUS_LABEL } from '../utils/meta';
 import type { DropSlot } from './board-drag';
@@ -26,7 +26,7 @@ function DropGap({ open, height }: { open: boolean; height: number }) {
         open ? 'opacity-100' : '-mt-1.5 opacity-0',
       )}
     >
-      <div className='h-full border border-dashed border-textColor bg-bgColor' />
+      <Placeholder dashed className='h-full border-textColor' />
     </div>
   );
 }
@@ -112,10 +112,7 @@ export function BoardColumn({
               <BoardEmpty className='flex flex-1 items-center justify-center sm:hidden'>
                 empty
               </BoardEmpty>
-              <AddDoor
-                className='hidden flex-1 justify-center sm:flex'
-                onClick={() => onAdd(status)}
-              >
+              <AddDoor shape='tile' className='hidden flex-1 sm:flex' onClick={() => onAdd(status)}>
                 task
               </AddDoor>
             </>

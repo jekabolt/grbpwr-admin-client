@@ -1,4 +1,6 @@
 import { cn } from 'lib/utility';
+import { PLACEHOLDER_SURFACE } from './placeholder';
+
 /**
  * A garment drawing with numbered/lettered markers on it. Shared by the sketch
  * gallery, the construction assembly map, the piece diagram and the labels garment
@@ -21,14 +23,7 @@ export function Canvas({
 }) {
   return (
     <div
-      style={
-        src
-          ? undefined
-          : {
-              backgroundImage:
-                'repeating-linear-gradient(45deg,#f7f7f7,#f7f7f7 7px,#f0f0f0 7px,#f0f0f0 14px)',
-            }
-      }
+      style={src ? undefined : PLACEHOLDER_SURFACE}
       className={cn(
         'relative border border-borderColor bg-bgColor',
         aspect === '3/4' ? 'aspect-[3/4]' : 'aspect-[4/3]',

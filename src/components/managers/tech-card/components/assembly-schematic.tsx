@@ -2,7 +2,7 @@ import { cn } from 'lib/utility';
 import { unitDisplayName } from 'lib/assembly-unit-name';
 import { refuseGesture } from './refuse-gesture';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Chip, ChipRow, ConfirmationModal, Text } from 'ui';
+import { Chip, ChipRow, ConfirmationModal, Placeholder, Text } from 'ui';
 
 import type { AssemblyBlock } from './assembly-blocks';
 import type { AssemblyResult, AssemblyStep } from './assembly-frontier';
@@ -700,15 +700,21 @@ export function AssemblySchematic({
     // на карточке НЕТ ДЕТАЛЕЙ. До Ф7 сюда попадала и размеченная деталями карточка без единого
     // узла, то есть экран говорил «нечего рисовать» ровно тогда, когда рисовать было что.
     return (
-      <div className='flex flex-col items-center gap-1 border border-dashed border-borderColor px-3 py-8 text-center'>
-        <Text size='micro' variant='label'>
-          no pieces yet — the schematic has nothing to draw
-        </Text>
-        <Text size='micro' variant='label'>
-          pieces come from the patterns; they show up here as tiles, and the assembly starts from
-          them
-        </Text>
-      </div>
+      <Placeholder
+        dashed
+        className='px-3 py-8 text-center'
+        label={
+          <span className='flex flex-col items-center gap-1'>
+            <Text size='micro' component='span' variant='label'>
+              no pieces yet — the schematic has nothing to draw
+            </Text>
+            <Text size='micro' component='span' variant='label'>
+              pieces come from the patterns; they show up here as tiles, and the assembly starts
+              from them
+            </Text>
+          </span>
+        }
+      />
     );
   }
 

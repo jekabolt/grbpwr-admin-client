@@ -163,8 +163,13 @@ export function ShirtArtworkPanel({
           </div>
         </div>
       ) : (
-        <AddDoor disabled={disabled} onClick={() => inputRef.current?.click()}>
-          Upload PNG
+        <AddDoor
+          shape='tile'
+          className='w-full py-3'
+          disabled={disabled}
+          onClick={() => inputRef.current?.click()}
+        >
+          upload PNG
         </AddDoor>
       )}
       {artwork.status === 'loading' || artwork.status === 'saving' ? (

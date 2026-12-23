@@ -120,9 +120,8 @@ export function TaskChecklist({
       </ul>
       {canWrite && !adding && (
         <AddDoor
-          shape='row'
-          lowercase
-          className={cn('min-h-11 py-0 sm:min-h-8', total > 0 && 'mt-1.5')}
+          shape='tile'
+          className={cn('min-h-11 w-full sm:min-h-8', total > 0 && 'mt-1.5')}
           onClick={() => setAdding(true)}
         >
           item

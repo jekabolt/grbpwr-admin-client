@@ -430,7 +430,7 @@ function TaskAddSlot({
 
   if (!open) {
     return (
-      <AddDoor shape='tile' lowercase className='min-h-16 w-full' onClick={() => setOpen(true)}>
+      <AddDoor shape='tile' className='min-h-16 w-full' onClick={() => setOpen(true)}>
         {noun}
       </AddDoor>
     );

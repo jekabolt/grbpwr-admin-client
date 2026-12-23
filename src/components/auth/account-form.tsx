@@ -1,5 +1,5 @@
 import { EntryPage } from 'components/public-site/entry-page';
-import { type ChangeEvent, type ReactNode, useState } from 'react';
+import { type ChangeEvent, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
 import { Button } from 'ui';
 import { type Guest, PasswordMascot } from './password-mascot';
@@ -24,7 +24,7 @@ export function AccountForm({
   children,
 }: {
   mode: 'login' | 'signup';
-  guest?: Guest;
+  guest: Guest;
   email: AccountEmail;
   password: string;
   onPasswordChange: (password: string) => void;
@@ -35,8 +35,41 @@ export function AccountForm({
   children: ReactNode;
 }) {
   const signup = mode === 'signup';
-  const [active, setActive] = useState(false);
   const [shown, setShown] = useState(false);
+  const [phase, setPhase] = useState<'away' | 'here' | 'falling'>('away');
+  const stage = useRef<HTMLDivElement>(null);
+  const leaving = phase === 'falling';
+
+  useLayoutEffect(() => {
+    if (phase === 'here' && stage.current) {
+      // In the stacked layout, reveal the plate only if the password stays in view.
+      const plate = stage.current.getBoundingClientRect();
+      const field = document.activeElement?.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const top = viewport?.offsetTop ?? 0;
+      const overflow = plate.bottom - top - (viewport?.height ?? window.innerHeight);
+      if (field && plate.top >= field.bottom && overflow > 0 && field.top - overflow > top + 64) {
+        window.scrollBy({ top: overflow, behavior: 'instant' });
+      }
+    }
+    if (phase !== 'falling') return;
+    // Reduced motion has no exit animation.
+    const fall = stage.current?.firstElementChild
+      ?.getAnimations()
+      .find((a) => 'animationName' in a && a.animationName === 'lk-guest-fall');
+    if (!fall) {
+      setPhase('away');
+      return;
+    }
+    let cancelled = false;
+    const finish = () => {
+      if (!cancelled) setPhase('away');
+    };
+    void fall.finished.then(finish, finish);
+    return () => {
+      cancelled = true;
+    };
+  }, [phase]);
   return (
     <EntryPage mode={mode} switchMode>
       <SheetForm note={note} onSubmit={onSubmit}>
@@ -60,13 +93,13 @@ export function AccountForm({
           </label>
           <div
             className='lk-password'
-            onFocus={() => setActive(true)}
+            onFocus={() => setPhase('here')}
             onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget)) setActive(false);
+              if (!e.currentTarget.contains(e.relatedTarget)) setPhase('falling');
             }}
           >
             <PasswordInput
-              onVisibilityChange={signup ? setShown : undefined}
+              onVisibilityChange={setShown}
               value={password}
               autoComplete={signup ? 'new-password' : 'current-password'}
               placeholder={signup ? 'password (8+ characters)' : 'password'}
@@ -75,17 +108,23 @@ export function AccountForm({
               onChange={onPasswordChange}
               onForgot={onForgot}
             />
-            {guest && active && (
-              <Button
-                type='button'
-                className='lk-shuffle-guest'
-                aria-label='shuffle monster'
-                title='shuffle monster'
-                onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
-                onClick={guest.shuffle}
-              >
-                <PasswordMascot id={guest.id} state={shown ? 'closed' : 'peek'} />
-              </Button>
+            {phase !== 'away' && (
+              <div ref={stage} className='lk-guest-stage' inert={leaving}>
+                <Button
+                  type='button'
+                  variant={null}
+                  className='lk-shuffle-guest'
+                  aria-label='shuffle monster'
+                  title='shuffle monster'
+                  onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
+                  onClick={guest.shuffle}
+                >
+                  <PasswordMascot
+                    id={guest.id}
+                    state={leaving ? 'scream' : shown ? 'closed' : 'peek'}
+                  />
+                </Button>
+              </div>
             )}
           </div>
         </div>

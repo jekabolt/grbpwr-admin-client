@@ -1,4 +1,4 @@
-import { Tile, Tiles } from 'ui';
+import { Placeholder, Tile, Tiles } from 'ui';
 
 /**
  * ПЛИТКА-ПРИГЛАШЕНИЕ В ПРОЕКТЕ.
@@ -26,9 +26,11 @@ export function AddFilesTile({ label, onClick }: { label: string; onClick: () =>
         title='pick files that are already in the library'
         onClick={onClick}
         media={
-          <div className='flex aspect-square w-full items-center justify-center bg-pageBg text-2xl leading-none text-labelColor'>
-            +
-          </div>
+          <Placeholder
+            aspect='square'
+            label='+'
+            className='w-full border-0 text-2xl leading-none'
+          />
         }
       />
     </Tiles>

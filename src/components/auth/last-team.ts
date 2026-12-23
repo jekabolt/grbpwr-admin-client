@@ -21,10 +21,13 @@ export function lastTeam(): string {
 }
 
 export function destination(teams: TeamRef[], created: string, last: string): string {
-  const preferred = created || (teams.length === 1 ? teams[0]?.slug : last);
-  if (!preferred || !isWorkspaceAddress(preferred)) return '';
-  const team = teams.find((t) => t.slug === preferred);
-  return team?.ready && !team.awaitingApproval ? preferred : '';
+  const ready = teams.filter(
+    (t) => t.ready && !t.awaitingApproval && t.slug && isWorkspaceAddress(t.slug),
+  );
+  // A just-created workspace can be waiting for approval. Keep its status
+  // visible instead of sending the creator back to an older workspace.
+  const preferred = created || (ready.length === 1 ? ready[0].slug : last);
+  return ready.find((t) => t.slug === preferred)?.slug ?? '';
 }
 
 export function newWorkspacePath(): string {

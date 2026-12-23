@@ -1,9 +1,7 @@
 import { AvatarPreview } from 'components/people/avatar-preview';
 import { monsterPNG, savedMonster, rememberMonster } from 'components/people/monster-image';
-import { monster } from 'components/people/monsters';
-import { patternFor } from 'components/people/patterns';
-import { PatternFace } from 'components/people/pattern-face';
-import { MonsterPicker } from './monster-picker';
+import { AvatarPicker, useAvatarChoices } from 'components/people/avatar-picker';
+import { usePictureDoor } from 'components/managers/library/picker/picture-door';
 import { useQueryClient } from '@tanstack/react-query';
 import { authService } from 'api/api';
 import { readAuthToken } from 'api/auth-headers';
@@ -22,7 +20,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Avatar, Close, Input, useDoneFlash } from 'ui';
+import { Button, Input, useDoneFlash } from 'ui';
 import {
   type NameField,
   type Names,
@@ -50,64 +48,6 @@ const namesOf = (p: MyProfile, handle: string): Names => ({
   username: p.publicUsername || handle,
 });
 
-function AvatarRow({
-  profile,
-  handle,
-  src,
-  selected,
-  pending,
-  onReset,
-  onRemove,
-}: {
-  profile: MyProfile;
-  handle: string;
-  src: string;
-  selected?: number;
-  pending: boolean;
-  onReset: () => void;
-  onRemove: () => void;
-}) {
-  const displayName = [profile.firstName, profile.lastName].filter(Boolean).join(' ');
-  const identity = profile.publicUsername || handle || profile.email || 'me';
-  const id = selected ?? savedMonster(src);
-  const photo = src && id === undefined;
-  const action = selected !== undefined ? 'reset preview' : 'remove avatar';
-  return (
-    <div className='flex w-full items-center gap-4 max-[22.5rem]:gap-3'>
-      <div className='group relative flex size-26 shrink-0 items-center justify-center max-[22.5rem]:size-22 [&>*]:max-h-full [&>*]:max-w-full [&_svg]:max-h-full [&_svg]:max-w-full'>
-        {photo ? (
-          <Avatar src={src} name={identity} size={104} />
-        ) : (
-          <PatternFace {...(id === undefined ? patternFor(identity) : monster(id))} size={104} />
-        )}
-        {(src || selected !== undefined) && (
-          <Close
-            size='sm'
-            type='button'
-            aria-label={action}
-            title={action}
-            className='absolute top-0 right-0 size-5 bg-bgColor text-reading hover:bg-textColor hover:text-bgColor hover:no-underline motion-safe:transition-opacity [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover:!opacity-100 focus-visible:!opacity-100'
-            disabled={pending}
-            onClick={selected !== undefined ? onReset : onRemove}
-          />
-        )}
-      </div>
-      <div className='flex min-w-0 flex-1 flex-col gap-1'>
-        <span className='truncate font-bold'>
-          {displayName || (identity.includes('@') ? identity : '@' + identity)}
-        </span>
-        <span className='truncate text-labelColor'>
-          {selected !== undefined
-            ? 'avatar preview'
-            : displayName && !identity.includes('@')
-              ? '@' + identity
-              : 'current avatar'}
-        </span>
-      </div>
-    </div>
-  );
-}
-
 export function ProfileIdentity({
   active,
   profile,
@@ -125,7 +65,7 @@ export function ProfileIdentity({
 }) {
   const qc = useQueryClient();
   const preview = useContext(AvatarPreview);
-  const [selected, select] = useState<number>();
+  const { cards, selected, select, accept } = useAvatarChoices(true);
   const [pending, setPending] = useState(false);
   const portrait = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -276,19 +216,37 @@ export function ProfileIdentity({
     },
   });
 
+  const shownAvatar = pic ?? profile.avatarUrl ?? '';
+  const pick = (id?: number) => {
+    select(id);
+    setNotes((n) => ({ ...n, avatar: '' }));
+  };
+  const door = usePictureDoor({
+    label: 'avatar',
+    enabled: active && !pending,
+    onPicked: ({ base64, preview }) => {
+      pick();
+      setPic(preview);
+      setSentPic(base64);
+      void queue.current!.avatar(base64);
+    },
+    onBad: () => setNotes((n) => ({ ...n, avatar: 'bad avatar' })),
+  });
+
   const saveMonster = async () => {
     const svg = portrait.current?.querySelector('svg.pattern-face');
     if (pending || selected === undefined || !(svg instanceof SVGSVGElement)) return;
     setPending(true);
     setNotes((n) => ({ ...n, avatar: '' }));
     try {
+      const previous = savedMonster(shownAvatar);
       const png = await monsterPNG(svg);
       if (!live.current) return;
       setSentPic(png);
       const outcome = await queue.current!.avatar(png, selected);
       if (outcome?.ok) {
         setPic(undefined);
-        select(undefined);
+        accept(previous);
       } else if (!outcome || outcome.dropped) {
         setNotes((n) => ({ ...n, avatar: 'try again' }));
       }
@@ -298,50 +256,61 @@ export function ProfileIdentity({
       setPending(false);
     }
   };
-  const shownAvatar = pic ?? profile.avatarUrl ?? '';
+  const saved =
+    selected === undefined && flashes.avatar.on && queue.current.avatarSavedShown(sentPic);
 
   return (
     <>
-      <div className='flex flex-col gap-3'>
-        <div ref={portrait}>
-          <AvatarRow
-            profile={profile}
-            selected={selected}
-            handle={handle}
-            pending={pending}
-            onReset={() => select(undefined)}
-            src={shownAvatar}
-            onRemove={() => {
-              setNotes((n) => ({ ...n, avatar: '' }));
-              setPic('');
-              setSentPic('');
-              void queue.current!.avatar('');
-            }}
-          />
-          {notes.avatar && <Note bad>{notes.avatar}</Note>}
-        </div>
-        <MonsterPicker
-          active={active}
-          bad={!!notes.avatar}
-          onPick={(base64, p) => {
-            setNotes((n) => ({ ...n, avatar: '' }));
-            select(undefined);
-            setPic(p);
-            setSentPic(base64);
-            void queue.current!.avatar(base64);
-          }}
-          onBad={() => setNotes((n) => ({ ...n, avatar: 'bad avatar' }))}
+      <div className='relative mx-auto flex w-full max-w-[32.625rem] flex-col gap-3'>
+        <AvatarPicker
+          portrait={portrait}
+          identity={profile.publicUsername || handle || profile.email || 'me'}
+          src={shownAvatar}
+          cards={cards}
           selected={selected}
-          saved={
-            selected === undefined && flashes.avatar.on && queue.current.avatarSavedShown(sentPic)
-          }
-          pending={pending}
-          onSelect={(id) => {
-            select(id);
+          disabled={!active || pending || door.busy}
+          bad={!!notes.avatar}
+          onSelect={pick}
+          onPick={door.pickFile}
+          onUpload={door.library ? door.open : undefined}
+          removeLabel='remove avatar'
+          onRemove={() => {
             setNotes((n) => ({ ...n, avatar: '' }));
+            setPic('');
+            setSentPic('');
+            void queue.current!.avatar('');
           }}
-          onSave={() => void saveMonster()}
         />
+        {door.window}
+        {selected !== undefined && (
+          <div className='grid grid-cols-2 gap-2'>
+            <Button
+              variant='secondary'
+              className='h-11 md:h-9'
+              disabled={pending || door.busy}
+              onClick={() => pick()}
+            >
+              cancel
+            </Button>
+            <Button
+              variant='main'
+              className='h-11 md:h-9'
+              disabled={pending || door.busy}
+              onClick={() => void saveMonster()}
+            >
+              {pending ? 'saving…' : 'save avatar'}
+            </Button>
+          </div>
+        )}
+        {notes.avatar ? (
+          <Note bad>{notes.avatar}</Note>
+        ) : (
+          saved && (
+            <span role='status' className='absolute top-0 right-0'>
+              <Note>saved</Note>
+            </span>
+          )
+        )}
       </div>
       <div className='mt-5 flex min-w-0 flex-col'>
         {/* A text field names itself by its placeholder: no label beside it. */}

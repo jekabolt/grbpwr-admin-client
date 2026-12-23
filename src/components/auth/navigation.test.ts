@@ -19,6 +19,18 @@ it('prefers creation, then the only workspace or last open membership', () => {
   expect(destination([team('studio-b', true, true)], '', '')).toBe('');
 });
 
+it('counts only workspaces that can be opened and keeps a pending creation visible', () => {
+  const ready = team('studio-a');
+  const preparing = team('studio-b', false);
+  const review = team('studio-c', false, true);
+  expect(destination([ready, preparing, review], '', 'studio-c')).toBe('studio-a');
+  expect(destination([ready, review], 'studio-c', 'studio-a')).toBe('');
+  expect(destination([preparing, review], '', 'studio-b')).toBe('');
+  expect(destination([ready, team('studio-d'), review], '', 'studio-c')).toBe('');
+  expect(destination([team('login')], '', 'login')).toBe('');
+  expect(destination([], '', 'studio-a')).toBe('');
+});
+
 it('cancels to the exact workspace path and refuses off-site and account returns', () => {
   vi.stubGlobal('window', {
     location: { pathname: '/studio-a/tasks', search: '?x=1', hash: '#today' },

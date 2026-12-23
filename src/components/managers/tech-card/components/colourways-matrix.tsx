@@ -21,6 +21,8 @@ import { useFormContext, useWatch } from 'react-hook-form';
 import { useSearchParams } from 'react-router-dom';
 import {
   AddDoor,
+  PLACEHOLDER_SURFACE,
+  placeholderClass,
   Button,
   Chip,
   ChipRow,
@@ -826,13 +828,16 @@ function MaterialCell({
       style={{
         width: TILE,
         height: TILE,
+        ...(empty && PLACEHOLDER_SURFACE),
         backgroundColor: !empty && !url && fill ? fill : undefined,
       }}
     >
       {empty ? (
         <>
           <TrimPictogram kind={slotPictogram(slot)} className='size-16 text-textColor opacity-15' />
-          <span className='text-micro uppercase tracking-label'>+ material</span>
+          <span className={cn(placeholderClass({ part: 'plate' }), 'text-micro tracking-label')}>
+            + material
+          </span>
         </>
       ) : url ? (
         <img src={url} alt={name} className='size-full object-cover' />

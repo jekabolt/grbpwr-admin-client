@@ -14,7 +14,7 @@ import { useResolvedMediaQuery } from 'components/managers/media/utils/useMediaQ
 import { techCardKeys } from 'components/managers/tech-cards/components/useTechCardQuery';
 import { cn } from 'lib/utility';
 import { useEffect, useMemo, useState } from 'react';
-import { Button, Chip, HeaderWarnings, Section } from 'ui';
+import { Button, Chip, HeaderWarnings, PLACEHOLDER_SURFACE, placeholderClass, Section } from 'ui';
 import { readColorwayVersion } from './colorway-version';
 import { colorwayTitle, colourwayName, colourwaySwatchHex } from './colourways-matrix';
 import { COMMIT_ORDER, useTechCardStaging } from './useTechCardStaging';
@@ -386,13 +386,21 @@ function Square({
       className={cn(
         'relative block border border-borderColor',
         interactive && 'group-hover:border-textColor group-focus-visible:border-textColor',
-        dashed &&
-          'flex flex-col items-center justify-center border-dashed text-micro uppercase tracking-label text-labelColor',
+        dashed && placeholderClass({ dashed: true }),
       )}
-      style={{ width: SQ, height: SQ, backgroundColor: !url ? hex : undefined }}
+      style={{
+        width: SQ,
+        height: SQ,
+        backgroundColor: !url ? hex : undefined,
+        ...(dashed && PLACEHOLDER_SURFACE),
+      }}
     >
       {url && <img src={url} alt='' className='h-full w-full object-cover' />}
-      {children}
+      {dashed && children ? (
+        <span className={placeholderClass({ part: 'plate' })}>{children}</span>
+      ) : (
+        children
+      )}
       {caption && (
         <span className='absolute inset-x-0 -bottom-4 text-left text-nano uppercase tracking-label text-labelColor'>
           {caption}

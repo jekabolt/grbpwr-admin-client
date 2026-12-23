@@ -2,7 +2,7 @@ import { cn } from 'lib/utility';
 import type { JSX, ReactNode } from 'react';
 import { ANNOTATION_EDITOR_H } from 'components/managers/tech-card/annotation/editor';
 import { AnnotationToolbar } from 'components/managers/tech-card/annotation/toolbar';
-import { Text } from 'ui';
+import { Placeholder, Text } from 'ui';
 
 /**
  * ПОЛОСА УКАЗАНИЙ — `annStripHtml` прототипа (`proto.html:2800`), ровно две половины:
@@ -90,11 +90,11 @@ export function AnnotationStrip({
       {!inert && (
         <div className='shrink-0 overflow-hidden' style={{ height: ANNOTATION_EDITOR_H }}>
           {editor ?? (
-            <div className='flex h-full items-center border border-dashed border-borderColor px-1.5'>
-              <Text size='micro' variant='label' component='span'>
-                {emptyHint ?? DEFAULT_EMPTY}
-              </Text>
-            </div>
+            <Placeholder
+              dashed
+              className='h-full px-1.5 text-center'
+              label={emptyHint ?? DEFAULT_EMPTY}
+            />
           )}
         </div>
       )}

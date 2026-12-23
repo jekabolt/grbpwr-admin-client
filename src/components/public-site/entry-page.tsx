@@ -1,5 +1,6 @@
 import { type ReactNode } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useSearchParams } from 'react-router-dom';
+import { Button } from 'ui';
 
 import contours from './shirt-contours.json';
 import { SleeveWalk } from './sleeve-walk';
@@ -38,51 +39,86 @@ const pages = {
 export function EntryPage({
   mode,
   title,
+  onBack,
   accountAction,
+  firstWorkspace,
   mascot,
   switchMode,
   children,
 }: {
   mode: keyof typeof pages;
   title?: string;
+  onBack?: () => void;
   accountAction?: ReactNode;
+  firstWorkspace?: boolean;
   mascot?: ReactNode;
   switchMode?: boolean;
   children: ReactNode;
 }) {
   const page = pages[mode];
-  const backInHeading = mode === 'reset' || mode === 'confirm';
+  const [params] = useSearchParams();
+  // Carry only the explicit motion preview between the two beta forms.
+  const preview =
+    switchMode &&
+    params.get('motion') === 'preview' &&
+    window.location.hostname === 'beta.lekalo.studio'
+      ? '?motion=preview'
+      : '';
+  const backInHeading = !!onBack || mode === 'reset' || mode === 'confirm';
   return (
     <main className='lk-entry' aria-labelledby='lk-entry-title'>
-      <div className='lk-entry-layout'>
-        <div className='lk-entry-content' data-mode={mode} data-switch-mode={switchMode}>
+      <div
+        className='lk-entry-layout'
+        data-preview-motion={import.meta.env.DEV || !!preview || undefined}
+      >
+        <div
+          className='lk-entry-content'
+          data-mode={mode}
+          data-switch-mode={switchMode}
+          data-heading-back={backInHeading || undefined}
+        >
           <div className='lk-entry-heading'>
             <h1 id='lk-entry-title' className={switchMode ? 'sr-only' : undefined}>
               {switchMode && mode === 'signup' ? 'sign up' : title ?? page.title}
             </h1>
-            {backInHeading && (
-              <Link className='lk-entry-back' to={page.otherPath}>
-                <span aria-hidden='true'>←</span> {page.otherLabel}
-              </Link>
+            {onBack ? (
+              <Button type='button' className='lk-entry-back' onClick={onBack}>
+                <span aria-hidden='true'>←</span> back
+              </Button>
+            ) : (
+              backInHeading && (
+                <Link className='lk-entry-back' to={page.otherPath}>
+                  <span aria-hidden='true'>←</span> {page.otherLabel}
+                </Link>
+              )
             )}
             {switchMode && (
               <nav className='lk-entry-modes' aria-label='Account access'>
-                <NavLink to='/login'>log in</NavLink>
-                <NavLink to='/signup'>sign up</NavLink>
+                <NavLink to={`/login${preview}`}>log in</NavLink>
+                <NavLink to={`/signup${preview}`}>sign up</NavLink>
               </nav>
             )}
           </div>
           {children}
           {!switchMode && !backInHeading && (
             <div className='lk-entry-alternate'>
-              <Link to={page.otherPath}>{page.otherLabel}</Link>
+              {firstWorkspace ? (
+                <Link to='/me'>my profile</Link>
+              ) : (
+                <Link to={page.otherPath}>{page.otherLabel}</Link>
+              )}
               {accountAction}
             </div>
           )}
         </div>
         <div className='lk-entry-plate'>
-          {switchMode ? <SleeveWalk /> : <PatternPlate />}
-          {mascot}
+          {mascot ? (
+            <div className='lk-entry-guest'>{mascot}</div>
+          ) : switchMode ? (
+            <SleeveWalk />
+          ) : (
+            <PatternPlate />
+          )}
         </div>
       </div>
     </main>

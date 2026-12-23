@@ -26,6 +26,7 @@ import {
   ChipRow,
   Close,
   Pill,
+  Placeholder,
   PLACEHOLDER_SURFACE,
   placeholderClass,
   Text,
@@ -816,13 +817,11 @@ export function FocusedAnnotator({
             {renderEditor(selected, { close: () => setSelected(null), arrows })}
           </EditorPanel>
         ) : (
-          <div className='flex h-full items-center border border-dashed border-borderColor px-1.5'>
-            <Text size='micro' variant='label' component='span'>
-              {zoomIndex != null
-                ? 'the callout is being edited in the zoomed view'
-                : 'no callout selected — click a note or a line on a frame · Backspace deletes it · Enter opens this editor'}
-            </Text>
-          </div>
+          <Placeholder dashed className='h-full px-1.5 text-center'>
+            {zoomIndex != null
+              ? 'the callout is being edited in the zoomed view'
+              : 'no callout selected — click a note or a line on a frame · Backspace deletes it · Enter opens this editor'}
+          </Placeholder>
         )}
       </div>
     ) : null;

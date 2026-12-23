@@ -535,8 +535,11 @@ implement this. Feature-local row helpers follow the same rule but are not primi
   `FoldCaret`.
 - **Numbers get numeric inputs.** Sizes and `width × height` are numeric inputs with a unit, one per
   dimension — never one free-text field.
-- **File slots are placeholders.** Picking a file is the dashed `Placeholder` / `AddDoor` tile with
-  its own drop target, never a bare underlined `CHOOSE FILE` link.
+- **Empty slots share one surface.** Use `Placeholder` for previews and `<AddDoor shape='tile'>`
+  for add tiles, including subtasks, blockers, photos and files. Both use the kit's hatch and label
+  plate automatically. Row and inline actions keep their plain background. Keep file slots
+  keyboard accessible and preserve their drop targets. Registration and settings share the solid
+  square `LogoPicker`.
 - **Badges stay inside their tile.** A warning on a tile fits the tile; it never overflows the
   frame.
 - **The output is visible.** If a block builds something that gets printed or sent to a factory

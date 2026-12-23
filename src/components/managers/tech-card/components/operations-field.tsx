@@ -36,6 +36,7 @@ import { ROUTES } from 'constants/routes';
 import { useParams, useSearchParams } from 'react-router-dom';
 import {
   AddDoor,
+  Placeholder,
   Accordion,
   Button,
   CalloutBox,
@@ -6275,7 +6276,9 @@ function OperationEditor({
           );
         })}
         <div className='size-18'>
-          <Tile dashed name='+ piece' onClick={onFlashPieces} className='justify-center' />
+          <AddDoor shape='tile' className='size-full' onClick={onFlashPieces}>
+            piece
+          </AddDoor>
         </div>
         {linkedMaterials.map((material) => {
           const lineKey = material.lineKey?.trim() ?? '';
@@ -6315,10 +6318,15 @@ function OperationEditor({
           <div className='h-18 w-24'>
             <Tile
               dashed
-              name={addingMaterial ? 'cancel' : '+ material'}
+              media={
+                <Placeholder
+                  className='flex-1 border-0'
+                  label={addingMaterial ? 'cancel' : '+ material'}
+                />
+              }
               pressed={addingMaterial}
               onClick={() => setAddingMaterial((open) => !open)}
-              className='justify-center'
+              className='p-0'
             />
           </div>
         )}

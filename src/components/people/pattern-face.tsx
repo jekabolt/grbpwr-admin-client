@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { followPointer } from './pattern-gaze';
+import { followPointer, followWhileMounted } from './pattern-gaze';
 import { patternInks, type Expression, type patternFor } from './patterns';
 import './pattern-face.css';
 
@@ -155,8 +155,13 @@ export function PatternFace({
   color,
   phase,
   size,
+  trackWhileMounted,
   children,
-}: ReturnType<typeof patternFor> & { size: number; children?: ReactNode }) {
+}: ReturnType<typeof patternFor> & {
+  size: number;
+  trackWhileMounted?: boolean;
+  children?: ReactNode;
+}) {
   const scale = size < 32 ? piece.scale * 1.06 : portraitScale(piece);
   return (
     <svg
@@ -171,7 +176,10 @@ export function PatternFace({
       <g className='pattern-body'>
         <g transform={`rotate(${piece.tilt} 50 50)`}>
           <path d={piece.cut} fill={color} />
-          <g ref={followPointer} transform={`translate(${piece.x} ${piece.y}) scale(${scale})`}>
+          <g
+            ref={trackWhileMounted ? followWhileMounted : followPointer}
+            transform={`translate(${piece.x} ${piece.y}) scale(${scale})`}
+          >
             <g className='pattern-expression'>
               {children ?? (
                 <ExpressionArt

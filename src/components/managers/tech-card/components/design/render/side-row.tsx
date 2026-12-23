@@ -8,7 +8,17 @@ import type {
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { cn } from 'lib/utility';
 import { useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
-import { AddDoor, Button, GroupLabel, Pill, Section, HeaderNote, Text } from 'ui';
+import {
+  AddDoor,
+  Button,
+  GroupLabel,
+  Pill,
+  placeholderClass,
+  PLACEHOLDER_SURFACE,
+  Section,
+  HeaderNote,
+  Text,
+} from 'ui';
 import { mediaFullToViewerItem } from 'components/shared/media-viewer/media-viewer';
 
 import { COLORWAY_NONE, refColorwayFor } from '../bench-kinds';
@@ -236,7 +246,7 @@ function EmptyBox({
   heightPx?: number;
 }): JSX.Element {
   const body = (
-    <>
+    <span className={cn(placeholderClass({ part: 'plate' }), 'flex flex-col items-center gap-0.5')}>
       {label ? (
         <Text size='micro' variant='uppercase' tracking='label' component='span'>
           {label}
@@ -246,14 +256,13 @@ function EmptyBox({
       <Text size='micro' variant='label' component='span' className='normal-case'>
         {hint}
       </Text>
-    </>
+    </span>
   );
   /* ⚠ РОСТ — ТОТ ЖЕ, ЧТО У ПЛИТЫ, И ЗАДАН ИНЛАЙНОМ. Владелец: «плейсхолдеры больше самих блоков
      тамбнейлов — сделай одинакового размера». `min-h-[96px] flex-1` растягивал коробку по соседу и
      давал разный рост в таблице и в ленте. Число живёт в `CELL_PX` один раз. */
-  const box =
-    'flex w-full flex-col items-center justify-center gap-0.5 border border-dashed border-borderColor bg-bgColor px-2 text-center';
-  const style = { height: heightPx };
+  const box = cn(placeholderClass({ dashed: true }), 'w-full px-2 text-center');
+  const style = { ...PLACEHOLDER_SURFACE, height: heightPx };
   if (onOpen) {
     return (
       <button

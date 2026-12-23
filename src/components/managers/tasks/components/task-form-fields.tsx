@@ -570,7 +570,11 @@ export function AttachField({
         open={addOpen}
         onOpenChange={openAdd}
         title={step ? step.label : 'add'}
-        trigger={<AddDoor className='min-h-11 w-full md:min-h-8'>add</AddDoor>}
+        trigger={
+          <AddDoor shape='tile' className='min-h-11 w-full md:min-h-8'>
+            add
+          </AddDoor>
+        }
       >
         {step ? (
           <div className='flex flex-col gap-2 px-4 pb-2 md:px-0'>

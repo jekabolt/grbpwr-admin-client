@@ -24,6 +24,8 @@ import {
   BackLink,
   Button,
   CalloutBox,
+  Placeholder,
+  placeholderClass,
   Section,
   SectionStack,
   Text,
@@ -262,11 +264,11 @@ export function TechCardImport() {
             {/* Дропзона — <div>, а не <button>: внутрь кладётся текст в две строки, а кнопка в
                 этой системе меряется по содержимому и ложится поверх соседей. Клавиатурный путь
                 закрыт отдельной кнопкой ниже, а не ролью на контейнере. */}
-            <div className='flex flex-col items-center justify-center gap-2.5 border border-dashed border-borderColor p-10'>
-              <Text variant='uppercase'>
+            <Placeholder dashed className='flex-col gap-2.5 p-10 text-center'>
+              <Text size='micro' variant='label' className={placeholderClass({ part: 'plate' })}>
                 {upload.isPending ? 'reading the archive…' : 'drop a .zip here'}
               </Text>
-              <Text size='micro' variant='label'>
+              <Text size='micro' variant='label' className={placeholderClass({ part: 'plate' })}>
                 {fileName || 'one archive, up to 256 MiB'}
               </Text>
               <Button
@@ -285,7 +287,7 @@ export function TechCardImport() {
                 className='hidden'
                 onChange={(e) => accept(e.target.files)}
               />
-            </div>
+            </Placeholder>
             {refusal && (
               <CalloutBox tone='error' className='mt-2.5'>
                 {refusal}
