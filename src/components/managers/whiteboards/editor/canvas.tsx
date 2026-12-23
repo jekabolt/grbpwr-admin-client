@@ -16,7 +16,7 @@ import { useNavigate } from 'react-router-dom';
 import { ROUTES } from 'constants/routes';
 import { notifyFailure } from 'components/shared/notify-failure';
 import { cn } from 'lib/utility';
-import { Button, Text } from 'ui';
+import { Button } from 'ui';
 import {
   gridStep,
   screenToWorld,
@@ -46,7 +46,6 @@ import {
   sectionDepth,
   centredIn,
   BoardObject,
-  colors,
   createObject,
   intersects,
   ObjectKind,
