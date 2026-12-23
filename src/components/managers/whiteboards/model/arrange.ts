@@ -1,4 +1,4 @@
-import { assignSections, bounds, type BoardObject } from './objects';
+import { assignSections, bounds, colors, type BoardObject } from './objects';
 
 export const arrangements = [
   'Align left',
@@ -57,11 +57,43 @@ export function arrange(items: BoardObject[], ids: Set<string>, action: Arrangem
     for (const o of unit.members) offsets.set(o.id, target - unit.frame[axis]);
   }
   const changed = new Set<string>();
+  const byId = new Map(items.map((o) => [o.id, o]));
+  // A section's contents, at any depth, move with it.
+  const offsetOf = (o: BoardObject | undefined, n = 0): number | undefined =>
+    !o || n > items.length
+      ? undefined
+      : offsets.get(o.id) ?? (o.sectionId ? offsetOf(byId.get(o.sectionId), n + 1) : undefined);
   const moved = items.map((o) => {
-    const delta = offsets.get(o.id) ?? (o.sectionId && offsets.get(o.sectionId));
+    const delta = offsetOf(o);
     if (!delta) return o;
     changed.add(o.id);
     return { ...o, [axis]: o[axis] + delta };
   });
   return changed.size ? assignSections(moved, changed) : items;
+}
+
+/** FigJam's Sort stickies by: a row per colour (palette order) or author, from the selection's corner. */
+export function sortStickies(items: BoardObject[], ids: Set<string>, by: 'color' | 'author') {
+  const notes = items.filter((o) => ids.has(o.id) && o.kind === 'sticky' && !o.locked);
+  const frame = bounds(notes);
+  if (!frame || notes.length < 2) return items;
+  const key = (o: BoardObject) => (by === 'color' ? o.color : o.author);
+  const order = by === 'color' ? Object.keys(colors) : notes.map(key).sort();
+  const rows = Map.groupBy(notes, key);
+  const gap = 24;
+  const at = new Map<string, { x: number; y: number }>();
+  let y = frame.y;
+  for (const name of [...rows.keys()].sort((a, b) => order.indexOf(a) - order.indexOf(b))) {
+    const row = rows.get(name)!;
+    let x = frame.x;
+    for (const o of row) {
+      at.set(o.id, { x, y });
+      x += o.width + gap;
+    }
+    y += Math.max(...row.map((o) => o.height)) + 2 * gap;
+  }
+  return assignSections(
+    items.map((o) => (at.has(o.id) ? { ...o, ...at.get(o.id) } : o)),
+    new Set(at.keys()),
+  );
 }

@@ -1,7 +1,7 @@
 import { useRef, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Textarea } from 'ui';
 import type { BoardObject } from '../model/objects';
-import { adjustMarks, toggleMark, linkUrl, type TextMark } from '../model/text';
+import { adjustMarks, toggleMark, linkUrl, textStyle, type TextMark } from '../model/text';
 import type { useObjectDocument } from './use-object-document';
 
 export function ObjectTextEditor({
@@ -46,7 +46,7 @@ export function ObjectTextEditor({
         name='object-text'
         aria-label='Object text'
         value={active.text}
-        style={{ color: active.textColor }}
+        style={{ ...textStyle(active), color: active.textColor, textAlign: active.alignment }}
         className='h-full min-h-0 resize-none border-0 bg-transparent p-0 text-reading'
         onBlur={close}
         onChange={(e: ChangeEvent<HTMLTextAreaElement>) => {

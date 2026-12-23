@@ -77,7 +77,9 @@ scripts/unnamed-count-probe.mjs
 scripts/version-skew-probe.mjs
 scripts/whiteboard-camera-probe.mjs
 scripts/whiteboard-objects-probe.mjs
+scripts/whiteboard-image-probe.mjs
 scripts/words-brief-probe.mjs
 scripts/work-picker-probe.mjs
 scripts/md-roundtrip-probe.mjs
 scripts/auth-address-proof-probe.mjs
+scripts/whiteboard-table-probe.mjs

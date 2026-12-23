@@ -1,40 +1,83 @@
 import { mindMapEdges, edgeInView } from '../model/mindmap';
-import { Appearance, ArrangeMenu } from './appearance';
-import { arrange, layoutUnits } from '../model/arrange';
-import { StackMenu } from './stack-menu';
+import { ContextToolbar } from './context-toolbar';
+import { arrange, layoutUnits, sortStickies, type Arrangement } from '../model/arrange';
+import { BoardMenu, type MenuEntry } from './board-menu';
 import { ObjectTextEditor } from './object-text-editor';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ROUTES } from 'constants/routes';
 import { notifyFailure } from 'components/shared/notify-failure';
 import { cn } from 'lib/utility';
-import { Button, Select, Text } from 'ui';
-import { gridStep, screenToWorld, visibleWorld, Point } from '../model/camera';
-import { ToolDock } from './tool-dock';
+import { Button } from 'ui';
+import {
+  gridStep,
+  screenToWorld,
+  visibleWorld,
+  worldToScreen,
+  type Corner,
+  type Point,
+  type Rect,
+} from '../model/camera';
+import { StampFace, ToolDock, type DockStyle } from './tool-dock';
+import { InsertMenu } from './insert-menu';
 import { typing, useCamera } from './use-camera';
 import { ZoomControl } from './zoom-control';
 
 import type { WhiteboardDocument } from '../api/types';
 import {
   bounds,
+  boardPaints,
+  highlighterPaints,
+  markerPaints,
+  strokeWidths,
   assignSections,
   anchorAt,
   duplicateItems,
   withChildren,
+  hiddenContents,
+  sectionDepth,
+  centredIn,
   BoardObject,
-  colors,
   createObject,
   intersects,
   ObjectKind,
   reorder,
   Shape,
-  shapes,
+  type TableData,
+  isConnector,
+  outline,
+  turns,
 } from '../model/objects';
 import { BoardFind } from './find';
 import { BoardActions } from './actions';
+import { useShortcutsSheet } from './shortcuts';
 import { BoardTimer } from '../objects/timer';
-import { TableGrid, emptyTable } from '../objects/table';
-import { ObjectView } from '../objects/board-object';
-import { toggleMark } from '../model/text';
+import { TableEditor, tableChrome } from '../objects/table';
+import {
+  fillArea,
+  sharedFill,
+  tableSize,
+  toggleMerge,
+  wholeTable,
+  type Area,
+} from '../model/table';
+import { tableFor } from '../objects/table/defaults';
+import { ObjectView, turn } from '../objects/board-object';
+import { BoardZoom } from '../objects/section';
+import { SectionTitleEditor } from './section-title';
+import { textSizes, toggleMark } from '../model/text';
+import { withFontSize } from './text-fit';
 import { readBoardImage } from './image';
+import { ImageCrop } from './image-crop';
+import { coverCrop, flipImage } from '../model/image';
 import { useBoardClipboard } from './use-clipboard';
 import { useDrawing } from './use-drawing';
 import { useObjectDocument } from './use-object-document';
@@ -44,17 +87,91 @@ import { useObjectGestures } from './use-object-gestures';
  * The infinite canvas: a dot grid that moves with the camera, one SVG world layer under a single
  * transform, with the readout, tools and zoom controls above it.
  */
+const CORNERS: Corner[] = ['nw', 'ne', 'sw', 'se'];
+// FigJam's align commands: our action, FigJam's name for it, and the letter after ⌥ that runs it.
+const ALIGNS: [Arrangement, string, string][] = [
+  ['Align left', 'Align left', 'A'],
+  ['Align center', 'Align horizontal centers', 'H'],
+  ['Align right', 'Align right', 'D'],
+  ['Align top', 'Align top', 'W'],
+  ['Align middle', 'Align vertical centers', 'V'],
+  ['Align bottom', 'Align bottom', 'S'],
+];
+// ⌥ + letter aligns, ⌃⌥ + letter distributes or tidies.
+const alignKeys: Record<'alt' | 'ctrl', Record<string, Arrangement | 'Tidy up'>> = {
+  alt: Object.fromEntries(ALIGNS.map(([action, , key]) => [`Key${key}`, action])),
+  ctrl: { KeyH: 'Distribute horizontally', KeyV: 'Distribute vertically', KeyT: 'Tidy up' },
+};
+// Kinds whose text the toolbar sizes and aligns, and FigJam's ⌥⌘ digit for each size preset.
+const TEXT_KINDS: ObjectKind[] = ['sticky', 'shape', 'text'];
+const SIZE_KEYS: Record<string, number> = {
+  Digit0: textSizes.Small,
+  Digit4: textSizes.Medium,
+  Digit3: textSizes.Large,
+  Digit2: textSizes['Extra large'],
+  Digit1: textSizes.Huge,
+};
+const SIDES = ['n', 'e', 's', 'w'] as const;
+// A curved double arrow, FigJam's turn cursor; drawn white-edged so it reads on any fill.
+const ROTATE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
+  "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><path d='M6 15a7 7 0 0 1 9-9m-3-2 3 2-2 3M18 9a7 7 0 0 1-9 9m3 2-3-2 2-3' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/><path d='M6 15a7 7 0 0 1 9-9m-3-2 3 2-2 3M18 9a7 7 0 0 1-9 9m3 2-3-2 2-3' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/></svg>",
+)}") 12 12, alias`;
+type Side = 'up' | 'right' | 'down' | 'left';
+type Anchor = { x: number; y: number };
+const SIDE_ANCHORS: Record<Side, [Anchor, Anchor]> = {
+  right: [
+    { x: 1, y: 0.5 },
+    { x: 0, y: 0.5 },
+  ],
+  left: [
+    { x: 0, y: 0.5 },
+    { x: 1, y: 0.5 },
+  ],
+  down: [
+    { x: 0.5, y: 1 },
+    { x: 0.5, y: 0 },
+  ],
+  up: [
+    { x: 0.5, y: 0 },
+    { x: 0.5, y: 1 },
+  ],
+};
+/** FigJam's quick-create gaps: 64 between stickies, 144 between shapes for the connector. */
+function sideOffset(item: BoardObject, side: Side) {
+  const gap = item.kind === 'shape' ? 144 : item.kind === 'sticky' ? 64 : 24;
+  const dx = item.width + gap,
+    dy = item.height + gap;
+  if (side === 'right') return { x: item.x + dx, y: item.y };
+  if (side === 'left') return { x: item.x - dx, y: item.y };
+  if (side === 'down') return { x: item.x, y: item.y + dy };
+  return { x: item.x, y: item.y - dy };
+}
+
+/** FigJam's floating pill: the board runs edge to edge and the chrome sits on it. */
+export const PILL =
+  'pointer-events-auto flex h-12 items-center gap-3 rounded-(--fj-radius) bg-(--fj-surface) px-3 shadow-(--fj-elevation-200)';
+
 export function Canvas({
   board,
   author,
   writable,
+  title,
 }: {
   board: WhiteboardDocument & { uuid: string };
   author: string;
   writable: boolean;
+  /** The board's name and badges, shown after the main menu in the top-left pill. */
+  title?: ReactNode;
 }) {
+  const navigate = useNavigate();
   const viewport = useRef<HTMLDivElement>(null);
   const imagePicker = useRef<HTMLInputElement>(null);
+  // The image the picker replaces; none places a new one.
+  const replacing = useRef<string | null>(null);
+  const pickImage = (replace: string | null = null) => {
+    replacing.current = replace;
+    imagePicker.current?.click();
+  };
   const doc = useObjectDocument(board, writable);
   const [selected, select] = useState<string[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
@@ -67,8 +184,20 @@ export function Canvas({
   const allBounds = useMemo(() => bounds(doc.objects), [doc.objects]);
   const frame = useMemo(() => bounds(selection), [selection]);
   const movableFrame = useMemo(() => bounds(selection.filter((o) => !o.locked)), [selection]);
+  // Handles: a lone turned object gets its own turned box; a set gets the board-aligned one.
+  const movable = selection.filter((o) => !o.locked);
+  const turnedHandles = movable.length === 1 && movable[0].rotation ? movable[0] : undefined;
+  // A lone connector has no box in FigJam: it is reshaped by its ends.
+  const loneConnector =
+    movable.length === 1 && movable[0].kind === 'drawing' && isConnector(movable[0].drawing);
+  const handleFrame = loneConnector ? null : turnedHandles ?? movableFrame;
+  // FigJam turns a set when anything in it turns; the rest is carried round square to the board.
+  // A section is left out: its contents would stay behind.
+  const canTurn = movable.some(turns) && !movable.some((o) => o.kind === 'section');
   const cam = useCamera(viewport, allBounds, frame, writable);
-  useBoardClipboard(
+  const viewCenter = () =>
+    screenToWorld(cam.camera, { x: cam.size.width / 2, y: cam.size.height / 2 });
+  const clipboard = useBoardClipboard(
     doc.objects,
     selected,
     author,
@@ -78,43 +207,71 @@ export function Canvas({
     (image) => {
       if (imagePicker.current) insert(image);
     },
-    () => screenToWorld(cam.camera, { x: cam.size.width / 2, y: cam.size.height / 2 }),
+    viewCenter,
   );
   const gesture = useObjectGestures(doc, selected, select, author);
   const active = writable ? doc.objects.find((o) => o.id === editing && !o.locked) : undefined;
   const single = selection.length === 1 ? selection[0] : undefined;
+  const cropping = active?.kind === 'image' ? active : undefined;
   const startEditing = (id: string) => {
-    if (doc.current.current.find((o) => o.id === id)?.kind === 'image') return;
+    const kind = doc.current.current.find((o) => o.id === id)?.kind;
+    if (kind === 'link') return;
     setEditing(id);
   };
+  // Where the double-click that opened a table landed, and which of its cells are chosen.
+  const [tableEntry, setTableEntry] = useState<Point | undefined>();
+  const [tableArea, setTableArea] = useState<Area | null>(null);
   const sectionStart = useRef<Point | null>(null);
   const [sectionRect, setSectionRect] = useState<BoardObject | null>(null);
+  // The table tool's ghost: where the pointer is, and the drag that sizes a new table.
+  const [tableHover, setTableHover] = useState<Point | null>(null);
+  const [tableDraft, setTableDraft] = useState<BoardObject | null>(null);
+  const tableStart = useRef<Point | null>(null);
   const drawing = useDrawing(doc.objects, author, (item) => {
     const rows = doc.current.current;
     doc.commit(assignSections([...rows, item], new Set([item.id])));
   });
   function insert(item: BoardObject, additions: BoardObject[] = []) {
     const items = doc.current.current;
+    // A new section takes in whatever lies inside it, even inside a larger section.
     const affected =
       item.kind === 'section'
-        ? new Set(items.filter((o) => !o.sectionId).map((o) => o.id))
+        ? new Set([...items.filter((o) => centredIn(item, o)).map((o) => o.id), item.id])
         : new Set([item.id]);
     if (doc.commit(assignSections([...items, ...additions, item], affected))) {
       select([item.id]);
       cam.setTool('select');
-      if (item.kind !== 'stamp' && item.kind !== 'image') startEditing(item.id);
+      // FigJam leaves a new table selected, not in a cell.
+      if (!['stamp', 'image', 'table'].includes(item.kind)) startEditing(item.id);
     }
   }
   const [finding, setFinding] = useState(false);
   const [recentActions, setRecentActions] = useState<string[]>([]);
   const [actions, setActions] = useState(false);
-  const [shapeChoice, setShapeChoice] = useState<Shape>('Rectangle');
+  // What the bottom toolbar's trays chose: pens, sticky colour, shape, its fill and the stamp.
+  const [dock, setDockState] = useState<DockStyle>({
+    marker: { stroke: markerPaints.Black, strokeWidth: strokeWidths.marker.Thin },
+    highlighter: { stroke: highlighterPaints.Yellow, strokeWidth: strokeWidths.highlighter.Thin },
+    tape: 'Grid',
+    sticky: 'Blue',
+    shape: 'Rectangle',
+    shapeFill: boardPaints.White,
+    stamp: '👍',
+  });
+  const setDock = (patch: Partial<DockStyle>) => setDockState((d) => ({ ...d, ...patch }));
+  const shapeChoice = dock.shape;
+  const stamp = dock.stamp;
+  const setStamp = (next: string) => setDock({ stamp: next });
+  const setShapeChoice = (shape: Shape) => setDock({ shape });
   const [keyboardPoint, setKeyboardPoint] = useState<Point | null>(null);
   const [lineStart, setLineStart] = useState<Point | null>(null);
   const [stickerLibrary, setStickerLibrary] = useState(false);
-  const [stackMenu, setStackMenu] = useState<Point | null>(null);
-  const [stickyColor, setStickyColor] = useState<keyof typeof colors>('Yellow');
-  const [stamp, setStamp] = useState('👍');
+  // The right-click menu: where it opened on screen and on the board, and over what.
+  const [boardMenu, setBoardMenu] = useState<{
+    at: Point;
+    world: Point;
+    kind: 'object' | 'board' | 'main';
+  } | null>(null);
   function place(kind: ObjectKind, point: Point, shape = shapeChoice, centered = false) {
     const item = createObject(kind, point, author);
     if (kind === 'timer') {
@@ -125,22 +282,13 @@ export function Canvas({
         cam.setTool('select');
         return;
       }
-      item.timer = { seconds: 300 };
-      item.width = 250;
-      item.height = 60;
     }
-    if (kind === 'sticky') item.color = stickyColor;
-    if (kind === 'shape') item.shape = shape;
-    if (kind === 'table') {
-      item.table = emptyTable();
-      item.width = 300;
-      item.height = 120;
+    if (kind === 'sticky') item.color = dock.sticky;
+    if (kind === 'shape') {
+      item.shape = shape;
+      if (dock.shapeFill !== boardPaints.White) item.fill = dock.shapeFill;
     }
-    if (kind === 'stamp') {
-      item.text = stamp;
-      item.width = 52;
-      item.height = 52;
-    }
+    if (kind === 'stamp') item.text = stamp;
     if (cam.tool === 'ellipse') item.shape = 'Ellipse';
     if (centered) {
       item.x -= item.width / 2;
@@ -148,7 +296,7 @@ export function Canvas({
     }
     insert(item);
   }
-  function quickCreate(item: BoardObject, sibling = false) {
+  function quickCreate(item: BoardObject, sibling = false, side: Side = 'right') {
     if (item.kind === 'mindmap') {
       const parentNode = sibling ? item.parentNode : item.id;
       const peers = doc.current.current.filter(
@@ -175,10 +323,12 @@ export function Canvas({
       text: '',
       marks: undefined,
       author,
-      x: item.x + item.width + 24,
+      ...sideOffset(item, side),
     };
     if (item.kind === 'shape') {
-      const start = { x: item.x + item.width, y: item.y + item.height / 2 };
+      // The connector leaves the side that was clicked and enters the copy's opposite side.
+      const [from, to] = SIDE_ANCHORS[side];
+      const start = { x: item.x + item.width * from.x, y: item.y + item.height * from.y };
       insert(next, [
         {
           ...createObject('drawing', start, author),
@@ -190,8 +340,8 @@ export function Canvas({
             { x: 1, y: 0 },
           ],
           sectionId: item.sectionId,
-          startAnchor: { id: item.id, x: 1, y: 0.5 },
-          endAnchor: { id: next.id, x: 0, y: 0.5 },
+          startAnchor: { id: item.id, ...from },
+          endAnchor: { id: next.id, ...to },
         },
       ]);
     } else insert(next);
@@ -252,6 +402,354 @@ export function Canvas({
       ),
     );
   }
+  // Object commands, shared by the keys and the right-click menu.
+  const commands = {
+    /** ⌘B and ⇧⌘X over whole objects: each selected text flips its own mark. */
+    mark(kind: 'bold' | 'strike') {
+      doc.commit(
+        doc.current.current.map((o) =>
+          selectedIds.has(o.id) && !o.locked
+            ? { ...o, marks: toggleMark(o.marks ?? [], { kind, from: 0, to: o.text.length }) }
+            : o,
+        ),
+      );
+    },
+    /** FigJam's text size presets (⌥⌘0…1) on stickies, shapes and text. */
+    size(fontSize: number) {
+      doc.commit(
+        doc.current.current.map((o) =>
+          selectedIds.has(o.id) && !o.locked && TEXT_KINDS.includes(o.kind)
+            ? withFontSize(o, fontSize)
+            : o,
+        ),
+      );
+    },
+    remove() {
+      const items = doc.current.current;
+      const gone = withChildren(
+        items,
+        new Set(items.filter((o) => selectedIds.has(o.id) && !o.locked).map((o) => o.id)),
+      );
+      if (gone.size && doc.commit(items.filter((o) => !gone.has(o.id)))) select([]);
+    },
+    order(forward: boolean, end: boolean) {
+      doc.commit(reorder(doc.current.current, selectedIds, forward, end));
+    },
+    group() {
+      if (selection.filter((o) => !o.locked).length > 1)
+        changeSelected({ groupId: crypto.randomUUID() });
+    },
+    ungroup() {
+      const groups = new Set(selection.map((o) => o.groupId).filter(Boolean));
+      if (groups.size)
+        doc.commit(
+          doc.current.current.map((o) =>
+            o.groupId && groups.has(o.groupId) ? { ...o, groupId: undefined } : o,
+          ),
+        );
+    },
+    /** FigJam's Wrap in new section: a section around the selection, with room for its title. */
+    wrap() {
+      const items = doc.current.current;
+      const inside = items.filter((o) => selectedIds.has(o.id) && !o.locked);
+      const box = bounds(inside);
+      if (!box) return;
+      const pad = 48;
+      const section = {
+        ...createObject('section', { x: box.x - pad, y: box.y - pad }, author),
+        width: box.width + 2 * pad,
+        height: box.height + 2 * pad,
+      };
+      // Objects that share a section get their new one inside it; the outer sections grow to
+      // hold it, so it never ends up under the section it came from.
+      const parents = new Set(inside.map((o) => o.sectionId));
+      const parent = parents.size === 1 ? [...parents][0] : undefined;
+      const grown = new Map<string, Rect>();
+      for (let at = parent, need: Rect = section; at; ) {
+        const outer = grown.get(at) ?? items.find((o) => o.id === at);
+        if (!outer) break;
+        const box = bounds([outer, need])!;
+        grown.set(at, box);
+        need = box;
+        at = items.find((o) => o.id === at)?.sectionId;
+      }
+      const first = items.findIndex((o) => selectedIds.has(o.id));
+      const next = [
+        ...items.slice(0, first),
+        { ...section, sectionId: parent },
+        ...items.slice(first),
+      ].map((o) => (grown.has(o.id) ? { ...o, ...grown.get(o.id) } : o));
+      if (doc.commit(assignSections(next, withChildren(next, new Set(inside.map((o) => o.id))))))
+        select([section.id]);
+    },
+    lock() {
+      changeSelected({ locked: !selection.every((o) => o.locked) }, true);
+    },
+    duplicate() {
+      const items = doc.current.current;
+      const copies = duplicateItems(items, selectedIds, author, 24);
+      if (copies.length && doc.commit([...items, ...copies])) select(copies.map((o) => o.id));
+    },
+    arrange(action: Arrangement, gap?: number) {
+      doc.commit(arrange(doc.current.current, selectedIds, action, gap));
+    },
+    /** Tidy up: three or more loose objects into a grid; undefined when it does not apply. */
+    tidy:
+      selection.length >= 3 &&
+      selection.every((o) => !o.locked && o.kind !== 'drawing' && o.kind !== 'section')
+        ? () => {
+            setGridSelection([]);
+            arrangeGrid(
+              selection
+                .slice()
+                .sort((a, b) => a.y - b.y || a.x - b.x)
+                .map((o) => o.id),
+            );
+          }
+        : undefined,
+    /** Sort stickies by colour or author, FigJam's Organize. */
+    sort(by: 'color' | 'author') {
+      doc.commit(sortStickies(doc.current.current, selectedIds, by));
+    },
+    /** A section's lock: with its contents, alone, or off (which frees its contents too). */
+    lockSection(section: BoardObject, scope: 'all' | 'background' | null) {
+      const items = doc.current.current;
+      const inside = withChildren(items, new Set([section.id]));
+      doc.commit(
+        items.map((o) =>
+          o.id === section.id
+            ? { ...o, locked: !!scope }
+            : inside.has(o.id) && scope !== 'background'
+              ? { ...o, locked: scope === 'all' }
+              : o,
+        ),
+      );
+    },
+    /** FigJam's Resize to fit: the section shrinks or grows to its contents plus 48. */
+    fitSection(section: BoardObject) {
+      const items = doc.current.current;
+      const box = bounds(items.filter((o) => o.sectionId === section.id));
+      if (!box) return;
+      const pad = 48;
+      doc.commit(
+        assignSections(
+          items.map((o) =>
+            o.id === section.id
+              ? {
+                  ...o,
+                  x: box.x - pad,
+                  y: box.y - pad,
+                  width: box.width + 2 * pad,
+                  height: box.height + 2 * pad,
+                }
+              : o,
+          ),
+          new Set([section.id]),
+        ),
+      );
+    },
+    unlockAll() {
+      doc.commit(doc.current.current.map((o) => (o.locked ? { ...o, locked: false } : o)));
+    },
+    /** Flips the selected images: FigJam flips nothing else (read 23 Dec 2026). */
+    flip(axis: 'x' | 'y') {
+      doc.commit(
+        doc.current.current.map((o) =>
+          selectedIds.has(o.id) && !o.locked && o.kind === 'image'
+            ? { ...o, ...flipImage(o, axis) }
+            : o,
+        ),
+      );
+    },
+  };
+  // FigJam's right-click menus, in its order; commands we do not have yet are left out.
+  function objectMenu(): MenuEntry[] {
+    const locked = selection.every((o) => o.locked);
+    return [
+      { label: 'Copy', keys: '⌘C', run: () => document.execCommand('copy') },
+      {
+        label: 'Paste',
+        keys: '⌘V',
+        run: () => clipboard.pasteCopied(boardMenu?.world ?? viewCenter()),
+        disabled: !clipboard.hasCopied(),
+      },
+      {
+        label: 'Paste to replace',
+        keys: '⇧⌘R',
+        run: () => clipboard.pasteCopied(viewCenter(), selection),
+        disabled: !clipboard.hasCopied() || locked,
+      },
+      'divider',
+      { label: 'Delete', keys: '⌫', run: commands.remove, disabled: locked },
+      'divider',
+      ...objectCommands(),
+    ];
+  }
+  /** Order, group, section, lock and flip: the right-click menu's lower half and main › Object. */
+  function objectCommands(): MenuEntry[] {
+    const locked = selection.every((o) => o.locked);
+    return [
+      { label: 'Bring to front', keys: ']', run: () => commands.order(true, true) },
+      { label: 'Bring forward', keys: '⌘]', run: () => commands.order(true, false) },
+      { label: 'Send backward', keys: '⌘[', run: () => commands.order(false, false) },
+      { label: 'Send to back', keys: '[', run: () => commands.order(false, true) },
+      'divider',
+      ...(selection.some((o) => o.groupId)
+        ? [{ label: 'Ungroup', keys: '⌘⌫', run: commands.ungroup }]
+        : selection.length > 1
+          ? [{ label: 'Group selection', keys: '⌘G', run: commands.group }]
+          : []),
+      { label: 'Wrap in new section', keys: '⌘S', run: commands.wrap, disabled: locked },
+      'divider',
+      { label: locked ? 'Unlock' : 'Lock', keys: '⇧⌘L', run: commands.lock },
+      { label: 'Unlock all objects', keys: '⌥⇧⌘L', run: commands.unlockAll },
+      ...(selection.some((o) => o.kind === 'image')
+        ? ([
+            'divider',
+            { label: 'Flip horizontal', keys: '⇧H', run: () => commands.flip('x') },
+            { label: 'Flip vertical', keys: '⇧V', run: () => commands.flip('y') },
+          ] as MenuEntry[])
+        : []),
+    ];
+  }
+  // FigJam's main menu, without the items that belong to its product (plugins, desktop app, AI).
+  function mainMenu(): MenuEntry[] {
+    const none = !selection.length;
+    const locked = selection.every((o) => o.locked);
+    return [
+      { label: 'Back to whiteboards', run: () => navigate(ROUTES.whiteboards) },
+      'divider',
+      { label: 'Actions…', keys: '⌘K', run: () => setActions(true), disabled: !writable },
+      'divider',
+      {
+        label: 'Edit',
+        disabled: !writable,
+        items: [
+          { label: 'Undo', keys: '⌘Z', run: () => doc.undo(false) },
+          { label: 'Redo', keys: '⇧⌘Z', run: () => doc.undo(true) },
+          'divider',
+          {
+            label: 'Paste to replace',
+            keys: '⇧⌘R',
+            run: () => clipboard.pasteCopied(viewCenter(), selection),
+            disabled: none || locked || !clipboard.hasCopied(),
+          },
+          { label: 'Duplicate', keys: '⌘D', run: commands.duplicate, disabled: none },
+          { label: 'Delete', keys: '⌫', run: commands.remove, disabled: none || locked },
+          'divider',
+          { label: 'Find', keys: '⌘F', run: () => setFinding(true) },
+          'divider',
+          {
+            label: 'Select all',
+            keys: '⌘A',
+            run: () => select(doc.current.current.filter((o) => !o.locked).map((o) => o.id)),
+          },
+          { label: 'Select none', keys: '⎋', run: () => select([]), disabled: none },
+          {
+            label: 'Select inverse',
+            keys: '⇧⌘A',
+            run: () =>
+              select(
+                doc.current.current
+                  .filter((o) => !o.locked && !selectedIds.has(o.id))
+                  .map((o) => o.id),
+              ),
+          },
+        ],
+      },
+      {
+        label: 'View',
+        items: [
+          { label: 'Zoom in', keys: '+', run: () => cam.zoomStep(1) },
+          { label: 'Zoom out', keys: '−', run: () => cam.zoomStep(-1) },
+          { label: 'Zoom to 100%', keys: '⇧0', run: () => cam.zoomTo(1) },
+          { label: 'Zoom to fit', keys: '⇧1', run: cam.fit },
+          {
+            label: 'Zoom to selection',
+            keys: '⇧2',
+            run: () => frame && cam.reveal(frame),
+            disabled: !frame,
+          },
+        ],
+      },
+      { label: 'Object', disabled: !writable || none, items: objectCommands() },
+      {
+        label: 'Arrange',
+        disabled: !writable || selection.length < 2,
+        items: [
+          ...ALIGNS.map(([action, label, key]) => ({
+            label,
+            keys: `⌥${key}`,
+            run: () => commands.arrange(action),
+          })),
+          'divider',
+          { label: 'Tidy up', keys: '⌃⌥T', run: () => commands.tidy?.(), disabled: !commands.tidy },
+          {
+            label: 'Distribute horizontal spacing',
+            keys: '⌃⌥H',
+            run: () => commands.arrange('Distribute horizontally'),
+            disabled: selection.length < 3,
+          },
+          {
+            label: 'Distribute vertical spacing',
+            keys: '⌃⌥V',
+            run: () => commands.arrange('Distribute vertically'),
+            disabled: selection.length < 3,
+          },
+        ],
+      },
+    ];
+  }
+  // What ⌘K searches, besides the tools: the main menu's commands and the text ones, greyed
+  // where they do not apply, as FigJam lists them.
+  function paletteCommands(): MenuEntry[] {
+    const texts = selection.some((o) => !o.locked && TEXT_KINDS.includes(o.kind));
+    const aligns = [
+      ['left', 'L'],
+      ['center', 'T'],
+      ['right', 'R'],
+    ] as const;
+    return [
+      ...mainMenu().slice(4),
+      { label: 'Bold', keys: '⌘B', run: () => commands.mark('bold'), disabled: !texts },
+      { label: 'Strikethrough', keys: '⇧⌘X', run: () => commands.mark('strike'), disabled: !texts },
+      ...Object.entries(textSizes).map(([label, n]) => ({
+        label,
+        keys: `⌥⌘${Object.keys(SIZE_KEYS)
+          .find((code) => SIZE_KEYS[code] === n)
+          ?.slice(-1)}`,
+        run: () => commands.size(n),
+        disabled: !texts,
+      })),
+      ...aligns.map(([alignment, key]) => ({
+        label: `Text align ${alignment}`,
+        keys: `⌥⌘${key}`,
+        run: () => changeSelected({ alignment }),
+        disabled: !texts,
+      })),
+      { label: 'Keyboard shortcuts', keys: '⌃⇧?', run: useShortcutsSheet.getState().toggle },
+    ];
+  }
+  function canvasMenu(at: Point): MenuEntry[] {
+    return [
+      {
+        label: 'Paste here',
+        keys: '⌘V',
+        run: () => clipboard.pasteCopied(at),
+        disabled: !clipboard.hasCopied(),
+      },
+      'divider',
+      {
+        label: 'Select all',
+        keys: '⌘A',
+        run: () => select(doc.current.current.filter((o) => !o.locked).map((o) => o.id)),
+      },
+      { label: 'Unlock all objects', keys: '⌥⇧⌘L', run: commands.unlockAll },
+      'divider',
+      { label: 'Zoom to fit', keys: '⇧1', run: cam.fit },
+      { label: 'Zoom to 100%', keys: '⇧0', run: () => cam.zoomTo(1) },
+    ];
+  }
   const erasing = useRef<{ pointer: number; group: symbol } | null>(null);
   function eraseAt(x: number, y: number) {
     const stroke = erasing.current;
@@ -300,6 +798,11 @@ export function Canvas({
         (e.target instanceof Element && e.target.closest('[role="listbox"],[role="option"]'))
       )
         return;
+      if (cropping && (e.key === 'Enter' || e.key === 'Escape')) {
+        e.preventDefault();
+        setEditing(null);
+        return;
+      }
       const mod = e.metaKey || e.ctrlKey;
       const ids = new Set(selected);
       const items = doc.current.current;
@@ -350,9 +853,7 @@ export function Canvas({
       const selectedMovable = items.filter((o) => ids.has(o.id) && !o.locked);
       const keyPlaces = cam.tool === 'line' || cam.tool === 'elbow' || cam.tool === 'stamp';
       if (writable && keyPlaces && !mod && !e.altKey) {
-        const p =
-          keyboardPoint ??
-          screenToWorld(cam.camera, { x: cam.size.width / 2, y: cam.size.height / 2 });
+        const p = keyboardPoint ?? viewCenter();
         const dx = Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft'),
           dy = Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp');
         if (dx || dy) {
@@ -405,7 +906,8 @@ export function Canvas({
       }
       if (mod && e.code === 'KeyA') {
         e.preventDefault();
-        select(items.filter((o) => !o.locked).map((o) => o.id));
+        // ⇧⌘A selects what is not selected, as FigJam's Select inverse.
+        select(items.filter((o) => !o.locked && !(e.shiftKey && ids.has(o.id))).map((o) => o.id));
         return;
       }
       if (mod && !e.shiftKey && e.code === 'KeyF') {
@@ -416,12 +918,17 @@ export function Canvas({
       if (!writable) return;
       if (mod && e.shiftKey && e.code === 'KeyK') {
         e.preventDefault();
-        imagePicker.current?.click();
+        pickImage();
         return;
       }
       if (e.altKey && !mod && e.code === 'Digit2') {
         e.preventDefault();
         setStickerLibrary(true);
+        return;
+      }
+      if (mod && e.altKey && !e.shiftKey && e.code in SIZE_KEYS && selection.length) {
+        e.preventDefault();
+        commands.size(SIZE_KEYS[e.code]);
         return;
       }
       if (mod && e.altKey && ['KeyL', 'KeyT', 'KeyR'].includes(e.code)) {
@@ -444,25 +951,42 @@ export function Canvas({
       }
       if (mod && selection.length && (e.code === 'KeyB' || (e.shiftKey && e.code === 'KeyX'))) {
         e.preventDefault();
-        doc.commit(
-          items.map((o) =>
-            ids.has(o.id) && !o.locked
-              ? {
-                  ...o,
-                  marks: toggleMark(o.marks ?? [], {
-                    kind: e.code === 'KeyB' ? 'bold' : 'strike',
-                    from: 0,
-                    to: o.text.length,
-                  }),
-                }
-              : o,
-          ),
-        );
+        commands.mark(e.code === 'KeyB' ? 'bold' : 'strike');
+        return;
+      }
+      if (mod && e.shiftKey && e.altKey && e.code === 'KeyL') {
+        e.preventDefault();
+        commands.unlockAll();
         return;
       }
       if (mod && e.shiftKey && e.code === 'KeyL' && selection.length) {
         e.preventDefault();
-        changeSelected({ locked: !selection.every((o) => o.locked) }, true);
+        commands.lock();
+        return;
+      }
+      if (mod && e.shiftKey && e.code === 'KeyR') {
+        e.preventDefault();
+        clipboard.pasteCopied(viewCenter(), selection);
+        return;
+      }
+      if (mod && !e.shiftKey && !e.altKey && e.code === 'KeyS') {
+        e.preventDefault();
+        if (selection.length) commands.wrap();
+        return;
+      }
+      const align =
+        e.altKey && !e.metaKey && !e.shiftKey && alignKeys[e.ctrlKey ? 'ctrl' : 'alt'][e.code];
+      if (align && selection.length > 1) {
+        e.preventDefault();
+        if (align === 'Tidy up') commands.tidy?.();
+        else commands.arrange(align);
+        return;
+      }
+      if (e.shiftKey && !mod && !e.altKey && (e.code === 'KeyH' || e.code === 'KeyV')) {
+        if (selection.some((o) => o.kind === 'image')) {
+          e.preventDefault();
+          commands.flip(e.code === 'KeyH' ? 'x' : 'y');
+        }
         return;
       }
       if (
@@ -474,23 +998,17 @@ export function Canvas({
           doc.commit(
             items
               .filter((o) => o.id !== single.id)
-              .map((o) => (o.sectionId === single.id ? { ...o, sectionId: undefined } : o)),
+              .map((o) => (o.sectionId === single.id ? { ...o, sectionId: single.sectionId } : o)),
           );
           select([]);
           return;
         }
-        const groups = new Set(selection.map((o) => o.groupId).filter(Boolean));
-        if (groups.size)
-          doc.commit(
-            items.map((o) =>
-              o.groupId && groups.has(o.groupId) ? { ...o, groupId: undefined } : o,
-            ),
-          );
+        commands.ungroup();
         return;
       }
       if (mod && e.code === 'KeyG' && selectedMovable.length > 1) {
         e.preventDefault();
-        changeSelected({ groupId: crypto.randomUUID() });
+        commands.group();
         return;
       }
       if (
@@ -514,8 +1032,7 @@ export function Canvas({
       }
       if (mod && e.code === 'KeyD' && selection.length) {
         e.preventDefault();
-        const copies = duplicateItems(items, ids, author, 24);
-        if (doc.commit([...items, ...copies])) select(copies.map((o) => o.id));
+        commands.duplicate();
         return;
       }
       if (!selectedMovable.length) return;
@@ -538,10 +1055,10 @@ export function Canvas({
         );
       } else if (e.code === 'BracketRight' || e.code === 'BracketLeft') {
         e.preventDefault();
-        doc.commit(reorder(items, ids, e.code === 'BracketRight', !mod));
+        commands.order(e.code === 'BracketRight', !mod);
       } else if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault();
-        if (doc.commit(items.filter((o) => !members.has(o.id)))) select([]);
+        commands.remove();
       } else if (e.key === 'Enter' && single && !single.locked) {
         e.preventDefault();
         startEditing(single.id);
@@ -553,14 +1070,18 @@ export function Canvas({
   const edges = useMemo(() => mindMapEdges(doc.objects), [doc.objects]);
   const visibleEdges = useMemo(() => {
     const view = visibleWorld(cam.camera, cam.size);
-    return edges.filter(edge => edgeInView(edge, view));
+    return edges.filter((edge) => edgeInView(edge, view));
   }, [edges, cam.camera, cam.size]);
+  const hidden = useMemo(() => hiddenContents(doc.objects), [doc.objects]);
   const visibleObjects = useMemo(() => {
     const visible = visibleWorld(cam.camera, cam.size);
+    // Sections under content, and an inner section over the one around it.
+    const rank = (o: BoardObject) =>
+      o.kind === 'section' ? sectionDepth(doc.objects, o) : Number.MAX_SAFE_INTEGER;
     return doc.objects
-      .filter((o) => intersects(o, visible) || o.id === editing)
-      .sort((a, b) => Number(b.kind === 'section') - Number(a.kind === 'section'));
-  }, [cam.camera, cam.size, doc.objects, editing]);
+      .filter((o) => !hidden.has(o.id) && (intersects(o, visible) || o.id === editing))
+      .sort((a, b) => rank(a) - rank(b));
+  }, [cam.camera, cam.size, doc.objects, editing, hidden]);
 
   // useId's characters (colons, guillemets) vary by React version; url(#…) wants a plain name.
   const gridId = `wb-grid-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -572,6 +1093,41 @@ export function Canvas({
   const ox = (((-camera.x * camera.zoom) % step) + step) % step;
   const oy = (((-camera.y * camera.zoom) % step) + step) % step;
 
+  // FigJam's toolbar floats 40 px over the selection, clear of the quick-create dot, and drops under it when the top would hide
+  // it behind the header pills; its centre stays far enough from the edges to fit on screen.
+  // A selected table colours every cell; an open one colours and merges the chosen cells.
+  const tableItem = single?.kind === 'table' && !single.locked ? single : undefined;
+  const cellArea =
+    tableItem?.table &&
+    (active?.id === tableItem.id && tableArea ? tableArea : wholeTable(tableItem.table));
+  const changeTable = (next: (t: TableData) => TableData) =>
+    doc.commit(
+      doc.current.current.map((o) =>
+        o.id === tableItem?.id && o.table ? { ...o, table: next(o.table) } : o,
+      ),
+    );
+  const tableCells =
+    tableItem?.table && cellArea
+      ? {
+          fill: sharedFill(tableItem.table, cellArea),
+          paint: (hex: string) => changeTable((t) => fillArea(t, cellArea, hex)),
+          merge:
+            active?.id === tableItem.id &&
+            (cellArea.top !== cellArea.bottom || cellArea.left !== cellArea.right)
+              ? () => changeTable((t) => toggleMerge(t, cellArea))
+              : undefined,
+        }
+      : undefined;
+  const toolbarAt = frame && {
+    x: Math.min(
+      Math.max(worldToScreen(camera, { x: frame.x + frame.width / 2, y: 0 }).x, 240),
+      cam.size.width - 240,
+    ),
+    ...(worldToScreen(camera, frame).y < 136
+      ? { y: worldToScreen(camera, { x: 0, y: frame.y + frame.height }).y + 40, below: true }
+      : { y: worldToScreen(camera, frame).y - 40, below: false }),
+  };
+
   // The readout follows the cursor; with the cursor off the canvas it shows the view's centre.
   const at = screenToWorld(camera, cam.cursor ?? { x: cam.size.width / 2, y: cam.size.height / 2 });
 
@@ -582,10 +1138,34 @@ export function Canvas({
       ref={viewport}
       data-testid='whiteboard-canvas'
       className={cn(
-        'relative flex-1 touch-none select-none overflow-hidden bg-pageBg',
+        'relative flex-1 touch-none select-none overflow-hidden bg-(--fj-canvas)',
         cam.dragging ? 'cursor-grabbing' : cam.panning ? 'cursor-grab' : 'cursor-default',
       )}
       {...cam.handlers}
+      onDragOver={(e) => {
+        if (writable && e.dataTransfer.types.includes('Files')) e.preventDefault();
+      }}
+      onDrop={async (e) => {
+        const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'));
+        if (!writable || !files.length) return;
+        e.preventDefault();
+        const at = point(e);
+        try {
+          // Several pictures land side by side, the row centred on the drop point like FigJam's.
+          const read = await Promise.all(files.map((file) => readBoardImage(file, at, author)));
+          let x = at.x - (read.reduce((sum, o) => sum + o.width, 0) + (read.length - 1) * 24) / 2;
+          const images = read.map((image) => {
+            const placed = { ...image, x, y: at.y - image.height / 2 };
+            x += image.width + 24;
+            return placed;
+          });
+          const ids = new Set(images.map((o) => o.id));
+          if (doc.commit(assignSections([...doc.current.current, ...images], ids)))
+            select([...ids]);
+        } catch (error) {
+          notifyFailure('WHITEBOARD', 'Image could not be opened.', error);
+        }
+      }}
     >
       {writable && (
         <input
@@ -598,13 +1178,32 @@ export function Canvas({
             const file = event.target.files?.[0];
             event.target.value = '';
             if (!file) return;
+            const target = doc.current.current.find((o) => o.id === replacing.current);
+            replacing.current = null;
             try {
               const center = screenToWorld(cam.camera, {
                 x: cam.size.width / 2,
                 y: cam.size.height / 2,
               });
               const image = await readBoardImage(file, center, author);
-              if (imagePicker.current) insert(image);
+              if (!imagePicker.current) return;
+              // Replacing keeps the frame on the board and fills it with the new picture.
+              if (target)
+                doc.commit(
+                  doc.current.current.map((o) =>
+                    o.id === target.id
+                      ? {
+                          ...o,
+                          imageSrc: image.imageSrc,
+                          crop: coverCrop(o.width / o.height, image.width / image.height),
+                          imageTurn: undefined,
+                          flipX: undefined,
+                          flipY: undefined,
+                        }
+                      : o,
+                  ),
+                );
+              else insert(image);
             } catch (error) {
               notifyFailure('WHITEBOARD', 'Image could not be opened.', error);
             }
@@ -613,14 +1212,22 @@ export function Canvas({
       )}
       <svg
         className='absolute inset-0 h-full w-full'
+        // Read by strokes that keep FigJam's board-unit width under a non-scaling stroke.
+        style={{ '--board-zoom': camera.zoom } as CSSProperties}
         aria-label='Whiteboard objects'
         onContextMenu={(e) => {
           if (!writable || typing(e.target)) return;
           const id = (e.target as Element).closest('[data-object]')?.getAttribute('data-object');
           const hit = doc.current.current.find((o) => o.id === id);
-          if (!hit || hit.locked) return;
           e.preventDefault();
           setEditing(null);
+          const menu = {
+            at: { x: e.clientX, y: e.clientY },
+            world: point(e),
+            kind: hit ? ('object' as const) : ('board' as const),
+          };
+          setBoardMenu(menu);
+          if (!hit) return select([]);
           if (!selectedIds.has(hit.id)) {
             select(
               hit.groupId
@@ -628,12 +1235,24 @@ export function Canvas({
                 : [hit.id],
             );
           }
-          setStackMenu({ x: e.clientX, y: e.clientY });
         }}
         onPointerDown={(e) => {
           if (cam.panning || e.button !== 0 || !e.isPrimary || typing(e.target)) return;
           setEditing(null);
-          if (writable && drawing.begin(e, point(e), cam.tool)) return;
+          if (
+            writable &&
+            drawing.begin(
+              e,
+              point(e),
+              cam.tool,
+              cam.tool === 'marker' || cam.tool === 'highlighter'
+                ? dock[cam.tool]
+                : cam.tool === 'tape'
+                  ? { tape: dock.tape }
+                  : {},
+            )
+          )
+            return;
           if (writable && cam.tool === 'stamp' && e.shiftKey) {
             setBurst({ point: point(e), emoji: stamp });
             return;
@@ -642,6 +1261,13 @@ export function Canvas({
             erasing.current = { pointer: e.pointerId, group: Symbol() };
             e.currentTarget.setPointerCapture(e.pointerId);
             eraseAt(e.clientX, e.clientY);
+            return;
+          }
+          if (writable && cam.tool === 'table') {
+            e.preventDefault();
+            tableStart.current = point(e);
+            setTableDraft(createObject('table', point(e), author));
+            e.currentTarget.setPointerCapture(e.pointerId);
             return;
           }
           if (writable && cam.tool === 'section') {
@@ -656,7 +1282,6 @@ export function Canvas({
             cam.tool === 'mindmap' ||
             cam.tool === 'stamp' ||
             cam.tool === 'comment' ||
-            cam.tool === 'table' ||
             cam.tool === 'code' ||
             cam.tool === 'ellipse' ||
             cam.tool === 'sticky' ||
@@ -675,6 +1300,22 @@ export function Canvas({
             return;
           }
           if (drawing.update(e, point(e), false)) return;
+          if (cam.tool === 'table') setTableHover(point(e));
+          const from = tableStart.current;
+          if (from) {
+            const end = point(e);
+            const size = tableFor(Math.abs(end.x - from.x), Math.abs(end.y - from.y));
+            setTableDraft(
+              (draft) =>
+                draft && {
+                  ...draft,
+                  ...size,
+                  x: end.x < from.x ? from.x - size.width : from.x,
+                  y: end.y < from.y ? from.y - size.height : from.y,
+                },
+            );
+            return;
+          }
           const start = sectionStart.current;
           if (!start) return gesture.move(e, point(e));
           const end = point(e);
@@ -695,6 +1336,13 @@ export function Canvas({
             return;
           }
           if (drawing.update(e, point(e), true)) return;
+          if (tableStart.current && tableDraft) {
+            insert(tableDraft);
+            tableStart.current = null;
+            setTableDraft(null);
+            setTableHover(null);
+            return;
+          }
           if (sectionStart.current && sectionRect) {
             const start = sectionStart.current;
             const end = point(e);
@@ -711,6 +1359,8 @@ export function Canvas({
         }}
         onPointerCancel={(e) => {
           drawing.cancel();
+          tableStart.current = null;
+          setTableDraft(null);
           sectionStart.current = null;
           setSectionRect(null);
           gesture.end(e, point(e), true);
@@ -724,8 +1374,10 @@ export function Canvas({
             .elementFromPoint(e.clientX, e.clientY)
             ?.closest('[data-object]')
             ?.getAttribute('data-object');
-          if (writable && !cam.panning && id && doc.objects.some((o) => o.id === id && !o.locked))
+          if (writable && !cam.panning && id && doc.objects.some((o) => o.id === id && !o.locked)) {
+            setTableEntry(point(e));
             startEditing(id);
+          }
         }}
       >
         <defs>
@@ -741,225 +1393,440 @@ export function Canvas({
           </pattern>
         </defs>
         <rect width='100%' height='100%' fill={`url(#${gridId})`} />
-        <g
-          transform={`scale(${camera.zoom}) translate(${-camera.x} ${-camera.y})`}
-          data-testid='whiteboard-world'
-        >
-          {visibleEdges.map(({ id, ...line }) => (
-            <line key={id} {...line} className='stroke-textColor' pointerEvents='none' />
-          ))}
-          {visibleObjects.map((item) => (
-            <ObjectView
-              key={item.id}
-              item={item}
-              editing={item.id === active?.id}
-              selected={selectedIds.has(item.id)}
-            />
-          ))}
-          {keyboardPoint && ['line', 'elbow', 'stamp'].includes(cam.tool) && (
-            <circle
-              cx={keyboardPoint.x}
-              cy={keyboardPoint.y}
-              r={5 / camera.zoom}
-              className='fill-none stroke-highlightColor'
-              pointerEvents='none'
-            />
-          )}
-          {burst && (
-            <text
-              x={burst.point.x}
-              y={burst.point.y}
-              className='pointer-events-none animate-bounce text-statBig'
-            >
-              {burst.emoji}
-            </text>
-          )}
-          {writable &&
-            gridOrder.length >= 3 &&
-            gridOrder.every((id) => selectedIds.has(id)) &&
-            selection
-              .filter((o) => gridOrder.includes(o.id) && !o.locked)
-              .map((o) => (
-                <circle
-                  key={o.id}
-                  cx={o.x + o.width / 2}
-                  cy={o.y + o.height / 2}
-                  r={6 / camera.zoom}
-                  data-grid-item={o.id}
-                  aria-label='Grid position'
-                  className={
-                    gridSelection.includes(o.id) ? 'fill-textColor' : 'fill-highlightColor'
-                  }
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    if (e.shiftKey) {
-                      setGridSelection((ids) =>
-                        ids.includes(o.id) ? ids.filter((id) => id !== o.id) : [...ids, o.id],
-                      );
-                      return;
+        <BoardZoom.Provider value={camera.zoom}>
+          <g
+            transform={`scale(${camera.zoom}) translate(${-camera.x} ${-camera.y})`}
+            data-testid='whiteboard-world'
+          >
+            {visibleEdges.map(({ id, ...line }) => (
+              <line key={id} {...line} className='stroke-textColor' pointerEvents='none' />
+            ))}
+            {visibleObjects.map((item) => (
+              <ObjectView
+                key={item.id}
+                item={item}
+                editing={item.id === active?.id}
+                selected={selection.length === 1 && selectedIds.has(item.id)}
+              />
+            ))}
+            {keyboardPoint && ['line', 'elbow', 'stamp'].includes(cam.tool) && (
+              <circle
+                cx={keyboardPoint.x}
+                cy={keyboardPoint.y}
+                r={5 / camera.zoom}
+                className='fill-none stroke-(--fj-select)'
+                pointerEvents='none'
+              />
+            )}
+            {burst && (
+              <text
+                x={burst.point.x}
+                y={burst.point.y}
+                className='pointer-events-none animate-bounce text-statBig'
+              >
+                {burst.emoji}
+              </text>
+            )}
+            {writable &&
+              gridOrder.length >= 3 &&
+              gridOrder.every((id) => selectedIds.has(id)) &&
+              selection
+                .filter((o) => gridOrder.includes(o.id) && !o.locked)
+                .map((o) => (
+                  <circle
+                    key={o.id}
+                    cx={o.x + o.width / 2}
+                    cy={o.y + o.height / 2}
+                    r={6 / camera.zoom}
+                    data-grid-item={o.id}
+                    aria-label='Grid position'
+                    className={
+                      gridSelection.includes(o.id) ? 'fill-textColor' : 'fill-(--fj-select)'
                     }
-                    const ids = gridSelection.includes(o.id) ? gridSelection : [o.id];
-                    setGridSelection(ids);
-                    gridDrag.current = { id: o.id, ids, swap: e.metaKey || e.ctrlKey };
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                  }}
-                  onPointerUp={(e) => {
-                    e.stopPropagation();
-                    finishGridDrag(e.clientX, e.clientY);
-                  }}
-                  onPointerCancel={() => {
-                    gridDrag.current = null;
-                  }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      if (e.shiftKey) {
+                        setGridSelection((ids) =>
+                          ids.includes(o.id) ? ids.filter((id) => id !== o.id) : [...ids, o.id],
+                        );
+                        return;
+                      }
+                      const ids = gridSelection.includes(o.id) ? gridSelection : [o.id];
+                      setGridSelection(ids);
+                      gridDrag.current = { id: o.id, ids, swap: e.metaKey || e.ctrlKey };
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    }}
+                    onPointerUp={(e) => {
+                      e.stopPropagation();
+                      finishGridDrag(e.clientX, e.clientY);
+                    }}
+                    onPointerCancel={() => {
+                      gridDrag.current = null;
+                    }}
+                  />
+                ))}
+            {drawing.preview && (
+              <ObjectView item={drawing.preview} selected={false} editing={false} />
+            )}
+            {cam.tool === 'table' && writable && (tableDraft ?? tableHover) && (
+              <TableGhost
+                rect={tableDraft ?? { ...tableHover!, ...tableFor(0, 0) }}
+                table={(tableDraft ?? tableDefaultsFor()).table!}
+                zoom={camera.zoom}
+                hint={!tableDraft}
+              />
+            )}
+            {sectionRect && (
+              <rect
+                x={sectionRect.x}
+                y={sectionRect.y}
+                width={sectionRect.width}
+                height={sectionRect.height}
+                className='fill-none stroke-(--fj-select)'
+              />
+            )}
+            {gesture.box && (
+              <rect
+                {...gesture.box}
+                className='fill-none stroke-(--fj-select)'
+                strokeDasharray='4 3'
+                vectorEffect='non-scaling-stroke'
+              />
+            )}
+            {selection.length > 1 &&
+              // FigJam outlines each object of a multiple selection in a lighter blue.
+              selection.map((o) => (
+                <rect
+                  key={o.id}
+                  x={o.x}
+                  y={o.y}
+                  width={o.width}
+                  height={o.height}
+                  transform={turn(o)}
+                  className='pointer-events-none fill-none stroke-(--fj-select-soft)'
+                  vectorEffect='non-scaling-stroke'
                 />
               ))}
-          {drawing.preview && (
-            <ObjectView item={drawing.preview} selected={false} editing={false} />
-          )}
-          {sectionRect && (
-            <rect
-              x={sectionRect.x}
-              y={sectionRect.y}
-              width={sectionRect.width}
-              height={sectionRect.height}
-              className='fill-none stroke-highlightColor'
-            />
-          )}
-          {gesture.box && (
-            <rect
-              {...gesture.box}
-              className='fill-none stroke-highlightColor'
-              strokeDasharray='4 3'
-              vectorEffect='non-scaling-stroke'
-            />
-          )}
-          {movableFrame && writable && !active && (
-            <rect
-              data-resize='true'
-              aria-label='Resize selection'
-              x={movableFrame.x + movableFrame.width - 5 / camera.zoom}
-              y={movableFrame.y + movableFrame.height - 5 / camera.zoom}
-              width={10 / camera.zoom}
-              height={10 / camera.zoom}
-              className='cursor-nwse-resize fill-bgColor stroke-highlightColor'
-              vectorEffect='non-scaling-stroke'
-            />
-          )}
-          {active?.kind === 'timer' && active.timer && (
-            <foreignObject x={active.x} y={active.y} width={active.width} height={active.height}>
-              <BoardTimer
-                close={() => setEditing(null)}
-                data={active.timer}
-                save={(timer) => changeSelected({ timer })}
+            {frame && selection.length > 1 && (
+              <rect
+                {...frame}
+                className='pointer-events-none fill-none stroke-(--fj-select)'
+                vectorEffect='non-scaling-stroke'
               />
-            </foreignObject>
-          )}
-          {active?.kind === 'table' && active.table && (
-            <foreignObject x={active.x} y={active.y} width={active.width} height={active.height}>
-              <TableGrid
+            )}
+            {handleFrame && writable && !active && (
+              <g transform={turnedHandles && turn(turnedHandles)}>
+                {
+                  // FigJam drags a side as well as a corner: an invisible strip along each edge,
+                  // drawn under the corner squares so the corners keep their own cursor.
+                  SIDES.map((side) => {
+                    const f = handleFrame;
+                    const grip = 8 / camera.zoom;
+                    const across = side === 'n' || side === 's';
+                    return (
+                      <rect
+                        key={side}
+                        data-resize={side}
+                        aria-label={`Resize selection from the ${side} side`}
+                        x={across ? f.x : f.x + (side === 'e' ? f.width : 0) - grip / 2}
+                        y={across ? f.y + (side === 's' ? f.height : 0) - grip / 2 : f.y}
+                        width={across ? f.width : grip}
+                        height={across ? grip : f.height}
+                        className={cn(
+                          'fill-transparent',
+                          across ? 'cursor-ns-resize' : 'cursor-ew-resize',
+                        )}
+                      />
+                    );
+                  })
+                }
+                {canTurn &&
+                  // FigJam turns from just outside a corner.
+                  CORNERS.map((corner) => (
+                    <rect
+                      key={`turn-${corner}`}
+                      data-rotate={corner}
+                      aria-label={`Rotate selection from the ${corner} corner`}
+                      x={
+                        handleFrame.x +
+                        (corner[1] === 'e'
+                          ? handleFrame.width + 2 / camera.zoom
+                          : -18 / camera.zoom)
+                      }
+                      y={
+                        handleFrame.y +
+                        (corner[0] === 's'
+                          ? handleFrame.height + 2 / camera.zoom
+                          : -18 / camera.zoom)
+                      }
+                      width={16 / camera.zoom}
+                      height={16 / camera.zoom}
+                      className='fill-transparent'
+                      style={{ cursor: ROTATE_CURSOR }}
+                    />
+                  ))}
+                {CORNERS.map((corner) => (
+                  <rect
+                    key={corner}
+                    data-resize={corner}
+                    aria-label={`Resize selection from the ${corner} corner`}
+                    x={
+                      handleFrame.x + (corner[1] === 'e' ? handleFrame.width : 0) - 4 / camera.zoom
+                    }
+                    y={
+                      handleFrame.y + (corner[0] === 's' ? handleFrame.height : 0) - 4 / camera.zoom
+                    }
+                    width={8 / camera.zoom}
+                    height={8 / camera.zoom}
+                    rx={1.5 / camera.zoom}
+                    className={cn(
+                      'fill-(--fj-surface) stroke-(--fj-select)',
+                      corner === 'nw' || corner === 'se'
+                        ? 'cursor-nwse-resize'
+                        : 'cursor-nesw-resize',
+                    )}
+                    vectorEffect='non-scaling-stroke'
+                  />
+                ))}
+              </g>
+            )}
+            {writable &&
+              single &&
+              !single.locked &&
+              (single.kind === 'sticky' || single.kind === 'shape') &&
+              (['up', 'right', 'down', 'left'] as const).map((side) => {
+                // FigJam's quick-create dot: a small soft dot that grows into a "+" on hover,
+                // beside the board-aligned box even when the shape is turned.
+                const box = outline(single);
+                const cx =
+                  box.x +
+                  box.width * (side === 'left' ? 0 : side === 'right' ? 1 : 0.5) +
+                  (side === 'left' ? -24 : side === 'right' ? 24 : 0) / camera.zoom;
+                const cy =
+                  box.y +
+                  box.height * (side === 'up' ? 0 : side === 'down' ? 1 : 0.5) +
+                  (side === 'up' ? -24 : side === 'down' ? 24 : 0) / camera.zoom;
+                const u = 1 / camera.zoom;
+                return (
+                  <g
+                    key={side}
+                    role='button'
+                    aria-label={`Add ${single.kind} ${side === 'up' ? 'above' : side === 'down' ? 'below' : `to the ${side}`}`}
+                    className='group cursor-pointer'
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      setEditing(null);
+                      quickCreate(single, false, side);
+                    }}
+                  >
+                    <circle cx={cx} cy={cy} r={12 * u} className='fill-transparent' />
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={5 * u}
+                      className='fill-(--fj-select-soft) group-hover:opacity-0'
+                    />
+                    <g className='opacity-0 group-hover:opacity-100'>
+                      <circle cx={cx} cy={cy} r={12 * u} className='fill-(--fj-select)' />
+                      <path
+                        d={`M${cx - 5 * u} ${cy}h${10 * u}M${cx} ${cy - 5 * u}v${10 * u}`}
+                        className='stroke-(--fj-surface)'
+                        strokeWidth={1.5 * u}
+                      />
+                    </g>
+                  </g>
+                );
+              })}
+            {active?.kind === 'timer' && active.timer && (
+              <foreignObject x={active.x} y={active.y} width={active.width} height={active.height}>
+                <BoardTimer
+                  close={() => setEditing(null)}
+                  data={active.timer}
+                  save={(timer) => changeSelected({ timer })}
+                />
+              </foreignObject>
+            )}
+            {active?.kind === 'table' && active.table && (
+              // Wider than the table by the editor's reach, so its pills and dots are not clipped.
+              <foreignObject
+                x={active.x - tableChrome(camera.zoom)}
+                y={active.y - tableChrome(camera.zoom)}
+                width={active.width + 2 * tableChrome(camera.zoom)}
+                height={active.height + 2 * tableChrome(camera.zoom)}
+              >
+                <TableEditor
+                  key={active.id}
+                  item={active}
+                  zoom={camera.zoom}
+                  at={tableEntry}
+                  report={setTableArea}
+                  close={() => setEditing(null)}
+                  save={(table) =>
+                    doc.commit(
+                      doc.current.current.map((o) =>
+                        o.id === active.id && o.table
+                          ? {
+                              ...o,
+                              table,
+                              // Keep any scale the frame was given: a line resized in the
+                              // editor grows the table by that much on the board.
+                              width: (o.width * tableSize(table).width) / tableSize(o.table).width,
+                              height:
+                                (o.height * tableSize(table).height) / tableSize(o.table).height,
+                            }
+                          : o,
+                      ),
+                    )
+                  }
+                />
+              </foreignObject>
+            )}
+            {cropping && (
+              <ImageCrop
+                key={cropping.id}
+                item={cropping}
+                zoom={camera.zoom}
+                commit={(patch) =>
+                  doc.commit(
+                    doc.current.current.map((o) => (o.id === cropping.id ? { ...o, ...patch } : o)),
+                  )
+                }
+              />
+            )}
+            {active?.kind === 'section' && (
+              <SectionTitleEditor
                 key={active.id}
                 item={active}
-                edit
+                save={(text) => changeSelected({ text })}
                 close={() => setEditing(null)}
-                save={(table) => {
-                  const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
-                  doc.commit(
-                    doc.current.current.map((o) =>
-                      o.id === active.id && o.table
-                        ? {
-                            ...o,
-                            table,
-                            width: (o.width * sum(table.widths)) / sum(o.table.widths),
-                            height: (o.height * sum(table.heights)) / sum(o.table.heights),
-                          }
-                        : o,
-                    ),
-                  );
-                }}
               />
-            </foreignObject>
-          )}
-          {active && active.kind !== 'table' && active.kind !== 'timer' && (
-            <ObjectTextEditor
-              next={(backward) => {
-                const siblings = doc.current.current.filter(
-                  (o) =>
-                    o.sectionId === active.sectionId &&
-                    !o.locked &&
-                    !['timer', 'drawing', 'image', 'table', 'stamp'].includes(o.kind),
-                );
-                if (!siblings.length) return;
-                const index = siblings.findIndex((o) => o.id === active.id);
-                const next =
-                  siblings[(index + (backward ? -1 : 1) + siblings.length) % siblings.length];
-                select([next.id]);
-                startEditing(next.id);
-                cam.reveal(next);
-              }}
-              key={active.id}
-              active={active}
-              doc={doc}
-              quickCreate={quickCreate}
-              changeSelected={changeSelected}
-              close={() => setEditing(null)}
-            />
-          )}
-        </g>
+            )}
+            {active && !['table', 'timer', 'image', 'section'].includes(active.kind) && (
+              // A turned object is edited in place, turned with it.
+              <g transform={turn(active)}>
+                <ObjectTextEditor
+                  next={(backward) => {
+                    const siblings = doc.current.current.filter(
+                      (o) =>
+                        o.sectionId === active.sectionId &&
+                        !o.locked &&
+                        !['timer', 'drawing', 'image', 'table', 'stamp'].includes(o.kind),
+                    );
+                    if (!siblings.length) return;
+                    const index = siblings.findIndex((o) => o.id === active.id);
+                    const next =
+                      siblings[(index + (backward ? -1 : 1) + siblings.length) % siblings.length];
+                    select([next.id]);
+                    startEditing(next.id);
+                    cam.reveal(next);
+                  }}
+                  key={active.id}
+                  active={active}
+                  doc={doc}
+                  quickCreate={quickCreate}
+                  changeSelected={changeSelected}
+                  close={() => setEditing(null)}
+                />
+              </g>
+            )}
+          </g>
+        </BoardZoom.Provider>
       </svg>
-
-      {!doc.objects.length && (
-        <div className='pointer-events-none absolute left-1/2 top-[42%] flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1.5 text-center'>
-          <Text size='micro' variant='label' tracking='label' className='uppercase'>
-            empty whiteboard
-          </Text>
-          <Text size='micro' variant='label'>
-            Space + drag to pan · ⌘ + wheel to zoom · Shift+1 to fit
-          </Text>
-        </div>
-      )}
 
       <div
         data-testid='whiteboard-readout'
-        className='pointer-events-none absolute left-4 top-4 border border-borderColor bg-bgColor px-1.5 py-0.5 text-nano text-labelColor'
+        className='pointer-events-none absolute bottom-4 left-4 rounded-(--fj-radius-small) bg-(--fj-surface) px-1.5 py-0.5 text-nano text-(--fj-ink-muted) shadow-(--fj-elevation-200)'
       >
         x {Math.round(at.x)} · y {Math.round(at.y)}
       </div>
 
-      {writable && stackMenu && (
-        <StackMenu
-          at={stackMenu}
+      <div className={cn(PILL, 'absolute top-3 left-3')} onPointerDown={(e) => e.stopPropagation()}>
+        <Button
+          title='Main menu'
+          aria-label='Main menu'
+          aria-haspopup='menu'
+          aria-expanded={boardMenu?.kind === 'main'}
+          onClick={(e: { currentTarget: HTMLElement }) => {
+            const box = e.currentTarget.getBoundingClientRect();
+            setBoardMenu(
+              boardMenu?.kind === 'main'
+                ? null
+                : { at: { x: box.left - 4, y: box.bottom + 8 }, world: viewCenter(), kind: 'main' },
+            );
+          }}
+          className={cn(
+            'flex h-8 items-center gap-1 rounded-(--fj-radius-small) px-1.5 text-(--fj-ink) hover:bg-(--fj-hover) press:translate-y-0',
+            boardMenu?.kind === 'main' && 'bg-(--fj-accent-soft)',
+          )}
+        >
+          <svg
+            aria-hidden
+            width='20'
+            height='20'
+            viewBox='0 0 20 20'
+            fill='none'
+            stroke='currentColor'
+            strokeWidth='1.5'
+          >
+            <rect x='3' y='3' width='6' height='6' rx='1.5' />
+            <rect x='11' y='3' width='6' height='6' rx='3' />
+            <rect x='3' y='11' width='6' height='6' rx='3' />
+            <rect x='11' y='11' width='6' height='6' rx='1.5' />
+          </svg>
+          <svg aria-hidden width='8' height='8' viewBox='0 0 8 8' fill='none' stroke='currentColor'>
+            <path d='M1.5 3 4 5.5 6.5 3' />
+          </svg>
+        </Button>
+        {title}
+      </div>
+      {boardMenu && (
+        <BoardMenu
+          at={boardMenu.at}
+          label={
+            boardMenu.kind === 'main'
+              ? 'Main menu'
+              : boardMenu.kind === 'object'
+                ? 'Object'
+                : 'Board'
+          }
+          items={
+            boardMenu.kind === 'main'
+              ? mainMenu()
+              : boardMenu.kind === 'object'
+                ? objectMenu()
+                : canvasMenu(boardMenu.world)
+          }
           close={() => {
-            setStackMenu(null);
+            setBoardMenu(null);
             viewport.current?.focus();
           }}
-          run={(forward, end) =>
-            doc.commit(reorder(doc.current.current, selectedIds, forward, end))
-          }
         />
       )}
-      {writable && selection.length > 0 && (
+      {writable && selection.length > 0 && toolbarAt && (
         <div
-          role='toolbar'
-          aria-label='Object properties'
-          className='absolute right-4 top-4 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-2 border border-borderColor bg-bgColor px-2 py-1'
+          key={selected.join()}
+          className={cn('absolute -translate-x-1/2', !toolbarAt.below && '-translate-y-full')}
+          style={{ left: toolbarAt.x, top: toolbarAt.y }}
           onPointerDown={(e) => e.stopPropagation()}
         >
-          {single?.kind === 'shape' && !single.locked && (
-            <Select
-              name='shape-type'
-              placeholder='Shape type'
-              value={single.shape}
-              items={shapes.map((value) => ({ value, label: value }))}
-              onValueChange={(shape) => changeSelected({ shape: shape as Shape })}
-            />
-          )}
-          <Appearance
+          <ContextToolbar
             items={selection.filter((o) => !o.locked)}
-            change={(kinds, patch) =>
+            single={single?.locked && single.kind !== 'section' ? undefined : single}
+            below={toolbarAt.below || toolbarAt.y < 320}
+            change={(kinds, patch, gesture) =>
               doc.commit(
                 doc.current.current.map((o) =>
                   selectedIds.has(o.id) && !o.locked && kinds.includes(o.kind)
                     ? { ...o, ...patch }
                     : o,
+                ),
+                gesture,
+              )
+            }
+            edit={(rewrite) =>
+              doc.commit(
+                doc.current.current.map((o) =>
+                  selectedIds.has(o.id) && !o.locked ? rewrite(o) : o,
                 ),
               )
             }
@@ -971,61 +1838,36 @@ export function Canvas({
                   ),
                 )
               )
-                setStickyColor(color);
+                setDock({ sticky: color });
             }}
+            tidy={commands.tidy}
+            layoutCount={layoutCount}
+            arrange={commands.arrange}
+            cropping={!!cropping && cropping.id === single?.id}
+            crop={(on) => setEditing(on && single ? single.id : null)}
+            replaceImage={() => single && pickImage(single.id)}
+            cells={tableCells}
+            wrap={commands.wrap}
+            sortStickies={commands.sort}
+            section={
+              single?.kind === 'section'
+                ? {
+                    rename: () => startEditing(single.id),
+                    toggleHidden: () =>
+                      changeSelected({ contentsHidden: !single.contentsHidden || undefined }),
+                    lock: (scope) => commands.lockSection(single, scope),
+                    locked: !single.locked
+                      ? null
+                      : doc.objects.some((o) => o.sectionId === single.id && !o.locked)
+                        ? 'background'
+                        : 'all',
+                    fit: doc.objects.some((o) => o.sectionId === single.id)
+                      ? () => commands.fitSection(single)
+                      : undefined,
+                  }
+                : undefined
+            }
           />
-          {selection.length >= 3 &&
-            selection.every((o) => !o.locked && o.kind !== 'drawing' && o.kind !== 'section') && (
-              <Button
-                variant='simpleReverse'
-                onClick={() => {
-                  setGridSelection([]);
-                  arrangeGrid(
-                    selection
-                      .slice()
-                      .sort((a, b) => a.y - b.y || a.x - b.x)
-                      .map((o) => o.id),
-                  );
-                }}
-              >
-                Tidy up
-              </Button>
-            )}
-          {layoutCount > 1 && (
-            <ArrangeMenu
-              count={layoutCount}
-              run={(action, gap) =>
-                doc.commit(arrange(doc.current.current, selectedIds, action, gap))
-              }
-            />
-          )}
-          <Button
-            variant='simpleReverse'
-            onClick={() => changeSelected({ locked: !selection.every((o) => o.locked) }, true)}
-          >
-            {selection.every((o) => o.locked) ? 'Unlock' : 'Lock'}
-          </Button>
-        </div>
-      )}
-      {cam.tool === 'stamp' && writable && (
-        <div
-          role='toolbar'
-          aria-label='Stamps'
-          className='absolute left-4 top-12 flex border border-borderColor bg-bgColor'
-        >
-          {['👍', '❤️', '⭐', '✅', '❓'].map((icon) => (
-            <Button
-              key={icon}
-              variant='simpleReverse'
-              aria-pressed={icon === stamp}
-              onClick={() => {
-                setStamp(icon);
-                viewport.current?.focus();
-              }}
-            >
-              {icon}
-            </Button>
-          ))}
         </div>
       )}
       {finding && (
@@ -1044,63 +1886,113 @@ export function Canvas({
         <div
           role='dialog'
           aria-label='Sticker library'
-          className='absolute left-4 top-12 grid grid-cols-4 border border-borderColor bg-bgColor p-2'
+          className='absolute bottom-18 left-1/2 grid -translate-x-1/2 grid-cols-6 gap-1 rounded-(--fj-radius) bg-(--fj-surface) p-2 shadow-(--fj-elevation-400)'
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === 'Escape') setStickerLibrary(false);
           }}
         >
-          {['👍', '❤️', '⭐', '✅', '❓', '🎯', '💡', '🎉', '🔍', '🚩', '📌', '💬'].map(
-            (emoji, i) => (
-              <Button
-                autoFocus={i === 0}
-                variant='simpleReverse'
-                key={emoji}
-                onClick={() => {
-                  setStamp(emoji);
-                  cam.setTool('stamp');
-                  setStickerLibrary(false);
-                }}
-              >
-                {emoji}
-              </Button>
-            ),
-          )}
+          {[
+            '👍',
+            '👎',
+            '❤️',
+            '⭐',
+            '✅',
+            '❓',
+            '🎯',
+            '💡',
+            '🎉',
+            '🔍',
+            '🚩',
+            '📌',
+            '💬',
+            '🔥',
+            '👀',
+            '😂',
+            '😍',
+            '🤔',
+            '😮',
+            '😢',
+            '🙌',
+            '👏',
+            '💯',
+            '🚀',
+          ].map((emoji, i) => (
+            <Button
+              autoFocus={i === 0}
+              key={emoji}
+              aria-label={emoji}
+              className='flex size-10 items-center justify-center rounded-(--fj-radius-small) text-[24px] hover:bg-(--fj-hover)'
+              onClick={() => {
+                setStamp(emoji);
+                cam.setTool('stamp');
+                setStickerLibrary(false);
+              }}
+            >
+              <StampFace stamp={emoji} />
+            </Button>
+          ))}
         </div>
       )}
-      {actions && writable && (
-        <BoardActions
-          close={() => setActions(false)}
-          recent={recentActions}
-          choose={(tool, shape, create, name) => {
-            setRecentActions((names) => [name, ...names.filter((n) => n !== name)].slice(0, 3));
-            if (
-              create &&
-              (tool === 'sticky' ||
-                tool === 'text' ||
-                tool === 'section' ||
-                tool === 'table' ||
-                tool === 'code' ||
-                tool === 'stamp' ||
-                tool === 'comment' ||
-                tool === 'mindmap' ||
-                tool === 'timer' ||
-                tool === 'shape')
-            ) {
-              const center =
-                single && (single.kind === 'section' || tool === 'comment')
-                  ? { x: single.x + single.width / 2, y: single.y + single.height / 2 }
-                  : screenToWorld(cam.camera, { x: cam.size.width / 2, y: cam.size.height / 2 });
-              place(tool, center, shape, true);
-              return;
-            }
-            viewport.current?.focus();
-            cam.setTool(tool);
-            if (shape) setShapeChoice(shape);
+      <ToolDock
+        writable={writable}
+        tool={cam.tool}
+        onTool={(t) => {
+          cam.setTool(t);
+          viewport.current?.focus();
+        }}
+        style={dock}
+        setStyle={setDock}
+        author={author}
+        onActions={() => setActions((open) => !open)}
+        actionsOpen={actions && writable}
+        onEmoji={() => setStickerLibrary(true)}
+        above={
+          actions &&
+          writable && (
+            <BoardActions
+              commands={paletteCommands()}
+              close={() => setActions(false)}
+              recent={recentActions}
+              remember={(label) =>
+                setRecentActions((names) =>
+                  [label, ...names.filter((n) => n !== label)].slice(0, 3),
+                )
+              }
+              create={(kind, shape) => {
+                // Into the selected section's middle, as FigJam does; else the view's.
+                const center =
+                  single && (single.kind === 'section' || kind === 'comment')
+                    ? { x: single.x + single.width / 2, y: single.y + single.height / 2 }
+                    : viewCenter();
+                place(kind, center, shape, true);
+              }}
+              use={(tool, shape) => {
+                viewport.current?.focus();
+                cam.setTool(tool);
+                if (shape) setShapeChoice(shape);
+              }}
+            />
+          )
+        }
+      >
+        <InsertMenu
+          writable={writable}
+          mindmap={() => place('mindmap', viewCenter(), undefined, true)}
+          code={() => place('code', viewCenter(), undefined, true)}
+          timer={() => place('timer', viewCenter(), undefined, true)}
+          media={() => pickImage()}
+          link={(href) => {
+            const item = createObject('link', viewCenter(), author);
+            insert({
+              ...item,
+              x: item.x - item.width / 2,
+              y: item.y - item.height / 2,
+              text: href,
+            });
           }}
         />
-      )}
-      <ToolDock writable={writable} tool={cam.tool} onTool={cam.setTool} />
+      </ToolDock>
       <ZoomControl
         zoom={camera.zoom}
         onStep={cam.zoomStep}
@@ -1108,5 +2000,41 @@ export function Canvas({
         onFit={cam.fit}
       />
     </div>
+  );
+}
+
+const tableDefaultsFor = () => tableFor(0, 0);
+
+/** FigJam's table ghost: grey cells under the pointer, and the hint until the drag starts. */
+function TableGhost({
+  rect,
+  table,
+  zoom,
+  hint,
+}: {
+  rect: Rect;
+  table: NonNullable<BoardObject['table']>;
+  zoom: number;
+  hint: boolean;
+}) {
+  let x = rect.x,
+    y = rect.y;
+  const rules = [
+    ...table.widths.slice(0, -1).map((w) => `M${(x += w)} ${rect.y}v${rect.height}`),
+    ...table.heights.slice(0, -1).map((h) => `M${rect.x} ${(y += h)}h${rect.width}`),
+  ].join('');
+  return (
+    <g pointerEvents='none'>
+      <rect {...rect} rx={8} className='fill-(--fj-line) opacity-80' />
+      <path d={rules} className='stroke-(--fj-surface)' vectorEffect='non-scaling-stroke' />
+      {hint && (
+        <g transform={`translate(${rect.x} ${rect.y + rect.height + 8 / zoom}) scale(${1 / zoom})`}>
+          <rect width={168} height={22} rx={4} className='fill-(--fj-line)' />
+          <text x={84} y={15} textAnchor='middle' className='fill-(--fj-ink) text-[12px]'>
+            Click and drag to set size
+          </text>
+        </g>
+      )}
+    </g>
   );
 }

@@ -6,7 +6,13 @@
 // the editor says so with its LOCAL pill. The flip replaces the bodies below with
 // `adminService.*Whiteboard*` calls and deletes `setLocalActor`; the signatures stay.
 import type { BoardObject } from '../model/objects';
-import { ListWhiteboardsFilter, UNTITLED, Whiteboard, WhiteboardInsert, WhiteboardDocument } from './types';
+import {
+  ListWhiteboardsFilter,
+  UNTITLED,
+  Whiteboard,
+  WhiteboardInsert,
+  WhiteboardDocument,
+} from './types';
 
 const STORE_KEY = 'whiteboards:v1';
 
@@ -82,7 +88,8 @@ export const whiteboardService = {
       .filter((w) => !!w.archivedAt === !!filter.archived)
       .filter((w) => !filter.createdBy || w.createdBy === filter.createdBy)
       .filter((w) => !search || (w.title || UNTITLED).toLowerCase().includes(search))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(metadata);
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .map(metadata);
   },
 
   async GetWhiteboard(uuid: string): Promise<Whiteboard> {
@@ -107,12 +114,14 @@ export const whiteboardService = {
   },
 
   async UpdateWhiteboard(uuid: string, insert: WhiteboardInsert): Promise<Whiteboard> {
-    return metadata(patch(uuid, (w) => ({
-      ...w,
-      title: insert.title.trim(),
-      updatedBy: localActor,
-      updatedAt: now(),
-    })));
+    return metadata(
+      patch(uuid, (w) => ({
+        ...w,
+        title: insert.title.trim(),
+        updatedBy: localActor,
+        updatedAt: now(),
+      })),
+    );
   },
 
   async ArchiveWhiteboard(uuid: string, archived: boolean): Promise<Whiteboard> {

@@ -4,7 +4,7 @@ import { build } from 'esbuild';
 const result = await build({
   stdin: {
     contents:
-      "export * from './src/components/managers/whiteboards/model/arrange'; export * from './src/components/managers/whiteboards/model/objects'; export * from './src/components/managers/whiteboards/api/whiteboardService';",
+      "export * from './src/components/managers/whiteboards/model/arrange'; export * from './src/components/managers/whiteboards/model/objects'; export * from './src/components/managers/whiteboards/api/whiteboardService'; export * from './src/components/managers/whiteboards/model/text'; export * from './src/lib/colour-hsv';",
     resolveDir: process.cwd(),
   },
   bundle: true,
@@ -22,6 +22,20 @@ const {
   bounds,
   intersects,
   reorder,
+  normaliseLink,
+  withChildren,
+  hiddenContents,
+  sectionDepth,
+  sortStickies,
+  toggleBullets,
+  bulleted,
+  markedAll,
+  toggleAll,
+  linkAll,
+  hexToHsv,
+  hsvToHex,
+  outline,
+  turns,
   whiteboardService: service,
 } = await import(
   'data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].contents).toString('base64')
@@ -53,7 +67,7 @@ await service.UpdateWhiteboard(board.uuid, { title: 'Renamed' });
 await assert.rejects(() => service.SaveWhiteboardDocument(board.uuid, [], 0), /changed/);
 assert.deepEqual((await service.GetWhiteboardDocument(board.uuid)).objects, objects);
 const other = await service.AddWhiteboard({ title: 'Another board' });
-assert.deepEqual(await service.GetWhiteboardDocument(other.uuid), {objects: [], revision: 0});
+assert.deepEqual(await service.GetWhiteboardDocument(other.uuid), { objects: [], revision: 0 });
 
 const section = createObject('section', { x: -20, y: -20 }, 'owner');
 const contained = assignSections([section, a, b], new Set([a.id, b.id]));
@@ -95,4 +109,103 @@ const aligned = arrange(
 assert(aligned[0].x > section.x);
 assert.equal(aligned[1].x - a.x, aligned[0].x - section.x);
 assert.equal(aligned[3], locked);
+// Link cards open on a click, so only web addresses get in.
+assert.equal(normaliseLink('figma.com/board'), 'https://figma.com/board');
+assert.equal(normaliseLink('  http://example.com/a?b=1 '), 'http://example.com/a?b=1');
+assert.equal(normaliseLink('javascript:alert(1)'), null);
+assert.equal(normaliseLink('data:text/html,x'), null);
+assert.equal(normaliseLink('two words'), null);
+assert.equal(normaliseLink('hello'), null);
+assert.equal(createObject('link', { x: 0, y: 0 }, 'author').width, 320);
+// Sections nest: the smallest section around an object owns it, children come along at any depth,
+// and hidden contents reach through inner sections.
+{
+  const outer = { ...createObject('section', { x: 0, y: 0 }, 'a'), width: 1000, height: 1000 };
+  const inner = { ...createObject('section', { x: 100, y: 100 }, 'a'), width: 400, height: 400 };
+  const note = createObject('sticky', { x: 150, y: 150 }, 'a');
+  const loose = createObject('sticky', { x: 600, y: 600 }, 'a');
+  const items = assignSections([outer, inner, note, loose], new Set([inner.id, note.id, loose.id]));
+  const [, nested, owned, free] = items;
+  assert.equal(nested.sectionId, outer.id);
+  assert.equal(owned.sectionId, inner.id);
+  assert.equal(free.sectionId, outer.id);
+  assert.deepEqual(
+    [...withChildren(items, new Set([outer.id]))].sort(),
+    [outer.id, inner.id, note.id, loose.id].sort(),
+  );
+  assert.equal(sectionDepth(items, nested), 1);
+  // FigJam's centre rule: a sticky sticking out still belongs while its centre is inside.
+  const across = createObject('sticky', { x: 880, y: 300 }, 'a');
+  const outside = createObject('sticky', { x: 900, y: 300 }, 'a');
+  const edges = assignSections([outer, across, outside], new Set([across.id, outside.id]));
+  assert.deepEqual([edges[1].sectionId, edges[2].sectionId], [outer.id, undefined]);
+  const hiding = items.map((o) => (o.id === outer.id ? { ...o, contentsHidden: true } : o));
+  assert.deepEqual([...hiddenContents(hiding)].sort(), [inner.id, note.id, loose.id].sort());
+}
+// Sort stickies by colour: one row per colour, in the palette's order.
+{
+  const notes = ['Blue', 'Yellow', 'Blue'].map((color, i) => ({
+    ...createObject('sticky', { x: i * 300, y: 0 }, 'a'),
+    color,
+  }));
+  const sorted = sortStickies(notes, new Set(notes.map((o) => o.id)), 'color');
+  assert.equal(sorted[1].y, 0);
+  assert.equal(sorted[0].y, sorted[2].y);
+  assert(sorted[0].y > 0);
+  assert.equal(sorted[2].x - sorted[0].x, sorted[0].width + 24);
+}
 console.log('whiteboard objects ok');
+// Toolbar text controls act on the whole text; the list button moves marks with their words.
+{
+  const note = { text: 'ab\ncd', marks: [{ kind: 'bold', from: 0, to: 5 }] };
+  const listed = toggleBullets(note);
+  assert.equal(listed.text, '• ab\n• cd');
+  assert.deepEqual(listed.marks, [{ kind: 'bold', from: 0, to: 9 }]);
+  assert(markedAll(listed, 'bold'));
+  assert(bulleted(listed));
+  assert.deepEqual(toggleBullets(listed), note);
+  assert.equal(toggleBullets({ text: '1. x\ny' }).text, '• x\n• y');
+  assert(markedAll(note, 'bold'));
+  assert(!markedAll({ ...note, marks: toggleAll(note, 'bold') }, 'bold'));
+  assert.deepEqual(linkAll({ text: 'go' }, 'https://a.b/'), [
+    { kind: 'link', from: 0, to: 2, url: 'https://a.b/' },
+  ]);
+  assert.deepEqual(
+    linkAll({ text: 'go', marks: [{ kind: 'link', from: 0, to: 2 }] }, undefined),
+    [],
+  );
+  for (const hex of ['#3dadff', '#f24822', '#1e1e1e', '#ffffff'])
+    assert.equal(hsvToHex(hexToHsv(hex)), hex);
+  assert.equal(hexToHsv('#fff'), null);
+}
+{
+  // A turned object: its board box, what may turn, and a connector that follows the turn.
+  const square = { ...createObject('shape', { x: 0, y: 0 }, 'probe'), width: 100, height: 100 };
+  const tilted = { ...square, rotation: 45 };
+  const box = outline(tilted);
+  assert(
+    Math.abs(box.width - 100 * Math.SQRT2) < 1e-9 &&
+      Math.abs(box.x - (50 - 50 * Math.SQRT2)) < 1e-9,
+  );
+  assert.deepEqual(bounds([tilted]), box);
+  assert(turns(square) && !turns(createObject('sticky', { x: 0, y: 0 }, 'probe')));
+  assert(
+    !turns({ kind: 'drawing', drawing: 'elbow' }) && turns({ kind: 'drawing', drawing: 'marker' }),
+  );
+  // The top-right corner of a square turned 90° clockwise sits at its bottom right.
+  const line = {
+    ...createObject('drawing', { x: 300, y: 300 }, 'probe'),
+    drawing: 'line',
+    points: [
+      { x: 0, y: 0 },
+      { x: 1, y: 1 },
+    ],
+    startAnchor: { id: square.id, x: 1, y: 0 },
+  };
+  const [, joined] = resolveConnections([{ ...square, rotation: 90 }, line]);
+  assert.deepEqual([Math.round(joined.x), Math.round(joined.y)], [100, 100]);
+  const hit = anchorAt([{ ...square, rotation: 90 }], { x: 100, y: 99 });
+  assert.equal(hit.id, square.id);
+  assert.deepEqual([Math.round(hit.x * 100) / 100, Math.round(hit.y * 100) / 100], [0.99, 0]);
+}
+console.log('whiteboard text ok');

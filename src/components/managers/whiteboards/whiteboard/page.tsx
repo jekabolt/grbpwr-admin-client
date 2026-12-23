@@ -4,12 +4,18 @@ import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
 import { BackLink, Input, Pill, Text } from 'ui';
 import { UNTITLED, Whiteboard } from '../api/types';
-import { useActor, useRenameWhiteboard, useWhiteboard, useWhiteboardDocument } from '../api/useWhiteboards';
-import { Canvas } from '../editor/canvas';
-import { Shortcuts } from '../editor/shortcuts';
+import {
+  useActor,
+  useRenameWhiteboard,
+  useWhiteboard,
+  useWhiteboardDocument,
+} from '../api/useWhiteboards';
+import { Canvas, PILL } from '../editor/canvas';
+import { OpenShortcuts, ShortcutsSheet } from '../editor/shortcuts';
 import { whenAgo } from '../model/when';
+import '../figjam.css';
 
-/** The editor: a full-window bare route — a top strip over the canvas, no admin chrome. */
+/** The editor: a full-window bare route — floating pills over the canvas, no admin chrome. */
 export function WhiteboardEditor() {
   const { id = '' } = useParams();
   const { canRead, canWrite, resolved } = usePermissions();
@@ -35,22 +41,34 @@ export function WhiteboardEditor() {
   }
 
   return (
-    <div className='flex h-dvh flex-col bg-pageBg'>
-      <header className='flex flex-wrap items-center gap-4 border-b border-borderColor bg-bgColor px-2.5 py-2'>
-        <BackLink to={ROUTES.whiteboards}>whiteboards</BackLink>
-        {whiteboard && <TitleField whiteboard={whiteboard} writable={writable} />}
-        <Pill tone='mut' title='Kept in this browser until the backend ships'>
-          local
-        </Pill>
-        <span className='ml-auto' />
-        {whiteboard && <Shortcuts writable={writable} />}
-        {whiteboard && <SavedAt iso={whiteboard.updatedAt} />}
-      </header>
+    <div className='figjam relative flex h-dvh flex-col bg-(--fj-canvas)'>
       {isLoading || !whiteboard || !document.data ? (
         <div className='flex-1' />
       ) : (
-        <Canvas key={id} board={{ uuid: id, ...document.data }} author={actor} writable={writable} />
+        <Canvas
+          key={id}
+          board={{ uuid: id, ...document.data }}
+          author={actor}
+          writable={writable}
+          title={
+            <>
+              <TitleField whiteboard={whiteboard} writable={writable} />
+              <Pill tone='mut' title='Kept in this browser until the backend ships'>
+                local
+              </Pill>
+            </>
+          }
+        />
       )}
+      <ShortcutsSheet writable={writable} />
+      <header className='pointer-events-none absolute top-3 right-3'>
+        {whiteboard && (
+          <div className={PILL}>
+            <OpenShortcuts />
+            <SavedAt iso={whiteboard.updatedAt} />
+          </div>
+        )}
+      </header>
     </div>
   );
 }

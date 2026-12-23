@@ -1,12 +1,15 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { z } from 'zod';
 import {
   createObject,
+  normaliseLink,
   duplicateItems,
   withChildren,
   assignSections,
+  bounds,
   shapes,
   colors,
+  tapes,
   type BoardObject,
 } from '../model/objects';
 import type { Point } from '../model/camera';
@@ -30,6 +33,7 @@ const object = z.object({
     'mindmap',
     'comment',
     'image',
+    'link',
     'drawing',
   ]),
   x: z.number(),
@@ -41,6 +45,20 @@ const object = z.object({
     .string()
     .regex(/^data:image\/(png|jpeg|webp|gif);base64,/)
     .optional(),
+  crop: z
+    .object({
+      x: z.number(),
+      y: z.number(),
+      width: z.number().positive(),
+      height: z.number().positive(),
+    })
+    .optional(),
+  imageTurn: z.number().int().min(0).max(3).optional(),
+  flipX: z.boolean().optional(),
+  flipY: z.boolean().optional(),
+  imageShape: z.literal('circle').optional(),
+  imageBorder: z.boolean().optional(),
+  alt: z.string().max(1000).optional(),
   author: z.string(),
   locked: z.boolean(),
   groupId: z.string().optional(),
@@ -58,13 +76,26 @@ const object = z.object({
   startAnchor: z.object({ id: z.string(), x: z.number(), y: z.number() }).optional(),
   endAnchor: z.object({ id: z.string(), x: z.number(), y: z.number() }).optional(),
   points: z.array(z.object({ x: z.number(), y: z.number() })).optional(),
-  drawing: z.enum(['line', 'elbow', 'marker', 'highlighter', 'tape']).optional(),
+  drawing: z.enum(['line', 'elbow', 'curve', 'plain', 'marker', 'highlighter', 'tape']).optional(),
+  strokeWidth: z.number().positive().max(200).optional(),
+  tape: z.enum(tapes).optional(),
   timer: z.object({ seconds: z.number(), endsAt: z.number().optional() }).optional(),
   table: z
     .object({
       cells: z.array(z.array(z.string())),
       widths: z.array(z.number().positive()),
       heights: z.array(z.number().positive()),
+      fills: z.array(z.array(z.string())).optional(),
+      merges: z
+        .array(
+          z.object({
+            row: z.number().int().min(0),
+            col: z.number().int().min(0),
+            rows: z.number().int().positive(),
+            cols: z.number().int().positive(),
+          }),
+        )
+        .optional(),
     })
     .optional(),
   alignment: z.enum(['left', 'center', 'right']).optional(),
@@ -79,6 +110,20 @@ const object = z.object({
     )
     .optional(),
 });
+// The last board objects copied in this tab. The menu's Paste cannot read the system
+// clipboard's board format (browsers only hand it to a real paste event), so it reads this.
+let copied: BoardObject[] = [];
+
+/** Copies laid out with their middle at `at`, or 24 px off the originals without one. */
+function placed(rows: BoardObject[], author: string, at?: Point) {
+  const copies = duplicateItems(rows, new Set(rows.map((o) => o.id)), author, at ? 0 : 24);
+  const box = at && bounds(copies);
+  if (!box) return copies;
+  const dx = at.x - (box.x + box.width / 2),
+    dy = at.y - (box.y + box.height / 2);
+  return copies.map((o) => ({ ...o, x: o.x + dx, y: o.y + dy }));
+}
+
 export function useBoardClipboard(
   items: BoardObject[],
   selected: string[],
@@ -107,6 +152,7 @@ export function useBoardClipboard(
       if (!rows.length) return;
       e.preventDefault();
       e.clipboardData.setData(mime, JSON.stringify(rows));
+      copied = rows;
       e.clipboardData.setData('text/plain', rows.map((o) => o.text).join('\n'));
       if (e.type === 'cut' && commit(items.filter((o) => !ids.has(o.id)))) select([]);
     }
@@ -130,11 +176,15 @@ export function useBoardClipboard(
           return;
         }
         if (!data.success) return;
-        copies = duplicateItems(data.data, new Set(data.data.map((o) => o.id)), author, 24);
+        copies = placed(data.data, author);
       } else {
         const text = e.clipboardData.getData('text/plain');
         if (!text) return;
-        copies = [{ ...createObject('text', center(), author), text }];
+        // A pasted address becomes a link card, as in FigJam; any other text stays text.
+        const href = normaliseLink(text);
+        copies = [
+          { ...createObject(href ? 'link' : 'text', center(), author), text: href ?? text },
+        ];
       }
       e.preventDefault();
       const ids = new Set(copies.map((o) => o.id));
@@ -149,4 +199,26 @@ export function useBoardClipboard(
       window.removeEventListener('paste', paste);
     };
   }, [items, selected, author, writable, commit, select, insertImage, center]);
+
+  /**
+   * The menu's Paste: the last copied objects with their middle at `at`. With `replace`, FigJam's
+   * Paste to replace — one copy centred on each of those objects, which go away.
+   */
+  const pasteCopied = useCallback(
+    (at: Point, replace?: BoardObject[]) => {
+      if (!writable || !copied.length) return;
+      const targets = replace?.filter((o) => !o.locked) ?? [];
+      const gone = withChildren(items, new Set(targets.map((o) => o.id)));
+      const copies = targets.length
+        ? targets.flatMap((o) =>
+            placed(copied, author, { x: o.x + o.width / 2, y: o.y + o.height / 2 }),
+          )
+        : placed(copied, author, at);
+      const ids = new Set(copies.map((o) => o.id));
+      if (commit(assignSections([...items.filter((o) => !gone.has(o.id)), ...copies], ids)))
+        select([...ids]);
+    },
+    [items, author, writable, commit, select],
+  );
+  return { pasteCopied, hasCopied: () => copied.length > 0 };
 }

@@ -1,3 +1,16 @@
+import { stickyDefaults } from '../objects/sticky';
+import { shapeDefaults } from '../objects/shape';
+import { linkDefaults } from '../objects/link';
+import { textDefaults } from '../objects/text';
+import { sectionDefaults } from '../objects/section';
+import { drawingDefaults } from '../objects/drawing';
+import { codeDefaults } from '../objects/code';
+import { tableDefaults } from '../objects/table/defaults';
+import { stampDefaults } from '../objects/stamp';
+import { commentDefaults } from '../objects/comment';
+import { mindmapDefaults } from '../objects/mindmap';
+import { imageDefaults } from '../objects/image';
+import { timerDefaults } from '../objects/timer/defaults';
 import type { Point, Rect } from './camera';
 
 export const shapes = [
@@ -15,23 +28,132 @@ export const shapes = [
   'Arrow',
   'Cylinder',
   'Document',
+  // FigJam's More shapes panel, Basic and Flowchart (read 22 Dec 2026).
+  'Downward triangle',
+  'Plus',
+  'Left arrow',
+  'Chevron',
+  'Speech bubble',
+  'Left parallelogram',
+  'Horizontal cylinder',
+  'File',
+  'Folder',
+  'Multiple documents',
+  'Predefined process',
+  'Shield',
+  'Manual input',
+  'Internal storage',
+  'Or',
+  'Summing junction',
 ] as const;
 export type Shape = (typeof shapes)[number];
+// Sticky fills, in FigJam's swatch order (read from its editor, 22 Dec 2026). Documents store
+// the name, so a stored sticky follows a later change of these values.
 export const colors = {
-  Yellow: '#fff2a8',
-  Pink: '#ffd7df',
-  Blue: '#cde6ff',
-  Green: '#d3ecc4',
   White: '#ffffff',
-  Gray: '#e6e6ee',
-  Teal: '#b3f4ef',
-  Violet: '#d3bdff',
+  Gray: '#e6e6e6',
+  Red: '#ffafa3',
   Orange: '#ffd3a8',
-  Red: '#ffb8a8',
+  Yellow: '#ffe299',
+  Green: '#b3efbd',
+  Teal: '#b3f4ef',
+  Blue: '#a8daff',
+  Violet: '#d3bdff',
+  Pink: '#ffa8db',
 };
-// Paint values belong to the document and its exports, independently of the admin theme.
-export const boardPaints = { ...colors, Black: '#000000' };
-export type DrawingTool = 'marker' | 'highlighter' | 'tape' | 'line' | 'elbow';
+// FigJam's shape, line and text palette: the strong row, then the light row. Paint values belong
+// to the document and its exports, independently of the admin theme.
+export const boardPaints = {
+  Black: '#1e1e1e',
+  'Dark gray': '#757575',
+  Red: '#f24822',
+  Orange: '#ff9e42',
+  Yellow: '#ffc943',
+  Green: '#66d575',
+  Teal: '#5ad8cc',
+  Blue: '#3dadff',
+  Violet: '#874fff',
+  Pink: '#f849c1',
+  White: '#ffffff',
+  Gray: '#b3b3b3',
+  'Light gray': '#d9d9d9',
+  'Light red': '#ffc7c2',
+  'Light orange': '#ffe0c2',
+  'Light yellow': '#ffecbd',
+  'Light green': '#cdf4d3',
+  'Light teal': '#c6faf6',
+  'Light blue': '#c2e5ff',
+  'Light violet': '#dcccff',
+  'Light pink': '#ffc2ec',
+};
+// FigJam's section swatches (read from its editor, 22 Dec 2026): each swatch, by its place in
+// boardPaints, gives the section a pale fill and a border that also paints the title tag.
+export const sectionPaints: Record<string, { fill: string; stroke: string }> = {
+  [boardPaints.Black]: { fill: '#dddddd', stroke: '#2c2c2c' },
+  [boardPaints['Dark gray']]: { fill: '#eaeaea', stroke: '#757575' },
+  [boardPaints.Red]: { fill: '#ffe2e0', stroke: '#f24822' },
+  [boardPaints.Orange]: { fill: '#ffead6', stroke: '#ff9e42' },
+  [boardPaints.Yellow]: { fill: '#fff3d6', stroke: '#ffc943' },
+  [boardPaints.Green]: { fill: '#ddf8e2', stroke: '#66d575' },
+  [boardPaints.Teal]: { fill: '#defcfa', stroke: '#5ad8cc' },
+  [boardPaints.Blue]: { fill: '#dbf0ff', stroke: '#3dadff' },
+  [boardPaints.Violet]: { fill: '#eae1ff', stroke: '#874fff' },
+  [boardPaints.Pink]: { fill: '#ffd6f2', stroke: '#f849c1' },
+  [boardPaints.White]: { fill: '#ffffff', stroke: '#e6e6e6' },
+  [boardPaints.Gray]: { fill: '#f4f4f4', stroke: '#b3b3b3' },
+  [boardPaints['Light gray']]: { fill: '#f9f9f9', stroke: '#d9d9d9' },
+  [boardPaints['Light red']]: { fill: '#fff5f5', stroke: '#ffc7c2' },
+  [boardPaints['Light orange']]: { fill: '#fff7f0', stroke: '#ffe0c2' },
+  [boardPaints['Light yellow']]: { fill: '#fffbf0', stroke: '#ffecbd' },
+  [boardPaints['Light green']]: { fill: '#ebffee', stroke: '#cdf4d3' },
+  [boardPaints['Light teal']]: { fill: '#f1fefd', stroke: '#c6faf6' },
+  [boardPaints['Light blue']]: { fill: '#f5fbff', stroke: '#c2e5ff' },
+  [boardPaints['Light violet']]: { fill: '#f8f5ff', stroke: '#dcccff' },
+  [boardPaints['Light pink']]: { fill: '#fff0fa', stroke: '#ffc2ec' },
+};
+export type DrawingTool = 'marker' | 'highlighter' | 'tape' | 'line' | 'elbow' | 'curve' | 'plain';
+/** FigJam's four connectors: bent, curved, straight, and a line with no endpoints. */
+export const connectorTools = ['elbow', 'curve', 'line', 'plain'] as const;
+export const isConnector = (tool: string | undefined) =>
+  (connectorTools as readonly string[]).includes(tool ?? '');
+// FigJam's drawing tray (read 22 Dec 2026): stroke widths in board units and the swatches.
+export const strokeWidths = {
+  marker: { Thin: 4, Thick: 8 },
+  highlighter: { Thin: 24, Thick: 40 },
+} as const;
+export const TAPE_WIDTH = 56;
+export const markerPaints = {
+  Black: boardPaints.Black,
+  Red: boardPaints.Red,
+  Orange: boardPaints.Orange,
+  Yellow: boardPaints.Yellow,
+  Green: boardPaints.Green,
+  Blue: boardPaints.Blue,
+  Violet: boardPaints.Violet,
+  White: boardPaints.White,
+};
+export const highlighterPaints = {
+  Gray: '#afafaf',
+  Pink: '#ffa0f9',
+  Orange: '#ffb868',
+  Yellow: '#fff234',
+  Green: '#aeff61',
+  Teal: '#7efff7',
+  Violet: '#bc9bff',
+  White: '#ffffff',
+};
+/** Washi tape patterns, our own drawings in FigJam's places (see objects/drawing.tsx). */
+export const tapes = [
+  'Grid',
+  'Confetti',
+  'Checks',
+  'Night',
+  'Stripes',
+  'Dots',
+  'Waves',
+  'Kraft',
+] as const;
+export type Tape = (typeof tapes)[number];
 export type ObjectKind =
   | 'sticky'
   | 'shape'
@@ -44,8 +166,17 @@ export type ObjectKind =
   | 'comment'
   | 'mindmap'
   | 'image'
+  | 'link'
   | 'timer';
-export type TableData = { cells: string[][]; widths: number[]; heights: number[] };
+export type TableData = {
+  cells: string[][];
+  widths: number[];
+  heights: number[];
+  /** Cell backgrounds, '' for none; absent while no cell has one. */
+  fills?: string[][];
+  /** Merged areas: each keeps its text in the top-left cell. */
+  merges?: { row: number; col: number; rows: number; cols: number }[];
+};
 export type TimerData = { seconds: number; endsAt?: number };
 export type BoardObject = Rect & {
   id: string;
@@ -57,13 +188,32 @@ export type BoardObject = Rect & {
   textColor?: string;
   alignment?: 'left' | 'center' | 'right';
   marks?: import('./text').TextMark[];
+  /** Text size in board units; FigJam's Small (16) when absent. */
+  fontSize?: number;
+  /** A sticky's author line, shown unless turned off. */
+  authorHidden?: boolean;
+  /** Drawing stroke width in board units; tape pattern. */
+  strokeWidth?: number;
+  tape?: Tape;
   imageSrc?: string;
+  /** Image crop window, quarter turns and mirrors: see model/image.ts. */
+  crop?: Rect;
+  imageTurn?: number;
+  /** Turn about the centre, in degrees clockwise; only kinds that `turns` allows carry one. */
+  rotation?: number;
+  flipX?: boolean;
+  flipY?: boolean;
+  imageShape?: 'circle';
+  imageBorder?: boolean;
+  alt?: string;
   parentNode?: string;
   timer?: TimerData;
   points?: Point[];
   drawing?: DrawingTool;
   table?: TableData;
   sectionId?: string;
+  /** A section whose contents are hidden: they are neither drawn nor picked. */
+  contentsHidden?: boolean;
   groupId?: string;
   startAnchor?: Point & { id: string };
   endAnchor?: Point & { id: string };
@@ -74,17 +224,31 @@ export type BoardObject = Rect & {
   locked: boolean;
 };
 
+const defaults = {
+  sticky: stickyDefaults,
+  shape: shapeDefaults,
+  text: textDefaults,
+  section: sectionDefaults,
+  drawing: drawingDefaults,
+  code: codeDefaults,
+  table: tableDefaults,
+  stamp: stampDefaults,
+  comment: commentDefaults,
+  mindmap: mindmapDefaults,
+  image: imageDefaults,
+  link: linkDefaults,
+  timer: timerDefaults,
+};
 export function createObject(kind: ObjectKind, point: Point, author: string): BoardObject {
   return {
     ...point,
     id: crypto.randomUUID(),
     kind,
-    text: kind === 'section' ? 'Section' : '',
-    width: kind === 'section' ? 640 : kind === 'shape' ? 180 : 240,
-    height: kind === 'section' ? 400 : kind === 'sticky' ? 240 : kind === 'shape' ? 120 : 48,
+    text: '',
+    ...defaults[kind](),
     author,
     shape: 'Rectangle',
-    color: 'Yellow',
+    color: 'Blue',
     locked: false,
   };
 }
@@ -95,13 +259,44 @@ export function intersects(a: Rect, b: Rect) {
   );
 }
 
-export function bounds(items: Rect[]): Rect | null {
+/**
+ * FigJam turns shapes, text, pictures, stamps and drawings (read 23 Dec 2026); stickies, sections,
+ * tables, code blocks and connectors stay square to the board.
+ */
+export const turns = (o: Pick<BoardObject, 'kind' | 'drawing'>) =>
+  ['shape', 'text', 'image', 'stamp'].includes(o.kind) ||
+  (o.kind === 'drawing' && !isConnector(o.drawing));
+
+export const centre = (r: Rect): Point => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+
+/** `p` turned by `degrees` clockwise about `c`. */
+export function turnPoint(p: Point, c: Point, degrees: number): Point {
+  if (!degrees) return p;
+  const a = (degrees * Math.PI) / 180,
+    cos = Math.cos(a),
+    sin = Math.sin(a);
+  const dx = p.x - c.x,
+    dy = p.y - c.y;
+  return { x: c.x + dx * cos - dy * sin, y: c.y + dx * sin + dy * cos };
+}
+
+/** The board-aligned box around an object, turned or not. */
+export function outline(o: Rect & { rotation?: number }): Rect {
+  if (!o.rotation) return { x: o.x, y: o.y, width: o.width, height: o.height };
+  const a = (o.rotation * Math.PI) / 180;
+  const width = Math.abs(o.width * Math.cos(a)) + Math.abs(o.height * Math.sin(a));
+  const height = Math.abs(o.width * Math.sin(a)) + Math.abs(o.height * Math.cos(a));
+  const c = centre(o);
+  return { x: c.x - width / 2, y: c.y - height / 2, width, height };
+}
+
+export function bounds(items: (Rect & { rotation?: number })[]): Rect | null {
   if (!items.length) return null;
   let x = Infinity,
     y = Infinity,
     right = -Infinity,
     bottom = -Infinity;
-  for (const item of items) {
+  for (const item of items.map(outline)) {
     x = Math.min(x, item.x);
     y = Math.min(y, item.y);
     right = Math.max(right, item.x + item.width);
@@ -152,31 +347,64 @@ function reorderBand(
   return order.every((item, index) => item === items[index]) ? items : order;
 }
 
-// A section owns its children by ID, even while a copy overlaps the original.
+// A section owns its children by ID, even while a copy overlaps the original; sections nest,
+// so a section brings its children's children too.
 export function withChildren(items: BoardObject[], roots: Set<string>) {
   const members = new Set(roots);
-  for (const item of items) {
-    if (item.sectionId && roots.has(item.sectionId)) members.add(item.id);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const item of items) {
+      if (item.sectionId && members.has(item.sectionId) && !members.has(item.id)) {
+        members.add(item.id);
+        grew = true;
+      }
+    }
   }
   return members;
 }
 
+/** FigJam's rule: an object belongs to a section when its centre is inside, however far it sticks out. */
+export function centredIn(s: Rect, o: Rect) {
+  const [cx, cy] = [o.x + o.width / 2, o.y + o.height / 2];
+  return cx >= s.x && cy >= s.y && cx <= s.x + s.width && cy <= s.y + s.height;
+}
+
+/** Gives each changed object the smallest section around it; a section can sit in a larger one. */
 export function assignSections(items: BoardObject[], changed: Set<string>) {
   const sections = items
     .filter((o) => o.kind === 'section')
     .sort((a, b) => a.width * a.height - b.width * b.height);
   return items.map((o) => {
-    if (o.kind === 'section' || !changed.has(o.id) || (o.sectionId && changed.has(o.sectionId)))
-      return o;
+    if (!changed.has(o.id) || (o.sectionId && changed.has(o.sectionId))) return o;
+    const area = o.width * o.height;
     const owner = sections.find(
       (s) =>
-        o.x >= s.x &&
-        o.y >= s.y &&
-        o.x + o.width <= s.x + s.width &&
-        o.y + o.height <= s.y + s.height,
+        s.id !== o.id && centredIn(s, o) && (o.kind !== 'section' || s.width * s.height > area),
     );
     return o.sectionId === owner?.id ? o : { ...o, sectionId: owner?.id };
   });
+}
+
+/** Objects inside sections whose contents are hidden, at any depth. */
+export function hiddenContents(items: BoardObject[]) {
+  const byId = new Map(items.map((o) => [o.id, o]));
+  const ids = new Set<string>();
+  for (const o of items) {
+    for (let at = o.sectionId, n = 0; at && n < items.length; at = byId.get(at)?.sectionId, n++)
+      if (byId.get(at)?.contentsHidden) {
+        ids.add(o.id);
+        break;
+      }
+  }
+  return ids;
+}
+
+/** How many sections an object sits in: an inner section is drawn over its outer one. */
+export function sectionDepth(items: BoardObject[], item: BoardObject) {
+  const byId = new Map(items.map((o) => [o.id, o]));
+  let depth = 0;
+  for (let at = item.sectionId; at && depth < items.length; at = byId.get(at)?.sectionId) depth++;
+  return depth;
 }
 
 export function duplicateItems(
@@ -214,16 +442,19 @@ export function duplicateItems(
 }
 
 export function anchorAt(items: BoardObject[], p: Point) {
+  // A turned host is tested in its own frame, so the anchor turns with it.
+  const local = (o: BoardObject) => turnPoint(p, centre(o), -(o.rotation ?? 0));
   const target = items.findLast(
     (o) =>
       !o.locked &&
       o.kind !== 'drawing' &&
       o.kind !== 'section' &&
-      intersects(o, { ...p, width: 0, height: 0 }),
+      intersects(o, { ...local(o), width: 0, height: 0 }),
   );
   if (!target) return undefined;
-  const x = (p.x - target.x) / target.width,
-    y = (p.y - target.y) / target.height;
+  const q = local(target);
+  const x = (q.x - target.x) / target.width,
+    y = (q.y - target.y) / target.height;
   const side = Math.min(x, 1 - x, y, 1 - y);
   return {
     id: target.id,
@@ -239,7 +470,11 @@ export function resolveConnections(items: BoardObject[]) {
     const endpoint = (anchor: BoardObject['startAnchor'], p: Point) => {
       const host = anchor && byId.get(anchor.id);
       return host && anchor
-        ? { x: host.x + host.width * anchor.x, y: host.y + host.height * anchor.y }
+        ? turnPoint(
+            { x: host.x + host.width * anchor.x, y: host.y + host.height * anchor.y },
+            centre(host),
+            host.rotation ?? 0,
+          )
         : { x: o.x + o.width * p.x, y: o.y + o.height * p.y };
     };
     const a = endpoint(o.startAnchor, o.points[0]),
@@ -262,4 +497,20 @@ export function resolveConnections(items: BoardObject[]) {
       endAnchor: o.endAnchor && byId.has(o.endAnchor.id) ? o.endAnchor : undefined,
     };
   });
+}
+
+/**
+ * A web address a link card may hold, or null. Bare domains get https; anything but http(s)
+ * (javascript:, data:, file:) is refused, because the card opens it with a click.
+ */
+export function normaliseLink(raw: string): string | null {
+  const text = raw.trim();
+  if (!text || /\s/.test(text)) return null;
+  try {
+    const url = new URL(/^[a-z][a-z\d+.-]*:/i.test(text) ? text : `https://${text}`);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    return url.hostname.includes('.') || url.hostname === 'localhost' ? url.href : null;
+  } catch {
+    return null;
+  }
 }
