@@ -5,7 +5,6 @@ import { errMessage } from 'components/auth/api-error';
 import { readLogo } from 'components/auth/logo';
 import { TeamMark } from 'components/auth/logo-step';
 import { AuthSheet, SheetForm, SheetInput, Wordmark } from 'components/auth/sheet';
-import { SignupProgress } from 'components/auth/signup-progress';
 import { monsterPNG, rememberMonster } from 'components/people/monster-image';
 import { AvatarPicker, useAvatarChoices } from 'components/people/avatar-picker';
 import { accountsKeys, useCurrentAccount } from 'components/managers/accounts/utils/hooks';
@@ -61,7 +60,6 @@ export default function WelcomePage() {
   const me = admins.data?.admins?.find((a) => a.username === handle);
   return (
     <WelcomeForm
-      showSignupProgress={workspace.role === 'owner'}
       teamName={workspace.name}
       logoUrl={workspace.logoUrl}
       paused={readOnly}
@@ -78,7 +76,6 @@ export default function WelcomePage() {
 }
 
 function WelcomeForm(props: {
-  showSignupProgress: boolean;
   teamName: string;
   logoUrl?: string;
   paused: boolean;
@@ -248,7 +245,6 @@ function WelcomeForm(props: {
       }
     >
       <SheetForm title='profile' note={note} onSubmit={() => void submit()}>
-        {props.showSignupProgress && <SignupProgress current='profile' />}
         <fieldset disabled={pending} className='flex min-w-0 flex-col gap-5'>
           <AvatarPicker
             cards={cards}

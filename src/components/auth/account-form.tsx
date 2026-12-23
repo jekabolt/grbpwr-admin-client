@@ -1,5 +1,4 @@
 import { EntryPage } from 'components/public-site/entry-page';
-import { SignupProgress } from './signup-progress';
 import { type ChangeEvent, type ReactNode, useState } from 'react';
 
 import { Button } from 'ui';
@@ -40,7 +39,6 @@ export function AccountForm({
   const [shown, setShown] = useState(false);
   return (
     <EntryPage mode={mode} switchMode>
-      {signup && <SignupProgress current='account' />}
       <SheetForm note={note} onSubmit={onSubmit}>
         <ProviderButtons fields={() => ({ target: 'signin' })} />
         <div className='lk-credentials'>
