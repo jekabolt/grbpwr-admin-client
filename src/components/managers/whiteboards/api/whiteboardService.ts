@@ -19,7 +19,11 @@ export function setLocalActor(username: string) {
 
 type StoredBoard = Whiteboard & Partial<WhiteboardDocument>;
 
-function metadata({objects: _objects, revision: _revision, ...row}: StoredBoard): Whiteboard { return row; }
+// Only the list row leaves the store: the document stays behind for GetWhiteboardDocument.
+function metadata(b: StoredBoard): Whiteboard {
+  const { uuid, title, createdBy, createdAt, updatedBy, updatedAt, archivedAt } = b;
+  return { uuid, title, createdBy, createdAt, updatedBy, updatedAt, archivedAt };
+}
 
 function readAll(): StoredBoard[] {
   try {
