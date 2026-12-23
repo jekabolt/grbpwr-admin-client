@@ -33,7 +33,14 @@ export function WorkspaceMascot({ guest }: { guest: Guest }) {
       onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
       onClick={guest.shuffle}
     >
-      <PatternFace {...monster(guest.id)} eyes='oval' brows='raised' mouth='smile' size={300} />
+      <PatternFace
+        {...monster(guest.id)}
+        eyes='oval'
+        brows='raised'
+        mouth='smile'
+        size={300}
+        trackWhileMounted
+      />
     </Button>
   );
 }
@@ -49,7 +56,7 @@ export function PasswordMascot({ id, state }: { id: number; state: 'peek' | 'clo
     mouth: state === 'sealed' ? 'none' : 'smirk',
   } as const;
   return (
-    <PatternFace {...face} size={300}>
+    <PatternFace {...face} size={300} trackWhileMounted>
       {state === 'closed' ? (
         <g fill='none' stroke={ink} strokeWidth={3.5} strokeLinecap='round' strokeLinejoin='round'>
           <path d='M-17 -6L-4 0L-17 5M17 -6L4 0L17 5' />

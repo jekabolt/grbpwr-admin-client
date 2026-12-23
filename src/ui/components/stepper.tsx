@@ -22,15 +22,43 @@ export type Step = {
 
 export function Stepper({
   steps,
+  segmented = false,
+  'aria-label': label,
   separator = '›',
   className,
 }: {
   steps: Step[];
+  segmented?: boolean;
+  'aria-label'?: string;
   separator?: React.ReactNode;
   className?: string;
 }) {
+  if (segmented) {
+    return (
+      <ol aria-label={label} role='list' className={cn('flex w-full gap-1.5 sm:gap-3', className)}>
+        {steps.map((s, i) => (
+          <li
+            key={i}
+            aria-current={s.current ? 'step' : undefined}
+            className={cn(
+              'relative flex-1 pb-1.5 text-center text-micro after:absolute after:inset-x-0 after:bottom-0',
+              s.current || s.done
+                ? 'text-textColor after:h-0.5 after:bg-textColor'
+                : 'text-labelColor after:h-px after:bg-borderColor',
+              s.current && 'font-bold',
+            )}
+          >
+            {s.label}
+          </li>
+        ))}
+      </ol>
+    );
+  }
   return (
-    <span className={cn('inline-flex flex-wrap items-center gap-1.5', className)}>
+    <span
+      aria-label={label}
+      className={cn('inline-flex flex-wrap items-center gap-1.5', className)}
+    >
       {steps.map((s, i) => (
         <span key={i} className='inline-flex items-center gap-1.5'>
           {i > 0 && (

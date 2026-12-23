@@ -149,6 +149,21 @@ function StepperDemo() {
           ),
         },
         {
+          label: 'segmented',
+          content: (
+            <Stepper
+              segmented
+              aria-label='registration progress'
+              steps={[
+                { label: 'account', done: true },
+                { label: 'workspace', current: true },
+                { label: 'verify' },
+                { label: 'profile' },
+              ]}
+            />
+          ),
+        },
+        {
           label: 'separator',
           content: (
             <Stepper separator='·' steps={[{ label: 'cut', current: true }, { label: 'sew' }]} />

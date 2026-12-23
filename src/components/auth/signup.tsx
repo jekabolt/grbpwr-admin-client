@@ -1,5 +1,6 @@
 import { authService, authServiceWith } from 'api/api';
 import { EntryPage } from 'components/public-site/entry-page';
+import { SignupProgress } from './signup-progress';
 import { deviceGeneration, readAuthToken, writeAuthToken } from 'api/auth-headers';
 import { type ChangeEvent, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -205,6 +206,7 @@ export function SignUp({ email, onSignedIn }: { email: AccountEmail; onSignedIn:
           setStep('form');
         }}
       >
+        <SignupProgress current='workspace' />
         <LogoStep
           logo={logo}
           onLogo={setLogo}
@@ -336,6 +338,7 @@ function ConfirmCode({
       title='check email'
       mascot={guest !== undefined ? <PasswordMascot id={guest} state='sealed' /> : undefined}
     >
+      <SignupProgress current='verify' />
       <SheetForm note={wrong || undefined}>
         <SheetRow label='sent to'>
           <LockedEmail value={email} onChange={onChangeEmail} />

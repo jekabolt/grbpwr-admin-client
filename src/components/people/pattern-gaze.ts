@@ -75,6 +75,14 @@ function transition({ target, propertyName }: TransitionEvent) {
   refreshGaze();
 }
 
+// Safari can send mouse movement without a corresponding pointermove.
+// Ignore duplicate coordinates and compatibility mouse events after a tap.
+function mouseMove(event: MouseEvent) {
+  if (touch || (pointer?.x === event.clientX && pointer.y === event.clientY)) return;
+  pointer = new DOMPoint(event.clientX, event.clientY);
+  refreshGaze();
+}
+
 function move(event: PointerEvent) {
   if (event.pointerType === 'touch' && !event.isPrimary) return;
   clearTimeout(releaseTimer);
@@ -105,7 +113,13 @@ function rest() {
   if (!frame) frame = requestAnimationFrame(update);
 }
 
-export function followPointer(face: SVGGElement | null) {
+// A single interactive illustration should track immediately, even when WebKit
+// hasn't reported an intersection for the transformed SVG group.
+export function followWhileMounted(face: SVGGElement | null) {
+  return followPointer(face, true);
+}
+
+export function followPointer(face: SVGGElement | null, always = false) {
   if (!face) return;
   if (mounted++ === 0) {
     if (typeof IntersectionObserver !== 'undefined') {
@@ -130,6 +144,7 @@ export function followPointer(face: SVGGElement | null) {
     window.addEventListener('scroll', refreshGaze, capture);
     window.addEventListener('resize', refreshGaze, { signal });
     window.addEventListener('pointermove', move, capture);
+    window.addEventListener('mousemove', mouseMove, capture);
     window.addEventListener('pointerdown', move, capture);
     window.addEventListener('pointerup', release, capture);
     window.addEventListener('pointercancel', rest, capture);
@@ -137,7 +152,7 @@ export function followPointer(face: SVGGElement | null) {
     document.documentElement.addEventListener('pointerleave', leave, { signal });
     window.addEventListener('blur', rest, { signal });
   }
-  if (observer) observer.observe(face);
+  if (observer && !always) observer.observe(face);
   else visible.add(face);
   refreshGaze();
   return () => {

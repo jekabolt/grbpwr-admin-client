@@ -613,7 +613,8 @@ every cell without adding a first-column fill. An absent value in a table cell, 
 `design/no-hand-empty-cell` (print documents keep their own dash).
 
 `BarRow` and `WaterfallRow` use `pageBg` with `textColor`, `success`, or `error` fills. `Stepper`
-shows a lifecycle as words and `›`, not as a percentage.
+shows a lifecycle as words separated by `›`. For multi-step forms, `segmented` gives each
+stage a rule. The current label is bold and reached stages have a heavier rule.
 
 ### Repeated and transient surfaces
 
