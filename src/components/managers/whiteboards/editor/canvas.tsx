@@ -56,6 +56,7 @@ import {
 } from '../model/objects';
 import { BoardFind } from './find';
 import { BoardActions } from './actions';
+import { useShortcutsSheet } from './shortcuts';
 import { BoardTimer } from '../objects/timer';
 import { TableEditor, tableChrome } from '../objects/table';
 import {
@@ -70,7 +71,8 @@ import { tableFor } from '../objects/table/defaults';
 import { ObjectView } from '../objects/board-object';
 import { BoardZoom } from '../objects/section';
 import { SectionTitleEditor } from './section-title';
-import { toggleMark } from '../model/text';
+import { textSizes, toggleMark } from '../model/text';
+import { withFontSize } from './text-fit';
 import { readBoardImage } from './image';
 import { ImageCrop } from './image-crop';
 import { coverCrop, flipImage } from '../model/image';
@@ -97,6 +99,15 @@ const ALIGNS: [Arrangement, string, string][] = [
 const alignKeys: Record<'alt' | 'ctrl', Record<string, Arrangement | 'Tidy up'>> = {
   alt: Object.fromEntries(ALIGNS.map(([action, , key]) => [`Key${key}`, action])),
   ctrl: { KeyH: 'Distribute horizontally', KeyV: 'Distribute vertically', KeyT: 'Tidy up' },
+};
+// Kinds whose text the toolbar sizes and aligns, and FigJam's ⌥⌘ digit for each size preset.
+const TEXT_KINDS: ObjectKind[] = ['sticky', 'shape', 'text'];
+const SIZE_KEYS: Record<string, number> = {
+  Digit0: textSizes.Small,
+  Digit4: textSizes.Medium,
+  Digit3: textSizes.Large,
+  Digit2: textSizes['Extra large'],
+  Digit1: textSizes.Huge,
 };
 const SIDES = ['n', 'e', 's', 'w'] as const;
 type Side = 'up' | 'right' | 'down' | 'left';
@@ -377,6 +388,26 @@ export function Canvas({
   }
   // Object commands, shared by the keys and the right-click menu.
   const commands = {
+    /** ⌘B and ⇧⌘X over whole objects: each selected text flips its own mark. */
+    mark(kind: 'bold' | 'strike') {
+      doc.commit(
+        doc.current.current.map((o) =>
+          selectedIds.has(o.id) && !o.locked
+            ? { ...o, marks: toggleMark(o.marks ?? [], { kind, from: 0, to: o.text.length }) }
+            : o,
+        ),
+      );
+    },
+    /** FigJam's text size presets (⌥⌘0…1) on stickies, shapes and text. */
+    size(fontSize: number) {
+      doc.commit(
+        doc.current.current.map((o) =>
+          selectedIds.has(o.id) && !o.locked && TEXT_KINDS.includes(o.kind)
+            ? withFontSize(o, fontSize)
+            : o,
+        ),
+      );
+    },
     remove() {
       const items = doc.current.current;
       const gone = withChildren(
@@ -653,6 +684,36 @@ export function Canvas({
       },
     ];
   }
+  // What ⌘K searches, besides the tools: the main menu's commands and the text ones, greyed
+  // where they do not apply, as FigJam lists them.
+  function paletteCommands(): MenuEntry[] {
+    const texts = selection.some((o) => !o.locked && TEXT_KINDS.includes(o.kind));
+    const aligns = [
+      ['left', 'L'],
+      ['center', 'T'],
+      ['right', 'R'],
+    ] as const;
+    return [
+      ...mainMenu().slice(4),
+      { label: 'Bold', keys: '⌘B', run: () => commands.mark('bold'), disabled: !texts },
+      { label: 'Strikethrough', keys: '⇧⌘X', run: () => commands.mark('strike'), disabled: !texts },
+      ...Object.entries(textSizes).map(([label, n]) => ({
+        label,
+        keys: `⌥⌘${Object.keys(SIZE_KEYS)
+          .find((code) => SIZE_KEYS[code] === n)
+          ?.slice(-1)}`,
+        run: () => commands.size(n),
+        disabled: !texts,
+      })),
+      ...aligns.map(([alignment, key]) => ({
+        label: `Text align ${alignment}`,
+        keys: `⌥⌘${key}`,
+        run: () => changeSelected({ alignment }),
+        disabled: !texts,
+      })),
+      { label: 'Keyboard shortcuts', keys: '⌃⇧?', run: useShortcutsSheet.getState().toggle },
+    ];
+  }
   function canvasMenu(at: Point): MenuEntry[] {
     return [
       {
@@ -849,6 +910,11 @@ export function Canvas({
         setStickerLibrary(true);
         return;
       }
+      if (mod && e.altKey && !e.shiftKey && e.code in SIZE_KEYS && selection.length) {
+        e.preventDefault();
+        commands.size(SIZE_KEYS[e.code]);
+        return;
+      }
       if (mod && e.altKey && ['KeyL', 'KeyT', 'KeyR'].includes(e.code)) {
         e.preventDefault();
         changeSelected({
@@ -869,20 +935,7 @@ export function Canvas({
       }
       if (mod && selection.length && (e.code === 'KeyB' || (e.shiftKey && e.code === 'KeyX'))) {
         e.preventDefault();
-        doc.commit(
-          items.map((o) =>
-            ids.has(o.id) && !o.locked
-              ? {
-                  ...o,
-                  marks: toggleMark(o.marks ?? [], {
-                    kind: e.code === 'KeyB' ? 'bold' : 'strike',
-                    from: 0,
-                    to: o.text.length,
-                  }),
-                }
-              : o,
-          ),
-        );
+        commands.mark(e.code === 'KeyB' ? 'bold' : 'strike');
         return;
       }
       if (mod && e.shiftKey && e.altKey && e.code === 'KeyL') {
@@ -1633,17 +1686,6 @@ export function Canvas({
         </BoardZoom.Provider>
       </svg>
 
-      {!doc.objects.length && (
-        <div className='pointer-events-none absolute left-1/2 top-[42%] flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1.5 text-center'>
-          <Text size='micro' variant='label' tracking='label' className='uppercase'>
-            empty whiteboard
-          </Text>
-          <Text size='micro' variant='label'>
-            Space + drag to pan · ⌘ + wheel to zoom · Shift+1 to fit
-          </Text>
-        </div>
-      )}
-
       <div
         data-testid='whiteboard-readout'
         className='pointer-events-none absolute bottom-4 left-4 rounded-(--fj-radius-small) bg-(--fj-surface) px-1.5 py-0.5 text-nano text-(--fj-ink-muted) shadow-(--fj-elevation-200)'
@@ -1845,38 +1887,6 @@ export function Canvas({
           ))}
         </div>
       )}
-      {actions && writable && (
-        <BoardActions
-          close={() => setActions(false)}
-          recent={recentActions}
-          choose={(tool, shape, create, name) => {
-            setRecentActions((names) => [name, ...names.filter((n) => n !== name)].slice(0, 3));
-            if (
-              create &&
-              (tool === 'sticky' ||
-                tool === 'text' ||
-                tool === 'section' ||
-                tool === 'table' ||
-                tool === 'code' ||
-                tool === 'stamp' ||
-                tool === 'comment' ||
-                tool === 'mindmap' ||
-                tool === 'timer' ||
-                tool === 'shape')
-            ) {
-              const center =
-                single && (single.kind === 'section' || tool === 'comment')
-                  ? { x: single.x + single.width / 2, y: single.y + single.height / 2 }
-                  : viewCenter();
-              place(tool, center, shape, true);
-              return;
-            }
-            viewport.current?.focus();
-            cam.setTool(tool);
-            if (shape) setShapeChoice(shape);
-          }}
-        />
-      )}
       <ToolDock
         writable={writable}
         tool={cam.tool}
@@ -1887,8 +1897,37 @@ export function Canvas({
         style={dock}
         setStyle={setDock}
         author={author}
-        onActions={() => setActions(true)}
+        onActions={() => setActions((open) => !open)}
+        actionsOpen={actions && writable}
         onEmoji={() => setStickerLibrary(true)}
+        above={
+          actions &&
+          writable && (
+            <BoardActions
+              commands={paletteCommands()}
+              close={() => setActions(false)}
+              recent={recentActions}
+              remember={(label) =>
+                setRecentActions((names) =>
+                  [label, ...names.filter((n) => n !== label)].slice(0, 3),
+                )
+              }
+              create={(kind, shape) => {
+                // Into the selected section's middle, as FigJam does; else the view's.
+                const center =
+                  single && (single.kind === 'section' || kind === 'comment')
+                    ? { x: single.x + single.width / 2, y: single.y + single.height / 2 }
+                    : viewCenter();
+                place(kind, center, shape, true);
+              }}
+              use={(tool, shape) => {
+                viewport.current?.focus();
+                cam.setTool(tool);
+                if (shape) setShapeChoice(shape);
+              }}
+            />
+          )
+        }
       >
         <InsertMenu
           writable={writable}

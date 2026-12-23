@@ -23,6 +23,19 @@ Reason tags: **owner** — the owner's decision · **later** — a separate task
 - **edge** — The custom colour picker opens inside the swatch panel, not as a separate floating
   panel beside it.
 
+## Actions, shortcuts, empty board (stage 1 leftovers)
+
+- **edge** — The shortcuts sheet does not highlight, in lavender, the shortcuts this person has
+  already used.
+- **edge** — No Layout tab in the shortcuts sheet (FigJam's keyboard-layout chooser).
+- **open** — No Show/Hide UI (⌘\) or Minimize UI (⇧⌘\), in ⌘K or as keys.
+- **later** — ⌘K has no Multiplayer cursors or Account settings: they come with multiplayer and
+  accounts.
+- **edge** — ⌘K rows carry no icons.
+- **open** — No italic (⌘I) or underline (⌘U): the board's text has only bold, strike and link.
+- **later** — An empty board opens bare: FigJam's "Start with a template" and its template
+  gallery are not copied (its AI panel is excluded by the task).
+
 ## Already known from earlier stages
 
 - **later** — Pages (one canvas per board) and Spec blocks: separate tasks.

@@ -42,7 +42,7 @@ import {
   toggleBullets,
 } from '../model/text';
 import { ColorPicker, type SavePaint } from './color-picker';
-import { fittedHeight } from './text-fit';
+import { fittedHeight, withFontSize } from './text-fit';
 
 // FigJam's dark toolbar over the selection: one row of controls, each opening its own panel on
 // the side away from the selection. Only the controls that apply to the selected kinds show.
@@ -574,10 +574,7 @@ export function ContextToolbar({
     const size = sharedValue(texty.map(textSize));
     const sizeName = Object.entries(textSizes).find(([, n]) => n === size)?.[0];
     const resize = (fontSize: number) => {
-      edit((o) => {
-        const next = { ...o, fontSize: fontSize === textSizes.Small ? undefined : fontSize };
-        return { ...next, height: fittedHeight(next) };
-      });
+      edit((o) => withFontSize(o, fontSize));
       setOpen(null);
     };
     const mark = (kind: 'bold' | 'strike') => {

@@ -1,5 +1,5 @@
 import type { BoardObject } from '../model/objects';
-import { textStyle } from '../model/text';
+import { textSizes, textStyle } from '../model/text';
 
 /** Rendered height of the object's text at its width and size, measured in the board's own font. */
 function textHeight(item: BoardObject, width: number) {
@@ -25,4 +25,10 @@ export function fittedHeight(item: BoardObject) {
   if (item.kind !== 'sticky') return item.height;
   const author = item.authorHidden ? 0 : 24;
   return Math.max(item.width, textHeight(item, item.width - 16) + 16 + author);
+}
+
+/** The object at a new text size, refitted; Small is the default and is not stored. */
+export function withFontSize(item: BoardObject, fontSize: number): BoardObject {
+  const next = { ...item, fontSize: fontSize === textSizes.Small ? undefined : fontSize };
+  return { ...next, height: fittedHeight(next) };
 }

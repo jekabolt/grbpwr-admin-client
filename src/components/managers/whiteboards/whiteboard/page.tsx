@@ -11,7 +11,7 @@ import {
   useWhiteboardDocument,
 } from '../api/useWhiteboards';
 import { Canvas, PILL } from '../editor/canvas';
-import { Shortcuts } from '../editor/shortcuts';
+import { OpenShortcuts, ShortcutsSheet } from '../editor/shortcuts';
 import { whenAgo } from '../model/when';
 import '../figjam.css';
 
@@ -60,10 +60,11 @@ export function WhiteboardEditor() {
           }
         />
       )}
+      <ShortcutsSheet writable={writable} />
       <header className='pointer-events-none absolute top-3 right-3'>
         {whiteboard && (
           <div className={PILL}>
-            <Shortcuts writable={writable} />
+            <OpenShortcuts />
             <SavedAt iso={whiteboard.updatedAt} />
           </div>
         )}

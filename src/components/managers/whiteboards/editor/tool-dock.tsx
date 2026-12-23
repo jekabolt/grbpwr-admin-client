@@ -544,7 +544,9 @@ export function ToolDock({
   setStyle,
   author,
   onActions,
+  actionsOpen = false,
   onEmoji,
+  above,
   children,
 }: {
   tool: Tool;
@@ -554,7 +556,11 @@ export function ToolDock({
   setStyle: (patch: Partial<DockStyle>) => void;
   author: string;
   onActions: () => void;
+  /** Lights the Actions button while its palette is open. */
+  actionsOpen?: boolean;
   onEmoji: () => void;
+  /** A panel that sits on the dock at its width: the actions palette. */
+  above?: ReactNode;
   /** FigJam's "+", after the last button. */
   children?: ReactNode;
 }) {
@@ -622,6 +628,7 @@ export function ToolDock({
         // The dock is chrome, not canvas: a press here must not start a pan underneath.
         onPointerDown={(e) => e.stopPropagation()}
       >
+        {above}
         {pen && writable && (
           <div role='toolbar' aria-label='Drawing tools' className={TRAY}>
             {PENS.map((p) => (
@@ -903,9 +910,10 @@ export function ToolDock({
         <Tip label='Actions' keys='⌘K'>
           <Button
             aria-label='Actions'
+            aria-pressed={actionsOpen}
             disabled={!writable}
             onClick={onActions}
-            className={ICON_BUTTON}
+            className={cn(ICON_BUTTON, actionsOpen && ON)}
           >
             <Glyph
               d={
