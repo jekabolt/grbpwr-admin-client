@@ -30,6 +30,7 @@ import {
   ConfirmationModal,
   Media,
   Pin,
+  Placeholder,
   Section,
   Text,
   Toolbar,
@@ -226,11 +227,12 @@ function StageImage({ urls, alt, onLoad }: { urls: string[]; alt: string; onLoad
   const src = urls[urlIndex] ?? '';
   if (!src) {
     return (
-      <div className='flex aspect-[3/4] max-h-[62vh] w-124 max-w-full items-center justify-center border border-dashed border-borderColor bg-bgColor md:max-h-[min(70vh,calc(var(--spacing)*165))]'>
-        <Text size='micro' variant='label'>
-          photo unavailable
-        </Text>
-      </div>
+      <Placeholder
+        aspect='3/4'
+        dashed
+        label='photo unavailable'
+        className='max-h-[62vh] w-124 max-w-full md:max-h-[min(70vh,calc(var(--spacing)*165))]'
+      />
     );
   }
 
@@ -834,7 +836,7 @@ export function PhotoStage() {
               showVideos={false}
               saveSelectedMedia={addMedia}
               trigger={
-                <AddDoor shape='tile' className='h-15 w-12 shrink-0 md:h-20 md:w-16'>
+                <AddDoor shape='tile' className='h-15 w-16 shrink-0 md:h-20'>
                   photo
                 </AddDoor>
               }

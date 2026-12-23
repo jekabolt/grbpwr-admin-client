@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from 'lib/utility';
-import { Chip, ChipRow, Text } from 'ui';
+import { Chip, ChipRow, Placeholder, Text } from 'ui';
 import {
   Fragment,
   useCallback,
@@ -3056,12 +3056,10 @@ export function AnnotationSurface({
                       {renderEditor(selected, { close: () => select(null), arrows: noteArrows })}
                     </EditorSlot>
                   ) : (
-                    <div className='flex h-full items-center border border-dashed border-borderColor px-1.5'>
-                      <Text size='micro' variant='label' component='span'>
-                        no callout selected — click a note or a line on the frame · Backspace
-                        deletes it · Enter opens this editor
-                      </Text>
-                    </div>
+                    <Placeholder dashed className='h-full px-1.5 text-center'>
+                      no callout selected — click a note or a line on the frame · Backspace deletes
+                      it · Enter opens this editor
+                    </Placeholder>
                   )}
                 </div>
               )

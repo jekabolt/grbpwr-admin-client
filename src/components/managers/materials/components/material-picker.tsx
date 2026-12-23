@@ -14,6 +14,7 @@ import {
   EmptyCell,
   Input,
   Media,
+  AddDoor,
   Placeholder,
   Select,
   SideRail,
@@ -897,20 +898,13 @@ function MaterialGridDialog({
                     ))}
                     {create ? (
                       <div data-mp-tile>
-                        <Tile
-                          dashed
+                        <AddDoor
+                          shape='tile'
                           onClick={create}
-                          className='min-h-[118px] items-center justify-center'
+                          className='h-full min-h-[118px] w-full'
                         >
-                          <Text
-                            component='span'
-                            size='micro'
-                            variant='label'
-                            className='text-center uppercase'
-                          >
-                            + create
-                          </Text>
-                        </Tile>
+                          create
+                        </AddDoor>
                       </div>
                     ) : null}
                   </Tiles>

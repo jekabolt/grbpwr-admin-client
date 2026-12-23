@@ -17,7 +17,7 @@ import { common_Colorway } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
 import { FC, useCallback, useEffect, useRef, useState } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
-import { AddDoor, Section, Text, Close } from 'ui';
+import { AddDoor, Placeholder, Section, Text, Close } from 'ui';
 import { SortableEntity } from '../../hero/components/sortable-entity';
 import { ARCHIVE_ITEM_TYPE_LABEL } from './item-types';
 import { ArchiveFormData } from './schema';
@@ -247,7 +247,7 @@ export const BlockRail: FC<BlockRailProps> = ({
                               className='h-8 w-8 shrink-0 border border-borderColor object-cover'
                             />
                           ) : (
-                            <div className='h-8 w-8 shrink-0 border border-dashed border-borderColor' />
+                            <Placeholder dashed className='size-8 shrink-0' />
                           )}
                           <span className='flex min-w-0 flex-1 flex-col gap-0.5'>
                             <span className='flex items-center gap-1.5'>
@@ -292,11 +292,9 @@ export const BlockRail: FC<BlockRailProps> = ({
       </DndContext>
 
       {liveCount === 0 && (
-        <div className='border border-dashed border-borderColor px-3 py-6 text-center'>
-          <Text variant='label' size='small' className='leading-snug'>
-            no blocks yet. add media, text, or products below to build the entry.
-          </Text>
-        </div>
+        <Placeholder dashed className='px-3 py-6 text-center'>
+          no blocks yet. add media, text, or products below to build the entry.
+        </Placeholder>
       )}
 
       <AddDoor onClick={onAddClick}>block</AddDoor>

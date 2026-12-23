@@ -14,7 +14,7 @@ import {
   rememberedEmail,
 } from './api-error';
 import { CODE_LEN, CodeCells, Resend } from './code-cells';
-import { type Guest, nextGuest, PasswordMascot } from './password-mascot';
+import { type Guest, PasswordMascot, useGuest, WorkspaceMascot } from './password-mascot';
 import { LockedEmail } from './locked-email';
 import { isBadLogo, type PickedLogo } from './logo';
 import { LogoStep } from './logo-step';
@@ -126,13 +126,13 @@ export function createError(e: unknown): string {
 
 export function SignUp({ email, onSignedIn }: { email: AccountEmail; onSignedIn: () => void }) {
   // One visitor for the whole signup, independent of the avatar chosen on /welcome.
-  const [guest, setGuest] = useState(() => nextGuest());
+  const guest = useGuest();
   const [step, setStep] = useState<'form' | 'logo' | 'code'>('form');
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [slug, setSlug] = useState('');
   const [logo, setLogo] = useState<PickedLogo | null>(null);
   const [bad, setBad] = useState(false);
-  const brand = useBrandDraft();
+  const brand = useBrandDraft(draft.team);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const proof = useSignupProof();
@@ -141,7 +141,7 @@ export function SignUp({ email, onSignedIn }: { email: AccountEmail; onSignedIn:
     if (busy) return;
     setError('');
     if (!brand.check()) {
-      setError('check fields');
+      setError('check brand name');
       return;
     }
     setBusy(true);
@@ -175,7 +175,7 @@ export function SignUp({ email, onSignedIn }: { email: AccountEmail; onSignedIn:
       proof.again();
       const msg = errMessage(e);
       if (isBadLogo(msg)) setBad(true);
-      else setError(brand.refused(msg) ? 'check fields' : createError(e));
+      else setError(brand.refused(msg) ? 'check brand name' : createError(e));
     } finally {
       setBusy(false);
     }
@@ -186,7 +186,7 @@ export function SignUp({ email, onSignedIn }: { email: AccountEmail; onSignedIn:
       <ConfirmCode
         email={email.value}
         slug={slug}
-        guest={guest}
+        guest={guest.id}
         onSignedIn={onSignedIn}
         onChangeEmail={() => {
           setError('');
@@ -196,28 +196,32 @@ export function SignUp({ email, onSignedIn }: { email: AccountEmail; onSignedIn:
     );
   if (step === 'logo')
     return (
-      <EntryPage mode='signup' title='workspace profile'>
+      <EntryPage
+        mode='signup'
+        title='workspace profile'
+        mascot={<WorkspaceMascot guest={guest} />}
+        onBack={() => {
+          setError('');
+          setStep('form');
+        }}
+      >
         <LogoStep
           logo={logo}
           onLogo={setLogo}
           bad={bad}
           onBad={setBad}
-          brand={brand.brand}
-          onBrand={brand.set}
+          brandName={brand.name}
+          onBrandName={brand.set}
           invalid={brand.invalid}
           busy={busy}
           note={error}
-          onBack={() => {
-            setError('');
-            setStep('form');
-          }}
           onSend={() => void send()}
         />
       </EntryPage>
     );
   return (
     <SignUpForm
-      guest={{ id: guest, shuffle: () => setGuest(nextGuest(guest)) }}
+      guest={guest}
       email={email}
       draft={draft}
       onDraft={setDraft}
@@ -225,7 +229,6 @@ export function SignUp({ email, onSignedIn }: { email: AccountEmail; onSignedIn:
       onNext={(s) => {
         setSlug(s);
         setError('');
-        brand.prefill(draft.team.trim());
         setStep('logo');
       }}
     />

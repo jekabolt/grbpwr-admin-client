@@ -52,8 +52,8 @@ function AddDoorDemo() {
                 slot
               </AddDoor>
               <AddDoor shape='inline'>colour</AddDoor>
-              <AddDoor shape='tile' lowercase className='size-20'>
-                logo
+              <AddDoor shape='tile' className='size-20'>
+                subtask
               </AddDoor>
               <AddDoor shape='inline' lowercase>
                 new team

@@ -30,7 +30,7 @@
   letter-spacing: normal;
   text-transform: none;
 }
-.lk-site .lk-entry-content:is([data-switch-mode], [data-mode='reset'], [data-mode='confirm']) {
+.lk-site .lk-entry-content:is([data-switch-mode], [data-heading-back]) {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -41,7 +41,7 @@
   /* Centre the visible form, accounting for the space above the tab text. */
   padding-top: calc(var(--entry-pad) - 16px);
 }
-.lk-site :is([data-mode='reset'], [data-mode='confirm']) .lk-entry-heading {
+.lk-site [data-heading-back] .lk-entry-heading {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -127,7 +127,7 @@
   letter-spacing: normal;
   text-transform: none;
 }
-.lk-site .lk-entry-content:is([data-switch-mode], [data-mode='reset']) button[type='submit'] {
+.lk-site .lk-entry-content:is([data-switch-mode], [data-heading-back]) button[type='submit'] {
   width: 100%;
 }
 .lk-site .lk-entry-content[data-switch-mode] .lk-address [role='status']:empty {
@@ -251,18 +251,28 @@
   min-width: 0;
   padding: 20px;
 }
-.lk-site .lk-entry-plate:has(> .pattern-face) {
-  position: relative;
+.lk-site .lk-entry-guest {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: 460px;
+  margin-inline: auto;
+  aspect-ratio: 405 / 360;
 }
-.lk-site .lk-entry-plate:has(> .pattern-face) .lk-pattern-plate {
-  visibility: hidden;
-}
-.lk-site .lk-entry-plate > .pattern-face {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: min(66%, 300px);
+.lk-site .lk-entry-guest > :is(.pattern-face, .lk-workspace-guest) {
+  width: min(72%, 300px);
   height: auto;
+  aspect-ratio: 1;
+}
+.lk-site .lk-workspace-guest {
+  cursor: pointer;
+}
+.lk-site .lk-workspace-guest .pattern-face {
+  width: 100%;
+  height: auto;
+}
+.lk-site .lk-workspace-guest:focus-visible {
+  outline: 1px solid var(--lk-white);
 }
 /* Keep the button in the password field's tab order, over the illustration. */
 .lk-site .lk-entry-layout:has(.lk-shuffle-guest) .lk-pattern-plate {
@@ -425,7 +435,7 @@
   .lk-site .lk-entry-content[data-switch-mode] {
     padding-top: calc(var(--entry-pad) - 18px);
   }
-  .lk-site .lk-entry-content:is([data-mode='reset'], [data-mode='confirm']) {
+  .lk-site .lk-entry-content[data-heading-back] {
     padding-top: 4px;
   }
   .lk-site .lk-entry-modes {
@@ -447,7 +457,11 @@
   .lk-site .lk-entry-plate {
     padding: 16px;
   }
-  .lk-site .lk-entry-plate > .pattern-face {
+  .lk-site .lk-entry-guest {
+    aspect-ratio: auto;
+    height: clamp(180px, 60cqw, 280px);
+  }
+  .lk-site .lk-entry-guest > :is(.pattern-face, .lk-workspace-guest) {
     width: clamp(140px, 42cqw, 230px);
   }
   .lk-site .lk-password {

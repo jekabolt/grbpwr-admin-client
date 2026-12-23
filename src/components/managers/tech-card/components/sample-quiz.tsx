@@ -4,7 +4,7 @@ import { findInDictionary } from 'lib/features/findInDictionary';
 import { cn } from 'lib/utility';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { useState, useSyncExternalStore } from 'react';
-import { Button, Chip, ChipRow, Section, HeaderNote, Tile, Tiles } from 'ui';
+import { Button, Chip, ChipRow, Section, HeaderNote, Placeholder, Tile, Tiles } from 'ui';
 import { colorwayLabel } from './design/colorway-picker';
 import { MaterialTile } from './material-tile';
 import { findPantone, pantoneVersion, subscribePantone } from './pantone-swatches';
@@ -117,10 +117,8 @@ export function SampleQuiz({ auto }: { auto: AutoCreateSample }) {
                 onClick={() => auto.answer({ standInId: wireInt(step.own!.material.id) })}
               />
             )}
-            <Tile dashed onClick={() => setSearching(true)}>
-              <span className='flex min-h-[128px] items-center justify-center text-micro uppercase tracking-label'>
-                search catalog
-              </span>
+            <Tile dashed className='p-0' onClick={() => setSearching(true)}>
+              <Placeholder className='min-h-35 flex-1 border-0' label='search catalog' />
             </Tile>
           </Tiles>
           <MaterialPickerDialog

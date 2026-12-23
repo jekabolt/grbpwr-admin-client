@@ -1,6 +1,8 @@
 import { ExpressionArt, PatternFace } from 'components/people/pattern-face';
 import { dealMonsters, monster } from 'components/people/monsters';
 import { fabrics, patternInks } from 'components/people/patterns';
+import { useState } from 'react';
+import { Button } from 'ui';
 
 export type Guest = { id: number; shuffle: () => void };
 
@@ -13,6 +15,27 @@ export function nextGuest(previous?: number) {
     const { piece, color } = monster(id);
     return piece !== cut && bright.includes(color);
   })!;
+}
+
+export function useGuest(): Guest {
+  const [id, setId] = useState(() => nextGuest());
+  return { id, shuffle: () => setId(nextGuest(id)) };
+}
+
+export function WorkspaceMascot({ guest }: { guest: Guest }) {
+  return (
+    <Button
+      type='button'
+      variant={null}
+      className='lk-workspace-guest'
+      aria-label='shuffle monster'
+      title='shuffle monster'
+      onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
+      onClick={guest.shuffle}
+    >
+      <PatternFace {...monster(guest.id)} eyes='oval' brows='raised' mouth='smile' size={300} />
+    </Button>
+  );
 }
 
 const { ink } = patternInks;

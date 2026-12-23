@@ -112,6 +112,7 @@ import {
   Tile,
   Tiles,
   Pill,
+  AddDoor,
   Placeholder,
   Progress,
   Row,
@@ -5318,19 +5319,15 @@ export function PatternsField({
     const menuRow = 'flex w-full justify-between gap-2 border-t border-hairline p-2 text-left';
     return (
       <div ref={slotMenuRef} className='relative'>
-        <Tile dashed title='Add slot' className='min-h-36 p-0'>
-          <Button
-            type='button'
-            variant='default'
-            aria-expanded={slotMenuOpen}
-            className='flex h-full min-h-36 w-full items-center justify-center text-labelColor hover:text-textColor'
-            onClick={() => setSlotMenuOpen((open) => !open)}
-          >
-            <Text size='control' variant='label' className='uppercase tracking-label'>
-              + slot
-            </Text>
-          </Button>
-        </Tile>
+        <AddDoor
+          shape='tile'
+          title='Add slot'
+          aria-expanded={slotMenuOpen}
+          className='h-full min-h-36 w-full'
+          onClick={() => setSlotMenuOpen((open) => !open)}
+        >
+          slot
+        </AddDoor>
         {slotMenuOpen && (
           <div className='absolute inset-x-2 top-2 z-20 flex flex-col border border-textColor bg-bgColor'>
             {tilePlan.free.length > 0 && (

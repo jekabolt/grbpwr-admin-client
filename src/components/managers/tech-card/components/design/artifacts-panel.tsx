@@ -50,6 +50,7 @@ import {
   GroupLabel,
   Toolbar,
   Pill,
+  Placeholder,
   Section,
   SectionStack,
   HeaderNote,
@@ -3888,13 +3889,11 @@ function SlotTile({
         />
       ) : (
         <div
-          className='flex w-auto max-w-[85vw] items-center justify-center border border-dashed border-borderColor bg-pageBg'
+          className='w-auto max-w-[85vw]'
           style={{ height: PLATE_FRAME_HEIGHT, aspectRatio: '4/5' }}
           title={`no ${noun} stands in ${label}; this card is read-only for you`}
         >
-          <Text size='micro' variant='label' component='span'>
-            no {noun} in {label}
-          </Text>
+          <Placeholder dashed className='size-full' label={`no ${noun} in ${label}`} />
         </div>
       )}
     </div>

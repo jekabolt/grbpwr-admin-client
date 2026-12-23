@@ -1,9 +1,6 @@
 import type { DragEventHandler, ReactNode } from 'react';
-import { Button } from 'ui';
+import { Button, PLACEHOLDER_SURFACE, placeholderClass } from 'ui';
 import { cn } from 'lib/utility';
-
-const BASE =
-  'flex w-full flex-col items-center justify-center gap-1 border border-dashed bg-bgColor px-2 text-center uppercase tracking-label';
 
 export function PatternDropZone({
   interactive,
@@ -27,30 +24,41 @@ export function PatternDropZone({
   onDrop?: DragEventHandler<HTMLElement>;
 }) {
   const classes = cn(
-    BASE,
+    placeholderClass({ dashed: true }),
+    'w-full flex-col gap-1 bg-bgColor px-2 text-center',
     active
       ? 'border-solid border-textColor bg-textColor text-bgColor'
-      : disabled
-        ? 'border-borderColor text-labelColor'
-        : 'border-labelColor text-textColor hover:border-textColor',
+      : !disabled && 'hover:border-textColor hover:text-textColor',
     className,
   );
-  const events = { onDragOver, onDragLeave, onDrop };
+  const events = {
+    onDragOver,
+    onDragLeave,
+    onDrop,
+    style: active ? undefined : PLACEHOLDER_SURFACE,
+  };
+  const content = active ? (
+    children
+  ) : (
+    <span className={cn(placeholderClass({ part: 'plate' }), 'flex flex-col items-center gap-1')}>
+      {children}
+    </span>
+  );
 
   return interactive ? (
     <Button
       type='button'
-      variant='default'
+      variant={null}
       className={classes}
       disabled={disabled}
       onClick={onClick}
       {...events}
     >
-      {children}
+      {content}
     </Button>
   ) : (
     <div className={classes} {...events}>
-      {children}
+      {content}
     </div>
   );
 }

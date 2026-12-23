@@ -1,7 +1,7 @@
 import type { common_AdminColorwayRef } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
 import { useSyncExternalStore, type JSX } from 'react';
-import { HATCH, Text } from 'ui';
+import { HATCH, Text, Placeholder } from 'ui';
 
 import { findPantone, pantoneVersion, subscribePantone } from '../pantone-swatches';
 import { archivedRef, colorwayLabel } from './colorway-picker';
@@ -105,18 +105,17 @@ export function ColourwayStrip({
           title={disabled ? 'read-only' : 'new colourway'}
           className='group flex w-[72px] shrink-0 flex-col gap-1 text-left disabled:cursor-not-allowed'
         >
-          <span
+          <Placeholder
+            component='span'
             aria-hidden
+            label='+'
+            dashed
             className={cn(
               TILE,
-              'flex items-center justify-center border border-dashed border-borderColor bg-bgColor text-labelColor group-hover:border-textColor group-hover:text-textColor',
+              'font-bold text-control group-hover:border-textColor group-hover:text-textColor',
               (disabled || !onCreate) && 'text-borderColor',
             )}
-          >
-            <Text component='span' size='control' className='font-bold'>
-              +
-            </Text>
-          </span>
+          />
           <Text
             size='micro'
             variant={disabled || !onCreate ? 'inactive' : 'label'}

@@ -151,22 +151,27 @@ export function SamplesTab({
                     ? auto.start
                     : undefined
               }
-              className='relative'
+              className='relative p-0'
             >
-              <span className='flex min-h-[170px] flex-col items-center justify-center gap-1 text-center uppercase tracking-label'>
-                {auto.progress ? (
-                  <span className='text-micro'>{auto.progress.label}</span>
-                ) : auto.sourceError ? (
-                  <span className='text-micro text-error'>{auto.sourceError} · retry</span>
-                ) : (
-                  <>
-                    <span className='text-micro'>+ sample</span>
-                    <span className='text-nano text-labelColor'>
-                      {auto.ready ? auto.preview : '…'}
-                    </span>
-                  </>
-                )}
-              </span>
+              <Placeholder
+                className='min-h-[182px] flex-1 border-0 text-center'
+                label={
+                  <span className='flex flex-col items-center gap-1'>
+                    {auto.progress ? (
+                      <span className='text-micro'>{auto.progress.label}</span>
+                    ) : auto.sourceError ? (
+                      <span className='text-micro text-error'>{auto.sourceError} · retry</span>
+                    ) : (
+                      <>
+                        <span className='text-micro'>+ sample</span>
+                        <span className='text-nano text-labelColor'>
+                          {auto.ready ? auto.preview : '…'}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                }
+              />
               {auto.progress && (
                 <Progress
                   value={(auto.progress.done / Math.max(1, auto.progress.total)) * 100}

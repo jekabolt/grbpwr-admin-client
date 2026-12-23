@@ -6,7 +6,7 @@ import { readLogo } from 'components/auth/logo';
 import { TeamMark } from 'components/auth/logo-step';
 import { AuthSheet, SheetForm, SheetInput, Wordmark } from 'components/auth/sheet';
 import { monsterPNG, rememberMonster } from 'components/people/monster-image';
-import { dealMonsters } from 'components/people/monsters';
+import { AvatarPicker, useAvatarChoices } from 'components/people/avatar-picker';
 import { accountsKeys, useCurrentAccount } from 'components/managers/accounts/utils/hooks';
 import { useAdmins } from 'components/managers/tech-card/components/useRoles';
 import { ROUTES } from 'constants/routes';
@@ -17,7 +17,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Button, Close, Loader, Section } from 'ui';
 
-import { AvatarPicker } from './avatar-picker';
 import {
   type Field,
   goodUsername,
@@ -97,13 +96,7 @@ function WelcomeForm(props: {
   const [photo, setPhoto] = useState<Photo>({ kind: props.avatarUrl ? 'keep' : 'none' });
   const [preview, setPreview] = useState(props.avatarUrl);
   const portrait = useRef<HTMLDivElement>(null);
-  // The first item is the portrait. An empty slot stands for the person's own photo.
-  const [cards, setCards] = useState<(number | undefined)[]>(() => {
-    const next: number[] = [];
-    for (let i = 0; i < 5; i++) next.push(...dealMonsters(next));
-    return props.avatarUrl ? [undefined, ...next.slice(1)] : next;
-  });
-  const selected = cards[0];
+  const { cards, selected, select: choose } = useAvatarChoices(!!props.avatarUrl);
   const [other, setOther] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [mine, setMine] = useState<string[]>(props.specialties);
@@ -113,14 +106,7 @@ function WelcomeForm(props: {
 
   const pending = !!busy || reading;
   const select = (id?: number) => {
-    setCards((current) => {
-      const next = [...current];
-      const index = next.indexOf(id);
-      // Put the previous portrait in the slot that was just picked.
-      next[index < 0 ? next.length - 1 : index] = current[0];
-      next[0] = id;
-      return next;
-    });
+    choose(id);
     if (bad === 'photo') {
       setNote('');
       setBad('');
@@ -261,7 +247,7 @@ function WelcomeForm(props: {
       <SheetForm title='profile' note={note} onSubmit={() => void submit()}>
         <fieldset disabled={pending} className='flex min-w-0 flex-col gap-5'>
           <AvatarPicker
-            cards={cards.slice(1)}
+            cards={cards}
             portrait={portrait}
             src={preview}
             identity={username || props.handle || props.email || 'me'}

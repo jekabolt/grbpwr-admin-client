@@ -17,6 +17,7 @@ import {
 import { useFormContext, useWatch } from 'react-hook-form';
 import {
   Canvas,
+  Placeholder,
   Pin,
   Section,
   HeaderWarnings,
@@ -226,13 +227,7 @@ function ConstructionSketch({
   ].filter((view): view is SketchView => !!view);
 
   if (views.length === 0) {
-    return (
-      <Canvas aspect='3/4' className='flex items-center justify-center'>
-        <Text size='micro' variant='label' component='span' className='px-2 text-center uppercase'>
-          no pins
-        </Text>
-      </Canvas>
-    );
+    return <Placeholder aspect='3/4' label='no pins' className='uppercase' />;
   }
 
   return (

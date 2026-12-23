@@ -8,7 +8,7 @@ import { extensionOf } from 'components/managers/files/utils/format';
 import { publicFilePageUrl } from 'components/file-share-viewer/link';
 import { cn } from 'lib/utility';
 import { useMemo, useState, type JSX, type ReactNode } from 'react';
-import { Button, Chip, ChipRow, Media, Text, Tile } from 'ui';
+import { Button, Chip, ChipRow, Media, Placeholder, Text, Tile } from 'ui';
 import { L } from '../../care-labels/layout';
 import { previewASides, type PlannedSide } from '../../care-labels/pages';
 import type { FullPlan } from '../../care-labels/print-job';
@@ -28,8 +28,7 @@ const CHOICES: { value: ArtworkChoice; label: string }[] = [
   { value: 'cell', label: 'per cell' },
 ];
 
-const NO_FILE_BOX =
-  'flex h-32 w-full max-w-64 items-center justify-center border border-dashed border-textColor p-2 text-micro uppercase';
+const NO_FILE_BOX = 'h-32 w-full max-w-64';
 
 export function ArtworkChoiceChips({
   choice,
@@ -101,7 +100,7 @@ function BuiltSides({
   if (!sides.length) {
     return (
       <div className={NO_FILE_BOX} data-artwork-no-text=''>
-        no text
+        <Placeholder dashed className='size-full' label='no text' />
       </div>
     );
   }
@@ -124,7 +123,7 @@ function FileBox({ file, info }: { file?: ArtworkFile; info: FileInfo | undefine
   if (!file) {
     return (
       <div className={NO_FILE_BOX} data-artwork-no-file=''>
-        no file
+        <Placeholder dashed className='size-full' label='no file' />
       </div>
     );
   }

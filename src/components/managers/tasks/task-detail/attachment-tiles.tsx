@@ -10,7 +10,7 @@ import { ROUTES, SECTION } from 'constants/routes';
 import { workspacePath } from 'lib/host';
 import { notify } from 'lib/stores/store';
 import { useCallback, useRef, useState } from 'react';
-import { AddDoor, Button, Close, Media, Progress, Text, Tile, Tiles } from 'ui';
+import { AddDoor, Button, Close, Media, Placeholder, Progress, Tile, Tiles } from 'ui';
 import type { TaskMedia, TaskMediaAnnotations } from '../api/types';
 import { annotationsOf, NotesMark, viewerKindOf } from '../components/task-media-viewer';
 import { FileQuickView } from 'components/managers/files/note/file-quick-view';
@@ -252,11 +252,7 @@ export function AttachmentTiles({
                     fit='contain'
                   />
                 ) : (
-                  <span className='flex aspect-square w-full items-center justify-center'>
-                    <Text size='micro' variant='label' component='span' className='uppercase'>
-                      no image
-                    </Text>
-                  </span>
+                  <Placeholder aspect='square' label='no image' className='w-full border-0' />
                 )}
                 {/* Отметка указаний — в левом нижнем углу. Бейджа «media» и пилюли «public»
                     больше нет: владелец счёл их шумом (21.10). Ставится ТОЛЬКО когда есть что
@@ -335,7 +331,7 @@ export function AttachmentTiles({
                   />
                 ) : (
                   <Tile
-                    media={<span className='block aspect-square w-full bg-pageBg' />}
+                    media={<Placeholder aspect='square' className='w-full border-0' />}
                     name={f.name ?? 'folder'}
                     onClick={mayOpenLibrary ? () => openFolder(id) : undefined}
                     lowercase
@@ -359,9 +355,9 @@ export function AttachmentTiles({
           <Tile
             key={u.key}
             media={
-              <span className='flex aspect-square w-full items-end bg-pageBg p-2'>
+              <Placeholder aspect='square' className='w-full items-end border-0 p-2'>
                 <Progress value={u.progress} />
-              </span>
+              </Placeholder>
             }
             name={u.name}
             lowercase
@@ -381,7 +377,6 @@ export function AttachmentTiles({
         {onAddMedia && (
           <AddDoor
             shape='tile'
-            lowercase
             // Beside cards the door takes their full height; alone, a square.
             className={
               media.length +

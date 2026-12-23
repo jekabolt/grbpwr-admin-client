@@ -11,7 +11,6 @@ import {
   useState,
 } from 'react';
 import {
-  AddDoor,
   Button,
   Chip,
   Close,
@@ -803,15 +802,6 @@ export function FolderRow({
       </Button>
       {menu && <ItemMenu actions={menu} />}
     </div>
-  );
-}
-
-/** The dashed door in a tile grid (`+ folder`, `+ upload`): an item tile's footprint. */
-export function DoorTile({ children, onClick }: { children: string; onClick: () => void }) {
-  return (
-    <AddDoor shape='tile' lowercase className='h-full min-h-32 w-full' onClick={onClick}>
-      {children}
-    </AddDoor>
   );
 }
 

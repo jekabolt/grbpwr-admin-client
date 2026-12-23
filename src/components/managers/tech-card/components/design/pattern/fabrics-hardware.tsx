@@ -18,6 +18,7 @@ import {
   Select,
   Textarea,
   Glyph,
+  Placeholder,
   placeholderClass,
 } from 'ui';
 import {
@@ -2438,18 +2439,16 @@ function NewArtworkTile({ gate, onAdd }: { gate: Gate; onAdd: () => void }): JSX
           'hover:border-solid hover:border-textColor disabled:cursor-not-allowed disabled:hover:border-dashed disabled:hover:border-borderColor',
         )}
       >
-        <span
+        <Placeholder
+          component='span'
           aria-hidden
+          label='+'
           style={{ aspectRatio: BENCH_FRAME_ASPECT }}
           className={cn(
-            'flex w-full items-center justify-center',
-            off ? 'text-borderColor' : 'text-labelColor group-hover:text-textColor',
+            'w-full border-0 font-bold text-control group-hover:text-textColor',
+            off && 'text-borderColor',
           )}
-        >
-          <Text component='span' size='control' className='font-bold'>
-            +
-          </Text>
-        </span>
+        />
         <SlotCap label='+ artwork' quiet />
       </button>
     </div>

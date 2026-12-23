@@ -46,6 +46,8 @@ export function placeholderClass(opts?: {
  * Element children are the caller's — wrap their words in `placeholderClass({ part: 'plate' })`.
  */
 export function Placeholder({
+  component: Component = 'div',
+  'aria-hidden': ariaHidden,
   label,
   aspect = 'auto',
   tone = 'default',
@@ -54,6 +56,8 @@ export function Placeholder({
   style,
   children,
 }: {
+  component?: 'div' | 'span';
+  'aria-hidden'?: React.AriaAttributes['aria-hidden'];
   label?: React.ReactNode;
   aspect?: 'auto' | 'square' | '3/4' | '4/3';
   tone?: 'default' | 'error';
@@ -76,11 +80,12 @@ export function Placeholder({
       ? label != null && label !== '' && label !== false
       : typeof children === 'string' || typeof children === 'number';
   return (
-    <div
+    <Component
+      aria-hidden={ariaHidden}
       style={{ ...PLACEHOLDER_SURFACE, ...style }}
       className={cn(placeholderClass({ dashed, tone }), aspectClass, className)}
     >
       {plated ? <span className={PLATE}>{words}</span> : words}
-    </div>
+    </Component>
   );
 }

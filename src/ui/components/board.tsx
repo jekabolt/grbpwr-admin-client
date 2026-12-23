@@ -1,4 +1,5 @@
 import { cn } from 'lib/utility';
+import { Placeholder, PLACEHOLDER_SURFACE, placeholderClass } from './placeholder';
 import Text from './text';
 
 /**
@@ -103,7 +104,7 @@ const ADD_DOOR_SKIN_LOWER = ADD_DOOR_SKIN.replace('uppercase ', '');
 const ADD_DOOR_SHAPE = {
   /** Full-width row under a list (or the list's first row when it is empty). */
   row: 'flex w-full items-center bg-bgColor px-2 py-3 text-left',
-  /** A square in a row of tiles; size comes from `style` / `className`. */
+  /** Empty slot with the same hatch and label plate as Placeholder. */
   tile: 'flex shrink-0 flex-col items-center justify-center gap-1 text-center',
   /** Word-sized, in a header lane next to column names. */
   inline: 'flex w-fit shrink-0 items-center self-start whitespace-nowrap px-2 py-px',
@@ -137,12 +138,14 @@ export function AddDoor({
   shape = 'row',
   afterRows,
   lowercase,
+  style,
   className,
   ...props
 }: {
   children: React.ReactNode;
   shape?: AddDoorShape;
   afterRows?: boolean;
+  style?: React.CSSProperties;
   /** The noun as written (lowercase); absent — the uppercase door as before. */
   lowercase?: boolean;
   className?: string;
@@ -150,13 +153,19 @@ export function AddDoor({
   disabled?: boolean;
   [k: string]: unknown;
 }) {
+  const tile = shape === 'tile';
   return (
     <button
       {...props}
       type='button'
-      className={cn(addDoorClass({ shape, afterRows, lowercase }), className)}
+      className={cn(addDoorClass({ shape, afterRows, lowercase: lowercase || tile }), className)}
+      style={tile ? { ...style, ...PLACEHOLDER_SURFACE } : style}
     >
-      + {children}
+      {tile ? (
+        <span className={placeholderClass({ part: 'plate' })}>+ {children}</span>
+      ) : (
+        <>+ {children}</>
+      )}
     </button>
   );
 }
@@ -176,20 +185,22 @@ export function BoardEmpty({
       <button
         type='button'
         onClick={onClick}
-        className={cn(ADD_DOOR_SKIN, 'block w-full px-2 py-3 text-center', className)}
+        style={PLACEHOLDER_SURFACE}
+        className={cn(
+          ADD_DOOR_SKIN_LOWER,
+          'flex w-full items-center justify-center px-2 py-3 text-center',
+          className,
+        )}
       >
-        {children}
+        <span className={placeholderClass({ part: 'plate' })}>{children}</span>
       </button>
     );
   }
   return (
-    <div
-      className={cn(
-        'block w-full px-2 py-3 text-center text-micro uppercase tracking-pill text-labelColor',
-        className,
-      )}
-    >
-      {children}
-    </div>
+    <Placeholder
+      dashed
+      label={children}
+      className={cn('w-full px-2 py-3 text-center', className)}
+    />
   );
 }

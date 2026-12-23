@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { clearAuthToken } from 'api/auth-headers';
 import type { TeamInvite, TeamMember } from 'api/proto-http/admin';
+import { usePeopleDirectory } from 'components/people/directory';
 import { goToUrl, rootUrl } from 'lib/host';
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import {
@@ -38,7 +39,7 @@ import { useJoinLinkTools } from './team-join-link-tools';
 import { usePeople, usePeopleActions } from './use-people';
 import { teamZones, type Zone, zoneOn, zonePermissions, zoneReads, zoneWord } from './zones';
 
-// The people block of `/workspace` (mockup v7.4): every line is who · one quiet phrase · three
+// The people block of `/workspace`: every line is who · specialties · access · three
 // dots. Behind a person's dots: their email, the `admin` / `workshop` / `shop` switches that
 // write at once, then `remove`; behind an invite's: `resend`, `revoke`. The invite line is
 // email · `invite` · the link square; `new link` lives behind the dots of the block head. Every
@@ -57,6 +58,7 @@ export function WorkspacePeople({
   teamName: string;
 }) {
   const people = usePeople();
+  const { byHandle } = usePeopleDirectory();
   const act = usePeopleActions();
   const link = useJoinLinkTools(act.rotateJoinLink, act.setJoinLinkEnabled);
 
@@ -295,11 +297,12 @@ export function WorkspacePeople({
         <Placeholder label='not loaded' tone='error' />
       ) : (
         <>
-          <div>
+          <div className='@container'>
             {members.map((m) => (
               <PersonLine
                 key={m.username || m.email || ''}
                 member={m}
+                specialties={byHandle.get(m.username ?? '')?.specialties}
                 phrase={zoneWord(m, sections)}
                 after={saidOf[m.username ?? '']}
                 menu={menuOf(m)}

@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
-import type { TeamRef } from 'api/proto-http/auth';
 import { authService } from 'api/api';
 import { invitePath } from 'components/auth/root-next';
 import { newWorkspacePath } from 'components/auth/last-team';
 import { TeamMark } from 'components/auth/logo-step';
+import { WorkspaceRows, WORKSPACE_PRESS as PRESS } from 'components/auth/workspace-rows';
 import { ROUTES } from 'constants/routes';
 import { goToUrl, rootUrl, teamUrl } from 'lib/host';
 import { cn } from 'lib/utility';
@@ -14,12 +14,6 @@ import { WorkspaceAvatar, WorkspaceTag } from './workspace-avatar';
 import { AddDoor, Button, CheckIcon, ChevronDownIcon, GenericPopover, Loader } from 'ui';
 
 const ROW = 'flex w-full min-w-0 items-center gap-2.5 px-2 py-1 text-left min-h-8 max-lg:min-h-11';
-// a row reached from the keyboard looks like a row under the pointer: the quiet fill
-const PRESS = 'cursor-pointer hover:bg-pageBg focus-visible:bg-pageBg';
-// the kit's team square, at the 20px of a list row (TeamMark has no row size of its own)
-// (a picture keeps 3px of air; the letter is the mockup's 10px: 5 of the mark's 10 units)
-const MARK =
-  'flex size-5 flex-none [&>span]:size-full [&>span:has(img)]:p-0.75 [&_text]:text-[5px]';
 // the mockup's `+ new workspace`: a row of the list (its size and height), the `+` in the marks'
 // column and the noun under the names (the door draws the `+` as text, about 7px at this size)
 // (from the keyboard it inks like under the pointer)
@@ -29,14 +23,6 @@ const DOOR = cn(
 );
 const FRESH_MS = 20 * 60_000;
 const OWN_TEAMS_KEY = ['own-teams'] as const;
-
-function Mark({ name, logo, on }: { name: string; logo?: string; on?: boolean }) {
-  return (
-    <span className={cn(MARK, on && '[&>span]:border-bgColor')}>
-      <TeamMark src={logo || undefined} letter={name} />
-    </span>
-  );
-}
 
 export function TeamSwitch({
   onLogOut,
@@ -79,10 +65,10 @@ export function TeamSwitch({
     onNavigate?.();
   };
 
-  const enter = (t: TeamRef) => {
-    if (opening || !t.slug) return;
-    setOpening(t.slug);
-    goToUrl(teamUrl(t.slug));
+  const enter = (to: string) => {
+    if (opening || !to) return;
+    setOpening(to);
+    goToUrl(teamUrl(to));
   };
 
   const others = (list.data?.teams ?? []).filter((t) => t.slug && t.slug !== slug);
@@ -103,50 +89,23 @@ export function TeamSwitch({
         className={cn(projectRow, inline ? 'bg-textColor text-bgColor' : PRESS)}
         onClick={close}
       >
-        <Mark name={name} logo={workspace?.logoUrl} on={inline} />
+        <TeamMark
+          size='row'
+          letter={name}
+          src={workspace?.logoUrl}
+          className={cn(inline && 'border-bgColor')}
+        />
         <span className='min-w-0 flex-1 truncate'>{name}</span>
         {!inline && <CheckIcon aria-hidden className='size-4 shrink-0' />}
       </Link>
-      {others.map((t) => {
-        const label = t.name || t.slug || '';
-        if (!t.ready || t.awaitingApproval)
-          return (
-            <div key={t.slug} className={cn(projectRow, 'text-labelColor')}>
-              <Mark name={label} logo={t.logoUrl} />
-              <span className='min-w-0 flex-1 truncate'>{label}</span>
-            </div>
-          );
-        return (
-          <Button
-            key={t.slug}
-            variant='simpleReverse'
-            className={cn(projectRow, PRESS, opening && opening !== t.slug && 'opacity-50')}
-            disabled={!!opening}
-            onClick={() => void enter(t)}
-          >
-            <Mark name={label} logo={t.logoUrl} />
-            <span className='min-w-0 flex-1 truncate'>{label}</span>
-          </Button>
-        );
-      })}
-      {invites.map((t) => {
-        const label = t.name || t.slug || '';
-        return (
-          <div key={`invite-${t.slug}`} className={projectRow}>
-            <Mark name={label} logo={t.logoUrl} />
-            <span className='min-w-0 flex-1 truncate'>{label}</span>
-            <Button
-              variant='main'
-              size='xs'
-              className='flex-none px-2 !normal-case !tracking-normal'
-              disabled={!!opening}
-              onClick={() => join(t.slug ?? '')}
-            >
-              join
-            </Button>
-          </div>
-        );
-      })}
+      <WorkspaceRows
+        teams={others}
+        invites={invites}
+        className={projectRow}
+        opening={opening}
+        onOpen={enter}
+        onInvite={join}
+      />
       {list.isPending && (inline || wanted) && <Loader />}
       {list.isError && (
         <Button

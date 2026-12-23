@@ -32,6 +32,7 @@ export default function WorkspacePage() {
         <Text component='h1' size='large'>
           workspace
         </Text>
+        <WorkspaceStorage />
         <HostWord />
       </div>
       <WorkspaceBrand
@@ -40,7 +41,6 @@ export default function WorkspacePage() {
         editor={editor}
       />
       <WorkspacePeople editor={editor} paused={!!readOnly} teamName={name} />
-      <WorkspaceStorage />
     </SectionStack>
   );
 }

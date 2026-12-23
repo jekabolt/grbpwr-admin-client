@@ -75,7 +75,7 @@ export default function RootApp() {
   return (
     <>
       <Routes>
-        <Route path='/' element={signedIn ? publicPage(<MyTeams session={session} />) : landing} />
+        <Route path='/' element={signedIn ? <MyTeams session={session} /> : landing} />
         <Route path='/overview' element={landing} />
         <Route path='/pricing' element={publicPage(<Pricing />)} />
         <Route path='/pricing/:plan' element={publicPage(<PricingPlan />)} />
