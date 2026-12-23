@@ -33,7 +33,7 @@ import {
   syncedInput,
 } from './autosave';
 import { EmailAdd } from './email-add';
-import { Line, myProfileKey, Note, SignInValue } from './parts';
+import { Line, myProfileKey, Note, PROFILE_FIELD, SignInValue } from './parts';
 
 // Name edits and photo uploads autosave. A monster is previewed until explicitly
 // saved, then follows the same guarded queue as an uploaded photo.
@@ -258,7 +258,7 @@ export function ProfileIdentity({
     value: typed[f],
     spellCheck: false,
     'aria-invalid': !!notes[f] || undefined,
-    className: box,
+    className: PROFILE_FIELD,
     onFocus: () => {
       focused.current = f;
     },
@@ -390,7 +390,7 @@ export function ProfileIdentity({
               maxLength={31}
               autoComplete='username'
               autoCapitalize='none'
-              className={cn(box, 'pl-5')}
+              className={cn(PROFILE_FIELD, 'pl-5')}
             />
           </Saved>
         </div>
@@ -406,8 +406,6 @@ export function ProfileIdentity({
     </>
   );
 }
-
-const box = 'h-[1.625rem]';
 
 /** A field with its moment of `saved` inside its right edge and its refusal under it. */
 function Saved({ note, saved, children }: { note?: string; saved: boolean; children: ReactNode }) {

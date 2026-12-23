@@ -7,7 +7,15 @@ import { cn } from 'lib/utility';
 import { type ChangeEvent, type KeyboardEvent, useState } from 'react';
 import { Button, Input } from 'ui';
 import { serverWord } from './model';
-import { BLOCK_BUTTON, myProfileKey, Note, Quiet, SIGN_IN_BUTTON, SignInValue } from './parts';
+import {
+  BLOCK_BUTTON,
+  myProfileKey,
+  Note,
+  PROFILE_FIELD,
+  Quiet,
+  SIGN_IN_BUTTON,
+  SignInValue,
+} from './parts';
 import { PasswordBox } from './sign-in-block';
 
 // `add email` (accounts-flow P, variant C): only an account with no email has it. The address and
@@ -155,7 +163,7 @@ export function EmailAdd({ open, onOpen }: { open: boolean; onOpen: (open: boole
         autoComplete='email'
         spellCheck={false}
         aria-invalid={(!!refused && !wrongPassword) || undefined}
-        className='h-[1.625rem] min-w-0 placeholder:text-labelColor'
+        className={cn(PROFILE_FIELD, 'min-w-0 placeholder:text-labelColor')}
         onChange={(e: ChangeEvent<HTMLInputElement>) => {
           setEmail(e.target.value);
           setRefused('');

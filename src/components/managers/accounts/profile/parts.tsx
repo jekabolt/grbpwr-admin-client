@@ -46,7 +46,12 @@ export function Line({
         top && 'md:items-start',
       )}
     >
-      <Text component='span' variant='label' size='micro' className={cn(top && 'md:pt-2')}>
+      <Text
+        component='span'
+        variant='label'
+        size='micro'
+        className={cn(top && 'md:flex md:h-11 md:items-center')}
+      >
         {label}
       </Text>
       {children}
@@ -75,17 +80,26 @@ export function PlainRow({
   );
 }
 
+export const PROFILE_FIELD = 'min-h-11';
+
 export function SignInValue({ value, children }: { value: string; children?: ReactNode }) {
   return (
-    <div className='flex min-h-[1.625rem] min-w-0 items-center gap-2 border border-borderColor bg-pageBg px-2 py-0.5'>
+    <div
+      className={cn(
+        PROFILE_FIELD,
+        'flex min-w-0 items-center gap-2 border border-borderColor bg-pageBg px-2 py-0.5',
+      )}
+    >
       <span className='min-w-0 flex-1 text-labelColor [overflow-wrap:anywhere]'>{value}</span>
       {children}
     </div>
   );
 }
 
-export const SIGN_IN_BUTTON =
-  '!flex h-[1.625rem] w-full cursor-pointer items-center justify-between border border-borderColor bg-bgColor px-2 hover:border-textColor focus-visible:border-textColor';
+export const SIGN_IN_BUTTON = cn(
+  PROFILE_FIELD,
+  '!flex w-full cursor-pointer items-center justify-between border border-borderColor bg-bgColor px-2 hover:border-textColor focus-visible:border-textColor',
+);
 
 /** Size of the 26px block buttons (`log out`, `cancel`, `sign out others`, the block's action). */
 export const BLOCK_BUTTON = 'h-[1.625rem] whitespace-nowrap px-3 max-md:h-10 max-md:flex-1';
