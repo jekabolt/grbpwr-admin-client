@@ -188,6 +188,10 @@ export type BoardObject = Rect & {
   textColor?: string;
   alignment?: 'left' | 'center' | 'right';
   marks?: import('./text').TextMark[];
+  /** Text size in board units; FigJam's Small (16) when absent. */
+  fontSize?: number;
+  /** A sticky's author line, shown unless turned off. */
+  authorHidden?: boolean;
   /** Drawing stroke width in board units; tape pattern. */
   strokeWidth?: number;
   tape?: Tape;

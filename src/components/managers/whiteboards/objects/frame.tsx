@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { boardPaints, type BoardObject } from '../model/objects';
 import { RichText } from './rich-text';
+import { textStyle } from '../model/text';
 
 export type ViewProps = { item: BoardObject; selected: boolean; editing: boolean };
 
@@ -56,7 +57,11 @@ export function Caption({
       pointerEvents='none'
     >
       <div
-        style={{ textAlign: item.alignment, color: item.textColor ?? boardPaints.Black }}
+        style={{
+          ...textStyle(item),
+          textAlign: item.alignment,
+          color: item.textColor ?? boardPaints.Black,
+        }}
         className={`flex h-full flex-col overflow-hidden whitespace-pre-wrap break-words py-2 text-reading ${className}`}
       >
         <span>

@@ -4,7 +4,7 @@ import { build } from 'esbuild';
 const result = await build({
   stdin: {
     contents:
-      "export * from './src/components/managers/whiteboards/model/arrange'; export * from './src/components/managers/whiteboards/model/objects'; export * from './src/components/managers/whiteboards/api/whiteboardService';",
+      "export * from './src/components/managers/whiteboards/model/arrange'; export * from './src/components/managers/whiteboards/model/objects'; export * from './src/components/managers/whiteboards/api/whiteboardService'; export * from './src/components/managers/whiteboards/model/text'; export * from './src/lib/colour-hsv';",
     resolveDir: process.cwd(),
   },
   bundle: true,
@@ -27,6 +27,13 @@ const {
   hiddenContents,
   sectionDepth,
   sortStickies,
+  toggleBullets,
+  bulleted,
+  markedAll,
+  toggleAll,
+  linkAll,
+  hexToHsv,
+  hsvToHex,
   whiteboardService: service,
 } = await import(
   'data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].contents).toString('base64')
@@ -146,3 +153,27 @@ assert.equal(createObject('link', { x: 0, y: 0 }, 'author').width, 320);
   assert.equal(sorted[2].x - sorted[0].x, sorted[0].width + 24);
 }
 console.log('whiteboard objects ok');
+// Toolbar text controls act on the whole text; the list button moves marks with their words.
+{
+  const note = { text: 'ab\ncd', marks: [{ kind: 'bold', from: 0, to: 5 }] };
+  const listed = toggleBullets(note);
+  assert.equal(listed.text, '• ab\n• cd');
+  assert.deepEqual(listed.marks, [{ kind: 'bold', from: 0, to: 9 }]);
+  assert(markedAll(listed, 'bold'));
+  assert(bulleted(listed));
+  assert.deepEqual(toggleBullets(listed), note);
+  assert.equal(toggleBullets({ text: '1. x\ny' }).text, '• x\n• y');
+  assert(markedAll(note, 'bold'));
+  assert(!markedAll({ ...note, marks: toggleAll(note, 'bold') }, 'bold'));
+  assert.deepEqual(linkAll({ text: 'go' }, 'https://a.b/'), [
+    { kind: 'link', from: 0, to: 2, url: 'https://a.b/' },
+  ]);
+  assert.deepEqual(
+    linkAll({ text: 'go', marks: [{ kind: 'link', from: 0, to: 2 }] }, undefined),
+    [],
+  );
+  for (const hex of ['#3dadff', '#f24822', '#1e1e1e', '#ffffff'])
+    assert.equal(hsvToHex(hexToHsv(hex)), hex);
+  assert.equal(hexToHsv('#fff'), null);
+}
+console.log('whiteboard text ok');

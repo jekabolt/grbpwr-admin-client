@@ -1724,12 +1724,20 @@ export function Canvas({
             items={selection.filter((o) => !o.locked)}
             single={single?.locked && single.kind !== 'section' ? undefined : single}
             below={toolbarAt.below || toolbarAt.y < 320}
-            change={(kinds, patch) =>
+            change={(kinds, patch, gesture) =>
               doc.commit(
                 doc.current.current.map((o) =>
                   selectedIds.has(o.id) && !o.locked && kinds.includes(o.kind)
                     ? { ...o, ...patch }
                     : o,
+                ),
+                gesture,
+              )
+            }
+            edit={(rewrite) =>
+              doc.commit(
+                doc.current.current.map((o) =>
+                  selectedIds.has(o.id) && !o.locked ? rewrite(o) : o,
                 ),
               )
             }

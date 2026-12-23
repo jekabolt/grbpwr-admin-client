@@ -1,4 +1,5 @@
 import {
+  useRef,
   useState,
   type ChangeEvent,
   type KeyboardEvent,
@@ -30,6 +31,18 @@ import {
 } from '../model/image';
 import { shapePaths } from '../objects/shape';
 import { sectionColors } from '../objects/section';
+import {
+  bulleted,
+  linkAll,
+  linkUrl,
+  markedAll,
+  textSize,
+  textSizes,
+  toggleAll,
+  toggleBullets,
+} from '../model/text';
+import { ColorPicker, type SavePaint } from './color-picker';
+import { fittedHeight } from './text-fit';
 
 // FigJam's dark toolbar over the selection: one row of controls, each opening its own panel on
 // the side away from the selection. Only the controls that apply to the selected kinds show.
@@ -51,8 +64,11 @@ type Panel =
   | 'alt'
   | 'section'
   | 'border'
-  | 'lock';
-type StyleChange = (kinds: ObjectKind[], patch: Partial<BoardObject>) => void;
+  | 'lock'
+  | 'size'
+  | 'link'
+  | 'textAlign';
+type StyleChange = (kinds: ObjectKind[], patch: Partial<BoardObject>, gesture?: symbol) => void;
 
 function sharedValue<T>(values: T[]): T | undefined {
   return values.every((value) => value === values[0]) ? values[0] : undefined;
@@ -106,7 +122,20 @@ const ICONS = {
   'Align top': 'M2 2.5h12M5.5 5v8M10.5 5v5',
   'Align middle': 'M2 8h12M5.5 4v8M10.5 5.5v5',
   'Align bottom': 'M2 13.5h12M5.5 3v8M10.5 6v5',
+  bold: 'M4.5 2.5h4.25a2.75 2.75 0 0 1 0 5.5H4.5zM4.5 8h5a2.75 2.75 0 0 1 0 5.5h-5z',
+  strike:
+    'M2.5 8h11M11 4.75C10.5 3.5 9.4 2.5 8 2.5 6.1 2.5 4.8 3.6 4.8 5M5 11.25c.5 1.25 1.6 2.25 3 2.25 1.9 0 3.2-1.1 3.2-2.5',
+  link: 'M6.5 9.5l3-3M7 4.5l1.25-1.25a2.5 2.5 0 0 1 3.5 3.5L10.5 8M9 11.5l-1.25 1.25a2.5 2.5 0 0 1-3.5-3.5L5.5 8',
+  unlink:
+    'M7 4.5l1.25-1.25a2.5 2.5 0 0 1 3.5 3.5L10.5 8M9 11.5l-1.25 1.25a2.5 2.5 0 0 1-3.5-3.5L5.5 8M2 2l12 12',
+  list: 'M6 4h8M6 8h8M6 12h8M2.5 4h.5M2.5 8h.5M2.5 12h.5',
+  author:
+    'M8 7a2.25 2.25 0 1 0 0-4.5A2.25 2.25 0 0 0 8 7zM3 13.5c.5-2.75 2.5-4.5 5-4.5s4.5 1.75 5 4.5',
+  left: 'M2.5 4h11M2.5 8h7M2.5 12h9',
+  center: 'M2.5 4h11M4.5 8h7M3.5 12h9',
+  right: 'M2.5 4h11M6.5 8h7M4.5 12h9',
 };
+const TEXT_KINDS: ObjectKind[] = ['sticky', 'shape', 'text'];
 const ALIGNS = [
   'Align left',
   'Align center',
@@ -145,11 +174,13 @@ function Swatches({
   value,
   columns,
   pick,
+  children,
 }: {
   paints: [string, string][];
   value: string | undefined;
   columns: number;
   pick: (name: string, hex: string) => void;
+  children?: ReactNode;
 }) {
   return (
     <div className='grid gap-1.5' style={{ gridTemplateColumns: `repeat(${columns}, 1.75rem)` }}>
@@ -166,34 +197,36 @@ function Swatches({
           <span className='sr-only'>{name}</span>
         </Button>
       ))}
+      {children}
     </div>
   );
 }
 
-/** The 2×11 board palette with a typed HEX for anything outside it, like FigJam's custom swatch. */
-function PaintChoice({ value, save }: { value: string | undefined; save: (hex: string) => void }) {
+/** FigJam's 2×11 palette: 21 board colours, then the rainbow swatch that opens the custom picker. */
+function PaintChoice({ value, save }: { value: string | undefined; save: SavePaint }) {
+  const [custom, setCustom] = useState(false);
+  const paints = Object.entries(boardPaints);
+  const own = !!value && !paints.some(([, hex]) => hex === value.toLowerCase());
   return (
     <div className='grid gap-2'>
-      <Swatches
-        paints={Object.entries(boardPaints)}
-        value={value}
-        columns={11}
-        pick={(_, hex) => save(hex)}
-      />
-      <Input
-        // Re-seeded from the selection after every pick; typed text stays until Enter.
-        key={value}
-        name='board-hex'
-        aria-label='Custom color HEX'
-        placeholder='#RRGGBB'
-        defaultValue={value ?? ''}
-        className='w-28 border-(--fj-dark-line) bg-transparent text-(--fj-surface)'
-        onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
-          e.stopPropagation();
-          const hex = e.currentTarget.value.trim().replace(/^#?/, '#').toLowerCase();
-          if (e.key === 'Enter' && /^#[0-9a-f]{6}$/.test(hex)) save(hex);
-        }}
-      />
+      <Swatches paints={paints} value={value} columns={11} pick={(_, hex) => save(hex)}>
+        <Button
+          title='Custom color'
+          aria-label='Custom color'
+          aria-expanded={custom}
+          aria-pressed={own}
+          onClick={() => setCustom(!custom)}
+          className='size-7 rounded-full border border-(--fj-dark-line) outline-offset-2 aria-pressed:outline-2 aria-pressed:outline-(--fj-accent)'
+          style={{
+            background: own
+              ? value
+              : 'conic-gradient(#f24822, #ffc943, #66d575, #5ad8cc, #3dadff, #874fff, #f849c1, #f24822)',
+          }}
+        >
+          <span className='sr-only'>Custom color</span>
+        </Button>
+      </Swatches>
+      {custom && <ColorPicker value={value} save={save} />}
     </div>
   );
 }
@@ -234,6 +267,7 @@ export function ContextToolbar({
   single,
   below,
   change,
+  edit,
   sticky,
   tidy,
   arrange,
@@ -251,6 +285,8 @@ export function ContextToolbar({
   /** Panels open under the toolbar: it sits under the selection, or there is no room above. */
   below: boolean;
   change: StyleChange;
+  /** Rewrites each selected, unlocked object: for changes that differ per object. */
+  edit: (rewrite: (item: BoardObject) => BoardObject) => void;
   sticky: (color: keyof typeof colors) => void;
   tidy?: () => void;
   arrange: (action: Arrangement) => void;
@@ -277,6 +313,7 @@ export function ContextToolbar({
   const [open, setOpen] = useState<Panel | null>(null);
   // Organize opens FigJam's dark menu (with its submenu) under its button.
   const [organize, setOrganize] = useState<{ x: number; y: number } | null>(null);
+  const linkField = useRef<HTMLInputElement>(null);
   const shapeItems = items.filter((o) => o.kind === 'shape');
   const filled = items.filter((o) => o.kind === 'shape');
   const texts = items.filter((o) => o.kind === 'text');
@@ -290,7 +327,7 @@ export function ContextToolbar({
   function toggle(panel: Panel) {
     setOpen((current) => (current === panel ? null : panel));
   }
-  function control(panel: Panel, label: string, face: ReactNode, body: ReactNode) {
+  function control(panel: Panel, label: string, face: ReactNode, body: ReactNode, chevron = true) {
     return (
       <span className='relative flex'>
         <Button
@@ -301,13 +338,16 @@ export function ContextToolbar({
           className={cn(BUTTON, open === panel && 'bg-(--fj-dark-hover)')}
         >
           {face}
-          <Chevron />
+          {chevron && <Chevron />}
         </Button>
         {open === panel && (
           <div
             role='dialog'
             aria-label={label}
             className={cn(PANEL, below ? 'top-full mt-3' : 'bottom-full mb-3')}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setOpen(null);
+            }}
           >
             {body}
           </div>
@@ -374,7 +414,7 @@ export function ContextToolbar({
           <Dot color={single.fill ?? boardPaints.White} />,
           <PaintChoice
             value={single.fill ?? boardPaints.White}
-            save={(hex) => change(['section'], { fill: hex, stroke: undefined })}
+            save={(hex, g) => change(['section'], { fill: hex, stroke: undefined }, g)}
           />,
         )}
         {control(
@@ -387,7 +427,10 @@ export function ContextToolbar({
               value={single.strokeStyle === 'Dotted' ? undefined : single.strokeStyle ?? 'Solid'}
               pick={(strokeStyle) => change(['section'], { strokeStyle })}
             />
-            <PaintChoice value={stroke} save={(hex) => change(['section'], { stroke: hex })} />
+            <PaintChoice
+              value={stroke}
+              save={(hex, g) => change(['section'], { stroke: hex }, g)}
+            />
           </div>,
         )}
       </span>,
@@ -454,7 +497,7 @@ export function ContextToolbar({
               pick={(mode) => change(['shape'], { fillOpacity: FILL_MODES[mode] })}
             />
           )}
-          <PaintChoice value={fill} save={(hex) => change(['shape'], { fill: hex })} />
+          <PaintChoice value={fill} save={(hex, g) => change(['shape'], { fill: hex }, g)} />
         </div>,
       ),
     );
@@ -508,7 +551,7 @@ export function ContextToolbar({
             value={lineStyle === 'Dotted' ? undefined : lineStyle}
             pick={(strokeStyle) => change(['shape'], { strokeStyle })}
           />
-          <PaintChoice value={line} save={(stroke) => change(['shape'], { stroke })} />
+          <PaintChoice value={line} save={(stroke, g) => change(['shape'], { stroke }, g)} />
         </div>,
       ),
     );
@@ -518,9 +561,158 @@ export function ContextToolbar({
         'text',
         'Text color',
         <Dot color={textColor} />,
-        <PaintChoice value={textColor} save={(hex) => change(['text'], { textColor: hex })} />,
+        <PaintChoice
+          value={textColor}
+          save={(hex, g) => change(['text'], { textColor: hex }, g)}
+        />,
       ),
     );
+  // FigJam's text controls, when every selected object holds text: size, then B · S · link ·
+  // list, then the author line (stickies) or the alignment (shapes and text).
+  const texty = items.length && items.every((o) => TEXT_KINDS.includes(o.kind)) ? items : [];
+  if (texty.length) {
+    const size = sharedValue(texty.map(textSize));
+    const sizeName = Object.entries(textSizes).find(([, n]) => n === size)?.[0];
+    const resize = (fontSize: number) => {
+      edit((o) => {
+        const next = { ...o, fontSize: fontSize === textSizes.Small ? undefined : fontSize };
+        return { ...next, height: fittedHeight(next) };
+      });
+      setOpen(null);
+    };
+    const mark = (kind: 'bold' | 'strike') => {
+      const on = texty.every((o) => markedAll(o, kind));
+      edit((o) => (markedAll(o, kind) === on ? { ...o, marks: toggleAll(o, kind) } : o));
+    };
+    const listed = texty.every(bulleted);
+    const link = texty.find((o) => o.marks?.some((m) => m.kind === 'link'))?.marks;
+    const setLink = (url: string | undefined) => {
+      edit((o) => ({ ...o, marks: linkAll(o, url) }));
+      setOpen(null);
+    };
+    groups.push(
+      control(
+        'size',
+        'Text size',
+        <span className='w-24 text-left'>{sizeName ?? size ?? 'Mixed'}</span>,
+        <div className='grid w-40 gap-0.5'>
+          {Object.entries(textSizes).map(([name, n], i) => (
+            <Button
+              key={name}
+              aria-pressed={n === size}
+              onClick={() => resize(n)}
+              // FigJam previews each size in its row; the step is the panel's, not the board's.
+              style={{ fontSize: 12 + i * 2 }}
+              className={cn(BUTTON, 'justify-start', n === size && 'bg-(--fj-accent)')}
+            >
+              {name}
+            </Button>
+          ))}
+          <span aria-hidden className='my-1 h-px bg-(--fj-dark-line)' />
+          <Input
+            key={size}
+            type='number'
+            name='text-size'
+            aria-label='Custom text size'
+            min={1}
+            max={400}
+            defaultValue={size ?? ''}
+            className='h-8 border-transparent bg-(--fj-dark-hover) text-(--fj-surface)'
+            onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+              const n = Math.round(Number(e.currentTarget.value));
+              if (e.key === 'Enter' && n >= 1 && n <= 400) resize(n);
+            }}
+          />
+        </div>,
+      ),
+      <span className='flex items-center gap-1'>
+        {iconButton(
+          'Bold ⌘B',
+          'bold',
+          () => mark('bold'),
+          texty.every((o) => markedAll(o, 'bold')),
+        )}
+        {iconButton(
+          'Strikethrough ⇧⌘X',
+          'strike',
+          () => mark('strike'),
+          texty.every((o) => markedAll(o, 'strike')),
+        )}
+        {control(
+          'link',
+          'Link ⇧⌘U',
+          <Icon d={ICONS.link} />,
+          <div className='flex w-72 items-center gap-1'>
+            <Input
+              ref={linkField}
+              autoFocus
+              name='text-link'
+              aria-label='Link URL'
+              placeholder='Type or paste URL'
+              defaultValue={link?.find((m) => m.kind === 'link')?.url ?? ''}
+              className='h-8 flex-1 border-transparent bg-(--fj-dark-hover) text-(--fj-surface)'
+              onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+                const url = linkUrl(e.currentTarget.value.trim());
+                if (e.key === 'Enter' && url) setLink(url);
+              }}
+            />
+            {iconButton('Remove link', 'unlink', () => setLink(undefined))}
+            {iconButton('Apply link', 'done', () => {
+              const url = linkUrl(linkField.current?.value.trim() ?? '');
+              if (url) setLink(url);
+            })}
+          </div>,
+          false,
+        )}
+        {iconButton(
+          'Bulleted list ⇧⌘8',
+          'list',
+          () => edit((o) => (bulleted(o) === listed ? { ...o, ...toggleBullets(o) } : o)),
+          listed,
+        )}
+      </span>,
+    );
+    if (texty.every((o) => o.kind === 'sticky')) {
+      const shown = texty.every((o) => !o.authorHidden);
+      groups.push(
+        iconButton(
+          shown ? 'Hide author' : 'Show author',
+          'author',
+          () =>
+            edit((o) => {
+              const next = { ...o, authorHidden: shown || undefined };
+              return { ...next, height: fittedHeight(next) };
+            }),
+          shown,
+        ),
+      );
+    } else if (texty.every((o) => o.kind !== 'sticky')) {
+      const align = sharedValue(
+        texty.map((o) => o.alignment ?? (o.kind === 'shape' ? 'center' : 'left')),
+      );
+      groups.push(
+        control(
+          'textAlign',
+          'Text alignment',
+          <Icon d={ICONS[align ?? 'left']} />,
+          <div className='flex gap-1'>
+            {(['left', 'center', 'right'] as const).map((alignment) => (
+              <Button
+                key={alignment}
+                title={`Align ${alignment}`}
+                aria-label={`Text align ${alignment}`}
+                aria-pressed={alignment === align}
+                onClick={() => change(TEXT_KINDS, { alignment })}
+                className={cn(BUTTON, alignment === align && 'bg-(--fj-accent)')}
+              >
+                <Icon d={ICONS[alignment]} />
+              </Button>
+            ))}
+          </div>,
+        ),
+      );
+    }
+  }
   const image = single?.kind === 'image' ? single : undefined;
   const imageChange = (patch: Partial<BoardObject>) => change(['image'], patch);
   const imageExtras = image && (

@@ -6,7 +6,11 @@ export function StickyView(props: ViewProps) {
     <Frame {...props} raised fill={colors[props.item.color]}>
       <Caption
         {...props}
-        footer={<small className='mt-auto pt-2 text-micro'>{props.item.author}</small>}
+        footer={
+          !props.item.authorHidden && (
+            <small className='mt-auto pt-2 text-micro'>{props.item.author}</small>
+          )
+        }
       />
     </Frame>
   );
