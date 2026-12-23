@@ -20,6 +20,7 @@ import {
   myProfileKey,
   mySessionsKey,
   Note,
+  PROFILE_FIELD,
   Quiet,
   SIGN_IN_BUTTON,
   SignInValue,
@@ -88,7 +89,7 @@ export function PasswordBox({
         autoFocus={autoFocus}
         spellCheck={false}
         aria-invalid={invalid || undefined}
-        className={cn('h-[1.625rem] placeholder:text-labelColor', action ? 'pr-30' : 'pr-13')}
+        className={cn(PROFILE_FIELD, 'placeholder:text-labelColor', action ? 'pr-30' : 'pr-13')}
         onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
       />
       <div className='absolute inset-y-px right-px flex items-stretch'>

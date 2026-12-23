@@ -6,7 +6,7 @@ import { currentHost, goToUrl, teamUrl } from 'lib/host';
 import { type ChangeEvent, useState } from 'react';
 import { Button, ConfirmationModal, Input, Text } from 'ui';
 import { confirmMatches, restoreUntil, serverWord, teamHostWord, untilWord } from './model';
-import { ActLine, myProfileKey, Note, PlainRow, Quiet } from './parts';
+import { ActLine, myProfileKey, Note, PlainRow, PROFILE_FIELD, Quiet } from './parts';
 
 // `delete account` (P0 §3.5, profile mockup version 3): the dialog lists the teams that close
 // with the person and the day it can still be restored, then asks for the @username. While the
@@ -89,6 +89,7 @@ export function DeleteBody({
       </span>
       <Input
         name='confirmUsername'
+        className={PROFILE_FIELD}
         placeholder={`type ${want}`}
         aria-label={`type ${want}`}
         title={`type ${want}`}
