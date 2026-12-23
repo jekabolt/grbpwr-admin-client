@@ -8,6 +8,7 @@ import { setLocalActor, whiteboardService } from './whiteboardService';
 export const whiteboardKeys = {
   all: ['whiteboards'] as const,
   list: (filter: ListWhiteboardsFilter) => [...whiteboardKeys.all, 'list', filter] as const,
+  document: (uuid: string) => [...whiteboardKeys.all, 'document', uuid] as const,
   detail: (uuid: string) => [...whiteboardKeys.all, 'detail', uuid] as const,
 };
 
@@ -35,7 +36,16 @@ export function useWhiteboard(uuid: string) {
   });
 }
 
-function useSettle() {
+export function useWhiteboardDocument(uuid: string, enabled: boolean) {
+  return useQuery({
+    queryKey: whiteboardKeys.document(uuid),
+    queryFn: () => whiteboardService.GetWhiteboardDocument(uuid),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useSettle() {
   const qc = useQueryClient();
   return (w?: Whiteboard) => {
     if (w) qc.setQueryData(whiteboardKeys.detail(w.uuid), w);

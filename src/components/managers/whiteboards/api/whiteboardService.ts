@@ -5,7 +5,8 @@
 // UNTIL THE BACKEND SHIPS it is backed by localStorage: one browser, one person, nothing shared —
 // the editor says so with its LOCAL pill. The flip replaces the bodies below with
 // `adminService.*Whiteboard*` calls and deletes `setLocalActor`; the signatures stay.
-import { ListWhiteboardsFilter, UNTITLED, Whiteboard, WhiteboardInsert } from './types';
+import type { BoardObject } from '../model/objects';
+import { ListWhiteboardsFilter, UNTITLED, Whiteboard, WhiteboardInsert, WhiteboardDocument } from './types';
 
 const STORE_KEY = 'whiteboards:v1';
 
@@ -16,18 +17,22 @@ export function setLocalActor(username: string) {
   localActor = username;
 }
 
-function readAll(): Whiteboard[] {
+type StoredBoard = Whiteboard & Partial<WhiteboardDocument>;
+
+function metadata({objects: _objects, revision: _revision, ...row}: StoredBoard): Whiteboard { return row; }
+
+function readAll(): StoredBoard[] {
   try {
     const raw = localStorage.getItem(STORE_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? (parsed as Whiteboard[]) : [];
+    return Array.isArray(parsed) ? (parsed as StoredBoard[]) : [];
   } catch {
     // A corrupt or blocked store reads as empty rather than taking the screen down.
     return [];
   }
 }
 
-function writeAll(rows: Whiteboard[]) {
+function writeAll(rows: StoredBoard[]) {
   localStorage.setItem(STORE_KEY, JSON.stringify(rows));
 }
 
@@ -42,7 +47,7 @@ function newUuid(): string {
   return `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
 }
 
-function patch(uuid: string, change: (w: Whiteboard) => Whiteboard): Whiteboard {
+function patch(uuid: string, change: (w: StoredBoard) => StoredBoard): StoredBoard {
   const rows = readAll();
   const i = rows.findIndex((w) => w.uuid === uuid);
   if (i < 0) throw notFound(uuid);
@@ -51,20 +56,35 @@ function patch(uuid: string, change: (w: Whiteboard) => Whiteboard): Whiteboard 
   return rows[i];
 }
 
+// Objects and their revision share a row with metadata so a gesture is one storage write.
+
 export const whiteboardService = {
+  async GetWhiteboardDocument(uuid: string): Promise<WhiteboardDocument> {
+    const row = readAll().find((w) => w.uuid === uuid);
+    if (!row) throw notFound(uuid);
+    return { objects: row.objects ?? [], revision: row.revision ?? 0 };
+  },
+  async SaveWhiteboardDocument(uuid: string, objects: BoardObject[], revision: number) {
+    const saved = patch(uuid, (row) => {
+      if ((row.revision ?? 0) !== revision)
+        throw new Error('Board changed in another tab. Reload to continue.');
+      return { ...row, objects, revision: revision + 1, updatedAt: now(), updatedBy: localActor };
+    });
+    return { revision: saved.revision!, updatedAt: saved.updatedAt, updatedBy: saved.updatedBy };
+  },
   async ListWhiteboards(filter: ListWhiteboardsFilter = {}): Promise<Whiteboard[]> {
     const search = filter.search?.trim().toLowerCase() ?? '';
     return readAll()
       .filter((w) => !!w.archivedAt === !!filter.archived)
       .filter((w) => !filter.createdBy || w.createdBy === filter.createdBy)
       .filter((w) => !search || (w.title || UNTITLED).toLowerCase().includes(search))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(metadata);
   },
 
   async GetWhiteboard(uuid: string): Promise<Whiteboard> {
     const found = readAll().find((w) => w.uuid === uuid);
     if (!found) throw notFound(uuid);
-    return found;
+    return metadata(found);
   },
 
   async AddWhiteboard(insert: WhiteboardInsert): Promise<Whiteboard> {
@@ -83,16 +103,16 @@ export const whiteboardService = {
   },
 
   async UpdateWhiteboard(uuid: string, insert: WhiteboardInsert): Promise<Whiteboard> {
-    return patch(uuid, (w) => ({
+    return metadata(patch(uuid, (w) => ({
       ...w,
       title: insert.title.trim(),
       updatedBy: localActor,
       updatedAt: now(),
-    }));
+    })));
   },
 
   async ArchiveWhiteboard(uuid: string, archived: boolean): Promise<Whiteboard> {
-    return patch(uuid, (w) => ({ ...w, archivedAt: archived ? now() : '' }));
+    return metadata(patch(uuid, (w) => ({ ...w, archivedAt: archived ? now() : '' })));
   },
 
   async DeleteWhiteboard(uuid: string): Promise<void> {
