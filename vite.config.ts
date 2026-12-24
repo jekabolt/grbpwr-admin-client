@@ -173,6 +173,20 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     plugins: [
+      {
+        name: 'deployed-revision',
+        apply: 'build',
+        generateBundle() {
+          // A branch tip or PR preview is not evidence that a specific build is live.
+          // Emit only the public Git hash. Never publish arbitrary release strings.
+          const commit = /^[0-9a-f]{40}$/.test(release) ? release : null;
+          this.emitFile({
+            type: 'asset',
+            fileName: 'build-revision.json',
+            source: JSON.stringify({ commit }),
+          });
+        },
+      },
       appMetaPlugin(env.VITE_APP_TITLE, env.VITE_APP_DESCRIPTION),
       mediaProxyPlugin(env.MEDIA_PROXY_ALLOWED_HOSTS),
       translateApiPlugin(env.OPENROUTER_API_KEY, env.OPENROUTER_MODEL),
