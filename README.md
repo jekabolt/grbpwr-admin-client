@@ -76,7 +76,7 @@ VITE_DEV_HOST="grbpwr.beta.lekalo.studio"
 Use your own team slug in place of `grbpwr`. Open the site at `http://localhost:4040`. For same-origin requests from this computer, the Vite proxy uses the configured beta team origin when the team header matches. This keeps the browser and the API on the same workspace.
 
 Vite refuses to start the dev server when either
-`VITE_SERVER_URL` or `VITE_API_BASE_URL` targets `api.lekalo.studio` or the legacy `backend.grbpwr.com`. For an intentional exception,
+`VITE_SERVER_URL` or `VITE_API_BASE_URL` targets `api.lekalo.studio` or the legacy `backend.grbpwr.com`. Only with explicit owner approval,
 start it with `ALLOW_PROD_BACKEND=1`. Production builds are not subject to this local-development
 guard.
 
@@ -88,9 +88,9 @@ guard.
 | `make build-dist` / `yarn build` | Production build to `dist/`. |
 | `yarn build:check` | Type-check (`tsc`) then build. |
 | `yarn preview` | Serve the production build locally. |
-| `yarn lint` | ESLint with autofix over `src/`. |
+| `yarn lint` | Check ESLint and Prettier without writing files. |
 | `yarn format` | Prettier write over `src/`. |
-| `yarn fix` | `lint` + `format`. |
+| `yarn fix` | Run lint with autofix, then format. |
 | `make init` | Init submodules + regenerate proto clients (`buf generate`). |
 | `make proto` | Regenerate proto clients only. |
 | `make clean` | Remove `dist/` and generated `src/api/proto-http/*`. |
@@ -138,9 +138,9 @@ Hosted on Vercel (`vercel.json`). It builds with `vite build`, rewrites all rout
 
 ## Regenerating the API
 
-The `proto/` directory is a git submodule pointing at `grbpwr-proto`. To pull the latest contract and regenerate clients:
+The `proto/` directory is a git submodule pointing at `grbpwr-proto`. To regenerate from the pinned contract in a clean checkout:
 
 ```bash
-git submodule update --remote proto
+git submodule update --init --recursive proto
 make proto          # runs `buf generate` -> src/api/proto-http/*
 ```
