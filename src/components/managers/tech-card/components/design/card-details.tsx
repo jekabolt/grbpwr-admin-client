@@ -75,6 +75,13 @@ import { categoryChain, fitChoicesFor, fitLabel } from './fit-vocabulary';
 import { LockBar } from './render/generate-row';
 import { FitCell, useStyleLockWords } from './style-cells';
 
+const detailsClass = cn(
+  'min-w-0',
+  GROUP_SEAM,
+  '[@media(pointer:coarse)]:[&_:is(button,input:not([type=checkbox],[type=radio]),select)]:min-h-11',
+  '[@media(pointer:coarse)]:[&_button]:min-w-11',
+);
+
 /**
  * ═══ STEP 0 · CARD DETAILS — ONE BLOCK, SIX GROUPS (`design-band-flow/_step-card.js` + NOTE) ═════
  *
@@ -767,7 +774,7 @@ export function CardDetails({
           </Button>
         }
         id='card-details'
-        className={cn('min-w-0', GROUP_SEAM)}
+        className={detailsClass}
       >
         <CreateQuiz
           isAux={isAux}
@@ -781,7 +788,7 @@ export function CardDetails({
 
   if (isAux) {
     return (
-      <Section title='card details' id='card-details' className={cn('min-w-0', GROUP_SEAM)}>
+      <Section title='card details' id='card-details' className={detailsClass}>
         <div className={GRID}>
           <div className={W3}>
             <InputField name='name' label='name *' placeholder='item name' />
@@ -858,7 +865,7 @@ export function CardDetails({
       question='— who and what this card is'
       action={<HeaderCount n={filled} noun='field' total={counted.length} />}
       id='card-details'
-      className={cn('min-w-0', GROUP_SEAM)}
+      className={detailsClass}
     >
       {/* ── IDENTIFICATION — 3+3, then 2+2+2 ─────────────────────────────────────────────── */}
       <div className='min-w-0' data-card-group='identification'>

@@ -467,6 +467,7 @@
 @media (pointer: coarse) {
   .lk-site .lk-footer-group a {
     min-height: 44px;
+    min-width: 44px;
   }
 }
 

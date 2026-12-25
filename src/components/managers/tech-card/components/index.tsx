@@ -3765,7 +3765,7 @@ export function TechCardForm({
           ?tasks=1 and from the tasks section), `pdf…` (print scopes live on the print page's URL and
           on the runs screen), `+ project` (the file library links projects; the StyleProjects block
           under the header stays whenever a link exists). */}
-      <div className='-mx-2.5 border-b border-borderColor bg-bgColor'>
+      <div className='-mx-2.5 border-b border-borderColor bg-bgColor [@media(pointer:coarse)]:[&_:is(button,a)]:min-h-11 [@media(pointer:coarse)]:[&_:is(button,a)]:min-w-11 [@media(pointer:coarse)]:[&_a]:inline-flex [@media(pointer:coarse)]:[&_a]:items-center [@media(pointer:coarse)]:[&_a]:justify-center'>
         <div className='flex flex-wrap items-center gap-x-3 gap-y-2 px-2.5 py-2'>
           <BackLink to={ROUTES.techCards}>tech cards</BackLink>
           <div className='min-w-0'>
@@ -4173,7 +4173,7 @@ export function TechCardForm({
                         aria-current={active ? 'page' : undefined}
                         data-next-tab={isNext ? '' : undefined}
                         title={isNext ? `next: ${nextStep?.label}` : undefined}
-                        className={`flex w-full items-center gap-1.5 border-b-2 px-2 py-1 text-left text-control whitespace-nowrap uppercase transition-colors lg:border-b-0 lg:px-0 ${
+                        className={`flex w-full items-center gap-1.5 border-b-2 px-2 py-1 text-left text-control [@media(pointer:coarse)]:min-h-11 whitespace-nowrap uppercase transition-colors lg:border-b-0 lg:px-0 ${
                           active
                             ? 'border-textColor font-bold text-textColor'
                             : isNext
