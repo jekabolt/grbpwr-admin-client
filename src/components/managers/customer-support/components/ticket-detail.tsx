@@ -169,27 +169,26 @@ export function TicketDetail({ ticket, onClose }: TicketDetailProps) {
           </div>
 
           <div className='flex flex-col gap-1'>
-            <Text variant='inactive' size='small'>
-              Category
-            </Text>
             <input
               type='text'
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              placeholder='e.g. shipping, billing, product'
               className='w-full border-b border-borderColor bg-bgColor text-textBaseSize focus:outline-none'
+              placeholder='category'
+              aria-label='category'
+              title='category'
             />
           </div>
 
           <div className='flex flex-col gap-1'>
-            <Text variant='inactive' size='small'>
-              Internal Notes
-            </Text>
             <textarea
               value={internalNotes}
               onChange={(e) => setInternalNotes(e.target.value)}
               rows={4}
               className='w-full resize-none border border-borderColor bg-bgColor p-2 text-textBaseSize focus:outline-none'
+              placeholder='internal notes'
+              aria-label='internal notes'
+              title='internal notes'
             />
           </div>
 

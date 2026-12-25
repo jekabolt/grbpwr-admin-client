@@ -42,7 +42,7 @@ export function FinishOptionGrid<Kind extends string>({
             <span
               className={
                 'relative flex h-full min-h-14 flex-col items-center justify-center px-1 pb-1.5 pt-1 ' +
-                'text-center text-micro peer-focus-visible:outline peer-focus-visible:-outline-offset-2 ' +
+                'text-center text-micro ' +
                 (selected
                   ? 'bg-pageBg text-highlightColor'
                   : 'bg-bgColor text-textColor hover:bg-pageBg')

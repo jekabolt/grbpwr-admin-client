@@ -289,7 +289,7 @@ function InsertSlot({
       onClick={() => onInsert(at)}
       aria-label={`insert a step after step ${afterNumber}`}
       title={`a new step right after ${afterNumber}, inside ▣ ${unitName} — you pick what it does`}
-      className='group relative flex h-[18px] w-full items-center gap-1.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+      className='group relative flex h-[18px] w-full items-center gap-1.5 text-left'
     >
       {words && (
         <Text size='micro' variant='label' component='span' className='min-w-0 shrink truncate'>
@@ -399,7 +399,7 @@ function UnitStepRow({
       aria-current={selected}
       title={`${label} — open this step in the editor`}
       className={cn(
-        'flex min-w-0 cursor-pointer items-center gap-1.5 border px-1 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor',
+        'flex min-w-0 cursor-pointer items-center gap-1.5 border px-1 py-1 text-left transition-colors',
         selected ? 'border-textColor bg-pageBg' : 'border-transparent hover:border-borderColor',
       )}
     >

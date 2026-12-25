@@ -59,13 +59,14 @@ export function StylePicker({ name = 'styleId', disabled }: { name?: string; dis
 
   return (
     <div className='flex flex-col gap-1'>
-      <FormLabel>attach to style (search style № / name)</FormLabel>
       <input
         className={cell}
-        placeholder='search style number / name / brand'
         value={q}
         disabled={disabled}
         onChange={(e) => setQ(e.target.value)}
+        placeholder='attach to style'
+        aria-label='attach to style'
+        title='attach to style'
       />
       <select
         className={cell}

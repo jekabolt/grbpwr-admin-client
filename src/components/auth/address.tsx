@@ -1,11 +1,10 @@
 import { authService } from 'api/api';
 import { useEffect, useState } from 'react';
-import { Text } from 'ui';
 
-import { baseSuffix, SheetInput } from './sheet';
+import { basePrefix, SheetInput } from './sheet';
 import { checkSlug, type SlugCheck } from './slug';
 
-// The team address row of sign up and `new team`: the field, `.<base>`, and free / taken.
+// The team address row of sign up and `new team`: `<base>/`, the field, and free / taken.
 
 const DEBOUNCE_MS = 300;
 
@@ -40,44 +39,39 @@ export const isBadCheck = (c: SlugCheck) => c.status === 'bad' || c.status === '
 
 export function AddressField({
   check,
+  hideAvailable = false,
   onChange,
 }: {
   check: SlugCheck;
+  hideAvailable?: boolean;
   onChange: (value: string) => void;
 }) {
   const bad = isBadCheck(check);
   return (
-    <div className='flex min-w-0 items-center gap-2'>
-      <div className='flex min-w-0 flex-1 items-center'>
+    <div className='lk-address'>
+      <label className='lk-address-field'>
+        <span id='address-prefix'>{basePrefix()}</span>
         <SheetInput
           name='address'
           value={check.slug}
           placeholder='your-team'
           autoComplete='off'
+          autoCapitalize='none'
           aria-label='address'
+          aria-describedby='address-prefix address-status'
           invalid={bad}
-          className='min-w-0 flex-1'
           onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
             onChange(e.target.value.toLowerCase())
           }
         />
-        <Text component='span' variant='label' className='shrink-0 pl-1'>
-          {baseSuffix()}
-        </Text>
-      </div>
-      <Text
-        component='span'
-        size='micro'
-        className={
-          check.status === 'free'
-            ? 'shrink-0 text-success'
-            : bad
-              ? 'shrink-0 text-error'
-              : 'shrink-0 text-labelColor'
-        }
+      </label>
+      <span
+        id='address-status'
+        role='status'
+        className={bad ? 'text-error' : hideAvailable ? 'sr-only' : 'text-success'}
       >
         {check.word}
-      </Text>
+      </span>
     </div>
   );
 }

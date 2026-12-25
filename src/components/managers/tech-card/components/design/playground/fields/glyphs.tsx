@@ -71,7 +71,7 @@ export function InfoTip({ label, children }: { label: string; children: string }
         <button
           type='button'
           aria-label={`about ${label}`}
-          className='inline-flex cursor-help items-center text-labelColor hover:text-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+          className='inline-flex cursor-help items-center text-labelColor hover:text-textColor'
         >
           ⓘ
         </button>

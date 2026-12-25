@@ -69,18 +69,17 @@ export function ReverseConfirm({ entryId, onOpenChange, onReversed }: Props) {
           A reversing entry will be posted to cancel this one. This action is itself a posting and
           cannot be undone.
         </Text>
-        <label className='flex flex-col gap-1'>
-          <Text variant='inactive' size='small'>
-            reason
-          </Text>
+        <div className='flex flex-col gap-1'>
           <Input
             name='reason'
             value={reason}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setReason(e.target.value)}
-            placeholder='why is this being reversed?'
             autoFocus
+            placeholder='reason'
+            aria-label='reason'
+            title='reason'
           />
-        </label>
+        </div>
         {refusal && <CalloutBox tone='error'>{refusal}</CalloutBox>}
       </div>
     </ConfirmationModal>

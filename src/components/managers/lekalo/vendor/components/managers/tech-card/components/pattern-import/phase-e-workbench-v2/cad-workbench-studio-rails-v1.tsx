@@ -228,7 +228,7 @@ function RailListItem({
         <Button
           className={cn(
             className,
-            'hover:bg-pageBg focus-visible:-outline-offset-2 press:bg-pageBg press:text-textColor',
+            'hover:bg-pageBg press:bg-pageBg press:text-textColor',
           )}
           onPointerUp={
             onControlClick

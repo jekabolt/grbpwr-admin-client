@@ -4,9 +4,10 @@ import { DEFAULT_MAX_UPLOAD_BYTES } from 'components/managers/files/upload/queue
 import { browserUploadTransport } from 'components/managers/files/upload/transport';
 import { formatBytes } from 'components/managers/files/utils/format';
 import { FailNote, notifyFailure } from 'components/managers/production-runs/components/feedback';
+import { cn } from 'lib/utility';
 import { useScreenFileDrop } from 'lib/file-drop';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Close, Text } from 'ui';
+import { Button, Close, PLACEHOLDER_SURFACE, placeholderClass, Text } from 'ui';
 
 // The supplier's invoice on a receipt: a pdf or a photo of it.
 const ACCEPT = 'application/pdf,image/*';
@@ -105,10 +106,14 @@ export function InvoiceDrop({ invoice }: { invoice: InvoiceUpload }) {
           <Close size='sm' aria-label='remove invoice' onClick={invoice.clear} />
         </div>
       ) : (
-        <label className='cursor-pointer border border-dashed border-borderColor px-3 py-3.5 text-center text-labelColor focus-within:border-textColor hover:border-textColor'>
-          <Text size='small' component='span'>
-            drop invoice · or click
-          </Text>
+        <label
+          style={PLACEHOLDER_SURFACE}
+          className={cn(
+            placeholderClass({ dashed: true }),
+            'cursor-pointer px-3 py-3.5 text-center focus-within:border-textColor hover:border-textColor',
+          )}
+        >
+          <span className={placeholderClass({ part: 'plate' })}>drop invoice · or click</span>
           <input
             type='file'
             accept={ACCEPT}

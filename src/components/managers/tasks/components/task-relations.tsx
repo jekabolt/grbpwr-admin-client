@@ -258,7 +258,7 @@ function TaskLinkTile({
       onKeyDown={(e) => {
         if (e.key === 'Enter') open();
       }}
-      className='min-w-0 cursor-pointer outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+      className='min-w-0 cursor-pointer outline-none'
     >
       <TaskCardBody task={task} slim={{ onRemove, removeLabel, struck }} />
     </div>
@@ -430,7 +430,7 @@ function TaskAddSlot({
 
   if (!open) {
     return (
-      <AddDoor shape='tile' lowercase className='min-h-16 w-full' onClick={() => setOpen(true)}>
+      <AddDoor shape='tile' className='min-h-16 w-full' onClick={() => setOpen(true)}>
         {noun}
       </AddDoor>
     );

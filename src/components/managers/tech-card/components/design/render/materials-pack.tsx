@@ -1,7 +1,7 @@
 import type { GetDesignBandResponse } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
 import { useRef, useMemo, type JSX } from 'react';
-import { Button, GroupLabel, Text } from 'ui';
+import { Button, GroupLabel, Text, Placeholder } from 'ui';
 
 import { GROUP_GAP } from '../core';
 import { ColourPicker } from '../assets/colour-picker';
@@ -248,7 +248,7 @@ function HardwareTile({
 const TILE_CAP = 'w-full break-words uppercase';
 
 const TILE_BTN =
-  'group flex w-[72px] shrink-0 flex-col gap-1 text-left disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor';
+  'group flex w-[72px] shrink-0 flex-col gap-1 text-left disabled:cursor-not-allowed';
 
 /** MATERIALS as the palette of PARTS: the armed tile wears the ink frame (as a chosen colourway). */
 function PaintPalette({
@@ -337,14 +337,13 @@ function PaintPalette({
             }}
             face={
               <span className={TILE_BTN} data-paint-add-colour=''>
-                <span
+                <Placeholder
+                  component='span'
                   aria-hidden
-                  className='flex size-[72px] items-center justify-center border border-dashed border-borderColor bg-bgColor text-labelColor group-hover:border-textColor group-hover:text-textColor'
-                >
-                  <Text component='span' size='control' className='font-bold'>
-                    +
-                  </Text>
-                </span>
+                  label='+'
+                  dashed
+                  className='size-[72px] shrink-0 font-bold text-control group-hover:border-textColor group-hover:text-textColor'
+                />
                 <Text
                   size='micro'
                   variant='label'

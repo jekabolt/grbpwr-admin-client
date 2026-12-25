@@ -154,8 +154,6 @@ export function HelpMark({
       e.currentTarget.click();
     }
   };
-  const focus =
-    'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor';
   return (
     <GenericPopover
       title={title}
@@ -166,7 +164,7 @@ export function HelpMark({
             role='button'
             tabIndex={0}
             onKeyDown={onKeyDown}
-            className={`cursor-help underline decoration-dotted hover:text-textColor ${focus}`}
+            className={`cursor-help underline decoration-dotted hover:text-textColor`}
           >
             {label}
           </span>
@@ -176,7 +174,7 @@ export function HelpMark({
             tabIndex={0}
             aria-label={`what is “${title}”`}
             onKeyDown={onKeyDown}
-            className={`inline-flex size-[13px] shrink-0 cursor-help items-center justify-center border border-borderColor align-middle text-nano leading-none text-labelColor hover:border-textColor hover:text-textColor ${focus}`}
+            className={`inline-flex size-[13px] shrink-0 cursor-help items-center justify-center border border-borderColor align-middle text-nano leading-none text-labelColor hover:border-textColor hover:text-textColor`}
           >
             ?
           </span>

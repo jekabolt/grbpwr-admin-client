@@ -1,4 +1,4 @@
-import type { common_Color, common_ColorwayColour } from 'api/proto-http/admin';
+import type { common_ColorwayColour } from 'api/proto-http/admin';
 
 import { findPantone, normalizePantone } from './pantone-swatches';
 
@@ -6,13 +6,12 @@ import { findPantone, normalizePantone } from './pantone-swatches';
  * ═══ ПАЛИТРА КОЛОРВЕЯ — ЧИСТАЯ ПОЛОВИНА (T45, решения владельца 06-COLOURWAYS-RESEARCH §7) ═════
  *
  * Колорвей с T45 — это имя (+ переводы по языкам сторфронта) + палитра 1…8 цветов (первый —
- * главный; каждый — Pantone-код ИЛИ свободная метка, hex только для превью) + обязательное
- * семейство из словаря 17 цветов (тег фильтра; сервер предлагает ближайшее по hex главного) +
- * SKU-токен, который чеканит сервер и который никогда не меняется.
+ * главный; каждый — Pantone-код ИЛИ свободная метка, hex только для превью) + SKU-токен, который
+ * чеканит сервер и который никогда не меняется. Семейство словаря сервер подбирает сам.
  *
  * Здесь — всё, что три экрана (окно рождения в студии, предложение ИИ, форма продукта) обязаны
  * делать ОДИНАКОВО и что дороже всего проверять браузером: разбор палитры с провода и обратно,
- * ряд «pantone или метка», отказы палитры, подбор семейства. Компонент рядом только рисует.
+ * ряд «pantone или метка», отказы палитры. Компонент рядом только рисует.
  */
 
 /** Один цвет палитры, как его держит редактор: обе записи хранятся, ряд показывает одну. */
@@ -159,108 +158,4 @@ export function nameI18nPatch(
     out[k] = now;
   }
   return Object.keys(out).length ? out : undefined;
-}
-
-/* ─── ближайшее семейство словаря (решение владельца 4) ────────────────────────────────────── */
-
-/**
- * ЗЕРКАЛО СЕРВЕРНОЙ МЕРЫ — `internal/entity/colorway_palette.go: NearestColourFamily`, число в
- * число. Своего RPC «предложи семейство» у сервера нет: он предлагает семью только внутри
- * `CreateColorway` при пустом `color_code`, — а показать предложение человек должен ДО записи,
- * чтобы подтвердить или сменить. Значит клиент считает ту же меру сам, и она обязана совпадать
- * с серверной: «suggested: black» на экране и NAV в базе — это ложь в самом дорогом месте.
- *
- * ПОЧЕМУ НЕ ПРОСТОЕ РАССТОЯНИЕ В OKLab (цитата сервера): якоря словаря — чистые свотчи (BLK
- * #000000, NAV #1A2238), а тканевый чёрный — не #000000: 19-4005 TCX лежит по светлоте 0.27–0.30,
- * то есть ближе к NAV (0.26), чем к BLK (0), и простая метрика записывала каждый чёрный в navy.
- * Поэтому сперва «серый ли это вообще», потом светлота у серых и тон у цветных.
- */
-type Oklab = { l: number; a: number; b: number };
-
-const NEUTRAL_CHROMA_FLOOR = 0.02;
-const NEUTRAL_SATURATION = 0.1;
-const NEUTRAL_CHROMA_CAP = 0.035;
-const LIGHTNESS_WEIGHT = 0.35;
-const CHROMA_WEIGHT = 0.3;
-const HUE_WEIGHT = 0.15;
-
-function linear(c: number): number {
-  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-}
-
-function hexToOklab(hex: string): Oklab | null {
-  const h = normalizeHex(hex);
-  if (!h) return null;
-  const r = linear(parseInt(h.slice(1, 3), 16) / 255);
-  const g = linear(parseInt(h.slice(3, 5), 16) / 255);
-  const b = linear(parseInt(h.slice(5, 7), 16) / 255);
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  return {
-    l: 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
-    a: 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
-    b: 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
-  };
-}
-
-const chroma = (c: Oklab) => Math.hypot(c.a, c.b);
-const hue = (c: Oklab) => Math.atan2(c.b, c.a);
-const neutral = (c: Oklab) => {
-  const ch = chroma(c);
-  return ch < NEUTRAL_CHROMA_FLOOR || ch < Math.min(NEUTRAL_SATURATION * c.l, NEUTRAL_CHROMA_CAP);
-};
-
-function familyDistance(t: Oklab, p: Oklab): number {
-  const dl = LIGHTNESS_WEIGHT * (t.l - p.l);
-  if (neutral(t)) {
-    const da = t.a - p.a;
-    const db = t.b - p.b;
-    return Math.sqrt(dl * dl + da * da + db * db);
-  }
-  const dc = CHROMA_WEIGHT * (chroma(t) - chroma(p));
-  let dh = Math.abs(hue(t) - hue(p));
-  if (dh > Math.PI) dh = 2 * Math.PI - dh;
-  dh *= HUE_WEIGHT;
-  return Math.sqrt(dl * dl + dc * dc + dh * dh);
-}
-
-/**
- * Ближайшее НЕАРХИВНОЕ семейство словаря к hex главного цвета — ровно как выберет сервер. Серый
- * ищется среди серых, цветной среди цветных (при пустом своём классе — среди всех); равенство
- * решается МЕНЬШИМ кодом, чтобы ответ не зависел от порядка строк словаря. `undefined` — hex не
- * читается или сравнивать не с чем (в словаре нет цветов с hex).
- */
-export function suggestFamily(
-  hex: string | undefined,
-  colours: readonly common_Color[] | undefined,
-): common_Color | undefined {
-  const target = hexToOklab(hex ?? '');
-  if (!target) return undefined;
-  const all: { c: common_Color; p: Oklab }[] = [];
-  const same: { c: common_Color; p: Oklab }[] = [];
-  for (const c of colours ?? []) {
-    if (!c.code || c.archived) continue;
-    const p = hexToOklab(c.hex ?? '');
-    if (!p) continue;
-    all.push({ c, p });
-    if (neutral(p) === neutral(target)) same.push({ c, p });
-  }
-  const pool = same.length ? same : all;
-  let best: common_Color | undefined;
-  let bestD = Infinity;
-  for (const cand of pool) {
-    const d = familyDistance(target, cand.p);
-    if (!best || d < bestD || (d === bestD && (cand.c.code ?? '') < (best.code ?? ''))) {
-      best = cand.c;
-      bestD = d;
-    }
-  }
-  return best;
-}
-
-/** Строка под селектом семейства: «suggested: black». */
-export function suggestionWords(c: common_Color | undefined): string {
-  if (!c) return '';
-  return `suggested: ${(c.name ?? '').trim().toLowerCase() || (c.code ?? '')}`;
 }

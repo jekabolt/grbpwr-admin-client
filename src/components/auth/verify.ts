@@ -1,17 +1,39 @@
 import type { VerifyEmailResponse } from 'api/proto-http/auth';
-import { teamUrl } from 'lib/host';
+/** The person and the expiry (unix seconds) of a platform token; null when it carries neither. */
+export function tokenClaims(token: string | null): { uid: string; exp: number } | null {
+  const part = token?.split('.')[1];
+  if (!part) return null;
+  try {
+    const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const c = JSON.parse(atob(b64.padEnd(Math.ceil(b64.length / 4) * 4, '='))) as {
+      uid?: unknown;
+      exp?: unknown;
+    };
+    const uid = typeof c.uid === 'number' || typeof c.uid === 'string' ? String(c.uid) : '';
+    const exp = typeof c.exp === 'number' && Number.isFinite(c.exp) ? c.exp : 0;
+    return uid && exp ? { uid, exp } : null;
+  } catch {
+    return null;
+  }
+}
 
-import { keptRoot } from './bridge';
-
-/** After a confirmed sign-up the team host greets with `email confirmed`. */
-export function signupHandoffUrl(slug: string, code: string): string {
-  return teamUrl(slug, `/auth#code=${encodeURIComponent(code)}&from=signup`);
+export function keptRoot(
+  stored: string | null,
+  fresh: string,
+  nowMs = Date.now(),
+): 'same' | 'other' | 'fresh' {
+  const s = tokenClaims(stored);
+  if (!s) return 'fresh';
+  const f = tokenClaims(fresh);
+  if (!f || s.uid !== f.uid) return 'other';
+  if (s.exp * 1000 <= nowMs + 60_000) return 'fresh';
+  return s.exp >= f.exp ? 'same' : 'fresh';
 }
 
 export type AfterVerify =
   | { kind: 'signed-in'; token: string }
   | { kind: 'awaiting'; slug: string }
-  | { kind: 'handoff'; url: string };
+  | { kind: 'login' };
 
 /**
  * A confirmed email: with a root token the person is signed in and lands on their teams (the new
@@ -21,7 +43,7 @@ export type AfterVerify =
 export function afterVerify(r: VerifyEmailResponse, fallbackSlug: string): AfterVerify {
   if (r.rootToken) return { kind: 'signed-in', token: r.rootToken };
   if (r.awaitingApproval) return { kind: 'awaiting', slug: r.teamSlug || fallbackSlug };
-  return { kind: 'handoff', url: signupHandoffUrl(r.teamSlug ?? '', r.handoffCode ?? '') };
+  return { kind: 'login' };
 }
 
 /**
@@ -38,7 +60,7 @@ export function signInHere(
   if (!local) return 'no';
   if (!stored) return 'write';
   if (!fresh) return 'no';
-  const kept = keptRoot(stored, fresh, false, nowMs);
+  const kept = keptRoot(stored, fresh, nowMs);
   if (kept === 'other') return 'no';
   return kept === 'same' ? 'keep' : 'write';
 }

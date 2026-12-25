@@ -27,6 +27,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   BackLink,
+  AddDoor,
   addDoorClass,
   Close,
   EmptyCell,
@@ -665,11 +666,9 @@ function FittingsBlock({
           );
         })}
         {canEdit && (
-          <Tile dashed onClick={() => navigate(addHref)}>
-            <span className='flex min-h-[160px] items-center justify-center text-micro uppercase tracking-label'>
-              + fitting
-            </span>
-          </Tile>
+          <AddDoor shape='tile' className='min-h-43' onClick={() => navigate(addHref)}>
+            fitting
+          </AddDoor>
         )}
       </Tiles>
     </Section>
@@ -1011,19 +1010,21 @@ function MaterialsBlock({
               </Tile>
             ) : (
               <div onMouseLeave={() => setUnscrapArmed(false)}>
-                <Tile dashed onClick={unscrapping ? undefined : () => void onAddTile()}>
-                  <span
-                    className={cn(
-                      'flex min-h-[128px] items-center justify-center text-center text-micro uppercase tracking-label',
-                      unscrapArmed && 'text-error',
-                    )}
+                <Tile
+                  dashed
+                  className='p-0'
+                  onClick={unscrapping ? undefined : () => void onAddTile()}
+                >
+                  <Placeholder
+                    className='min-h-35 flex-1 border-0 text-center'
+                    tone={unscrapArmed ? 'error' : 'default'}
                   >
                     {unscrapping
                       ? 'unscrapping…'
                       : unscrapArmed
                         ? 'unscrap and add?'
                         : '+ material'}
-                  </span>
+                  </Placeholder>
                 </Tile>
               </div>
             ))}

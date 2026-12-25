@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 // UNDO OF A PIECE DELETE BRINGS ITS FOLDS BACK. A card save that drops a piece deletes the piece's
 // fold rows and takes their keys off the steps (backend 9028526). Undo puts the piece back with the
 // same line key, and its folds would stay gone. So:
@@ -297,8 +298,8 @@ const RESUME_TTL_MS = 60 * 60_000;
 export function saveFoldUndo(cardId: number, entries: Record<string, FoldUndoEntry>): void {
   const armed = Object.values(entries).filter((entry) => entry.armed);
   try {
-    if (armed.length) localStorage.setItem(storageKey(cardId), JSON.stringify(armed));
-    else localStorage.removeItem(storageKey(cardId));
+    if (armed.length) wsLocal.setItem(storageKey(cardId), JSON.stringify(armed));
+    else wsLocal.removeItem(storageKey(cardId));
   } catch {
     /* storage unavailable: the capture lives as long as the page */
   }
@@ -307,7 +308,7 @@ export function saveFoldUndo(cardId: number, entries: Record<string, FoldUndoEnt
 export function loadFoldUndo(cardId: number, now: number): Record<string, FoldUndoEntry> {
   let raw: unknown;
   try {
-    raw = JSON.parse(localStorage.getItem(storageKey(cardId)) ?? '[]');
+    raw = JSON.parse(wsLocal.getItem(storageKey(cardId)) ?? '[]');
   } catch {
     return {};
   }

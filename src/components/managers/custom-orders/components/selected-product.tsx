@@ -112,6 +112,7 @@ export function SelectedProduct({
             <InputField
               name={`items.${itemIdx}.customPrice.value`}
               label={currency ? `price · ${currency}` : 'price'}
+              labelOutside
               placeholder='0.00'
             />
           </div>

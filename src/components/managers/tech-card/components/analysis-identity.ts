@@ -1,3 +1,4 @@
+import { wsSession } from 'lib/workspace/storage';
 import type { TechCardAnalysisFinding } from 'api/proto-http/admin';
 
 // IDENTITY OF A FINDING ACROSS RUNS, plus the session mirror of the last run.
@@ -190,21 +191,10 @@ export const EMPTY_ANALYSIS: StoredAnalysis = {
   dismissed: [],
 };
 
-function store(): Storage | null {
-  try {
-    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
-  } catch {
-    // Storage access can throw outright under a strict privacy setting.
-    return null;
-  }
-}
-
 export function loadAnalysis(cardId: number | undefined): StoredAnalysis {
   if (!cardId) return EMPTY_ANALYSIS;
-  const s = store();
-  if (!s) return EMPTY_ANALYSIS;
   try {
-    const raw = s.getItem(KEY(cardId));
+    const raw = wsSession.getItem(KEY(cardId));
     if (!raw) return EMPTY_ANALYSIS;
     const parsed = JSON.parse(raw) as Partial<StoredAnalysis>;
     if (parsed?.v !== 1) return EMPTY_ANALYSIS;
@@ -229,10 +219,8 @@ export function loadAnalysis(cardId: number | undefined): StoredAnalysis {
 
 export function saveAnalysis(cardId: number | undefined, value: StoredAnalysis): void {
   if (!cardId) return;
-  const s = store();
-  if (!s) return;
   try {
-    s.setItem(KEY(cardId), JSON.stringify(value));
+    wsSession.setItem(KEY(cardId), JSON.stringify(value));
   } catch {
     // A full quota must not take the panel down with it: the run is already on screen, and
     // losing only its mirror costs one re-analyse after a reload.

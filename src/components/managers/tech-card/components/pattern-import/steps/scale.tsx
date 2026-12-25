@@ -261,7 +261,7 @@ export function ScaleStep({ api }: { api: ImportSessionApi }) {
                           }
                           title={c.evidence?.text ? `“${c.evidence.text}”` : undefined}
                           className={cn(
-                            'flex w-full items-start gap-2 px-1 py-1.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
+                            'flex w-full items-start gap-2 px-1 py-1.5 text-left',
                             on ? 'bg-pageBg' : 'hover:bg-pageBg',
                           )}
                         >

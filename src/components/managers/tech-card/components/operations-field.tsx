@@ -13,6 +13,7 @@ import {
   type common_TechCardOperation,
 } from 'api/proto-http/admin';
 import { withSeamHints } from 'lib/seam-hints';
+import { workspacePath } from 'lib/host';
 import { notify } from 'lib/stores/store';
 import { unitDisplayName } from 'lib/assembly-unit-name';
 import { cn } from 'lib/utility';
@@ -35,6 +36,7 @@ import { ROUTES } from 'constants/routes';
 import { useParams, useSearchParams } from 'react-router-dom';
 import {
   AddDoor,
+  Placeholder,
   Accordion,
   Button,
   CalloutBox,
@@ -2475,7 +2477,7 @@ function TrayChip({
           'cursor-grab border bg-bgColor transition-colors active:cursor-grabbing',
           piece.strip ? 'border-textColor' : 'border-borderColor',
           TILE_PRESS,
-          'hover:border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
+          'hover:border-textColor',
           highlighted && 'motion-safe:animate-pulse border-textColor',
         )}
       >
@@ -6197,7 +6199,7 @@ function OperationEditor({
             <Close
               aria-label={`remove piece ${byKey.get(key)?.name ?? ''}`}
               onClick={() => removePieceKey(key)}
-              className={cn(WITH_CLOSE, 'focus-visible:-outline-offset-2')}
+              className={cn(WITH_CLOSE)}
             />
           </span>
         ))}
@@ -6228,7 +6230,7 @@ function OperationEditor({
             <Close
               aria-label='remove unit'
               onClick={() => removePieceKey(key)}
-              className={cn(WITH_CLOSE, 'focus-visible:-outline-offset-2')}
+              className={cn(WITH_CLOSE)}
             />
           </span>
         ))}
@@ -6274,7 +6276,9 @@ function OperationEditor({
           );
         })}
         <div className='size-18'>
-          <Tile dashed name='+ piece' onClick={onFlashPieces} className='justify-center' />
+          <AddDoor shape='tile' className='size-full' onClick={onFlashPieces}>
+            piece
+          </AddDoor>
         </div>
         {linkedMaterials.map((material) => {
           const lineKey = material.lineKey?.trim() ?? '';
@@ -6314,10 +6318,15 @@ function OperationEditor({
           <div className='h-18 w-24'>
             <Tile
               dashed
-              name={addingMaterial ? 'cancel' : '+ material'}
+              media={
+                <Placeholder
+                  className='flex-1 border-0'
+                  label={addingMaterial ? 'cancel' : '+ material'}
+                />
+              }
               pressed={addingMaterial}
               onClick={() => setAddingMaterial((open) => !open)}
-              className='justify-center'
+              className='p-0'
             />
           </div>
         )}
@@ -12089,7 +12098,9 @@ export function OperationsField({
                     quiet
                     onClick={() =>
                       window.open(
-                        ROUTES.techCardAssemblyPrint.replace(':id', String(techCardId)),
+                        workspacePath(
+                          ROUTES.techCardAssemblyPrint.replace(':id', String(techCardId)),
+                        ),
                         '_blank',
                         'noopener',
                       )

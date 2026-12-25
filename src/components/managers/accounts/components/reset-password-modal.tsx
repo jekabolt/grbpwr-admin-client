@@ -51,23 +51,21 @@ export function ResetPasswordModal({ open, onOpenChange, onReset, username }: Pr
       confirmDisabled={!password.trim() || reset.isPending}
       closeOnConfirm={false}
     >
-      <label className='flex flex-col gap-1'>
-        <Text variant='label' size='small'>
-          new password for {username}
-        </Text>
-        <Input
-          name='resetPassword'
-          type='text'
-          value={password}
-          autoComplete='new-password'
-          className='h-9'
-          aria-invalid={refusal !== null || undefined}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            setRefusal(null);
-            setPassword(e.target.value);
-          }}
-        />
-      </label>
+      <Input
+        name='resetPassword'
+        type='text'
+        placeholder='new password'
+        aria-label='new password'
+        title='new password'
+        value={password}
+        autoComplete='new-password'
+        className='h-9'
+        aria-invalid={refusal !== null || undefined}
+        onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+          setRefusal(null);
+          setPassword(e.target.value);
+        }}
+      />
       {refusal && (
         <CalloutBox tone='error' className='mt-2'>
           <Text size='micro' component='span' role='alert'>

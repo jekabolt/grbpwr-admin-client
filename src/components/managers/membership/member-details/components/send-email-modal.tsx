@@ -57,50 +57,50 @@ export function SendEmailModal({ open, onOpenChange, onSent, userId }: SendEmail
           </DialogPrimitives.Description>
 
           <div className='flex flex-col gap-1'>
-            <Text variant='inactive' size='small'>
-              Heading *
-            </Text>
             <Input
               name='heading'
               type='text'
               value={heading}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setHeading(e.target.value)}
+              placeholder='heading *'
+              aria-label='heading *'
+              title='heading *'
             />
           </div>
 
           <div className='flex flex-col gap-1'>
-            <Text variant='inactive' size='small'>
-              Body *
-            </Text>
             <textarea
               value={body}
               onChange={(e) => setBody(e.target.value)}
               rows={5}
               className='w-full resize-none border border-borderColor bg-bgColor p-2 text-textBaseSize focus:outline-none'
+              placeholder='body *'
+              aria-label='body *'
+              title='body *'
             />
           </div>
 
           <div className='flex gap-3'>
             <div className='flex flex-col gap-1 flex-1'>
-              <Text variant='inactive' size='small'>
-                CTA label
-              </Text>
               <Input
                 name='ctaLabel'
                 type='text'
                 value={ctaLabel}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCtaLabel(e.target.value)}
+                placeholder='cta label'
+                aria-label='cta label'
+                title='cta label'
               />
             </div>
             <div className='flex flex-col gap-1 flex-1'>
-              <Text variant='inactive' size='small'>
-                CTA url
-              </Text>
               <Input
                 name='ctaUrl'
                 type='text'
                 value={ctaUrl}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCtaUrl(e.target.value)}
+                placeholder='cta url'
+                aria-label='cta url'
+                title='cta url'
               />
             </div>
           </div>

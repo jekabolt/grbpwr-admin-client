@@ -1,8 +1,4 @@
-import {
-  common_AdminColorwayRef,
-  common_Color,
-  common_ProductionRunLine,
-} from 'api/proto-http/admin';
+import { common_AdminColorwayRef, common_ProductionRunLine } from 'api/proto-http/admin';
 
 // СОСТАВ ПАРТИИ (колорвей × размер) — общий вывод сетки для всех поверхностей, где её набирают.
 //
@@ -14,7 +10,20 @@ import {
 
 export const ARCHIVED_COLORWAY = 'COLORWAY_LIFECYCLE_STATUS_ARCHIVED';
 
-export type RunColorwayRow = { id: number; label: string };
+export type RunColorwayRow = { id: number; label: string; hex?: string };
+
+/**
+ * Как колорвей называется на экране: своим именем. Код семейства — только пока имени нет вовсе
+ * (сервер его не прислал), номер — когда нет и кода.
+ */
+export function colourwayName(
+  cw: Pick<common_AdminColorwayRef, 'displayName' | 'colorCode' | 'colorwayId'> | undefined,
+): string {
+  const name = cw?.displayName?.trim();
+  if (name) return name;
+  if (cw?.colorCode) return cw.colorCode;
+  return (cw?.colorwayId ?? 0) > 0 ? `#${cw?.colorwayId}` : '';
+}
 
 /**
  * Живые колорвеи карточки как строки сетки.
@@ -28,19 +37,14 @@ export type RunColorwayRow = { id: number; label: string };
  */
 export function runColorwayRows(
   colorways: common_AdminColorwayRef[] | undefined,
-  colors: common_Color[] | undefined,
 ): RunColorwayRow[] {
   return (colorways ?? [])
     .filter((c) => (c.colorwayId ?? 0) > 0 && c.status !== ARCHIVED_COLORWAY)
-    .map((c) => {
-      const dc = colors?.find((x) => x.code === c.colorCode);
-      return {
-        id: c.colorwayId as number,
-        label: `${c.colorCode ? `${c.colorCode} · ` : ''}${
-          dc?.name ?? c.colorCode ?? `#${c.colorwayId}`
-        }`,
-      };
-    });
+    .map((c) => ({
+      id: c.colorwayId as number,
+      label: colourwayName(c),
+      hex: c.mainHex || undefined,
+    }));
 }
 
 /** Живые колорвеи, которые ещё не опубликованы продуктом — сетка предложить их не может. */

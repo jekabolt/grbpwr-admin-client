@@ -91,7 +91,7 @@ function PlaceholderDemo() {
           label: 'default',
           cells: [
             <Placeholder key='d-auto' label='empty' className='h-16 w-full' />,
-            <Placeholder key='d-square' label='square' aspect='square' className='w-24' />,
+            <Placeholder key='d-square' label='logo' aspect='square' className='w-32' />,
             <Placeholder key='d-3-4' label='3/4' aspect='3/4' className='w-24' />,
             <Placeholder key='d-4-3' label='4/3' aspect='4/3' className='w-24' />,
           ],

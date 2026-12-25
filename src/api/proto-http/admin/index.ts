@@ -21419,6 +21419,8 @@ export type TeamJoinRequest = {
   requestRef: string | undefined;
   email: string | undefined;
   createdAt: wellKnownTimestamp | undefined;
+  // name is the requester's own name as their account has it (first and last name); empty when none.
+  name: string | undefined;
 };
 
 export type InviteTeamMemberRequest = {

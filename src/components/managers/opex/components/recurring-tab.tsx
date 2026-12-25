@@ -503,15 +503,16 @@ function RecurringFormModal({
       width='md'
     >
       <div className='flex flex-col gap-2.5'>
-        <Field label='label'>
-          <input
-            className={fieldCls}
-            value={d.label}
-            aria-invalid={bad('label') || undefined}
-            onChange={(e) => set({ label: e.target.value })}
-            placeholder='e.g. Adobe CC'
-          />
-        </Field>
+        <input
+          className={fieldCls}
+          value={d.label}
+          aria-invalid={bad('label') || undefined}
+          onChange={(e) => set({ label: e.target.value })}
+          placeholder='label'
+          aria-label='label'
+          title='label'
+        />
+
         <Field label='category'>
           <CategorySelect value={d.category} onChange={(v) => set({ category: v })} />
         </Field>
@@ -566,13 +567,16 @@ function RecurringFormModal({
             />
           </Field>
         </div>
-        <Field label='note (optional)'>
-          <input
-            className={fieldCls}
-            value={d.note}
-            onChange={(e) => set({ note: e.target.value })}
-          />
-        </Field>
+
+        <input
+          className={fieldCls}
+          value={d.note}
+          onChange={(e) => set({ note: e.target.value })}
+          placeholder='note (optional)'
+          aria-label='note (optional)'
+          title='note (optional)'
+        />
+
         {formError && <CalloutBox tone='error'>{formError.text}</CalloutBox>}
       </div>
     </ConfirmationModal>

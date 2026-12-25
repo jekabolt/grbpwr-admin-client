@@ -53,7 +53,6 @@ export function Materials() {
             onClick={() => select(t.id)}
             className={cn(
               'border-b-2 px-1 pb-2 text-textBaseSize uppercase transition-colors',
-              'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
               tab === t.id ? 'border-textColor' : 'border-transparent hover:opacity-70',
             )}
           >

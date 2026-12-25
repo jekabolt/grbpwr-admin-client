@@ -45,31 +45,33 @@ export function Filter({ filters, onFiltersChange, isLoading }: FilterProps) {
         />
       </div>
       <div className='flex flex-col gap-1'>
-        <Text variant='inactive'>email</Text>
         <Input
           name='email'
           type='text'
-          placeholder='filter by email'
           value={filters.email ?? ''}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
             onFiltersChange({ email: e.target.value })
           }
           disabled={isLoading}
           className='w-48'
+          placeholder='email'
+          aria-label='email'
+          title='email'
         />
       </div>
       <div className='flex flex-col gap-1'>
-        <Text variant='inactive'>order reference</Text>
         <Input
           name='orderRef'
           type='text'
-          placeholder='filter by order'
           value={filters.orderReference ?? ''}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
             onFiltersChange({ orderReference: e.target.value })
           }
           disabled={isLoading}
           className='w-36'
+          placeholder='order reference'
+          aria-label='order reference'
+          title='order reference'
         />
       </div>
     </div>

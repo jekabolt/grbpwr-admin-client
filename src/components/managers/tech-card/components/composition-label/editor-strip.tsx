@@ -65,7 +65,7 @@ export function EditorStrip({
               data-reset={line}
               onClick={onReset}
               title={resetTitle ? `back to ${resetTitle}` : 'back to the derived value'}
-              className='cursor-pointer whitespace-nowrap text-micro uppercase tracking-label text-textColor underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+              className='cursor-pointer whitespace-nowrap text-micro uppercase tracking-label text-textColor underline-offset-2 hover:underline'
             >
               ↺ use derived
             </button>

@@ -385,22 +385,21 @@ export function ManualEntryModal({ onClose, onCreated }: Props) {
                   control={form.control}
                   name='description'
                   render={({ field, fieldState }) => (
-                    <label className='flex flex-col gap-1'>
-                      <Text variant='inactive' size='small'>
-                        description
-                      </Text>
+                    <div className='flex flex-col gap-1'>
                       <Input
                         {...field}
                         value={field.value ?? ''}
                         autoFocus
-                        placeholder='what is this entry for?'
+                        placeholder='description'
+                        aria-label='description'
+                        title='description'
                       />
                       {fieldState.error && (
                         <Text size='small' className='text-error'>
                           {fieldState.error.message}
                         </Text>
                       )}
-                    </label>
+                    </div>
                   )}
                 />
               </div>
@@ -630,22 +629,21 @@ function LineRow({
         control={control}
         name={`lines.${index}.note`}
         render={({ field }) => (
-          <label className='flex flex-col gap-1'>
-            <Text variant='inactive' size='small'>
-              note
-            </Text>
+          <div className='flex flex-col gap-1'>
             <Input
               {...field}
               value={field.value ?? ''}
-              placeholder='optional'
               onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   if (isLast) onEnterLast();
                 }
               }}
+              placeholder='note'
+              aria-label='note'
+              title='note'
             />
-          </label>
+          </div>
         )}
       />
 

@@ -277,7 +277,7 @@ export function MentionPopup({ ui }: { ui: MentionUi | null }) {
                 i === ui.index ? 'bg-textColor text-bgColor' : 'hover:bg-hairline',
               )}
             >
-              <Avatar name={p.label} src={p.avatarUrl} size={18} />
+              <Avatar name={p.label} identity={p.handle} src={p.avatarUrl} size={18} />
               <span className='min-w-0 flex-1 truncate'>
                 <Bold text={p.label} query={ui.query} />
               </span>

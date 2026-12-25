@@ -2,6 +2,8 @@ import { cn } from 'lib/utility';
 import { useCallback, useEffect, useRef, useState, type JSX, type PointerEvent } from 'react';
 import { Button, Input, GenericPopover, Text } from 'ui';
 
+import { hexToHsv as rawHexToHsv, hsvToHex, type HSV } from 'lib/colour-hsv';
+
 import { normaliseTypedHex } from '../render/model';
 import { hexIsPaintable, normaliseHex } from './model';
 
@@ -35,47 +37,8 @@ import { hexIsPaintable, normaliseHex } from './model';
  * читается только тогда, когда hex действительно несёт тон.
  */
 
-type HSV = { h: number; s: number; v: number };
-
-function hexToHsv(hex: string): HSV | null {
-  const v = normaliseHex(hex);
-  if (!v) return null;
-  const r = parseInt(v.slice(1, 3), 16) / 255;
-  const g = parseInt(v.slice(3, 5), 16) / 255;
-  const b = parseInt(v.slice(5, 7), 16) / 255;
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const d = max - min;
-  let h = 0;
-  if (d !== 0) {
-    if (max === r) h = ((g - b) / d) % 6;
-    else if (max === g) h = (b - r) / d + 2;
-    else h = (r - g) / d + 4;
-    h = Math.round(h * 60);
-    if (h < 0) h += 360;
-  }
-  return { h, s: max === 0 ? 0 : d / max, v: max };
-}
-
-function hsvToHex({ h, s, v }: HSV): string {
-  const c = v * s;
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-  const m = v - c;
-  const seg = Math.floor(h / 60) % 6;
-  const [r, g, b] = [
-    [c, x, 0],
-    [x, c, 0],
-    [0, c, x],
-    [0, x, c],
-    [x, 0, c],
-    [c, 0, x],
-  ][seg < 0 ? 0 : seg];
-  const byte = (n: number) =>
-    Math.round((n + m) * 255)
-      .toString(16)
-      .padStart(2, '0');
-  return `#${byte(r)}${byte(g)}${byte(b)}`;
-}
+// Перевод hex↔HSV общий с доской (`lib/colour-hsv`); здесь он только принимает и сокращённый hex.
+const hexToHsv = (hex: string): HSV | null => rawHexToHsv(normaliseHex(hex));
 
 /** Живо ли API пипетки в этом браузере. Считается один раз: оно не появляется по ходу сеанса. */
 const eyeDropperLives = (): boolean =>
@@ -131,7 +94,6 @@ function SaturationSquare({
       data-colour-square
       className={cn(
         'relative h-[120px] w-full cursor-crosshair border border-textColor',
-        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
         disabled && 'pointer-events-none opacity-50',
       )}
       style={{
@@ -172,6 +134,8 @@ function SaturationSquare({
 }
 
 export type ColourPickerProps = {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   hex: string;
   /** Выбрано ЗНАЧЕНИЕ — колесом, полем или пипеткой. Имени цвета этот жест не касается. */
   onPick: (hex: string) => void;
@@ -218,10 +182,13 @@ export function ColourPicker({
   recent = [],
   children,
   label = 'pick a colour',
+  open: controlledOpen,
+  onOpenChange,
   face,
 }: ColourPickerProps): JSX.Element {
   const paintable = hexIsPaintable(hex);
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
 
   /** Тон — состояние поповера; см. шапку файла о том, почему его нельзя выводить каждый раз. */
   const [hue, setHue] = useState(() => hexToHsv(hex)?.h ?? 0);
@@ -293,6 +260,7 @@ export function ColourPicker({
       onOpenChange={(next) => {
         setOpen(next);
         if (!next) commitTypedHex();
+        onOpenChange?.(next);
       }}
       noTail
       className='w-[240px]'
@@ -310,7 +278,6 @@ export function ColourPicker({
           data-colour-swatch
           className={cn(
             'block size-[22px] shrink-0 border border-textColor',
-            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
             disabled && 'opacity-50',
           )}
           style={
@@ -349,8 +316,7 @@ export function ColourPicker({
             data-colour-hue
             className='h-[14px] w-full cursor-pointer appearance-none border border-textColor'
             style={{
-              background:
-                'linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)',
+              background: 'linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)',
             }}
             onChange={(e) => {
               const h = Number(e.target.value);
@@ -422,7 +388,7 @@ export function ColourPicker({
                       ? onPickRecent(normaliseHex(r.hex), (r.code ?? '').trim())
                       : onPick(normaliseHex(r.hex))
                   }
-                  className='size-[18px] border border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+                  className='size-[18px] border border-textColor'
                   style={{ background: normaliseHex(r.hex) }}
                 />
               ))}

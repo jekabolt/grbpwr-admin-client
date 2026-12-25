@@ -1,3 +1,4 @@
+import { cn } from 'lib/utility';
 import { useEffect, useMemo, useState } from 'react';
 import { useAdmins } from 'components/managers/tech-card/components/useRoles';
 import { Button, Chip, ChipRow, Input, EmptyCell } from 'ui';
@@ -22,11 +23,14 @@ export function SpecialtiesField({
   username,
   specialties,
   editable,
+  line,
 }: {
   username?: string;
   specialties?: string[];
   /** Своё — всегда, чужое — только с accounts:write. Решает вызывающий. */
   editable: boolean;
+  /** Профиль (вариант A): в покое — слова через запятую и `edit` словом; открыт — чипы и `done`. */
+  line?: boolean;
 }) {
   const { data: adminsData } = useAdmins();
   const save = useSetAccountSpecialties();
@@ -105,6 +109,21 @@ export function SpecialtiesField({
   // В ПОКОЕ ВИДНО ТОЛЬКО ВЫБРАННОЕ. Весь словарь на каждой строке списка аккаунтов — это
   // четырнадцать чипов на человека вместо ответа на вопрос «чем он занимается», ради которого
   // колонка и заводилась. Правка раскрывается по нажатию и там же закрывается.
+  if (line && (!editable || !open)) {
+    return (
+      <span className='flex min-w-0 items-center gap-3'>
+        <span className={cn('min-w-0 flex-1 break-words', !mine.length && 'text-labelColor')}>
+          {mine.length ? mine.join(', ') : 'none'}
+        </span>
+        {editable && (
+          <Button variant='underline' onClick={() => setOpen(true)}>
+            edit
+          </Button>
+        )}
+      </span>
+    );
+  }
+
   if (!editable || !open) {
     return (
       <div className='flex flex-wrap items-center gap-1'>
@@ -186,9 +205,15 @@ export function SpecialtiesField({
       <div className='flex flex-wrap items-center gap-2'>
         {/* Отдельной кнопки «сохранить» нет намеренно: каждый клик по чипу уже сохранён,
             «готово» только сворачивает список обратно. */}
-        <Button size='xs' variant='secondary' className='ml-auto' onClick={() => setOpen(false)}>
-          done
-        </Button>
+        {line ? (
+          <Button variant='underline' className='ml-auto' onClick={() => setOpen(false)}>
+            done
+          </Button>
+        ) : (
+          <Button size='xs' variant='secondary' className='ml-auto' onClick={() => setOpen(false)}>
+            done
+          </Button>
+        )}
       </div>
     </div>
   );

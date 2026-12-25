@@ -11,7 +11,7 @@ import { ROUTES } from 'constants/routes';
 import { useScreenFileDrop } from 'lib/file-drop';
 import { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Section, SkeletonBlocks, Tile, Tiles } from 'ui';
+import { AddDoor, Button, Section, SkeletonBlocks, Tile, Tiles } from 'ui';
 
 export function PatternsHome() {
   const navigate = useNavigate();
@@ -53,14 +53,13 @@ export function PatternsHome() {
       />
       <Tiles min={148}>
         <div>
-          <Tile
-            dashed
-            lowercase
-            name='+ new'
-            sub='drop dxf'
-            className='min-h-24 justify-end'
+          <AddDoor
+            shape='tile'
+            className='min-h-24 w-full'
             onClick={() => navigate(`${ROUTES.lekalo}?new=1`)}
-          />
+          >
+            new<span className='block text-nano'>drop dxf</span>
+          </AddDoor>
         </div>
         {projects.isLoading && <SkeletonBlocks count={3} className='contents' />}
         {projects.isError && <Tile lowercase name='load failed' />}

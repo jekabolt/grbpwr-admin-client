@@ -365,11 +365,7 @@ export function BlockEditor({ index, entity, featuredProducts }: BlockEditorProp
         return (
           <div className='space-y-5 p-3 lg:p-4'>
             <GroupLabel flush>embed</GroupLabel>
-            <InputField
-              name={`entities.${index}.embed.embedUrl`}
-              label='embed URL'
-              placeholder='https://…'
-            />
+            <InputField name={`entities.${index}.embed.embedUrl`} label='embed url' />
             <div className='space-y-1'>
               <Text variant='label' size='small'>
                 fallback media (optional, shown before the embed loads)

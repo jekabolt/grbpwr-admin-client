@@ -17,6 +17,7 @@ import {
 import { useFormContext, useWatch } from 'react-hook-form';
 import {
   Canvas,
+  Placeholder,
   Pin,
   Section,
   HeaderWarnings,
@@ -226,13 +227,7 @@ function ConstructionSketch({
   ].filter((view): view is SketchView => !!view);
 
   if (views.length === 0) {
-    return (
-      <Canvas aspect='3/4' className='flex items-center justify-center'>
-        <Text size='micro' variant='label' component='span' className='px-2 text-center uppercase'>
-          no pins
-        </Text>
-      </Canvas>
-    );
+    return <Placeholder aspect='3/4' label='no pins' className='uppercase' />;
   }
 
   return (
@@ -560,7 +555,11 @@ export function ConstructionTab({
       return {
         // The operator's word for a colourway, never its numeric id (same rule as colorwayTitle
         // on the colorways tab).
-        label: cw.colorCode?.trim() || cw.baseSku?.trim() || `#${cw.colorwayId}`,
+        label:
+          cw.displayName?.trim() ||
+          cw.colorCode?.trim() ||
+          cw.baseSku?.trim() ||
+          `#${cw.colorwayId}`,
         pinsByLineKey,
       };
     });
@@ -627,7 +626,8 @@ export function ConstructionTab({
       // Правило имени — то же, что у `colorwayArticles` и у печатного комплекта: слово оператора,
       // никогда не числовой id колорвея. Словаря цветов на этой вкладке нет, и заводить ради
       // подписи второй запрос незачем — код колорвея и есть то, чем его называют в цехе.
-      const label = cw.colorCode?.trim() || cw.baseSku?.trim() || `#${cw.colorwayId}`;
+      const label =
+        cw.displayName?.trim() || cw.colorCode?.trim() || cw.baseSku?.trim() || `#${cw.colorwayId}`;
       const map = pieceClothMap(
         slots,
         cw.usages ?? [],

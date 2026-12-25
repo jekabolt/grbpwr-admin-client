@@ -317,11 +317,7 @@ export function ArchiveForm({
                   both called "tag" in the same form — two unrelated concepts
                   sharing one label. This one classifies the whole timeline entry
                   (e.g. a season or editorial); renamed to disambiguate. */}
-              <InputField
-                name='tag'
-                label='timeline tag'
-                placeholder='free text, e.g. ss24 or editorial — classifies this entry, unrelated to a block’s product tag'
-              />
+              <InputField name='tag' label='timeline tag' />
             </div>
             <div className='w-full lg:w-1/3'>
               <ArchiveThumbnail />

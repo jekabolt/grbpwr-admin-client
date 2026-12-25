@@ -1,0 +1,41 @@
+.lk-site .lp-pack-sheets {
+  container-type: size;
+  isolation: isolate;
+  grid-template: 100% / 100%;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1.28;
+  margin: 0;
+}
+.lk-site .lp-pack-sheets button {
+  grid-area: 1 / 1;
+  cursor: grab;
+  user-select: none;
+  touch-action: pinch-zoom;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+  width: 48%;
+  aspect-ratio: 612 / 792;
+  background: var(--lk-white);
+  outline: 1px solid var(--lk-edge);
+  box-shadow: 2px 3px 0 rgb(33 24 102 / 14%);
+  transform: rotate(-3deg);
+}
+.lk-site .lp-pack-sheets button:first-child {
+  transform: translate(-36%, 2%) rotate(-12deg);
+}
+.lk-site .lp-pack-sheets button:nth-child(2) {
+  transform: translate(36%, 1%) rotate(11deg);
+}
+.lp-pack-sheets img {
+  pointer-events: none;
+  display: block;
+  width: 100%;
+}
+.lk-site .lp-pack-sheets button:active {
+  cursor: grabbing;
+  box-shadow: 4px 6px 0 rgb(33 24 102 / 16%);
+}
+.lk-site .lp-pack-sheets button:focus-visible {
+  outline: 2px solid var(--lk-highlight);
+}

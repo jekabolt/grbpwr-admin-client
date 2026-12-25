@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { authService } from 'api/api';
 import { clearAuthToken } from 'api/auth-headers';
 import type { TeamInvite, TeamMember } from 'api/proto-http/admin';
+import { usePeopleDirectory } from 'components/people/directory';
 import { goToUrl, rootUrl } from 'lib/host';
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import {
@@ -31,6 +31,7 @@ import {
   validEmail,
 } from './model';
 import { JoinRequests } from './join-requests';
+import { LeaveTeamLine } from './leave-team-line';
 import { PEOPLE_LINE, PersonLine } from './person-line';
 import { SetPasswordSheet, setPasswordRefusal } from './set-password-sheet';
 import { DotsMenu, type MenuToggle } from './person-parts';
@@ -38,7 +39,7 @@ import { useJoinLinkTools } from './team-join-link-tools';
 import { usePeople, usePeopleActions } from './use-people';
 import { teamZones, type Zone, zoneOn, zonePermissions, zoneReads, zoneWord } from './zones';
 
-// The people block of `/workspace` (mockup v7.4): every line is who · one quiet phrase · three
+// The people block of `/workspace`: every line is who · specialties · access · three
 // dots. Behind a person's dots: their email, the `admin` / `workshop` / `shop` switches that
 // write at once, then `remove`; behind an invite's: `resend`, `revoke`. The invite line is
 // email · `invite` · the link square; `new link` lives behind the dots of the block head. Every
@@ -57,6 +58,7 @@ export function WorkspacePeople({
   teamName: string;
 }) {
   const people = usePeople();
+  const { byHandle } = usePeopleDirectory();
   const act = usePeopleActions();
   const link = useJoinLinkTools(act.rotateJoinLink, act.setJoinLinkEnabled);
 
@@ -246,8 +248,7 @@ export function WorkspacePeople({
   const leave = (m: TeamMember) =>
     act.remove.mutate(m.username ?? '', {
       onSuccess: () => {
-        // no team left behind this token: sign out to the root host
-        authService.SignOut({ device: undefined }).catch(() => undefined);
+        // Leaving a workspace does not end the account session.
         clearAuthToken();
         qc.clear();
         goToUrl(rootUrl('/'));
@@ -296,11 +297,12 @@ export function WorkspacePeople({
         <Placeholder label='not loaded' tone='error' />
       ) : (
         <>
-          <div>
+          <div className='@container'>
             {members.map((m) => (
               <PersonLine
                 key={m.username || m.email || ''}
                 member={m}
+                specialties={byHandle.get(m.username ?? '')?.specialties}
                 phrase={zoneWord(m, sections)}
                 after={saidOf[m.username ?? '']}
                 menu={menuOf(m)}
@@ -394,6 +396,7 @@ export function WorkspacePeople({
           <span className='flex min-w-0 items-center gap-2 py-1'>
             <Avatar
               name={removing.name?.trim() || avatarName(removing)}
+              identity={removing.username}
               src={removing.avatarUrl || undefined}
               size={20}
             />
@@ -430,18 +433,7 @@ export function WorkspacePeople({
         sheet
         onConfirm={() => leaving && leave(leaving)}
       >
-        {/* as the profile mockup: the team's mark · its name · the role the caller gives up */}
-        {leaving && (
-          <span className='flex min-w-0 items-center gap-2 py-1'>
-            <Avatar name={teamName} size={20} />
-            <Text component='span' className='min-w-0 truncate'>
-              {teamName}
-            </Text>
-            <Text component='span' variant='label'>
-              {zoneWord(leaving, sections)}
-            </Text>
-          </span>
-        )}
+        {leaving && <LeaveTeamLine teamName={teamName} word={zoneWord(leaving, sections)} />}
       </ConfirmationModal>
     </Section>
   );

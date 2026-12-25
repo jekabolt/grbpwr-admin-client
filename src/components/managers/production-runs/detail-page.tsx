@@ -1,3 +1,4 @@
+import { colourwayName } from './components/run-composition';
 import {
   common_ProductionRun,
   common_ProductionRunActuals,
@@ -124,18 +125,15 @@ export function ProductionRunDetail() {
 
   // The run's colourways (products), for real names/codes in the per-colourway cost table below —
   // R1: a colourway is a product; techCardId === styleId. useTechCard already reads the live
-  // AdminColorwayRef[], the same source lines-grid.tsx uses; name resolves from dictionary.colors.
+  // AdminColorwayRef[], the same source lines-grid.tsx uses; the name is the colourway's own.
   const colorways: ColorwayLabelRef[] = useMemo(
     () =>
-      (techCard?.colorways ?? []).map((cw) => {
-        const dc = dictionary?.colors?.find((c) => c.code === cw.colorCode);
-        return {
-          productId: cw.colorwayId ?? 0,
-          code: cw.colorCode ?? '',
-          name: dc?.name ?? cw.colorCode ?? '',
-        };
-      }),
-    [techCard?.colorways, dictionary?.colors],
+      (techCard?.colorways ?? []).map((cw) => ({
+        productId: cw.colorwayId ?? 0,
+        name: colourwayName(cw),
+        hex: cw.mainHex || undefined,
+      })),
+    [techCard?.colorways],
   );
 
   const [editOpen, setEditOpen] = useState(false);
@@ -395,7 +393,7 @@ export function ProductionRunDetail() {
 
   const colorwayLabel = (productId: number) => {
     const c = colorways.find((x) => (x.productId ?? 0) === productId && productId > 0);
-    if (c) return `${c.code ? `${c.code} · ` : ''}${c.name ?? `#${productId}`}`;
+    if (c) return c.name || `#${productId}`;
     return productId > 0 ? `#${productId}` : '(unassigned)';
   };
   // An aux row is a colour bucket; a legacy single-output run's one row is the output material.
@@ -1447,7 +1445,7 @@ function CostLedger({
 const cwCell = 'border border-borderColor bg-bgColor px-2 py-1 text-textBaseSize';
 // Colourway identity for the label lookup below (R1: a colourway is a product) — sourced from the
 // run's tech card (techCard?.colorways) by the caller, the same as lines-grid.tsx.
-type ColorwayLabelRef = { productId?: number; code?: string; name?: string };
+type ColorwayLabelRef = { productId?: number; name?: string; hex?: string };
 function ColorwayCostBlock({
   actuals,
   colorways,
@@ -1458,7 +1456,7 @@ function ColorwayCostBlock({
   const cur = actuals.baseCurrency || '';
   const label = (productId?: number) => {
     const c = colorways.find((x) => (x.productId ?? 0) === productId && (productId ?? 0) > 0);
-    if (c) return `${c.code ? `${c.code} · ` : ''}${c.name ?? `#${productId}`}`;
+    if (c) return c.name || `#${productId}`;
     return productId ? `#${productId}` : '(unattributed)';
   };
   const rows = actuals.byColorway ?? [];

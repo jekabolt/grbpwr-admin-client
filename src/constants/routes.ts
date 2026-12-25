@@ -1,6 +1,107 @@
 import { FEATURE, type FeatureKey } from 'lib/workspace/features';
+import { isWorkspaceAddress } from './workspace-slug';
+export { GRANDFATHERED_WORKSPACES, isWorkspaceSlug } from './workspace-slug';
 
 export const BASE_PATH = process.env.NODE_ENV === 'production' ? '/grbpwr-admin-client' : '';
+
+/**
+ * Paths owned by the one-origin app outside a workspace. Keep this manifest complete: the route
+ * classifier consults it before treating a slug-shaped first segment as a workspace.
+ */
+export const GLOBAL_ROUTES = {
+  home: '/',
+  overview: '/overview',
+  pricing: '/pricing',
+  pricingPlan: '/pricing/:plan',
+  help: '/help',
+  ourStory: '/our-story',
+  signup: '/signup',
+  login: '/login',
+  newWorkspace: '/new',
+  invite: '/invite/:slug',
+  oauthReturn: '/auth/oauth',
+  legacyEnter: '/auth/enter',
+  confirm: '/confirm',
+  reset: '/reset',
+  restore: '/restore',
+  terms: '/terms',
+  privacy: '/privacy',
+  patternViewer: '/p/:token',
+  runPackViewer: '/r/:token',
+  publicFile: '/f/:token',
+  publicFolder: '/fd/:token',
+  uiKit: '/ui-kit',
+  dev: '/dev/*',
+  internalDev: '/__*',
+  assets: '/assets/*',
+  api: '/api/*',
+  source: '/src/*',
+  mediaProxy: '/media-proxy',
+  favicon: '/favicon.ico',
+  faviconSvg: '/favico.svg',
+} as const;
+
+export const GLOBAL_ROUTE_MANIFEST: readonly string[] = Object.values(GLOBAL_ROUTES);
+
+export const GLOBAL_DEV_ROUTES = {
+  assemblyCarrier: '/dev/assembly-carrier',
+  printSmoke: '/__print-smoke',
+  modelOpenReference: '/__model-open-reference-preview-v1',
+  modelFormPersonalized: '/__model-form-personalized-preview-v1',
+  modelMeasurementGuide: '/__model-measurement-guide-capture-v1',
+  modelPoseHandoff: '/__model-create-pose-handoff-v1',
+  modelCardList: '/__model-card-list-preview-v1',
+} as const;
+
+export type RouteClassification =
+  | { kind: 'global'; matched: boolean }
+  | { kind: 'workspace'; slug: string; pathname: string; rest: string };
+
+function pathOnly(value: string): string {
+  const end = value.search(/[?#]/);
+  return end < 0 ? value : value.slice(0, end);
+}
+
+function withoutTrailingSlash(pathname: string): string {
+  return pathname === '/' ? pathname : pathname.replace(/\/+$/, '');
+}
+
+function matchesGlobalPath(pathname: string, pattern: string): boolean {
+  const pathParts = pathname.split('/');
+  const patternParts = pattern.split('/');
+  for (let i = 0; i < patternParts.length; i++) {
+    const expected = patternParts[i];
+    const actual = pathParts[i];
+    if (expected === '*') return true;
+    if (expected.endsWith('*')) return actual?.startsWith(expected.slice(0, -1)) ?? false;
+    if (expected.startsWith(':')) {
+      if (!actual) return false;
+      continue;
+    }
+    if (expected !== actual) return false;
+  }
+  return pathParts.length === patternParts.length;
+}
+
+/** Known global routes win; reserved first segments can only be grandfathered workspaces. */
+export function classifyPathname(value: string): RouteClassification {
+  const pathname = pathOnly(value) || '/';
+  const matchPathname = withoutTrailingSlash(pathname) || '/';
+  if (GLOBAL_ROUTE_MANIFEST.some((pattern) => matchesGlobalPath(matchPathname, pattern))) {
+    return { kind: 'global', matched: true };
+  }
+  const parts = pathname.split('/');
+  const slug = parts[0] === '' ? parts[1] ?? '' : parts[0];
+  if (!isWorkspaceAddress(slug)) return { kind: 'global', matched: false };
+  const offset = parts[0] === '' ? 2 : 1;
+  const workspacePathname = `/${parts.slice(offset).join('/')}`;
+  return {
+    kind: 'workspace',
+    slug,
+    pathname: workspacePathname,
+    rest: `${workspacePathname}${value.slice(pathname.length)}`,
+  };
+}
 
 // A single navigation destination. `section` (from AdminService.ListAccountSections)
 // gates the item against an account's RBAC permissions; when omitted the item is
@@ -51,6 +152,7 @@ export const SECTION = {
   files: 'files',
   production: 'production',
   tasks: 'tasks',
+  whiteboards: 'whiteboards',
   accounts: 'accounts',
   accounting: 'accounting',
   // Field-shaping section (NOT a screen gate): when an account lacks costing:read
@@ -155,6 +257,8 @@ export enum ROUTES {
   taskDetails = '/tasks/:id',
   // What happened on my tasks: assigned, comments, mentions, closed blockers.
   inbox = '/inbox',
+  whiteboards = '/whiteboards',
+  whiteboard = '/whiteboards/:id',
   // Библиотека файлов. Карточка файла — отдельный адрес, а не состояние экрана: ссылку на
   // файл кидают в чат вместо самого файла, и именно этим команда узнаёт, что библиотека есть.
   files = '/files',
@@ -228,6 +332,10 @@ export enum ROUTES {
   welcome = '/welcome',
 }
 
+// The workspace inbox is a view of /main. Keep /inbox for direct links and legacy hosts.
+export const HOME_INBOX_HASH = '#inbox';
+export const HOME_INBOX = ROUTES.main + HOME_INBOX_HASH;
+
 /** Protected old addresses: registered under the same auth gate as their destinations. */
 export const LEGACY_PROTECTED_REDIRECTS = [{ from: ROUTES.library, to: ROUTES.files }] as const;
 
@@ -265,6 +373,7 @@ export const NAV_GROUPS: NavGroup[] = [
         feature: FEATURE.fulfillment,
       },
       { label: 'tasks', route: ROUTES.tasks, section: SECTION.tasks, feature: FEATURE.tasks },
+      { label: 'whiteboards', route: ROUTES.whiteboards, section: SECTION.whiteboards },
       {
         label: 'library',
         route: ROUTES.files,
@@ -383,12 +492,6 @@ export const ADMIN_GROUP: NavGroup = {
       feature: FEATURE.settings,
     },
     {
-      label: 'dictionaries',
-      route: ROUTES.dictionaries,
-      section: SECTION.settings,
-      feature: FEATURE.core,
-    },
-    {
       label: 'shipping',
       route: ROUTES.shipping,
       section: SECTION.shipping,
@@ -405,6 +508,17 @@ export const ADMIN_GROUP: NavGroup = {
     // server refuses every team sign-in with console_only), so a team never draws it.
   ],
 };
+
+// Screens with an address and an access rule but no door: not in the menu, not in search, never
+// a landing page. The route guards read them next to the nav items.
+export const UNLISTED_ITEMS: NavItem[] = [
+  {
+    label: 'dictionaries',
+    route: ROUTES.dictionaries,
+    section: SECTION.settings,
+    feature: FEATURE.core,
+  },
+];
 
 // Flattened list of every destination, in nav order. Retained for RBAC landing-route
 // resolution (usePermissions().homeRoute picks the first item an account can read).

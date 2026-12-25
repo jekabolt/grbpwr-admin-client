@@ -395,10 +395,7 @@ export default function FileTopicsPage() {
                 empty {emptyTopics.length}
               </Chip>
             )}
-            <Link
-              to={`${ROUTES.files}?untopiced=1`}
-              className='focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
-            >
+            <Link to={`${ROUTES.files}?untopiced=1`}>
               <Chip tone='error'>unsorted {untopicedCount}</Chip>
             </Link>
             {filter === 'empty' && emptyTopics.length > 0 && (
@@ -562,24 +559,24 @@ export default function FileTopicsPage() {
       >
         <div className='flex flex-col gap-2'>
           <div className='flex flex-col gap-1'>
-            <Text size='micro' variant='label' tracking='label' className='uppercase'>
-              name
-            </Text>
             <Input
               name='editTopicName'
               value={editName}
               onChange={(event: ChangeEvent<HTMLInputElement>) => setEditName(event.target.value)}
+              placeholder='name'
+              aria-label='name'
+              title='name'
             />
           </div>
 
           <div className='flex flex-col gap-1'>
-            <Text size='micro' variant='label' tracking='label' className='uppercase'>
-              description
-            </Text>
             <Input
               name='editTopicDescription'
               value={editDesc}
               onChange={(event: ChangeEvent<HTMLInputElement>) => setEditDesc(event.target.value)}
+              placeholder='description'
+              aria-label='description'
+              title='description'
             />
           </div>
 

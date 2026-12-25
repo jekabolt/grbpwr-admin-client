@@ -1,61 +1,174 @@
-import { useQueryClient } from '@tanstack/react-query';
-import { signOutDevice } from 'api/api';
-import { clearAuthToken } from 'api/auth-headers';
+import { forgetDevice } from 'api/auth-headers';
 import { useAdmins } from 'components/managers/tech-card/components/useRoles';
-import { ROUTES } from 'constants/routes';
+import { cn } from 'lib/utility';
 import { useWorkspace } from 'lib/workspace/use-workspace';
-import { useNavigate } from 'react-router-dom';
-import { Avatar, GroupLabel, Loader, Section, SectionStack, Text } from 'ui';
+import type { MyProfile as MyProfileData } from 'api/proto-http/auth';
+import { type MouseEvent, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Button, GroupLabel, Loader, Section, SectionStack, Text } from 'ui';
 import { SpecialtiesField } from './components/specialties-field';
 import { ProfileDelete } from './profile/delete-block';
+import { ProfileFold } from './profile/fold';
 import { ProfileIdentity } from './profile/identity-block';
 import { useMyProfile } from './profile/parts';
-import { ProfilePassword } from './profile/password-block';
 import { ProfileSessions } from './profile/sessions-block';
 import { ProfileSignIn } from './profile/sign-in-block';
-import { accountsKeys } from './utils/hooks';
+import { ProfileTeams } from './profile/team-block';
 import { usePermissions } from './utils/permissions';
 
-/**
- * «My profile», profile `b` (P0 §3, mockup VN3b7RVQSbTqEaJNX6heBP): two columns from 1100px —
- * profile and sign in on the left; password, sessions and delete on the right. Open to anyone
- * signed in; it reads and writes only the person's own account (AuthService `*-my-*`, plus
- * `SetAccountSpecialties` on one's own name). No other account can be reached from here.
- *
- * With teams mode off (grbpwr today) GetMyProfile is Unimplemented: the screen keeps the old
- * profile, specialties only. Notifications are not shown (owner, 19.11: «Пока не показывать»).
- */
+const SECTIONS = ['profile', 'devices', 'teams'] as const;
+type ProfileSection = (typeof SECTIONS)[number];
+
+function ProfileSections({
+  profile: p,
+  handle,
+  team,
+  onOut,
+}: {
+  profile: MyProfileData;
+  handle: string;
+  team?: { slug: string; name: string; readOnly: boolean };
+  onOut: () => void;
+}) {
+  const [active, setActive] = useState<ProfileSection | null>('profile');
+  const [mailOpen, setMailOpen] = useState(false);
+  const id = useId();
+  const clicked = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    // Closing a long form above the tapped heading can move it behind the floating bar.
+    const button = clicked.current;
+    clicked.current = null;
+    if (!button || window.scrollY <= 0) return;
+    const reveal = () => {
+      if (button.getBoundingClientRect().top < 72) {
+        button.scrollIntoView({ block: 'start', behavior: 'instant' });
+      }
+    };
+    reveal();
+    const sheet = button.closest('[role=group]')!;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(sheet);
+    const closing = Array.from(sheet.querySelectorAll('.profile-fold[inert]')).flatMap((fold) =>
+      fold.getAnimations().map((transition) => transition.finished),
+    );
+    void Promise.allSettled(closing).then(() => observer.disconnect());
+    return () => observer.disconnect();
+  }, [active]);
+
+  return (
+    <div className='profile-sections mx-auto flex w-full max-w-[51.25rem] flex-col pb-16'>
+      <Text component='h1' className='sr-only'>
+        my profile
+      </Text>
+      <div
+        role='group'
+        aria-label='profile sections'
+        className='divide-y divide-borderColor border border-borderColor bg-bgColor'
+      >
+        {SECTIONS.map((section) => {
+          const open = active === section;
+          const panel = id + '-' + section;
+          return (
+            <section key={section}>
+              <h2>
+                <Button
+                  type='button'
+                  id={panel + '-heading'}
+                  aria-controls={panel}
+                  aria-expanded={open}
+                  className={cn(
+                    'flex h-13 w-full scroll-mt-20 cursor-pointer items-center justify-between px-5 hover:bg-pageBg max-[22rem]:px-4 sm:px-6',
+                    'press:!translate-y-0 press:!bg-pageBg press:!text-textColor motion-safe:transition-colors motion-safe:duration-150 [-webkit-tap-highlight-color:transparent]',
+                    open && 'font-bold',
+                  )}
+                  onClick={(event: MouseEvent<HTMLButtonElement>) => {
+                    clicked.current = event.currentTarget;
+                    setActive(open ? null : section);
+                  }}
+                >
+                  {section}
+                  <span
+                    aria-hidden
+                    className='profile-fold-mark -mr-3 grid w-11 place-items-center text-reading leading-none md:mr-0 md:w-[1.625rem]'
+                  />
+                </Button>
+              </h2>
+              <ProfileFold
+                id={panel}
+                open={open}
+                keepMounted={section === 'profile'}
+                bodyClassName={section === 'profile' ? 'pb-5 sm:pb-6' : 'pb-2'}
+              >
+                {/* Preserve autosave errors and the avatar selection, but clear password drafts. */}
+                {section === 'profile' && (
+                  <ProfileIdentity
+                    active={open}
+                    profile={p}
+                    handle={handle}
+                    mailOpen={mailOpen}
+                    onMailOpen={setMailOpen}
+                  >
+                    {open && <ProfileSignIn profile={p} />}
+                  </ProfileIdentity>
+                )}
+                {section === 'devices' && <ProfileSessions onSignedOut={onOut} />}
+                {section === 'teams' && (
+                  <ProfileTeams
+                    teams={p.teams ?? []}
+                    current={team?.slug ?? ''}
+                    currentName={team?.name ?? ''}
+                    handle={handle}
+                    readOnly={team?.readOnly ?? true}
+                    lastAdmin={!!team && (p.soleOwnerTeams ?? []).some((t) => t.slug === team.slug)}
+                  />
+                )}
+              </ProfileFold>
+            </section>
+          );
+        })}
+      </div>
+      <ProfileFold open={active === 'profile'} bodyClassName='pt-3'>
+        <ProfileDelete
+          profile={{ ...p, publicUsername: p.publicUsername || handle }}
+          onDeleted={onOut}
+          onAddEmail={() => {
+            setMailOpen(true);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        />
+      </ProfileFold>
+    </div>
+  );
+}
+
+/** The profile on the main address (`/me`): no team opens in place; no team call is made here. */
+export function RootProfile({ onOut }: { onOut: () => void }) {
+  const profile = useMyProfile();
+  if (profile.isLoading) return <Loader />;
+  const p = profile.data?.profile;
+  if (!p) return null;
+  return <ProfileSections profile={p} handle={p.publicUsername ?? ''} onOut={onOut} />;
+}
+
 export function MyProfile() {
   const { account, isLoading } = usePermissions();
   const { data: adminsData } = useAdmins();
-  const { readOnly } = useWorkspace();
+  const { readOnly, slug, name: teamName } = useWorkspace();
   const profile = useMyProfile();
-  const qc = useQueryClient();
-  const navigate = useNavigate();
 
   const handle = account?.username ?? '';
-  const mySpecialties = handle
-    ? adminsData?.admins?.find((a) => a.username === handle)?.specialties
-    : undefined;
 
   const leave = () => {
-    clearAuthToken();
-    qc.removeQueries({ queryKey: accountsKeys.all });
-    qc.removeQueries({ queryKey: ['myProfile'] });
-    qc.removeQueries({ queryKey: ['mySessions'] });
-    navigate(ROUTES.login, { replace: true });
-  };
-
-  // `log out` here leaves this device: the token's whole chain ends (SignOut device).
-  const logOut = async () => {
-    await signOutDevice();
-    leave();
+    forgetDevice();
+    window.location.replace('/login');
   };
 
   if (isLoading || profile.isLoading) return <Loader />;
 
   const p = profile.data?.profile;
   if (!p) {
+    const mySpecialties = handle
+      ? adminsData?.admins?.find((a) => a.username === handle)?.specialties
+      : undefined;
     return (
       <SectionStack className='pb-16'>
         <Section title={`my profile · ${handle || '—'}`}>
@@ -66,42 +179,12 @@ export function MyProfile() {
     );
   }
 
-  const username = p.publicUsername || handle;
-  const name = [p.firstName, p.lastName]
-    .map((s) => s?.trim())
-    .filter(Boolean)
-    .join(' ');
-
   return (
-    <SectionStack className='pb-16'>
-      <div className='flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-borderColor pb-3'>
-        <Avatar name={name || username} src={p.avatarUrl || undefined} size={32} />
-        <Text component='h1' size='large' className='min-w-0 break-words'>
-          {name || 'my profile'}
-        </Text>
-        <Text component='span' variant='label'>
-          @{username}
-        </Text>
-      </div>
-      <div className='@container'>
-        <div className='flex flex-col gap-6 @[68.75rem]:grid @[68.75rem]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] @[68.75rem]:items-start'>
-          <div className='flex min-w-0 flex-col gap-6'>
-            <ProfileIdentity
-              profile={p}
-              handle={handle}
-              specialties={mySpecialties}
-              specialtiesEditable={!!handle && !readOnly}
-              onLogOut={() => void logOut()}
-            />
-            <ProfileSignIn profile={p} />
-          </div>
-          <div className='flex min-w-0 flex-col gap-6'>
-            <ProfilePassword profile={p} />
-            <ProfileSessions />
-            <ProfileDelete profile={{ ...p, publicUsername: username }} onDeleted={leave} />
-          </div>
-        </div>
-      </div>
-    </SectionStack>
+    <ProfileSections
+      profile={p}
+      handle={handle}
+      onOut={leave}
+      team={slug ? { slug, name: teamName || slug, readOnly } : undefined}
+    />
   );
 }

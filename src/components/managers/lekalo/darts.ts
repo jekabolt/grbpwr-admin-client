@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { seamWalkRange, trimSeamSamples } from './seam-span';
 import { z } from 'zod';
 import { projectOnRing, ringSelfIntersects, ringStrictlyInside } from 'components/managers/lekalo/vendor/lib/fusing-dxf/spline';
@@ -48,7 +49,7 @@ function length(vector: ShirtPoint) { return Math.hypot(vector.x, vector.y); }
 export const shirtDartsKey = (workspace: string) => `lekalo:shirt-darts:1:${workspace}`;
 export function readShirtDarts(workspace: string): ShirtDart[] {
   try {
-    return shirtDartsSchema.parse(JSON.parse(localStorage.getItem(shirtDartsKey(workspace)) ?? '[]'));
+    return shirtDartsSchema.parse(JSON.parse(wsLocal.getItem(shirtDartsKey(workspace)) ?? '[]'));
   } catch {
     return [];
   }

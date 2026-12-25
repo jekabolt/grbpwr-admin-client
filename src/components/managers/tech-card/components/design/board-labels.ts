@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import type {
   DesignQuizQuestion,
   common_DesignBenchSlot,
@@ -367,7 +368,7 @@ const appliedKey = (card: number) => `board-proposal-applied:${card}`;
 
 function readApplied(card: number): Set<number> {
   try {
-    const raw = window.localStorage.getItem(appliedKey(card));
+    const raw = wsLocal.getItem(appliedKey(card));
     const ids = raw ? (JSON.parse(raw) as unknown) : [];
     return new Set(Array.isArray(ids) ? ids.filter((x): x is number => typeof x === 'number') : []);
   } catch {
@@ -377,7 +378,7 @@ function readApplied(card: number): Set<number> {
 
 function writeApplied(card: number, ids: Set<number>) {
   try {
-    window.localStorage.setItem(appliedKey(card), JSON.stringify([...ids].slice(-200)));
+    wsLocal.setItem(appliedKey(card), JSON.stringify([...ids].slice(-200)));
   } catch {
     /* приватное окно: предложение применится ещё раз — на пустую роль, вреда нет */
   }

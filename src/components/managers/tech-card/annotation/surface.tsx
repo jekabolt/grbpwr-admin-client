@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from 'lib/utility';
-import { Chip, ChipRow, Text } from 'ui';
+import { Chip, ChipRow, Placeholder, Text } from 'ui';
 import {
   Fragment,
   useCallback,
@@ -2204,8 +2204,6 @@ export function AnnotationSurface({
             zoom && 'overflow-hidden',
             frameClassName,
             cursorClass,
-            onOpenLarge &&
-              'has-[[data-open-large]:focus-visible]:outline has-[[data-open-large]:focus-visible]:outline-2 has-[[data-open-large]:focus-visible]:-outline-offset-2 has-[[data-open-large]:focus-visible]:outline-textColor',
           )}
           style={{
             // Вписанный кадр держит СОБСТВЕННЫЕ пропорции картинки: тогда `object-cover` ничего не
@@ -3058,12 +3056,10 @@ export function AnnotationSurface({
                       {renderEditor(selected, { close: () => select(null), arrows: noteArrows })}
                     </EditorSlot>
                   ) : (
-                    <div className='flex h-full items-center border border-dashed border-borderColor px-1.5'>
-                      <Text size='micro' variant='label' component='span'>
-                        no callout selected — click a note or a line on the frame · Backspace
-                        deletes it · Enter opens this editor
-                      </Text>
-                    </div>
+                    <Placeholder dashed className='h-full px-1.5 text-center'>
+                      no callout selected — click a note or a line on the frame · Backspace deletes
+                      it · Enter opens this editor
+                    </Placeholder>
                   )}
                 </div>
               )
@@ -3219,7 +3215,7 @@ function FrameButton({
         onPress();
       }}
       className={cn(
-        'absolute z-[4] cursor-pointer border border-borderColor bg-bgColor px-1.5 py-px text-nano uppercase leading-none tracking-label tabular-nums hover:bg-textColor hover:text-bgColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-textColor',
+        'absolute z-[4] cursor-pointer border border-borderColor bg-bgColor px-1.5 py-px text-nano uppercase leading-none tracking-label tabular-nums hover:bg-textColor hover:text-bgColor',
         className,
       )}
     >
@@ -3241,8 +3237,7 @@ function FrameButton({
  * ПОЭТОМУ: умолчательное кольцо снято, а своё тонкое чернильное — только у фокуса, пришедшего с
  * клавиатуры (Tab). Нажатие мыши метит элемент, метка живёт до потери фокуса.
  */
-const QUIET_FOCUS =
-  'outline-none [&:focus-visible:not([data-pointer-focus])]:outline-solid [&:focus-visible:not([data-pointer-focus])]:outline-1 [&:focus-visible:not([data-pointer-focus])]:outline-textColor';
+const QUIET_FOCUS = 'outline-none';
 const markPointerFocus = (e: ReactPointerEvent<HTMLElement>) =>
   e.currentTarget.setAttribute('data-pointer-focus', '');
 const clearPointerFocus = (e: React.FocusEvent<HTMLElement>) =>

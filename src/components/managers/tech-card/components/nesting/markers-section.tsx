@@ -511,7 +511,7 @@ export function MarkersSection({
       >
         <button
           type='button'
-          className='min-w-0 truncate text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+          className='min-w-0 truncate text-left'
           disabled={openingId === id}
           onClick={(e) => {
             e.stopPropagation();

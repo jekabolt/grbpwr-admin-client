@@ -183,18 +183,17 @@ export function SegmentEditor() {
         {/* details */}
         <Section title='segment details'>
           <div className='flex flex-col gap-1'>
-            <Text variant='label' size='small'>
-              name
-            </Text>
             <Input
               name='segment-name'
               value={name}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
               onBlur={() => setNameTouched(true)}
               disabled={!canEdit}
-              placeholder='internal segment name'
               aria-invalid={nameError || undefined}
               className='px-0'
+              placeholder='name'
+              aria-label='name'
+              title='name'
             />
             {nameError && (
               <Text variant='error' size='small'>
@@ -203,9 +202,6 @@ export function SegmentEditor() {
             )}
           </div>
           <div className='flex flex-col gap-1'>
-            <Text variant='label' size='small'>
-              description (optional)
-            </Text>
             <Textarea
               name='segment-description'
               value={description}
@@ -213,8 +209,10 @@ export function SegmentEditor() {
                 setDescription(e.target.value)
               }
               disabled={!canEdit}
-              placeholder='what this audience is / when to use it'
               className='mb-0 min-h-20 border border-borderColor px-3 py-2'
+              placeholder='description (optional)'
+              aria-label='description (optional)'
+              title='description (optional)'
             />
           </div>
         </Section>

@@ -37,6 +37,7 @@ import {
 } from 'react';
 import { generatePath, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  AddDoor,
   Button,
   CheckIcon,
   ChevronLeftIcon,
@@ -123,7 +124,6 @@ import { FilterBox } from './filter-chips';
 import { LoadingTiles } from './loading-tiles';
 import { activeCount, clearFilters, folderFilterOn } from './filters';
 import {
-  DoorTile,
   FolderTile,
   type FolderLoc,
   ItemMenu,
@@ -1634,9 +1634,9 @@ export function LibraryBrowser({
     }
   }
   const uploadDoor = !page && canUpload && (
-    <DoorTile key='upload-door' onClick={openPicker}>
+    <AddDoor key='upload-door' shape='tile' className='h-full min-h-32 w-full' onClick={openPicker}>
       upload
-    </DoorTile>
+    </AddDoor>
   );
   // Picker on a phone: a long press opens the file instead of choosing it.
   const pickHold = (item: LibraryItem) => ({

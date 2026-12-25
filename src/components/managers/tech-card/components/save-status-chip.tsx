@@ -47,9 +47,6 @@ type Tone = 'mut' | 'attention' | 'warn';
 /** Why an `error` stands: a failed write, the `restaged` cap (O-60 r4) or a server refusal (D-66). */
 type SaveCause = MachineState['cause'];
 
-const FOCUS =
-  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor';
-
 export function formatSavedAt(at: number, now = Date.now()): string {
   const d = new Date(at);
   const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -227,7 +224,7 @@ export function SaveStatusChip({
         type='button'
         onClick={decision.run}
         title={decision.title}
-        className={`flex items-stretch ${FOCUS}`}
+        className={`flex items-stretch`}
         data-save-status={status}
       >
         <Pill tone={tone} className='cursor-pointer hover:bg-pageBg'>
@@ -258,7 +255,7 @@ export function SaveStatusChip({
           },
         }}
         triggerProps={{
-          className: `flex items-stretch ${FOCUS}`,
+          className: `flex items-stretch`,
           'aria-label': `${label}, versions`,
         }}
         openElement={
@@ -277,7 +274,7 @@ export function SaveStatusChip({
                 setOpen(false);
                 onRevealError(walk.path);
               }}
-              className={`flex w-full items-baseline gap-2 border-b border-hairline pb-1 text-left hover:bg-pageBg ${FOCUS}`}
+              className={`flex w-full items-baseline gap-2 border-b border-hairline pb-1 text-left hover:bg-pageBg`}
             >
               <span className='flex min-w-0 flex-1 flex-col'>
                 <Text size='micro' component='span' className='truncate'>

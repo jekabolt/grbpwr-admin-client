@@ -76,9 +76,6 @@ export function TierConfig() {
           >
             <div className='grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3'>
               <div className='flex flex-col gap-1'>
-                <Text variant='inactive' size='small'>
-                  Display name
-                </Text>
                 <Input
                   name={`display-${index}`}
                   type='text'
@@ -86,6 +83,9 @@ export function TierConfig() {
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                     patchEntry(index, { displayName: e.target.value })
                   }
+                  placeholder='display name'
+                  aria-label='display name'
+                  title='display name'
                 />
               </div>
 

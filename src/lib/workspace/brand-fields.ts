@@ -25,9 +25,18 @@ export interface BrandField {
   autoComplete: string;
 }
 
+/** Workspace creation only asks for this field. The rest can be filled in settings. */
+export const BRAND_NAME_FIELD: BrandField = {
+  key: 'brandName',
+  label: 'brand name',
+  max: 64,
+  type: 'text',
+  autoComplete: 'organization',
+};
+
 /** In screen order. `street / city / country` are the three `legal_address` lines, in that order. */
 export const BRAND_FIELDS: readonly BrandField[] = [
-  { key: 'brandName', label: 'brand name', max: 64, type: 'text', autoComplete: 'organization' },
+  BRAND_NAME_FIELD,
   { key: 'contactEmail', label: 'email', max: 254, type: 'email', autoComplete: 'email' },
   { key: 'website', label: 'website', max: 128, type: 'url', autoComplete: 'url' },
   { key: 'legalEntity', label: 'legal entity', max: 96, type: 'text', autoComplete: 'off' },

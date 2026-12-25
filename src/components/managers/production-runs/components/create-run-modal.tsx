@@ -147,10 +147,7 @@ export function CreateRunModal({
   // (techCard.colorways), и тот же ВЫВОД: правила «архивный не предлагаем» и «без продукта не
   // предлагаем» живут в run-composition.ts одним экземпляром на все три поверхности, где эту сетку
   // набирают.
-  const colorways = useMemo(
-    () => runColorwayRows(card?.colorways, dictionary?.colors),
-    [card?.colorways, dictionary?.colors],
-  );
+  const colorways = useMemo(() => runColorwayRows(card?.colorways), [card?.colorways]);
   const unpublishedCount = unpublishedColorwayCount(card?.colorways);
   const colorwayLabel = useMemo(() => {
     const m = new Map(colorways.map((c) => [c.id, c.label]));
@@ -763,15 +760,17 @@ export function CreateRunModal({
                   empty = the BOM estimate; the coverage above is computed from exactly that
                 </Text>
               </label>
-              <label className='flex flex-col gap-1 sm:col-span-2'>
-                <Text size='small'>notes</Text>
+              <div className='flex flex-col gap-1 sm:col-span-2'>
                 <textarea
                   className={cell}
                   rows={2}
                   value={d.notes}
                   onChange={(e) => set({ notes: e.target.value })}
+                  placeholder='notes'
+                  aria-label='notes'
+                  title='notes'
                 />
-              </label>
+              </div>
             </div>
 
             {refusal ? (

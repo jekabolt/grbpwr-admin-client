@@ -1,3 +1,4 @@
+import { wsSession } from 'lib/workspace/storage';
 import { useTechCard } from 'components/managers/tech-cards/components/useTechCardQuery';
 import { useCallback, useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
@@ -58,7 +59,7 @@ function readLatch(card: number): GuideLatch {
   if (known) return known;
   let stored: string | null = null;
   try {
-    stored = window.sessionStorage.getItem(KEY + card);
+    stored = wsSession.getItem(KEY + card);
   } catch {
     /* storage refused (private mode): the latch lives in memory for this page */
   }
@@ -71,7 +72,7 @@ function writeLatch(card: number, want: GuideLatch) {
   if (!(card > 0) || latchAtLeast(readLatch(card), want)) return;
   latches.set(card, want);
   try {
-    window.sessionStorage.setItem(KEY + card, want);
+    wsSession.setItem(KEY + card, want);
   } catch {
     /* in memory only */
   }

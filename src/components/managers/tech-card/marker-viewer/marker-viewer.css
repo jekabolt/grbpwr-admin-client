@@ -173,10 +173,6 @@
   text-align: left;
 }
 
-.marker-viewer-piece-button:focus-visible {
-  outline-offset: -2px;
-}
-
 .marker-viewer-piece-button:not([aria-pressed='true']):hover {
   background: var(--color-pageBg);
 }

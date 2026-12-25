@@ -26,6 +26,7 @@ import {
   ChipRow,
   Close,
   Pill,
+  Placeholder,
   PLACEHOLDER_SURFACE,
   placeholderClass,
   Text,
@@ -816,13 +817,11 @@ export function FocusedAnnotator({
             {renderEditor(selected, { close: () => setSelected(null), arrows })}
           </EditorPanel>
         ) : (
-          <div className='flex h-full items-center border border-dashed border-borderColor px-1.5'>
-            <Text size='micro' variant='label' component='span'>
-              {zoomIndex != null
-                ? 'the callout is being edited in the zoomed view'
-                : 'no callout selected — click a note or a line on a frame · Backspace deletes it · Enter opens this editor'}
-            </Text>
-          </div>
+          <Placeholder dashed className='h-full px-1.5 text-center'>
+            {zoomIndex != null
+              ? 'the callout is being edited in the zoomed view'
+              : 'no callout selected — click a note or a line on a frame · Backspace deletes it · Enter opens this editor'}
+          </Placeholder>
         )}
       </div>
     ) : null;
@@ -1006,7 +1005,6 @@ export function FocusedAnnotator({
                       'absolute inset-0 z-10 flex cursor-pointer items-center justify-center bg-textColor/60 px-2',
                       'opacity-0 transition-opacity duration-150 ease-out motion-reduce:transition-none',
                       '[@media(hover:hover)]:hover:opacity-100 focus-visible:opacity-100 data-[armed]:opacity-100',
-                      'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor',
                     )}
                   >
                     <span className='text-center text-nano uppercase leading-tight tracking-label text-bgColor'>
@@ -1182,7 +1180,7 @@ export function FocusedAnnotator({
                             onPointerDown={(e) => e.stopPropagation()}
                             className={cn(
                               tone,
-                              'pointer-events-auto cursor-pointer hover:bg-textColor focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-textColor',
+                              'pointer-events-auto cursor-pointer hover:bg-textColor',
                             )}
                           >
                             {text}
@@ -1343,7 +1341,6 @@ export function FocusedAnnotator({
                     onClick={() => setFocusedId(v.mediaId)}
                     className={cn(
                       'block size-16 overflow-hidden border transition-opacity sm:size-20',
-                      'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
                       active
                         ? 'border-textColor outline outline-1 outline-offset-1 outline-textColor'
                         : 'border-borderColor opacity-70 hover:opacity-100',
@@ -1377,7 +1374,7 @@ export function FocusedAnnotator({
                       size='sm'
                       aria-label={`remove image ${i + 1}`}
                       onClick={() => handleRemoveMedia(v)}
-                      className='absolute right-0 top-0 bg-bgColor focus-visible:outline-offset-1'
+                      className='absolute right-0 top-0 bg-bgColor'
                     />
                   )}
                 </div>

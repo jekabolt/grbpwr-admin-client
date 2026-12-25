@@ -1,3 +1,4 @@
+import { wsSession } from 'lib/workspace/storage';
 import {
   DndContext,
   DragEndEvent,
@@ -68,7 +69,7 @@ class MousePointerSensor extends PointerSensor {
 
 function readPhoneStatus(): TaskStatus {
   try {
-    const v = sessionStorage.getItem(PHONE_STATUS_KEY) as TaskStatus | null;
+    const v = wsSession.getItem(PHONE_STATUS_KEY) as TaskStatus | null;
     if (v && STATUSES.includes(v)) return v;
   } catch {
     /* storage blocked — default tab */
@@ -116,7 +117,7 @@ function PhoneStatusStrip({
     <div
       role='tablist'
       aria-label='status'
-      className='sticky top-14 z-[var(--z-sticky)] -mx-2.5 grid grid-cols-5 overflow-hidden border-y border-hairline bg-bgColor sm:hidden'
+      className='grid h-12 w-full grid-cols-5 border border-borderColor bg-bgColor sm:hidden'
     >
       {STATUSES.map((status) => {
         const selected = status === value;
@@ -128,8 +129,8 @@ function PhoneStatusStrip({
             onClick={() => onChange(status)}
             className={
               selected
-                ? '!flex h-13 min-w-0 flex-col items-center justify-center gap-0.5 border-b-2 border-textColor px-0 text-textColor'
-                : '!flex h-13 min-w-0 flex-col items-center justify-center gap-0.5 border-b-2 border-bgColor px-0 text-labelColor hover:text-textColor'
+                ? '!flex min-w-0 flex-col items-center justify-center gap-0.5 border-b-2 border-textColor px-0 text-textColor'
+                : '!flex min-w-0 flex-col items-center justify-center gap-0.5 border-b-2 border-bgColor px-0 text-labelColor hover:text-textColor'
             }
           >
             <Text
@@ -195,7 +196,7 @@ export function Board({
   const [phoneStatus, setPhoneStatus] = useState<TaskStatus>(readPhoneStatus);
   useEffect(() => {
     try {
-      sessionStorage.setItem(PHONE_STATUS_KEY, phoneStatus);
+      wsSession.setItem(PHONE_STATUS_KEY, phoneStatus);
     } catch {
       /* storage blocked */
     }
@@ -371,7 +372,7 @@ export function Board({
       onDragEnd={handleDragEnd}
       onDragCancel={handleDragCancel}
     >
-      {/* On a phone one status names the visible list; the strip stays under the 48px nav. */}
+      {/* The phone status tabs scroll with the cards. */}
       <PhoneStatusStrip value={phoneStatus} counts={byStatus} onChange={setPhoneStatus} />
 
       <BoardRow className='block gap-4 overflow-visible pb-4 sm:flex sm:overflow-x-auto'>

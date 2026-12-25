@@ -66,8 +66,7 @@ import { countThreedResults } from './threed/media';
 /* The floor under which «fabric render» and the `optional` pill stop fitting. Below it the ROW
    scrolls inside the block (`overflow-x-auto` on the wrapper), the page never does. Focus is the
    system's 2px ink outline, drawn inside the cell so it is not clipped by the scrolling wrapper. */
-const CELL =
-  'flex min-w-[5.5rem] flex-1 flex-col gap-0.5 px-2.5 py-1.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor';
+const CELL = 'flex min-w-[5.5rem] flex-1 flex-col gap-0.5 px-2.5 py-1.5 text-left';
 
 /**
  * The state word as a pill — a LOCAL organ because `ui/components/pill` has no dashed («gap») tone

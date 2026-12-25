@@ -82,6 +82,7 @@ function AvatarDemo() {
               <Avatar name='anna kim' />
               <Avatar name='boris' size={28} />
               <Avatar name='li wei' size={40} />
+              <Avatar name='mira lund' size={72} />
               <Avatar />
             </div>
           ),

@@ -1,17 +1,9 @@
+import { monster } from 'components/people/monsters';
+import { recognizeMonster } from 'components/people/recognize-monster';
+import { PatternFace } from 'components/people/pattern-face';
+import { patternFor } from 'components/people/patterns';
 import { cn } from 'lib/utility';
 import { useState } from 'react';
-
-/**
- * The reference's `.pin` at person scale: a filled ink circle carrying two initials,
- * or a dashed empty circle when nobody owns the thing.
- *
- * Shared by the fulfilment board (assignee), the fulfilment filter row, the task
- * card and the task detail rail — before this existed each of them hand-rolled its
- * own circle and they had drifted to three different sizes.
- *
- * The circle is the one place a border radius is legitimate in this design system;
- * `rounded-full` here is not a stray radius.
- */
 
 /** First letters of the first two words, Cyrillic-safe. Falls back to the first two chars. */
 export function initials(name: string): string {
@@ -26,6 +18,7 @@ export function initials(name: string): string {
 
 export function Avatar({
   name,
+  identity,
   src,
   size = 20,
   title,
@@ -33,7 +26,9 @@ export function Avatar({
 }: {
   /** Empty / undefined renders the unassigned state. */
   name?: string;
-  /** The person's photo; the initials stay underneath when it is missing or fails to load. */
+  /** Stable handle, independent of the display name. */
+  identity?: string;
+  /** A missing or broken photo falls back to the person's pattern. */
   src?: string;
   size?: number;
   title?: string;
@@ -41,26 +36,55 @@ export function Avatar({
 }) {
   const assigned = !!name?.trim();
   const [broken, setBroken] = useState('');
-  const photo = !!src && broken !== src;
+  const [restored, setRestored] = useState<{ src: string; id: number }>();
+  const [plain, setPlain] = useState('');
+  const id = src && restored?.src === src ? restored.id : undefined;
+  const photo = !!src && broken !== src && id === undefined;
+  const check =
+    !!src &&
+    plain !== src &&
+    (src.includes('/api/auth/avatar/') || src.startsWith('data:image/png'));
+
+  const pattern = assigned && !photo;
   return (
     <span
+      role={pattern ? 'img' : undefined}
+      aria-label={pattern ? name : undefined}
       title={title ?? (assigned ? name : 'unassigned')}
       style={{ width: size, height: size, flex: `0 0 ${size}px` }}
       className={cn(
-        'relative inline-flex items-center justify-center overflow-hidden rounded-full text-nano leading-none',
-        assigned || photo
-          ? 'bg-textColor text-bgColor'
-          : 'border border-dashed border-borderColor text-labelColor',
+        'relative inline-flex items-center justify-center rounded-full text-nano leading-none',
+        pattern
+          ? ''
+          : photo
+            ? 'overflow-hidden'
+            : 'border border-dashed border-borderColor text-labelColor',
         className,
       )}
     >
-      {assigned ? initials(name!) : photo ? '' : '?'}
+      {pattern && (
+        <PatternFace
+          {...(id === undefined ? patternFor(identity?.trim() || name!) : monster(id))}
+          size={size}
+        />
+      )}
+      {!assigned && !photo && '?'}
       {photo && (
         <img
+          key={check ? 'readable' : 'plain'}
+          crossOrigin={check ? 'anonymous' : undefined}
           src={src}
+          onLoad={
+            check
+              ? (e) => {
+                  const id = recognizeMonster(e.currentTarget);
+                  if (id !== undefined) setRestored({ src, id });
+                }
+              : undefined
+          }
           alt=''
           loading='lazy'
-          onError={() => setBroken(src!)}
+          onError={() => (check ? setPlain(src) : setBroken(src))}
           className='absolute inset-0 block size-full object-cover'
         />
       )}
@@ -71,7 +95,7 @@ export function Avatar({
 /**
  * A person in words: the name in ink and the quiet `@username` beside it; no name → `@username`;
  * neither (outside teams mode) → `fallback`, the account's handle as it always read.
- * `short` drops the quiet `@username` where a list has no room for it.
+ * `short` prefers the unique @username where a list has no room for both.
  */
 export function PersonName({
   name,
@@ -91,42 +115,60 @@ export function PersonName({
   const u = username?.trim() ?? '';
   return (
     <span className={cn('inline-flex min-w-0 items-baseline gap-1.5', className)}>
-      <span className='min-w-0 truncate'>{n || (u ? `@${u}` : fallback || '')}</span>
+      <span className='min-w-0 truncate'>
+        {short && u ? `@${u}` : n || (u ? `@${u}` : fallback || '')}
+      </span>
       {n && u && !short && <span className='min-w-0 truncate text-labelColor'>@{u}</span>}
     </span>
   );
 }
 
-/** A row of avatars used as a filter — each face carries the count of its pile. */
+// Keep the selection key independent of the public tag shown beside each portrait.
 export function AvatarPicker({
   people,
   selected,
   onSelect,
   className,
 }: {
-  people: { name: string; count: number }[];
+  people: { name: string; tag?: string; avatarUrl?: string; count: number }[];
   /** `''` selects the unassigned pile; `undefined` means no filter. */
   selected?: string;
   onSelect: (name: string | undefined) => void;
   className?: string;
 }) {
   return (
-    <div className={cn('flex flex-wrap items-center gap-2', className)}>
-      {people.map((p) => (
-        <button
-          key={p.name}
-          type='button'
-          aria-pressed={selected === p.name}
-          onClick={() => onSelect(selected === p.name ? undefined : p.name)}
-          className={cn(
-            'inline-flex items-center gap-1 text-micro uppercase tracking-pill',
-            selected === p.name ? 'text-textColor' : 'text-labelColor hover:text-textColor',
-          )}
-        >
-          <Avatar name={p.name} className={selected === p.name ? 'ring-1 ring-textColor' : ''} />
-          {p.count}
-        </button>
-      ))}
+    <div
+      className={cn(
+        'grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-1.5',
+        className,
+      )}
+    >
+      {people.map(({ name, tag, avatarUrl, count }) => {
+        const label = tag || (name ? `@${name}` : 'unassigned');
+        const active = selected === name;
+        return (
+          <button
+            key={name}
+            type='button'
+            aria-pressed={active}
+            aria-label={`${label} ${count}`}
+            onClick={() => onSelect(active ? undefined : name)}
+            className={cn(
+              'flex min-h-11 min-w-0 items-center gap-1.5 border px-1.5 py-1 text-left text-micro normal-case sm:min-h-8',
+              label.length + String(count).length > 12 && 'col-span-full',
+              active
+                ? 'border-textColor bg-textColor text-bgColor'
+                : 'border-borderColor text-textColor hover:border-textColor',
+            )}
+          >
+            <Avatar name={name} identity={name} src={avatarUrl} title={label} />
+            <span className='min-w-0 [overflow-wrap:anywhere]'>{label}</span>
+            <span className={cn('ml-auto shrink-0 tabular-nums', !active && 'text-labelColor')}>
+              {count}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }

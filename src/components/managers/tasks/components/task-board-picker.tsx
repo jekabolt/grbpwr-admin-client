@@ -118,7 +118,7 @@ function TaskPickOption({
           : `${candidate.task.title}: ${STATE_LABEL[state as Exclude<PickState, 'ok'>]}`
       }
       className={cn(
-        'w-full border border-borderColor bg-bgColor text-left transition-[border-color,transform] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor motion-reduce:transition-none',
+        'w-full border border-borderColor bg-bgColor text-left transition-[border-color,transform] duration-150 motion-reduce:transition-none',
         compact && 'min-h-16',
         available &&
           !busy &&

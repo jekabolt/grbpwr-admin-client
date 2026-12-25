@@ -1,21 +1,34 @@
-import { useQueryClient } from '@tanstack/react-query';
-import { clearAuthToken, readAuthToken } from 'api/auth-headers';
+import { clearAuthToken, pageRootToken } from 'api/auth-headers';
 import { HelpCenter, Landing, OurStory } from 'components/public-site/pages';
 import { Pricing, PricingPlan } from 'components/public-site/pricing';
 import { PublicSite } from 'components/public-site/site-shell';
 import { SnackBar } from 'components/shell/snackbar';
-import { type ReactNode, useCallback, useEffect, useMemo } from 'react';
-import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 
-import { invitePath, rememberRootNext, takeRootNext } from './bridge';
-import { ENTER_PATH } from './enter';
-import { EnterTeam } from './enter-team';
+import { invitePath, rememberRootNext, takeRootNext } from './root-next';
 import { JoinInvited } from './join-invited';
 import { LegalPage } from './legal-page';
 import { ResetPassword } from './reset';
+import { RestoreAccount } from './restore';
 import { RootLogin } from './root-login';
 import { ConfirmLink, SignUp } from './signup';
-import { MY_TEAMS_KEY, MyTeams, NewTeam, OAuthReturn, type RootSession } from './teams';
+import { MyTeams, NewTeam, OAuthReturn, type RootSession } from './teams';
+
+const RootProfile = lazy(() =>
+  import('components/managers/accounts/profile-page').then((m) => ({ default: m.RootProfile })),
+);
+const LandingPreview =
+  import.meta.env.DEV || window.location.hostname === 'beta.lekalo.studio'
+    ? lazy(() => import('components/public-site/preview'))
+    : null;
+
+// Keep only the email when switching between the two account routes.
+function AccountAccess({ signup, onSignedIn }: { signup: boolean; onSignedIn: () => void }) {
+  const [value, onChange] = useState('');
+  const Form = signup ? SignUp : RootLogin;
+  return <Form email={{ value, onChange }} onSignedIn={onSignedIn} />;
+}
 
 /** `/new` or `/invite/…` without a session: the site's log in, then back (a team header's door). */
 function LogInFirst({ next }: { next: string }) {
@@ -33,43 +46,37 @@ function InviteLogInFirst() {
 }
 
 export default function RootApp() {
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  // Login and verification write the token before navigating. Read it with the route so
-  // the old /signup render cannot redirect to /new while sign-in is landing on /.
-  const signedIn = !!readAuthToken();
-
+  const signedIn = !!pageRootToken();
   const onSignedIn = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: MY_TEAMS_KEY });
-    // `new workspace` from a limited root went through the log in: back to it (bridge.ts)
-    navigate(takeRootNext() || '/', { replace: true });
-  }, [navigate, queryClient]);
-
+    window.location.replace(takeRootNext() || '/');
+  }, []);
   const session = useMemo<RootSession>(
     () => ({
       out: (to) => {
         clearAuthToken();
-        queryClient.removeQueries({ queryKey: MY_TEAMS_KEY });
-        navigate(to, { replace: true });
+        window.location.replace(to);
       },
     }),
-    [navigate, queryClient],
+    [],
   );
 
   const publicPage = (children: ReactNode) => (
     <PublicSite signedIn={signedIn}>{children}</PublicSite>
   );
 
+  const landing = LandingPreview ? (
+    <Suspense fallback={null}>
+      <LandingPreview signedIn={signedIn} />
+    </Suspense>
+  ) : (
+    publicPage(<Landing signedIn={signedIn} />)
+  );
+
   return (
     <>
       <Routes>
-        <Route
-          path='/'
-          element={publicPage(
-            signedIn ? <MyTeams session={session} /> : <Landing signedIn={signedIn} />,
-          )}
-        />
-        <Route path='/overview' element={publicPage(<Landing signedIn={signedIn} />)} />
+        <Route path='/' element={signedIn ? <MyTeams session={session} /> : landing} />
+        <Route path='/overview' element={landing} />
         <Route path='/pricing' element={publicPage(<Pricing />)} />
         <Route path='/pricing/:plan' element={publicPage(<PricingPlan />)} />
         <Route path='/help' element={publicPage(<HelpCenter signedIn={signedIn} />)} />
@@ -80,7 +87,7 @@ export default function RootApp() {
             signedIn ? (
               <Navigate to='/new' replace />
             ) : (
-              publicPage(<SignUp onSignedIn={onSignedIn} />)
+              publicPage(<AccountAccess signup onSignedIn={onSignedIn} />)
             )
           }
         />
@@ -90,7 +97,7 @@ export default function RootApp() {
             signedIn ? (
               <Navigate to='/' replace />
             ) : (
-              publicPage(<RootLogin onSignedIn={onSignedIn} />)
+              publicPage(<AccountAccess signup={false} onSignedIn={onSignedIn} />)
             )
           }
         />
@@ -105,9 +112,25 @@ export default function RootApp() {
           element={signedIn ? publicPage(<JoinInvited session={session} />) : <InviteLogInFirst />}
         />
         <Route path='/auth/oauth' element={publicPage(<OAuthReturn onSignedIn={onSignedIn} />)} />
-        <Route path={ENTER_PATH} element={publicPage(<EnterTeam />)} />
         <Route path='/confirm' element={publicPage(<ConfirmLink onSignedIn={onSignedIn} />)} />
         <Route path='/reset' element={publicPage(<ResetPassword />)} />
+        <Route path='/restore' element={publicPage(<RestoreAccount onRestored={onSignedIn} />)} />
+        <Route
+          path='/me'
+          element={
+            signedIn ? (
+              publicPage(
+                <main className='lk-app-page bg-pageBg px-[var(--lk-pad)] py-8 text-textBaseSize leading-[1.5] [font-family:var(--font-family-sans)]'>
+                  <Suspense fallback={null}>
+                    <RootProfile onOut={() => session.out('/login')} />
+                  </Suspense>
+                </main>,
+              )
+            ) : (
+              <Navigate to='/login' replace />
+            )
+          }
+        />
         <Route path='/terms' element={publicPage(<LegalPage doc='terms' />)} />
         <Route path='/privacy' element={publicPage(<LegalPage doc='privacy' />)} />
         <Route path='*' element={<Navigate to='/' replace />} />

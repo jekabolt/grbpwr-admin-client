@@ -337,7 +337,6 @@ export function ViewerAction({
 export function viewerActionClass(selected?: boolean, className?: string) {
   return cn(
     'border px-2 py-1 text-micro uppercase leading-4 tracking-label transition-colors disabled:opacity-40',
-    'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bgColor',
     selected
       ? 'border-bgColor bg-bgColor text-textColor'
       : 'border-bgColor/40 hover:bg-bgColor hover:text-textColor',
@@ -1108,7 +1107,7 @@ export function MediaViewer({
               <Dialog.Close asChild>
                 <Close
                   aria-label='Close viewer'
-                  className='text-bgColor hover:bg-bgColor hover:text-textColor hover:no-underline focus-visible:outline-bgColor'
+                  className='text-bgColor hover:bg-bgColor hover:text-textColor hover:no-underline'
                 />
               </Dialog.Close>
             </span>
@@ -1638,7 +1637,6 @@ function ArrowButton({
         'absolute top-1/2 z-10 hidden size-9 -translate-y-1/2 items-center justify-center lg:flex',
         'border border-bgColor/40 bg-black/40 text-bgColor backdrop-blur-sm transition-colors',
         'hover:bg-bgColor hover:text-textColor',
-        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bgColor',
         side === 'left' ? 'left-2 sm:left-4' : 'right-2 sm:right-4',
       )}
     >

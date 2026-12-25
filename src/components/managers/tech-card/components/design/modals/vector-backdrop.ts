@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import type { common_MediaFull } from 'api/proto-http/admin';
 
 import { clampGridDomain, quadCss, type Quad, type WarpGrid } from './transform-frame';
@@ -734,7 +735,7 @@ export function dropBackdrop(store: BackdropStore, key: string): BackdropStore {
 
 function readStore(): BackdropStore {
   try {
-    return parseBackdropStore(localStorage.getItem(KEY));
+    return parseBackdropStore(wsLocal.getItem(KEY));
   } catch {
     // Само хранилище может быть запрещено политикой — тогда `getItem` бросает до всякого разбора.
     return EMPTY_STORE;
@@ -743,7 +744,7 @@ function readStore(): BackdropStore {
 
 function writeStore(store: BackdropStore): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(store));
+    wsLocal.setItem(KEY, JSON.stringify(store));
   } catch {
     // Квота или запрещённое хранилище: подложка не переживёт перезагрузку, но работать не мешает.
   }

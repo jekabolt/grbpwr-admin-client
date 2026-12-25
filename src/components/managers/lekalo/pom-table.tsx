@@ -553,9 +553,9 @@ export function ShirtPomTable({
         />
         {(columnOverflow.left || columnOverflow.right) && (
           <div className='flex items-center gap-1' aria-label='Measurement columns'>
-            {columnOverflow.left && <button type='button' className='min-h-7 min-w-6 text-micro text-labelColor hover:text-textColor focus-visible:outline-2'
+            {columnOverflow.left && <button type='button' className='min-h-7 min-w-6 text-micro text-labelColor hover:text-textColor'
               aria-label='Previous measurement columns' onClick={() => pageColumns(-1)}>←</button>}
-            {columnOverflow.right && <button type='button' className='min-h-7 whitespace-nowrap text-micro text-labelColor hover:underline focus-visible:outline-2'
+            {columnOverflow.right && <button type='button' className='min-h-7 whitespace-nowrap text-micro text-labelColor hover:underline'
               aria-label='Show more measurement columns' onClick={() => pageColumns(1)}>
               {columnOverflow.left ? '→' : 'More columns →'}
             </button>}
@@ -644,7 +644,7 @@ export function ShirtPomTable({
                         draggable={rows.length > 1}
                         aria-label={`Reorder ${pom.name} with Up or Down`}
                         title='Drag to reorder or press Up / Down'
-                        className={'min-h-7 min-w-6 shrink-0 cursor-grab text-labelColor focus-visible:outline-2 ' + (hasAdjustment ? 'row-span-2' : '')}
+                        className={'min-h-7 min-w-6 shrink-0 cursor-grab text-labelColor ' + (hasAdjustment ? 'row-span-2' : '')}
                         onKeyDown={(event) => {
                           if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
                           event.preventDefault();
@@ -668,7 +668,7 @@ export function ShirtPomTable({
                         aria-pressed={selected}
                         aria-label={`Show ${pom.name} in workspace`}
                         onClick={() => onShow(pom.id)}
-                        className={'flex min-h-7 min-w-0 flex-1 scroll-mt-24 items-start gap-1.5 py-1 text-left text-textColor hover:underline focus-visible:outline-2 ' + (hasAdjustment ? 'col-span-3' : '')}
+                        className={'flex min-h-7 min-w-0 flex-1 scroll-mt-24 items-start gap-1.5 py-1 text-left text-textColor hover:underline ' + (hasAdjustment ? 'col-span-3' : '')}
                       >
                         <span
                           className={
@@ -769,7 +769,7 @@ function MeasurementNumberCell({ label, display, value, ratio, change }: {
   const numberButton = useRef<HTMLButtonElement>(null);
   const abort = useRef(false);
   if (!editing) {
-    return <button type='button' ref={numberButton} className='min-h-7 min-w-9 rounded-sm px-1 text-right tabular-nums hover:underline focus-visible:outline-2'
+    return <button type='button' ref={numberButton} className='min-h-7 min-w-9 rounded-sm px-1 text-right tabular-nums hover:underline'
       aria-label={`Edit ${label}: ${display}`} title={`Edit ${label}`}
       onClick={() => { abort.current = false; setEditing(true); }}>{display}</button>;
   }
@@ -847,7 +847,7 @@ function MeasurementRowMenu({ pom, sample, base, unit, ratio, bodyRows, onOpen, 
     contentProps={{ 'aria-label': `Options for ${pom.name}` }}
     onOpenChange={(open) => { if (open) onOpen(); }}
     triggerProps={{ 'aria-label': `Options for ${pom.name}`, title: 'Size rule and measurement settings',
-      className: 'min-h-7 shrink-0 gap-1 px-1 text-micro text-labelColor hover:text-textColor focus-visible:outline-2' }}
+      className: 'min-h-7 shrink-0 gap-1 px-1 text-micro text-labelColor hover:text-textColor' }}
     openElement={<>{modeName}<span aria-hidden='true'>⌄</span></>}>
     <div className='grid gap-2 p-1 text-micro'>
       <div role='group' aria-label='Size rule' className='flex flex-wrap gap-1'>
@@ -857,7 +857,7 @@ function MeasurementRowMenu({ pom, sample, base, unit, ratio, bodyRows, onOpen, 
       </div>
       {(rule !== 'grow' || hasGradeGeometry) && <p className='text-labelColor'>{ruleHelp[rule]}</p>}
       <details className='border-t border-hairline pt-1'>
-        <summary className='cursor-pointer py-1 focus-visible:outline-2'>More settings</summary>
+        <summary className='cursor-pointer py-1'>More settings</summary>
         <div className='mt-1 grid gap-2'>
           <label className={fieldClass}>Name
             <Input key={pom.name} defaultValue={pom.name} maxLength={90} required

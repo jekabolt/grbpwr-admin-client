@@ -523,7 +523,7 @@ function OptionRow({
       onClick={onSelect}
       aria-pressed={selected}
       className={
-        'flex items-center justify-between gap-2 border px-2.5 py-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor ' +
+        'flex items-center justify-between gap-2 border px-2.5 py-1.5 text-left transition-colors ' +
         (selected
           ? 'border-textColor bg-textColor text-bgColor'
           : 'border-borderColor hover:border-textColor')

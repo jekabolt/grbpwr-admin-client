@@ -768,7 +768,6 @@ export function ReleasesField({
                   }}
                   className={cn(
                     'flex w-full cursor-pointer flex-col gap-0.5 border-b border-hairline px-2 py-1.5 text-left last:border-b-0',
-                    'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor',
                     active ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg',
                   )}
                 >

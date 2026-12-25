@@ -107,7 +107,7 @@ export function ResidueStrip({
             <button
               type='button'
               onClick={() => onClear(r.field)}
-              className='text-nano uppercase underline underline-offset-2 hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+              className='text-nano uppercase underline underline-offset-2 hover:no-underline'
             >
               clear
             </button>

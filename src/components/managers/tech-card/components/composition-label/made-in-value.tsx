@@ -81,7 +81,7 @@ export function MadeInValue({
           <button
             type='button'
             onClick={() => onPick(suggested.code, alsoOthers)}
-            className='cursor-pointer whitespace-nowrap text-micro uppercase tracking-label text-textColor underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+            className='cursor-pointer whitespace-nowrap text-micro uppercase tracking-label text-textColor underline underline-offset-2'
           >
             use {suggested.name}
           </button>

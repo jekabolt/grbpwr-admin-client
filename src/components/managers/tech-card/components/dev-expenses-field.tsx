@@ -177,7 +177,7 @@ function SortHeader({
           onToggle();
         }
       }}
-      className='cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+      className='cursor-pointer'
     >
       {label}
       {active ? (dir === 'desc' ? ' ▾' : ' ▴') : ''}
@@ -551,7 +551,7 @@ export function DevExpensesField({
         /* R&D свёрнут: одна строка «сколько вложено · когда окупится», остальное по клику.
            `<details>`, не кнопка: на выпущенной карточке fieldset гасит кнопки, а читать надо. */
         <details className='group'>
-          <summary className='flex cursor-pointer list-none items-center gap-2 border-b border-borderColor pb-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor [&::-webkit-details-marker]:hidden'>
+          <summary className='flex cursor-pointer list-none items-center gap-2 border-b border-borderColor pb-1 [&::-webkit-details-marker]:hidden'>
             <Text size='micro' component='span' className='font-bold uppercase'>
               {`R&D ${totalBaseNum > 0 ? totalBaseNum.toFixed(2) : '—'}`}
             </Text>

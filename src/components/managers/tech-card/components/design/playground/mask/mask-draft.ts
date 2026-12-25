@@ -1,3 +1,4 @@
+import { wsSession } from 'lib/workspace/storage';
 import { operatorKey } from '../../render/run-ledger';
 
 import type { MaskPoint, MaskStroke } from './geometry';
@@ -173,7 +174,7 @@ function book(): Book {
   if (memory) return memory;
   const read: Book = {};
   try {
-    const raw = window.sessionStorage.getItem(MASK_DRAFT_STORAGE_KEY);
+    const raw = wsSession.getItem(MASK_DRAFT_STORAGE_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : null;
     if (parsed && typeof parsed === 'object') {
       for (const [at, v] of Object.entries(parsed as Record<string, unknown>)) {
@@ -193,7 +194,7 @@ function save(): boolean {
   try {
     const out: Record<string, StoredDraft> = {};
     for (const [at, d] of Object.entries(book())) out[at] = encode(d);
-    window.sessionStorage.setItem(MASK_DRAFT_STORAGE_KEY, JSON.stringify(out));
+    wsSession.setItem(MASK_DRAFT_STORAGE_KEY, JSON.stringify(out));
     return true;
   } catch {
     return false;

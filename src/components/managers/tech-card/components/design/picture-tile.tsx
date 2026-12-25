@@ -1291,8 +1291,6 @@ export function PictureTile({
            предмета остаётся половина фона. `className` идёт следом намеренно: тон, заданный
            вызывающим, обязан перебивать грунт, а не наоборот. */
         ground === 'neutral' && fit === 'contain' && 'bg-pageBg',
-        clip &&
-          'has-[[data-open-large]:focus-visible]:outline has-[[data-open-large]:focus-visible]:outline-2 has-[[data-open-large]:focus-visible]:-outline-offset-2 has-[[data-open-large]:focus-visible]:outline-textColor',
         className,
       )}
       style={{ aspectRatio: aspect }}
@@ -1431,9 +1429,7 @@ export function PictureTile({
               }
               className={cn(
                 'absolute inset-0 z-10',
-                zoomSurface
-                  ? 'cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
-                  : 'cursor-pointer',
+                zoomSurface ? 'cursor-zoom-in' : 'cursor-pointer',
               )}
             />
           );

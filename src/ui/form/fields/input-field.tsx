@@ -9,7 +9,15 @@ type Props = Omit<InputProps, 'name'> & {
   keyboardRestriction?: RegExp;
   validateOnBlur?: boolean;
   valueAsNumber?: boolean;
+  /**
+   * Keep the label above the box. For a field whose value alone does not say what it is (a price,
+   * a measure, a code): DESIGN.md «a text field names itself». Numeric fields stay outside anyway.
+   */
+  labelOutside?: boolean;
 };
+
+// Free-text types: the field names itself (the label is its placeholder, aria-label and title).
+const NAMES_ITSELF = new Set(['text', 'email', 'tel', 'password', 'url', 'search']);
 
 export default function InputField({
   loading,
@@ -20,9 +28,18 @@ export default function InputField({
   keyboardRestriction,
   validateOnBlur = true,
   valueAsNumber = false,
+  labelOutside = false,
   ...props
 }: Props) {
   const { control, trigger, setValue } = useFormContext();
+  const numeric =
+    valueAsNumber ||
+    !!keyboardRestriction ||
+    props.inputMode === 'numeric' ||
+    props.inputMode === 'decimal';
+  const inside =
+    typeof label === 'string' && !srLabel && !labelOutside && !numeric && NAMES_ITSELF.has(type);
+  const named = inside ? { placeholder: label, 'aria-label': label, title: label } : null;
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (!keyboardRestriction || e.ctrlKey || e.metaKey) return;
@@ -49,7 +66,7 @@ export default function InputField({
       name={name}
       render={({ field }) => (
         <FormItem>
-          {label && <FormLabel className={srLabel ? 'sr-only' : ''}>{label}</FormLabel>}
+          {label && !inside && <FormLabel className={srLabel ? 'sr-only' : ''}>{label}</FormLabel>}
           <FormControl>
             <Input
               type={type}
@@ -57,6 +74,7 @@ export default function InputField({
               {...field}
               value={field.value ?? ''}
               {...props}
+              {...named}
               onBlur={(e: React.FocusEvent<HTMLInputElement>) => {
                 field.onBlur();
                 if (validateOnBlur) trigger(name);

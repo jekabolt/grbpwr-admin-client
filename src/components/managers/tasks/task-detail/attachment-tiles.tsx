@@ -7,9 +7,10 @@ import { makeFilter } from 'components/managers/library/api/types';
 import { FolderTile } from 'components/managers/library/browser/folders';
 import { useLibraryFolders } from 'components/managers/library/hooks/useLibraryFolders';
 import { ROUTES, SECTION } from 'constants/routes';
+import { workspacePath } from 'lib/host';
 import { notify } from 'lib/stores/store';
 import { useCallback, useRef, useState } from 'react';
-import { AddDoor, Button, Close, Media, Progress, Text, Tile, Tiles } from 'ui';
+import { AddDoor, Button, Close, Media, Placeholder, Progress, Tile, Tiles } from 'ui';
 import type { TaskMedia, TaskMediaAnnotations } from '../api/types';
 import { annotationsOf, NotesMark, viewerKindOf } from '../components/task-media-viewer';
 import { FileQuickView } from 'components/managers/files/note/file-quick-view';
@@ -121,7 +122,7 @@ export function AttachmentTiles({
   });
   const openFolder = (id: number) => {
     if (mayOpenLibrary)
-      window.open(`${ROUTES.files}?folder=${id}`, '_blank', 'noopener,noreferrer');
+      window.open(workspacePath(`${ROUTES.files}?folder=${id}`), '_blank', 'noopener,noreferrer');
   };
 
   // ПРОТУХШАЯ ПОДПИСЬ — НЕ ПОЛОМКА. Превью файла библиотеки приезжает подписанной ссылкой на
@@ -181,7 +182,7 @@ export function AttachmentTiles({
     // держит черновик в `useState`): она исчезла бы молча, без единого вопроса. Плюс на
     // вложение смотрят В ХОДЕ работы над задачей — уводить с неё незачем.
     if (mayOpenLibrary) {
-      window.open(`${ROUTES.files}/${f.id}`, '_blank', 'noopener,noreferrer');
+      window.open(workspacePath(`${ROUTES.files}/${f.id}`), '_blank', 'noopener,noreferrer');
       return;
     }
     // Без `files:read` карточка ответила бы «нет прав» — тупик на ровном месте. Вложение при
@@ -239,7 +240,7 @@ export function AttachmentTiles({
                     : `media ${i + 1} of ${media.length}`
                 }
                 onClick={() => openable && onOpenMedia(i)}
-                className='relative block w-full cursor-zoom-in bg-pageBg focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor disabled:cursor-default'
+                className='relative block w-full cursor-zoom-in bg-pageBg disabled:cursor-default'
               >
                 {thumb ? (
                   <Media
@@ -251,11 +252,7 @@ export function AttachmentTiles({
                     fit='contain'
                   />
                 ) : (
-                  <span className='flex aspect-square w-full items-center justify-center'>
-                    <Text size='micro' variant='label' component='span' className='uppercase'>
-                      no image
-                    </Text>
-                  </span>
+                  <Placeholder aspect='square' label='no image' className='w-full border-0' />
                 )}
                 {/* Отметка указаний — в левом нижнем углу. Бейджа «media» и пилюли «public»
                     больше нет: владелец счёл их шумом (21.10). Ставится ТОЛЬКО когда есть что
@@ -334,7 +331,7 @@ export function AttachmentTiles({
                   />
                 ) : (
                   <Tile
-                    media={<span className='block aspect-square w-full bg-pageBg' />}
+                    media={<Placeholder aspect='square' className='w-full border-0' />}
                     name={f.name ?? 'folder'}
                     onClick={mayOpenLibrary ? () => openFolder(id) : undefined}
                     lowercase
@@ -358,9 +355,9 @@ export function AttachmentTiles({
           <Tile
             key={u.key}
             media={
-              <span className='flex aspect-square w-full items-end bg-pageBg p-2'>
+              <Placeholder aspect='square' className='w-full items-end border-0 p-2'>
                 <Progress value={u.progress} />
-              </span>
+              </Placeholder>
             }
             name={u.name}
             lowercase
@@ -380,7 +377,6 @@ export function AttachmentTiles({
         {onAddMedia && (
           <AddDoor
             shape='tile'
-            lowercase
             // Beside cards the door takes their full height; alone, a square.
             className={
               media.length +

@@ -223,7 +223,6 @@ export function FileTile({
             // z-20 — локальный стек ПЛИТКИ, а не слой страницы: поднимает отметку над кадром
             // внутри одной карточки.
             'absolute left-1 top-1 z-20 flex size-3.5 min-w-0 max-w-full items-center justify-center border transition-opacity',
-            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
             selected
               ? 'border-textColor bg-textColor text-bgColor opacity-100'
               : 'border-borderColor bg-bgColor opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
@@ -245,7 +244,7 @@ export function FileTile({
         // `min-w-0 max-w-full` — ЛОВУШКА ПРИМИТИВА, а не украшение: `button` меряется по
         // содержимому, вылезает за колонку грида и ложится поверх соседней плитки, а `truncate`
         // внутри неё при этом молчит — обрезать нечего, разъехалась сама коробка.
-        className='group/frame relative block w-full min-w-0 max-w-full cursor-pointer overflow-hidden bg-pageBg focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+        className='group/frame relative block w-full min-w-0 max-w-full cursor-pointer overflow-hidden bg-pageBg'
       >
         {file.previewUrl ? (
           <img
@@ -303,7 +302,7 @@ export function FileTile({
           //
           // Инверсия на наведении — единственное, чем разделённая плитка объясняет себя на
           // глаз: без неё подвал выглядит подписью, а не второй половиной.
-          className='group/foot flex min-h-[34px] w-full min-w-0 max-w-full flex-col gap-0.5 overflow-hidden border-t border-hairline px-1.5 py-1 text-left hover:bg-textColor focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+          className='group/foot flex min-h-[34px] w-full min-w-0 max-w-full flex-col gap-0.5 overflow-hidden border-t border-hairline px-1.5 py-1 text-left hover:bg-textColor'
         >
           {foot}
         </button>

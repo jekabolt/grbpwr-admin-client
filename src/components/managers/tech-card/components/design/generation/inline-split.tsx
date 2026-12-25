@@ -1,3 +1,4 @@
+import { wsLocal, wsSession } from 'lib/workspace/storage';
 import type { common_DesignPicture } from 'api/proto-http/admin';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Button } from 'ui';
@@ -31,7 +32,7 @@ function readKept(card: number): ReadonlySet<number> {
   if (cached) return cached;
   let kept: ReadonlySet<number> = NONE;
   try {
-    const raw = window.localStorage.getItem(KEPT_KEY(card));
+    const raw = wsLocal.getItem(KEPT_KEY(card));
     const ids = raw ? (JSON.parse(raw) as unknown) : null;
     if (Array.isArray(ids)) kept = new Set(ids.map(Number).filter((n) => n > 0));
   } catch {
@@ -47,7 +48,7 @@ export function keepAsOnePicture(card: number, pictureId: number): void {
   next.add(pictureId);
   keptCache.set(card, next);
   try {
-    window.localStorage.setItem(KEPT_KEY(card), JSON.stringify([...next]));
+    wsLocal.setItem(KEPT_KEY(card), JSON.stringify([...next]));
   } catch {
     /* the session still remembers it */
   }
@@ -80,7 +81,7 @@ function autoTriedSet(): Set<number> {
   if (autoTried) return autoTried;
   autoTried = new Set();
   try {
-    const ids = JSON.parse(window.sessionStorage.getItem(AUTO_KEY) || '[]') as unknown;
+    const ids = JSON.parse(wsSession.getItem(AUTO_KEY) || '[]') as unknown;
     if (Array.isArray(ids)) ids.map(Number).forEach((n) => n > 0 && autoTried?.add(n));
   } catch {
     /* no storage — the module still remembers */
@@ -94,7 +95,7 @@ function claimAutoCut(pictureId: number): boolean {
   if (pictureId <= 0 || tried.has(pictureId)) return false;
   tried.add(pictureId);
   try {
-    window.sessionStorage.setItem(AUTO_KEY, JSON.stringify([...tried].slice(-500)));
+    wsSession.setItem(AUTO_KEY, JSON.stringify([...tried].slice(-500)));
   } catch {
     /* the module still remembers */
   }

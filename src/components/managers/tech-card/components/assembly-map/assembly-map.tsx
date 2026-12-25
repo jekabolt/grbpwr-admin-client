@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { Button, HeaderNote, Section, ViewSwitch, type ViewSwitchOption } from 'ui';
@@ -22,7 +23,7 @@ const SKETCH_VIEW = {
 const viewKey = (id: string | undefined) => `plm.techcard.assembly-map.view.${id ?? 'new'}`;
 function readView(id: string | undefined, hasSketch: boolean): MapView {
   try {
-    const v = localStorage.getItem(viewKey(id));
+    const v = wsLocal.getItem(viewKey(id));
     if (v === 'sketch' && hasSketch) return v;
     return 'step';
   } catch {
@@ -44,7 +45,7 @@ export function AssemblyMap({
   const [view, setView] = useState<MapView>(() => readView(id, hasSketch));
   useEffect(() => {
     try {
-      localStorage.setItem(viewKey(id), view);
+      wsLocal.setItem(viewKey(id), view);
     } catch {
       /* private mode: the choice lives for the session */
     }
@@ -82,7 +83,6 @@ export function AssemblyMap({
         tabIndex={0}
         onKeyDown={onKeyDown}
         aria-label='assembly map'
-        className='focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-textColor'
       >
         <Section
           title='assembly map'

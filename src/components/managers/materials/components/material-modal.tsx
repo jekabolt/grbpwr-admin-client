@@ -8,6 +8,8 @@ import {
   common_TechCardBomSection,
   googletype_Decimal,
 } from 'api/proto-http/admin';
+import { UsedValueField } from 'components/managers/tech-card/components/used-value-field';
+import { MATERIAL_COLOUR } from 'components/managers/tech-card/components/used-values';
 import { MediaPreviewWithSelector } from 'components/managers/media/components/media-preview-with-selector';
 import { techCardBomSectionOptions } from 'constants/filter';
 import { useDictionary } from 'lib/providers/dictionary-provider';
@@ -798,17 +800,17 @@ export function MaterialModal({
           {/* ---- IDENTITY -------------------------------------------------------------------- */}
           <GroupLabel>identity</GroupLabel>
           <div className={grid}>
-            <label className='flex flex-col gap-1'>
-              <Text variant='label' size='micro' tracking='label' className='uppercase'>
-                name *
-              </Text>
+            <div className='flex flex-col gap-1'>
               <input
                 className={cell}
                 value={d.name}
                 aria-invalid={fail?.name || undefined}
                 onChange={(e) => set({ name: e.target.value })}
+                placeholder='name *'
+                aria-label='name *'
+                title='name *'
               />
-            </label>
+            </div>
             <label className='flex flex-col gap-1'>
               <Text variant='label' size='micro' tracking='label' className='uppercase'>
                 section
@@ -909,16 +911,16 @@ export function MaterialModal({
           </GroupLabel>
           {sourcingOpen && (
             <div className={grid}>
-              <label className='sm:col-span-2 flex flex-col gap-1'>
-                <Text variant='label' size='micro' tracking='label' className='uppercase'>
-                  supplier ref
-                </Text>
+              <div className='sm:col-span-2 flex flex-col gap-1'>
                 <input
                   className={cell}
                   value={d.supplierRef}
                   onChange={(e) => set({ supplierRef: e.target.value })}
+                  placeholder='supplier ref'
+                  aria-label='supplier ref'
+                  title='supplier ref'
                 />
-              </label>
+              </div>
               {/* #40: sample vs production vs both — persisted on common_Material.purpose (defaults to
                 BOTH; a legacy/unset value round-trips as BOTH via resolveMaterialPurpose). */}
               <div className='sm:col-span-2 flex flex-col gap-1'>
@@ -1050,36 +1052,36 @@ export function MaterialModal({
                   onChange={(e) => setHardware({ diameterMm: sanitizeDecimal(e.target.value) })}
                 />
               </label>
-              <label className='flex flex-col gap-1'>
-                <Text variant='label' size='micro' tracking='label' className='uppercase'>
-                  dimensions
-                </Text>
+              <div className='flex flex-col gap-1'>
                 <input
                   className={cell}
                   value={d.hardware.dimensions}
                   onChange={(e) => setHardware({ dimensions: e.target.value })}
+                  placeholder='dimensions'
+                  aria-label='dimensions'
+                  title='dimensions'
                 />
-              </label>
-              <label className='flex flex-col gap-1'>
-                <Text variant='label' size='micro' tracking='label' className='uppercase'>
-                  finish
-                </Text>
+              </div>
+              <div className='flex flex-col gap-1'>
                 <input
                   className={cell}
                   value={d.hardware.finish}
                   onChange={(e) => setHardware({ finish: e.target.value })}
+                  placeholder='finish'
+                  aria-label='finish'
+                  title='finish'
                 />
-              </label>
-              <label className='flex flex-col gap-1'>
-                <Text variant='label' size='micro' tracking='label' className='uppercase'>
-                  base material
-                </Text>
+              </div>
+              <div className='flex flex-col gap-1'>
                 <input
                   className={cell}
                   value={d.hardware.baseMaterial}
                   onChange={(e) => setHardware({ baseMaterial: e.target.value })}
+                  placeholder='base material'
+                  aria-label='base material'
+                  title='base material'
                 />
-              </label>
+              </div>
               <label className='flex flex-col gap-1'>
                 <Text variant='label' size='micro' tracking='label' className='uppercase'>
                   weight (g)
@@ -1096,16 +1098,16 @@ export function MaterialModal({
 
           {d.materialClass === 'MATERIAL_CLASS_THREAD' && (
             <div className={grid}>
-              <label className='flex flex-col gap-1'>
-                <Text variant='label' size='micro' tracking='label' className='uppercase'>
-                  ticket / tex
-                </Text>
+              <div className='flex flex-col gap-1'>
                 <input
                   className={cell}
                   value={d.thread.ticketTex}
                   onChange={(e) => setThread({ ticketTex: e.target.value })}
+                  placeholder='ticket / tex'
+                  aria-label='ticket / tex'
+                  title='ticket / tex'
                 />
-              </label>
+              </div>
               <label className='flex flex-col gap-1'>
                 <Text variant='label' size='micro' tracking='label' className='uppercase'>
                   length per cone (m)
@@ -1117,41 +1119,41 @@ export function MaterialModal({
                   onChange={(e) => setThread({ lengthPerConeM: sanitizeDecimal(e.target.value) })}
                 />
               </label>
-              <label className='flex flex-col gap-1'>
-                <Text variant='label' size='micro' tracking='label' className='uppercase'>
-                  needle reco
-                </Text>
+              <div className='flex flex-col gap-1'>
                 <input
                   className={cell}
                   value={d.thread.needleReco}
                   onChange={(e) => setThread({ needleReco: e.target.value })}
+                  placeholder='needle reco'
+                  aria-label='needle reco'
+                  title='needle reco'
                 />
-              </label>
+              </div>
             </div>
           )}
 
           {d.materialClass === 'MATERIAL_CLASS_PACKAGING' && (
             <div className={grid}>
-              <label className='flex flex-col gap-1'>
-                <Text variant='label' size='micro' tracking='label' className='uppercase'>
-                  substrate
-                </Text>
+              <div className='flex flex-col gap-1'>
                 <input
                   className={cell}
                   value={d.packaging.substrate}
                   onChange={(e) => setPackaging({ substrate: e.target.value })}
+                  placeholder='substrate'
+                  aria-label='substrate'
+                  title='substrate'
                 />
-              </label>
-              <label className='flex flex-col gap-1'>
-                <Text variant='label' size='micro' tracking='label' className='uppercase'>
-                  dimensions
-                </Text>
+              </div>
+              <div className='flex flex-col gap-1'>
                 <input
                   className={cell}
                   value={d.packaging.dimensions}
                   onChange={(e) => setPackaging({ dimensions: e.target.value })}
+                  placeholder='dimensions'
+                  aria-label='dimensions'
+                  title='dimensions'
                 />
-              </label>
+              </div>
               <label className='flex flex-col gap-1'>
                 <Text variant='label' size='micro' tracking='label' className='uppercase'>
                   gsm
@@ -1163,16 +1165,16 @@ export function MaterialModal({
                   onChange={(e) => setPackaging({ gsm: sanitizeDecimal(e.target.value) })}
                 />
               </label>
-              <label className='flex flex-col gap-1'>
-                <Text variant='label' size='micro' tracking='label' className='uppercase'>
-                  print method
-                </Text>
+              <div className='flex flex-col gap-1'>
                 <input
                   className={cell}
                   value={d.packaging.printMethod}
                   onChange={(e) => setPackaging({ printMethod: e.target.value })}
+                  placeholder='print method'
+                  aria-label='print method'
+                  title='print method'
                 />
-              </label>
+              </div>
             </div>
           )}
 
@@ -1376,36 +1378,35 @@ export function MaterialModal({
                   onChange={(e) => set({ minStock: sanitizeDecimal(e.target.value) })}
                 />
               </label>
-              <label className='flex flex-col gap-1'>
-                <Text variant='label' size='micro' tracking='label' className='uppercase'>
-                  color
-                </Text>
-                <input
-                  className={cell}
+              <div className='flex flex-col gap-1'>
+                <UsedValueField
+                  group={MATERIAL_COLOUR}
+                  name='material-color'
                   value={d.color}
-                  onChange={(e) => set({ color: e.target.value })}
+                  onChange={(color) => set({ color })}
+                  placeholder='color'
                 />
-              </label>
-              <label className='flex flex-col gap-1'>
-                <Text variant='label' size='micro' tracking='label' className='uppercase'>
-                  pantone
-                </Text>
+              </div>
+              <div className='flex flex-col gap-1'>
                 <input
                   className={cell}
                   value={d.pantone}
                   onChange={(e) => set({ pantone: e.target.value })}
+                  placeholder='pantone'
+                  aria-label='pantone'
+                  title='pantone'
                 />
-              </label>
-              <label className='sm:col-span-2 flex flex-col gap-1'>
-                <Text variant='label' size='micro' tracking='label' className='uppercase'>
-                  notes
-                </Text>
+              </div>
+              <div className='sm:col-span-2 flex flex-col gap-1'>
                 <input
                   className={cell}
                   value={d.notes}
                   onChange={(e) => set({ notes: e.target.value })}
+                  placeholder='notes'
+                  aria-label='notes'
+                  title='notes'
                 />
-              </label>
+              </div>
             </div>
           )}
         </div>

@@ -296,7 +296,7 @@ export function formatRow(
       holes.push(
         hole(
           'fibre-no-translation',
-          `fibre ${code} has no ${lang.toUpperCase()} label name (${partName}) — add it in dictionaries`,
+          `fibre ${code} has no ${lang.toUpperCase()} label name (${partName})`,
           { part: part.part, fiberCode: code, lang },
         ),
       );

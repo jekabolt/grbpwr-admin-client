@@ -86,6 +86,22 @@ tester.run('design/no-radius-shadow', design.rules['no-radius-shadow'], {
   ],
 });
 
+tester.run('design/no-focus-ring', design.rules['no-focus-ring'], {
+  valid: [
+    {
+      filename,
+      code: "const view = <button className='outline outline-1 focus:outline-none data-[focused=true]:outline-2 focus-visible:bg-pageBg' />;",
+    },
+  ],
+  invalid: [
+    {
+      filename,
+      code: "const view = <button className={cn('focus-visible:outline-2', 'has-[:focus-visible]:outline', 'focus:ring-1')} />;",
+      errors: 3,
+    },
+  ],
+});
+
 tester.run('design/no-style-design', design.rules['no-style-design'], {
   valid: [
     {

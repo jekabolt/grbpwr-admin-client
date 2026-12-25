@@ -130,27 +130,25 @@ export function ProjectEditModal({
     >
       <div className='flex flex-col gap-2'>
         <div className='flex flex-col gap-1'>
-          <Text size='micro' variant='label' tracking='label' className='uppercase'>
-            name
-          </Text>
           <Input
             name='projectName'
             value={name}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
+            placeholder='name'
+            aria-label='name'
+            title='name'
           />
         </div>
 
         <div className='flex flex-col gap-1'>
-          <Text size='micro' variant='label' tracking='label' className='uppercase'>
-            description
-          </Text>
           <textarea
             rows={8}
             value={description}
-            aria-label='project description'
-            placeholder='what is being shot, for whom, and what lands in here'
             onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setDescription(e.target.value)}
             className='w-full border border-borderColor bg-bgColor px-2 py-1.5 text-micro'
+            placeholder='description'
+            aria-label='description'
+            title='description'
           />
           <Text size='micro' variant='label'>
             the same field an ordinary topic has. on a project it is the first paragraph of its

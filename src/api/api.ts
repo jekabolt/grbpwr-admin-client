@@ -10,17 +10,29 @@ import {
 import { reportApiError } from 'lib/observability';
 import { emitWorkspaceSignal, signalOf } from 'lib/workspace/events';
 import {
-  authHeaders,
-  clearAuthToken,
+  forgetDevice,
   onRefusedSignIn,
-  readAuthToken,
+  pageMatchesStorage,
+  memberPage,
+  pageScope,
+  pageRootToken,
   teamHeader,
 } from './auth-headers';
 import { createAdminServiceClient } from './proto-http/admin';
 import { createAuthServiceClient } from './proto-http/auth';
 import { createFrontendServiceClient } from './proto-http/frontend';
-import { checkSession, noteAuthStatus, onRefreshSession } from './session';
-import { markDeviceSignedOut, signedOutSince } from './signout-mark';
+import {
+  blockedRequest,
+  leave,
+  endAccount,
+  pageLeaving,
+  noteAuthOk,
+  noteAuthStatus,
+  onRefreshSession,
+  requestHeaders,
+  sessionSignal,
+} from './session';
+import { requestScope } from './request-scope';
 
 interface RequestHandlerParams {
   path: string;
@@ -35,12 +47,14 @@ interface ProtoMetaParams {
 
 // A seam row outlives the page that accepted it (L16): the browser finishes a keepalive request after
 // the tab is gone, up to 64 KiB across the page. The whole-card body is over that, and stays ordinary.
-// A log out too: the page leaves at once (signOutDevice).
+// A log out too: the page leaves at once (signOutDevice). And a profile name written as its page goes
+// (my profile's autosave).
 const OUTLIVES_THE_PAGE = new Set([
   'ChangeTechCardSeams',
   'UpsertTechCardSeams',
   'DeleteTechCardSeams',
   'SignOut',
+  'UpdateMyProfile',
 ]);
 const KEEPALIVE_MAX_CHARS = 20_000;
 // A 401 from these ends the session. Not `api/auth/` (a wrong password is a 401 there too) and not
@@ -100,21 +114,32 @@ const send = async (
   meta?: ProtoMetaParams,
   extra?: Record<string, string>,
 ) => {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...authHeaders(),
-    ...extra,
-  };
-
+  const scope = requestScope(meta);
+  const ending = meta?.method === 'SignOut' && extra;
   if (import.meta.env.DEV && import.meta.env.VITE_AUTH_STUB && meta) {
+    if (!ending && !requestHeaders(scope)) return blockedRequest;
     const { stubAnswer } = await import('components/auth/dev-stub');
     return stubAnswer(meta.method, body, path);
   }
 
   if (meta?.method === 'UploadContentImage') {
-    const direct = await directContentImage(body, signal);
+    const session = sessionSignal();
+    const direct = await directContentImage(
+      body,
+      signal ? AbortSignal.any([signal, session]) : session,
+    );
     if (direct !== undefined) return direct;
+    if (session.aborted) return blockedRequest;
   }
+
+  // Take the RPC headers only after the direct upload has yielded.
+  const sessionHeaders = ending ? {} : requestHeaders(scope);
+  if (!sessionHeaders) return blockedRequest;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...sessionHeaders,
+    ...extra,
+  };
 
   try {
     const baseUrl = (import.meta.env.VITE_SERVER_URL || '').replace(/\/$/, '');
@@ -129,8 +154,29 @@ const send = async (
 
     console.log('[BE] response: ', response.status, response.statusText);
 
-    if (SESSION_GUARDED.test(path)) {
-      noteAuthStatus(response.status, headers['Grpc-Metadata-Authorization'] ?? '');
+    if (!ending && memberPage && (pageLeaving.aborted || !pageMatchesStorage())) {
+      leave();
+      return blockedRequest;
+    }
+    if (
+      memberPage &&
+      scope === 'root' &&
+      response.status === 401 &&
+      pageRootToken() &&
+      headers['Grpc-Metadata-Authorization'] === 'Bearer ' + pageRootToken()
+    ) {
+      endAccount();
+      return blockedRequest;
+    }
+    if (
+      SESSION_GUARDED.test(path) ||
+      (meta?.service === 'AuthService' &&
+        (scope === 'workspace' || (scope === 'profileReturn' && typeof pageScope === 'object')) &&
+        meta.method !== 'RefreshTeamSession')
+    ) {
+      const sent = headers['Grpc-Metadata-Authorization'] ?? '';
+      noteAuthStatus(response.status, sent);
+      if (response.ok && sent) noteAuthOk();
     }
 
     if (!response.ok) {
@@ -168,7 +214,12 @@ const send = async (
       throw err;
     }
 
-    return await response.json();
+    const answer = await response.json();
+    if (!ending && memberPage && (pageLeaving.aborted || !pageMatchesStorage())) {
+      leave();
+      return blockedRequest;
+    }
+    return answer;
   } catch (error) {
     if (error instanceof Error) {
       throw error;
@@ -192,24 +243,16 @@ export const frontendService = createFrontendServiceClient(requestHandler);
 export const adminService = createAdminServiceClient(requestHandler);
 export const authService = createAuthServiceClient(requestHandler);
 
-/**
- * `log out`: this device leaves every session it holds (the team's, the root's, the bridge's). The
- * log in on this origin is erased first, so nothing on the page can use it again, the server is told
- * with the token taken before (a keepalive request, it outlives the page), and the caller waits at
- * most `waitMs` for the answer: a slow or dead server never keeps the person on the page.
- */
+/** Capture the account headers before invalidating every workspace on this device. */
 export async function signOutDevice(waitMs = 2000): Promise<void> {
-  const headers = authHeaders();
-  const had = !!readAuthToken();
-  // the device's mark goes first: an address whose call never got through ends its own log in
-  // the next time it loads or comes to the front (signout-mark.ts)
+  const headers = requestHeaders('device');
+  if (!headers) return blockedRequest;
   try {
-    markDeviceSignedOut();
+    forgetDevice();
   } catch {
-    /* no mark: the log in still goes, the server is still told */
+    // Still ask the server to end the device.
   }
-  clearAuthToken();
-  if (!had) return;
+  if (!headers['Grpc-Metadata-Authorization']) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([
     endSession(headers),
@@ -228,43 +271,18 @@ function endSession(headers: Record<string, string>): Promise<void> {
     );
 }
 
-/**
- * A log out of this device this address has not seen yet: its log in is erased (and the query
- * cache with it, index.tsx onSessionReplaced) and the server told once more, with its own token.
- */
 export function followDeviceSignOut(): void {
-  const token = readAuthToken();
-  if (!signedOutSince(token)) return;
-  const headers = authHeaders();
-  clearAuthToken();
-  void endSession(headers);
-  checkSession();
+  if (memberPage && !pageMatchesStorage()) leave();
 }
 
-// a log in that came back after this device logged out: the server ends it, and the log in this
-// address held before goes the usual way
 onRefusedSignIn((token) => {
-  const team = teamHeader();
-  void endSession({
-    'Grpc-Metadata-Authorization': `Bearer ${token}`,
-    ...(team ? { 'Grpc-Metadata-X-Team': team } : {}),
-  });
-  followDeviceSignOut();
+  void endSession({ 'Grpc-Metadata-Authorization': `Bearer ${token}` });
 });
-
-if (typeof window !== 'undefined') {
-  // on load, before the first render reads the token; again when the tab comes back
-  followDeviceSignOut();
-  window.addEventListener('focus', followDeviceSignOut);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') followDeviceSignOut();
-  });
-}
 
 // a 401 to a token a change of rights ended: the server swaps it once for one with the current rights
 // (session.ts). Sent with the token the refused request carried; `api/auth/` is not session-guarded,
 // so this answer never loops back into noteAuthStatus.
-onRefreshSession(async (sentBearer) => {
+onRefreshSession(async (sentBearer, signal) => {
   const team = teamHeader();
   const headers: Record<string, string> = {
     'Grpc-Metadata-Authorization': sentBearer,
@@ -272,15 +290,39 @@ onRefreshSession(async (sentBearer) => {
   };
   try {
     const r = await createAuthServiceClient((params, meta) =>
-      send(params, undefined, meta, headers),
+      send(params, signal, meta, headers),
     ).RefreshTeamSession({});
     return r.token || null;
   } catch (e) {
-    if ((e as { status?: number })?.status === 503) throw e;
-    return null;
+    const status = (e as { status?: number })?.status;
+    if (status === 503) throw e;
+    if (status !== 401 || typeof pageScope !== 'object' || !pageRootToken()) return null;
+    // The workspace session expired independently of a still-live account.
+    try {
+      const slug = pageScope.team;
+      const r = await createAuthServiceClient((params, meta) =>
+        send(params, signal, meta),
+      ).EnterWorkspace({ teamSlug: slug });
+      if (r.team?.slug !== slug) return null;
+      return r.token || null;
+    } catch (entryError) {
+      if ((entryError as { status?: number }).status === 401) endAccount();
+      return null;
+    }
   }
 });
 
-/** The auth client with extra request headers (the sign-up «not a robot» answer). */
-export const authServiceWith = (headers: Record<string, string>) =>
-  createAuthServiceClient((params, meta) => send(params, undefined, meta, headers));
+/** Only a proof for SignUp or a newly issued confirmation session for verification/cleanup. */
+export const authServiceWith = (headers: Record<string, string>) => {
+  const session = sessionSignal();
+  return createAuthServiceClient((params, meta) =>
+    session.aborted ||
+    !meta ||
+    (meta.method === 'SignUp'
+      ? Object.keys(headers).some((key) => key !== 'Grpc-Metadata-X-Signup-Proof')
+      : !['ListMyTeams', 'SignOut'].includes(meta.method) ||
+        Object.keys(headers).some((key) => key !== 'Grpc-Metadata-Authorization'))
+      ? blockedRequest
+      : send(params, undefined, meta, headers),
+  );
+};

@@ -398,13 +398,16 @@ export function ReceiveStockModal({
           </select>
         </Field>
       ) : null}
-      <Field label='supplier doc'>
-        <input
-          className={cell}
-          value={supplierDoc}
-          onChange={(e) => setSupplierDoc(e.target.value)}
-        />
-      </Field>
+
+      <input
+        className={cell}
+        value={supplierDoc}
+        onChange={(e) => setSupplierDoc(e.target.value)}
+        placeholder='supplier doc'
+        aria-label='supplier doc'
+        title='supplier doc'
+      />
+
       <div className='flex flex-col gap-1.5'>
         <div className={cn('hidden gap-1.5 sm:grid', lineCols)}>
           <Text size='small'>material</Text>
@@ -558,9 +561,16 @@ export function ReceiveStockModal({
           onChange={(e) => setExpectedAt(e.target.value)}
         />
       </Field>
-      <Field label='comment'>
-        <input className={cell} value={comment} onChange={(e) => setComment(e.target.value)} />
-      </Field>
+
+      <input
+        className={cell}
+        value={comment}
+        onChange={(e) => setComment(e.target.value)}
+        placeholder='comment'
+        aria-label='comment'
+        title='comment'
+      />
+
       <MaterialPickerDialog
         open={picking}
         clearable={false}
@@ -906,7 +916,7 @@ export function ConvertStockModal({
           <Button
             type='button'
             variant='default'
-            className='flex h-9 min-h-9 w-full items-center gap-2 border border-borderColor bg-bgColor px-2 text-left text-textBaseSize focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+            className='flex h-9 min-h-9 w-full items-center gap-2 border border-borderColor bg-bgColor px-2 text-left text-textBaseSize'
             onClick={() => setPicking(true)}
           >
             {into ? <MaterialThumb material={into} size='sm' className='size-4' /> : null}
@@ -1516,9 +1526,15 @@ export function IssueStockModal({
           </Field>
         </div>
       ) : null}
-      <Field label='comment'>
-        <input className={cell} value={comment} onChange={(e) => setComment(e.target.value)} />
-      </Field>
+
+      <input
+        className={cell}
+        value={comment}
+        onChange={(e) => setComment(e.target.value)}
+        placeholder='comment'
+        aria-label='comment'
+        title='comment'
+      />
     </MovementDialog>
   );
 }
@@ -1674,9 +1690,16 @@ export function AdjustStockModal({
           ))}
         </select>
       </Field>
-      <Field label='comment'>
-        <input className={cell} value={comment} onChange={(e) => setComment(e.target.value)} />
-      </Field>
+
+      <input
+        className={cell}
+        value={comment}
+        onChange={(e) => setComment(e.target.value)}
+        placeholder='comment'
+        aria-label='comment'
+        title='comment'
+      />
+
       <Text variant='inactive' size='small'>
         The ledger is append-only — corrections post as new movements, never edits.
       </Text>

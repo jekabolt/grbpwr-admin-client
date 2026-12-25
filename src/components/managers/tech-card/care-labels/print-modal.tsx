@@ -1,6 +1,7 @@
 import { useSizeOrdering } from 'components/managers/model/components/use-size-systems';
 import { useProductionRuns } from 'components/managers/production-runs/components/useProductionRuns';
 import { notify } from 'lib/stores/store';
+import { workspacePath } from 'lib/host';
 import { useLabelBrand } from 'lib/workspace/paper-brand-context';
 import { useEffect, useMemo, useState, type ChangeEvent, type JSX } from 'react';
 import {
@@ -227,7 +228,7 @@ export function PrintCompositionModal({
         styleName: data.styleName,
         colorways: manifestColorways,
         qrTemplate: effectiveQrTemplate(data.label.qr),
-        adminUrl: `${window.location.origin}/tech-cards/${techCardId}`,
+        adminUrl: `${window.location.origin}${workspacePath(`/tech-cards/${techCardId}`)}`,
         warnings,
         own,
       });

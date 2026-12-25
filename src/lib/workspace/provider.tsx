@@ -1,8 +1,9 @@
+import { operatorPage } from 'api/auth-headers';
 import { useQuery } from '@tanstack/react-query';
 import { adminService } from 'api/api';
 import { accountsKeys } from 'components/managers/accounts/utils/hooks';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
-import { NAV_GROUPS, ADMIN_GROUP, ROUTES } from 'constants/routes';
+import { NAV_GROUPS, ADMIN_GROUP, ROUTES, UNLISTED_ITEMS } from 'constants/routes';
 import { rememberLastTeam } from 'components/auth/last-team';
 import { currentHost, isLekaloHost } from 'lib/host';
 import { useSnackBarStore } from 'lib/stores/store';
@@ -13,7 +14,7 @@ import { FEATURE, featureForPath, featureOn } from './features';
 import { PaperBrandProvider } from './paper-brand-context';
 import { useWorkspace } from './use-workspace';
 
-const NAV_ITEMS = [...NAV_GROUPS, ADMIN_GROUP].flatMap((g) => g.items);
+const NAV_ITEMS = [...[...NAV_GROUPS, ADMIN_GROUP].flatMap((g) => g.items), ...UNLISTED_ITEMS];
 const LIVE = isLekaloHost();
 
 /**
@@ -36,9 +37,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const { refetch, workspace } = useWorkspace();
   // the root's sign-in comes back here next time (auth/last-team.ts)
   const host = currentHost();
-  const here = workspace && host.kind === 'team' ? host.slug : '';
+  const here = host.kind === 'team' && workspace ? host.slug : '';
   useEffect(() => {
-    if (here) rememberLastTeam(here);
+    if (here && !operatorPage) rememberLastTeam(here);
   }, [here]);
   const { showMessage } = useSnackBarStore();
   const latest = useRef({ refetch, showMessage });

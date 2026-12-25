@@ -3,6 +3,7 @@ import type { LibraryFile } from 'api/proto-http/admin';
 import { filesService } from 'components/managers/files/api/filesService';
 import { filesKeys } from 'components/managers/files/hooks/useFiles';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
+import { personTag, usePeopleDirectory } from 'components/people/directory';
 import { useAdmins } from 'components/managers/tech-card/components/useRoles';
 import { addDays, format, startOfDay } from 'date-fns';
 import { cn } from 'lib/utility';
@@ -178,6 +179,7 @@ export function AssigneesPick({
 }) {
   const [open, setOpen] = useState(false);
   const { data, isError } = useAdmins();
+  const { who } = usePeopleDirectory();
   const admins = (data?.admins ?? []).map((a) => a.username).filter((n): n is string => !!n);
   const known = new Set(admins);
   // Назначенный, но отключённый человек остаётся строкой — иначе сохранение молча сняло бы его.
@@ -200,8 +202,8 @@ export function AssigneesPick({
             aria-label='assignees'
           >
             <AvatarStack names={value} size={16} />
-            <span className='max-w-[16ch] truncate'>
-              {value.length ? value.join(', ') : 'assignee'}
+            <span className={cn('max-w-[16ch] truncate', value.length > 0 && 'normal-case')}>
+              {value.length ? value.map((n) => personTag(who(n))).join(', ') : 'assignee'}
             </span>
           </Chip>
         }
@@ -214,7 +216,7 @@ export function AssigneesPick({
         {names.map((name) => (
           <OptionRow key={name} selected={value.includes(name)} onClick={() => toggle(name)}>
             <AvatarStack names={[name]} size={20} />
-            <span className='min-w-0 truncate'>{name}</span>
+            <span className='min-w-0 truncate normal-case'>{personTag(who(name))}</span>
           </OptionRow>
         ))}
         <OptionRow onClick={() => setOpen(false)} className='justify-center uppercase'>
@@ -568,7 +570,11 @@ export function AttachField({
         open={addOpen}
         onOpenChange={openAdd}
         title={step ? step.label : 'add'}
-        trigger={<AddDoor className='min-h-11 w-full md:min-h-8'>add</AddDoor>}
+        trigger={
+          <AddDoor shape='tile' className='min-h-11 w-full md:min-h-8'>
+            add
+          </AddDoor>
+        }
       >
         {step ? (
           <div className='flex flex-col gap-2 px-4 pb-2 md:px-0'>

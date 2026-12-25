@@ -893,7 +893,7 @@ export function Fold({
         aria-expanded={open}
         onClick={toggle}
         {...(askKey && !open ? { 'data-ask': askKey, 'data-ask-fold': 'folded' } : {})}
-        className='flex items-center self-start text-labelColor hover:text-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+        className='flex items-center self-start text-labelColor hover:text-textColor'
       >
         <Text size='micro' tracking='label' component='span' className='uppercase'>
           {label}

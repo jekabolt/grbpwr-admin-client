@@ -181,10 +181,7 @@ export function ColorwayDeleteControl({
               openDialog();
             }
           }}
-          className={
-            triggerClassName ??
-            'cursor-pointer self-start underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
-          }
+          className={triggerClassName ?? 'cursor-pointer self-start underline underline-offset-2'}
         >
           {trigger ?? (
             <Text size='micro' variant='error' tracking='label' component='span'>

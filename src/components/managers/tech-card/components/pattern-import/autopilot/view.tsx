@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 // A10 · AUTOPILOT — what the autopilot assumed, as the operator reads it: strong ones first, each
 // a row (step · what · the answer) with, in the wizard, a door back to its step. The card's
 // Patterns tab shows the same list read-only, off the sheet's manifest. DESIGN.md: rows on hairline
@@ -257,8 +258,7 @@ export const autopilotLabel = (groups: readonly AutopilotGroup[]) => {
   return k ? `auto · ${k} to check` : 'auto ✓';
 };
 
-const QUIET_LINK =
-  'shrink-0 text-micro underline underline-offset-2 hover:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor';
+const QUIET_LINK = 'shrink-0 text-micro underline underline-offset-2 hover:opacity-70';
 
 function GroupLine({
   g,
@@ -448,7 +448,7 @@ export function GuessesPill({
 const PREF_KEY = 'patimport.autopilot';
 export function readAutopilotPref(): boolean {
   try {
-    const v = window.localStorage.getItem(PREF_KEY);
+    const v = wsLocal.getItem(PREF_KEY);
     return v == null ? true : v === '1';
   } catch {
     return true;
@@ -456,7 +456,7 @@ export function readAutopilotPref(): boolean {
 }
 export function writeAutopilotPref(on: boolean) {
   try {
-    window.localStorage.setItem(PREF_KEY, on ? '1' : '0');
+    wsLocal.setItem(PREF_KEY, on ? '1' : '0');
   } catch {
     /* private window, blocked storage: the switch still works for this run */
   }

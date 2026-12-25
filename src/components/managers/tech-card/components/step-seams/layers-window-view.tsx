@@ -167,7 +167,6 @@ export function LayersWindow({
             aria-pressed={selected === row.key}
             className={cn(
               'flex touch-none items-center gap-2 px-2 py-1.5',
-              'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-textColor',
               disabled
                 ? 'cursor-default'
                 : dragging === row.key

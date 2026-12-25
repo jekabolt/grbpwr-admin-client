@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import type { CalloutSuggestion } from 'api/proto-http/admin';
 import {
   parseSpec,
@@ -34,7 +35,7 @@ export const dismissedKey = (techCardId: number) =>
 
 export function readDismissed(techCardId: number): string[] {
   try {
-    const raw = localStorage.getItem(dismissedKey(techCardId));
+    const raw = wsLocal.getItem(dismissedKey(techCardId));
     const v: unknown = raw ? JSON.parse(raw) : [];
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x) : [];
   } catch {
@@ -46,7 +47,7 @@ export function readDismissed(techCardId: number): string[] {
 export function addDismissed(techCardId: number, sourceIds: string[]): string[] {
   const next = [...new Set([...readDismissed(techCardId), ...sourceIds.filter(Boolean)])];
   try {
-    localStorage.setItem(dismissedKey(techCardId), JSON.stringify(next));
+    wsLocal.setItem(dismissedKey(techCardId), JSON.stringify(next));
   } catch {
     /* приватное окно / квота: отклонение действует в этом сеансе через снятие строки */
   }

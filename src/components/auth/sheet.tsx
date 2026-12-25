@@ -1,6 +1,6 @@
 import { currentHost, rootUrl } from 'lib/host';
 import { cn } from 'lib/utility';
-import { type ChangeEvent, type ReactNode, useState } from 'react';
+import { type ChangeEvent, Fragment, type ReactNode, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, CheckboxCommon, HeaderNote, Input, Row, Section, Text } from 'ui';
 
@@ -174,17 +174,24 @@ export function SheetInput({
 export function PasswordInput({
   value,
   onChange,
+  onForgot,
+  onVisibilityChange,
   invalid,
   autoComplete = 'current-password',
   placeholder,
   autoFocus,
+  readOnly,
 }: {
   value: string;
   onChange: (v: string) => void;
+  onForgot?: () => void;
+  onVisibilityChange?: (shown: boolean) => void;
   invalid?: boolean;
   autoComplete?: string;
   placeholder?: string;
   autoFocus?: boolean;
+  /** Closed while the log in is on its way. */
+  readOnly?: boolean;
 }) {
   const [shown, setShown] = useState(false);
   return (
@@ -197,16 +204,33 @@ export function PasswordInput({
         autoComplete={autoComplete}
         placeholder={placeholder}
         autoFocus={autoFocus}
-        className='pr-12'
+        readOnly={readOnly}
+        className={onForgot ? 'pr-30' : 'pr-12'}
         onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
       />
-      <Button
-        variant='simpleReverse'
-        className='absolute inset-y-px right-px px-2 text-labelColor hover:text-textColor'
-        onClick={() => setShown((s) => !s)}
-      >
-        {shown ? 'hide' : 'show'}
-      </Button>
+      <div className='absolute inset-y-px right-px flex'>
+        <Button
+          variant='simpleReverse'
+          className='px-2 text-labelColor hover:text-textColor'
+          onMouseDown={onVisibilityChange ? (e: React.MouseEvent) => e.preventDefault() : undefined}
+          onClick={() => {
+            setShown(!shown);
+            onVisibilityChange?.(!shown);
+          }}
+        >
+          {shown ? 'hide' : 'show'}
+        </Button>
+        {onForgot && (
+          <Button
+            variant='simpleReverse'
+            className='flex items-center pr-2'
+            aria-label='forgot password'
+            onClick={onForgot}
+          >
+            <span className='border-l border-borderColor pl-2'>forgot?</span>
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
@@ -319,8 +343,8 @@ export function TeamSide({
 }
 
 /** `<slug>.beta.lekalo.studio` after an address field. */
-export function baseSuffix(): string {
-  return `.${currentHost().base}`;
+export function basePrefix(): string {
+  return `${currentHost().base}/`;
 }
 
 /** The legal pages live on the root host; a team host (join) links across to it. */
@@ -343,10 +367,11 @@ export function AgreeRow({
   need?: boolean;
 }) {
   return (
-    <div className='flex flex-wrap items-center gap-1'>
+    <div className='lk-agreement flex flex-wrap items-center gap-1'>
       <label htmlFor='agree' className='inline-flex cursor-pointer items-center gap-1.5'>
         <CheckboxCommon
           name='agree'
+          aria-label='agree to terms and privacy policy'
           checked={checked}
           onChange={onChange}
           aria-invalid={(need && !checked) || undefined}
@@ -355,16 +380,14 @@ export function AgreeRow({
         <Text component='span'>agree to</Text>
       </label>
       {(['terms', 'privacy'] as const).map((doc) => (
-        <Button
-          key={doc}
-          asChild
-          variant='underline'
-          className='text-labelColor hover:text-textColor'
-        >
-          <a href={legalHref(doc)} target='_blank' rel='noreferrer'>
-            {doc}
-          </a>
-        </Button>
+        <Fragment key={doc}>
+          {doc === 'privacy' && <span>&amp;</span>}
+          <Button asChild variant='underline' className='text-labelColor hover:text-textColor'>
+            <a href={legalHref(doc)} target='_blank' rel='noreferrer'>
+              {doc}
+            </a>
+          </Button>
+        </Fragment>
       ))}
     </div>
   );
@@ -374,10 +397,12 @@ export function AccountSide({
   title,
   email,
   onLogOut,
+  onProfile,
 }: {
   title: string;
   email: string;
   onLogOut?: () => void;
+  onProfile?: () => void;
 }) {
   return (
     <Section className={cn(SIDE, 'lk-auth-side')}>
@@ -387,6 +412,11 @@ export function AccountSide({
       </div>
       {onLogOut && (
         <div className='lk-auth-actions'>
+          {onProfile && (
+            <Button variant='underline' onClick={onProfile}>
+              my profile
+            </Button>
+          )}
           <Button variant='simpleReverseWithBorder' size='lg' onClick={onLogOut}>
             log out
           </Button>
@@ -403,8 +433,8 @@ export function AwaitingApproval({ slug, email }: { slug: string; email: string 
       <SheetForm title='address'>
         <SheetRow label='address'>
           <Text component='span' className='break-all'>
+            {basePrefix()}
             {slug}
-            {baseSuffix()}
           </Text>
         </SheetRow>
       </SheetForm>

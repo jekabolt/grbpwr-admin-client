@@ -92,6 +92,7 @@ describe('measurements field audit guidance', () => {
 
   it('keeps guidance unit-neutral when the active display unit is inches', () => {
     vi.stubGlobal('window', {
+      location: { hostname: 'localhost', pathname: '/' },
       localStorage: {
         getItem: () => 'in',
         setItem: vi.fn(),

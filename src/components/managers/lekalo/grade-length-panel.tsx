@@ -152,7 +152,7 @@ export function ShirtGradeLengthPanel({
                               {formatted ?? unavailable}
                             </span> : (
                               <button type='button' aria-pressed={active} aria-label={'Preview ' + size + ' on pattern'}
-                                className={valueClass + ' gap-1.5 hover:bg-pageBg focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-highlightColor ' +
+                                className={valueClass + ' gap-1.5 hover:bg-pageBg ' +
                                   (active ? 'bg-pageBg font-semibold underline underline-offset-4' : '')}
                                 onClick={() => onPreview(active ? undefined : size)}>
                                 <span className='size-1.5 shrink-0' style={{ backgroundColor: color(size) }} aria-hidden />

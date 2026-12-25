@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { createContext, ReactNode, useCallback, useContext, useMemo, useState } from 'react';
 import { ViewSwitch } from 'ui';
 
@@ -16,7 +17,7 @@ const MeasurementUnitContext = createContext<{
 
 function storedUnit(): MeasurementUnit {
   try {
-    return window.localStorage.getItem(UNIT_STORAGE_KEY) === 'in' ? 'in' : 'mm';
+    return wsLocal.getItem(UNIT_STORAGE_KEY) === 'in' ? 'in' : 'mm';
   } catch {
     return 'mm';
   }
@@ -27,7 +28,7 @@ export function MeasurementUnitProvider({ children }: { children: ReactNode }) {
   const setUnit = useCallback((next: MeasurementUnit) => {
     setCurrentUnit(next);
     try {
-      window.localStorage.setItem(UNIT_STORAGE_KEY, next);
+      wsLocal.setItem(UNIT_STORAGE_KEY, next);
     } catch {
       // The preference remains active for this tab when storage is unavailable.
     }

@@ -59,9 +59,8 @@ const makeProductBodySchema = (strict: boolean) =>
     topCategoryId: z.string(),
     subCategoryId: z.string().optional(),
     typeId: z.string().optional(),
-    // R1/R9: colour identity is the dictionary color_code (FK Dictionary.colors) — the backend
-    // REQUIRES it on every write (create AND update), so it stays required even for a draft.
-    colorCode: z.string().min(1, 'Color is required'),
+    // The stored dictionary family, read-only here: the server computes it and it is never sent.
+    colorCode: z.string().optional(),
     colorHexOverride: z.string().optional(),
     // Colourway-owned manufacture country. Required only once the colourway is ACTIVE.
     countryOfOrigin: strict ? z.string().min(1, 'Country is required') : z.string(),

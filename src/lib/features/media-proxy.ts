@@ -1,5 +1,3 @@
-import { authHeaders } from 'api/auth-headers';
-
 // The media proxy: the way round a CDN that serves objects without CORS headers.
 // `VITE_MEDIA_PROXY_URL` unset → the legacy same-origin `/media-proxy` (Vercel function / Vite dev
 // middleware); set → the backend file proxy (`https://<api host>/api/files/proxy`). Both want the
@@ -24,7 +22,4 @@ export function mediaProxyUrl(url: string, base: string = mediaProxyBase()): str
   return `${base}?url=${encodeURIComponent(url)}`;
 }
 
-/** Headers for a call through the proxy: the session's auth headers, whichever proxy it is. */
-export function mediaProxyHeaders(): Record<string, string> {
-  return authHeaders();
-}
+export { requestHeaders as mediaProxyHeaders } from 'api/session';

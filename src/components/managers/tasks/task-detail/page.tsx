@@ -29,6 +29,7 @@ import {
   TooltipProvider,
 } from 'ui';
 import { TaskMediaAnnotations, TaskPriority, TaskStatus, TaskStatusChange } from '../api/types';
+import { personTag, usePeopleDirectory } from 'components/people/directory';
 import { AvatarStack } from '../components/avatar-stack';
 import { LinkChip } from '../components/link-chip';
 import { TaskChecklist } from '../components/task-checklist';
@@ -175,6 +176,7 @@ export function TaskDetail() {
   const byTicker = useTaskIdByTicker(tickerRef);
   const numId = refId ?? byTicker.data;
 
+  const { who } = usePeopleDirectory();
   const { account, canWrite: canWriteSection } = usePermissions();
   const canWrite = canWriteSection(SECTION.tasks);
 
@@ -594,9 +596,9 @@ export function TaskDetail() {
       <Text
         size='control'
         component='span'
-        className={cn('uppercase', !t.assignees.length && 'text-labelColor')}
+        className={cn(t.assignees.length ? 'normal-case' : 'uppercase text-labelColor')}
       >
-        {t.assignees.join(', ') || 'unassigned'}
+        {t.assignees.map((n) => personTag(who(n))).join(', ') || 'unassigned'}
       </Text>
     </span>
   );

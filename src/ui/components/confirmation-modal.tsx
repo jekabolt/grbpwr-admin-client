@@ -236,12 +236,12 @@ export function ConfirmationModal({
               {children}
               {typeToConfirm && (
                 <div className='mt-2.5'>
-                  <Text size='micro' variant='label' tracking='label' className='uppercase'>
-                    type {typeToConfirm} to confirm
-                  </Text>
                   <Input
                     name='confirm-guard'
                     value={typed}
+                    placeholder={`type ${typeToConfirm}`}
+                    aria-label={`type ${typeToConfirm}`}
+                    title={`type ${typeToConfirm}`}
                     autoComplete='off'
                     onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTyped(e.target.value)}
                   />

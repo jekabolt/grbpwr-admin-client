@@ -2,7 +2,7 @@
 // task and marks itself read.
 import type { TaskInboxItem } from 'api/proto-http/admin';
 import { agoWord, daysFrom, toDate } from 'components/home/model';
-import { usePeopleDirectory } from 'components/people/directory';
+import { personTag, usePeopleDirectory } from 'components/people/directory';
 import { cn } from 'lib/utility';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -29,12 +29,12 @@ function InboxLine({ item, now, onOpen }: { item: TaskInboxItem; now: Date; onOp
       onClick={onOpen}
       className='group grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-start gap-x-2.5 border-t border-hairline py-2 text-textColor first:border-t-0'
     >
-      <Avatar name={actor.label} src={actor.avatarUrl} size={20} />
+      <Avatar name={actor.label} identity={actor.handle} src={actor.avatarUrl} size={20} />
       <span className='flex min-w-0 flex-col gap-0.5'>
         <span className={cn('flex min-w-0 items-center gap-1.5', unread && 'font-bold')}>
           {unread && <span aria-label='unread' className='size-1.5 shrink-0 bg-warning' />}
           <span className='min-w-0 truncate'>
-            {actor.label} {inboxWhat(item)}
+            {personTag(actor)} {inboxWhat(item)}
           </span>
         </span>
         <span className='min-w-0 truncate group-hover:underline group-hover:underline-offset-2'>
@@ -54,7 +54,7 @@ function InboxLine({ item, now, onOpen }: { item: TaskInboxItem; now: Date; onOp
   );
 }
 
-export function InboxPage() {
+export function InboxFeed() {
   const { data, isLoading } = useInbox();
   const read = useReadInbox();
   const [filter, setFilter] = useState<Filter>('all');
@@ -76,62 +76,68 @@ export function InboxPage() {
   })).filter((g) => g.lines.length > 0);
 
   return (
+    <Section>
+      <div className='mb-2 flex flex-wrap items-center gap-x-4 gap-y-1'>
+        <ViewSwitch<Filter>
+          label='filter'
+          quiet
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: 'all', label: 'all' },
+            { value: 'unread', label: unread ? `unread ${unread}` : 'unread' },
+            { value: 'mentions', label: mentions ? `mentions ${mentions}` : 'mentions' },
+          ]}
+        />
+        {unread > 0 && (
+          <Button
+            type='button'
+            variant='underline'
+            size='xs'
+            className='ml-auto'
+            disabled={read.isPending}
+            onClick={() => read.mutate({ all: true })}
+          >
+            all read
+          </Button>
+        )}
+      </div>
+      {isLoading ? (
+        <Loader />
+      ) : groups.length === 0 ? (
+        <EmptyCell />
+      ) : (
+        groups.map((g) => (
+          <div key={g.word}>
+            <Text size='micro' variant='label' component='p' className='mt-3 mb-0.5'>
+              {g.word}
+            </Text>
+            {g.lines.map((item) => (
+              <InboxLine
+                key={`${item.kind}-${item.id}`}
+                item={item}
+                now={now}
+                onOpen={() => {
+                  if (!item.read) read.mutate({ items: [item] });
+                }}
+              />
+            ))}
+          </div>
+        ))
+      )}
+    </Section>
+  );
+}
+
+export function InboxPage() {
+  return (
     <SectionStack>
       <div className='border-b border-borderColor pb-3'>
         <Text component='h1' size='large'>
           inbox
         </Text>
       </div>
-      <Section>
-        <div className='mb-2 flex flex-wrap items-center gap-x-4 gap-y-1'>
-          <ViewSwitch<Filter>
-            label='filter'
-            quiet
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { value: 'all', label: 'all' },
-              { value: 'unread', label: unread ? `unread ${unread}` : 'unread' },
-              { value: 'mentions', label: mentions ? `mentions ${mentions}` : 'mentions' },
-            ]}
-          />
-          {unread > 0 && (
-            <Button
-              type='button'
-              variant='underline'
-              size='xs'
-              className='ml-auto'
-              disabled={read.isPending}
-              onClick={() => read.mutate({ all: true })}
-            >
-              all read
-            </Button>
-          )}
-        </div>
-        {isLoading ? (
-          <Loader />
-        ) : groups.length === 0 ? (
-          <EmptyCell />
-        ) : (
-          groups.map((g) => (
-            <div key={g.word}>
-              <Text size='micro' variant='label' component='p' className='mt-3 mb-0.5'>
-                {g.word}
-              </Text>
-              {g.lines.map((item) => (
-                <InboxLine
-                  key={`${item.kind}-${item.id}`}
-                  item={item}
-                  now={now}
-                  onOpen={() => {
-                    if (!item.read) read.mutate({ items: [item] });
-                  }}
-                />
-              ))}
-            </div>
-          ))
-        )}
-      </Section>
+      <InboxFeed />
     </SectionStack>
   );
 }

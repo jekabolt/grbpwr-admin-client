@@ -1,0 +1,177 @@
+.lk-preview .lp-document.lp-tailor {
+  padding-block: clamp(32px, 5svh, 64px);
+  color: var(--lk-white);
+  background: var(--lk-highlight);
+}
+.lp-tailor-inner {
+  margin-inline: auto;
+  /* The 540 × 480 pattern shares a row with the shirt. Reserve enough
+     height for the header, intro and prompt when following #fitting. */
+  max-width: clamp(740px, calc(225svh - 792px), 1120px);
+}
+.lk-preview .lp-tailor .lp-intro {
+  align-items: center;
+  margin-bottom: var(--lk-gutter);
+}
+.lk-preview .lp-tailor .lp-intro h2 {
+  max-width: 24ch;
+  flex-basis: 21ch;
+}
+.lp-tailor-board {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  color: var(--lk-ink);
+}
+.lp-tailor-pattern svg {
+  display: block;
+  width: 100%;
+}
+.lp-tailor-pattern text {
+  text-anchor: middle;
+  fill: currentColor;
+  font: 400 16px var(--lk-font);
+}
+.lp-tailor-pattern .lp-folds {
+  opacity: 0.64;
+}
+.lp-tailor-pattern .lk-cut-outline[data-focus='true'] {
+  fill: #cec6ff;
+}
+.lp-tailor-pattern .lp-notch {
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.lp-pocket-piece {
+  animation: lp-pocket-in 360ms ease-out both;
+}
+@keyframes lp-pocket-in {
+  from {
+    opacity: 0;
+    transform: translateY(-13px);
+  }
+}
+.lp-tailor-shirt {
+  background: var(--lk-ground);
+  color: var(--lk-white);
+  position: relative;
+  min-width: 0;
+}
+.lp-tailor-shirt canvas,
+.lp-tailor-shirt svg {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+}
+.lp-tailor-shirt canvas {
+  cursor: grab;
+  touch-action: pan-y pinch-zoom;
+}
+.lp-tailor-shirt canvas:active {
+  cursor: grabbing;
+}
+.lp-tailor-chat {
+  grid-column: 1/-1;
+  background: var(--lk-white);
+  /* Two command/result pairs and the next prompt. */
+  min-height: calc(5lh + 28px);
+  padding: 12px 16px 0;
+}
+.lp-tailor-turn {
+  margin-bottom: 8px;
+  padding-left: 2ch;
+}
+.lp-tailor-turn > div:first-child {
+  text-indent: -2ch;
+}
+.lp-tailor-status {
+  color: var(--lk-label);
+}
+.lp-tailor-status summary {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  width: fit-content;
+  list-style: none;
+  cursor: pointer;
+}
+.lp-tailor-status summary::-webkit-details-marker {
+  display: none;
+}
+.lp-tailor-status details[open] svg {
+  transform: rotate(90deg);
+}
+.lp-tailor-request::after {
+  content: '\00a0';
+  background: currentColor;
+  animation: lp-tailor-blink 1s steps(1, end) infinite;
+}
+@keyframes lp-tailor-blink {
+  50% {
+    opacity: 0;
+  }
+}
+.lp-tailor-history {
+  grid-column: 1/-1;
+  display: flex;
+  gap: 22px;
+  background: var(--lk-white);
+  padding: 0 16px 4px;
+}
+.lp-tailor-history button {
+  touch-action: manipulation;
+  min-height: 44px;
+  min-width: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.lp-tailor-history button:nth-child(2) svg {
+  transform: scaleX(-1);
+}
+.lp-tailor-history button:nth-child(3) {
+  margin-left: auto;
+}
+.lk-site .lp-tailor-history button:disabled {
+  text-decoration: none;
+  cursor: default;
+}
+.lp-tailor-board[data-paused='true'] .lp-pocket-piece {
+  animation-play-state: paused;
+}
+.lp-tailor-board[data-paused='true'] .lp-tailor-request::after {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp-tailor-request::after {
+    animation-duration: 1.6s;
+    animation-timing-function: ease-in-out;
+  }
+  .lp-pocket-piece {
+    animation: none;
+  }
+}
+@container (max-width: 640px) {
+  .lk-preview .lp-tailor .lp-intro {
+    gap: var(--lk-stack);
+  }
+  .lk-preview .lp-tailor .lp-intro h2 {
+    max-width: none;
+  }
+  .lp-tailor-board {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: clamp(300px, calc(60svh - 158px), 440px);
+    margin-inline: auto;
+  }
+  .lp-tailor-shirt {
+    aspect-ratio: 1.3;
+  }
+  .lp-tailor-chat {
+    min-height: calc(6lh + 26px);
+    padding: 10px 10px 0;
+  }
+  .lp-tailor-history {
+    padding-inline: 10px;
+  }
+}

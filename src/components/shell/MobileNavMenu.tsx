@@ -10,16 +10,13 @@ import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Button, Close, Text } from 'ui';
 
-export function MobileNavMenu() {
-  const [open, setOpen] = useState(false);
-  const { canSee, account } = usePermissions();
-  const { pathname } = useLocation();
-
+export function useMobileGroups() {
+  const { canSee } = usePermissions();
   // Same grouped source and same filter as desktop: drop unreadable items and, for a non-super
   // account, super-only ones; then drop empty groups.
   const team = currentHost().kind === 'team';
   // A team host: `workspace` closes the admin group (wave «teams»), words as written.
-  const groups = [...NAV_GROUPS, ADMIN_GROUP]
+  return [...NAV_GROUPS, ADMIN_GROUP]
     .map((group) => ({
       ...group,
       items: [
@@ -33,6 +30,15 @@ export function MobileNavMenu() {
       ],
     }))
     .filter((group) => group.items.length > 0);
+}
+
+export function MobileNavMenu() {
+  const [open, setOpen] = useState(false);
+  const { account } = usePermissions();
+  const { pathname } = useLocation();
+
+  const team = currentHost().kind === 'team';
+  const groups = useMobileGroups();
   const tile = (active: boolean) =>
     cn(
       'flex min-h-12 items-center justify-center border border-borderColor px-2 py-3 text-center leading-tight transition-colors active:opacity-80',

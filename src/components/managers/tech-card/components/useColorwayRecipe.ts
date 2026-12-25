@@ -68,7 +68,6 @@ export function recipeSaveErrorMessage(e: unknown): string {
  * своим типом значило бы завести второе описание того же ключа, расходящееся молча.
  */
 export type CreateColorwayInput = {
-  colorCode: string;
   development?: common_ColorwayDevelopmentInsert;
 };
 
@@ -78,11 +77,11 @@ export type CreateColorwayInput = {
 // (media/prices/tags/translations) is filled in later from the product manager — so the recipe
 // editor list below refreshes with the new colourway immediately. Field shape mirrors
 // buildColorwayWrite (product/components/utils): every CreateColorwayRequest key must be present
-// (even if undefined) to satisfy the generated type; colorCode is the sole required value.
+// (even if undefined) to satisfy the generated type; the name is the sole required colour fact.
 export function useCreateColorway(techCardId: number) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ colorCode, development }: CreateColorwayInput) =>
+    mutationFn: ({ development }: CreateColorwayInput) =>
       adminService.CreateColorway({
         styleId: techCardId,
         merchandising: {
@@ -90,7 +89,8 @@ export function useCreateColorway(techCardId: number) {
           colorHexOverride: undefined,
           salePercentage: undefined,
           minTier: 0,
-          colorCode,
+          // Семейство не шлём: сервер подбирает его сам по главному образцу.
+          colorCode: undefined,
           dictionaryColor: undefined,
           countryCode: undefined,
           skuColorToken: undefined,

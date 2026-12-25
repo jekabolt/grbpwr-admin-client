@@ -462,7 +462,7 @@ export type SplitCut = ReturnType<typeof useSplitCut>;
  * которые объявляет файл), поэтому две оставшиеся правки не должны спорить с картинкой.
  */
 export const SPLIT_QUIET =
-  'cursor-pointer text-micro uppercase tracking-label text-labelColor hover:text-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor';
+  'cursor-pointer text-micro uppercase tracking-label text-labelColor hover:text-textColor';
 
 /** `+ side` and `reset` — `+ side` only where a second frame means something (not in crop mode). */
 export function SplitQuietActions({ cut, children }: { cut: SplitCut; children?: ReactNode }) {
@@ -554,7 +554,6 @@ export function SplitStage({
               }}
               className={cn(
                 'group absolute cursor-move border border-textColor',
-                'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor',
                 named ? '' : 'border-dashed',
               )}
               style={{
@@ -580,7 +579,6 @@ export function SplitStage({
                   onPointerDown={(event) => event.stopPropagation()}
                   className={cn(
                     'absolute left-0 top-0 z-10 inline-flex px-1.5 py-0.5 text-micro uppercase tracking-label',
-                    'has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-textColor',
                     chipTone,
                   )}
                 >

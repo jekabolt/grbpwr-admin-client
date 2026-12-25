@@ -1,31 +1,26 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { authService, signOutDevice } from 'api/api';
 import { deviceGeneration, readAuthToken, writeAuthToken } from 'api/auth-headers';
-import type { ListMyTeamsResponse, TeamRef } from 'api/proto-http/auth';
+import type { ListMyTeamsResponse } from 'api/proto-http/auth';
 import { isTokenExpired } from 'components/login/protectedRoute';
 import { EntryPage } from 'components/public-site/entry-page';
-import { goToUrl } from 'lib/host';
+import { goToUrl, teamUrl } from 'lib/host';
 import { type ChangeEvent, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { AddDoor, Loader, Text, Tile, Tiles } from 'ui';
+import { Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
+import { Button, Loader, Section } from 'ui';
 
 import { AddressField, useSlugCheck } from './address';
-import { clearHash, errMessage, errStatus, hashParamFrom } from './api-error';
-import { isFullSignIn, isLimitedRoot, keptRoot, markLimitedRoot, rememberRootNext } from './bridge';
-import {
-  COOKIES_REQUIRED,
-  handoffTarget,
-  isNoCookies,
-  requireHandshake,
-  takeHandshake,
-  takeProviderStart,
-} from './handshake';
-import { lastTeam, markFreshSignIn, openableTeam, takeFreshSignIn } from './last-team';
+import { clearHash, errMessage, errStatus } from './api-error';
+import { takeProviderStart } from './handshake';
+import { keptRoot } from './verify';
+import { cancelPath, lastTeam, destination } from './last-team';
 import { isBadLogo, type PickedLogo } from './logo';
-import { LogoStep, TeamMark } from './logo-step';
+import { LogoStep } from './logo-step';
+import { useGuest, WorkspaceMascot } from './password-mascot';
+import { invitePath } from './root-next';
+import { WORKSPACE_PRESS, WorkspaceRows } from './workspace-rows';
 import { oauthErrorWord, parseOAuthFragment } from './oauth';
 import {
-  AccountSide,
   AgreeRow,
   AuthSheet,
   RootSide,
@@ -39,10 +34,6 @@ import {
 import { createError } from './signup';
 import { slugify } from './slug';
 import { useBrandDraft } from './use-brand-draft';
-
-// The signed-in root (fix mockup `teams · tiles`, `no team yet · list`, `new team · fixed`): the
-// person's teams as tiles, each opened through the hand-off; the `new team` door; `log out` in
-// the side. The root token stays (30 days, spec O §5).
 
 export const MY_TEAMS_KEY = ['auth', 'my-teams'] as const;
 
@@ -61,16 +52,18 @@ function useRootErrors(session: RootSession) {
   };
 }
 
-function useMyTeams(session: RootSession) {
+function useMyTeams(session: RootSession, watch = false) {
   const ended = useRootErrors(session);
   const q = useQuery({
     queryKey: MY_TEAMS_KEY,
     queryFn: () => authService.ListMyTeams({}),
     retry: false,
     staleTime: 0,
-    // a team still being prepared turns openable on its own
+    // Refresh approval and provisioning states while the chooser is open.
     refetchInterval: (query) =>
-      query.state.data?.teams?.some((t) => !t.awaitingApproval && !t.ready) ? 15_000 : false,
+      watch && query.state.data?.teams?.some((t) => t.awaitingApproval || !t.ready)
+        ? 15_000
+        : false,
   });
   useEffect(() => {
     if (q.error) ended(q.error);
@@ -79,111 +72,109 @@ function useMyTeams(session: RootSession) {
 }
 
 function useLogOut(session: RootSession) {
-  const queryClient = useQueryClient();
-  // `log out` is this device's, the same as a team's (api.ts signOutDevice)
   return async () => {
     await signOutDevice();
-    queryClient.removeQueries({ queryKey: MY_TEAMS_KEY });
     session.out('/');
   };
 }
 
-/**
- * One team: its square, name, and role — or `awaiting approval` / `preparing` (its database is not
- * ready yet), greyed and not openable.
- */
-function TeamTile({ team, busy, onOpen }: { team: TeamRef; busy: boolean; onOpen: () => void }) {
-  const name = team.name || team.slug || '';
-  const media = <TeamMark src={team.logoUrl || undefined} size='tile' />;
-  if (team.awaitingApproval || !team.ready)
-    return (
-      <Tile
-        lowercase
-        media={media}
-        name={
-          <Text variant='label' component='span' className='block truncate'>
-            {name}
-          </Text>
-        }
-        sub={team.awaitingApproval ? 'awaiting approval' : 'preparing'}
-        title={name}
-      />
-    );
-  return (
-    <Tile
-      lowercase
-      media={media}
-      name={name}
-      sub={team.role || undefined}
-      title={name}
-      onClick={busy ? undefined : onOpen}
-    />
-  );
-}
+const choiceRow = 'flex min-h-11 w-full min-w-0 items-center gap-3 px-2 py-1 text-left';
 
 export function MyTeams({ session }: { session: RootSession }) {
   const navigate = useNavigate();
-  const ended = useRootErrors(session);
   const logOut = useLogOut(session);
-  const { data, isPending } = useMyTeams(session);
+  const { data, isPending, isFetchedAfterMount, isError, refetch } = useMyTeams(session, true);
   const [opening, setOpening] = useState('');
-  const [note, setNote] = useState('');
-  // a sign-in a moment ago goes straight to the last team (last-team.ts)
-  const [auto, setAuto] = useState(takeFreshSignIn);
+  const created = useLocation().state?.created || '';
   const teams = data?.teams ?? [];
-  const straight = auto && data ? openableTeam(teams, lastTeam()) : '';
-
-  const open = async (slug: string) => {
-    if (opening) return;
-    setOpening(slug);
-    setNote('');
-    try {
-      const hs = await requireHandshake();
-      const r = await authService.IssueHandoff({ teamSlug: slug, challenge: hs.challenge });
-      goToUrl(handoffTarget(slug, r, hs));
-    } catch (e) {
-      setOpening('');
-      setAuto(false);
-      if (isNoCookies(e)) setNote(COOKIES_REQUIRED);
-      else if (!ended(e)) setNote('try again');
-    }
-  };
+  const invites = data?.invites ?? [];
+  // A return from a profile or invite can have a cached, outdated membership list.
+  const loading = isPending || !isFetchedAfterMount;
+  const straight = loading || isError ? '' : destination(teams, created, lastTeam());
+  const waiting = teams.length === 1 && (teams[0].awaitingApproval || !teams[0].ready);
   useEffect(() => {
-    if (straight) void open(straight);
-  }, [straight]); // eslint-disable-line react-hooks/exhaustive-deps
+    document.title = 'workspaces | Lekalo Studio';
+    window.scrollTo(0, 0);
+  }, []);
+  useEffect(() => {
+    if (straight) goToUrl(teamUrl(straight), { replace: true });
+  }, [straight]);
+
+  if (straight || loading)
+    return (
+      <main className='min-h-dvh bg-pageBg'>
+        <Loader />
+      </main>
+    );
+  if (!isError && data?.canCreateTeam !== false && !teams.length && !invites.length)
+    return <Navigate to='/new' replace />;
 
   return (
-    <AuthSheet
-      side={
-        <AccountSide title='workspaces' email={data?.email ?? ''} onLogOut={() => void logOut()} />
-      }
-    >
-      <SheetForm title='workspaces' note={note}>
-        {isPending || straight ? (
-          <div className='flex justify-center py-6'>
-            <Loader />
-          </div>
-        ) : teams.length === 0 ? (
-          <SheetFoot>
-            <SheetSubmit onClick={() => navigate('/new')}>new workspace</SheetSubmit>
-          </SheetFoot>
-        ) : (
-          <Tiles min={100} className='auto-rows-fr'>
-            {teams.map((t) => (
-              <TeamTile
-                key={t.slug}
-                team={t}
-                busy={!!opening}
-                onOpen={() => void open(t.slug ?? '')}
+    <main className='grid min-h-dvh place-items-center bg-pageBg px-3 py-6'>
+      <Section
+        className='w-full min-w-0 max-w-sm'
+        title='workspaces'
+        headerClassName='[&_*]:normal-case'
+      >
+        <div aria-busy={!!opening} aria-live='polite'>
+          {isError ? (
+            <div className={choiceRow}>
+              <span className='flex-1'>couldn’t load workspaces</span>
+              <Button variant='underline' onClick={() => void refetch()}>
+                retry
+              </Button>
+            </div>
+          ) : (
+            <>
+              <WorkspaceRows
+                teams={teams}
+                invites={invites}
+                className={choiceRow}
+                details
+                opening={opening}
+                onOpen={(slug) => {
+                  setOpening(slug);
+                  goToUrl(teamUrl(slug), { replace: true });
+                }}
+                onInvite={(slug) => navigate(invitePath(slug))}
               />
-            ))}
-            <AddDoor shape='tile' lowercase className='h-full' onClick={() => navigate('/new')}>
-              new workspace
-            </AddDoor>
-          </Tiles>
-        )}
-      </SheetForm>
-    </AuthSheet>
+              {waiting && (
+                <p className='px-2 pb-2 text-labelColor'>
+                  This workspace will open automatically when it’s ready.
+                </p>
+              )}
+              {!teams.length && !invites.length && <p className={choiceRow}>no workspaces yet</p>}
+              {data?.canCreateTeam !== false && (
+                <Link to='/new' className={`${choiceRow} ${WORKSPACE_PRESS}`}>
+                  <span aria-hidden className='w-5 text-center'>
+                    +
+                  </span>
+                  new workspace
+                </Link>
+              )}
+            </>
+          )}
+        </div>
+        <div className='flex items-center justify-between gap-2 border-t border-hairline pt-2'>
+          <Link
+            to='/me'
+            className={`flex min-h-11 min-w-0 flex-col justify-center px-2 ${WORKSPACE_PRESS}`}
+          >
+            <span>my profile</span>
+            {data?.email && (
+              <span className='truncate text-micro text-labelColor'>{data.email}</span>
+            )}
+          </Link>
+          <Button
+            variant='simpleReverse'
+            className={`min-h-11 shrink-0 px-2 ${WORKSPACE_PRESS}`}
+            onClick={() => void logOut()}
+          >
+            log out
+          </Button>
+        </div>
+      </Section>
+    </main>
   );
 }
 
@@ -204,6 +195,7 @@ export function NewTeam({ session }: { session: RootSession }) {
   const ended = useRootErrors(session);
   const logOut = useLogOut(session);
   const { data } = useMyTeams(session);
+  const guest = useGuest();
   const [step, setStep] = useState<'form' | 'logo'>('form');
   const [draft, setDraft] = useState<NewDraft>({
     team: '',
@@ -213,31 +205,26 @@ export function NewTeam({ session }: { session: RootSession }) {
   });
   const [logo, setLogo] = useState<PickedLogo | null>(null);
   const [bad, setBad] = useState(false);
-  const brand = useBrandDraft();
+  const brand = useBrandDraft(draft.team);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const termsNeeded = !!data?.termsNeeded;
-  const first = !!data && (data.teams ?? []).length === 0;
+  const first = !!data && !data.teams?.length && !data.invites?.length;
+  const accountAction = first ? (
+    <SheetLink onClick={() => void logOut()}>log out</SheetLink>
+  ) : undefined;
   const slug = draft.edited ? draft.address : slugify(draft.team);
   const check = useSlugCheck(slug, draft.team.trim());
   const set = (patch: Partial<NewDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const ready =
     check.status === 'free' && !!draft.team.trim() && (!termsNeeded || draft.agreed) && !!data;
 
-  // a root opened from a team's `teams` cannot create one: the site's own log in, then back here
-  const fullSignIn = () => {
-    rememberRootNext('/new');
-    session.out('/login');
-  };
-  useEffect(() => {
-    if (isLimitedRoot(readAuthToken())) fullSignIn();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
+  const search = useLocation().search;
   const send = async () => {
     if (busy) return;
     setError('');
     if (!brand.check()) {
-      setError('check fields');
+      setError('check brand name');
       return;
     }
     setBusy(true);
@@ -262,14 +249,13 @@ export function NewTeam({ session }: { session: RootSession }) {
         );
       }
       void queryClient.invalidateQueries({ queryKey: MY_TEAMS_KEY });
-      navigate('/', { replace: true });
+      navigate('/', { replace: true, state: { created: team?.slug || slug } });
     } catch (e) {
       setBusy(false);
       if (ended(e)) return;
-      if (isFullSignIn(e)) return fullSignIn();
       const msg = errMessage(e);
       if (isBadLogo(msg)) setBad(true);
-      else setError(brand.refused(msg) ? 'check fields' : createError(e));
+      else setError(brand.refused(msg) ? 'check brand name' : createError(e));
     }
   };
 
@@ -278,37 +264,34 @@ export function NewTeam({ session }: { session: RootSession }) {
       <EntryPage
         mode='new'
         title='workspace profile'
-        accountAction={
-          first ? <SheetLink onClick={() => void logOut()}>log out</SheetLink> : undefined
-        }
+        mascot={<WorkspaceMascot guest={guest} />}
+        onBack={() => {
+          setError('');
+          setStep('form');
+        }}
       >
         <LogoStep
           logo={logo}
           onLogo={setLogo}
           bad={bad}
           onBad={setBad}
-          brand={brand.brand}
-          onBrand={brand.set}
+          brandName={brand.name}
+          onBrandName={brand.set}
           invalid={brand.invalid}
           busy={busy}
           note={error}
-          onBack={() => {
-            setError('');
-            setStep('form');
-          }}
           onSend={() => void send()}
         />
       </EntryPage>
     );
 
   return (
-    <EntryPage mode='new'>
+    <EntryPage mode='new' firstWorkspace={first} accountAction={accountAction}>
       <SheetForm
         note={error}
         onSubmit={() => {
           if (!ready) return;
           setError('');
-          brand.prefill(draft.team.trim());
           setStep('logo');
         }}
       >
@@ -331,7 +314,11 @@ export function NewTeam({ session }: { session: RootSession }) {
             termsNeeded ? (
               <AgreeRow checked={draft.agreed} onChange={(v) => set({ agreed: v })} />
             ) : (
-              <SheetLink onClick={() => navigate('/')}>cancel</SheetLink>
+              <SheetLink
+                onClick={() => window.location.replace(first ? '/overview' : cancelPath(search))}
+              >
+                cancel
+              </SheetLink>
             )
           }
         >
@@ -350,18 +337,8 @@ type Exchanged =
 /** The code is single use: one exchange per page load, whatever React re-runs. */
 let exchange: Promise<Exchanged> | null = null;
 
-/**
- * `hs`: the hand-shake named next to a code from a team host (handshake.ts): spent only with this
- * browser's cookie. No `hs`: a provider's return, spent only with the verifier of the provider
- * start this browser made (takeProviderStart; the server bound the code to its challenge), and
- * never over another person's live session (bridge.ts keptRoot). Any return ends the provider
- * attempt (success, error, cancel). Without a verifier nothing is spent and a live session stays.
- */
-async function exchangeOnce(
-  back: ReturnType<typeof parseOAuthFragment>,
-  hs: string,
-): Promise<Exchanged> {
-  const verifier = hs ? takeHandshake(hs) : takeProviderStart();
+async function exchangeOnce(back: ReturnType<typeof parseOAuthFragment>): Promise<Exchanged> {
+  const verifier = takeProviderStart();
   if (!back) return { kind: 'error', note: 'link expired' };
   if (!('code' in back)) return { kind: 'error', note: oauthErrorWord(back.error) };
   const stored = readAuthToken();
@@ -371,41 +348,28 @@ async function exchangeOnce(
     const gen = deviceGeneration();
     const r = await authService.ExchangeSignInCode({ code: back.code, verifier });
     if (!r.token) return { kind: 'error', note: 'link expired' };
-    const kept = keptRoot(stored, r.token, !!hs);
+    const kept = keptRoot(stored, r.token);
     if (kept === 'other') return { kind: 'list' };
     if (kept === 'fresh') {
       // the device logged out while the code was on its way: no log in, the person signs in again
       if (!writeAuthToken(r.token, gen)) return { kind: 'list' };
-      if (hs) markLimitedRoot(r.token);
-      else markFreshSignIn();
     }
     const enter = r.enterTeamSlug;
     if (!enter) return { kind: 'list' };
-    // an invite accepted with a provider: straight into that team
-    const next = await requireHandshake();
-    const h = await authService.IssueHandoff({ teamSlug: enter, challenge: next.challenge });
-    return {
-      kind: 'enter',
-      url: handoffTarget(enter, h, next),
-    };
-  } catch (e) {
-    return { kind: 'error', note: isNoCookies(e) ? COOKIES_REQUIRED : 'link expired' };
+    return { kind: 'enter', url: teamUrl(enter) };
+  } catch {
+    return { kind: 'error', note: 'link expired' };
   }
 }
 
-/**
- * `/auth/oauth#code=…` or `#error=<key>`: the one page every provider sign-in returns to, and the
- * one `teams` of a team host opens (`&hs=`). The fragment is read once and wiped at once.
- */
 export function OAuthReturn({ onSignedIn }: { onSignedIn: () => void }) {
   const navigate = useNavigate();
 
   useEffect(() => {
     if (!exchange) {
       const back = parseOAuthFragment(window.location.hash);
-      const hs = hashParamFrom(window.location.hash, 'hs');
       clearHash();
-      exchange = exchangeOnce(back, hs);
+      exchange = exchangeOnce(back);
     }
     let live = true;
     void exchange.then((r) => {

@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { z } from 'zod';
 import assembly from './assembly.json';
 import { shirtWorkspaceIdentity, type ShirtFixture } from './fixture';
@@ -38,7 +39,7 @@ export const shirtCalloutsKey = (fixture: ShirtFixture) =>
   `lekalo:shirt-callouts:1:${shirtWorkspaceIdentity(fixture)}`;
 export function readShirtCallouts(fixture: ShirtFixture): ShirtCallout[] | undefined {
   try {
-    const stored = localStorage.getItem(shirtCalloutsKey(fixture));
+    const stored = wsLocal.getItem(shirtCalloutsKey(fixture));
     return stored === null ? undefined : shirtCalloutsSchema.parse(JSON.parse(stored));
   } catch {
     return undefined;

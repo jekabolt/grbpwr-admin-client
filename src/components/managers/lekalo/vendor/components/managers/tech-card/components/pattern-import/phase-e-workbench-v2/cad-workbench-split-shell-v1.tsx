@@ -1006,7 +1006,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
               <Button
                 type='button'
                 variant='default'
-                className='group relative z-10 w-px shrink-0 cursor-col-resize bg-borderColor before:absolute before:-inset-x-2 before:inset-y-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor'
+                className='group relative z-10 w-px shrink-0 cursor-col-resize bg-borderColor before:absolute before:-inset-x-2 before:inset-y-0'
                 role='separator'
                 aria-label='Resize 2D and mannequin zones'
                 aria-orientation='vertical'
@@ -1068,7 +1068,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
               <Button
                 type='button'
                 variant='default'
-                className='group relative z-10 w-px shrink-0 cursor-col-resize bg-borderColor before:absolute before:-inset-x-2 before:inset-y-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor'
+                className='group relative z-10 w-px shrink-0 cursor-col-resize bg-borderColor before:absolute before:-inset-x-2 before:inset-y-0'
                 aria-label='Resize Assembly Order window'
                 aria-orientation='vertical'
                 onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) =>
@@ -1173,7 +1173,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
                   <Button
                     type='button'
                     variant='default'
-                    className='ml-2 flex min-h-8 shrink-0 cursor-move items-center border-b border-borderColor bg-pageBg px-2 text-left text-micro font-bold uppercase focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor'
+                    className='ml-2 flex min-h-8 shrink-0 cursor-move items-center border-b border-borderColor bg-pageBg px-2 text-left text-micro font-bold uppercase'
                     aria-label='Move floating Assembly Order window'
                     onPointerDown={beginFloatingMove}
                     onPointerMove={moveDrag}
@@ -1218,7 +1218,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
               aria-valuemin={320} aria-valuemax={workspaceOverlaySize.maximum}
               aria-valuenow={workspaceOverlaySize.measured}
               title='Drag to resize Tech Pack'
-              className='group relative z-20 hidden w-1 shrink-0 cursor-col-resize bg-borderColor before:absolute before:-inset-x-2 before:inset-y-0 focus-visible:outline-2 @min-[63rem]:block'
+              className='group relative z-20 hidden w-1 shrink-0 cursor-col-resize bg-borderColor before:absolute before:-inset-x-2 before:inset-y-0 @min-[63rem]:block'
               onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) => beginDrag('workspace-overlay', event)}
               onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}
               onLostPointerCapture={clearLostPointerCapture}

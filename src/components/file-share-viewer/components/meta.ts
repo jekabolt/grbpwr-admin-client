@@ -9,6 +9,7 @@
 // там сделана специально — по разнице ответов иначе можно было бы перебором узнать, что файл
 // существует. Поэтому и здесь ровно два отказа: «ссылка не работает» (ответил сервер) и «нет
 // связи» (fetch не долетел — это НЕ приговор ссылке, повтор имеет смысл).
+import { isTrustedFileUrl } from 'lib/features/trusted-file-url';
 
 /** Ответ `?mode=json`. Поля ровно те, что кодирует `Service.ServeFile`, и ни одного лишнего. */
 export type ShareMeta = {
@@ -85,13 +86,13 @@ export function downloadEndpoint(token: string): string {
 }
 
 /**
- * Ссылка приехала С СЕРВЕРА, но уезжает в DOM (`<img src>`), поэтому схема проверяется здесь, а
- * не принимается на веру. Сегодня подделать её некому — её собирает бакет; пустой PublicBaseURL,
- * однако, дал бы ОТНОСИТЕЛЬНЫЙ адрес, который catch-all rewrite превратит в index.html внутри
- * картинки. Заодно это навсегда закрывает `javascript:` и `data:` как класс.
+ * Ссылка приехала С СЕРВЕРА, но уезжает в DOM (`<img src>`), поэтому схема и точный файловый хост
+ * проверяются здесь, а не принимаются на веру. Пустой PublicBaseURL дал бы ОТНОСИТЕЛЬНЫЙ адрес,
+ * который catch-all rewrite превратит в index.html внутри картинки. Заодно это навсегда закрывает
+ * `javascript:`, `data:` и похожий на доверенный хост как классы.
  */
 export function isSafeObjectUrl(url?: string): boolean {
-  return /^https?:\/\//i.test((url ?? '').trim());
+  return isTrustedFileUrl(url);
 }
 
 export async function fetchShareMeta(token: string): Promise<ShareState> {

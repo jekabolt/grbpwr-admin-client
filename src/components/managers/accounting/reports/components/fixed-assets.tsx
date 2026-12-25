@@ -289,7 +289,7 @@ function AddFixedAssetModal({
       <div className='min-w-[min(90vw,24rem)]'>
         <Form {...form}>
           <div className='flex flex-col gap-4'>
-            <InputField name='name' label='name' placeholder='e.g. Sewing machine' autoFocus />
+            <InputField name='name' label='name' autoFocus />
             <DecimalField
               name='cost'
               label='cost (base currency)'

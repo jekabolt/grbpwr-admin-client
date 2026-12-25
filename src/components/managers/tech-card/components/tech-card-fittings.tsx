@@ -88,7 +88,7 @@ function FittingCard({ fitting }: { fitting: common_Fitting }) {
                 aria-label={`view photo ${i + 1} of ${title}`}
                 onClick={() => viewer.openAt(i)}
                 style={{ ...THUMB }}
-                className='shrink-0 cursor-zoom-in overflow-hidden border border-borderColor focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+                className='shrink-0 cursor-zoom-in overflow-hidden border border-borderColor'
               >
                 {isVideo(url) ? (
                   <video src={url} muted className='size-full object-cover' />

@@ -1,0 +1,28 @@
+/*
+ * FigJam's chrome inside the board editor (owner, 22 Dec 2026): its colours, radii and elevation,
+ * read from FigJam's own computed CSS. Fonts and icons stay ours. Scoped to the editor root, so
+ * nothing outside the board picks these up. Reference: docs/whiteboards/figjam-parity.md.
+ */
+.figjam {
+  --fj-canvas: #f5f5f5;
+  --fj-surface: #ffffff;
+  --fj-hover: #f5f5f5;
+  --fj-line: #e6e6e6;
+  --fj-ink: #1e1e1e;
+  --fj-ink-muted: #757575;
+  --fj-dark: #1e1e1e;
+  --fj-dark-hover: #383838;
+  --fj-on-dark-muted: rgba(255, 255, 255, 0.7);
+  --fj-accent: #9747ff;
+  --fj-accent-pressed: #8638e5;
+  --fj-accent-soft: #d9b8ff;
+  --fj-pink: #ff24bd;
+  --fj-select: #0d99ff;
+  --fj-select-soft: #80caff;
+  --fj-radius-small: 5px;
+  --fj-radius: 13px;
+  --fj-elevation-200: 0 1px 3px #0000001a, 0 3px 8px #0000001a, 0 0 0.5px #0000002e;
+  --fj-elevation-400: 0 2px 5px #00000026, 0 10px 16px #0000001f, 0 0 0.5px #0000001f;
+  --fj-elevation-dark: inset 0 0.5px 0 #ffffff14, 0 10px 16px #00000059, inset 0 0 0.5px #ffffff59,
+    0 2px 5px #00000059;
+}

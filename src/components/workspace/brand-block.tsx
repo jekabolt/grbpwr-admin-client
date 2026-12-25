@@ -16,8 +16,9 @@ import {
 } from './use-brand';
 
 // The brand block of `/workspace` (fix mockup `fBrand` + `dock`): logo · identity · legal. An
-// editor types into boxes and saves from the dock at the foot of the screen; everyone else reads
-// bare values. `unavailable` (control plane unreadable) = nothing to edit, nothing to save.
+// editor types into boxes named by their placeholders and saves from the dock at the foot of the
+// screen; everyone else reads bare values. `unavailable` (control plane unreadable) = nothing to
+// edit, nothing to save.
 
 const FIELDS_1: [keyof BrandValues, string][] = [
   ['brandName', 'brand name'],
@@ -31,12 +32,12 @@ const FIELDS_2: [keyof BrandValues, string][] = [
   ['country', 'country'],
 ];
 
-/** label · value: two columns from md, label above the value on a phone. */
+/** A reader's label · value: two columns from md, label above the value on a phone. */
 function Line({ label, top, children }: { label: string; top?: boolean; children: ReactNode }) {
   return (
     <div
       className={cn(
-        'grid grid-cols-1 gap-1 border-hairline py-1.5 first:pt-0 md:grid-cols-[6rem_minmax(0,1fr)] md:items-center md:gap-3 [&+&]:border-t',
+        'grid grid-cols-1 gap-1 py-1 first:pt-0 md:grid-cols-[6rem_minmax(0,1fr)] md:items-center md:gap-3',
         top && 'md:items-start',
       )}
     >
@@ -121,23 +122,28 @@ export function WorkspaceBrand({
     );
   });
 
-  const field = (name: keyof BrandValues, label: string) => (
-    <Line key={name} label={label}>
-      {editor ? (
-        <Input
-          {...form.register(name)}
-          aria-label={label}
-          aria-invalid={form.formState.errors[name] ? true : undefined}
-          autoComplete='off'
-          spellCheck={false}
-          disabled={!live}
-          className='h-[1.625rem]'
-        />
-      ) : (
-        bare(values[name])
-      )}
-    </Line>
-  );
+  // An editor's field carries its own name as the placeholder: no label beside it, no line between
+  // fields (owner 21.12). A reader has no boxes, so their values keep the label · value lines.
+  const field = (name: keyof BrandValues, label: string) =>
+    editor ? (
+      <Input
+        key={name}
+        {...form.register(name)}
+        placeholder={label}
+        aria-label={label}
+        title={label}
+        aria-invalid={form.formState.errors[name] ? true : undefined}
+        autoComplete='off'
+        spellCheck={false}
+        disabled={!live}
+        className='h-[1.625rem]'
+      />
+    ) : (
+      <Line key={name} label={label}>
+        {bare(values[name])}
+      </Line>
+    );
+  const column = cn('flex flex-col', editor && 'gap-2');
 
   const address = [values.street, values.city, values.country].filter(Boolean);
 
@@ -166,8 +172,8 @@ export function WorkspaceBrand({
               }}
               onBad={() => setBadLogo(true)}
             />
-            <div className='flex flex-col'>{FIELDS_1.map(([n, l]) => field(n, l))}</div>
-            <div className='flex flex-col @[43.75rem]:col-start-2 @[68.75rem]:col-start-auto'>
+            <div className={column}>{FIELDS_1.map(([n, l]) => field(n, l))}</div>
+            <div className={cn(column, '@[43.75rem]:col-start-2 @[68.75rem]:col-start-auto')}>
               {editor ? (
                 FIELDS_2.map(([n, l]) => field(n, l))
               ) : (

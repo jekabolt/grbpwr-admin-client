@@ -1,11 +1,13 @@
+import { wsLocal } from 'lib/workspace/storage';
 // DEV ONLY (`VITE_AUTH_STUB=1 yarn dev`): the profile calls the server does not answer yet
 // (password, Google, sessions, delete). components/auth/dev-stub.ts owns the profile itself and
 // merges `profileExtras` into it. Knob `stub.profile`: `full` (the mockup's filled profile; '' keeps the
-// auth stub's names), `empty` (a fresh account, one device), `sole` (delete blocked), `gonly` (Google only).
+// auth stub's names), `empty` (a fresh account, one device), `sole` (delete blocked), `gonly` (Google only),
+// `nomail` (no email: `add email`; code 000000 = wrong). Seven devices on `full` (`show all`).
 
 function knob(): string {
   try {
-    return localStorage.getItem('stub.profile') ?? '';
+    return wsLocal.getItem('stub.profile') ?? '';
   } catch {
     return '';
   }
@@ -26,7 +28,13 @@ let state: {
   passwordChangedAt: string;
   googleEmail: string;
   sessions: Record<string, unknown>[];
+  email: string | null;
+  pendingEmail: string;
 } | null = null;
+
+const refuse = (status: number, message: string): never => {
+  throw Object.assign(new Error(message), { status });
+};
 
 function st() {
   if (state) return state;
@@ -44,13 +52,17 @@ function st() {
     { key: 'c3', browser: 'chrome', os: 'windows', ip: '194.12.40.7', lastSeenAt: ago(30) },
     { key: 'd4', browser: 'firefox', os: 'linux', ip: '62.4.18.201', lastSeenAt: ago(72) },
     { key: 'e5', browser: 'edge', os: 'windows', ip: '185.6.33.90', lastSeenAt: ago(14 * 24) },
+    { key: 'f6', browser: 'safari', os: 'macos', ip: '81.2.69.171', lastSeenAt: ago(20 * 24) },
+    { key: 'g7', browser: '', os: '', ip: '5.18.2.44', lastSeenAt: ago(26 * 24) },
   ];
   state = {
     passwordSet: k !== 'gonly',
     passwordChangedAt: ago(24 * 95),
     googleEmail:
       k === 'empty' ? '' : k === 'gonly' ? 'nika@mono.example' : 'mira.kolesnikova@gmail.com',
-    sessions: k === 'empty' ? all.slice(0, 1) : all,
+    sessions: k === 'empty' ? all.slice(0, 1) : k === 'full' ? all : all.slice(0, 5),
+    email: k === 'nomail' ? '' : null,
+    pendingEmail: '',
   };
   return state;
 }
@@ -73,6 +85,12 @@ export function profileExtras(base: Record<string, unknown>): Record<string, unk
     passwordSet: s.passwordSet,
     passwordChangedAt: s.passwordSet ? s.passwordChangedAt : undefined,
     googleEmail: s.googleEmail,
+    ...(s.email !== null ? { email: s.email } : {}),
+    teams: [
+      { slug: 'ostra', name: 'ostra', role: 'member', ready: true },
+      { slug: 'mira-lab', name: 'mira lab', role: 'owner', ready: true },
+      { slug: 'linen-works', name: 'linen works', role: 'member', ready: true },
+    ],
     soleOwnerTeams:
       k === 'sole'
         ? [
@@ -88,7 +106,31 @@ export function profileStubAnswer(method: string, body: string | null): unknown 
   const req = (body ? JSON.parse(body) : {}) as Record<string, unknown>;
   const s = st();
   switch (method) {
+    case 'AddMyEmail':
+      if (!s.passwordSet) refuse(412, 'password_required');
+      if (req.currentPassword === 'wrong') refuse(400, 'wrong_password');
+      if (String(req.email).startsWith('taken')) refuse(409, 'email_taken');
+      s.pendingEmail = String(req.email ?? '');
+      return {};
+    case 'ConfirmMyEmail':
+      if (req.code === '000000') refuse(400, 'invalid or expired code');
+      s.email = s.pendingEmail;
+      return { profile: { email: s.email } };
+    case 'LeaveTeam':
+      return {};
+    case 'RequestAccountRestore':
+      return {};
+    case 'RestoreAccount':
+      if (req.token === 'old') refuse(400, 'invalid or expired');
+      return {
+        rootToken: 'stub-root',
+        teams: [
+          { slug: 'ostra', name: 'ostra', role: 'member', ready: true },
+          { slug: 'mira-lab', name: 'mira lab', role: 'owner', ready: true },
+        ],
+      };
     case 'ChangeMyPassword':
+      if (s.passwordSet && req.currentPassword === req.newPassword) refuse(400, 'same_password');
       if (s.passwordSet && req.currentPassword === 'wrong') {
         throw Object.assign(new Error('wrong_password'), { status: 400 });
       }
@@ -114,6 +156,7 @@ export function profileStubAnswer(method: string, body: string | null): unknown 
       s.googleEmail = '';
       return {};
     case 'DeleteMyAccount':
+      if (s.email === '') refuse(412, 'email_required');
       return { purgeAt: new Date(Date.now() + 30 * 24 * HOUR).toISOString() };
     default:
       return undefined;

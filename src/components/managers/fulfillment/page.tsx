@@ -1,9 +1,9 @@
+import { PeoplePicker } from 'components/people/person';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  AvatarPicker,
   Board,
   BoardColumn,
   Button,
@@ -194,7 +194,7 @@ export function Fulfillment() {
               >
                 assignee
               </Text>
-              <AvatarPicker people={people} selected={assignee} onSelect={setAssignee} />
+              <PeoplePicker people={people} selected={assignee} onSelect={setAssignee} />
               {filtersActive && (
                 <Button
                   variant='underline'

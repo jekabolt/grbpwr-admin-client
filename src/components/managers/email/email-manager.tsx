@@ -37,7 +37,7 @@ export function EmailManager() {
             type='button'
             onClick={() => setTab(t.id)}
             className={cn(
-              'border px-3 py-1.5 leading-none transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
+              'border px-3 py-1.5 leading-none transition-colors',
               tab === t.id
                 ? 'border-textColor bg-textColor text-bgColor'
                 : 'border-borderColor hover:bg-textColor hover:text-bgColor',

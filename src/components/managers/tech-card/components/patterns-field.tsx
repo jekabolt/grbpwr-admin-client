@@ -1,3 +1,5 @@
+import { wsLocal } from 'lib/workspace/storage';
+import { PdfPreview } from 'lib/features/pdf-preview';
 import { cancelSavedJoinFile } from './pattern-import/phase-e-workbench-v2/draft-cad-saved-join-file';
 import { useGuardedPieceJoin } from './guarded-piece-join';
 import {
@@ -110,6 +112,7 @@ import {
   Tile,
   Tiles,
   Pill,
+  AddDoor,
   Placeholder,
   Progress,
   Row,
@@ -3810,7 +3813,7 @@ export function PatternsField({
               readPatternImportDxfPhaseECardSessionV1(techCardId)?.draft.dxfNativeSewingReplay
                 ?.pipeline?.contentBinding?.sourceSha256 ?? null,
           };
-          localStorage.setItem(`dev.workbenchImport.${techCardId}`, JSON.stringify(report));
+          wsLocal.setItem(`dev.workbenchImport.${techCardId}`, JSON.stringify(report));
         } catch {
           // An unavailable local diagnostic must not change the saved import.
         }
@@ -5084,7 +5087,7 @@ export function PatternsField({
               type='button'
               aria-label='pieces'
               disabled={busy}
-              className='block w-full cursor-pointer text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor disabled:cursor-default'
+              className='block w-full cursor-pointer text-left disabled:cursor-default'
               onClick={(event: React.MouseEvent) => {
                 event.stopPropagation();
                 if (busy) return;
@@ -5109,7 +5112,7 @@ export function PatternsField({
             disabled={busy}
             onClick={openVersion}
             className={cn(
-              'mt-1 flex h-7 w-full cursor-pointer items-center justify-center border border-dashed text-micro uppercase tracking-label focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor disabled:cursor-not-allowed',
+              'mt-1 flex h-7 w-full cursor-pointer items-center justify-center border border-dashed text-micro uppercase tracking-label disabled:cursor-not-allowed',
               dragging
                 ? 'border-solid border-textColor bg-textColor text-bgColor'
                 : busy
@@ -5316,19 +5319,15 @@ export function PatternsField({
     const menuRow = 'flex w-full justify-between gap-2 border-t border-hairline p-2 text-left';
     return (
       <div ref={slotMenuRef} className='relative'>
-        <Tile dashed title='Add slot' className='min-h-36 p-0'>
-          <Button
-            type='button'
-            variant='default'
-            aria-expanded={slotMenuOpen}
-            className='flex h-full min-h-36 w-full items-center justify-center text-labelColor hover:text-textColor'
-            onClick={() => setSlotMenuOpen((open) => !open)}
-          >
-            <Text size='control' variant='label' className='uppercase tracking-label'>
-              + slot
-            </Text>
-          </Button>
-        </Tile>
+        <AddDoor
+          shape='tile'
+          title='Add slot'
+          aria-expanded={slotMenuOpen}
+          className='h-full min-h-36 w-full'
+          onClick={() => setSlotMenuOpen((open) => !open)}
+        >
+          slot
+        </AddDoor>
         {slotMenuOpen && (
           <div className='absolute inset-x-2 top-2 z-20 flex flex-col border border-textColor bg-bgColor'>
             {tilePlan.free.length > 0 && (
@@ -6148,7 +6147,7 @@ export function PatternsField({
             </Button>
           </div>
           {viewingPdf.src ? (
-            <iframe
+            <PdfPreview
               src={viewingPdf.src}
               title={viewing ? labelOf(viewing) : 'pattern'}
               className='h-[75vh] w-full border border-borderColor bg-bgColor'

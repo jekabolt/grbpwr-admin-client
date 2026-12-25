@@ -1,6 +1,6 @@
 import { authService } from 'api/api';
-import { clearAuthToken, readAuthToken } from 'api/auth-headers';
-import { isTokenExpired } from 'components/login/protectedRoute';
+import { joinAccount } from './join-session';
+
 import { currentHost, goToUrl, teamUrl } from 'lib/host';
 import { useEffect, useState } from 'react';
 import { Loader } from 'ui';
@@ -22,42 +22,27 @@ export function JoinByLink({ link }: { link: string }) {
   const [teamName, setTeamName] = useState<string | undefined>(undefined);
   // the address the request went from, shown locked once it is sent
   const [sentFrom, setSentFrom] = useState('');
+  const [account, setAccount] = useState('');
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    clearHash();
     let live = true;
-    const token = readAuthToken();
-    const hasSession = !isTokenExpired(token);
-    if (token && !hasSession) clearAuthToken();
-
     const load = async () => {
       try {
+        const list = await joinAccount();
+        if (!live) return;
+        clearHash();
         const info = await authService.JoinLinkInfo({ link });
         if (!live) return;
         setTeamName(info.teamName ?? '');
-      } catch {
-        if (!live) return;
-        setTeamName('');
-        setPhase('expired');
-        return;
-      }
-      if (!hasSession) {
-        setPhase('form');
-        return;
-      }
-      // a session on a team host belongs to this team: the person is in already
-      try {
-        await authService.GetMyProfile({});
-        if (live) teamHome();
+        if (!list) return setPhase('form');
+        if (list.teams?.some((t) => t.slug === currentHost().slug)) return teamHome();
+        setAccount(list.email || '');
+        setPhase(list.email ? 'form' : 'error');
       } catch (e) {
-        if (!live) return;
-        if (isRefusal(e)) {
-          clearAuthToken();
-          setPhase('form');
-        } else setPhase('error');
+        if (live) setPhase(isRefusal(e) ? 'expired' : 'error');
       }
     };
-
     void load();
     return () => {
       live = false;
@@ -73,6 +58,31 @@ export function JoinByLink({ link }: { link: string }) {
     else setPhase('error');
   };
 
+  if (phase === 'form' && account)
+    return (
+      <TeamSheet name={teamName}>
+        <SheetForm title='join'>
+          <SheetFoot>
+            <SheetSubmit
+              loading={busy}
+              onClick={async () => {
+                if (busy) return;
+                setBusy(true);
+                try {
+                  finish((await authService.JoinTeam({ link })).state, account);
+                } catch {
+                  setPhase('error');
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              join
+            </SheetSubmit>
+          </SheetFoot>
+        </SheetForm>
+      </TeamSheet>
+    );
   if (phase === 'form')
     return <JoinLinkAccess link={link} teamName={teamName ?? ''} onResult={finish} />;
 

@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import {
   fitPatternImportDxfPhaseECadTableZeroCanvasSessionV1,
   type PatternImportDxfPhaseECadTableZeroCanvasSessionV1,
@@ -35,7 +36,7 @@ export function readTablePlacements(
 }
 
 export function storedTablePlacements(key: string): readonly ShirtTablePlacement[] {
-  const rows: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+  const rows: unknown = JSON.parse(wsLocal.getItem(key) ?? 'null');
   if (!Array.isArray(rows)) return [];
   return rows.filter(
     (row): row is ShirtTablePlacement =>

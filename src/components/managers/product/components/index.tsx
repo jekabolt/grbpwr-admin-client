@@ -13,6 +13,12 @@ import { FieldErrors, useForm } from 'react-hook-form';
 import { generatePath, useNavigate } from 'react-router-dom';
 import { BackLink, Button, CalloutBox, Section, SectionStack, Text, Form, useDoneFlash } from 'ui';
 import { SkuToken } from 'components/managers/tech-card/components/colourway-palette';
+import { RenameUsedValueModal } from 'components/managers/tech-card/components/used-value-field';
+import {
+  COLOURWAY_COLOUR,
+  renameAsk,
+  type RenameAsk,
+} from 'components/managers/tech-card/components/used-values';
 import { defaultData, draftProductSchema, ProductFormData, productSchema } from '../utility/schema';
 import { BodyFields } from './body-fields';
 import { ProductCostSection } from './cost-section';
@@ -93,7 +99,41 @@ export function ProductForm({
   // R2/R4 write decomposition: this form owns only the colourway (merch/media/prices/tags/
   // translations/cost). Style facts save through <StyleSection/> (UpdateStyle) and the size chart /
   // stock / variants through <SizeMeasurements/>, each under its own optimistic lock.
+  // A changed name whose old spelling stands elsewhere asks once: only here, or everywhere.
+  const [rename, setRename] = useState<{ ask: RenameAsk; data: ProductFormData } | null>(null);
+  const [renaming, setRenaming] = useState(false);
+
   async function handleSubmit(data: ProductFormData) {
+    if (isAddingProduct && !data.product.development.name.trim()) {
+      setFormError('name the colourway');
+      return;
+    }
+    if (!isAddingProduct) {
+      const ask = await renameAsk(
+        COLOURWAY_COLOUR,
+        initialValues.product.development.name,
+        data.product.development.name,
+      );
+      if (ask) {
+        setRename({ ask, data });
+        return;
+      }
+    }
+    await persist(data);
+  }
+
+  async function answerRename(everywhere: boolean) {
+    if (!rename || renaming) return;
+    setRenaming(true);
+    try {
+      await persist(rename.data, everywhere ? rename.ask : undefined);
+    } finally {
+      setRenaming(false);
+      setRename(null);
+    }
+  }
+
+  async function persist(data: ProductFormData, everywhere?: RenameAsk) {
     const loaded = isAddingProduct ? undefined : initialValues;
     const common = buildColorwayWrite(data, loaded);
     setFormError(null);
@@ -149,6 +189,25 @@ export function ProductForm({
         await customsRef.current?.flushIfDirty();
       } catch (customsErr) {
         customsFlushError = customsErr instanceof Error ? customsErr.message : 'unknown error';
+      }
+      // This colourway already carries the new name; «everywhere» rewrites the other places. A
+      // failure there never undoes the save above — it is said on its own.
+      if (everywhere) {
+        try {
+          await adminService.RenameUsedValue({
+            group: COLOURWAY_COLOUR,
+            from: everywhere.from,
+            to: everywhere.to,
+          });
+        } catch (renameErr) {
+          notify({
+            sev: 'warn',
+            subject: `PRODUCT ${colorwayId}`,
+            text: 'renamed only here',
+            bad: 'rename failed',
+            detail: renameErr instanceof Error ? renameErr.message : 'unknown error',
+          });
+        }
       }
       setIsFormChanged(false);
       form.reset(data, { keepValues: true });
@@ -459,6 +518,13 @@ export function ProductForm({
           </div>
         )}
       </div>
+      <RenameUsedValueModal
+        ask={rename?.ask ?? null}
+        busy={renaming}
+        onCancel={() => setRename(null)}
+        onHere={() => void answerRename(false)}
+        onEverywhere={canWrite(SECTION.products) ? () => void answerRename(true) : undefined}
+      />
     </Form>
   );
 }

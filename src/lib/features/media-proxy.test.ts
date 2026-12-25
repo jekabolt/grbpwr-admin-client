@@ -31,7 +31,7 @@ describe('media proxy', () => {
   it('variable unset → legacy same-origin /media-proxy, with the session token', async () => {
     vi.stubEnv('VITE_MEDIA_PROXY_URL', '');
     // The Vercel function serves signed-in admins only: no token, no proxy.
-    expect(mediaProxyHeaders()['Grpc-Metadata-Authorization']).toBe('Bearer tok');
+    expect(mediaProxyHeaders()?.['Grpc-Metadata-Authorization']).toBe('Bearer tok');
     expect(mediaProxyBase()).toMatch(/\/media-proxy$/);
 
     await fetchMediaBlob(OBJECT);

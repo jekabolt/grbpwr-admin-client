@@ -274,10 +274,7 @@ export function CostingField({
   const canPlanRuns = canWrite(SECTION.production) && !!techCardId;
   // Тот же вывод строк, что у модалки создания прогона и у сетки на странице партии (архивные и
   // беспродуктовые колорвеи не предлагаются) — один экземпляр правил на три поверхности.
-  const runColorways = useMemo(
-    () => runColorwayRows(techCard?.colorways, dictionary?.colors),
-    [techCard?.colorways, dictionary?.colors],
-  );
+  const runColorways = useMemo(() => runColorwayRows(techCard?.colorways), [techCard?.colorways]);
   // Кнопок базы — шесть, но ВЫБРАННАЯ партия обязана быть среди них всегда: только что созданный
   // черновик иначе стал бы базой, у которой на экране нет ни одной нажатой кнопки, и экран
   // показывал бы «стиль» при расчёте по партии.
@@ -301,8 +298,7 @@ export function CostingField({
   const colorwayCosts = rollup?.colorwayCosts ?? [];
   // colorway_cost rows are keyed by the real colorwayId (0 = the card's primary/base costing,
   // not tied to one colourway) — resolve labels from the live techCard.colorways
-  // (AdminColorwayRef[], R1: a colourway is a product) + dictionary.colors, same pattern as
-  // construction-tab.tsx.
+  // (AdminColorwayRef[], R1: a colourway is a product), by the colourway's own name.
   // vatCard, NOT techCard: the per-colourway margins in the tiles below read `netPrices` off these
   // refs, and the page's own read is netted at the DOMESTIC rate. Reading them from techCard while
   // the headline follows the picked market produced one screen with two VAT regimes on it and
@@ -312,16 +308,13 @@ export function CostingField({
     id ? storedColorways.find((c) => c.colorwayId === id) : undefined;
   const colorwayLabel = (id?: number) => {
     const cw = colorwayOf(id);
-    const dc = cw ? dictionary?.colors?.find((c) => c.code === cw.colorCode) : undefined;
-    return dc?.name || cw?.colorCode || (id ? `colourway #${id}` : 'base');
+    return cw?.displayName?.trim() || cw?.colorCode || (id ? `colourway #${id}` : 'base');
   };
-  // AdminColorwayRef is output-only and carries no shade of its own (no colorHexOverride, no
-  // resolved dictionaryColor) — only colorCode — so the swatch resolves through the dictionary.
-  // A colour with no hex on file simply gets no swatch, rather than a grey square pretending to
-  // be the colour.
+  // The swatch is the colourway's own main colour, as the server read it. A colourway with no hex
+  // on file simply gets no swatch, rather than a grey square pretending to be the colour.
   const colorwaySwatch = (id?: number) => {
     const cw = colorwayOf(id);
-    return cw ? dictionary?.colors?.find((c) => c.code === cw.colorCode)?.hex : undefined;
+    return cw?.mainHex || undefined;
   };
 
   const materialsTotal = rollup?.materialsTotal ?? [];
@@ -1462,7 +1455,7 @@ export function CostingField({
                 title={`fills the empty ${(Object.keys(workshop.suggestions) as string[])
                   .map((k) => SUGGESTION_NAME[k] ?? k)
                   .join(', ')} · saves with the card`}
-                className='cursor-pointer whitespace-nowrap text-micro uppercase tracking-label text-textColor underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+                className='cursor-pointer whitespace-nowrap text-micro uppercase tracking-label text-textColor underline underline-offset-2'
               >
                 {`use workshop defaults (${workshop.suggestionCount})`}
               </button>
@@ -1480,7 +1473,7 @@ export function CostingField({
                     ? `${describeDefaults(workshop.defaults)} · nothing different to save`
                     : describeDefaults(workshop.defaults)
                 }
-                className='cursor-pointer whitespace-nowrap text-micro uppercase tracking-label text-textColor underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor aria-disabled:cursor-default aria-disabled:text-labelColor aria-disabled:no-underline'
+                className='cursor-pointer whitespace-nowrap text-micro uppercase tracking-label text-textColor underline underline-offset-2 aria-disabled:cursor-default aria-disabled:text-labelColor aria-disabled:no-underline'
               >
                 {workshop.update.isPending
                   ? 'saving…'
@@ -1508,7 +1501,7 @@ export function CostingField({
         {/* ═══ ПАРАМЕТРЫ — collapsed to the line of assumptions the figures were computed under.
           `<details>` again, so the values stay readable on a frozen card. */}
         <details className='group'>
-          <summary className='mt-3 flex cursor-pointer list-none flex-wrap items-center gap-1.5 border-b border-borderColor pb-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor [&::-webkit-details-marker]:hidden'>
+          <summary className='mt-3 flex cursor-pointer list-none flex-wrap items-center gap-1.5 border-b border-borderColor pb-1 [&::-webkit-details-marker]:hidden'>
             <Text
               size='micro'
               variant='label'
@@ -1738,7 +1731,7 @@ export function CostingField({
 
         {/* ═══ ДОКАЗАТЕЛЬСТВА — one click away, never in the way. */}
         <details className='group'>
-          <summary className='mt-3 flex cursor-pointer list-none items-baseline gap-2 border-b border-borderColor pb-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor [&::-webkit-details-marker]:hidden'>
+          <summary className='mt-3 flex cursor-pointer list-none items-baseline gap-2 border-b border-borderColor pb-0.5 [&::-webkit-details-marker]:hidden'>
             <Text
               size='micro'
               variant='label'
@@ -1809,8 +1802,6 @@ function MarketPicker({
       fn();
     }
   };
-  const focus =
-    'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor';
   return (
     <GenericPopover
       open={open}
@@ -1824,7 +1815,7 @@ function MarketPicker({
           aria-haspopup='listbox'
           aria-expanded={open}
           onKeyDown={key(() => setOpen(!open))}
-          className={`flex h-[22px] w-full cursor-pointer items-center justify-between gap-2 border border-borderColor bg-bgColor px-1.5 hover:border-textColor ${focus}`}
+          className={`flex h-[22px] w-full cursor-pointer items-center justify-between gap-2 border border-borderColor bg-bgColor px-1.5 hover:border-textColor`}
         >
           <span className='min-w-0 truncate'>{current?.label}</span>
           <span aria-hidden className='shrink-0 text-labelColor'>
@@ -1848,7 +1839,7 @@ function MarketPicker({
               tabIndex={0}
               onClick={pick}
               onKeyDown={key(pick)}
-              className={`cursor-pointer truncate px-1 py-0.5 hover:bg-pageBg ${selected ? 'font-bold' : ''} ${focus}`}
+              className={`cursor-pointer truncate px-1 py-0.5 hover:bg-pageBg ${selected ? 'font-bold' : ''}`}
             >
               {i.label}
             </span>

@@ -1,3 +1,4 @@
+import { workspaceDbName } from 'lib/workspace/storage';
 // Main-thread handle on the nesting worker: spawn lazily, promise-based parse/nest with
 // live progress, cancel via message + terminate() as the hard fallback, safe respawn.
 import type {
@@ -16,6 +17,7 @@ import type {
   RollSearchPlan,
   RollSearchResult,
 } from 'lib/pattern-export/roll-search';
+import { blockedRequest, sessionSignal } from 'api/session';
 import { mediaProxyHeaders } from 'lib/features/media-proxy';
 import { workerLoadFailed } from 'lib/stale-reload';
 import { classifyWorkerError } from 'lib/worker-load';
@@ -110,7 +112,10 @@ export class NestingWorkerClient {
         w.terminate();
         this.worker = null;
         const next = this.spawn();
-        for (const h of this.handlers.values()) next.postMessage(h.request);
+        for (const h of this.handlers.values()) {
+          if (h.request.type === 'parse-sources' && !mediaProxyHeaders()) continue;
+          next.postMessage(h.request);
+        }
         return;
       }
       // A crashed worker fails every pending job; the next call respawns clean.
@@ -163,14 +168,24 @@ export class NestingWorkerClient {
   ): Promise<SourceParseOutcome> {
     const id = this.nextId++;
     const proxyHeaders = mediaProxyHeaders();
+    if (!proxyHeaders) return blockedRequest;
+    const cacheName = workspaceDbName('grbpwr-dxf-parse-cache');
     const request = Object.keys(proxyHeaders).length
-      ? ({ type: 'parse-sources', id, sources, opts, proxyHeaders } as const)
-      : ({ type: 'parse-sources', id, sources, opts } as const);
-    return this.parseRequest(request).then((out) => ({
-      ...out,
-      sourceIndices: out.sourceIndices ?? [],
-      downloadFailedIndices: out.downloadFailedIndices ?? [],
-    }));
+      ? ({ type: 'parse-sources', cacheName, id, sources, opts, proxyHeaders } as const)
+      : ({ type: 'parse-sources', cacheName, id, sources, opts } as const);
+    // The worker has no storage. Discard its retry queue along with the worker
+    // as soon as the headers it received expire.
+    const session = sessionSignal();
+    const pending = this.parseRequest(request);
+    const stop = () => this.terminate();
+    session.addEventListener('abort', stop, { once: true });
+    return pending
+      .finally(() => session.removeEventListener('abort', stop))
+      .then((out) => ({
+        ...out,
+        sourceIndices: out.sourceIndices ?? [],
+        downloadFailedIndices: out.downloadFailedIndices ?? [],
+      }));
   }
 
   nest(

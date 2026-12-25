@@ -1,3 +1,4 @@
+import { wsSession } from 'lib/workspace/storage';
 import type { DesignBenchSlotRef } from 'api/proto-http/admin';
 
 import { BENCH_KINDS } from '../bench-kinds';
@@ -208,7 +209,7 @@ function readCard(cardId: number): FlattenGesture[] {
   if (known) return known;
   let list: FlattenGesture[] = [];
   try {
-    const raw = globalThis.sessionStorage.getItem(PREFIX + cardId);
+    const raw = wsSession.getItem(PREFIX + cardId);
     if (raw !== null) {
       const parsed: unknown = JSON.parse(raw);
       if (Array.isArray(parsed))
@@ -224,8 +225,8 @@ function readCard(cardId: number): FlattenGesture[] {
 function writeCard(cardId: number, list: FlattenGesture[]): void {
   memory.set(cardId, list);
   try {
-    if (list.length) globalThis.sessionStorage.setItem(PREFIX + cardId, JSON.stringify(list));
-    else globalThis.sessionStorage.removeItem(PREFIX + cardId);
+    if (list.length) wsSession.setItem(PREFIX + cardId, JSON.stringify(list));
+    else wsSession.removeItem(PREFIX + cardId);
   } catch {
     /* storage keeps an older list (quota, blocked); this page reads its memory, which is newer */
   }

@@ -1,7 +1,15 @@
 import type { common_DesignRun } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
 import { useSyncExternalStore } from 'react';
-import { Pill, Text, TILE_CORNER, TILE_QUIET, Tile } from 'ui';
+import {
+  Pill,
+  PLACEHOLDER_SURFACE,
+  placeholderClass,
+  Text,
+  TILE_CORNER,
+  TILE_QUIET,
+  Tile,
+} from 'ui';
 
 import { runHandle } from '../handles';
 import { isCancelling, overdueWord, runStatus } from './run-state';
@@ -178,15 +186,15 @@ export function LiveTiles({
           dashed
           media={
             <div
-              className='group relative flex w-full items-center justify-center bg-pageBg'
-              style={{ aspectRatio: '4 / 5' }}
+              className='group relative flex w-full items-center justify-center'
+              style={{ ...PLACEHOLDER_SURFACE, aspectRatio: '4 / 5' }}
               data-live-tile={runId || undefined}
             >
               <Text
                 size='nano'
                 variant='label'
                 component='span'
-                className='uppercase tracking-label'
+                className={cn(placeholderClass({ part: 'plate' }), 'tracking-label')}
               >
                 {wordOf(i)}
               </Text>

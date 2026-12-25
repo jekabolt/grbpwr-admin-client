@@ -35,21 +35,12 @@ import { GROUP_SEAM, Reason } from './core';
  * триггера, и одинаково служит всем четырём дверям. Имя экспорта оставлено тем, каким его ждут
  * соседние зоны.
  *
- * ЧТО ЭТОТ ОРГАН ПИШЕТ, И ЧЕГО НЕ ПИШЕТ (T45). Ровно `CreateColorway{merchandising.color_code,
- * development{name, colours, name_i18n}}`: имя, палитру (первый цвет — главный; сервер сам
- * зеркалит его в pantone / pantone_system / dev_hex для старых читателей), переводы имени и
- * семейство словаря. Токен SKU НЕ отправляется — его чеканит сервер, и после создания он
- * показывается только для чтения (плитка COLOURWAYS, шапка продукта). Рецепт
- * (`UpdateColorwayRecipe`) НЕ пишется: ткань — свойство изделия, и назначать её здесь значило бы
- * выдумать метраж, которого никто не считал; палитра в слоты попадает только явной дверью
- * «apply palette to slots ›» на вкладке COLOURWAYS (решение владельца 7).
- *
- * ⚠ СЕМЕЙСТВО — НЕ УКРАШЕНИЕ, А ЧЕСТНОСТЬ (решение владельца 4). У каждого колорвея есть тег из
- * словаря 17 цветов — ключ фильтра каталога и сборки, — и подбирается он по hex главного цвета
- * той же мерой, что у сервера (`suggestFamily`). Спрятать его за автоподбором значило бы записать
- * в продукт то, чего никто не выбирал; поэтому подсказка ВИДНА («suggested: black») и семейство
- * переставляется в том же селекте. Все три вопроса задаёт общий редактор `ColourwayPaletteEditor`
- * — тот же, что у предложения ИИ и у формы продукта.
+ * ЧТО ЭТОТ ОРГАН ПИШЕТ, И ЧЕГО НЕ ПИШЕТ (T45). Ровно `CreateColorway{development{name, colours,
+ * name_i18n}}`: имя, палитру (первый цвет — главный; сервер сам зеркалит его в pantone /
+ * pantone_system / dev_hex для старых читателей) и переводы имени. Семейство словаря НЕ
+ * отправляется — сервер кладёт колорвей в ближайшее к главному образцу сам. Токен SKU НЕ
+ * отправляется — его чеканит сервер. Рецепт (`UpdateColorwayRecipe`) НЕ пишется: палитра в слоты
+ * попадает только явной дверью «apply palette to slots ›» на вкладке COLOURWAYS (решение 7).
  */
 export function ColourwayCreatePopover({
   techCardId,
@@ -74,7 +65,7 @@ export function ColourwayCreatePopover({
   readOnly?: boolean;
   /**
    * С чего начинается форма (COLOURWAYS-LITE D7: `+` на вкладке — копия последнего колорвея, его
-   * палитра и семейство, имя пустое). Сброс по закрытию и каждое открытие возвращаются к нему.
+   * палитра, имя пустое). Сброс по закрытию и каждое открытие возвращаются к нему.
    */
   seed?: PaletteValue;
 }): JSX.Element {
@@ -97,11 +88,7 @@ export function ColourwayCreatePopover({
   const [value, setValue] = useState<PaletteValue>(() => seed ?? emptyPaletteValue());
   const [failed, setFailed] = useState<string | null>(null);
   const touched =
-    !!value.name ||
-    value.rows.length > 0 ||
-    !!value.colorCode ||
-    Object.keys(value.nameI18n).length > 0 ||
-    !!failed;
+    !!value.name || value.rows.length > 0 || Object.keys(value.nameI18n).length > 0 || !!failed;
 
   const clear = () => {
     setValue(seed ?? emptyPaletteValue());
@@ -152,10 +139,6 @@ export function ColourwayCreatePopover({
     [colorways],
   );
 
-  const colours = dictionary?.colors;
-  const picked = value.colorCode;
-  const pickedColour = (colours ?? []).find((c) => c.code === picked);
-
   const named = value.name.trim();
   const refusal = createRefusal({
     readOnly,
@@ -164,11 +147,6 @@ export function ColourwayCreatePopover({
     nameTaken: !!named && takenNames.has(normalizeColourwayName(named)),
     rowCount: value.rows.length,
     paletteRefusal: paletteRefusal(value.rows),
-    colorCode: picked,
-    dictionaryHasAny: (colours ?? []).length > 0,
-    dictionaryHasColours: (colours ?? []).some((c) => !c.archived),
-    codeChoosable: !picked || (!!pickedColour && !pickedColour.archived),
-    codeKnown: !picked || !!pickedColour,
   });
 
   async function submit() {
@@ -176,7 +154,6 @@ export function ColourwayCreatePopover({
     setFailed(null);
     try {
       const res = await create.mutateAsync({
-        colorCode: picked,
         development: {
           devCode: undefined,
           name: named,
@@ -244,7 +221,7 @@ export function ColourwayCreatePopover({
            читались теснее, чем один. Владелец в этом круге просит ровно обратного. */
         width='md'
       >
-        {/* ЧЕТЫРЕ ВОПРОСА ОДНОГО РЕДАКТОРА И НИ ОДНОЙ ЛИШНЕЙ КНОПКИ. Шов между группами — тот же
+        {/* ТРИ ВОПРОСА ОДНОГО РЕДАКТОРА И НИ ОДНОЙ ЛИШНЕЙ КНОПКИ. Шов между группами — тот же
             20px, что `GROUP_SEAM` студии: владелец просит «дай больше спейсинга», и своё число
             здесь развело бы окно с остальными экранами. */}
         <div className={GROUP_SEAM} data-cw-create=''>
@@ -255,11 +232,9 @@ export function ColourwayCreatePopover({
               setValue(next);
               if (failed) setFailed(null);
             }}
-            colours={colours}
             languages={dictionary?.languages}
             readOnly={readOnly}
             autoFocusName
-            onEnter={() => void submit()}
           />
 
           {/* ОТКАЗ — ПОД ПОЛЯМИ, А НЕ В ПОДВАЛЕ: подвал этой модалки отдан подсказке о клавишах, и

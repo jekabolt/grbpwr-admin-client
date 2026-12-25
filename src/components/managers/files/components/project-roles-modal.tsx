@@ -285,16 +285,15 @@ export function ProjectRolesModal({
 
           <div className='flex flex-wrap items-end gap-2'>
             <div className='flex flex-col gap-1'>
-              <Text size='micro' variant='label' tracking='label' className='uppercase'>
-                new role
-              </Text>
               <Input
                 name='newRoleName'
                 value={newRole}
-                placeholder='for example picks'
                 disabled={!writable}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setNewRole(e.target.value)}
                 className='w-[220px]'
+                placeholder='new role'
+                aria-label='new role'
+                title='new role'
               />
             </div>
             <Button
@@ -326,13 +325,13 @@ export function ProjectRolesModal({
       >
         <div className='flex flex-col gap-2'>
           <div className='flex flex-col gap-1'>
-            <Text size='micro' variant='label' tracking='label' className='uppercase'>
-              name
-            </Text>
             <Input
               name='editRoleName'
               value={editRoleName}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEditRoleName(e.target.value)}
+              placeholder='name'
+              aria-label='name'
+              title='name'
             />
           </div>
           <div className='flex flex-col gap-1'>

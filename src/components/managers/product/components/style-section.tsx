@@ -128,6 +128,7 @@ export function StyleSection({
       <InputField
         name='product.productBodyInsert.modelWearsHeightCm'
         label='model wears height'
+        labelOutside
         readOnly={!canEdit}
       />
       <SelectField

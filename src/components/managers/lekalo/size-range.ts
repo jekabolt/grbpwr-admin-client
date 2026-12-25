@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { z } from 'zod';
 import { ringStrictlyInside } from 'components/managers/lekalo/vendor/lib/fusing-dxf/spline';
 import {
@@ -46,7 +47,7 @@ export const sizeRangeKey = (base: ShirtFixture) =>
   'lekalo:shirt-size-range:1:' + shirtWorkspaceIdentity(base);
 export function readSizeRangeEdits(base: ShirtFixture): ShirtSizeRangeEdits {
   try {
-    return sizeEdits.parse(JSON.parse(localStorage.getItem(sizeRangeKey(base)) ?? '{}'));
+    return sizeEdits.parse(JSON.parse(wsLocal.getItem(sizeRangeKey(base)) ?? '{}'));
   } catch {
     return {};
   }

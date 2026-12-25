@@ -1,16 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { authService } from 'api/api';
+import { authService, signOutDevice } from 'api/api';
 import type { MyProfile, TeamRef } from 'api/proto-http/auth';
 import { errMessage } from 'components/auth/api-error';
-import { currentHost } from 'lib/host';
+import { currentHost, goToUrl, teamUrl } from 'lib/host';
 import { type ChangeEvent, useState } from 'react';
-import { Button, ConfirmationModal, Input, Section, Text } from 'ui';
+import { Button, ConfirmationModal, Input, Text } from 'ui';
 import { confirmMatches, restoreUntil, serverWord, teamHostWord, untilWord } from './model';
-import { BLOCK_BUTTON, myProfileKey, Note, PlainRow } from './parts';
+import { ActLine, myProfileKey, Note, PlainRow, PROFILE_FIELD, Quiet } from './parts';
 
 // `delete account` (P0 §3.5, profile mockup version 3): the dialog lists the teams that close
 // with the person and the day it can still be restored, then asks for the @username. While the
-// person is the only owner of a team with other people it opens blocked, listing those teams.
+// person is the last admin of a team with other people it opens blocked: each such team with
+// `hand over` (its people). An account with no email cannot come back, so it asks `add email`.
 
 function Teams({ label, teams }: { label: string; teams: TeamRef[] }) {
   const base = currentHost().base;
@@ -35,15 +36,49 @@ export function DeleteBody({
   invalid,
   until,
   onType,
+  onAddEmail,
 }: {
   profile: MyProfile;
   typed: string;
   invalid: boolean;
   until: Date;
   onType: (v: string) => void;
+  onAddEmail?: () => void;
 }) {
   const sole = profile.soleOwnerTeams ?? [];
-  if (sole.length) return <Teams label='sole owner' teams={sole} />;
+  if (sole.length)
+    return (
+      <div className='flex flex-col'>
+        {sole.map((t) => (
+          <ActLine
+            key={t.slug}
+            kind='device'
+            label={t.name || t.slug}
+            value={<Quiet>last admin</Quiet>}
+            actions={
+              <Button
+                variant='underline'
+                onClick={() => goToUrl(teamUrl(t.slug ?? '', '/workspace'))}
+              >
+                hand over
+              </Button>
+            }
+          />
+        ))}
+      </div>
+    );
+  if (!profile.email)
+    return (
+      <ActLine
+        label='email'
+        value={<Quiet>none</Quiet>}
+        actions={
+          <Button variant='underline' onClick={onAddEmail}>
+            add email
+          </Button>
+        }
+      />
+    );
   const closing = profile.closingTeams ?? [];
   const want = `@${profile.publicUsername ?? ''}`;
   return (
@@ -52,21 +87,19 @@ export function DeleteBody({
       <span className='block border-y border-hairline py-1.5'>
         restore until {untilWord(until)}
       </span>
-      <label className='flex flex-col gap-1.5'>
-        <Text component='span' variant='label' size='micro'>
-          type {want}
-        </Text>
-        <Input
-          name='confirmUsername'
-          aria-label={`type ${want}`}
-          value={typed}
-          autoComplete='off'
-          spellCheck={false}
-          autoCapitalize='none'
-          aria-invalid={invalid || undefined}
-          onChange={(e: ChangeEvent<HTMLInputElement>) => onType(e.target.value)}
-        />
-      </label>
+      <Input
+        name='confirmUsername'
+        className={PROFILE_FIELD}
+        placeholder={`type ${want}`}
+        aria-label={`type ${want}`}
+        title={`type ${want}`}
+        value={typed}
+        autoComplete='off'
+        spellCheck={false}
+        autoCapitalize='none'
+        aria-invalid={invalid || undefined}
+        onChange={(e: ChangeEvent<HTMLInputElement>) => onType(e.target.value)}
+      />
     </div>
   );
 }
@@ -74,9 +107,11 @@ export function DeleteBody({
 export function ProfileDelete({
   profile,
   onDeleted,
+  onAddEmail,
 }: {
   profile: MyProfile;
   onDeleted: () => void;
+  onAddEmail: () => void;
 }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -85,7 +120,7 @@ export function ProfileDelete({
   const [refused, setRefused] = useState('');
   const [badConfirm, setBadConfirm] = useState(false);
   const username = profile.publicUsername ?? '';
-  const blocked = (profile.soleOwnerTeams ?? []).length > 0;
+  const blocked = (profile.soleOwnerTeams ?? []).length > 0 || !profile.email;
   const can = !blocked && confirmMatches(typed, username) && !busy;
 
   const close = () => {
@@ -101,12 +136,16 @@ export function ProfileDelete({
     setRefused('');
     try {
       await authService.DeleteMyAccount({ confirmUsername: username });
+      // the device leaves as with `sign out everywhere`: every address of the contour ends its log in
+      // (the device mark), then this one's token and cache go (onDeleted)
+      await signOutDevice();
       close();
       onDeleted();
     } catch (e) {
       const m = errMessage(e);
       if (m.includes('bad_confirm')) setBadConfirm(true);
-      else if (m.includes('sole_owner')) void qc.invalidateQueries({ queryKey: myProfileKey });
+      else if (m.includes('sole_owner') || m.includes('email_required'))
+        void qc.invalidateQueries({ queryKey: myProfileKey });
       else setRefused(serverWord(m));
     } finally {
       setBusy(false);
@@ -114,20 +153,18 @@ export function ProfileDelete({
   };
 
   return (
-    <Section>
-      <div className='flex'>
-        <Button
-          variant='secondary'
-          className={BLOCK_BUTTON}
-          onClick={() => {
-            setOpen(true);
-            // the newest list of teams before the person decides
-            void qc.invalidateQueries({ queryKey: myProfileKey });
-          }}
-        >
-          delete account
-        </Button>
-      </div>
+    <div className='flex pt-1 md:justify-end'>
+      <Button
+        variant='underline'
+        className='text-labelColor'
+        onClick={() => {
+          setOpen(true);
+          // the newest list of teams before the person decides
+          void qc.invalidateQueries({ queryKey: myProfileKey });
+        }}
+      >
+        delete account
+      </Button>
       <ConfirmationModal
         open={open}
         onOpenChange={(o) => (o ? setOpen(true) : close())}
@@ -151,8 +188,12 @@ export function ProfileDelete({
             setTyped(v);
             setBadConfirm(false);
           }}
+          onAddEmail={() => {
+            close();
+            onAddEmail();
+          }}
         />
       </ConfirmationModal>
-    </Section>
+    </div>
   );
 }

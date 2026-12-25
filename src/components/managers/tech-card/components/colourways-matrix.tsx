@@ -21,6 +21,8 @@ import { useFormContext, useWatch } from 'react-hook-form';
 import { useSearchParams } from 'react-router-dom';
 import {
   AddDoor,
+  PLACEHOLDER_SURFACE,
+  placeholderClass,
   Button,
   Chip,
   ChipRow,
@@ -124,18 +126,15 @@ export function colorwayTitle(cw: common_AdminColorwayRef): string {
 // ИМЯ КОЛОРВЕЯ — ТО, КАК ЕГО НАЗВАЛ ЧЕЛОВЕК (`development.name`), А НЕ КОД СЛОВАРЯ (D10). Фолбэк —
 // `colorwayTitle`: колорвеи, заведённые до кастомных имён, называются кодом.
 export function colourwayName(cw: common_AdminColorwayRef): string {
-  return cw.devName?.trim() || colorwayTitle(cw);
+  return cw.displayName?.trim() || cw.devName?.trim() || colorwayTitle(cw);
 }
 
-// ЦВЕТ КОЛОРВЕЯ: ПАНТОН ПЕРВЫЙ, СЛОВАРЬ — ФОЛБЭК. Формат `dev_hex` не гарантирован (`#RRGGBB` или
+// ЦВЕТ КОЛОРВЕЯ: ПАНТОН ПЕРВЫЙ, ЗАТЕМ ГЛАВНЫЙ ЦВЕТ САМОГО КОЛОРВЕЯ (`main_hex` с сервера). Формат `dev_hex` не гарантирован (`#RRGGBB` или
 // голые шесть цифр). Пустая строка нормализуется в undefined, чтобы рисовался плейсхолдер.
-export function colourwaySwatchHex(
-  cw: common_AdminColorwayRef,
-  dictHex?: string,
-): string | undefined {
+export function colourwaySwatchHex(cw: common_AdminColorwayRef): string | undefined {
   const dev = (cw.devHex ?? '').trim();
   if (/^#?[0-9a-f]{6}$/i.test(dev)) return dev.startsWith('#') ? dev : `#${dev}`;
-  return dictHex || undefined;
+  return (cw.mainHex ?? '').trim() || undefined;
 }
 
 // Число под плиткой: диапазон по размерам, иначе скаляр, иначе штуки. Пусто на измеряемом слоте —
@@ -821,7 +820,7 @@ function MaterialCell({
       onClick={onOpenPicker}
       aria-label={empty ? `pick a material for ${where}` : `change the material of ${where}`}
       className={cn(
-        'group relative block shrink-0 overflow-hidden border focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor enabled:cursor-pointer',
+        'group relative block shrink-0 overflow-hidden border enabled:cursor-pointer',
         empty
           ? 'flex flex-col items-center justify-center gap-1 border-dashed border-borderColor text-labelColor enabled:hover:border-textColor enabled:hover:text-textColor'
           : 'border-borderColor bg-pageBg enabled:hover:border-textColor',
@@ -829,13 +828,16 @@ function MaterialCell({
       style={{
         width: TILE,
         height: TILE,
+        ...(empty && PLACEHOLDER_SURFACE),
         backgroundColor: !empty && !url && fill ? fill : undefined,
       }}
     >
       {empty ? (
         <>
           <TrimPictogram kind={slotPictogram(slot)} className='size-16 text-textColor opacity-15' />
-          <span className='text-micro uppercase tracking-label'>+ material</span>
+          <span className={cn(placeholderClass({ part: 'plate' }), 'text-micro tracking-label')}>
+            + material
+          </span>
         </>
       ) : url ? (
         <img src={url} alt={name} className='size-full object-cover' />
@@ -1403,7 +1405,6 @@ export function ColourwaysMatrix({
   colorwayPins,
   sizeIds,
   sizeNameById,
-  hexByCode,
   colours,
   frontUrlById,
   lockVersion,
@@ -1426,7 +1427,6 @@ export function ColourwaysMatrix({
   colorwayPins: readonly MarkerColorway[];
   sizeIds: number[];
   sizeNameById: Map<number, string>;
-  hexByCode: Map<string, string>;
   colours?: readonly common_Color[];
   frontUrlById: ReadonlyMap<number, string>;
   lockVersion: number;
@@ -1531,7 +1531,7 @@ export function ColourwaysMatrix({
   );
 
   const last = colorways[colorways.length - 1];
-  // `+` = копия последнего: его палитра и семейство в окне рождения, имя пустое (занятое имя окно
+  // `+` = копия последнего: его палитра в окне рождения, имя пустое (занятое имя окно
   // отвергает). Рецепт копируется после создания (семя колонки).
   const createSeed = useMemo(
     () =>
@@ -1539,7 +1539,6 @@ export function ColourwaysMatrix({
         ? paletteValueFromRead({
             name: '',
             colours: last.colours,
-            colorCode: last.colorCode,
             nameI18n: {},
           })
         : undefined,
@@ -1670,7 +1669,7 @@ export function ColourwaysMatrix({
                   sizeIds={sizeIds}
                   sizeNameById={sizeNameById}
                   colours={colours}
-                  swatchHex={colourwaySwatchHex(cw, hexByCode.get(cw.colorCode ?? ''))}
+                  swatchHex={colourwaySwatchHex(cw)}
                   frontUrl={frontUrlById.get(id)}
                   lockVersion={lockVersion}
                   canEdit={canEdit}

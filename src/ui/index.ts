@@ -7,7 +7,7 @@
 export { Accordion } from './components/accordion';
 /** @primitive Dashed «+ noun» door after a list */
 export { AddDoor, addDoorClass, type AddDoorShape } from './components/board';
-/** @primitive Person photo or initials circle */
+/** @primitive Person photo or pattern avatar */
 export { Avatar, AvatarPicker, initials } from './components/avatar';
 /** @primitive Person name and @username */
 export { PersonName } from './components/avatar';
@@ -233,3 +233,5 @@ export {
   LINE_EMPHASIS,
   LINE_HAIRLINE,
 } from './icons/line';
+/** @primitive Hold or tap to dictate text */
+export { VoiceRecorder, type VoicePhase } from './components/voice-recorder';

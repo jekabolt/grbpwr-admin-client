@@ -911,7 +911,7 @@ export function RefusalNotes({
           variant='label'
           component='p'
           data-refusal-note={note.key}
-          className='min-w-0 max-w-[75ch] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+          className='min-w-0 max-w-[75ch]'
         >
           {note.note}
         </Text>

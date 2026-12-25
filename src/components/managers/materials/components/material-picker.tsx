@@ -14,6 +14,7 @@ import {
   EmptyCell,
   Input,
   Media,
+  AddDoor,
   Placeholder,
   Select,
   SideRail,
@@ -358,7 +359,6 @@ export function MaterialPicker({
         className={cn(
           // Same box as <Input> / <Select> — a picker must read as a field, not as an underline.
           'flex min-h-[22px] w-full items-center gap-2 border border-borderColor bg-bgColor px-[7px] py-[3px] text-left text-textBaseSize transition-colors',
-          'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor',
           'disabled:cursor-not-allowed disabled:bg-pageBg disabled:text-labelColor',
         )}
       >
@@ -898,20 +898,13 @@ function MaterialGridDialog({
                     ))}
                     {create ? (
                       <div data-mp-tile>
-                        <Tile
-                          dashed
+                        <AddDoor
+                          shape='tile'
                           onClick={create}
-                          className='min-h-[118px] items-center justify-center'
+                          className='h-full min-h-[118px] w-full'
                         >
-                          <Text
-                            component='span'
-                            size='micro'
-                            variant='label'
-                            className='text-center uppercase'
-                          >
-                            + create
-                          </Text>
-                        </Tile>
+                          create
+                        </AddDoor>
                       </div>
                     ) : null}
                   </Tiles>

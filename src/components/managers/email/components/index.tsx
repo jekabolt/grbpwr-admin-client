@@ -376,22 +376,12 @@ export function CampaignBuilder() {
           <SectionStack className='min-w-0 flex-1'>
             {/* ── envelope ─────────────────────────────────────────────── */}
             <Section title='campaign details'>
-              <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
-                <InputField name='name' label='name' placeholder='internal campaign name' />
+              <div className='grid grid-cols-1 items-end gap-4 sm:grid-cols-2'>
+                <InputField name='name' label='name' />
                 <SelectField name='topic' label='topic' items={EMAIL_TOPIC_OPTIONS} />
-                <InputField name='fromName' label='from name' placeholder='GRBPWR' />
-                <InputField
-                  name='fromEmail'
-                  label='from email'
-                  type='email'
-                  placeholder='hello@grbpwr.com'
-                />
-                <InputField
-                  name='replyTo'
-                  label='reply-to (optional)'
-                  type='email'
-                  placeholder='replies@grbpwr.com'
-                />
+                <InputField name='fromName' label='from name' />
+                <InputField name='fromEmail' label='from email' type='email' />
+                <InputField name='replyTo' label='reply-to (optional)' type='email' />
                 <SelectField
                   name='backgroundColor'
                   label='background color'

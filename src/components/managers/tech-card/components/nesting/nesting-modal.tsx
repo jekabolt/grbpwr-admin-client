@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 // Раскладка (nesting) modal: DXF выкройки одного размера → детали → авто-раскладка на
 // полосе ткани в web worker'е. Расчётный инструмент, который теперь умеет ПЕРСИСТИТЬ
 // результат: «сохранить раскладку» пишет маркер (tech_card_marker) с самодостаточной
@@ -209,7 +210,7 @@ const FIELD = 'w-[84px] shrink-0';
 const CELL_INPUT =
   'w-16 min-w-0 border-b border-transparent bg-transparent p-0 text-right text-textBaseSize tabular-nums hover:border-hairline focus:border-textColor focus:outline-none disabled:text-labelColor';
 // Строка ведомости — триггер поповера: та же строка плюс кольцо фокуса с клавиатуры.
-const FACT_TRIGGER = `${FACT_ROW} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor disabled:text-labelColor`;
+const FACT_TRIGGER = `${FACT_ROW} disabled:text-labelColor`;
 
 function violationText(v: Violation): string {
   if (v.otherIndex == null) {
@@ -231,7 +232,7 @@ const PRINT_ROLL_STORAGE_KEY = 'grbpwr.printRoll';
 
 function storedPrintRoll(): RollSpec | null {
   try {
-    const raw = window.localStorage.getItem(PRINT_ROLL_STORAGE_KEY);
+    const raw = wsLocal.getItem(PRINT_ROLL_STORAGE_KEY);
     if (!raw) return null;
     const stored = JSON.parse(raw) as { last?: Partial<RollSpec>; testSquare?: boolean } | null;
     const last = stored?.last;

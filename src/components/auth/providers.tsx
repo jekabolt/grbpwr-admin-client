@@ -72,7 +72,7 @@ export function ProviderButtons({
   if (!shown || shown.length === 0) return null;
   return (
     <>
-      <div className='flex flex-col gap-2 pt-1.5'>
+      <div className='lk-providers flex flex-col gap-2 pt-1.5'>
         {shown.map((p) => (
           <Button
             key={p}
@@ -102,7 +102,7 @@ export function ProviderButtons({
         size='micro'
         variant='label'
         tracking='label'
-        className='flex items-center gap-2.5 pt-1.5 before:flex-1 before:border-t before:border-hairline before:content-[""] after:flex-1 after:border-t after:border-hairline after:content-[""]'
+        className='lk-provider-or flex items-center gap-2.5 pt-1.5 before:flex-1 before:border-t before:border-hairline before:content-[""] after:flex-1 after:border-t after:border-hairline after:content-[""]'
       >
         or
       </Text>

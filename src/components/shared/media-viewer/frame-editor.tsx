@@ -644,7 +644,7 @@ export function FrameEditorStage({
           <Button
             type='button'
             variant={null}
-            className='min-h-11 cursor-pointer border border-bgColor/20 px-3 text-micro text-bgColor focus-visible:outline-bgColor'
+            className='min-h-11 cursor-pointer border border-bgColor/20 px-3 text-micro text-bgColor'
             onClick={editor.reload}
           >
             retry
@@ -683,10 +683,7 @@ function renderEditorChip({
       className={cn(
         'min-h-11 cursor-pointer border px-2.5 text-micro tracking-label disabled:cursor-not-allowed disabled:opacity-40',
         tone === 'dark'
-          ? cn(
-              'border-bgColor/20 text-bgColor/60 focus-visible:outline-bgColor',
-              selected && 'border-bgColor text-bgColor',
-            )
+          ? cn('border-bgColor/20 text-bgColor/60', selected && 'border-bgColor text-bgColor')
           : cn(
               'border-borderColor text-labelColor hover:text-textColor',
               selected && 'border-textColor text-textColor',
@@ -704,7 +701,6 @@ function FillControls({ editor, tone }: { editor: FrameEditor; tone: 'dark' | 'l
   const ink = tone === 'dark' ? 'text-bgColor' : 'text-textColor';
   const quiet = tone === 'dark' ? 'text-bgColor/60' : 'text-labelColor';
   const rule = tone === 'dark' ? 'border-bgColor/20' : 'border-borderColor';
-  const focus = tone === 'dark' ? 'focus-visible:outline-bgColor' : undefined;
 
   return (
     // Four equal cells that share the panel's width: four fixed 44px squares plus `pick` ran past
@@ -725,7 +721,6 @@ function FillControls({ editor, tone }: { editor: FrameEditor; tone: 'dark' | 'l
             className={cn(
               'flex h-11 min-w-0 cursor-pointer items-center justify-center border disabled:opacity-40',
               rule,
-              focus,
             )}
             onClick={() => {
               editor.setBackground(colour);
@@ -757,7 +752,6 @@ function FillControls({ editor, tone }: { editor: FrameEditor; tone: 'dark' | 'l
             'flex min-h-11 min-w-0 cursor-pointer items-center justify-center border px-1 text-micro disabled:opacity-40',
             rule,
             editor.picking ? ink : quiet,
-            focus,
           )}
           onClick={() => editor.setPicking(!editor.picking)}
         >
@@ -765,9 +759,8 @@ function FillControls({ editor, tone }: { editor: FrameEditor; tone: 'dark' | 'l
         </Button>
         <label
           className={cn(
-            'relative flex h-11 min-w-0 cursor-pointer items-center justify-center border focus-within:outline focus-within:outline-2 focus-within:outline-offset-2',
+            'relative flex h-11 min-w-0 cursor-pointer items-center justify-center border',
             rule,
-            tone === 'dark' ? 'focus-within:outline-bgColor' : 'focus-within:outline-textColor',
           )}
         >
           <span

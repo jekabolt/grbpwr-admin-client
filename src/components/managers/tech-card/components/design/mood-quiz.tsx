@@ -877,7 +877,7 @@ const pictureWords = (p: QuizPicture | null) =>
 const roleWords = (p: QuizPicture | null) => (p ? `role · picture ${p.n}` : 'role');
 /** C3: двери строки заголовка (`‹`, `later`) — слово цвета подписи, без подчёркивания. */
 export const headDoor =
-  'inline-flex cursor-pointer items-center justify-center text-labelColor hover:text-textColor disabled:cursor-not-allowed disabled:text-borderColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor';
+  'inline-flex cursor-pointer items-center justify-center text-labelColor hover:text-textColor disabled:cursor-not-allowed disabled:text-borderColor';
 
 /**
  * 96: вопрос про картинку доски несёт саму картинку на месте пиктограммы — тот же слот, кадр
@@ -952,7 +952,7 @@ function AnswerLine({
       type='button'
       disabled={readOnly}
       onClick={onOpen}
-      className='grid w-full grid-cols-[76px_minmax(0,1fr)_minmax(0,1fr)] items-baseline gap-3 py-1 text-left enabled:cursor-pointer enabled:hover:bg-pageBg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-textColor'
+      className='grid w-full grid-cols-[76px_minmax(0,1fr)_minmax(0,1fr)] items-baseline gap-3 py-1 text-left enabled:cursor-pointer enabled:hover:bg-pageBg'
     >
       {mediaId > 0 ? (
         <PictureThumb

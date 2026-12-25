@@ -10,8 +10,7 @@
  */
 import { useMutation } from '@tanstack/react-query';
 import { adminService } from 'api/api';
-import { authHeaders, bearer } from 'api/auth-headers';
-import { noteAuthStatus } from 'api/session';
+import { blockedRequest, noteAuthStatus, requestHeaders } from 'api/session';
 import { TechCardImportReport } from 'api/proto-http/admin';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
@@ -25,6 +24,8 @@ import {
   BackLink,
   Button,
   CalloutBox,
+  Placeholder,
+  placeholderClass,
   Section,
   SectionStack,
   Text,
@@ -93,9 +94,10 @@ type ArchiveAnswer = {
 async function uploadArchivePost(archive: Blob, name: string): Promise<ArchiveAnswer> {
   const form = new FormData();
   form.append('archive', archive, name);
-  const sent = bearer();
-  const res = await fetch(endpoint(), { method: 'POST', headers: authHeaders(), body: form });
-  noteAuthStatus(res.status, sent);
+  const headers = requestHeaders();
+  if (!headers) return blockedRequest;
+  const res = await fetch(endpoint(), { method: 'POST', headers, body: form });
+  noteAuthStatus(res.status, headers['Grpc-Metadata-Authorization'] ?? '');
   if (!res.ok) throw new Error(await uploadFailure(res));
   return (await res.json()) as ArchiveAnswer;
 }
@@ -262,11 +264,11 @@ export function TechCardImport() {
             {/* Дропзона — <div>, а не <button>: внутрь кладётся текст в две строки, а кнопка в
                 этой системе меряется по содержимому и ложится поверх соседей. Клавиатурный путь
                 закрыт отдельной кнопкой ниже, а не ролью на контейнере. */}
-            <div className='flex flex-col items-center justify-center gap-2.5 border border-dashed border-borderColor p-10'>
-              <Text variant='uppercase'>
+            <Placeholder dashed className='flex-col gap-2.5 p-10 text-center'>
+              <Text size='micro' variant='label' className={placeholderClass({ part: 'plate' })}>
                 {upload.isPending ? 'reading the archive…' : 'drop a .zip here'}
               </Text>
-              <Text size='micro' variant='label'>
+              <Text size='micro' variant='label' className={placeholderClass({ part: 'plate' })}>
                 {fileName || 'one archive, up to 256 MiB'}
               </Text>
               <Button
@@ -285,7 +287,7 @@ export function TechCardImport() {
                 className='hidden'
                 onChange={(e) => accept(e.target.files)}
               />
-            </div>
+            </Placeholder>
             {refusal && (
               <CalloutBox tone='error' className='mt-2.5'>
                 {refusal}

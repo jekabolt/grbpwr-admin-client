@@ -618,7 +618,7 @@ export function HistoryFoldHeader({
         e.preventDefault();
         if (!e.repeat) onToggle();
       }}
-      className='group cursor-pointer select-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-textColor'
+      className='group cursor-pointer select-none'
     >
       {/* T30: a SUB-PART of the workbench block, so its header is the block's sub-group line
           (`GroupLabel`, as `details` in FLAT SLOTS), not a second block title: `history · 4 runs`. */}

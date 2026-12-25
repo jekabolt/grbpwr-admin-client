@@ -250,7 +250,7 @@ export function MediaSlot({
               // ПОДПИСЬ СЛОТА — ЧИТАЕМЫЙ ТЕКСТ, а не инертная заглушка: `Placeholder` красит
               // содержимое в #ccc, годный для рамок и выключенных состояний, но на полосатом
               // фоне дающий полтора к одному. Здесь это ЕДИНСТВЕННОЕ, что объясняет жест.
-              'cursor-pointer flex-col gap-1 px-2 text-center text-labelColor hover:border-textColor hover:text-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
+              'cursor-pointer flex-col gap-1 px-2 text-center text-labelColor hover:border-textColor hover:text-textColor',
               // Строка жестов и глиф прячутся по ШИРИНЕ САМОГО СЛОТА, а не по вкусу вызывающего:
               // в рамке 96 пикселей та же подсказка ложится в четыре строки и превращает слот в
               // кашу, а список мест, где слот узкий, никто не будет поддерживать вручную.
@@ -355,7 +355,7 @@ export function MediaSlot({
           type='button'
           aria-label={`view ${alt}`}
           onClick={onOpenViewer}
-          className='absolute inset-0 cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+          className='absolute inset-0 cursor-zoom-in'
         />
       )}
 

@@ -1,3 +1,5 @@
+import { wsSession } from 'lib/workspace/storage';
+import { pageAuthToken } from 'api/auth-headers';
 import { newClientRequestId } from '../use-design-band';
 
 /**
@@ -79,7 +81,7 @@ function book(): Book {
   if (memory) return memory;
   const read: Book = {};
   try {
-    const raw = window.sessionStorage.getItem(RUN_LEDGER_STORAGE_KEY);
+    const raw = wsSession.getItem(RUN_LEDGER_STORAGE_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : null;
     if (parsed && typeof parsed === 'object') {
       for (const [scope, entries] of Object.entries(parsed as Record<string, unknown>)) {
@@ -103,7 +105,7 @@ function book(): Book {
 /** Whether the book reached `sessionStorage`; the in-memory copy holds it for this tab either way. */
 function save(): boolean {
   try {
-    window.sessionStorage.setItem(RUN_LEDGER_STORAGE_KEY, JSON.stringify(book()));
+    wsSession.setItem(RUN_LEDGER_STORAGE_KEY, JSON.stringify(book()));
     return true;
   } catch {
     return false;
@@ -117,7 +119,7 @@ function save(): boolean {
 export function operatorKey(): string {
   let token = '';
   try {
-    token = window.localStorage.getItem('authToken') ?? '';
+    token = pageAuthToken() ?? '';
   } catch {
     /* no storage: one anonymous operator */
   }

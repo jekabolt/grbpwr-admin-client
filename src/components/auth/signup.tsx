@@ -1,7 +1,6 @@
 import { authService, authServiceWith } from 'api/api';
 import { EntryPage } from 'components/public-site/entry-page';
 import { deviceGeneration, readAuthToken, writeAuthToken } from 'api/auth-headers';
-import { goToUrl } from 'lib/host';
 import { type ChangeEvent, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -15,14 +14,14 @@ import {
   rememberedEmail,
 } from './api-error';
 import { CODE_LEN, CodeCells, Resend } from './code-cells';
+import { type Guest, PasswordMascot, useGuest, WorkspaceMascot } from './password-mascot';
 import { LockedEmail } from './locked-email';
 import { isBadLogo, type PickedLogo } from './logo';
 import { LogoStep } from './logo-step';
-import { ProviderButtons } from './providers';
+import { AccountForm, type AccountEmail } from './account-form';
 import {
   AgreeRow,
   AwaitingApproval,
-  PasswordInput,
   SheetFoot,
   SheetForm,
   SheetInput,
@@ -35,13 +34,10 @@ import { useBrandDraft } from './use-brand-draft';
 import {
   clearSignupStart,
   COOKIES_REQUIRED,
-  type Handshake,
   isNoCookies,
   isSignupEmail,
   markSignupStart,
-  requireHandshake,
   signupEmail,
-  withHandshake,
 } from './handshake';
 import { afterVerify, signInHere } from './verify';
 
@@ -56,25 +52,19 @@ function useAfterVerify(onSignedIn: () => void) {
   return (
     r: Parameters<typeof afterVerify>[0],
     fallbackSlug: string,
-    hs: Handshake | null,
     local: boolean,
     gen: string,
   ): string | null => {
     const next = afterVerify(r, fallbackSlug);
     if (next.kind === 'awaiting') return next.slug;
     const here = signInHere(readAuthToken(), next.kind === 'signed-in' ? next.token : '', local);
-    if (here === 'no') {
+    if (here === 'no' || next.kind === 'login') {
       navigate('/login', { replace: true });
       return null;
     }
     clearSignupStart();
-    if (next.kind === 'signed-in') {
-      if (here === 'write') writeAuthToken(next.token, gen);
-      onSignedIn();
-      return null;
-    }
-    // an old server's code for the team host: spent only in this browser (handshake.ts)
-    goToUrl(withHandshake(next.url, hs));
+    if (here === 'write' && !writeAuthToken(next.token, gen)) return null;
+    onSignedIn();
     return null;
   };
 }
@@ -113,7 +103,6 @@ interface Draft {
   team: string;
   address: string;
   edited: boolean;
-  email: string;
   password: string;
   agreed: boolean;
 }
@@ -122,7 +111,6 @@ const EMPTY: Draft = {
   team: '',
   address: '',
   edited: false,
-  email: '',
   password: '',
   agreed: false,
 };
@@ -136,13 +124,15 @@ export function createError(e: unknown): string {
       : 'try again';
 }
 
-export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
+export function SignUp({ email, onSignedIn }: { email: AccountEmail; onSignedIn: () => void }) {
+  // One visitor for the whole signup, independent of the avatar chosen on /welcome.
+  const guest = useGuest();
   const [step, setStep] = useState<'form' | 'logo' | 'code'>('form');
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [slug, setSlug] = useState('');
   const [logo, setLogo] = useState<PickedLogo | null>(null);
   const [bad, setBad] = useState(false);
-  const brand = useBrandDraft();
+  const brand = useBrandDraft(draft.team);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const proof = useSignupProof();
@@ -151,12 +141,12 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
     if (busy) return;
     setError('');
     if (!brand.check()) {
-      setError('check fields');
+      setError('check brand name');
       return;
     }
     setBusy(true);
     const req = {
-      email: draft.email.trim(),
+      email: email.value.trim(),
       password: draft.password,
       teamName: draft.team.trim(),
       teamSlug: slug,
@@ -167,8 +157,6 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
       joinLink: undefined,
     };
     try {
-      // the letter's code is spent with a hand-shake: a browser without one stops here
-      await requireHandshake();
       try {
         await authServiceWith(await proof.take()).SignUp(req);
       } catch (e) {
@@ -177,7 +165,7 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
         await authServiceWith(await proof.take(true)).SignUp(req);
       }
       markSignupStart(req.email);
-      rememberEmail(draft.email.trim());
+      rememberEmail(req.email);
       setStep('code');
     } catch (e) {
       if (isNoCookies(e)) {
@@ -187,7 +175,7 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
       proof.again();
       const msg = errMessage(e);
       if (isBadLogo(msg)) setBad(true);
-      else setError(brand.refused(msg) ? 'check fields' : createError(e));
+      else setError(brand.refused(msg) ? 'check brand name' : createError(e));
     } finally {
       setBusy(false);
     }
@@ -196,8 +184,9 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
   if (step === 'code')
     return (
       <ConfirmCode
-        email={draft.email}
+        email={email.value}
         slug={slug}
+        guest={guest.id}
         onSignedIn={onSignedIn}
         onChangeEmail={() => {
           setError('');
@@ -207,34 +196,39 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
     );
   if (step === 'logo')
     return (
-      <EntryPage mode='signup' title='workspace profile'>
+      <EntryPage
+        mode='signup'
+        title='workspace profile'
+        mascot={<WorkspaceMascot guest={guest} />}
+        onBack={() => {
+          setError('');
+          setStep('form');
+        }}
+      >
         <LogoStep
           logo={logo}
           onLogo={setLogo}
           bad={bad}
           onBad={setBad}
-          brand={brand.brand}
-          onBrand={brand.set}
+          brandName={brand.name}
+          onBrandName={brand.set}
           invalid={brand.invalid}
           busy={busy}
           note={error}
-          onBack={() => {
-            setError('');
-            setStep('form');
-          }}
           onSend={() => void send()}
         />
       </EntryPage>
     );
   return (
     <SignUpForm
+      guest={guest}
+      email={email}
       draft={draft}
       onDraft={setDraft}
       note={error}
       onNext={(s) => {
         setSlug(s);
         setError('');
-        brand.prefill(draft.team.trim());
         setStep('logo');
       }}
     />
@@ -242,79 +236,71 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
 }
 
 function SignUpForm({
+  guest,
+  email,
   draft,
   onDraft,
   note,
   onNext,
 }: {
+  email: AccountEmail;
+  guest: Guest;
   draft: Draft;
   onDraft: (d: Draft) => void;
   note: string;
   onNext: (slug: string) => void;
 }) {
-  const { team, email, password, agreed } = draft;
+  const { team, password, agreed } = draft;
   const set = (patch: Partial<Draft>) => onDraft({ ...draft, ...patch });
   const slug = draft.edited ? draft.address : slugify(team);
   const check = useSlugCheck(slug, team.trim());
   const ready =
     check.status === 'free' &&
-    /.+@.+\..+/.test(email.trim()) &&
+    /.+@.+\..+/.test(email.value.trim()) &&
     password.length >= 8 &&
     !!team.trim() &&
     agreed;
 
   return (
-    <EntryPage mode='signup'>
-      <SheetForm note={note} onSubmit={() => ready && onNext(slug)}>
-        <ProviderButtons fields={() => ({ target: 'signin' })} />
-        <SheetRow label='name' htmlFor='team'>
-          <SheetInput
-            name='team'
-            value={team}
-            placeholder='ostra'
-            autoComplete='organization'
-            autoFocus
-            invalid={!draft.edited && check.status === 'bad'}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => set({ team: e.target.value })}
-          />
-        </SheetRow>
-        <SheetRow label='address' htmlFor='address'>
-          <AddressField check={check} onChange={(v) => set({ address: v, edited: true })} />
-        </SheetRow>
-        <SheetRow label='email' htmlFor='email'>
-          <SheetInput
-            type='email'
-            name='email'
-            value={email}
-            placeholder='you@studio.com'
-            autoComplete='email'
-            onChange={(e: ChangeEvent<HTMLInputElement>) => set({ email: e.target.value })}
-          />
-        </SheetRow>
-        <SheetRow label='password' htmlFor='password'>
-          <PasswordInput
-            value={password}
-            onChange={(v) => set({ password: v })}
-            placeholder='8+ characters'
-            autoComplete='new-password'
-          />
-        </SheetRow>
-        <SheetFoot left={<AgreeRow checked={agreed} onChange={(v) => set({ agreed: v })} />}>
-          <SheetSubmit disabled={!ready}>continue</SheetSubmit>
-        </SheetFoot>
-      </SheetForm>
-    </EntryPage>
+    <AccountForm
+      mode='signup'
+      guest={guest}
+      email={email}
+      password={password}
+      onPasswordChange={(password) => set({ password })}
+      note={note}
+      onSubmit={() => ready && onNext(slug)}
+    >
+      <SheetInput
+        name='team'
+        value={team}
+        aria-label='workspace name'
+        placeholder='workspace name'
+        autoComplete='organization'
+        invalid={!draft.edited && check.status === 'bad'}
+        onChange={(e: ChangeEvent<HTMLInputElement>) => set({ team: e.target.value })}
+      />
+      <AddressField
+        hideAvailable
+        check={check}
+        onChange={(v) => set({ address: v, edited: true })}
+      />
+      <AgreeRow checked={agreed} onChange={(v) => set({ agreed: v })} />
+      <SheetSubmit disabled={!ready}>continue</SheetSubmit>
+    </AccountForm>
   );
 }
 
 function ConfirmCode({
   email,
   slug = '',
+  guest,
   onSignedIn,
   onChangeEmail,
 }: {
   email: string;
   slug?: string;
+  guest?: number;
   onSignedIn: () => void;
   onChangeEmail: () => void;
 }) {
@@ -328,15 +314,13 @@ function ConfirmCode({
     if (code.length < CODE_LEN || busy) return;
     setBusy(true);
     try {
-      const hs = await requireHandshake();
       const gen = deviceGeneration();
       const r = await authService.VerifyEmail({
         token: '',
         email: email.trim(),
         code,
-        challenge: hs.challenge,
       });
-      setAwaiting(next(r, slug, hs, true, gen));
+      setAwaiting(next(r, slug, true, gen));
     } catch (e) {
       setWrong(isNoCookies(e) ? COOKIES_REQUIRED : 'wrong code');
       setRound((n) => n + 1);
@@ -347,7 +331,11 @@ function ConfirmCode({
 
   if (awaiting !== null) return <AwaitingApproval slug={awaiting} email={email} />;
   return (
-    <EntryPage mode='confirm' title='check email'>
+    <EntryPage
+      mode='confirm'
+      title='check email'
+      mascot={guest !== undefined ? <PasswordMascot id={guest} state='sealed' /> : undefined}
+    >
       <SheetForm note={wrong || undefined}>
         <SheetRow label='sent to'>
           <LockedEmail value={email} onChange={onChangeEmail} />
@@ -363,9 +351,15 @@ function ConfirmCode({
             }}
           />
         </SheetRow>
-        <SheetFoot left={<Resend onResend={() => resendFromHere(email)} />}>
-          <span />
-        </SheetFoot>
+        <Resend
+          countdown
+          onResend={async () => {
+            setWrong('');
+            await resendFromHere(email);
+            setRound((n) => n + 1);
+          }}
+          onError={(e) => setWrong(isNoCookies(e) ? COOKIES_REQUIRED : 'try again')}
+        />
       </SheetForm>
     </EntryPage>
   );
@@ -390,21 +384,21 @@ export function ConfirmLink({ onSignedIn }: { onSignedIn: () => void }) {
     // only the registration of this very account, sent from this browser, signs in here; any other
     // link only confirms the email and its session ends at once (useAfterVerify, confirmedEmail)
     const marked = signupEmail();
-    void requireHandshake()
-      .then(async (hs) => {
+    void Promise.resolve()
+      .then(async () => {
+        if (!live) return;
         const gen = deviceGeneration();
         const r = await authService.VerifyEmail({
           token,
           email: '',
           code: '',
-          challenge: hs.challenge,
         });
         let local = !!marked;
         if (r.rootToken) {
           local = isSignupEmail(await confirmedEmail(r.rootToken), marked);
           if (!local) dropSession(r.rootToken);
         }
-        if (live) setAwaiting(next(r, '', hs, local, gen));
+        if (live) setAwaiting(next(r, '', local, gen));
       })
       .catch((e: unknown) => live && setState(isNoCookies(e) ? 'cookies' : 'expired'));
     return () => {

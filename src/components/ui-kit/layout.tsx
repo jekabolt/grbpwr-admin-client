@@ -194,7 +194,7 @@ function TilesDemo() {
         lowercase
         onClick={() => undefined}
       />
-      <AddDoor shape='tile' lowercase className='min-h-40'>
+      <AddDoor shape='tile' className='min-h-40'>
         new team
       </AddDoor>
     </Tiles>

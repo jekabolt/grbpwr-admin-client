@@ -120,7 +120,7 @@ export function UpsertAccountModal({ account, open, onOpenChange }: Props) {
                 keyboardRestriction={/[0-9]/}
               />
             )}
-            <InputField name='name' label='name' placeholder='account name' autoFocus={isRename} />
+            <InputField name='name' label='name' autoFocus={isRename} />
             {!isRename && (
               <>
                 <SelectField name='section' label='section' items={SECTION_ITEMS} />

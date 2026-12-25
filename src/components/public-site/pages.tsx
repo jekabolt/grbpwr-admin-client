@@ -1,6 +1,13 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { Link } from 'react-router-dom';
-import { Button, Input, PLACEHOLDER_SURFACE, Section } from 'ui';
+import { Button, Input, Section } from 'ui';
 
 import { PatternPlate } from './entry-page';
 import receiveRun from './receive-run.webp';
@@ -27,8 +34,30 @@ const workflow = [
   },
 ];
 
-export function Landing({ signedIn }: { signedIn: boolean }) {
+export function Landing({ signedIn, children }: { signedIn: boolean; children?: ReactNode }) {
   const [email, setEmail] = useState('');
+  const [themeColor] = useState(() =>
+    getComputedStyle(document.documentElement).getPropertyValue('--color-highlightColor').trim(),
+  );
+  const hero = useRef<HTMLElement>(null);
+  const [heroVisible, setHeroVisible] = useState(true);
+  const [atTop, setAtTop] = useState(true);
+
+  useEffect(() => {
+    const section = hero.current;
+    if (!section) return;
+    // Keep the browser tint until the hero has scrolled past the top edge.
+    const observer = new IntersectionObserver(([entry]) => setHeroVisible(entry.isIntersecting));
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const syncTop = () => setAtTop(window.scrollY <= 0);
+    syncTop();
+    window.addEventListener('scroll', syncTop, { passive: true });
+    return () => window.removeEventListener('scroll', syncTop);
+  }, []);
 
   function requestNewsletter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -40,7 +69,14 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
 
   return (
     <main>
-      <section className='lk-pattern-hero' aria-labelledby='lk-title'>
+      <section ref={hero} className='lk-pattern-hero' aria-labelledby='lk-title'>
+        {heroVisible && (
+          <>
+            <meta name='theme-color' content={themeColor} />
+            <div className='lk-hero-edge lk-hero-edge-top' aria-hidden='true' />
+          </>
+        )}
+        {atTop && <div className='lk-hero-edge lk-hero-edge-bottom' aria-hidden='true' />}
         <div className='lk-pattern-hero-copy'>
           <h1 id='lk-title'>
             <span>From tech card</span> <span>to production.</span>
@@ -50,43 +86,49 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
             <Button asChild variant='simpleReverse' size='lg'>
               <Link to={signedIn ? '/new' : '/signup'}>Create workspace</Link>
             </Button>
-            <Link to='#production-workflow'>See the production run ↓</Link>
+            <Link to='#production-workflow'>
+              {children ? 'Explore the sample shirt ↓' : 'See the production run ↓'}
+            </Link>
           </div>
         </div>
-        <PatternStudy />
+        <PatternStudy shirtOnly={!!children} />
       </section>
-      <div className='lk-pattern-spacer' aria-hidden='true' />
-      <section
-        className='lk-pattern-workflow'
-        id='production-workflow'
-        aria-labelledby='lk-workflow-title'
-      >
-        <h2 id='lk-workflow-title'>Inside Lekalo Studio</h2>
-        <WorkflowScreens />
-      </section>
-      <div className='lk-spacer' style={PLACEHOLDER_SURFACE} aria-hidden='true' />
+      {children ?? (
+        <section
+          className='lk-pattern-workflow'
+          id='production-workflow'
+          aria-labelledby='lk-workflow-title'
+        >
+          <h2 id='lk-workflow-title'>Inside Lekalo Studio</h2>
+          <WorkflowScreens />
+        </section>
+      )}
       <section className='lk-newsletter' id='newsletter' aria-labelledby='lk-newsletter-title'>
         <div className='lk-newsletter-copy'>
           <h2 id='lk-newsletter-title'>The Lekalo newsletter</h2>
           <p>Product updates and workflow tips for apparel teams.</p>
         </div>
         <form onSubmit={requestNewsletter}>
-          <label htmlFor='newsletter-email'>Email address</label>
+          <label className='sr-only' htmlFor='newsletter-email'>
+            Email address
+          </label>
           <div className='lk-newsletter-row'>
             <Input
               name='newsletter-email'
               type='email'
               autoComplete='email'
-              placeholder='you@site.io'
+              placeholder='YOUR EMAIL'
               value={email}
               onChange={(event: ChangeEvent<HTMLInputElement>) => setEmail(event.target.value)}
               required
             />
-            <Button variant='main' size='lg' type='submit'>
-              Request updates
+            <Button variant='main' size='lg' type='submit' aria-describedby='newsletter-action'>
+              SUBSCRIBE
             </Button>
           </div>
-          <p className='lk-newsletter-status'>Opens an email to Lekalo.</p>
+          <p id='newsletter-action' className='sr-only'>
+            Opens an email to Lekalo.
+          </p>
         </form>
       </section>
     </main>

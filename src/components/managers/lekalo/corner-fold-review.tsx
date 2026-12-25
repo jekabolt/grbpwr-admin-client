@@ -95,7 +95,7 @@ export function CornerFoldReview({
         <div className='flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5'>
           <label className='flex min-h-8 items-center gap-1'>
             <span className='whitespace-nowrap'>First<span className='hidden @min-[23rem]/foldcheck:inline'> edge</span></span>
-            <select aria-label='First edge' className='min-h-8 border border-borderColor bg-bgColor px-1.5 focus-visible:outline-2 focus-visible:outline-highlightColor'
+            <select aria-label='First edge' className='min-h-8 border border-borderColor bg-bgColor px-1.5'
               value={first} onChange={(event) => setFirst(event.currentTarget.value as CornerFoldFirst)}>
               <option value='before'>Edge {corner.before.index + 1}</option>
               <option value='after'>Edge {corner.after.index + 1}</option>

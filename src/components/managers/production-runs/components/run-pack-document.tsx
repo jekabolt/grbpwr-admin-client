@@ -1,3 +1,4 @@
+import { colourwayName } from './run-composition';
 import {
   CutPlanRow,
   GetProductionRunCutPlanResponse,
@@ -243,12 +244,10 @@ export function RunPackDocument({
   const colorwayLabel = useMemo(() => {
     const byId = new Map<number, string>();
     for (const cw of techCard?.colorways ?? []) {
-      const dc = dictionary?.colors?.find((c) => c.code === cw.colorCode);
-      const name = dc?.name ?? cw.colorCode ?? '';
-      byId.set(wireInt(cw.colorwayId), `${cw.colorCode ? `${cw.colorCode} · ` : ''}${name}`);
+      byId.set(wireInt(cw.colorwayId), colourwayName(cw));
     }
     return (id: number) => byId.get(id) || (id > 0 ? `#${id}` : '(no colourway)');
-  }, [techCard?.colorways, dictionary?.colors]);
+  }, [techCard?.colorways]);
 
   const variantLabel = useMemo(() => {
     const byId = new Map<number, string>();

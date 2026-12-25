@@ -101,7 +101,7 @@ export function SortableBoardRow({
           {...listeners}
           aria-label={`move ${name}`}
           className={cn(
-            'flex shrink-0 cursor-grab touch-none items-center justify-center text-labelColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
+            'flex shrink-0 cursor-grab touch-none items-center justify-center text-labelColor',
             phone
               ? 'min-h-12 w-10 pl-2'
               : 'w-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100',

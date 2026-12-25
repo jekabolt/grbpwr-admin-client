@@ -8,7 +8,17 @@ import type {
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { cn } from 'lib/utility';
 import { useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
-import { AddDoor, Button, GroupLabel, Pill, Section, HeaderNote, Text } from 'ui';
+import {
+  AddDoor,
+  Button,
+  GroupLabel,
+  Pill,
+  placeholderClass,
+  PLACEHOLDER_SURFACE,
+  Section,
+  HeaderNote,
+  Text,
+} from 'ui';
 import { mediaFullToViewerItem } from 'components/shared/media-viewer/media-viewer';
 
 import { COLORWAY_NONE, refColorwayFor } from '../bench-kinds';
@@ -236,7 +246,7 @@ function EmptyBox({
   heightPx?: number;
 }): JSX.Element {
   const body = (
-    <>
+    <span className={cn(placeholderClass({ part: 'plate' }), 'flex flex-col items-center gap-0.5')}>
       {label ? (
         <Text size='micro' variant='uppercase' tracking='label' component='span'>
           {label}
@@ -246,14 +256,13 @@ function EmptyBox({
       <Text size='micro' variant='label' component='span' className='normal-case'>
         {hint}
       </Text>
-    </>
+    </span>
   );
   /* ⚠ РОСТ — ТОТ ЖЕ, ЧТО У ПЛИТЫ, И ЗАДАН ИНЛАЙНОМ. Владелец: «плейсхолдеры больше самих блоков
      тамбнейлов — сделай одинакового размера». `min-h-[96px] flex-1` растягивал коробку по соседу и
      давал разный рост в таблице и в ленте. Число живёт в `CELL_PX` один раз. */
-  const box =
-    'flex w-full flex-col items-center justify-center gap-0.5 border border-dashed border-borderColor bg-bgColor px-2 text-center';
-  const style = { height: heightPx };
+  const box = cn(placeholderClass({ dashed: true }), 'w-full px-2 text-center');
+  const style = { ...PLACEHOLDER_SURFACE, height: heightPx };
   if (onOpen) {
     return (
       <button
@@ -261,10 +270,7 @@ function EmptyBox({
         title={title}
         onClick={onOpen}
         style={style}
-        className={cn(
-          box,
-          'cursor-pointer hover:border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
-        )}
+        className={cn(box, 'cursor-pointer hover:border-textColor')}
       >
         {body}
       </button>
@@ -1021,9 +1027,10 @@ export function SidesSection({
           {columns.map((col) => {
             const target = col.colorwayId === targetColorwayId;
             const devHex = (col.ref?.devHex ?? '').trim();
-            const dictHex = (
-              findDictionaryColour(dictionary?.colors, col.ref?.colorCode)?.hex ?? ''
-            ).trim();
+            const ownHex = (col.ref?.mainHex ?? '').trim();
+            const dictHex =
+              ownHex ||
+              (findDictionaryColour(dictionary?.colors, col.ref?.colorCode)?.hex ?? '').trim();
             const hex = devHex || dictHex;
             /**
              * ⚠ У КВАДРАТА ДВА ИСТОЧНИКА И ОДИН ВИД — ЗНАЧИТ РАЗНИЦУ ГОВОРИТ `title`.
@@ -1047,7 +1054,9 @@ export function SidesSection({
                 ? `pantone ${pantone}`
                 : `development colour ${devHex} — no pantone named`
               : dictHex
-                ? `dictionary colour${code ? ` ${code}` : ''} — not a pantone reference`
+                ? ownHex
+                  ? `colour ${ownHex} — not a pantone reference`
+                  : `dictionary colour${code ? ` ${code}` : ''} — not a pantone reference`
                 : `${col.label} names no colour yet`;
             return (
               /* ═══ ЗАГОЛОВОК СТОЛБЦА И ЕСТЬ ВЫБОР ЦЕЛИ (D2) ═══════════════════════════════════
@@ -1075,7 +1084,7 @@ export function SidesSection({
                     ? `${col.label} is the target of the next render run`
                     : `make ${col.label} the target of the next render run`
                 }
-                className='group flex min-w-0 items-center gap-1.5 py-0.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+                className='group flex min-w-0 items-center gap-1.5 py-0.5 text-left'
               >
                 {/* ⚠ У `sample` СВОТЧА НЕТ ВОВСЕ, И ЭТО НЕ ЭКОНОМИЯ ПИКСЕЛЯ. Свотч рисуется
                     пустым (`PLACEHOLDER_SURFACE`), когда цвет не назван, — и пустой квадратик

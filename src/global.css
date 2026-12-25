@@ -195,6 +195,21 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
   }
 }
 
+/* No frame around the focused control anywhere (owner, 20.12.26). This clears the browser's own
+   ring; a static `outline-*` utility still wins, being in a later layer. Forced colours keep an
+   outline, as Tailwind's own `outline-hidden` does. */
+@layer base {
+  :focus-visible {
+    outline-style: none;
+  }
+  @media (forced-colors: active) {
+    :focus-visible {
+      outline: 2px solid transparent;
+      outline-offset: 2px;
+    }
+  }
+}
+
 @layer utilities {
   .no-scroll-bar {
     scrollbar-width: none;
@@ -722,4 +737,34 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
     transparent 0 5px,
     rgba(0, 0, 0, 0.05) 5px 6px
   );
+}
+
+@keyframes voice-in {
+  from {
+    opacity: 0;
+    scale: 0.94;
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    filter: blur(0);
+  }
+}
+
+/* Transcription previews never replace text nodes in the editable document. */
+.voice-wait::before {
+  content: attr(data-voice-mask);
+  color: var(--color-labelColor);
+}
+.voice-reveal {
+  position: relative;
+  color: transparent;
+}
+.voice-reveal::before {
+  position: absolute;
+  inset-inline-start: 0;
+  content: attr(data-voice-mask);
+  color: var(--color-textColor);
+  pointer-events: none;
 }

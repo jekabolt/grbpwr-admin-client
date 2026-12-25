@@ -109,7 +109,7 @@ export function SlideListField({
                 type='button'
                 onClick={() => toggle(field.id)}
                 aria-expanded={isOpen}
-                className='flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+                className='flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer'
               >
                 {thumb ? (
                   <img
@@ -139,7 +139,7 @@ export function SlideListField({
                   disabled={i === 0}
                   onClick={() => move(i, i - 1)}
                   aria-label={`move ${itemLabel} up`}
-                  className='px-1.5 py-1 leading-none cursor-pointer text-borderColor hover:text-textColor disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+                  className='px-1.5 py-1 leading-none cursor-pointer text-borderColor hover:text-textColor disabled:opacity-40 disabled:cursor-not-allowed'
                 >
                   ↑
                 </button>
@@ -148,7 +148,7 @@ export function SlideListField({
                   disabled={i === fields.length - 1}
                   onClick={() => move(i, i + 1)}
                   aria-label={`move ${itemLabel} down`}
-                  className='px-1.5 py-1 leading-none cursor-pointer text-borderColor hover:text-textColor disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+                  className='px-1.5 py-1 leading-none cursor-pointer text-borderColor hover:text-textColor disabled:opacity-40 disabled:cursor-not-allowed'
                 >
                   ↓
                 </button>

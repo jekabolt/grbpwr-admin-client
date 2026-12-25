@@ -200,7 +200,7 @@ export function QrEditor({
           onDone();
         }}
         data-qr-done=''
-        className='cursor-pointer self-start text-micro uppercase tracking-label underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-1 focus-visible:outline-textColor'
+        className='cursor-pointer self-start text-micro uppercase tracking-label underline-offset-2 hover:underline'
       >
         done
       </button>

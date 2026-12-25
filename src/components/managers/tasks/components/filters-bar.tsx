@@ -1,4 +1,18 @@
-import { AvatarPicker, Button, Chip, ChipRow, GenericPopover, GroupLabel, Text } from 'ui';
+import { useState } from 'react';
+import { matchesPerson, personTag, usePeopleDirectory } from 'components/people/directory';
+import { cn } from 'lib/utility';
+import {
+  Avatar,
+  Button,
+  CheckIcon,
+  Chip,
+  ChipRow,
+  Close,
+  GenericPopover,
+  GroupLabel,
+  Input,
+  Text,
+} from 'ui';
 import { isPast } from 'components/home/model';
 import { Task, TaskPriority } from '../api/types';
 import { PRIORITIES, PRIORITY_LABEL } from '../utils/meta';
@@ -29,6 +43,7 @@ import { isBlocked } from '../utils/relations';
 
 /** Phone tap target: 44px tall below sm, desktop density from sm. */
 export const TAP = 'min-h-11 shrink-0 sm:min-h-0';
+const filterTap = 'min-h-11 shrink-0 sm:min-h-8';
 
 export interface TaskFilters {
   priority: TaskPriority | '';
@@ -212,6 +227,89 @@ export function assigneePiles(
   return [...withUnassigned, { name: keep, count: 0 }];
 }
 
+const filterChip = 'min-h-11 justify-center px-1 sm:min-h-8';
+const filterLabel = 'mb-2 border-0 pb-0';
+
+function AssigneeFilter({
+  people,
+  selected,
+  onSelect,
+}: {
+  people: { name: string; count: number }[];
+  selected?: string;
+  onSelect: (name?: string) => void;
+}) {
+  const { who } = usePeopleDirectory();
+  const [query, setQuery] = useState('');
+  const needle = query.trim().toLowerCase();
+  const shown = people.filter(({ name }) => !needle || matchesPerson(who(name), needle));
+  const choose = (name: string) => {
+    onSelect(name === selected ? undefined : name);
+    setQuery('');
+  };
+  return (
+    <div role='group' aria-label='assignees' className='mt-2 flex min-w-0 flex-col'>
+      <div className='relative mb-1'>
+        <Input
+          type='text'
+          value={query}
+          placeholder='search assignees'
+          aria-label='search assignees'
+          autoComplete='off'
+          autoCapitalize='none'
+          spellCheck={false}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
+          onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && needle && shown.length === 1) {
+              e.preventDefault();
+              choose(shown[0].name);
+            }
+          }}
+          className='h-11 pr-11 sm:h-8 sm:pr-8'
+        />
+        {query && (
+          <Close
+            type='button'
+            aria-label='clear assignee search'
+            onClick={() => setQuery('')}
+            className='absolute top-0 right-0 size-11 sm:size-8'
+          />
+        )}
+      </div>
+      {!shown.length && (
+        <Text component='span' variant='label' role='status' className='px-2 py-2'>
+          no matching assignees
+        </Text>
+      )}
+      {shown.map(({ name, count }) => {
+        const person = who(name);
+        const tag = personTag(person);
+        const active = name === selected;
+        return (
+          <Button
+            key={name}
+            type='button'
+            aria-pressed={active}
+            aria-label={`${tag} ${count}`}
+            onClick={() => choose(name)}
+            className={cn(
+              'flex min-h-11 w-full min-w-0 items-center gap-2.5 px-2 py-1 text-left sm:min-h-8',
+              active ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg focus-visible:bg-pageBg',
+            )}
+          >
+            <Avatar name={tag} identity={name} src={person.avatarUrl} size={24} title={tag} />
+            <span className='min-w-0 flex-1 normal-case [overflow-wrap:anywhere]'>{tag}</span>
+            {active && <CheckIcon aria-hidden className='size-4 shrink-0' />}
+            <span className={cn('shrink-0 text-right tabular-nums', !active && 'text-labelColor')}>
+              {count}
+            </span>
+          </Button>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * БОКС ФИЛЬТРОВ (п.8, выбор владельца C): приоритет, люди, состояние — внутри одного бокса.
  * Снаружи на компьютере только «my tasks» и дверь «+ filter» / «filters N»; телефон кладёт те же
@@ -238,7 +336,7 @@ function FilterGroups({
       selected={filters[key]}
       pressed={filters[key]}
       onClick={() => set({ [key]: !filters[key] })}
-      className='min-h-9 sm:min-h-0'
+      className={filterChip}
     >
       {label}
     </Chip>
@@ -248,8 +346,10 @@ function FilterGroups({
 
   return (
     <>
-      <GroupLabel flush>priority</GroupLabel>
-      <ChipRow className='gap-1.5'>
+      <GroupLabel flush className={filterLabel}>
+        priority
+      </GroupLabel>
+      <ChipRow className='grid grid-cols-4 gap-1.5'>
         {PRIORITIES.map((p) => {
           const on = filters.priority === p;
           return (
@@ -258,7 +358,7 @@ function FilterGroups({
               selected={on}
               pressed={on}
               onClick={() => set({ priority: on ? '' : p })}
-              className='min-h-9 sm:min-h-0'
+              className={filterChip}
             >
               {PRIORITY_LABEL[p]}
             </Chip>
@@ -266,36 +366,35 @@ function FilterGroups({
         })}
       </ChipRow>
 
-      <GroupLabel>people</GroupLabel>
-      <ChipRow className='gap-1.5'>
+      <GroupLabel className={cn(filterLabel, 'mt-4')}>people</GroupLabel>
+      <ChipRow className={cn('grid gap-1.5', showMine && 'grid-cols-2')}>
         {showMine && toggle('byMe', 'created by me')}
         <Chip
           selected={unassigned}
           pressed={unassigned}
           onClick={() => set({ assignee: unassigned ? undefined : '' })}
-          className='min-h-9 sm:min-h-0'
+          className={filterChip}
         >
           unassigned
         </Chip>
       </ChipRow>
       {named.length > 0 && (
-        <AvatarPicker
+        <AssigneeFilter
           people={named}
           selected={filters.assignee}
           onSelect={(name) => set({ assignee: name })}
-          className='mt-1.5'
         />
       )}
 
-      <GroupLabel>state</GroupLabel>
-      <ChipRow className='gap-1.5'>
+      <GroupLabel className={cn(filterLabel, 'mt-4')}>state</GroupLabel>
+      <ChipRow className='grid grid-cols-3 gap-1.5'>
         {toggle('overdue', 'overdue')}
         {toggle('blocked', 'blocked')}
         <Chip
           selected={showArchived}
           pressed={showArchived}
           onClick={onToggleArchived}
-          className='min-h-9 sm:min-h-0'
+          className={filterChip}
         >
           archived
         </Chip>
@@ -346,7 +445,7 @@ export function FiltersBar({
           pressed
           aria-label={`project: ${projectLabel}`}
           onClick={onClearProject}
-          className={TAP}
+          className={filterTap}
         >
           project: {projectLabel}
         </Chip>
@@ -356,7 +455,7 @@ export function FiltersBar({
           selected={filters.mine}
           pressed={filters.mine}
           onClick={() => set({ mine: !filters.mine })}
-          className={TAP}
+          className={filterTap}
         >
           my tasks
         </Chip>
@@ -364,10 +463,10 @@ export function FiltersBar({
 
       <GenericPopover
         title='filters'
-        className='w-80'
+        className='w-84 max-w-[calc(100vw-1rem)] [&>div]:px-4 [&>div:last-child]:max-h-[calc(var(--radix-popper-available-height)-3rem)] [&>div:last-child]:py-4'
         triggerProps={{ 'aria-label': 'filters' }}
         openElement={
-          <Chip selected={inBox > 0} dashed={inBox === 0} className={TAP}>
+          <Chip selected={inBox > 0} dashed={inBox === 0} className={filterTap}>
             {inBox > 0 ? `filters ${inBox}` : '+ filter'}
           </Chip>
         }
@@ -387,7 +486,7 @@ export function FiltersBar({
           variant='underline'
           size='xs'
           onClick={onClear}
-          className={`ml-1 items-center text-labelColor hover:text-textColor ${TAP}`}
+          className={`ml-1 items-center text-labelColor hover:text-textColor ${filterTap}`}
         >
           clear
         </Button>
@@ -426,41 +525,38 @@ export function PhoneFilterGroups({
 
   return (
     <div className='border-t border-hairline pt-stack'>
-      <GroupLabel flush>project</GroupLabel>
-      {projects.length > 0 ? (
-        <ChipRow className='gap-1.5'>
-          {projects.map((project) => {
-            const selected = project.id === projectId;
-            return (
-              <Chip
-                key={project.id}
-                selected={selected}
-                pressed={selected}
-                onClick={() => onProjectChange(selected ? 0 : project.id)}
-                className='min-h-9'
-              >
-                {project.label}
-                {project.count === undefined ? '' : ` ${project.count}`}
-              </Chip>
-            );
-          })}
-        </ChipRow>
-      ) : (
-        <Text size='micro' variant='label' component='span'>
-          none
-        </Text>
+      {projects.length > 0 && (
+        <div className='mb-4'>
+          <GroupLabel flush className={filterLabel}>
+            project
+          </GroupLabel>
+          <ChipRow className='gap-1.5'>
+            {projects.map((project) => {
+              const selected = project.id === projectId;
+              return (
+                <Chip
+                  key={project.id}
+                  selected={selected}
+                  pressed={selected}
+                  onClick={() => onProjectChange(selected ? 0 : project.id)}
+                  className='min-h-11'
+                >
+                  {project.label}
+                  {project.count === undefined ? '' : ` ${project.count}`}
+                </Chip>
+              );
+            })}
+          </ChipRow>
+        </div>
       )}
-
-      <div className='mt-stack'>
-        <FilterGroups
-          filters={filters}
-          onChange={onChange}
-          showMine={showMine}
-          people={people}
-          showArchived={showArchived}
-          onToggleArchived={onToggleArchived}
-        />
-      </div>
+      <FilterGroups
+        filters={filters}
+        onChange={onChange}
+        showMine={showMine}
+        people={people}
+        showArchived={showArchived}
+        onToggleArchived={onToggleArchived}
+      />
 
       <div className='mt-stack flex justify-end'>
         <Button

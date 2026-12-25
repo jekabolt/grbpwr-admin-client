@@ -33,7 +33,6 @@ export function FinishToolPicker<T extends string>({
           className={
             'grid min-h-8 w-full grid-cols-[18px_minmax(0,1fr)_auto] items-center bg-bgColor px-2 ' +
             'text-left text-control hover:bg-pageBg aria-pressed:bg-pageBg aria-pressed:text-highlightColor ' +
-            'focus-visible:outline focus-visible:-outline-offset-1 ' +
             (columns === 2 ? 'gap-1.5' : 'gap-2')
           }
         >
@@ -72,7 +71,7 @@ export function FinishToolMenuAction({
       onClick={onClick}
       className='flex min-h-8 w-full items-center border-t border-hairline bg-bgColor px-2
         text-left text-micro underline underline-offset-2 hover:bg-pageBg
-        focus-visible:outline focus-visible:-outline-offset-1'
+        '
     >
       {children}
     </button>

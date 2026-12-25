@@ -1,22 +1,25 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { authService } from 'api/api';
+import { authService, signOutDevice } from 'api/api';
 import type { ListMySessionsResponse } from 'api/proto-http/auth';
 import { errMessage } from 'components/auth/api-error';
+import { DotsMenu } from 'components/workspace/person-parts';
 import { useState } from 'react';
-import { Button, Loader, Section } from 'ui';
-import { deviceWord, serverWord, sessionWord } from './model';
-import { BLOCK_BUTTON, mySessionsKey, Note, PlainRow, ROW_BUTTON, useMySessions } from './parts';
+import { Button, Close, Loader } from 'ui';
+import { deviceWord, serverWord, sessionWord, shownDevices } from './model';
+import { mySessionsKey, Note, useMySessions } from './parts';
 
-// The `sessions` block: one row per device (`chrome on macos` · `ip · 2h ago · this device`),
-// `sign out` on every other device, `sign out others` at the foot.
-
-export function ProfileSessions() {
+export function ProfileSessions({ onSignedOut }: { onSignedOut: () => void }) {
   const qc = useQueryClient();
   const list = useMySessions(true);
   const [busy, setBusy] = useState('');
   const [refused, setRefused] = useState('');
+  const [all, setAll] = useState(false);
   const sessions = list.data?.sessions ?? [];
   const others = sessions.some((s) => !s.thisDevice);
+  // Keep the current device and its session-wide actions visible before “show all”.
+  const current = sessions.find((session) => session.thisDevice);
+  const ordered = current ? [current, ...sessions.filter((s) => s !== current)] : sessions;
+  const { shown, more } = shownDevices(ordered, all);
 
   const drop = (keep: (key: string | undefined, me: boolean | undefined) => boolean) =>
     qc.setQueryData<ListMySessionsResponse>(mySessionsKey, (old) =>
@@ -39,64 +42,91 @@ export function ProfileSessions() {
     }
   };
 
+  const everywhere = () =>
+    void run(
+      'all',
+      async () => {
+        await authService.RevokeMyOtherSessions({});
+        await signOutDevice();
+      },
+      onSignedOut,
+    );
+
   const refusedList = list.isError ? serverWord(errMessage(list.error)) : '';
   const note = refused || refusedList;
 
-  return (
-    <Section
-      title='sessions'
-      headerClassName='[&_h3]:normal-case'
-      action={note ? <Note bad>{note}</Note> : undefined}
-    >
-      {list.isLoading ? (
-        <Loader />
-      ) : (
-        <div className='flex flex-col'>
-          {sessions.map((s, i) => (
-            <PlainRow
-              key={s.key || i}
-              word={deviceWord(s)}
-              quiet={sessionWord(s)}
-              control={
-                s.thisDevice ? undefined : (
-                  <Button
-                    variant='secondary'
-                    className={ROW_BUTTON}
-                    loading={busy === s.key}
-                    disabled={!!busy && busy !== s.key}
-                    onClick={() =>
-                      void run(
-                        s.key ?? '',
-                        () => authService.RevokeMySession({ key: s.key }),
-                        () => drop((k) => k !== s.key),
-                      )
-                    }
-                  >
-                    sign out
-                  </Button>
-                )
-              }
-            />
-          ))}
-        </div>
-      )}
-      <div className='mt-2.5 flex flex-wrap justify-end gap-3 border-t border-hairline pt-2.5'>
-        <Button
-          variant='secondary'
-          className={BLOCK_BUTTON}
-          disabled={!others || (!!busy && busy !== 'others')}
-          loading={busy === 'others'}
-          onClick={() =>
+  const menu = sessions.length > 1 && (
+    <DotsMenu
+      title='devices'
+      items={[
+        {
+          label: 'sign out others',
+          disabled: !others || !!busy,
+          onSelect: () =>
             void run(
               'others',
               () => authService.RevokeMyOtherSessions({}),
               () => drop((_, me) => !!me),
-            )
-          }
-        >
-          sign out others
-        </Button>
-      </div>
-    </Section>
+            ),
+        },
+        { label: 'sign out everywhere', disabled: !!busy, onSelect: everywhere },
+      ]}
+    />
+  );
+
+  return (
+    <>
+      {note && <Note bad>{note}</Note>}
+      {!list.isLoading && !note && !sessions.length && <Note>no devices</Note>}
+      {list.isLoading ? (
+        <div className='flex h-13 items-center'>
+          <Loader />
+        </div>
+      ) : (
+        <div className='flex flex-col'>
+          {shown.map((s, i) => (
+            <div key={s.key || i} className='flex min-h-13 items-center gap-2'>
+              <div className='grid min-w-0 flex-1 gap-0.5 md:grid-cols-[10rem_minmax(0,1fr)] md:gap-3'>
+                <span className='truncate'>{deviceWord(s)}</span>
+                <span className='break-words text-labelColor max-md:text-micro'>
+                  {sessionWord(s)}
+                </span>
+              </div>
+              <div className='-mr-3 flex shrink-0 items-center md:mr-0'>
+                {(s.thisDevice || (!current && i === 0)) && menu}
+                {!s.thisDevice && (
+                  <span className='flex size-11 items-center justify-center md:size-[1.625rem]'>
+                    <Close
+                      size='sm'
+                      className='text-textBaseSize hover:no-underline'
+                      aria-label='sign out device'
+                      disabled={!!busy}
+                      onClick={() =>
+                        void run(
+                          s.key ?? '',
+                          () => authService.RevokeMySession({ key: s.key }),
+                          () => drop((k) => k !== s.key),
+                        )
+                      }
+                    />
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
+          {more && (
+            <Button
+              className='flex h-13 w-full items-center justify-between text-labelColor'
+              onClick={() => setAll(true)}
+            >
+              show all{' '}
+              <span aria-hidden className='-mr-3 w-11 text-center md:mr-0 md:w-[1.625rem]'>
+                ↓
+              </span>
+            </Button>
+          )}
+        </div>
+      )}
+    </>
   );
 }

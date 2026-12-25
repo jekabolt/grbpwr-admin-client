@@ -50,6 +50,7 @@ import {
   GroupLabel,
   Toolbar,
   Pill,
+  Placeholder,
   Section,
   SectionStack,
   HeaderNote,
@@ -841,7 +842,8 @@ export function renderGroups(
        цвета нет ПО СУЩЕСТВУ, и квадрат не рисуется вовсе (не рисуется пустым: пустой квадратик
        слева от слова читается как невыбранный чекбокс — замерено кругом r3b). */
     const devHex = (ref?.devHex ?? '').trim();
-    const dictHex = (findDictionaryColour(dictColours, ref?.colorCode)?.hex ?? '').trim();
+    const ownHex = (ref?.mainHex ?? '').trim();
+    const dictHex = ownHex || (findDictionaryColour(dictColours, ref?.colorCode)?.hex ?? '').trim();
     const pantone = (ref?.pantone ?? '').trim();
     const code = (ref?.colorCode ?? '').trim();
     /* ИМЯ ГРУППЫ — ТА ЖЕ ЛЕСТНИЦА, ЧТО У ПОЛНОГО ИМЕНИ ПЛИТЫ, вплоть до запасного `CW 5`: колорвей,
@@ -866,7 +868,9 @@ export function renderGroups(
           ? `pantone ${pantone}`
           : `development colour ${devHex} — no pantone named`
         : dictHex
-          ? `dictionary colour${code ? ` ${code}` : ''} — not a pantone reference`
+          ? ownHex
+            ? `colour ${ownHex} — not a pantone reference`
+            : `dictionary colour${code ? ` ${code}` : ''} — not a pantone reference`
           : `${label} names no colour yet`,
       hint:
         id === RENDER_GROUP_LOOSE
@@ -3885,13 +3889,11 @@ function SlotTile({
         />
       ) : (
         <div
-          className='flex w-auto max-w-[85vw] items-center justify-center border border-dashed border-borderColor bg-pageBg'
+          className='w-auto max-w-[85vw]'
           style={{ height: PLATE_FRAME_HEIGHT, aspectRatio: '4/5' }}
           title={`no ${noun} stands in ${label}; this card is read-only for you`}
         >
-          <Text size='micro' variant='label' component='span'>
-            no {noun} in {label}
-          </Text>
+          <Placeholder dashed className='size-full' label={`no ${noun} in ${label}`} />
         </div>
       )}
     </div>
@@ -3954,7 +3956,7 @@ function ModelPlateTile({
         type='button'
         onClick={() => onView3d(plate)}
         title={`open ${plate.name} in 3D — orbit it and take a snapshot from any angle to get a picture of it`}
-        className='flex w-auto max-w-[85vw] cursor-pointer flex-col items-center justify-center gap-2 border border-borderColor bg-pageBg text-labelColor hover:text-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+        className='flex w-auto max-w-[85vw] cursor-pointer flex-col items-center justify-center gap-2 border border-borderColor bg-pageBg text-labelColor hover:text-textColor'
         style={{ height: PLATE_FRAME_HEIGHT, aspectRatio: '4/5' }}
       >
         <Glyph name='model' className='size-8' />

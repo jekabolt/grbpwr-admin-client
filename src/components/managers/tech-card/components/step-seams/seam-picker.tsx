@@ -1926,11 +1926,7 @@ export function SeamPickerBody({
   return (
     <div
       data-seam-picker='inline'
-      className={cn(
-        'flex min-h-0 flex-col bg-bgColor text-textColor',
-        walk ? 'h-full' : 'h-120',
-        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
-      )}
+      className={cn('flex min-h-0 flex-col bg-bgColor text-textColor', walk ? 'h-full' : 'h-120')}
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && escape()) {

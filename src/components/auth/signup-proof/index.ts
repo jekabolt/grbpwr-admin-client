@@ -1,6 +1,7 @@
 // The sign-up «not a robot» answer (lane X6). The task is fetched when the sign-up screen opens
 // and solved off the page; SignUp sends the answer as Grpc-Metadata-X-Signup-Proof. No task
 // (an old server, the check off, an error) → no header, and the sign-up goes as before.
+import { blockedRequest, requestHeaders } from 'api/session';
 import { useEffect, useRef } from 'react';
 
 import { isChallenge, payload, solve, type Challenge } from './solve';
@@ -21,6 +22,7 @@ interface Solved {
 }
 
 async function fetchChallenge(): Promise<Challenge | null> {
+  if (!requestHeaders('public')) return blockedRequest;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
   try {
