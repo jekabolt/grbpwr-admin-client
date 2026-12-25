@@ -30,7 +30,7 @@
   letter-spacing: normal;
   text-transform: none;
 }
-.lk-site .lk-entry-content:is([data-switch-mode], [data-heading-back]) {
+.lk-site .lk-entry-content:is([data-switch-mode], [data-heading-back], [data-mode='new']) {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -130,11 +130,7 @@
 .lk-site .lk-entry-content:is([data-switch-mode], [data-heading-back]) button[type='submit'] {
   width: 100%;
 }
-.lk-site .lk-entry-content[data-switch-mode] .lk-address [role='status']:empty {
-  margin: 0;
-  min-height: 0;
-}
-.lk-site .lk-entry-content[data-switch-mode] .lk-agreement {
+.lk-site .lk-entry-content:is([data-switch-mode], [data-mode='new']) .lk-agreement {
   color: var(--lk-label);
   gap: 1ch;
   /* Centre the 14px checkbox while preserving the 36px link targets. */
@@ -209,8 +205,9 @@
 }
 .lk-site .lk-address [role='status'] {
   display: block;
+}
+.lk-site .lk-address [role='status']:not(:empty) {
   margin-top: 4px;
-  min-height: 1.5em;
 }
 .lk-site .lk-entry button[type='submit'] {
   min-height: 44px;
