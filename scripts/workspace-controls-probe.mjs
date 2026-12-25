@@ -56,7 +56,7 @@ const { outputFiles } = await build({
       const [marks,setMarks]=useState([]);
       const vertices=[[0,0],[100,0],[100,100],[0,100]].map(([x,y],i)=>({pointMm:{x,y},vertexId:String(i),normalizedArc:i/4}));
       const piece={pieceId:'front',contours:[{vertices}],cameraMm:{minX:0,maxX:100,minY:0,maxY:100}};
-      const tool=useNotchMarkTool({pieces:[piece],seams:[]},marks,setMarks,noop,noop,noop);
+      const tool=useNotchMarkTool({pieces:[piece],seams:[]},marks,setMarks,noop,noop,noop,()=>tool.begin('mark'));
       return <div>
         <button onClick={()=>tool.begin('notch')}>Start notch</button>
         <div onPointerDown={tool.pick}>
@@ -303,6 +303,9 @@ for (const engine of [webkit, chromium]) {
       await activate(p.getByRole('button', { name: 'Close graded lengths' }));
       assert.equal(await p.evaluate(() => window.gradeAction), 'close');
       await p.evaluate(() => window.show('notch'));
+      await activate(p.getByText('Start notch'));
+      await activate(p.getByRole('button', { name: 'Mark', exact: true }));
+      await p.locator('[aria-label="Mark placement"]').waitFor();
       await activate(p.getByText('Start notch'));
       const sheet = p.locator('svg[data-sheet-viewport]');
       const hitEdge = (gap) => {
