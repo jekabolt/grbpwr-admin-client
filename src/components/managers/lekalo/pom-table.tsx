@@ -549,7 +549,7 @@ export function ShirtPomTable({
             { value: 'grading', label: 'Grade changes', hint: 'Differences from the sample size' },
           ]}
           onChange={(view) => onGradingChange(view === 'grading')}
-          className='gap-3 [&_[role=radio]]:min-h-8 [&_[role=radio]]:whitespace-nowrap [&_[role=radio]]:border-b-2 [&_[role=radio]]:border-transparent [&_[role=radio]]:px-1 [&_[role=radio]]:text-control [&_[role=radio]]:normal-case [&_[role=radio]]:tracking-normal [&_[role=radio]]:no-underline [&_[role=radio][aria-checked=true]]:border-highlightColor'
+          className='gap-3 [@media(pointer:fine)]:[&_[role=radio]]:min-h-8 [&_[role=radio]]:whitespace-nowrap [&_[role=radio]]:border-b-2 [&_[role=radio]]:border-transparent [&_[role=radio]]:px-1 [&_[role=radio]]:text-control [&_[role=radio]]:normal-case [&_[role=radio]]:tracking-normal [&_[role=radio]]:no-underline [&_[role=radio][aria-checked=true]]:border-highlightColor'
         />
         {(columnOverflow.left || columnOverflow.right) && (
           <div className='flex items-center gap-1' aria-label='Measurement columns'>

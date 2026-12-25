@@ -794,7 +794,7 @@ export function CadWorkbenchStudioRailsV1({
                 label='Design tools view'
                 columns={3}
                 className={cn(
-                  '[&>[role=radio]]:min-h-8 [&>[role=radio]]:justify-center',
+                  '[&>[role=radio]]:justify-center',
                   workspaceHeader && '[&>[role=radio]]:px-0.5',
                 )}
               />
