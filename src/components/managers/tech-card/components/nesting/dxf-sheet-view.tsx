@@ -9,6 +9,7 @@
 // размеры: на градуированном чертеже это каша из пяти размеров сразу, в которой ничего не
 // разобрать. Здесь та же геометрия, по которой считается раскладка и заводятся детали кроя, —
 // значит увиденное и посчитанное не могут разойтись.
+import { useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import type { PieceDTO } from 'lib/nesting/types';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Button, CalloutBox, Text, HeaderWarnings } from 'ui';
@@ -25,7 +26,7 @@ const UNITS_NOT_SET = /units are not set in the file/;
 export function DxfSheetView({
   files,
   dictTokens,
-  touchTargets = false,
+  touchTargets: forceTouchTargets = false,
   tall = false,
   fallback,
 }: {
@@ -42,6 +43,8 @@ export function DxfSheetView({
   // листа — квик вью отдаёт сюда линейный dxf-viewer. Без fallback — прежнее поведение.
   fallback?: ReactNode;
 }) {
+  const coarsePointer = useMediaQuery('(pointer: coarse)');
+  const touchTargets = forceTouchTargets || coarsePointer;
   const { parse } = useNesting(files);
   const allPieces = useMemo(() => (parse.phase === 'ready' ? parse.pieces : []), [parse]);
   const split = useMemo(() => splitPiecesBySize(allPieces, dictTokens), [allPieces, dictTokens]);
@@ -140,11 +143,11 @@ export function DxfSheetView({
     return <>{fallback}</>;
 
   // Переключатель размеров — в углу холста, как у листа деталей тех-карты (CanvasSegments).
-  // Публичная страница с телефона оставляет крупные кнопки над листом: там нужна тач-мишень.
+  // На сенсорном экране ряд размеров расположен над листом и не закрывает чертёж.
   const cornerSizes = !touchTargets && sizeOpts.length > 1;
 
   const pillSize = touchTargets ? 'lg' : 'xs';
-  const pillClass = touchTargets ? 'min-h-11' : undefined;
+  const pillClass = touchTargets ? 'min-h-11 min-w-11' : undefined;
 
   return (
     <div className={tall === 'fill' ? 'flex min-h-0 flex-1 flex-col gap-2' : 'space-y-2'}>
@@ -159,7 +162,11 @@ export function DxfSheetView({
         <>
           <div className='flex flex-wrap items-center gap-2'>
             {sizeOpts.length > 1 && !cornerSizes && (
-              <div className='flex flex-wrap items-center gap-1'>
+              <div
+                className='flex max-h-36 min-w-0 flex-wrap items-center gap-1 overflow-y-auto overscroll-contain'
+                role='group'
+                aria-label='size on screen'
+              >
                 <Text size='nano' variant='label' component='span'>
                   size:
                 </Text>
@@ -168,6 +175,7 @@ export function DxfSheetView({
                     key={o.size || '(none)'}
                     type='button'
                     variant={o.size === shownSize ? 'main' : 'secondary'}
+                    aria-pressed={o.size === shownSize}
                     size={pillSize}
                     className={pillClass}
                     title={`${o.count} pieces`}

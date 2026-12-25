@@ -73,7 +73,7 @@ const VIEW_TOGGLES: [keyof SheetViewPrefs, string][] = [
 ];
 
 const ICON_BTN =
-  'flex size-7 items-center justify-center border border-borderColor bg-white text-labelColor hover:border-textColor hover:text-textColor';
+  'flex size-7 items-center justify-center border border-borderColor bg-white text-labelColor hover:border-textColor hover:text-textColor [@media(pointer:coarse)]:size-11';
 
 // A segmented row in a canvas corner, on the corner button's metrics (28px box, edge outline,
 // white fill); the chosen segment is ink-filled. Adjacent segments share one border.
@@ -829,7 +829,10 @@ export function PieceSheet({
           >
             <div className='flex flex-col gap-1.5 py-0.5'>
               {VIEW_TOGGLES.map(([k, label]) => (
-                <label key={k} className='flex cursor-pointer items-center gap-1.5'>
+                <label
+                  key={k}
+                  className='flex cursor-pointer items-center gap-1.5 [@media(pointer:coarse)]:min-h-11'
+                >
                   <input
                     type='checkbox'
                     checked={prefs[k]}

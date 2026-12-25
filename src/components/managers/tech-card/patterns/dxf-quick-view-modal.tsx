@@ -192,7 +192,7 @@ export function DxfQuickViewModal({
   const phone = useMediaQuery(PHONE_QUERY);
   const full = phone || !!fullScreen;
   const name = title || fileName || (url ? fileNameOf(url) : 'pattern (DXF)');
-  const touch = phone ? 'min-h-11' : '';
+  const touch = phone ? 'min-h-11' : '[@media(pointer:coarse)]:min-h-11';
   return (
     <ConfirmationModal
       open={url != null}
