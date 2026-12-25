@@ -776,7 +776,7 @@ export function CadWorkbenchStudioRailsV1({
         >
           <div className='flex min-w-0 flex-wrap items-center gap-2'>{workspaceHeader.left}</div>
           {workspaceHeader.center}
-          <div className='flex min-w-0 flex-wrap items-center justify-end gap-2'>
+          <div className='flex min-w-0 flex-wrap items-center justify-end gap-2 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11'>
             {railToggles}
             {workspaceHeader.right}
           </div>
