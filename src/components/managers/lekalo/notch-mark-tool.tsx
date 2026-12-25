@@ -120,7 +120,8 @@ export function NotchMarkIcon({ mode }: { mode: NotchMarkMode }) {
 
 export function useNotchMarkTool(fixture: ShirtFixture, marks: readonly PatternMark[],
   onChange: (marks: readonly PatternMark[], selected?: PatternMark) => void,
-  onSelect: (mark: PatternMark) => void, notchOutline: NotchDisplayOutline, onCloseNotch: () => void) {
+  onSelect: (mark: PatternMark) => void, notchOutline: NotchDisplayOutline, onCloseNotch: () => void,
+  onSwitchToMark: () => void) {
   const [mode, setMode] = useState<NotchMarkMode>();
   const [dockAtTop, setDockAtTop] = useState(true);
   const [last, setLast] = useState<NotchMarkMode>('notch');
@@ -386,6 +387,8 @@ export function useNotchMarkTool(fixture: ShirtFixture, marks: readonly PatternM
       {selected && <Button type='button' size='xs' variant='underline' className='min-h-8 normal-case!' onClick={remove}>
         Remove {mode === 'notch' ? 'notch' : 'mark'}
       </Button>}
+      {mode === 'notch' && !selected && <Button type='button' size='xs' variant='secondary' className='min-h-8 normal-case!'
+        onClick={onSwitchToMark}>Mark</Button>}
       {mode === 'notch' && <Button type='button' size='xs' variant='underline' className='min-h-8 normal-case!'
         onClick={() => setDockAtTop((top) => !top)}>
         {dockAtTop ? 'Move panel down' : 'Move panel up'}

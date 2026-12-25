@@ -2050,6 +2050,7 @@ function ShirtWorkbench({
     (mark) => selectWorkbenchMark(mark.pieceId, mark.id),
     notchOutline,
     closeNotchTool,
+    () => beginMarkTool('mark'),
   );
   function selectCanvasNotch(id: string) {
     const notch = canvasNotches.get(id);
@@ -15666,8 +15667,12 @@ function ShirtWorkbench({
         active={Boolean(markTool.mode)}
         disabled={toolUnavailable || !fixture.pieces.length}
         open={markToolMenuOpen}
-        onOpenChange={setMarkToolMenuOpen}
-        onActivate={() => beginMarkTool(markTool.last)}
+        onOpenChange={(open) => {
+          // Notch replaces this trigger with its own dock. A hidden popover
+          // would consume the first tap on the pattern to dismiss itself.
+          if (open && !markTool.mode) beginMarkTool(markTool.last);
+          else setMarkToolMenuOpen(open);
+        }}
         width='w-52'
       >
         <div role='group' aria-label='Notch and Mark tools' className='grid gap-1'>
