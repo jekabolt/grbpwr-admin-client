@@ -110,7 +110,7 @@ export function EntryPage({
         <div className='lk-entry-plate'>
           {mascot ? (
             <div className='lk-entry-guest'>{mascot}</div>
-          ) : switchMode ? (
+          ) : switchMode || mode === 'new' ? (
             <SleeveWalk />
           ) : (
             <PatternPlate />
