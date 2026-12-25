@@ -30,7 +30,7 @@ export function PatternPlate() {
 const pages = {
   login: { title: 'log in', otherLabel: 'new workspace', otherPath: '/signup' },
   signup: { title: 'new workspace', otherLabel: 'log in', otherPath: '/login' },
-  new: { title: 'new workspace', otherLabel: 'workspaces', otherPath: '/' },
+  new: { title: 'new workspace', otherLabel: 'my profile', otherPath: '/me' },
   reset: { title: 'reset password', otherLabel: 'log in', otherPath: '/login' },
   confirm: { title: 'confirm email', otherLabel: 'log in', otherPath: '/login' },
   restore: { title: 'restore account', otherLabel: 'log in', otherPath: '/login' },
@@ -100,13 +100,9 @@ export function EntryPage({
             )}
           </div>
           {children}
-          {!switchMode && !backInHeading && (
+          {!switchMode && !backInHeading && (mode !== 'new' || firstWorkspace) && (
             <div className='lk-entry-alternate'>
-              {firstWorkspace ? (
-                <Link to='/me'>my profile</Link>
-              ) : (
-                <Link to={page.otherPath}>{page.otherLabel}</Link>
-              )}
+              <Link to={page.otherPath}>{page.otherLabel}</Link>
               {accountAction}
             </div>
           )}
