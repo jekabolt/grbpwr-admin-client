@@ -10,8 +10,16 @@ import { modelMannequinPoseRpcEnabledV1 } from './components/model-mannequin-pos
 import { modelFormRevisionKeyV1 } from './components/schema';
 import { useModelMannequinPoseTransportV1 } from './components/use-model-mannequin-pose-transport-v1';
 
-export function Model() {
-  const { id } = useParams<{ id: string }>();
+type ModelPageProps = {
+  /** The model to edit when the page is not opened by its own address. */
+  modelId?: number;
+  /** Takes the leaving over, with the model just created if there is one; otherwise back to the list. */
+  onLeave?: (createdModelId?: number) => void;
+};
+
+export function Model({ modelId, onLeave }: ModelPageProps = {}) {
+  const params = useParams<{ id: string }>();
+  const id = modelId ? String(modelId) : params.id;
   const isEditMode = !!id;
   const numId = id ? parseInt(id, 10) : undefined;
   const { data, isLoading, isError } = useModel(numId);
@@ -42,7 +50,11 @@ export function Model() {
         <Text variant='inactive' className='uppercase'>
           model not found
         </Text>
-        <BackLink to={ROUTES.models}>models</BackLink>
+        {onLeave ? (
+          <BackLink onClick={() => onLeave()}>editor</BackLink>
+        ) : (
+          <BackLink to={ROUTES.models}>models</BackLink>
+        )}
       </div>
     );
   }
@@ -55,6 +67,7 @@ export function Model() {
       model={data}
       poseOwner={poseOwner}
       poseTransport={poseTransport}
+      onLeave={onLeave}
     />
   );
 }

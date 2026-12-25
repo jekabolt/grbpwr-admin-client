@@ -172,14 +172,12 @@ export function ShirtMannequinSettingsMenu({
   update,
   showBody,
   onShowBody,
-  modelPicker,
   onEditPose,
 }: {
   settings: ShirtStageSettings;
   update: (change: Partial<ShirtStageSettings>) => void;
   showBody: boolean;
   onShowBody: (show: boolean) => void;
-  modelPicker?: React.ReactNode;
   onEditPose?: () => void;
 }) {
   const [mannequinOpen, setMannequinOpen] = useState(false);
@@ -198,12 +196,6 @@ export function ShirtMannequinSettingsMenu({
       }
     >
       <div className='grid w-full gap-2'>
-        {modelPicker && (
-          <div className='grid min-w-0 gap-1'>
-            <span className='text-micro text-labelColor'>Mannequin profile</span>
-            {modelPicker}
-          </div>
-        )}
         <div className='grid min-w-0 gap-1'>
           <span className='text-micro text-labelColor'>Body material</span>
           <Select
@@ -254,7 +246,7 @@ export function MannequinPoseToolbar({
     <div
       role='toolbar'
       aria-label='Mannequin pose'
-      className='absolute top-10 right-2 left-2 z-20 flex flex-wrap items-center gap-2 border border-borderColor bg-bgColor p-2'
+      className='absolute top-21 right-2 left-2 z-20 flex flex-wrap items-center gap-2 border border-borderColor bg-bgColor p-2'
     >
       <Text component='span' size='micro' className='mr-auto font-bold'>
         Edit pose

@@ -78,22 +78,6 @@ export function estimateFabricPreset(fabric: CatalogFabric) {
       : 'visual-medium-woven';
 }
 
-export function useWorkspaceModels(authVersion: number) {
-  return useQuery({
-    queryKey: ['lekalo', 'fit-models', authVersion],
-    enabled: Boolean(readAuthToken()),
-    retry: false,
-    queryFn: () =>
-      adminService.ListModels({
-        limit: 50,
-        offset: 0,
-        orderFactor: undefined,
-        gender: undefined,
-        name: undefined,
-      }),
-  });
-}
-
 export function ShirtCatalogPicker({
   selected,
   onPick,

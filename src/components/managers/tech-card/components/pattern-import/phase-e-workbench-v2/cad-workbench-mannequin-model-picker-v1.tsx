@@ -1172,13 +1172,10 @@ export function PatternImportDxfPhaseECadMannequinModelPickerViewV1({
       ) : !selected ? (
         <div className='relative min-h-[20rem] flex-1 overflow-hidden'>
           {unboundPatternStage}
-          <div className='absolute bottom-2 left-2 z-10 flex items-center gap-2 bg-bgColor/90 px-2 py-1'>
+          <div className='absolute bottom-2 left-2 z-10 bg-bgColor/90 px-2 py-1'>
             <Pill tone={loading ? 'attention' : 'ink'}>
               {loading ? 'loading models' : 'no model selected'}
             </Pill>
-            <Text component='p' size='micro' variant='label'>
-              Select a model to place these pieces around it.
-            </Text>
           </div>
         </div>
       ) : poseError ? (

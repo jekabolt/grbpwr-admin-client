@@ -35,7 +35,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
-import { Link } from 'react-router-dom';
+import { Link, type LinkProps } from 'react-router-dom';
 import { Button, CheckboxCommon, Pill, Select, Text } from 'ui';
 
 import type { TechCardFormData } from 'components/managers/tech-card/components/schema';
@@ -215,6 +215,10 @@ export type PatternImportDxfPhaseECadMannequinModelPickerViewPropsV1 = Readonly<
   disabled?: boolean;
   sizeName: (id: number) => string;
   onModelChange: (modelId: number) => void;
+  /** Where a model is created; the model page by default. */
+  createLink?: Pick<LinkProps, 'to' | 'state' | 'replace'>;
+  /** Stands beside the picker while a model is selected. */
+  modelAction?: ReactNode;
   stagedPieces?: ReactNode;
   patternPieceScene?: PatternImportDxfPhaseECadMannequinPatternPieceSceneV1 | null;
   poseBinding?: ModelOpenReferenceDirectPoseBindingV9;
@@ -482,6 +486,8 @@ export function PatternImportDxfPhaseECadMannequinModelPickerViewV1({
   disabled = false,
   sizeName,
   onModelChange,
+  createLink = { to: ROUTES.addModel },
+  modelAction = null,
   stagedPieces = null,
   patternPieceScene = null,
   poseBinding,
@@ -1089,12 +1095,14 @@ export function PatternImportDxfPhaseECadMannequinModelPickerViewV1({
           )}
           {!selected ? (
             <Link
-              to={ROUTES.addModel}
+              {...createLink}
               className='shrink-0 text-micro font-bold uppercase underline underline-offset-2'
             >
               Create from measurements
             </Link>
-          ) : null}
+          ) : (
+            modelAction
+          )}
         </div>
       )}
 
@@ -1204,13 +1212,10 @@ export function PatternImportDxfPhaseECadMannequinModelPickerViewV1({
       ) : !selected ? (
         <div className='relative min-h-[20rem] flex-1 overflow-hidden'>
           {unboundPatternStage}
-          <div className='absolute bottom-2 left-2 z-10 flex items-center gap-2 bg-bgColor/90 px-2 py-1'>
+          <div className='absolute bottom-2 left-2 z-10 bg-bgColor/90 px-2 py-1'>
             <Pill tone={loading ? 'attention' : 'ink'}>
               {loading ? 'loading models' : 'no model selected'}
             </Pill>
-            <Text component='p' size='micro' variant='label'>
-              Select a model to place these pieces around it.
-            </Text>
           </div>
         </div>
       ) : poseError ? (

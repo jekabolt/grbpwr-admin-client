@@ -96,8 +96,13 @@ type ShirtArtworkPng = Readonly<{
 export type ShirtProjectState = Readonly<{
   placements: readonly ShirtPlacement[];
   mannequin?: Readonly<{
+    /** The model picked for this project; its measurements then come from the model. */
+    modelId?: number;
     name: string;
+    gender?: string;
     measurements: readonly Readonly<{ name?: string; valueMm?: number }>[];
+    /** Measurements that differ from the built-in profile. */
+    edited?: readonly string[];
     pose?: ModelMannequinPoseDocumentV2;
   }>;
   /** Currently applied material, including any local solver overrides. */
@@ -293,7 +298,9 @@ const projectSchema = z.strictObject({
   panelLayout: layoutSchema.optional(),
   mannequin: z
     .object({
+      modelId: z.number().int().positive().optional(),
       name: identifier,
+      gender: z.string().optional(),
       measurements: z
         .array(
           z.object({
@@ -302,6 +309,7 @@ const projectSchema = z.strictObject({
           }),
         )
         .min(1),
+      edited: z.array(z.string()).optional(),
       pose: z.unknown().optional(),
     })
     .optional(),
@@ -501,8 +509,11 @@ function validateSeamSide(
 
 export type ShirtProjectDocument = Omit<z.infer<typeof projectSchema>, 'mannequin'> & {
   mannequin?: {
+    modelId?: number;
     name: string;
+    gender?: string;
     measurements: { name: string; valueMm: number }[];
+    edited?: string[];
     pose?: ModelMannequinPoseDocumentV2;
   };
 };
@@ -791,8 +802,11 @@ export function parseShirtProject(value: unknown): ShirtProjectDocument {
   return {
     ...project,
     mannequin: {
+      ...(mannequin.modelId ? { modelId: mannequin.modelId } : {}),
       name: mannequin.name,
+      ...(mannequin.gender ? { gender: mannequin.gender } : {}),
       measurements: mannequin.measurements,
+      ...(mannequin.edited?.length ? { edited: mannequin.edited } : {}),
       ...(mannequin.pose === undefined
         ? {}
         : { pose: decodeModelMannequinPoseDocumentV2(mannequin.pose) }),

@@ -106,6 +106,8 @@ type ModelFormProps = {
   model?: common_Model;
   poseOwner?: ModelMannequinPoseDraftOwnerV1;
   poseTransport?: ModelMannequinPoseTransportControllerV1;
+  /** Takes the leaving over, with the model just created if there is one; otherwise back to the list. */
+  onLeave?: (createdModelId?: number) => void;
 };
 
 function ActiveMeasurementBodyPreview({
@@ -159,7 +161,7 @@ export type ModelFormDevDependenciesV1 = {
     owner: ModelMannequinPoseDraftOwnerV1,
     modelId: number,
   ) => Promise<void>;
-  readonly leaveForm: () => void;
+  readonly leaveForm: (createdModelId?: number) => void;
   readonly renderMedia: (input: {
     model?: common_Model;
     canEdit: boolean;
@@ -213,7 +215,8 @@ function ProductionModelForm(props: ModelFormProps) {
     durableCreatePoseEnabled: modelMannequinPoseRpcEnabledV1(),
     saveCreatedModelPose: (owner, modelId) =>
       saveCreatedModelMannequinPoseV1({ service: adminService, owner, modelId }),
-    leaveForm: () => navigate(ROUTES.models),
+    leaveForm: (createdModelId) =>
+      props.onLeave ? props.onLeave(createdModelId) : navigate(ROUTES.models),
     renderMedia: ({ model, canEdit, onBusyChange }) => (
       <ModelMedia model={model} canEdit={canEdit} onBusyChange={onBusyChange} />
     ),
@@ -230,6 +233,7 @@ function ModelFormRuntime({
   poseOwner,
   poseTransport,
   runtime,
+  onLeave,
 }: ModelFormProps & { runtime: ModelFormRuntimeV1 }) {
   const saveBarRef = useRef<HTMLDivElement>(null);
   // A white-bg press is out on the photo: saving now would store the photo it is about to replace.
@@ -337,7 +341,7 @@ function ModelFormRuntime({
           return;
         }
         // Leaving for the list is the receipt.
-        runtime.leaveForm();
+        runtime.leaveForm(createResult.modelId);
       }
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Failed to submit model';
@@ -367,7 +371,7 @@ function ModelFormRuntime({
         saveCreatedPose: runtime.saveCreatedModelPose,
       });
       if (retryResult.kind === 'complete') {
-        runtime.leaveForm();
+        runtime.leaveForm(retryResult.modelId);
         return;
       }
       setCreatePosePending(retryResult);
@@ -482,7 +486,11 @@ function ModelFormRuntime({
           >
             <Toolbar layout='page'>
               <div className='flex flex-wrap items-center gap-3'>
-                <BackLink to={ROUTES.models}>models</BackLink>
+                {onLeave ? (
+                  <BackLink onClick={() => onLeave()}>editor</BackLink>
+                ) : (
+                  <BackLink to={ROUTES.models}>models</BackLink>
+                )}
                 <Text variant='uppercase' size='large'>
                   {isEditMode ? 'edit model' : 'new model'}
                 </Text>
@@ -591,7 +599,13 @@ function ModelFormRuntime({
                 variant='secondary'
                 size='lg'
                 className='cursor-pointer uppercase'
-                onClick={runtime.leaveForm}
+                onClick={() =>
+                  runtime.leaveForm(
+                    createPosePending?.kind === 'pose-retry'
+                      ? createPosePending.modelId
+                      : undefined,
+                  )
+                }
               >
                 cancel
               </Button>

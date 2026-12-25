@@ -56,7 +56,7 @@ import type {
 } from 'api/proto-http/admin';
 import { adminService } from 'api/api';
 import { useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ROUTES } from 'constants/routes';
 import { fetchMediaBlob } from 'lib/features/media-blob';
 import type { ModelDisplayedTriangleBodyOwnedInputV1 } from 'components/cloth-simulation-spike/model-displayed-triangle-body-input-v1';
@@ -84,6 +84,7 @@ import {
 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-fitting-placement-v1';
 import { CadWorkbenchFittingToolbarV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-fitting-toolbar-v1';
 import {
+  modelPreviewInputFromSavedModelV1,
   PatternImportDxfPhaseECadMannequinModelPickerViewV1,
   usePatternImportDxfPhaseECadMannequinPoseSessionV1,
 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-mannequin-model-picker-v1';
@@ -769,7 +770,20 @@ import {
   tableLayoutStorageKey,
   type ShirtTablePlacement,
 } from './table-layout-storage';
-import { ShirtCatalogPicker, estimateFabricPreset, useWorkspaceModels } from './catalog-picker';
+import { Model } from 'components/managers/model/page';
+import { resolveModelOpenReferencePreviewInputV1 } from 'components/managers/model/components/model-open-reference-preview-input-v1';
+import { useAllModels } from 'components/managers/models/components/useModelQuery';
+import { ShirtCatalogPicker, estimateFabricPreset } from './catalog-picker';
+import {
+  chosenMannequin,
+  mannequinChoice,
+  mannequinKey,
+  readMannequin,
+  resizeMannequin,
+  resizesMannequin,
+  saveMannequin,
+  type MannequinSizes,
+} from './mannequin-sizes';
 import {
   defaultStageSettings,
   ShirtMannequinSettingsMenu,
@@ -893,6 +907,8 @@ const model: common_Model = {
     mediaIds: [],
   },
 };
+
+const unsized: MannequinSizes = {};
 
 function shirtSeamTrace(ties: Float32Array) {
   const traces = new Float32Array(ties.length + Math.max(0, ties.length / 6 - 1) * 12);
@@ -1394,13 +1410,20 @@ function ShirtWorkbench({
   source: initialSource,
   document: initialDocument,
   construction: initialConstruction,
+  returnedModel,
+  covered,
 }: {
   fixture: ShirtFixture;
   source: ShirtDxfSource;
   document: ActivePatternSource;
   construction: ReturnType<typeof readShirtConstructionEdits>;
+  /** The model just created or edited on its own page. */
+  returnedModel?: { id: number };
+  /** The model page stands over the editor and has the keyboard. */
+  covered: boolean;
 }) {
   const navigate = useNavigate();
+  const { search } = useLocation();
   const queryClient = useQueryClient();
   const entryParams = useRef(new URLSearchParams(window.location.search));
   const techCardEntry = useRef(readLekaloTechCardEntry(entryParams.current)).current;
@@ -2860,10 +2883,14 @@ function ShirtWorkbench({
   const [editingGraphicId, setEditingGraphicId] = useState<string>();
   const [arranging, setArranging] = useState(false);
   const requestedFitting = useRef(new URLSearchParams(window.location.search).get('fit') === '1');
+  const [pickedMannequin, setPickedMannequin] = useState(() =>
+    readMannequin(mannequinKey(initialFixture)),
+  );
   const [viewMode, setViewMode] = useState<PatternImportDxfPhaseECadWorkbenchViewModeV1>(() =>
     requestedFitting.current
       ? 'mannequin-only'
-      : initialSource.draft || (finishing && window.matchMedia('(max-width: 608px)').matches)
+      : pickedMannequin &&
+          (initialSource.draft || (finishing && window.matchMedia('(max-width: 608px)').matches))
         ? 'desktop-only'
         : window.matchMedia('(max-width: 608px)').matches
           ? 'mannequin-only'
@@ -2955,7 +2982,7 @@ function ShirtWorkbench({
   // A drop anywhere in the window opens the pattern, like the open buttons: dxf (+ rul), or a zip.
   // Other files fall through to the targets under it (pom csv, artwork png) — lib/file-drop.
   useScreenFileDrop({
-    enabled: !importing,
+    enabled: !importing && !covered,
     label: 'dxf · rul · zip',
     accepts: (f) => /\.(dxf|rul|zip)$/i.test(f.name),
     onFiles: (files) => {
@@ -2970,16 +2997,38 @@ function ShirtWorkbench({
       else if (rul && sourceFiles) void openDocument({ ...sourceFiles, rul, size: undefined });
     },
   });
-  const [modelId, setModelId] = useState(model.id!);
-  const [authVersion, setAuthVersion] = useState(0);
-  const modelCatalog = useWorkspaceModels(authVersion);
-  const models = [
-    model,
-    ...(modelCatalog.data?.models ?? []).filter(
-      (entry) => entry.id && entry.id !== model.id && entry.model?.measurements?.length,
-    ),
-  ];
-  const selectedModel = models.find(({ id }) => id === modelId) ?? model;
+  const modelCatalog = useAllModels();
+  const catalogModels = useMemo(
+    () =>
+      (modelCatalog.data ?? []).filter(
+        (entry) => entry.id && entry.id !== model.id && entry.model?.measurements?.length,
+      ),
+    [modelCatalog.data],
+  );
+  const mannequin = useMemo(
+    () => pickedMannequin && chosenMannequin(pickedMannequin, catalogModels, model),
+    [pickedMannequin, catalogModels],
+  );
+  // No model, no mannequin: the stage then offers the models.
+  const modelId = mannequin?.profile.id ?? 0;
+  const mannequinSizes = mannequin?.sizes ?? unsized;
+  const selectedModel = useMemo(
+    () => resizeMannequin(mannequin?.profile ?? model, mannequinSizes),
+    [mannequin, mannequinSizes],
+  );
+  // The engine's own verdict, the one it writes on the stage: without these sizes there is no body.
+  const hasBody = useMemo(
+    () =>
+      Boolean(mannequin) &&
+      resolveModelOpenReferencePreviewInputV1(modelPreviewInputFromSavedModelV1(selectedModel)).ok,
+    [mannequin, selectedModel],
+  );
+  // The built-in profile is a body for projects that already stand on it, never an offer.
+  const models =
+    !mannequin || catalogModels.some(({ id }) => id === modelId)
+      ? catalogModels.map((entry) => (entry.id === modelId ? selectedModel : entry))
+      : [selectedModel, ...catalogModels];
+  const standardMannequin = modelId === model.id && !resizesMannequin(mannequinSizes);
   const modelChoices = models.map(({ id, model: profile }) => ({
     value: String(id),
     label: profile?.name ?? 'Model ' + id,
@@ -5070,9 +5119,10 @@ function ShirtWorkbench({
   const project = useMemo<ShirtProjectState>(
     () => ({
       placements: draft.placements ?? placement,
-      mannequin: {
-        name: selectedModel.model?.name ?? 'Lekalo M',
-        measurements: selectedModel.model?.measurements ?? measurements,
+      mannequin: pickedMannequin && {
+        ...mannequinChoice(selectedModel),
+        modelId: pickedMannequin.modelId,
+        edited: Object.keys(mannequinSizes),
         pose: pose.binding?.document,
       },
       fabric,
@@ -5101,7 +5151,9 @@ function ShirtWorkbench({
     [
       draft.placements,
       placement,
-      selectedModel.model,
+      pickedMannequin,
+      selectedModel,
+      mannequinSizes,
       pose.binding?.document,
       fabric,
       design.color,
@@ -5172,7 +5224,10 @@ function ShirtWorkbench({
       'sourceVersion',
       'sourceAt',
     ].forEach((key) => params.delete(key));
-    navigate(`${ROUTES.lekalo}?${params.toString()}`, { replace: true });
+    navigate(`${ROUTES.lekalo}?${params.toString()}`, {
+      replace: true,
+      state: window.history.state?.usr,
+    });
   }
 
   async function saveServerProject(
@@ -5402,6 +5457,7 @@ function ShirtWorkbench({
         buttoned,
         unfastened: design.unfastened,
         modelId,
+        ...(resizesMannequin(mannequinSizes) && { mannequinSizes }),
         mesh: fittingMesh,
         defaultTorso: fixture.canonicalShirt && pose.binding?.dirty === false,
       }),
@@ -5427,6 +5483,7 @@ function ShirtWorkbench({
       buttoned,
       design.unfastened,
       modelId,
+      mannequinSizes,
       pose.binding?.dirty,
     ],
   );
@@ -13076,10 +13133,17 @@ function ShirtWorkbench({
       setActivePomId(undefined);
       measure.begin();
       finishSurfaceMeasure();
+      const nextMannequin = archive
+        ? archive.project.mannequin
+        : readMannequin(mannequinKey(imported)) ?? pickedMannequin;
+      if (nextMannequin) saveMannequin(mannequinKey(imported), nextMannequin);
+      setPickedMannequin(nextMannequin);
       setSource(loadedSource);
       setActiveDocument(active);
       selectCanvasTool();
-      if (isShirtDraftProject(next)) setViewMode('desktop-only');
+      if (!nextMannequin)
+        setViewMode(window.matchMedia('(max-width: 608px)').matches ? 'mannequin-only' : 'split');
+      else if (isShirtDraftProject(next)) setViewMode('desktop-only');
       setSelectedMarkId(undefined);
       setEditingGraphicId(undefined);
       setColorways(restoreColorways(replacement));
@@ -13197,13 +13261,37 @@ function ShirtWorkbench({
   }
 
   function changeMannequin(id: number) {
-    if (running || !models.some((value) => value.id === id)) return;
-    if (id !== modelId) {
-      discardFitting();
-      setModelId(id);
-    }
+    const picked = models.find((entry) => entry.id === id);
+    if (running || importing || !picked) return;
+    if (id !== modelId) pickMannequin(picked);
     setShowBody(true);
   }
+
+  function pickMannequin(picked: typeof model) {
+    const choice = mannequinChoice(picked);
+    saveMannequin(mannequinKey(sourceFixture), choice);
+    discardFitting();
+    setPickedMannequin(choice);
+  }
+
+  // A model comes back from its page before the list has it, or has its new sizes.
+  const takenModel = useRef<typeof returnedModel>(undefined);
+  useEffect(() => {
+    if (
+      !returnedModel ||
+      takenModel.current === returnedModel ||
+      modelCatalog.isFetching ||
+      running ||
+      importing
+    )
+      return;
+    takenModel.current = returnedModel;
+    const picked = catalogModels.find(({ id }) => id === returnedModel.id);
+    if (!picked || JSON.stringify(mannequinChoice(picked)) === JSON.stringify(pickedMannequin))
+      return;
+    pickMannequin(picked);
+    setShowBody(true);
+  });
 
   function editMannequinPose() {
     if (!pose.binding || running || importing) return;
@@ -13480,7 +13568,7 @@ function ShirtWorkbench({
             (fixture.canonicalShirt || fixture.gradedShirt) &&
             modelId === model.id &&
             pose.binding?.dirty === false,
-          useReferenceMannequin: modelId === model.id && pose.binding?.dirty !== true,
+          useReferenceMannequin: standardMannequin && pose.binding?.dirty !== true,
           formPlacket: true,
           stageLastPlacketButton: true,
           retainPlacketContact: true,
@@ -14718,6 +14806,7 @@ function ShirtWorkbench({
 
       if (handled) event.preventDefault();
     }
+    if (covered) return;
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   });
@@ -17481,20 +17570,9 @@ function ShirtWorkbench({
       showBody={showBody}
       onShowBody={setShowBody}
       onEditPose={
-        pose.binding && !running && !importing && !poseEditing
+        hasBody && pose.binding && !running && !importing && !poseEditing
           ? editMannequinPose
           : undefined
-      }
-      modelPicker={
-        <Select
-          name='mannequin-profile'
-          aria-label='Mannequin profile'
-          placeholder='Mannequin profile'
-          value={String(modelId)}
-          items={modelChoices}
-          disabled={running}
-          onValueChange={(id) => changeMannequin(Number(id))}
-        />
       }
     />
   );
@@ -17622,7 +17700,7 @@ function ShirtWorkbench({
             materialId: fabric.id,
             buttoned,
             unfastened: design.unfastened,
-            useDefaultTorso: modelId === model.id && pose.binding?.dirty === false,
+            useDefaultTorso: standardMannequin && pose.binding?.dirty === false,
           }}
           onClose={closeSizeRangeFit}
         />
@@ -18566,7 +18644,7 @@ function ShirtWorkbench({
                   ...(fabric.hex ? { color: fabric.hex } : {}),
                 })
               }
-              onSignedIn={() => setAuthVersion((version) => version + 1)}
+              onSignedIn={() => void modelCatalog.refetch()}
             />
           </div>
         }
@@ -23419,33 +23497,56 @@ function ShirtWorkbench({
                 </div>
               )}
               <div className='relative min-h-0 flex-1'>
-                <PatternImportDxfPhaseECadMannequinModelPickerViewV1
-                  models={models}
-                  modelId={modelId}
-                  sizeName={() => fixture.projection.sizeToken}
-                  onModelChange={changeMannequin}
-                  poseBinding={pose.binding}
-                  poseEditingMode={poseEditing}
-                  poseLoading={pose.loading}
-                  poseError={pose.error}
-                  onRetryPose={pose.retry}
-                  onDisplayedBodyInputV1={setBody}
-                  fittingOverlay={poseEditing ? undefined : overlay}
-                  ownsFittingPlacement
-                  acceptedCloth={clothView}
-                  fittingViewOptions={{
-                    showBody: insideGeometry ? false : showBody,
-                    showStage: insideGeometry ? false : showStage,
-                    resetKey: cameraReset,
-                    keyboardCamera,
-                    captureRef,
-                    appearance: inspectionAppearance,
-                    inspectionCamera,
-                    exportCloth: fittedGarmentView,
-                  }}
-                  hideModelPicker
-                  reserveViewportHeight
-                />
+                <div className={`h-full ${mannequin ? '' : 'pb-40'}`}>
+                  <PatternImportDxfPhaseECadMannequinModelPickerViewV1
+                    models={models}
+                    loading={!mannequin && modelCatalog.isLoading}
+                    disabled={running || importing}
+                    modelId={modelId}
+                    sizeName={() => ''}
+                    onModelChange={changeMannequin}
+                    createLink={{
+                      to: { search },
+                      state: { modelPage: 'new' } satisfies EditorPage,
+                      // The address stays the same, and leaving the page goes one step back.
+                      replace: false,
+                    }}
+                    modelAction={
+                      mannequin &&
+                      !hasBody &&
+                      catalogModels.some(({ id }) => id === modelId) && (
+                        <Link
+                          to={{ search }}
+                          state={{ modelPage: modelId } satisfies EditorPage}
+                          replace={false}
+                          className='shrink-0 text-micro font-bold uppercase underline underline-offset-2'
+                        >
+                          edit model
+                        </Link>
+                      )
+                    }
+                    poseBinding={pose.binding}
+                    poseEditingMode={poseEditing}
+                    poseLoading={pose.loading}
+                    poseError={pose.error}
+                    onRetryPose={pose.retry}
+                    onDisplayedBodyInputV1={setBody}
+                    fittingOverlay={poseEditing ? undefined : overlay}
+                    ownsFittingPlacement
+                    acceptedCloth={clothView}
+                    fittingViewOptions={{
+                      showBody: insideGeometry ? false : showBody,
+                      showStage: insideGeometry ? false : showStage,
+                      resetKey: cameraReset,
+                      keyboardCamera,
+                      captureRef,
+                      appearance: inspectionAppearance,
+                      inspectionCamera,
+                      exportCloth: fittedGarmentView,
+                    }}
+                    reserveViewportHeight
+                  />
+                </div>
                 {poseEditing && pose.binding && (
                   <MannequinPoseToolbar
                     value={pose.binding.document.pose.bodyTwistDegrees}
@@ -23465,7 +23566,7 @@ function ShirtWorkbench({
                 <div
                   role='group'
                   aria-label='3D view tools'
-                  className='ui-command-strip pointer-events-none absolute inset-x-2 top-2 z-20 flex flex-wrap items-start gap-1 [&>*]:pointer-events-auto [&>button]:shrink-0'
+                  className='ui-command-strip pointer-events-none absolute inset-x-2 top-13 z-20 flex flex-wrap items-start gap-1 [&>*]:pointer-events-auto [&>button]:shrink-0'
                 >
                   {body && !poseEditing && !insideGeometry && !running && !acceptedCloth && (
                     arranging ? (
@@ -23590,7 +23691,7 @@ function ShirtWorkbench({
                       </GenericPopover>
                     </div>
                   )}
-                  {finishing && !insideGeometry && (
+                  {hasBody && finishing && !insideGeometry && (
                     <Button
                       type='button'
                       size='xs'
@@ -23668,7 +23769,7 @@ function ShirtWorkbench({
                 {measuringSurface && acceptedCloth && (
                   <form
                     aria-label='3D measurement'
-                    className='absolute top-12 right-2 left-2 z-20 flex max-w-lg flex-wrap items-end gap-2 border border-borderColor bg-bgColor p-2 text-micro'
+                    className='absolute top-23 right-2 left-2 z-20 flex max-w-lg flex-wrap items-end gap-2 border border-borderColor bg-bgColor p-2 text-micro'
                     onSubmit={(event) => {
                       event.preventDefault();
                       saveSurfacePom();
@@ -23755,6 +23856,7 @@ function ShirtWorkbench({
                   </form>
                 )}
                 {!poseEditing && !insideGeometry && (
+                  <div className='pointer-events-none absolute inset-x-0 top-11 bottom-0'>
                   <CadWorkbenchFittingToolbarV1
                     clearBottomDock
                     selectionActions={
@@ -23833,7 +23935,7 @@ function ShirtWorkbench({
                           : cachedFit
                             ? undefined
                             : !body
-                              ? 'Preparing mannequin…'
+                              ? hasBody && 'Preparing mannequin…'
                               : importing
                                 ? 'Importing DXF…'
                                 : !hasSewing
@@ -23907,6 +24009,7 @@ function ShirtWorkbench({
                           type='button'
                           size='xs'
                           variant={fitMapKind ? 'main' : 'secondary'}
+                          disabled={!hasBody}
                           aria-expanded={Boolean(fitMapKind)}
                           aria-controls={fitMapKind ? 'lekalo-fit-map' : undefined}
                           className='col-span-2 flex! items-center justify-center gap-1.5 text-control!'
@@ -24006,6 +24109,7 @@ function ShirtWorkbench({
                       </span>
                     </Button>
                   </CadWorkbenchFittingToolbarV1>
+                  </div>
                 )}
               </div>
             </div>
@@ -24113,7 +24217,43 @@ export function LekaloWorkbench() {
   if (!loaded) return <Text component='p'>Loading editor…</Text>;
   return (
     <TooltipProvider>
-      <ShirtWorkbench {...loaded} />
+      <ModelPageOverEditor>
+        {(over) => <ShirtWorkbench {...loaded} {...over} />}
+      </ModelPageOverEditor>
     </TooltipProvider>
+  );
+}
+
+type EditorPage = { modelPage: 'new' | number };
+
+/** The admin's own model page over the editor, which stays mounted with its unsaved work. */
+function ModelPageOverEditor({
+  children,
+}: {
+  children: (over: { returnedModel?: { id: number }; covered: boolean }) => ReactNode;
+}) {
+  const navigate = useNavigate();
+  const page = (useLocation().state as Partial<EditorPage> | null)?.modelPage;
+  const [returnedModel, setReturnedModel] = useState<{ id: number }>();
+  const editing = typeof page === 'number' ? page : undefined;
+  useEffect(() => (editing ? () => setReturnedModel({ id: editing }) : undefined), [editing]);
+  return (
+    <>
+      {page && (
+        <>
+          <style>{'[data-fixed-workspace-controls] { display: none; }'}</style>
+          <Model
+            modelId={editing}
+            onLeave={(createdModelId) => {
+              if (createdModelId) setReturnedModel({ id: createdModelId });
+              navigate(-1);
+            }}
+          />
+        </>
+      )}
+      <div className={page ? 'hidden' : 'contents'}>
+        {children({ returnedModel, covered: Boolean(page) })}
+      </div>
+    </>
   );
 }
