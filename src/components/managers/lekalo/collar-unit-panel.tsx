@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Close } from 'ui';
-import { CanvasBottomPanel, canvasPanelBodyClass } from './canvas-bottom-panel';
+import { CanvasBottomPanel, canvasPanelBodyClass, canvasPanelHeaderClass } from './canvas-bottom-panel';
 import { type linkCollarGeometry, type readCollarNeckline } from './collar-unit';
 import type { ShirtPoint } from './fixture';
 
@@ -12,12 +12,13 @@ const points = (line: readonly ShirtPoint[]) => line.map(({ x, y }) => x + ',' +
 const small = 'min-h-8 normal-case!';
 
 export function CollarUnitPanel({
-  neckline, linked, result, error, onPreview, onClear, onApply, onClose,
+  neckline, linked, result, error, blocker, onPreview, onClear, onApply, onClose,
 }: {
   neckline: Neckline;
   linked: boolean;
   result?: CollarPreview;
   error?: string;
+  blocker?: string;
   onPreview: (drop: number) => void;
   onClear: () => void;
   onApply: () => void;
@@ -32,22 +33,23 @@ export function CollarUnitPanel({
   const next = result?.neckline ?? neckline;
   const before = neckline.reduce((sum, { mm: length }) => sum + length, 0);
   const after = next.reduce((sum, { mm: length }) => sum + length, 0);
-  const enabled = drop.trim() && Math.abs(Number(drop)) <= 15;
+  const enabled = !blocker && drop.trim() && Math.abs(Number(drop)) <= 15;
   return <CanvasBottomPanel id='lekalo-collar-unit' label='Collar unit' resizeLabel='Collar unit panel height'
     className='@container/collar' height={height} onHeight={setHeight} onClose={onClose}>
     <form className='flex min-h-0 flex-1 flex-col' onSubmit={(event) => {
       event.preventDefault();
       if (enabled && !result) onPreview(Number(drop));
     }}>
-      <header className='flex min-h-9 shrink-0 items-center justify-between gap-2 border-b border-hairline px-3 pb-1.5'>
+      <header className={canvasPanelHeaderClass}>
         <h2 className='text-small font-semibold'>Collar unit</h2>
-        <Close type='button' size='sm' className='min-h-7 min-w-7' aria-label='Close collar unit' onClick={onClose} />
+        <Close type='button' aria-label='Close collar unit' onClick={onClose} />
       </header>
       <div className={canvasPanelBodyClass + ' grid content-start gap-3 px-3 py-2 text-micro @min-[38rem]/collar:grid-cols-2'}>
         <section aria-label='Neckline and stand measurements' className='grid min-w-0 content-start gap-2 @min-[38rem]/collar:col-start-1 @min-[38rem]/collar:row-start-1'>
+          {blocker && <p role='alert' className='break-words text-error'>{blocker}</p>}
           <div className='flex flex-wrap items-end justify-between gap-2'>
             <label className='grid min-w-0 gap-1'>Change in front neck drop (mm)
-              <input ref={input} type='number' min='-15' max='15' step='any' required value={drop}
+              <input ref={input} type='number' disabled={!!blocker} min='-15' max='15' step='any' required value={drop}
                 className='min-h-8 w-31 min-w-0 border border-borderColor bg-bgColor px-1.5 tabular-nums'
                 onChange={(event) => { setDrop(event.currentTarget.value); onClear(); }} />
             </label>
@@ -57,7 +59,7 @@ export function CollarUnitPanel({
             <span>Neckline</span>
             <strong>{mm(before)}{result && ' \u2192 ' + mm(after)}</strong>
           </div>
-          {error && <p role='alert' className='text-error'>{error}</p>}
+          {!blocker && error && <p role='alert' className='break-words text-error'>{error}</p>}
         </section>
         {result && <CollarUnitDrawing result={result} />}
         {result && <dl aria-label='Affected stitch lines' className='grid gap-y-1 tabular-nums @min-[38rem]/collar:col-start-1 @min-[38rem]/collar:row-start-2'>
@@ -74,7 +76,7 @@ export function CollarUnitPanel({
       </div>
       <footer className='flex shrink-0 items-center justify-between gap-2 border-t border-hairline px-3 py-1.5'>
         <Button type='button' size='xs' variant='secondary' className={small} onClick={onClose}>Cancel</Button>
-        {result ? <Button ref={apply} type='button' size='xs' variant='main' className={small} onClick={onApply}>
+        {result ? <Button ref={apply} type='button' size='xs' variant='main' className={small} disabled={!!blocker} onClick={onApply}>
           {linked ? 'Update collar unit' : 'Link collar unit'}
         </Button> : <Button type='submit' size='xs' variant='main' className={small} disabled={!enabled}>Preview changes</Button>}
       </footer>

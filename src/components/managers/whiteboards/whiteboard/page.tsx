@@ -54,7 +54,7 @@ export function WhiteboardEditor() {
             <>
               <TitleField whiteboard={whiteboard} writable={writable} />
               <Pill tone='mut' title='Kept in this browser until the backend ships'>
-                local
+                local only
               </Pill>
             </>
           }
@@ -105,7 +105,7 @@ function TitleField({ whiteboard, writable }: { whiteboard: Whiteboard; writable
           }
         }}
         // Inline: no box at rest, the field's own box on hover and focus.
-        className='w-60 border-transparent font-bold placeholder:font-normal hover:border-borderColor'
+        className='w-60 max-md:w-32 [@media(pointer:coarse)]:min-h-11 border-transparent font-bold placeholder:font-normal hover:border-borderColor'
       />
     </label>
   );

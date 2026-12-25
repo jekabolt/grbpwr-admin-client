@@ -12,6 +12,7 @@ import type {
 import type { CalloutSuggestion } from 'api/proto-http/admin';
 import { abortableAdminService } from 'api/api';
 import { MediaSlot } from 'components/managers/media/components/media-slot';
+import { useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import { techCardErrorMessage } from 'components/managers/tech-cards/components/utils';
 import { useTechCard } from 'components/managers/tech-cards/components/useTechCardQuery';
 import { useDictionary } from 'lib/providers/dictionary-provider';
@@ -1535,7 +1536,9 @@ export function ArtifactsPanel({
    * (семь чипов под каждой из десяти плит съели бы экран), но ТОЧКИ КОПЯТСЯ НА СВОЁМ КАДРЕ,
    * внутри поверхности: мерка, начатая на переде и достроенная на спинке, — не мерка.
    */
-  const [tool, setTool] = useState<string | null>(DEFAULT_TOOL);
+  // A swipe on a photo must scroll the strip until a touch user chooses a drawing tool.
+  const defaultTool = useMediaQuery('(pointer: coarse)') ? null : DEFAULT_TOOL;
+  const [tool, setTool] = useState<string | null>(defaultTool);
   /**
    * ВЫНОСКА ПОД КУРСОРОМ В СПИСКЕ CALLOUTS (C-2) — индекс строки формы, как и `selected`. Плита
    * подсвечивает её накладкой; хранится здесь, потому что список и плита — соседи, и общий у них
@@ -2464,10 +2467,7 @@ export function ArtifactsPanel({
       selected={selected}
       canPlaceOn={canPlaceOn}
       tool={tool}
-      /* ОДНОРАЗОВЫЙ ЖЕСТ ВОЗВРАЩАЕТ РУКУ К ЗАПИСКЕ, А НЕ К ПУСТОТЕ (D-18): лист живёт с
-         взведённым видом, и «поставил линию — рука пуста» вернуло бы снятый порядок
-         «сначала взведи». */
-      onToolDone={() => setTool(DEFAULT_TOOL)}
+      onToolDone={() => setTool(defaultTool)}
       onAddCallout={addCalloutOn}
       bindings={surfaceBindings}
       onZoom={setZoomAt}
@@ -2602,13 +2602,6 @@ export function ArtifactsPanel({
               блока новая коробка была бы блоком в блоке, а ступень «подгруппа» рисуется
               линией. Стоит только там, где ею есть чем воспользоваться: без единой плиты
               карточки взводить вид не на что, и панель обещала бы жест, которого нет. */}
-          {/* ═══ СТРОК «click the plate you mean» И «arm a kind, then click a plate…» ЗДЕСЬ БОЛЬШЕ
-              НЕТ (D-22, D-23) — И НЕ ПОТОМУ, ЧТО ИХ ВЫЧЕРКНУЛИ. Они объясняли порядок «сначала
-              взведи, потом выбери плиту», а порядка не стало: вид взведён с открытия (D-18,
-              `DEFAULT_TOOL`), плита выбрана самим слотом (D-15). Подсказка палитры остаётся,
-              но только когда она сообщает ход жеста — набранные точки многоточечного вида; у
-              взведённой по умолчанию записки без единой точки ей нечего сказать, кроме тех же
-              снятых слов. */}
           {/* ПАНЕЛЬ ВИДОВ — ТА ЖЕ РАМКА С ЧИПАМИ, ЧТО НА МУДБОРДЕ (владелец, 04.10: «там должен быть
               такой дизайн»): виды и назначения одним рядом, без слова-заголовка. */}
           {drawableHere && (

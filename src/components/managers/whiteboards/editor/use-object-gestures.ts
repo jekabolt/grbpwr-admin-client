@@ -229,13 +229,19 @@ export function useObjectGestures(
     const next = update(point);
     if (next) doc.preview(next);
   }
+  function cancelGesture() {
+    const g = active.current;
+    if (!g) return;
+    doc.preview(doc.current.current);
+    select(g.original);
+    active.current = null;
+    setBox(null);
+  }
   function end(e: PointerEvent<SVGSVGElement>, point: Point, cancel = false) {
     const g = active.current;
     if (g?.pointer !== e.pointerId) return;
-    if (cancel) {
-      doc.preview(doc.current.current);
-      select(g.original);
-    } else if (g.mode !== 'box' || point.x !== g.start.x || point.y !== g.start.y) {
+    if (cancel) return cancelGesture();
+    if (g.mode !== 'box' || point.x !== g.start.x || point.y !== g.start.y) {
       const next = update(point);
       if (next) {
         doc.preview(doc.current.current);
@@ -245,5 +251,5 @@ export function useObjectGestures(
     active.current = null;
     setBox(null);
   }
-  return { active, box, begin, move, end };
+  return { active, box, begin, move, end, cancelGesture };
 }

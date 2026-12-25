@@ -1,3 +1,4 @@
+import { ViewerShell } from './viewer-shell';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { usePasteFiles } from 'components/managers/media/utils/usePasteFiles';
@@ -67,70 +68,54 @@ export function FileReaderModal({ id, onClose }: { id: number; onClose: () => vo
   usePasteFiles({ claims: true, accepts: false, accept: 'any' }, () => {});
 
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(o) => {
-        if (!o) onClose();
+    <ViewerShell
+      name={name || 'reader'}
+      description='viewing a document with search over its text'
+      onClose={onClose}
+      onEscape={(e) => {
+        if (!findOpen) return;
+        e.preventDefault();
+        setFindOpen(false);
+      }}
+      onKeyDown={(e) => {
+        if (!readable) return;
+        if (!(e.metaKey || e.ctrlKey)) return;
+        // code, а не только key: на русской раскладке физическая F приходит как «а», и по
+        // одному key ⌘F проваливался бы мимо — открывалась бы НАТИВНАЯ строка поиска
+        // браузера, которая по нарисованному в canvas документу не находит ничего.
+        if (e.code !== 'KeyF' && e.key.toLowerCase() !== 'f') return;
+        e.preventDefault();
+        setFindOpen(true);
+        setFindFocus((n) => n + 1);
       }}
     >
-      <Dialog.Portal>
-        <Dialog.Overlay className='files-reader-overlay fixed inset-0 z-[var(--z-modal)] bg-overlay' />
-        {/* Имени у диалога своего НЕТ: его даёт `Dialog.Title` ниже, то есть имя файла.
-            Стоявший здесь `aria-label='читалка'` спорил с ним за то, как читалку объявит
-            скринридер, и «читалка» побеждала имя открытого документа. */}
-        <Dialog.Content
-          className='files-reader-content fixed inset-0 z-[var(--z-modal)] flex flex-col gap-2.5 bg-pageBg p-2.5 focus:outline-none'
-          onEscapeKeyDown={(e) => {
-            if (!findOpen) return;
-            e.preventDefault();
-            setFindOpen(false);
+      {isLoading || !file ? (
+        <ReaderShell name={name || 'file'}>
+          <Text size='micro' variant='label'>
+            loading…
+          </Text>
+        </ReaderShell>
+      ) : readable ? (
+        <PdfStage
+          name={name}
+          url={file.url ?? ''}
+          downloadUrl={file.downloadUrl ?? ''}
+          // Срок ссылок приезжает С СЕРВЕРА, и только он даёт право написать «истекла».
+          // Без него это слово было догадкой — и на файле, загруженном секунду назад,
+          // догадкой заведомо ложной.
+          urlsExpireAt={file.urlsExpireAt ?? null}
+          refreshing={isFetching}
+          onRefreshLink={() => {
+            refetch();
           }}
-          onKeyDown={(e) => {
-            if (!readable) return;
-            if (!(e.metaKey || e.ctrlKey)) return;
-            // code, а не только key: на русской раскладке физическая F приходит как «а», и по
-            // одному key ⌘F проваливался бы мимо — открывалась бы НАТИВНАЯ строка поиска
-            // браузера, которая по нарисованному в canvas документу не находит ничего.
-            if (e.code !== 'KeyF' && e.key.toLowerCase() !== 'f') return;
-            e.preventDefault();
-            setFindOpen(true);
-            setFindFocus((n) => n + 1);
-          }}
-        >
-          <Dialog.Title className='sr-only'>{name || 'reader'}</Dialog.Title>
-          <Dialog.Description className='sr-only'>
-            viewing a document with search over its text
-          </Dialog.Description>
-
-          {isLoading || !file ? (
-            <ReaderShell name={name || 'file'}>
-              <Text size='micro' variant='label'>
-                loading…
-              </Text>
-            </ReaderShell>
-          ) : readable ? (
-            <PdfStage
-              name={name}
-              url={file.url ?? ''}
-              downloadUrl={file.downloadUrl ?? ''}
-              // Срок ссылок приезжает С СЕРВЕРА, и только он даёт право написать «истекла».
-              // Без него это слово было догадкой — и на файле, загруженном секунду назад,
-              // догадкой заведомо ложной.
-              urlsExpireAt={file.urlsExpireAt ?? null}
-              refreshing={isFetching}
-              onRefreshLink={() => {
-                refetch();
-              }}
-              findOpen={findOpen}
-              onFindOpenChange={setFindOpen}
-              findFocus={findFocus}
-            />
-          ) : (
-            <NotReadable name={name} downloadUrl={file.downloadUrl ?? ''} />
-          )}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          findOpen={findOpen}
+          onFindOpenChange={setFindOpen}
+          findFocus={findFocus}
+        />
+      ) : (
+        <NotReadable name={name} downloadUrl={file.downloadUrl ?? ''} />
+      )}
+    </ViewerShell>
   );
 }
 

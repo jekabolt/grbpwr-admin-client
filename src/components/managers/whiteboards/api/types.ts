@@ -6,6 +6,7 @@ export type Whiteboard = {
   uuid: string;
 
   title: string;
+  objectCount?: number;
   createdBy: string;
   createdAt: string;
   updatedBy: string;

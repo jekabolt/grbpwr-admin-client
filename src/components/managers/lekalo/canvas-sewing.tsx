@@ -12,9 +12,9 @@ import { dist, pathOf, pointAt } from 'lib/grade-map/geom';
 import { hitTestNotchOutline, sectionAround, sewingSectionStops, validateNotchSection, type NotchDisplayOutline } from './notch-sections';
 
 const options = [
-  ['whole', 'Whole edge', 'Click near the start of each edge to sew them corner to corner. Shift-click to extend along adjacent edges.'],
+  ['whole', 'Whole edge', 'Click near the start of each edge to sew them corner to corner. Use Extend to add adjacent edges.'],
   ['notches', 'Notch sections', 'Click one section on each side. Notches and corners set the section ends.'],
-  ['free', 'Free', 'Click a start and end on each outline. Shift-click the end to walk the longer way around.'],
+  ['free', 'Free', 'Click a start and end on each outline. Use Other way round for the longer path.'],
   ['ratio', 'Multi-edge (M:N)', 'Pick edges in sewing order on each side. Drag to select part of an edge. The two sides are matched in proportion to their lengths.'],
 ] as const;
 export type CanvasSewMode = (typeof options)[number][0];
@@ -147,6 +147,7 @@ export function useCanvasSewing(
   const notchStops = useMemo(() => new Map(mode === 'notches'
     ? fixture.pieces.map((piece) => [piece.pieceId, sewingSectionStops(fixture, piece)]) : []), [fixture, mode]);
   const [last, setLast] = useState<CanvasSewMode>('whole');
+  const [extend, setExtend] = useState(false);
   const [chains, setChains] = useState<Chains>([[], []]);
   const [side, setSide] = useState<0 | 1>(0);
   const [start, setStart] = useState<Anchor>();
@@ -164,6 +165,7 @@ export function useCanvasSewing(
   }
   function reset() {
     release();
+    setExtend(false);
     setChains([[], []]); setSide(0); setStart(undefined); setHover(undefined); setError(''); setNotice(undefined); setReversed(false);
   }
   function begin(next?: CanvasSewMode) {
@@ -345,7 +347,8 @@ export function useCanvasSewing(
       event.currentTarget.setPointerCapture(event.pointerId);
     } else {
       const matrix = found.target.getScreenCTM();
-      complete(found.hit, event.shiftKey, matrix ? Math.hypot(matrix.a, matrix.b) : 1);
+      setExtend(false);
+      complete(found.hit, event.shiftKey || extend, matrix ? Math.hypot(matrix.a, matrix.b) : 1);
     }
     return true;
   }
@@ -360,7 +363,7 @@ export function useCanvasSewing(
       else if (start) {
         const matrix = found.target.getScreenCTM();
         const scale = matrix ? Math.hypot(matrix.a, matrix.b) : 1;
-        setHover(walkBetween(start, freeEndpoint(anchor(found.hit), start, event.shiftKey, scale), event.shiftKey));
+        setHover(walkBetween(start, freeEndpoint(anchor(found.hit), start, event.shiftKey || extend, scale), event.shiftKey || extend));
       } else setHover(edgeAt(found.hit));
     } catch { setHover(undefined); }
     return true;
@@ -453,6 +456,11 @@ export function useCanvasSewing(
   const lastPicked = `${side ? 'B' : 'A'}${side && reversed ? 1 : chains[side].length}`;
   const savedNotice = notice && fixture.seams.some(({ id }) => id === notice.id) ? notice : undefined;
   const status = mode && <div className='pointer-events-auto flex max-w-full flex-wrap gap-2 border border-borderColor bg-bgColor px-2 py-1 text-micro'>
+    {((mode === 'free' && start) || ((mode === 'whole' || mode === 'notches') && (chains[0].length || previous))) ?
+      <Button type='button' size='xs' variant={extend ? 'main' : 'secondary'} aria-pressed={extend}
+        onClick={() => setExtend((prior) => !prior)}>
+        {mode === 'free' ? 'Other way round' : previous ? 'Extend last seam' : 'Extend side A'}
+      </Button> : null}
     <span role={error || planError ? 'alert' : 'status'}>{error || planError || savedNotice?.label || (mode === 'ratio'
       ? `Pick side ${side ? 'B' : 'A'} in sewing order.`
       : mode === 'free' ? `Click the ${start ? 'end' : 'start'} of side ${side ? 'B' : 'A'}.`

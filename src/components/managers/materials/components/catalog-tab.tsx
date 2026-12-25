@@ -413,7 +413,10 @@ export function CatalogTab() {
     <>
       <SideRailLayout
         rail={
-          <SideRail width={190} className='hidden lg:block'>
+          <SideRail
+            width={190}
+            className='hidden lg:block [@media(pointer:coarse)]:[&_button]:min-h-11'
+          >
             <MaterialFilterPanel
               state={state}
               onChange={updateFilters}
@@ -425,7 +428,7 @@ export function CatalogTab() {
         }
       >
         <div className='flex flex-col gap-4'>
-          <Toolbar className='hidden flex-nowrap lg:flex'>
+          <Toolbar className='hidden flex-nowrap lg:flex [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_input]:min-h-11'>
             {toolbarSearch}
             <div className='w-48 shrink-0'>
               <Select

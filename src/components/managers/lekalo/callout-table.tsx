@@ -3,11 +3,13 @@ import { Button, DataTable, Text } from 'ui';
 import type { ShirtCallout } from './callouts';
 import { TechPackDeleteButton } from './tech-pack-delete-button';
 
+export type CalloutPlacement = { id: string; view: '2d' | '3d'; hint?: string };
+
 type Props = {
   rows: readonly ShirtCallout[];
   active?: string;
   focusId?: string;
-  placement?: { id: string; view: '2d' | '3d' };
+  placement?: CalloutPlacement;
   pieceName: (id: string) => string;
   canPick3D: boolean;
   onSelect: (id: string) => void;
@@ -80,7 +82,7 @@ export function ShirtCalloutTable({
   }
 
   return (
-    <section ref={section} aria-label='Construction callouts' className='space-y-2'>
+    <section ref={section} aria-label='Construction callouts' className='space-y-2 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11'>
       {!editing && <div className='flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2'>
         <Text component='h3' className='font-bold'>
           Construction callouts
@@ -103,9 +105,10 @@ export function ShirtCalloutTable({
           className='flex flex-wrap items-center justify-between gap-2 border border-highlightColor bg-bgColor p-2 text-micro'
         >
           <span>
-            {placement.view === '2d'
-              ? 'Note saved. Click the placement point on a pattern piece.'
-              : 'Note saved. Click the placement point on the fitted garment.'}
+            {placement.hint ??
+              (placement.view === '2d'
+                ? 'Note saved. Choose a point on a pattern piece.'
+                : 'Note saved. Choose a point on the fitted garment.')}
           </span>
           <Button type='button' size='xs' variant='secondary' onClick={onCancelPlacement}>
             Cancel placement
@@ -349,7 +352,7 @@ function CalloutEditor({
         />
       </label>
       <details open={entry.references?.length ? true : undefined}>
-        <summary className='cursor-pointer px-1 py-1'>
+        <summary className='cursor-pointer px-1 py-1 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:content-center'>
           Reference links
         </summary>
         <label className='mt-1 grid gap-1'>
@@ -363,10 +366,13 @@ function CalloutEditor({
           />
         </label>
       </details>
-      <label className='flex items-center gap-1'>
+      <label className='flex items-center gap-1 [@media(pointer:coarse)]:min-h-11'>
         <input type='checkbox' name='excluded' defaultChecked={entry.excluded} />
         Exclude from Tech Pack
       </label>
+      {!canPick3D && (
+        <Text component='p' variant='label'>Fit the garment to place this callout in 3D.</Text>
+      )}
       <div className='flex flex-wrap items-center gap-1'>
         <Button type='submit' size='xs' variant='main'>
           Save callout

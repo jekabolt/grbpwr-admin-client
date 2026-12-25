@@ -1,3 +1,4 @@
+import { FileName } from 'components/managers/files/components/file-name';
 import { formatBytes } from 'components/managers/files/utils/format';
 import { useState } from 'react';
 import { ConfirmationModal, FoldCaret, SideRailItem, Text } from 'ui';
@@ -82,6 +83,7 @@ export function MoveDialog({
  */
 export function DeleteDialog({
   open,
+  processed = 0,
   items,
   busy,
   onOpenChange,
@@ -89,6 +91,7 @@ export function DeleteDialog({
 }: {
   open: boolean;
   items: LibraryItem[];
+  processed?: number;
   busy?: boolean;
   onOpenChange: (open: boolean) => void;
   onDelete: (items: LibraryItem[]) => void;
@@ -98,9 +101,12 @@ export function DeleteDialog({
   return (
     <ConfirmationModal
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(next) => {
+        if (!busy) onOpenChange(next);
+      }}
+      cancelDisabled={busy}
       title={`delete ${going.length}`}
-      confirmLabel={`delete ${going.length}`}
+      confirmLabel={busy ? `deleting · ${processed} / ${going.length}` : `delete ${going.length}`}
       confirmDisabled={!going.length || busy}
       onConfirm={() => onDelete(going)}
       closeOnConfirm={false}
@@ -108,6 +114,19 @@ export function DeleteDialog({
       sheet
       width='sm'
     >
+      {busy && (
+        <progress
+          aria-label='Items processed'
+          className='w-full'
+          value={processed}
+          max={going.length}
+        />
+      )}
+      {going.some((i) => i.media) && (
+        <Text component='p' size='micro' variant='label'>
+          Original files stay in the library. Find them under Filters → More → Original files.
+        </Text>
+      )}
       <div className='flex max-h-[50vh] flex-col gap-1 overflow-y-auto'>
         {[...going, ...kept].map((i) => {
           const isKept = kept.includes(i);
@@ -124,7 +143,7 @@ export function DeleteDialog({
                 <span className='size-8 shrink-0 border border-borderColor' />
               )}
               <Text size='small' component='span' className='min-w-0 flex-1 truncate'>
-                {i.name || KIND_WORD[kind]}
+                {i.name ? <FileName name={i.name} /> : KIND_WORD[kind]}
               </Text>
               <Text size='micro' variant='label' component='span' className='shrink-0'>
                 {isKept ? 'in use · kept' : formatBytes(Number(i.sizeBytes ?? 0))}

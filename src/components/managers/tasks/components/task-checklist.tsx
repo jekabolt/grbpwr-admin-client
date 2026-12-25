@@ -1,3 +1,4 @@
+import { useSingleSubmit } from '../hooks/useSingleSubmit';
 import { cn } from 'lib/utility';
 import { useState } from 'react';
 import { AddDoor, Button, Glyph, Input, Section, Text } from 'ui';
@@ -42,7 +43,7 @@ export function TaskChecklist({
   // Nothing to read and nothing to do: a reader sees no empty block.
   if (!canWrite && total === 0) return null;
 
-  async function submit() {
+  const submit = useSingleSubmit(async () => {
     const content = draft.trim();
     // Guard against a double-submit (two fast Enters).
     if (!content || add.isPending) return;
@@ -52,11 +53,12 @@ export function TaskChecklist({
     } catch {
       /* snackbar shown by the mutation */
     }
-  }
+  });
 
   return (
     <Section
       title='checklist'
+      collapsible={total > 10}
       className={className}
       action={
         total > 0 ? (
@@ -82,7 +84,7 @@ export function TaskChecklist({
               }
               disabled={!canWrite}
               onClick={() => toggle.mutate({ id: item.id, isDone: !item.isDone })}
-              className='flex min-h-11 min-w-0 flex-1 items-start gap-2.5 py-1.5 text-left text-textBaseSize disabled:cursor-default disabled:opacity-100 sm:min-h-8'
+              className='flex min-h-11 min-w-0 flex-1 items-start gap-2.5 py-1.5 text-left text-textBaseSize disabled:cursor-default disabled:opacity-100 sm:[@media(pointer:fine)]:min-h-8'
             >
               <span
                 aria-hidden
@@ -110,7 +112,7 @@ export function TaskChecklist({
                 aria-label={`remove "${item.content}"`}
                 disabled={remove.isPending}
                 onClick={() => remove.mutate(item.id)}
-                className='flex min-h-11 w-11 shrink-0 items-center justify-center opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 sm:min-h-8 sm:w-8 [@media(hover:hover)]:opacity-0'
+                className='flex min-h-11 w-11 shrink-0 items-center justify-center opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 sm:[@media(pointer:fine)]:min-h-8 sm:[@media(pointer:fine)]:w-8 [@media(hover:hover)]:opacity-0'
               >
                 <Glyph name='close' className='size-4' />
               </Button>
@@ -121,7 +123,7 @@ export function TaskChecklist({
       {canWrite && !adding && (
         <AddDoor
           shape='tile'
-          className={cn('min-h-11 w-full sm:min-h-8', total > 0 && 'mt-1.5')}
+          className={cn('min-h-11 w-full sm:[@media(pointer:fine)]:min-h-8', total > 0 && 'mt-1.5')}
           onClick={() => setAdding(true)}
         >
           item
@@ -134,7 +136,10 @@ export function TaskChecklist({
           aria-label='new checklist item'
           placeholder='new item'
           value={draft}
-          className={cn('min-h-11 min-w-0 sm:min-h-8', total > 0 && 'mt-1.5')}
+          className={cn(
+            'min-h-11 min-w-0 sm:[@media(pointer:fine)]:min-h-8',
+            total > 0 && 'mt-1.5',
+          )}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setDraft(e.target.value)}
           onBlur={() => {
             if (!draft.trim()) setAdding(false);

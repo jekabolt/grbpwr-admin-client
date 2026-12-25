@@ -27,6 +27,7 @@ const {
   screenToWorld,
   worldToScreen,
   panBy,
+  pinchCamera,
   zoomAt,
   zoomStop,
   clampZoom,
@@ -58,6 +59,15 @@ const cams = [
   { x: 1234.5, y: -98.25, zoom: 0.25 },
   { x: -50, y: 700, zoom: 3.2 },
 ];
+for (const c of cams) {
+  const from = [{ x: 100, y: 120 }, { x: 300, y: 120 }];
+  const to = [{ x: 50, y: 200 }, { x: 450, y: 200 }];
+  const pinched = pinchCamera(c, from, to);
+  check('pinch scale', near(pinched.zoom, clampZoom(c.zoom * 2)));
+  check('pinch anchor', nearP(screenToWorld(c, { x: 200, y: 120 }), screenToWorld(pinched, { x: 250, y: 200 })));
+  check('pinch reverse', near(pinchCamera(c, to, from).zoom, clampZoom(c.zoom / 2)));
+}
+
 const points = [
   { x: 0, y: 0 },
   { x: 640, y: 380 },

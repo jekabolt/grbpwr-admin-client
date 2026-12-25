@@ -310,7 +310,7 @@ export function usePreFold(
   const controls = active ? (
     <section
       aria-label='pre-fold'
-      className='pointer-events-auto grid max-w-full gap-2 border border-borderColor bg-bgColor p-2 text-micro [&_button]:min-h-7 [&_button]:normal-case!'
+      className='pointer-events-auto grid max-w-full gap-2 border border-borderColor bg-bgColor p-2 text-micro [&_button]:min-h-7 [@media(pointer:coarse)]:max-h-[50dvh] [@media(pointer:coarse)]:overflow-y-auto [@media(pointer:coarse)]:[&_:is(button,input,select)]:min-h-11 [&_button]:normal-case!'
     >
       <div className='flex flex-wrap items-center gap-1'>
         <span className='mr-auto font-bold'>pre-fold</span>
@@ -335,7 +335,9 @@ export function usePreFold(
         </Button>
       </div>
       {!line ? (
-        <span>{error || 'pick line'}</span>
+        <span>
+          {error || (guides.length ? 'Select an internal line' : 'Draw an internal line in Pattern making to add a pre-fold.')}
+        </span>
       ) : (
         <>
           <div className='flex flex-wrap gap-1'>

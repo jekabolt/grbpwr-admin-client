@@ -61,7 +61,7 @@ export function GradeLengthIcon() {
 }
 
 const selectClass = 'min-h-8 min-w-0 w-full border border-borderColor bg-bgColor px-2 text-control text-textColor';
-const valueClass = 'flex min-h-9 w-full items-center justify-center whitespace-nowrap px-2 tabular-nums';
+const valueClass = 'flex min-h-9 [@media(pointer:coarse)]:min-h-11 w-full items-center justify-center whitespace-nowrap px-2 tabular-nums';
 
 export function ShirtGradeLengthPanel({
   baseSize, pieces, pieceId, role, edges, edge, rows, preview, pending, color, height, display,
@@ -105,7 +105,7 @@ export function ShirtGradeLengthPanel({
             className='min-h-7 normal-case!'>All pieces</Button>}
           <Button type='button' size='xs' variant='secondary' onClick={onFit} aria-label={fitLabel} title={fitLabel}
             className='grid! size-7 shrink-0 place-items-center p-0!'><FitPatternIcon /></Button>
-          <Close type='button' size='sm' aria-label='Close graded lengths' onClick={onClose} />
+          <Close type='button' aria-label='Close graded lengths' onClick={onClose} />
         </div>
       </header>
 

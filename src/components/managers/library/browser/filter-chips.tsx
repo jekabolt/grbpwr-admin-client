@@ -37,7 +37,7 @@ export function BoxTrigger({
       {...rest}
       className={cn(
         'flex shrink-0 items-center gap-2 whitespace-nowrap',
-        phone ? 'h-10 px-2' : 'h-8',
+        phone ? 'h-10 px-2' : 'h-8 [@media(pointer:coarse)]:h-11',
         on ? 'text-textColor' : 'text-labelColor',
         className,
       )}
@@ -239,7 +239,7 @@ export function ViewBox({
             }}
             className={cn(
               'flex w-full items-center gap-2.5 text-left',
-              phone ? 'h-11 px-2' : 'h-7 px-1',
+              phone ? 'h-11 px-2' : 'h-7 px-1 [@media(pointer:coarse)]:h-11',
               v.value === view ? 'text-textColor underline underline-offset-3' : 'text-labelColor',
             )}
           >

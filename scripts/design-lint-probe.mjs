@@ -17,6 +17,20 @@ const tester = new RuleTester({
 
 const filename = 'src/components/design-lint-probe.tsx';
 
+const head = "import { SectionHeader as Heading } from 'ui'; const view = ";
+tester.run('design/no-double-header-gap', design.rules['no-double-header-gap'], {
+  valid: [
+    { filename, code: head + "<div className='flex flex-col gap-stack'><Heading className='mb-0'/></div>" },
+    { filename, code: head + "<div className='grid gap-x-4'><Heading/></div>" },
+    { filename, code: head + "<div className='flex gap-2'><Heading/></div>" },
+    { filename, code: "const row = <div className='grid gap-3'><SectionHeader/></div>" },
+  ],
+  invalid: [
+    { filename, code: head + "<div className='flex flex-col gap-gutter'><Heading/></div>", errors: 1 },
+    { filename, code: head + "<div className='grid gap-y-2.5'><Heading/></div>", errors: 1 },
+  ],
+});
+
 tester.run('design/no-raw-control', design.rules['no-raw-control'], {
   valid: [
     { filename, code: "const view = <Button type='button'>save</Button>;" },

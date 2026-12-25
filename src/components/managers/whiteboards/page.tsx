@@ -4,6 +4,7 @@ import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
 import {
   AddDoor,
+  Button,
   Chip,
   ChipRow,
   HeaderCount,
@@ -18,7 +19,12 @@ import {
   ToolbarSpacer,
 } from 'ui';
 import { UNTITLED, Whiteboard } from './api/types';
-import { useActor, useAddWhiteboard, useWhiteboards } from './api/useWhiteboards';
+import {
+  useActor,
+  useAddWhiteboard,
+  useArchiveWhiteboard,
+  useWhiteboards,
+} from './api/useWhiteboards';
 import { whenAgo } from './model/when';
 
 type Scope = 'all' | 'mine' | 'archived';
@@ -33,12 +39,19 @@ export function Whiteboards() {
 
   const [search, setSearch] = useState('');
   const [scope, setScope] = useState<Scope>('all');
-  const { data: whiteboards = [], isLoading } = useWhiteboards({
+  const {
+    data: whiteboards = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useWhiteboards({
     search,
     archived: scope === 'archived',
     createdBy: scope === 'mine' ? actor || '\u0000' : undefined,
   });
   const add = useAddWhiteboard();
+  const archive = useArchiveWhiteboard();
+  const archived = useWhiteboards({ archived: true });
 
   const open = (w: Whiteboard) => navigate(generatePath(ROUTES.whiteboard, { id: w.uuid }));
   const create = () => add.mutate({ title: '' }, { onSuccess: open });
@@ -54,17 +67,35 @@ export function Whiteboards() {
     );
   }
 
+  if (isError)
+    return (
+      <div role='alert' className='flex flex-wrap items-center gap-2'>
+        <Text>Could not read whiteboards in this browser. Check site storage and try again.</Text>
+        <Button variant='secondary' className='min-h-11' onClick={() => void refetch()}>
+          Retry
+        </Button>
+      </div>
+    );
+
   // The very first visit: no whiteboard anywhere, so filters have nothing to narrow — one big door.
-  const nothingYet = !isLoading && whiteboards.length === 0 && scope === 'all' && !search;
+  const nothingYet =
+    archived.data?.length === 0 &&
+    !isLoading &&
+    whiteboards.length === 0 &&
+    scope === 'all' &&
+    !search;
 
   return (
-    <div className='flex w-full flex-col gap-6 pb-10'>
+    <div className='flex w-full flex-col gap-gutter pb-10'>
       <SectionHeader
-        className='[&_h3]:normal-case [&_h3]:tracking-normal'
+        className='mb-0 [&_h3]:normal-case [&_h3]:tracking-normal'
         title='whiteboards'
         action={<HeaderCount n={whiteboards.length} noun='whiteboard' />}
       />
 
+      <Text component='p' variant='label' size='micro'>
+        Whiteboards are saved only in this browser on this device.
+      </Text>
       {nothingYet ? (
         writable ? (
           <AddDoor
@@ -92,10 +123,10 @@ export function Whiteboards() {
                 placeholder='title'
                 value={search}
                 onChange={(e: ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
-                className='w-56'
+                className='w-56 [@media(pointer:coarse)]:min-h-11'
               />
             </label>
-            <ChipRow>
+            <ChipRow className='[@media(pointer:coarse)]:[&_button]:min-h-11'>
               {SCOPES.map((s) => (
                 <Chip
                   key={s}
@@ -120,15 +151,29 @@ export function Whiteboards() {
               </AddDoor>
             )}
             {whiteboards.map((w) => (
-              <Tile
-                key={w.uuid}
-                lowercase
-                title={w.title || UNTITLED}
-                onClick={() => open(w)}
-                media={<Thumbnail />}
-                name={w.title || UNTITLED}
-                sub={byline(w, actor)}
-              />
+              <div key={w.uuid} className='flex min-w-0 flex-col items-start'>
+                <Tile
+                  className='w-full flex-1 [&>p]:whitespace-normal [&>p]:[overflow-wrap:anywhere]'
+                  lowercase
+                  title={w.title || UNTITLED}
+                  onClick={() => open(w)}
+                  media={<Thumbnail count={w.objectCount} />}
+                  name={w.title || UNTITLED}
+                  sub={byline(w, actor)}
+                />
+                {writable && (
+                  <Button
+                    type='button'
+                    variant='underline'
+                    size='xs'
+                    className='min-h-8 [@media(pointer:coarse)]:min-h-11'
+                    disabled={archive.isPending}
+                    onClick={() => archive.mutate(w)}
+                  >
+                    {w.archivedAt ? 'restore' : 'archive'}
+                  </Button>
+                )}
+              </div>
             ))}
           </Tiles>
           {!isLoading && whiteboards.length === 0 && (
@@ -148,13 +193,17 @@ function byline(w: Whiteboard, actor: string): string {
   return [`${verb} ${whenAgo(w.updatedAt)}`, who].filter(Boolean).join(' · ');
 }
 
-// PR 01 has no objects to draw, so every thumbnail is the empty ground. The thumbnail from
-// `thumbnail_media_id` replaces this once the backend renders one.
-function Thumbnail() {
+function Thumbnail({ count }: { count?: number }) {
   return (
     <div aria-hidden className='flex h-36 items-center justify-center bg-pageBg'>
       <Text size='micro' variant='label' tracking='label' className='uppercase'>
-        empty
+        {count == null
+          ? 'whiteboard'
+          : count === 0
+            ? 'empty'
+            : count === 1
+              ? '1 object'
+              : `${count} objects`}
       </Text>
     </div>
   );

@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { Button, Close } from 'ui';
-import { CanvasBottomPanel, canvasPanelBodyClass } from './canvas-bottom-panel';
+import { CanvasBottomPanel, canvasPanelBodyClass, canvasPanelHeaderClass } from './canvas-bottom-panel';
 import type { CapReviewSelection, CapSector, SleeveSide } from './sleeve-cap-review';
 import type { sleeveCapReviews } from './sleeve-cap-review';
 import type { ShirtSeam } from './fixture';
@@ -46,7 +46,7 @@ export function SleeveCapPanel({
 
   return <CanvasBottomPanel id='lekalo-sleeve-cap' label='Sleeve cap ease' resizeLabel='Sleeve cap panel height'
     className='@container/sleeve' height={height} onHeight={onHeight} onClose={onBack}>
-    <header className='flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-1 border-b border-hairline px-2 pb-1.5'>
+    <header className={canvasPanelHeaderClass}>
       <div className='flex min-w-0 items-center gap-2'>
         <Button type='button' size='xs' variant='underline' className='min-h-8 px-0! normal-case!'
           onClick={onBack} aria-label='Back to sewing lengths'>
@@ -60,7 +60,7 @@ export function SleeveCapPanel({
             variant={side === selection.side ? 'main' : 'secondary'} className='min-h-7 normal-case!'
             onClick={() => chooseSide(side)}>{sideLabels[side]}</Button>)}
         </div>
-        <Close type='button' size='sm' className='min-h-7 min-w-7' aria-label='Close sleeve cap check' onClick={onClose} />
+        <Close type='button' aria-label='Close sleeve cap check' onClick={onClose} />
       </div>
     </header>
     <div className={canvasPanelBodyClass + ' px-2 py-1 text-micro'}>

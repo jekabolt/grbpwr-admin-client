@@ -214,16 +214,21 @@ export function OrdersCatalog() {
           placeholder='search order #, email or reference'
           value={search}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
-          className='w-72 max-w-full'
+          className='w-72 max-w-full [@media(pointer:coarse)]:min-h-11'
         />
         <ToolbarSpacer />
-        <Button variant='secondary' size='sm' className='uppercase' onClick={toggleSort}>
+        <Button
+          variant='secondary'
+          size='sm'
+          className='uppercase [@media(pointer:coarse)]:min-h-11'
+          onClick={toggleSort}
+        >
           {orderFactor === 'ORDER_FACTOR_DESC' ? 'newest first ↓' : 'oldest first ↑'}
         </Button>
       </Toolbar>
 
       {/* status facets (ordFilters v3) — the full status set, chip toggles */}
-      <ChipRow>
+      <ChipRow className='[@media(pointer:coarse)]:[&>button]:min-h-11'>
         {statusOptions.map((opt) => (
           <Chip
             key={opt.value}

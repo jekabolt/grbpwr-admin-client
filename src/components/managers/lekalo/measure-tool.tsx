@@ -121,6 +121,7 @@ export function useCanvasMeasure(
   const [name, setName] = useState('');
   const [fullRound, setFullRound] = useState(false);
   const [pomError, setPomError] = useState('');
+  const [freePoint, setFreePoint] = useState(false);
   const [appendNext, setAppendNext] = useState(false);
   const [entryPiece, setEntryPiece] = useState('');
   const [entryLine, setEntryLine] = useState('cut');
@@ -146,6 +147,7 @@ export function useCanvasMeasure(
   const format = (mm: number) => Number((mm / (unit === 'cm' ? 10 : 25.4)).toFixed(2)) + ' ' + unit;
 
   function reset() {
+    setFreePoint(false);
     setPoints([]); setPointPreview(undefined); setHover(undefined); setReverse(false); setCopyState(''); setPomError(''); setAppendNext(false);
   }
   function begin(next = false, pom?: PomMode | 'pin', across = false) {
@@ -187,7 +189,7 @@ export function useCanvasMeasure(
     const contours = (group: SVGGElement) => pomMode
       ? pomBoundaries(group.dataset.cadZeroConnectPiece ?? '') : rulerBoundaries(group);
     const previous = extending ? points.at(-1)?.boundary : undefined;
-    let found = event.metaKey || event.ctrlKey ? undefined
+    let found = freePoint || event.metaKey || event.ctrlKey ? undefined
       : hitTestAddPoint(event, fixture, [], { corners: true, contours });
     if ((!pomMode || pomMode === 'along') && found && previous?.pieceId === found.hit.piece.pieceId && previous.id !== found.hit.boundary?.id) {
       // The cut and sewing lines are often only a few pixels apart. Keep walking the
@@ -240,6 +242,7 @@ export function useCanvasMeasure(
     if (pomMode && !point.anchor) { setPomError('Click an outline, an internal line or the fabric of a piece.'); return true; }
     if (pomMode && points.length >= 64 && (acrossPieces || event.shiftKey || appendNext)) { setPomError('Use up to 64 points per measure.'); return true; }
     setPomError('');
+    setFreePoint(false);
     append(point, event.shiftKey);
     return true;
   }
@@ -528,9 +531,13 @@ export function useCanvasMeasure(
     </span>}
   </form> : <div className='pointer-events-auto flex max-w-full flex-wrap items-center gap-x-3 gap-y-1 border border-borderColor bg-bgColor px-2 py-1 text-micro'>
     <Text component='span' size='micro' role='status'>
-      {!points.length ? 'Click to start. Hold Ctrl or ⌘ for a free point.' : points.length === 1
-        ? 'Click the end point.' : 'Shift-click to extend. Click to start again.'}
+      {freePoint ? 'Place a point without snapping.' : !points.length ? 'Pick the start point.' : points.length === 1
+        ? 'Pick the end point.' : appendNext ? 'Pick the next point to extend the line.' : 'Pick a new start or extend the line.'}
     </Text>
+    <Button type='button' size='xs' variant={freePoint ? 'main' : 'secondary'} aria-pressed={freePoint}
+      onClick={() => setFreePoint((prior) => !prior)}>Free point</Button>
+    {points.length >= 2 && <Button type='button' size='xs' variant={appendNext ? 'main' : 'secondary'}
+      aria-pressed={appendNext} onClick={() => setAppendNext((prior) => !prior)}>Extend line</Button>}
     {reading?.along !== undefined && <span data-measure-along>Along the edge {format(reading.along)}</span>}
     {reading && <span data-measure-straight>Straight {format(reading.straight)}</span>}
     {spans.length > 1 && <span data-measure-total>Total {format(total)} · Straight {format(straightTotal)}</span>}
@@ -538,7 +545,7 @@ export function useCanvasMeasure(
       <Button type='button' size='xs' variant='underline' onClick={reverseOutline}>Other way round</Button>}
     {!!spans.length && <Button type='button' size='xs' variant='underline' onClick={() => void copy()}>Copy</Button>}
     <Button type='button' size='xs' variant='secondary'
-      onClick={() => { setPomMode(spans.some(({ along }) => along !== undefined) ? 'along' : points.length ? 'straight' : 'along'); }}>
+      onClick={() => { setFreePoint(false); setAppendNext(false); setPomMode(spans.some(({ along }) => along !== undefined) ? 'along' : points.length ? 'straight' : 'along'); }}>
       {points.length >= 2 ? 'Save as POM' : 'Point of Measure'}
     </Button>
     {!!points.length && <Button type='button' size='xs' variant='underline' onClick={clear}>Clear</Button>}

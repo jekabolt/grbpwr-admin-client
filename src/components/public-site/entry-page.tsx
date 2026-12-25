@@ -100,7 +100,7 @@ export function EntryPage({
             )}
           </div>
           {children}
-          {!switchMode && !backInHeading && (
+          {!switchMode && !backInHeading && (mode !== 'new' || firstWorkspace) && (
             <div className='lk-entry-alternate'>
               {firstWorkspace ? (
                 <Link to='/me'>my profile</Link>

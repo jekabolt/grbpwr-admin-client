@@ -12,8 +12,8 @@
   --lk-header-top: 8px;
   --lk-header-inset: 10px;
   --lk-header-clearance: calc(var(--lk-header-height) + 2 * var(--lk-header-top));
-  --lk-gutter: 24px;
-  --lk-stack: 10px;
+  --lk-gutter: var(--spacing-gutter, 24px);
+  --lk-stack: var(--spacing-stack, 10px);
   --lk-section-pad: clamp(32px, 4.5cqw, 64px);
   --lk-title: clamp(27px, 3.3cqw, 36px);
   --lk-pad: clamp(17px, 4.1cqw, 54px);

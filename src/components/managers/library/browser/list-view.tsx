@@ -1,3 +1,4 @@
+import { FileName } from 'components/managers/files/components/file-name';
 import { formatBytes } from 'components/managers/files/utils/format';
 import {
   type CSSProperties,
@@ -5,6 +6,7 @@ import {
   type ReactNode,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { Button, EmptyCell, Text } from 'ui';
@@ -32,8 +34,8 @@ export function toggleOpenFolder(before: ReadonlySet<number>, id: number): Set<n
 
 const columns = (phone: boolean) =>
   phone
-    ? 'grid-cols-[minmax(0,1fr)_5.75rem_1.75rem] h-11 px-2'
-    : 'grid-cols-[minmax(0,1fr)_9.375rem_5.625rem_8.125rem_1.75rem] h-6.5 px-2.5';
+    ? 'grid-cols-[minmax(0,1fr)_5.75rem_2.75rem] h-11 px-2'
+    : 'grid-cols-[minmax(0,1fr)_9.375rem_5.625rem_8.125rem_2.75rem] h-6.5 px-2.5 [@media(pointer:coarse)]:h-11';
 
 const contentSpan = (phone: boolean) => (phone ? 'col-span-2' : 'col-span-4');
 
@@ -72,6 +74,8 @@ function FolderListRow({
   onOpen: () => void;
   menu?: ItemMenuActions;
 }) {
+  // iPad Safari reports a compatibility click as mouse even after touch pointerdown.
+  const tapped = useRef(false);
   return (
     <div
       data-list-row
@@ -80,10 +84,18 @@ function FolderListRow({
       <Button
         variant='default'
         className={`grid h-full w-full grid-cols-subgrid items-center border-0 text-left normal-case ${contentSpan(phone)}`}
-        onClick={(event: MouseEvent<HTMLButtonElement>) => {
-          if (phone || event.detail === 0) onOpen();
+        onPointerDown={(event: React.PointerEvent<HTMLButtonElement>) => {
+          tapped.current = event.pointerType === 'touch' || event.pointerType === 'pen';
         }}
-        onDoubleClick={phone ? undefined : onOpen}
+        onPointerCancel={() => {
+          tapped.current = false;
+        }}
+        onClick={(event: MouseEvent<HTMLButtonElement>) => {
+          if (phone || event.detail === 0 || (tapped.current && event.detail === 1)) onOpen();
+        }}
+        onDoubleClick={() => {
+          if (!phone && !tapped.current) onOpen();
+        }}
       >
         <span className='flex min-w-0 items-center gap-1.5' style={indent(level, phone)}>
           <FolderListIcon color={node.color} />
@@ -103,7 +115,7 @@ function FolderListRow({
       <Button
         variant='default'
         aria-label={`${open ? 'close' : 'open'} ${node.name}`}
-        className='absolute inset-y-0 left-1 my-auto flex size-5 items-center justify-center border-0 p-0 text-labelColor hover:text-textColor'
+        className='absolute inset-y-0 left-1 my-auto flex size-5 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-7 items-center justify-center border-0 p-0 text-labelColor hover:text-textColor'
         style={{ marginLeft: level * (phone ? 12 : 16) }}
         onClick={onToggle}
       >
@@ -147,7 +159,9 @@ function FileListRow({
           <span className='block size-3.5 shrink-0 overflow-hidden border border-borderColor bg-pageBg'>
             <ItemPicture item={item} load />
           </span>
-          <span className='truncate'>{item.name || libraryKindWord(item)}</span>
+          <span className='min-w-0 truncate'>
+            {item.name ? <FileName name={item.name} /> : libraryKindWord(item)}
+          </span>
         </span>
         <span className='truncate text-labelColor'>{modified || <EmptyCell />}</span>
         {!phone && (

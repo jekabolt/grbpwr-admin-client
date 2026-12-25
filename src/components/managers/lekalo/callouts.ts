@@ -9,7 +9,7 @@ import { pointOnPomFabric, pomAnchorSchema } from './points-of-measure';
 const reference = z
   .string()
   .trim()
-  .max(800)
+  .max(800, 'Shorten each reference link to 800 characters or fewer.')
   .refine((value) => {
     try {
       const url = new URL(value);
@@ -25,13 +25,20 @@ export const shirtCalloutsSchema = z
   .array(
     z.object({
       id: z.string().min(1).max(240),
-      text: z.string().trim().min(1).max(500),
+      text: z
+        .string()
+        .trim()
+        .min(1, 'Enter a construction note.')
+        .max(500, 'Shorten the note to 500 characters or fewer.'),
       anchor: pomAnchorSchema.optional(),
-      references: z.array(reference).max(3).optional(),
+      references: z
+        .array(reference)
+        .max(3, 'Keep up to three reference links, one per line.')
+        .optional(),
       excluded: z.literal(true).optional(),
     }),
   )
-  .max(150)
+  .max(150, 'This project has room for 150 callouts. Remove one before adding another.')
   .refine((rows) => new Set(rows.map(({ id }) => id)).size === rows.length);
 export type ShirtCallout = z.infer<typeof shirtCalloutsSchema>[number];
 

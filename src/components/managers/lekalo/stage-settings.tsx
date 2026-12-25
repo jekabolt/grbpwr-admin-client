@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Button, Select, Text, ToggleSwitch } from 'ui';
+import { Button, Select, ToggleSwitch } from 'ui';
 import GenericPopover from 'components/managers/lekalo/vendor/ui/components/popover';
 import type { MeasurementSurfaceWorkbenchAppearanceV1 } from 'components/managers/lekalo/vendor/components/shared/measurement-watertight-surface-v1-stage';
 
@@ -93,12 +93,12 @@ export function ShirtStageSettingsMenu({
   onShowStage: (show: boolean) => void;
   annotationControls?: ReactNode;
 }) {
-  const triggerProps = { className: 'min-h-7 border border-borderColor bg-bgColor px-2' };
+  const triggerProps = { asChild: true };
   const above = { side: 'top' as const, align: 'end' as const, sideOffset: 6 };
   const label = (name: string) => (
-    <Text component='span' size='micro'>
+    <Button size='xs' variant='secondary' className='min-h-7 normal-case!'>
       {name}
-    </Text>
+    </Button>
   );
   return (
     <>
@@ -115,7 +115,7 @@ export function ShirtStageSettingsMenu({
               type='button'
               size='xs'
               variant={settings.quality === value ? 'main' : 'underline'}
-              className='w-full justify-start'
+              className='w-full justify-start [@media(pointer:coarse)]:min-h-11'
               aria-pressed={settings.quality === value}
               onClick={() => update({ quality: value })}
             >
@@ -184,14 +184,14 @@ export function ShirtMannequinSettingsMenu({
   return (
     <GenericPopover
       noTail
-      triggerProps={{ className: 'min-h-6 border border-borderColor bg-bgColor px-1.5' }}
+      triggerProps={{ asChild: true }}
       contentProps={{ side: 'top', align: 'end', sideOffset: 6 }}
       open={mannequinOpen}
       onOpenChange={setMannequinOpen}
       openElement={
-        <Text component='span' size='micro'>
+        <Button size='xs' variant={mannequinOpen ? 'main' : 'secondary'}>
           Mannequin
-        </Text>
+        </Button>
       }
     >
       <div className='w-48 space-y-2'>
@@ -200,6 +200,7 @@ export function ShirtMannequinSettingsMenu({
           type='button'
           size='xs'
           variant='secondary'
+          className='[@media(pointer:coarse)]:min-h-11'
           disabled={!onEditPose}
           onClick={() => {
             setMannequinOpen(false);

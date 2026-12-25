@@ -130,7 +130,7 @@
 .lk-site .lk-entry-content:is([data-switch-mode], [data-heading-back]) button[type='submit'] {
   width: 100%;
 }
-.lk-site .lk-entry-content[data-switch-mode] .lk-address [role='status']:empty {
+.lk-site .lk-entry .lk-address [role='status']:empty {
   margin: 0;
   min-height: 0;
 }
@@ -213,6 +213,23 @@
   min-height: 1.5em;
 }
 .lk-site .lk-entry button[type='submit'] {
+  min-height: 45px;
+}
+/* The row gap owns the space after the address, including when its status is empty. */
+.lk-site .lk-entry-content[data-mode='new']:not([data-heading-back]) form {
+  display: grid;
+  gap: var(--field-gap, 12px);
+}
+.lk-site .lk-entry-content[data-mode='new']:not([data-heading-back]) .lk-sheet-row {
+  margin-bottom: 0;
+}
+.lk-site .lk-entry-content[data-mode='new']:not([data-heading-back]) .lk-sheet-foot {
+  padding: 0;
+}
+.lk-site .lk-entry-content[data-mode='new'] .lk-sheet-foot > button {
+  min-height: 45px;
+}
+.lk-site .lk-entry-content[data-mode='new'] .lk-agreement :is(label, a) {
   min-height: 44px;
 }
 .lk-site .lk-entry .lk-sheet-foot {

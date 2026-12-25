@@ -52,6 +52,15 @@ export function displayMeasurementValue(valueMm: unknown, unit: MeasurementUnit)
   return unit === 'mm' ? String(Math.round(value)) : (value / 25.4).toFixed(1);
 }
 
+/** Keep decimals until conversion to integer mm. Reject invalid pastes without changing the field. */
+export function cleanMeasurementInput(value: string): string | null {
+  const normalized = value.trim().replace(',', '.');
+  if (/^\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:\.\d*)?$/.test(normalized)) {
+    return normalized.replace(/\s/g, '');
+  }
+  return /^\d*(?:\.\d*)?$/.test(normalized) ? normalized : null;
+}
+
 export function measurementValueInMm(
   displayValue: string,
   unit: MeasurementUnit,

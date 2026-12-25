@@ -971,6 +971,7 @@ export function TableSizePicker({
         if (!v) setHover(null);
       }}
       title='table'
+      className='[@media(pointer:coarse)]:w-72'
       triggerProps={{
         onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
         'aria-label': 'table',
@@ -1008,7 +1009,7 @@ export function TableSizePicker({
                 role='button'
                 tabIndex={-1}
                 aria-label={`${c} × ${r}`}
-                className={`size-4 cursor-pointer ${on ? 'bg-textColor' : 'bg-bgColor'}`}
+                className={`size-7 cursor-pointer [@media(pointer:coarse)]:size-10 ${on ? 'bg-textColor' : 'bg-bgColor'}`}
                 onMouseEnter={() => setHover({ r, c })}
                 onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
                 onClick={() => {

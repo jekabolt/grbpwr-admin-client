@@ -70,7 +70,7 @@ export function SubtaskCounter({
   const total = task.subtaskTotal;
   const done = task.subtaskDone;
   return (
-    <div className='flex flex-col gap-1' onPointerDown={stop} onKeyDown={stop}>
+    <div className='flex flex-col gap-1' onPointerDown={stop} onTouchStart={stop} onKeyDown={stop}>
       <Button
         type='button'
         aria-expanded={open}
@@ -108,6 +108,7 @@ export function SubtaskList({ task, onOpen }: { task: Task; onOpen: (task: Task)
     <div
       className='flex flex-col border-t border-borderColor bg-pageBg'
       onPointerDown={stop}
+      onTouchStart={stop}
       onKeyDown={stop}
     >
       {isLoading && (

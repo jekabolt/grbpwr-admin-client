@@ -194,8 +194,9 @@ export default function FileProjectsIndex() {
             </DataTable>
 
             {archived.length > 0 && (
-              <div className='mt-3 flex flex-col gap-1'>
+              <div className='mt-3 flex flex-col gap-stack'>
                 <SectionHeader
+                  className='mb-0'
                   title='archive'
                   question={`— ${archived.length} ${plural(archived.length, 'project')}`}
                 />

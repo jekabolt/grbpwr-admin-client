@@ -23,7 +23,7 @@ import { MediaAttachments, mergePickedMedia } from './media-attachments';
 import { OptionRow, PickerSheet } from './task-form-shell';
 
 /** Property chip footprint: 44px on the phone, compact on desktop. */
-const PROP = 'min-h-11 px-3 md:min-h-7';
+const PROP = 'min-h-11 px-3 md:[@media(pointer:fine)]:min-h-7';
 /** A chip whose property is set: ink outline, not an ink fill (fill = toggle). */
 const SET = 'border-textColor text-textColor';
 
@@ -57,12 +57,16 @@ export function BoardPick({
             variant='underline'
             size='xs'
             aria-label='board'
-            className='min-h-11 whitespace-nowrap text-labelColor hover:text-textColor lg:min-h-0'
+            className='min-h-11 whitespace-nowrap text-labelColor hover:text-textColor lg:[@media(pointer:fine)]:min-h-0'
           >
             {label}
           </Button>
         ) : (
-          <Chip onClick={() => {}} className={cn(PROP, SET, 'md:min-h-6')} aria-label='board'>
+          <Chip
+            onClick={() => {}}
+            className={cn(PROP, SET, 'md:[@media(pointer:fine)]:min-h-6')}
+            aria-label='board'
+          >
             {label}
           </Chip>
         )
@@ -279,7 +283,7 @@ export function DatePick({
             variant='underline'
             size='xs'
             aria-label={name}
-            className='min-h-11 whitespace-nowrap text-labelColor hover:text-textColor lg:min-h-0'
+            className='min-h-11 whitespace-nowrap text-labelColor hover:text-textColor lg:[@media(pointer:fine)]:min-h-0'
           >
             {showName ? `${name} ` : ''}
             {valid ? format(valid, 'd MMM') : emptyLabel} ▾
@@ -627,6 +631,7 @@ export function AttachField({
         // task, new ones join after the kept ones (mergePickedMedia), files keep their own list.
         <FilePicker
           selected={fileIds}
+          fileName={fileName}
           mediaIds={mediaIds}
           onClose={() => setFilePicker(false)}
           onDone={setFileIds}

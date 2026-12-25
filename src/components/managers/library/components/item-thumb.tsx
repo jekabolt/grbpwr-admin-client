@@ -128,12 +128,12 @@ export function ItemThumb({
   // nameless old media row is named by its kind (ids are never shown).
   const name = item.name || KIND_WORD[kind];
   const color = itemColor(item);
-  const shownName = item.file ? <FileName name={name} /> : name;
+  const shownName = <FileName name={name} />;
   const markedName = color ? (
-    <>
+    <span className='flex min-w-0 items-center'>
       <FolderDot color={color} />
-      {name}
-    </>
+      {shownName}
+    </span>
   ) : (
     shownName
   );

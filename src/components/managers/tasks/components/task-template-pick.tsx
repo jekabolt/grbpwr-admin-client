@@ -50,8 +50,8 @@ export function TemplatePick({
           aria-label='template'
           className={
             value
-              ? 'min-h-11 whitespace-nowrap text-textColor lg:min-h-0'
-              : 'min-h-11 whitespace-nowrap text-labelColor hover:text-textColor lg:min-h-0'
+              ? 'min-h-11 whitespace-nowrap text-textColor lg:[@media(pointer:fine)]:min-h-0'
+              : 'min-h-11 whitespace-nowrap text-labelColor hover:text-textColor lg:[@media(pointer:fine)]:min-h-0'
           }
         >
           {value ? value.name : 'template'} ▾

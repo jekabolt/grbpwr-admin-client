@@ -443,7 +443,9 @@ export function LibraryBrowser({
     mayWrite,
   );
   const mutations = useLibraryMutations();
-  const deleteMedia = useDeleteManyMedia();
+  const [processed, setProcessed] = useState(0);
+  const deleting = useRef(false);
+  const deleteMedia = useDeleteManyMedia(setProcessed);
   const { deleteFile } = useFilesMutations();
 
   useEffect(() => {
@@ -557,6 +559,19 @@ export function LibraryBrowser({
   const canUpload = !!onFilesPicked || mayWrite;
   const newNoteHere = onNewNote ? () => onNewNote(typeof loc === 'number' ? loc : 0) : undefined;
   const pickerRef = useRef<HTMLInputElement>(null);
+  const selectUploaded = useCallback(
+    (refs: LibraryRef[]) => {
+      if (page || !pasteSelects || !refs.length) return;
+      const have = new Set(selectedRef.current.map(refKey));
+      const added = refs.filter((r) => !have.has(refKey(r)));
+      if (!added.length) return;
+      emit(multiple ? [...selectedRef.current, ...added] : added.slice(-1));
+    },
+    [page, pasteSelects, multiple, emit],
+  );
+  const retryUpload = (key: string) => {
+    if (canUpload) void uploader.retry(key).then(selectUploaded);
+  };
   const intake = useCallback(
     (files: File[], folders = 0) => {
       if (folders) showMessage('no folders', 'error');
@@ -565,16 +580,10 @@ export function LibraryBrowser({
       if (!ok.length) return;
       if (onFilesPicked) onFilesPicked(ok);
       else if (mayWrite) {
-        void uploader.upload(ok).then((refs) => {
-          if (page || !pasteSelects || !refs.length) return;
-          const have = new Set(selectedRef.current.map(refKey));
-          const added = refs.filter((r) => !have.has(refKey(r)));
-          if (!added.length) return;
-          emit(multiple ? [...selectedRef.current, ...added] : added.slice(-1));
-        });
+        void uploader.upload(ok).then(selectUploaded);
       }
     },
-    [accept, onFilesPicked, mayWrite, uploader, showMessage, page, pasteSelects, multiple, emit],
+    [accept, onFilesPicked, mayWrite, uploader, showMessage, selectUploaded],
   );
   usePasteFiles(
     { claims: page || pasteSelects, accept: accept === 'visual' ? 'media+svg' : 'any' },
@@ -742,35 +751,46 @@ export function LibraryBrowser({
   };
 
   const remove = async (going: LibraryItem[]) => {
+    if (deleting.current || !going.length) return;
+    deleting.current = true;
     setBusy(true);
-    let deleted = 0;
-    let failed = 0;
+    setProcessed(0);
+    const removed = new Set<string>();
+    const mediaIds = going.flatMap((i) => (i.media && i.ref?.id ? [i.ref.id] : []));
     try {
-      const mediaIds = going.flatMap((i) => (i.media && i.ref?.id ? [i.ref.id] : []));
       if (mediaIds.length) {
         const res = await deleteMedia.mutateAsync(mediaIds);
-        deleted += res.deleted.length;
-        failed += res.failed.length;
+        for (const id of res.deleted) removed.add(refKey({ source: 'media', id }));
       }
-      for (const i of going) {
-        if (i.media || !i.ref?.id) continue;
+      let done = mediaIds.length;
+      for (const item of going) {
+        const ref = refOf(item);
+        if (!ref || item.media) continue;
         try {
-          await deleteFile.mutateAsync(i.ref.id);
-          deleted += 1;
+          await deleteFile.mutateAsync(ref.id);
+          removed.add(refKey(ref));
         } catch {
-          failed += 1;
+          // Keep this row for an explicit retry. Continue the rest of the batch.
         }
+        setProcessed(++done);
       }
-    } catch {
-      failed += 1;
     } finally {
-      await invalidateLibrary(qc);
+      const remaining = going.filter((item) => {
+        const ref = refOf(item);
+        return !ref || !removed.has(refKey(ref));
+      });
+      setDeletingItems(remaining.length ? remaining : null);
+      if (remaining.length) emit(remaining.flatMap((item) => refOf(item) ?? []));
+      else exitSelect();
+      deleting.current = false;
       setBusy(false);
-      setDeletingItems(null);
-      exitSelect();
+      setProcessed(0);
+      void invalidateLibrary(qc);
       showMessage(
-        failed ? `deleted ${deleted} · ${failed} kept` : `deleted ${deleted}`,
-        failed ? 'error' : 'success',
+        remaining.length
+          ? `deleted ${removed.size} · ${remaining.length} kept`
+          : `deleted ${removed.size}`,
+        remaining.length ? 'error' : 'success',
       );
     }
   };
@@ -1497,7 +1517,7 @@ export function LibraryBrowser({
         className={`border-error text-error ${fit}`}
         onClick={() => uploader.dismiss()}
       >
-        {counts.failed} failed
+        clear {counts.failed} failed
       </Button>
     ) : null;
 
@@ -1594,7 +1614,12 @@ export function LibraryBrowser({
   );
 
   const pendingTiles = pending.map((p) => (
-    <UploadTile key={p.key} upload={p} onRemove={() => uploader.dismiss(p.key)} />
+    <UploadTile
+      key={p.key}
+      upload={p}
+      onRetry={canUpload ? () => retryUpload(p.key) : undefined}
+      onRemove={() => uploader.dismiss(p.key)}
+    />
   ));
   // A tile dragged inside the library: two big targets laid over the top of the grid — a new
   // folder and the last folder made. Nothing enters the grid's flow.
@@ -1802,6 +1827,7 @@ export function LibraryBrowser({
                       <UploadRow
                         key={upload.key}
                         upload={upload}
+                        onRetry={canUpload ? () => retryUpload(upload.key) : undefined}
                         onRemove={() => uploader.dismiss(upload.key)}
                       />
                     ))}
@@ -1899,13 +1925,13 @@ export function LibraryBrowser({
 
   // Fixed row height: the «all inside» count must not push the toolbar down when the view changes.
   const headline = (
-    <div className='flex h-6 min-w-0 items-center gap-1.5'>
+    <div className='flex h-6 min-w-0 items-center gap-1.5 [@media(pointer:coarse)]:h-11'>
       {page && !phone && (
         <Button
           variant='default'
           aria-label={treeCollapsed ? 'show folders' : 'hide folders'}
           title={treeCollapsed ? 'show folders' : 'hide folders'}
-          className='flex size-5 shrink-0 items-center justify-center border-0 p-0'
+          className='flex size-5 shrink-0 items-center justify-center border-0 p-0 [@media(pointer:coarse)]:size-11'
           onClick={() =>
             setTreeCollapsed((before) => {
               writeFolderTreeCollapsed(!before);
@@ -1985,7 +2011,13 @@ export function LibraryBrowser({
   const desktopLayout = (
     <div className='flex flex-col gap-2.5'>
       {(page || loc !== 'all') && headline}
-      {page ? (bulk ? selectionBar : libraryToolbar) : pickBar}
+      {page ? (
+        <div className='[@media(pointer:coarse)]:sticky [@media(pointer:coarse)]:top-16 [@media(pointer:coarse)]:z-10 [@media(pointer:coarse)]:bg-pageBg [@media(pointer:coarse)]:py-1'>
+          {bulk ? selectionBar : libraryToolbar}
+        </div>
+      ) : (
+        pickBar
+      )}
       {page ? (
         <div
           className={
@@ -2104,6 +2136,7 @@ export function LibraryBrowser({
           <DeleteDialog
             open={!!deletingItems}
             items={deletingItems ?? []}
+            processed={processed}
             busy={busy}
             onOpenChange={(next) => !next && setDeletingItems(null)}
             onDelete={(going) => void remove(going)}

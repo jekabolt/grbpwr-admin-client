@@ -6,6 +6,7 @@ import {
   DragStartEvent,
   PointerSensor,
   PointerSensorOptions,
+  TouchSensor,
   useDraggable,
   useDroppable,
   useSensor,
@@ -169,7 +170,11 @@ function DueTask({
       type='button'
       variant='default'
       onClick={() => onOpen(entry.task)}
-      className={cn(cardClass(entry), isDragging && 'opacity-30')}
+      className={cn(
+        cardClass(entry),
+        draggable && 'select-none [-webkit-touch-callout:none]',
+        isDragging && 'opacity-30',
+      )}
       {...(draggable ? listeners : {})}
       {...(draggable ? attributes : {})}
     >
@@ -340,6 +345,7 @@ export function CalendarView({
 
   const sensors = useSensors(
     useSensor(MousePointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
   );
   const onDragStart = (e: DragStartEvent) => {
     const task = e.active.data.current?.task as Task | undefined;
@@ -388,7 +394,7 @@ export function CalendarView({
         variant='default'
         aria-label='previous'
         onClick={() => step(-1)}
-        className='flex min-h-11 min-w-11 items-center justify-center sm:min-h-7 sm:min-w-7'
+        className='flex min-h-11 min-w-11 items-center justify-center sm:[@media(pointer:fine)]:min-h-7 sm:[@media(pointer:fine)]:min-w-7'
       >
         ‹
       </Button>
@@ -400,18 +406,29 @@ export function CalendarView({
         variant='default'
         aria-label='next'
         onClick={() => step(1)}
-        className='flex min-h-11 min-w-11 items-center justify-center sm:min-h-7 sm:min-w-7'
+        className='flex min-h-11 min-w-11 items-center justify-center sm:[@media(pointer:fine)]:min-h-7 sm:[@media(pointer:fine)]:min-w-7'
       >
         ›
       </Button>
-      <Button type='button' variant='underline' size='xs' onClick={goToday}>
+      <Button
+        type='button'
+        variant='underline'
+        size='xs'
+        className='[@media(pointer:coarse)]:min-h-11'
+        onClick={goToday}
+      >
         today
       </Button>
     </span>
   );
 
   const chips = (
-    <ChipRow className={cn(phone && 'flex-nowrap overflow-x-auto')}>
+    <ChipRow
+      className={cn(
+        '[@media(pointer:coarse)]:[&_button]:min-h-11',
+        phone && 'flex-nowrap overflow-x-auto',
+      )}
+    >
       <Chip selected={!boardId} pressed={!boardId} onClick={() => setBoardId(0)}>
         all boards
       </Chip>

@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { AddDoor, BoardEmpty, HATCH, placeholderClass } from 'ui';
 import { expect, it, vi } from 'vitest';
 import { emptyTaskInsert, type Task } from '../api/types';
-import { TaskRelations } from './task-relations';
+import { BlockerMark, TaskRelations } from './task-relations';
 
 vi.mock('../hooks/useTasks', () => ({
   useTasks: () => ({ data: { tasks: [] } }),
@@ -51,4 +51,23 @@ it('hatches empty tiles and lanes, leaving inline controls plain', () => {
   expect(renderToStaticMarkup(<BoardEmpty>empty</BoardEmpty>)).toContain(HATCH);
   expect(renderToStaticMarkup(<AddDoor shape='tile'>photo</AddDoor>)).toContain(HATCH);
   expect(renderToStaticMarkup(<AddDoor shape='inline'>task</AddDoor>)).not.toContain(HATCH);
+});
+
+it('summarizes incoming blockers without mounting a second set of cards', () => {
+  const blocked: Task = {
+    ...task,
+    relations: Array.from({ length: 12 }, (_, i) => ({
+      taskId: i + 2,
+      boardId: 2,
+      title: 'Blocker ' + i,
+      archived: false,
+      assignees: [],
+      kind: 'TASK_LINK_KIND_BLOCKED_BY' as const,
+      status: i === 0 ? ('TASK_STATUS_DONE' as const) : ('TASK_STATUS_TODO' as const),
+    })),
+  };
+  const summary = renderToStaticMarkup(<BlockerMark task={blocked} canWrite />);
+  expect(summary).toContain('blocked by · 12 (11 open)');
+  expect(summary).not.toContain('Blocker 0');
+  expect(renderToStaticMarkup(<BlockerMark task={task} canWrite />)).toBe('');
 });

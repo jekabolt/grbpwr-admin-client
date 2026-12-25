@@ -6,12 +6,18 @@ import { stemOf } from '../utils/format';
  */
 export function FileName({ name }: { name: string }) {
   const stem = stemOf(name);
-  const tail = name.slice(stem.length);
+  // Keep the distinguishing suffix of export batches (e.g. …-012.dxf).
+  // Count code points so that the split cannot cut a surrogate pair in half.
+  const letters = Array.from(stem);
+  const head = letters.length > 12 ? letters.slice(0, -5).join('') : stem;
+  const tail = name.slice(head.length);
   if (!tail) return <span className='block truncate'>{name}</span>;
   return (
     <span className='flex min-w-0'>
-      <span className='min-w-0 truncate'>{stem}</span>
-      <span className='flex-none'>{tail}</span>
+      <span className='min-w-0 overflow-hidden text-ellipsis whitespace-pre'>{head}</span>
+      <span className='max-w-full flex-none overflow-hidden text-ellipsis whitespace-pre'>
+        {tail}
+      </span>
     </span>
   );
 }

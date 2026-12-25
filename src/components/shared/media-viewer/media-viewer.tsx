@@ -299,7 +299,8 @@ function exportFileName(src: string, suffix: string): string {
 }
 
 /** A square icon button of the top bar: every mode, rotate and details are the same 28px. */
-const ICON_ACTION = 'flex size-7 shrink-0 items-center justify-center p-0';
+const ICON_ACTION =
+  'flex size-7 sm:[@media(pointer:coarse)]:size-11 shrink-0 items-center justify-center p-0';
 
 /**
  * Кнопка тёмного хрома просмотрщика — и для собственных кнопок, и для тех, что владелец снимка
@@ -844,7 +845,7 @@ export function MediaViewer({
   if (!current) return null;
 
   const type = activeType as 'image' | 'video';
-  const label = `${safeIndex + 1} / ${count}`;
+  const label = `media ${safeIndex + 1} / ${count}`;
 
   // Neighbours to preload so arrow / swipe nav feels instant.
   const neighbours = hasMany
@@ -997,7 +998,7 @@ export function MediaViewer({
         >
           <Dialog.Title className='sr-only'>Media viewer</Dialog.Title>
           <Dialog.Description className='sr-only'>
-            {hasMany ? `Viewing item ${label}. Use the arrow keys to navigate.` : 'Viewing media.'}
+            {hasMany ? `Viewing ${label}. Use the arrow keys to navigate.` : 'Viewing media.'}
           </Dialog.Description>
 
           {/* Top chrome. z-10 — ЛОКАЛЬНЫЙ СТЕК внутри просмотрщика (хром над сценой); слой самого

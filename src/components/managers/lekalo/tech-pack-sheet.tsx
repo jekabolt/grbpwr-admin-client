@@ -10,7 +10,7 @@ import { shirtTechPackData } from './tech-pack-data';
 import { techPackFlats } from './tech-flats';
 import type { ShirtClothFrame } from './simulation';
 import { ShirtTechFlatsSheet } from './tech-flats-sheet';
-import { ShirtCalloutTable } from './callout-table';
+import { ShirtCalloutTable, type CalloutPlacement } from './callout-table';
 import type { ShirtCallout } from './callouts';
 import { BodyMeasurementChart } from './body-measurement-chart';
 import { ShirtPomTable } from './pom-table';
@@ -30,7 +30,7 @@ const SHEETS = [
 export type ShirtTechPackTab = (typeof SHEETS)[number]['value'];
 
 const headerActionClass =
-  'inline-flex min-h-8 items-center justify-center gap-1.5 whitespace-nowrap px-2 text-control text-labelColor hover:bg-pageBg hover:text-textColor disabled:hover:bg-transparent disabled:hover:text-labelColor';
+  'inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center justify-center gap-1.5 whitespace-nowrap px-2 text-control text-labelColor hover:bg-pageBg hover:text-textColor disabled:hover:bg-transparent disabled:hover:text-labelColor';
 
 export function ShirtTechPackSheet({
   fixture,
@@ -66,7 +66,7 @@ export function ShirtTechPackSheet({
   focusPomId?: string;
   activeCallout?: string;
   focusCallout?: string;
-  calloutPlacement?: { id: string; view: '2d' | '3d' };
+  calloutPlacement?: CalloutPlacement;
   annotationMove?: { instructions: string; cancel: () => void };
   onSelectCallout: (id: string) => void;
   onChangeCallouts: (rows: readonly ShirtCallout[]) => void;
@@ -146,7 +146,7 @@ export function ShirtTechPackSheet({
           options={SHEETS}
           value={sheet}
           onChange={onSheetChange}
-          className='mt-2 flex-wrap [&_button]:min-h-7'
+          className='mt-2 max-w-full flex-wrap [&>[role=radio]]:min-h-7 [@media(pointer:coarse)]:[&>[role=radio]]:min-h-11'
         />
         {annotationMove && (
           <div className='mt-2 flex flex-wrap items-center justify-between gap-2 border border-highlightColor bg-bgColor px-2 py-1 text-micro'>

@@ -434,6 +434,7 @@ export type MeasurementSurfaceAcceptedClothV1 = Readonly<{
   onSelectPiece?: (piece: MeasurementSurfaceAcceptedClothPieceV1) => void;
   onSelectPatternPiece?: (pieceId: string) => void;
   highlightedPatternPieceIds?: ReadonlySet<string>;
+  onMeasureMiss?: () => void;
   onMeasurePoint?: (hit: MeasurementSurfaceAcceptedClothPointV1) => void;
   onProjectAnnotations?: MeasurementSurfaceAnnotationProjectionV1;
   grab?: MeasurementSurfaceClothGrabV1;
@@ -5518,6 +5519,7 @@ export function MeasurementWatertightSurfaceV1Stage({
               mountedCloth,
             );
             if (hit) mountedCloth.onMeasurePoint(hit);
+            else if (mountedCloth.onMeasureMiss) mountedCloth.onMeasureMiss();
             else mountedCloth.fitMap?.onMiss?.();
             return;
           }

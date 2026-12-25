@@ -212,6 +212,35 @@ export function EditsList() {
         if (!row.mediaId || row.mediaId !== currentMediaId) return;
         setHotFromList(on ? row.number : null);
       }}
+      onNote={async (note) => {
+        if (readOnly || !note) return false;
+        const cr = changeRequests.find((c) => c.id === row.crId);
+        if (row.crId && !cr) return false;
+        try {
+          if (cr)
+            await update.mutateAsync({
+              id: row.crId,
+              changeRequest: changeRequestInsert(cr, fittingId, { note }),
+            });
+          const marks = (getValues('callouts') ?? []) as FormCallout[];
+          if (row.callout) {
+            const next = marks.map((mark, index) =>
+              (mark.number ?? index + 1) === row.number ? { ...mark, note } : mark,
+            );
+            setValue('callouts', next, { shouldDirty: true });
+            saveNow();
+          }
+          return true;
+        } catch (e) {
+          notify({
+            sev: 'error',
+            subject: 'EDIT',
+            text: 'Note not saved',
+            detail: fieldErrorSummary(e, 'Failed'),
+          });
+          return false;
+        }
+      }}
       onCategory={(target) => save(row, { target })}
       onResolved={(resolved) => save(row, { status: resolved ? 'resolved' : 'open' })}
       onDelete={() => setConfirmDelete(row)}

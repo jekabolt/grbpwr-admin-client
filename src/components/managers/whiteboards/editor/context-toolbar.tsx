@@ -278,6 +278,9 @@ export function ContextToolbar({
   cropping,
   crop,
   replaceImage,
+  openDxf,
+  openGraded,
+  loadingGraded,
   cells,
 }: {
   items: BoardObject[];
@@ -307,6 +310,9 @@ export function ContextToolbar({
   cropping: boolean;
   crop: (on: boolean) => void;
   replaceImage: () => void;
+  openDxf: () => void;
+  openGraded: () => void;
+  loadingGraded: boolean;
   /** The single selected table: its chosen cells' colour, and Merge when several are chosen. */
   cells?: { fill: string | undefined; paint: (hex: string) => void; merge?: () => void };
 }) {
@@ -818,6 +824,25 @@ export function ContextToolbar({
   if (image)
     groups.push(
       <span className='flex items-center gap-1'>
+        {image.dxfSource && (
+          <Button
+            className={cn(BUTTON, 'max-w-40 px-2')}
+            title={image.dxfSource.name}
+            onClick={openDxf}
+          >
+            <span className='truncate'>DXF · {image.dxfSource.name}</span>
+          </Button>
+        )}
+        {image.dxfSource?.rul && (
+          <Button
+            className={cn(BUTTON, 'px-2')}
+            title={image.dxfSource.rul.name}
+            disabled={loadingGraded}
+            onClick={openGraded}
+          >
+            {loadingGraded ? 'loading…' : 'sizes · RUL'}
+          </Button>
+        )}
         {iconButton('Replace image', 'replace', replaceImage)}
         {iconButton('Crop image', 'crop', () => crop(true))}
       </span>,

@@ -31,7 +31,7 @@ export type FullnessResult = ReturnType<typeof openSlashes>;
 export type FullnessSpec = { kind: FullnessMode; style: Opening; cutWidthMm: number; count: number; pleatStyle: PleatStyle };
 
 const commands = [
-  ['spread', 'Slash & spread', 'S', 'Pick the point or edge that stays, then the one that opens. Shift-click the end to draw another slash.'],
+  ['spread', 'Slash & spread', 'S', 'Pick the point or edge that stays, then the one that opens. Choose Add another slash before the end point to continue.'],
   ['gather', 'Gather', 'J', 'Double-click an edge or click the start and double-click the end of a section. Set the gather ratio.'],
   ['pleat', 'Pleat', 'I', 'Double-click an edge or choose a section. Set the pleat count, depth and fold type.'],
 ] as const;
@@ -149,6 +149,7 @@ export function useFullness(
   const [last, setLast] = useState<FullnessMode>('spread');
   const [placement, setPlacement] = useState<SlashMode>('draw');
   const [opening, setOpening] = useState<Opening>('fan');
+  const [anotherSlash, setAnotherSlash] = useState(false);
   const [first, setFirst] = useState<AddedPointHit>();
   const [hover, setHover] = useState<AddedPointHit>();
   const [selection, setSelection] = useState<Selection>();
@@ -177,6 +178,7 @@ export function useFullness(
   }
   function clear() {
     release();
+    setAnotherSlash(false);
     setFirst(undefined); setSelection(undefined); setStaged([]); setStagedPieceId(undefined);
     setHold(undefined); setPickHold(false); setError('');
   }
@@ -256,11 +258,21 @@ export function useFullness(
         setError('Draw every slash on the same pattern piece.');
         return true;
       }
-      if (!first) { setFirst(hit); return true; }
+      if (!first) {
+        try {
+          validate(hit.piece.pieceId, mode, []);
+        } catch (reason) {
+          setError(reason instanceof Error ? reason.message : String(reason));
+          return true;
+        }
+        setFirst(hit);
+        return true;
+      }
       if (first.piece.pieceId !== hit.piece.pieceId) { setError('Pick a second edge on the same piece.'); return true; }
       const slash: Slash = [pointOnAddPointSpan(first), pointOnAddPointSpan(hit)];
-      if (placement === 'draw' && event.shiftKey) {
+      if (placement === 'draw' && (event.shiftKey || anotherSlash)) {
         if (staged.length >= 15) { setError('Use up to 16 slashes. Click to finish the last one.'); return true; }
+        setAnotherSlash(false);
         setStaged([...staged, slash]); setStagedPieceId(first.piece.pieceId); setFirst(undefined);
       } else {
         setSelection(placement === 'draw'
@@ -470,9 +482,12 @@ export function useFullness(
       <Button type='submit' size='xs' variant='main' disabled={!result || pickHold}>{mode === 'spread' ? 'Spread' : 'Apply'}</Button>
       <Button type='button' size='xs' variant='underline' onClick={() => { const choosingSide = pickHold; if (escape() && !choosingSide) focusCanvas(); }}>Cancel</Button>
     </form> : mode === 'spread'
-      ? <span role='status'>{savedNotice ?? (first
-        ? (placement === 'even' ? 'Click the edge that opens.' : 'Click the opening point. Shift-click to draw another slash.')
-        : (placement === 'even' ? 'Click the edge that stays.' : 'Click the point that stays.'))}</span>
+      ? <><span role='status'>{savedNotice ?? (first
+        ? (placement === 'even' ? 'Click the edge that opens.' : anotherSlash ? 'Pick the opening point, then start the next slash.' : 'Pick the opening point to finish.')
+        : (placement === 'even' ? 'Click the edge that stays.' : 'Pick the fixed point on a single-size piece before grading or editing the contour.'))}</span>
+        {first && placement === 'draw' && staged.length < 15 &&
+          <Button type='button' size='xs' className='ml-2' variant={anotherSlash ? 'main' : 'secondary'}
+            aria-pressed={anotherSlash} onClick={() => setAnotherSlash((prior) => !prior)}>Add another slash</Button>}</>
       : first ? 'Start set. Click the end of the section, or double-click the start for the whole edge.'
         : 'Double-click the whole edge, or click where the section starts.'}
     {(error || invalid) && <p role='alert'>{error || invalid}</p>}

@@ -2,7 +2,7 @@ import { Button } from 'ui';
 import { MAX_ZOOM, MIN_ZOOM } from '../model/camera';
 
 const BUTTON =
-  'h-8 min-w-8 rounded-(--fj-radius-small) px-2 text-(--fj-ink) hover:bg-(--fj-hover) press:bg-(--fj-line) press:text-(--fj-ink) disabled:opacity-40 disabled:hover:bg-transparent';
+  'h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 rounded-(--fj-radius-small) px-2 text-(--fj-ink) hover:bg-(--fj-hover) press:bg-(--fj-line) press:text-(--fj-ink) disabled:opacity-40 disabled:hover:bg-transparent';
 
 export function ZoomControl({
   zoom,
@@ -19,7 +19,7 @@ export function ZoomControl({
     <div
       role='group'
       aria-label='Zoom'
-      className='absolute bottom-3 right-3 flex h-12 items-center gap-0.5 rounded-(--fj-radius) bg-(--fj-surface) px-2 shadow-(--fj-elevation-200)'
+      className='absolute bottom-3 right-3 max-xl:bottom-auto max-xl:top-18 flex h-12 items-center gap-0.5 rounded-(--fj-radius) bg-(--fj-surface) px-2 shadow-(--fj-elevation-200)'
       onPointerDown={(e) => e.stopPropagation()}
     >
       <Button

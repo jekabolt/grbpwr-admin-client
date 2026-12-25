@@ -603,6 +603,7 @@ import {
   worldShirtSurfacePoint,
   type ShirtSurfaceMeasurement,
 } from './surface-measurements';
+import type { CalloutPlacement } from './callout-table';
 import { ShirtTechPackSheet, type ShirtTechPackTab } from './tech-pack-sheet';
 import { ShirtTextArtwork } from './text-artwork';
 import {
@@ -793,7 +794,7 @@ import {
   projectAllowance,
   type AllowanceProfile,
 } from './seam-allowance';
-import { defaultCanvasPanelHeight } from './canvas-bottom-panel';
+import { defaultCanvasPanelHeight, touchPanel } from './canvas-bottom-panel';
 import { AllowanceCanvasTargets } from './allowance-canvas-targets';
 import {
   AllowanceIcon,
@@ -1009,7 +1010,7 @@ const fittingCameraPresets = new Map<string, MeasurementSurfaceViewPreset>([
   ['5', 'top'],
   ['0', 'bottom'],
 ]);
-const canvasToolClass = 'flex size-9 shrink-0 items-center justify-center p-0 max-sm:size-7';
+const canvasToolClass = 'flex size-9 shrink-0 items-center justify-center p-0 max-sm:size-7 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
 
 function ShirtCanvasTool({
   label,
@@ -1491,7 +1492,7 @@ function ShirtWorkbench({
   const [authoredCallouts, setAuthoredCallouts] = useState(() => readShirtCallouts(initialFixture));
   const [activeCallout, setActiveCallout] = useState<string>();
   const [focusCallout, setFocusCallout] = useState<string>();
-  const [calloutPlacement, setCalloutPlacement] = useState<{ id: string; view: '2d' | '3d' }>();
+  const [calloutPlacement, setCalloutPlacement] = useState<CalloutPlacement>();
   const [pointsOfMeasure, setPointsOfMeasure] = useState(() => readShirtPoms(initialFixture));
   const [activePomId, setActivePomId] = useState<string>();
   const [annotationPreview, setAnnotationPreview] = useState<ShirtPom>();
@@ -4450,11 +4451,24 @@ function ShirtWorkbench({
     [surfacePomMarks, activeAnnotation, torsoDraft, surfaceEndpoints],
   );
 
+  function explainPlacementMiss(hint: string) {
+    setCalloutPlacement((current) =>
+      current && current === calloutPlacement ? { ...current, hint } : current,
+    );
+  }
+
   function placeCalloutOnCloth(hit: MeasurementSurfaceAcceptedClothPointV1) {
-    if (!calloutPlacement || !acceptedCloth?.isCurrent()) return;
+    if (!calloutPlacement) return;
+    if (!acceptedCloth?.isCurrent()) {
+      explainPlacementMiss('The fit has changed. Run the fitting again or place the note in 2D.');
+      return;
+    }
     const picked = patternPointAtClothHit(acceptedCloth, hit);
     const piece = picked && fixture.pieces.find(({ pieceId }) => pieceId === picked.pieceId);
-    if (!picked || !piece || !pointOnPomFabric(fixture, piece, picked.at)) return;
+    if (!picked || !piece || !pointOnPomFabric(fixture, piece, picked.at)) {
+      explainPlacementMiss('Cannot match this point to a piece. Try the middle of a panel or pin in 2D.');
+      return;
+    }
     try {
       saveCalloutPlacement(calloutPlacement.id, pomInsideAnchor(piece, picked.at));
     } catch (reason) {
@@ -4763,6 +4777,10 @@ function ShirtWorkbench({
               toggleClosure(id);
               setFitAfterClosure(true);
             }
+          : undefined,
+      onMeasureMiss:
+        calloutPlacement?.view === '3d'
+          ? () => explainPlacementMiss('No fabric here. Rotate the garment and try another point.')
           : undefined,
       onMeasurePoint:
         calloutPlacement?.view === '3d'
@@ -5974,6 +5992,10 @@ function ShirtWorkbench({
 
   function applyCollarUnit() {
     if (!collarUnitPreview) return;
+    if (collarRebuildBlocker([...collarUnitIds, ...collarSourceIds])) {
+      setCollarUnitPreview(undefined);
+      return;
+    }
     if (collarUnitPreview.source !== fixture) {
       setCollarUnitPreview(undefined);
       setCollarUnitError('The neckline changed. Preview the collar unit again.');
@@ -6851,8 +6873,7 @@ function ShirtWorkbench({
     };
   }
 
-  function prepareCollarUnit(drop: number) {
-    const replaced: readonly string[] = [...collarUnitIds, ...collarSourceIds];
+  function collarRebuildBlocker(replaced: readonly string[]) {
     const movedSize = (id: string) => {
       const edit = pieceEdits[id];
       const piece = baseFixture.pieces.find(({ pieceId }) => pieceId === id);
@@ -6863,31 +6884,39 @@ function ShirtWorkbench({
         Math.abs(dimensions.heightMm - edit.heightMm) > 0.02
       );
     };
-    if (
-      replaced.some(
-        (id) =>
-          pieceEdits[id]?.moves.length ||
-          pieceEdits[id]?.allowanceProfile ||
-          movedSize(id) ||
-          (workspacePattern.boundaryEdits ?? []).some(({ pieceId }) => pieceId === id) ||
-          (workspacePattern.outlineInsertions ?? []).some(({ pieceId }) => pieceId === id) ||
-          patternMarks.some(({ pieceId }) => pieceId === id) ||
-          (workspacePattern.symmetryLinks ?? []).some(({ a, b }) => a === id || b === id) ||
-          (workspacePattern.layerGuides ?? []).some(
-            ({ a, b }) => a.pieceId === id || b.pieceId === id,
-          ) ||
-          (fixture.authoredLayers ?? []).some(
-            ({ pieceId, sourceId }) => pieceId === id || sourceId === id,
-          ) ||
-          darts.some(({ pieceId }) => pieceId === id) ||
-          elasticOperations.some(({ pieceId }) => pieceId === id) ||
-          fasteners.some(({ a, b }) => a.pieceId === id || b.pieceId === id) ||
-          artwork.images.has(id) ||
-          fixture.authoredInterfacings?.has(id) ||
-          fixture.authoredFinishes?.has(id),
-      )
-    )
-      throw new Error('Remove the manual edits to the collar before rebuilding the linked unit.');
+    const blocked: string[] = [];
+    for (const id of new Set(replaced)) {
+      const reasons = [
+        (pieceEdits[id]?.moves.length || movedSize(id) ||
+          workspacePattern.boundaryEdits?.some(({pieceId}) => pieceId === id) ||
+          workspacePattern.outlineInsertions?.some(({pieceId}) => pieceId === id)) && 'shape',
+        pieceEdits[id]?.allowanceProfile && 'seam allowance',
+        patternMarks.some(({pieceId}) => pieceId === id) && 'marks',
+        workspacePattern.symmetryLinks?.some(({a,b}) => a === id || b === id) && 'symmetry',
+        (workspacePattern.layerGuides?.some(({a,b}) => a.pieceId === id || b.pieceId === id) ||
+          fixture.authoredLayers?.some(({pieceId,sourceId}) => pieceId === id || sourceId === id)) && 'layers',
+        darts.some(({pieceId}) => pieceId === id) && 'darts',
+        elasticOperations.some(({pieceId}) => pieceId === id) && 'elastic',
+        fasteners.some(({a,b}) => a.pieceId === id || b.pieceId === id) && 'fasteners',
+        artwork.images.has(id) && 'artwork',
+        fixture.authoredInterfacings?.has(id) && 'interfacing',
+        fixture.authoredFinishes?.has(id) && 'finishes',
+      ].filter(Boolean);
+      if (reasons.length) {
+        const name = patternToolLabels.get(id) ?? fixture.pieceDisplayNames.get(id) ?? id;
+        blocked.push(name + ' (' + reasons.join(', ') + ')');
+      }
+    }
+    if (blocked.length) {
+      return 'Rebuilding would replace ' + blocked.join(', ') +
+        '. Save a copy first. Remove the listed changes in the copy or start from an unmodified collar.';
+    }
+  }
+
+  function prepareCollarUnit(drop: number) {
+    const replaced: readonly string[] = [...collarUnitIds, ...collarSourceIds];
+    const blocker = collarRebuildBlocker(replaced);
+    if (blocker) throw new Error(blocker);
 
     const before = readCollarNeckline(fixture);
     const frontChanges =
@@ -11287,7 +11316,7 @@ function ShirtWorkbench({
 
   function cutBlocker(pieceId: string, guide?: CutGuide) {
     if ((fixture.gradeContours.get(pieceId)?.size ?? 0) > 1)
-      return 'Cut & sew is available for single-size pieces.';
+      return 'Cutting requires a single-size piece. Use a copy made before grading.';
     if (
       fixture.tableProjection.pieces
         .find((piece) => piece.pieceId === pieceId)
@@ -16593,7 +16622,7 @@ function ShirtWorkbench({
             ? 'fitting'
             : 'pattern';
       }}
-      className='flex h-dvh flex-col overflow-hidden bg-pageBg [&>section]:h-auto [&>section]:flex-1'
+      className='flex h-[calc(100dvh-var(--shell-offset,0rem))] flex-col overflow-hidden bg-pageBg [&>section]:h-auto [&>section]:flex-1'
       data-lekalo-local-shirt=''
       data-fitting-engine={engine}
     >
@@ -19077,7 +19106,7 @@ function ShirtWorkbench({
           ) : (
             <div className='@container flex h-full min-h-0 min-w-0'>
               <div
-                className={`flex w-full min-h-0 min-w-0 flex-col ${seamLengthCheckOpen || gradeLengthsOpen || allowanceOpen || connectionCard || dockFastenerPair || bindingTool.active || facingTool.active || shoulderBalance.active || backWidth.active || chestActive || sizeRangeOpen || collarUnitOpen || markTool.mode === 'notch' ? '' : '@min-[40rem]:flex-row'}`}
+                className={`flex w-full min-h-0 min-w-0 flex-col ${markTool.mode === 'notch' ? 'relative' : ''} ${seamLengthCheckOpen || gradeLengthsOpen || allowanceOpen || connectionCard || dockFastenerPair || bindingTool.active || facingTool.active || shoulderBalance.active || backWidth.active || chestActive || sizeRangeOpen || collarUnitOpen || markTool.mode === 'notch' ? '' : '@min-[40rem]:flex-row'}`}
               >
                 <div
                   ref={canvasSurface}
@@ -19648,7 +19677,10 @@ function ShirtWorkbench({
                 >
                   {fixture.pieces.length === 0 && (
                     <div className='pointer-events-none absolute inset-0 z-30 flex items-center justify-center'>
-                      <div className='pointer-events-auto flex items-center gap-2'>
+                      <div className={'pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2' + touchPanel}>
+                        <Text component='p' size='micro' className='basis-full text-center'>
+                          Import or draw a piece to enable editing, grading and sewing.
+                        </Text>
                         <Button
                           type='button'
                           size='sm'
@@ -19676,8 +19708,8 @@ function ShirtWorkbench({
                   <div
                     data-lekalo-canvas-tools=''
                     className={
-                      'pointer-events-none absolute top-12 left-9 right-2 z-20 flex' +
-                      (!compactTruing && curveTruingPanel ? ' bottom-12' : '')
+                      'pointer-events-none absolute top-12 left-9 right-2 z-20 flex' + touchPanel +
+                      (!compactTruing && curveTruingPanel ? ' bottom-[var(--cad-dock,3rem)]' : '')
                     }
                   >
                     <div className='flex max-w-full min-h-0 flex-col items-start gap-1'>
@@ -20270,7 +20302,7 @@ function ShirtWorkbench({
                   )}
                   {measure.popup}
                   {measure.controls && (
-                    <div className='pointer-events-none absolute bottom-12 right-2 left-2 z-20 flex justify-center'>
+                    <div className={'pointer-events-none absolute bottom-[var(--cad-dock,3rem)] right-2 left-2 z-20 flex max-h-[45%] justify-center [&>*]:overflow-y-auto [&>*]:overscroll-contain' + touchPanel}>
                       {measure.controls}
                     </div>
                   )}
@@ -22160,7 +22192,7 @@ function ShirtWorkbench({
                 {compactTruing && curveTruingPanel && (
                   <div
                     ref={trueCurvePanelSlot}
-                    className='mb-12 max-h-[min(48%,19rem)] shrink-0 overflow-y-auto overscroll-contain border-t border-borderColor bg-bgColor [&>form]:w-full [&>form]:border-0'
+                    className='mb-[var(--cad-dock,3rem)] max-h-[min(48%,19rem)] shrink-0 overflow-y-auto overscroll-contain border-t border-borderColor bg-bgColor [&>form]:w-full [&>form]:border-0'
                   >
                     {curveTruingPanel}
                   </div>
@@ -22169,7 +22201,11 @@ function ShirtWorkbench({
                   <div
                     ref={notchDock}
                     data-lekalo-notch-dock=''
-                    className='mb-12 h-24 max-h-[42%] shrink-0 overflow-y-auto overscroll-contain border-t border-borderColor bg-bgColor @max-[29rem]:h-40 [&>div]:border-0'
+                    className={
+                      'absolute inset-x-2 z-20 max-h-[42%] overflow-y-auto overscroll-contain bg-bgColor' +
+                      touchPanel +
+                      (markTool.dockAtTop ? ' top-2' : ' bottom-[var(--cad-dock,3rem)]')
+                    }
                     onKeyDown={(event) => {
                       if (event.key !== 'Escape') return;
                       event.preventDefault();
@@ -22185,6 +22221,7 @@ function ShirtWorkbench({
                     neckline={collarUnitNeckline}
                     linked={collarUnitLinked}
                     result={collarUnitPreview?.unit}
+                    blocker={collarRebuildBlocker([...collarUnitIds, ...collarSourceIds])}
                     error={collarUnitError}
                     onPreview={previewCollarUnit}
                     onClear={() => {
@@ -22252,22 +22289,22 @@ function ShirtWorkbench({
                   />
                 )}
                 {backWidth.active && (
-                  <div className='mb-12 flex h-64 min-h-0 max-h-[50%] shrink-0 flex-col border-t border-borderColor bg-bgColor @min-[34rem]:h-72'>
+                  <div className={'mb-[var(--cad-dock,3rem)] flex h-64 min-h-0 max-h-[50%] shrink-0 flex-col border-t border-borderColor bg-bgColor @min-[34rem]:h-72' + touchPanel}>
                     {backWidth.controls}
                   </div>
                 )}
                 {shoulderBalance.active && (
-                  <div className='mb-12 flex h-64 min-h-0 max-h-[50%] shrink-0 flex-col border-t border-borderColor bg-bgColor @min-[29rem]:h-72'>
+                  <div className={'mb-[var(--cad-dock,3rem)] flex h-64 min-h-0 max-h-[50%] shrink-0 flex-col border-t border-borderColor bg-bgColor @min-[29rem]:h-72' + touchPanel}>
                     {shoulderBalance.controls}
                   </div>
                 )}
                 {(bindingTool.active || facingTool.active) && (
-                  <div className='mb-12 flex min-h-0 max-h-[min(48%,19rem)] shrink-0 flex-col border-t border-borderColor bg-bgColor'>
+                  <div className='mb-[var(--cad-dock,3rem)] flex min-h-0 max-h-[min(48%,19rem)] shrink-0 flex-col border-t border-borderColor bg-bgColor'>
                     {facingTool.active ? facingTool.controls : bindingTool.controls}
                   </div>
                 )}
                 {compactPrecision && precision.mode && (
-                  <div className='mb-12 max-h-[min(44%,16rem)] shrink-0 overflow-y-auto overscroll-contain border-t border-borderColor bg-bgColor [&>form]:w-full [&>form]:border-0'>
+                  <div className='mb-[var(--cad-dock,3rem)] max-h-[min(44%,16rem)] shrink-0 overflow-y-auto overscroll-contain border-t border-borderColor bg-bgColor [&>form]:w-full [&>form]:border-0'>
                     {precision.controls}
                   </div>
                 )}
@@ -22524,7 +22561,7 @@ function ShirtWorkbench({
                   <div
                     role='toolbar'
                     aria-label='Mannequin pose'
-                    className='absolute top-10 left-2 right-2 z-20 flex flex-wrap items-center gap-2 border border-borderColor bg-bgColor p-2'
+                    className='[@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_input]:min-h-11 absolute top-10 left-2 right-2 z-20 flex flex-wrap items-center gap-2 border border-borderColor bg-bgColor p-2'
                   >
                     <Text component='span' size='micro' className='mr-auto font-bold'>
                       Edit pose

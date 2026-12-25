@@ -239,7 +239,7 @@ export function TaskCardBody({
           <div className='flex items-start gap-2'>
             <Text
               className={cn(
-                'line-clamp-2 min-w-0 flex-1 break-words font-bold leading-snug',
+                'line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere] font-bold leading-snug',
                 settled && 'text-labelColor',
                 slim.struck && 'line-through',
               )}
@@ -264,7 +264,7 @@ export function TaskCardBody({
                   e.stopPropagation();
                   slim.onRemove?.();
                 }}
-                className='-my-3 -mr-3 flex size-11 shrink-0 items-center justify-center text-labelColor hover:text-textColor focus-visible:opacity-100 group-hover:opacity-100 sm:-my-1 sm:-mr-1.5 sm:size-6 [@media(hover:hover)]:opacity-0'
+                className='-my-3 -mr-3 flex size-11 shrink-0 items-center justify-center text-labelColor hover:text-textColor focus-visible:opacity-100 group-hover:opacity-100 sm:[@media(pointer:fine)]:-my-1 sm:[@media(pointer:fine)]:-mr-1.5 sm:[@media(pointer:fine)]:size-6 [@media(hover:hover)]:opacity-0'
               >
                 <Glyph name='close' className='size-3' />
               </Button>
@@ -336,7 +336,7 @@ export function TaskCardBody({
         {nest && task.parentTaskId > 0 && <ParentLine parentId={task.parentTaskId} />}
         <Text
           className={cn(
-            'break-words leading-snug',
+            'leading-snug [overflow-wrap:anywhere]',
             quiet ? 'text-labelColor' : 'font-bold',
             compact ? 'truncate' : 'line-clamp-2',
           )}
@@ -421,8 +421,11 @@ export function TaskCardBody({
   );
 }
 
-// Draggable (mouse / keyboard) + clickable card inside a column. Touch never drags, so the
-// card carries no `touch-none`: a finger that lands on it scrolls the page.
+// Match the board's sm:flex layout at the start of each gesture, including after a resize.
+function hasMultipleColumns() {
+  return window.matchMedia('(min-width: 40rem)').matches;
+}
+
 export function DraggableTask({
   task,
   onOpen,
@@ -477,6 +480,9 @@ export function DraggableTask({
       data-task-card={held ? undefined : task.id}
       {...attributes}
       {...listeners}
+      onTouchStart={(event) => {
+        if (hasMultipleColumns()) listeners?.onTouchStart?.(event);
+      }}
       onClick={(event) => {
         if (Date.now() < suppressClickUntil.current) {
           suppressClickUntil.current = 0;
@@ -524,13 +530,13 @@ export function DraggableTask({
         )}
         <div
           className={cn(
-            'relative touch-pan-y select-none',
+            'relative select-none max-sm:touch-pan-y sm:[-webkit-touch-callout:none]',
             !trackingSwipe &&
               'transition-transform duration-150 ease-out motion-reduce:transition-none',
           )}
           style={{ transform: `translateX(${swipeX}px)` }}
           onPointerDown={(event) => {
-            if (disabled || event.pointerType !== 'touch') return;
+            if (disabled || event.pointerType !== 'touch' || hasMultipleColumns()) return;
             swipe.current = {
               pointerId: event.pointerId,
               x: event.clientX,

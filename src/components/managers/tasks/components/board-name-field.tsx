@@ -69,6 +69,7 @@ export function BoardNameField({
   const keyProblem = taken ? 'taken' : invalid ? 'invalid' : '';
 
   const submit = () => {
+    if (busy) return;
     const v = value.trim();
     if (!v) return onCancel();
     if (keyProblem) return;
@@ -122,11 +123,15 @@ export function BoardNameField({
       </Button>
     ));
   if (row) {
-    const bare = 'min-h-0 border-0 bg-transparent p-0 focus:border-0';
+    const bare =
+      'min-h-7 border-0 bg-transparent p-0 focus:border-0 [@media(pointer:coarse)]:min-h-11';
     return (
       <div
         ref={boxRef}
-        className={cn('flex items-center gap-1.5 border-b border-textColor px-2', className)}
+        className={cn(
+          'flex items-center gap-1.5 border-b border-textColor px-2 [@media(pointer:coarse)]:flex-wrap [@media(pointer:coarse)]:justify-end',
+          className,
+        )}
       >
         <Input
           name={name}
@@ -138,7 +143,7 @@ export function BoardNameField({
           maxLength={64}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setValue(e.target.value)}
           onKeyDown={onKeyDown}
-          className={cn(bare, 'min-w-0 flex-1', inputClassName)}
+          className={cn(bare, 'min-w-0 flex-1 [@media(pointer:coarse)]:basis-full', inputClassName)}
         />
         {withKey &&
           (keyOpen ? (
@@ -174,7 +179,7 @@ export function BoardNameField({
                 disabled={busy}
                 onClick={() => setKeyOpen(true)}
                 className={cn(
-                  'shrink-0 text-micro uppercase tracking-label hover:text-textColor',
+                  'shrink-0 text-micro uppercase tracking-label hover:text-textColor [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11',
                   keyProblem ? 'text-error' : 'text-labelColor',
                 )}
               >
@@ -182,7 +187,7 @@ export function BoardNameField({
               </Button>
             )
           ))}
-        {glyphButtons('h-full min-h-7 w-5')}
+        {glyphButtons('min-h-7 w-7 [@media(pointer:coarse)]:size-11')}
         {aside}
       </div>
     );
@@ -192,7 +197,7 @@ export function BoardNameField({
   return (
     <div ref={boxRef} className={cn('flex flex-col gap-1.5', className)}>
       <div className='flex items-center gap-3.5'>
-        <div className='relative flex flex-1'>
+        <div className='relative flex min-w-0 flex-1'>
           <Input
             name={name}
             aria-label='board name'
@@ -203,7 +208,10 @@ export function BoardNameField({
             maxLength={64}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setValue(e.target.value)}
             onKeyDown={onKeyDown}
-            className={cn('flex-1 border-textColor pr-16', inputClassName)}
+            className={cn(
+              'min-w-0 flex-1 border-textColor pr-16 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:pr-22',
+              inputClassName,
+            )}
           />
           <span className='absolute inset-y-0 right-0 flex items-stretch'>
             {(
@@ -219,7 +227,7 @@ export function BoardNameField({
                 aria-label={label}
                 disabled={busy}
                 onClick={onClick}
-                className='flex w-8 items-center justify-center text-labelColor hover:text-textColor'
+                className='flex w-8 items-center justify-center [@media(pointer:coarse)]:size-11 text-labelColor hover:text-textColor'
               >
                 <Glyph name={glyph} className='size-4' />
               </Button>
@@ -243,7 +251,7 @@ export function BoardNameField({
             }
             onKeyDown={onKeyDown}
             className={cn(
-              'flex-1 pr-14 uppercase tracking-label',
+              'min-w-0 flex-1 pr-14 uppercase tracking-label [@media(pointer:coarse)]:min-h-11',
               keyProblem ? 'border-error text-error' : 'border-textColor',
             )}
           />

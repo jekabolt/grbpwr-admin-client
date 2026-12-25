@@ -19,7 +19,7 @@ export function InboxLink({ icon = false, onClick }: { icon?: boolean; onClick?:
         }
         aria-label={unread ? `inbox, ${unread} unread` : 'inbox'}
         onClick={onClick}
-        className='relative grid size-11 shrink-0 place-items-center transition-colors hover:bg-pageBg aria-[current=page]:bg-pageBg lg:size-9'
+        className='relative grid size-11 shrink-0 place-items-center transition-colors hover:bg-pageBg aria-[current=page]:bg-pageBg lg:[@media(pointer:fine)]:size-9'
       >
         <svg
           aria-hidden='true'

@@ -28,18 +28,36 @@ type StoredBoard = Whiteboard & Partial<WhiteboardDocument>;
 // Only the list row leaves the store: the document stays behind for GetWhiteboardDocument.
 function metadata(b: StoredBoard): Whiteboard {
   const { uuid, title, createdBy, createdAt, updatedBy, updatedAt, archivedAt } = b;
-  return { uuid, title, createdBy, createdAt, updatedBy, updatedAt, archivedAt };
+  return {
+    uuid,
+    title,
+    objectCount: b.objects?.length ?? 0,
+    createdBy,
+    createdAt,
+    updatedBy,
+    updatedAt,
+    archivedAt,
+  };
 }
 
 function readAll(): StoredBoard[] {
-  try {
-    const raw = localStorage.getItem(STORE_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? (parsed as StoredBoard[]) : [];
-  } catch {
-    // A corrupt or blocked store reads as empty rather than taking the screen down.
-    return [];
+  // A read error must not turn the next Add into a write over existing boards.
+  const raw = localStorage.getItem(STORE_KEY);
+  if (raw === null) return [];
+  const parsed: unknown = JSON.parse(raw);
+  if (
+    !Array.isArray(parsed) ||
+    !parsed.every(
+      (row) =>
+        row &&
+        typeof row.uuid === 'string' &&
+        typeof row.updatedAt === 'string' &&
+        (row.objects === undefined || Array.isArray(row.objects)),
+    )
+  ) {
+    throw new Error('Stored whiteboards could not be read.');
   }
+  return parsed;
 }
 
 function writeAll(rows: StoredBoard[]) {

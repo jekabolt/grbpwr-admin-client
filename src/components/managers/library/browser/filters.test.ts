@@ -109,6 +109,17 @@ describe('upload routing', () => {
 });
 
 describe('access filter', () => {
+  it('shows every original even after publishing and clears the scope on reset', () => {
+    const f = makeFilter({ originals: true, folderId: 7 });
+    const parsed = makeFilter(decodeUrlFilter(encodeUrlFilter(f, 'new')).filter);
+    expect(toPbFilter(canonicalFilter(parsed)).sources).toEqual(['LIBRARY_SOURCE_FILE']);
+    expect(toPbFilter(parsed).folderId).toBe(7);
+    expect(toPbFilter({ ...parsed, sources: ['media'] }).sources).toEqual(['LIBRARY_SOURCE_MEDIA']);
+    expect(windowCount(parsed)).toBe(1);
+    expect(activeCount(parsed)).toBe(1);
+    expect(toPbFilter(clearWindow(parsed)).sources).toBeUndefined();
+    expect(toPbFilter(clearFilters(parsed)).sources).toBeUndefined();
+  });
   it('reads and writes the url key, ignoring unknown values', () => {
     const p = encodeUrlFilter(makeFilter({ access: 'public' }), 'new');
     expect(p.get('access')).toBe('public');

@@ -191,7 +191,7 @@ export function SizeIdsField({ colorways }: { colorways?: common_AdminColorwayRe
         pressed={on}
         disabled={!!blocked}
         onClick={() => toggle(id)}
-        className='disabled:border-dashed disabled:text-borderColor disabled:hover:text-borderColor'
+        className='[@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 disabled:border-dashed disabled:text-borderColor disabled:hover:text-borderColor'
         title={
           blocked ??
           (attached
@@ -235,7 +235,7 @@ export function SizeIdsField({ colorways }: { colorways?: common_AdminColorwayRe
       <Button
         variant='underline'
         size='xs'
-        className='ml-auto shrink-0 text-labelColor hover:text-textColor'
+        className='ml-auto shrink-0 [@media(pointer:coarse)]:min-h-11 text-labelColor hover:text-textColor'
         aria-expanded={expanded}
         onClick={() => setExpanded((v) => !v)}
       >

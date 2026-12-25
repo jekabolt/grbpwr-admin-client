@@ -192,7 +192,7 @@ export function AssigneesPicker({
         className={cn(
           // Та же коробка, что у Input, Select и Combobox: пикер не имеет права выглядеть иначе,
           // чем соседние контролы той же рейки.
-          'flex min-h-11 w-full items-center justify-between gap-2 border border-borderColor bg-bgColor px-2 py-1 text-left text-textBaseSize transition-colors focus:border-textColor focus:outline-none sm:min-h-8',
+          'flex min-h-11 w-full items-center justify-between gap-2 border border-borderColor bg-bgColor px-2 py-1 text-left text-textBaseSize transition-colors focus:border-textColor focus:outline-none sm:[@media(pointer:fine)]:min-h-8',
           disabled && 'opacity-60',
         )}
       >
@@ -230,13 +230,13 @@ export function AssigneesPicker({
               setActive(e.target.value.trim() ? 0 : -1);
             }}
             onKeyDown={onKeyDown}
-            className='h-11 border-0 border-b px-3 py-1 focus:outline-none sm:h-8'
+            className='h-11 border-0 border-b px-3 py-1 focus:outline-none sm:[@media(pointer:fine)]:h-8'
           />
           <div className='max-h-60 overflow-auto py-1' role='listbox' aria-multiselectable>
             {shown.length === 0 && (
               // ПРОМАХ НАЗЫВАЕТ ЗАПРОС. Пустота читается как «список не загрузился», и человек
               // закрывает пикер вместо того, чтобы стереть одну букву.
-              <div className='px-2 py-1'>
+              <div className='px-2 py-1 [overflow-wrap:anywhere]'>
                 <Text size='micro' variant='label' component='span'>
                   {query ? `nothing matches “${query}”` : 'nobody to pick'}
                 </Text>
@@ -258,7 +258,7 @@ export function AssigneesPicker({
                     inputRef.current?.focus();
                   }}
                   className={cn(
-                    'flex min-h-11 w-full items-center gap-2.5 px-3 py-1 text-left leading-tight hover:bg-pageBg sm:min-h-8',
+                    'flex min-h-11 w-full items-center gap-2.5 px-3 py-1 text-left leading-tight hover:bg-pageBg sm:[@media(pointer:fine)]:min-h-8',
                     i === active && 'bg-pageBg',
                   )}
                 >

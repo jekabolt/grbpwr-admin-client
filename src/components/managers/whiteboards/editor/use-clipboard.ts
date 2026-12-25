@@ -45,6 +45,13 @@ const object = z.object({
     .string()
     .regex(/^data:image\/(png|jpeg|webp|gif);base64,/)
     .optional(),
+  dxfSource: z
+    .object({
+      id: z.number().int().positive(),
+      name: z.string(),
+      rul: z.object({ id: z.number().int().positive(), name: z.string() }).optional(),
+    })
+    .optional(),
   crop: z
     .object({
       x: z.number(),

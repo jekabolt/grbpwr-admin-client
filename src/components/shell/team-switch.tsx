@@ -153,7 +153,7 @@ export function TeamSwitch({
         to={ROUTES.main}
         onClick={close}
         aria-label={`home, ${name || slug}`}
-        className='group flex h-10 min-w-0 items-center gap-2 pl-2.5'
+        className='group flex h-10 min-w-0 items-center gap-2 pl-2.5 [@media(pointer:coarse)]:h-11'
       >
         <WorkspaceAvatar size={24} preview={preview} />
         <span className='truncate font-bold group-hover:underline'>{name || slug}</span>
@@ -171,7 +171,8 @@ export function TeamSwitch({
         noTail
         className='w-64 border-borderColor shadow-none [&>div]:max-h-[calc(var(--radix-popper-available-height)-1rem)]'
         triggerProps={{
-          className: 'group grid size-9 shrink-0 cursor-pointer place-items-center',
+          className:
+            'group grid size-9 shrink-0 cursor-pointer place-items-center [@media(pointer:coarse)]:size-11',
           'aria-label': 'projects and profile',
           title: 'projects and profile',
           onPointerEnter: want,

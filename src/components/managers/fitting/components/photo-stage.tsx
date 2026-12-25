@@ -32,6 +32,7 @@ import {
   Pin,
   Placeholder,
   Section,
+  Select,
   Text,
   Toolbar,
   ViewSwitch,
@@ -59,7 +60,9 @@ type SwipeGesture = {
   startClientX: number;
   startClientY: number;
   pinPoint?: ShapePoint;
+  movingPin?: number;
   openViewer?: boolean;
+  moved: boolean;
 };
 
 type FrameSize = { width: number; height: number };
@@ -75,6 +78,7 @@ const TOOL_OPTIONS: readonly ViewSwitchOption<ToolSelection>[] = [
 
 const SAMPLE_DISTANCE = 0.008;
 const MIN_DRAG_DISTANCE = 0.02;
+const TAP_SLOP = 10;
 const SWIPE_DISTANCE = 48;
 const SWIPE_MAX_DURATION = 600;
 
@@ -370,6 +374,7 @@ export function PhotoStage() {
   const callouts = (useWatch({ control, name: 'callouts' }) ?? []) as FormCallout[];
   const {
     readOnly,
+    saveNow,
     mediaById,
     addPicked,
     changeRequests,
@@ -383,6 +388,7 @@ export function PhotoStage() {
   const [tool, setTool] = useState<DrawingTool | null>(() =>
     window.matchMedia('(min-width: 768px)').matches ? 'pin' : null,
   );
+  const [movingPin, setMovingPin] = useState<number | null>(null);
   const [gesture, setGesture] = useState<Gesture | null>(null);
   const gestureRef = useRef<Gesture | null>(null);
   const swipeRef = useRef<SwipeGesture | null>(null);
@@ -459,12 +465,15 @@ export function PhotoStage() {
   }, [currentMediaId, measureFrame]);
 
   useLayoutEffect(() => {
+    setMovingPin(null);
     activeThumbnailRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [currentMediaId]);
 
   const addMedia = useCallback(
     (items: common_MediaFull[]) => {
-      const valid = items.filter((item) => item.id != null);
+      const valid = Array.from(
+        new Map(items.filter((item) => item.id).map((item) => [item.id, item])).values(),
+      );
       if (!valid.length) return;
       addPicked(valid);
 
@@ -494,6 +503,8 @@ export function PhotoStage() {
     const latest = getValues('mediaIds') ?? [];
     if (latest[targetIndex] !== sourceId) throw new Error('slot changed');
 
+    if (sourceId !== newId && latest.includes(newId))
+      throw new Error('Photo already in this fitting');
     addPicked([uploaded]);
     const nextIds = latest.slice();
     nextIds[targetIndex] = newId;
@@ -544,6 +555,14 @@ export function PhotoStage() {
   const currentCallouts = callouts
     .map((callout, index) => ({ callout, index }))
     .filter(({ callout }) => callout.mediaId === currentMediaId);
+  const pins = currentCallouts.map(({ callout, index }) => ({
+    number: callout.number ?? index + 1,
+    kind: callout.kind || 'pin',
+    note: callout.note,
+  }));
+  const selectedPin = pins.find((pin) => pin.number === hotNumber);
+  const moving =
+    !readOnly && movingPin !== null && pins.some((p) => p.number === movingPin && p.kind === 'pin');
   const pendingNumber = nextEditNumber(callouts, changeRequests);
 
   const gestureMark = gesture ? completedMarkForPreview(gesture) : null;
@@ -570,9 +589,9 @@ export function PhotoStage() {
     const point = pointFromPointer(event);
     if (!point) return;
 
-    const opensViewer = readOnly || tool === null;
-    const tracksPinSwipe = event.pointerType === 'touch' && mediaIds.length > 1 && tool === 'pin';
-    if (opensViewer || tracksPinSwipe) {
+    const opensViewer = !moving && (readOnly || tool === null);
+    const tracksPinSwipe = event.pointerType === 'touch' && tool === 'pin';
+    if (moving || opensViewer || tracksPinSwipe) {
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
       swipeRef.current = {
@@ -581,8 +600,10 @@ export function PhotoStage() {
         startedAt: event.timeStamp,
         startClientX: event.clientX,
         startClientY: event.clientY,
-        pinPoint: tracksPinSwipe ? point : undefined,
+        pinPoint: moving || tracksPinSwipe ? point : undefined,
+        movingPin: moving ? movingPin : undefined,
         openViewer: opensViewer,
+        moved: false,
       };
       return;
     }
@@ -599,7 +620,13 @@ export function PhotoStage() {
   };
 
   const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (swipeRef.current?.pointerId === event.pointerId) {
+    const swipe = swipeRef.current;
+    if (swipe?.pointerId === event.pointerId) {
+      if (
+        Math.hypot(event.clientX - swipe.startClientX, event.clientY - swipe.startClientY) >
+        TAP_SLOP
+      )
+        swipe.moved = true;
       event.preventDefault();
       return;
     }
@@ -622,12 +649,45 @@ export function PhotoStage() {
       const dx = event.clientX - swipe.startClientX;
       const dy = event.clientY - swipe.startClientY;
       const isSwipe =
+        mediaIds.length > 1 &&
         event.timeStamp - swipe.startedAt <= SWIPE_MAX_DURATION &&
         Math.abs(dx) >= SWIPE_DISTANCE &&
         Math.abs(dx) > Math.abs(dy) * 2;
       if (isSwipe) {
         navigatePhoto(dx < 0 ? 1 : -1);
-      } else if (swipe.openViewer) {
+        return;
+      }
+      if (swipe.moved || Math.hypot(dx, dy) > TAP_SLOP) return;
+      if (swipe.movingPin != null) {
+        if (
+          !moving ||
+          swipe.movingPin !== movingPin ||
+          !swipe.pinPoint ||
+          currentMediaId !== swipe.mediaId
+        )
+          return;
+        const next = pinMark(swipe.mediaId, swipe.pinPoint);
+        const current = (getValues('callouts') ?? []) as FormCallout[];
+        const index = current.findIndex(
+          (mark, i) =>
+            (mark.number ?? i + 1) === movingPin &&
+            mark.mediaId === swipe.mediaId &&
+            (!mark.kind || mark.kind === 'pin'),
+        );
+        if (index < 0) return;
+        setValue(
+          'callouts',
+          current.map((mark, i) =>
+            i === index ? { ...mark, posX: next.posX, posY: next.posY } : mark,
+          ),
+          { shouldDirty: true },
+        );
+        setMovingPin(null);
+        setHotNumber(swipe.movingPin);
+        saveNow();
+        return;
+      }
+      if (swipe.openViewer) {
         openPhotoViewer(swipe.mediaId);
       } else if (swipe.pinPoint) {
         setPendingMark(pinMark(swipe.mediaId, swipe.pinPoint));
@@ -693,51 +753,67 @@ export function PhotoStage() {
   );
 
   const requestRemove = (mediaId: number) => {
-    const hasDrawing = callouts.some(
-      (callout) =>
-        callout.mediaId === mediaId &&
-        (callout.kind ?? 'pin') !== 'pin' &&
-        (callout.points?.length ?? 0) > 0,
-    );
-    if (hasDrawing) setRemoveId(mediaId);
+    if (callouts.some((callout) => callout.mediaId === mediaId)) setRemoveId(mediaId);
     else removePhoto(mediaId);
   };
 
-  const removalDrawingCount = callouts.filter(
-    (callout) =>
-      callout.mediaId === removeId &&
-      (callout.kind ?? 'pin') !== 'pin' &&
-      (callout.points?.length ?? 0) > 0,
-  ).length;
+  const affectedNotes = callouts.filter((callout) => callout.mediaId === removeId).length;
 
   const handleToolChange = (next: ToolSelection) => {
+    setMovingPin(null);
     if (next === 'none') return;
     setTool((current) => (current === next ? null : next));
-  };
-
-  const handleToolClickCapture = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (readOnly) return;
-    const radio = (event.target as HTMLElement).closest('[role="radio"]');
-    if (radio?.getAttribute('aria-checked') !== 'true') return;
-    event.stopPropagation();
-    setTool(null);
   };
 
   return (
     <>
       <Section title='Photos' className='min-w-0 lg:flex-[1.5]'>
         <Toolbar className='flex-nowrap overflow-x-auto max-md:border-0 max-md:p-0 md:flex-wrap md:overflow-x-visible'>
-          <div className='contents' onClickCapture={handleToolClickCapture}>
-            <ViewSwitch
-              value={tool ?? 'none'}
-              options={TOOL_OPTIONS}
-              onChange={handleToolChange}
-              label='drawing tool'
-              disabled={readOnly}
-              className='w-full shrink-0 md:w-auto max-md:[&>span]:flex-1 max-md:[&>span]:justify-center max-md:[&>span]:py-3'
-            />
-          </div>
+          <ViewSwitch
+            value={tool ?? 'none'}
+            options={TOOL_OPTIONS}
+            onChange={handleToolChange}
+            label='drawing tool'
+            disabled={readOnly}
+            className='w-max min-w-full shrink-0 md:min-w-0 max-md:[&>span]:flex-1 max-md:[&>span]:justify-center max-md:[&>span]:py-3'
+          />
         </Toolbar>
+        {!!pins.length && (
+          <div className='flex min-w-0 flex-wrap items-center gap-2'>
+            <Select
+              name='fitting-mark'
+              aria-label='Select mark'
+              placeholder='Select mark'
+              className='min-w-0 flex-1 [@media(pointer:coarse)]:min-h-11'
+              itemClassName='[@media(pointer:coarse)]:min-h-11 [overflow-wrap:anywhere]'
+              value={selectedPin ? String(selectedPin.number) : ''}
+              items={pins.map(({ number, note, kind }) => ({
+                value: String(number),
+                label: '#' + number + ' · ' + (note || kind),
+              }))}
+              onValueChange={(v) => {
+                setMovingPin(null);
+                setHotNumber(Number(v));
+              }}
+            />
+            {!readOnly && (moving || selectedPin?.kind === 'pin') && (
+              <Button
+                type='button'
+                size='xs'
+                variant='secondary'
+                className='[@media(pointer:coarse)]:min-h-11'
+                onClick={() => setMovingPin(moving ? null : hotNumber)}
+              >
+                {moving ? 'Cancel move' : 'Move pin'}
+              </Button>
+            )}
+            {moving && (
+              <Text component='p' role='status' size='micro' className='basis-full'>
+                Tap the new position for pin #{movingPin}.
+              </Text>
+            )}
+          </div>
+        )}
 
         <div className='-mx-block flex min-h-0 items-center justify-center bg-pageBg md:mx-0 md:min-h-105'>
           {currentMediaId ? (
@@ -793,7 +869,10 @@ export function PhotoStage() {
                     title={`edit ${number}`}
                     onMouseEnter={() => setHotNumber(number)}
                     onMouseLeave={() => setHotNumber(null)}
-                    onClick={() => setHotNumber(number)}
+                    onClick={() => {
+                      setMovingPin(null);
+                      setHotNumber(number);
+                    }}
                   />
                 );
               })}
@@ -863,7 +942,10 @@ export function PhotoStage() {
         onCancel={() => setRemoveId(null)}
         width='sm'
       >
-        <Text>{`${removalDrawingCount} drawing${removalDrawingCount === 1 ? '' : 's'} become points.`}</Text>
+        <Text>
+          {affectedNotes === 1 ? 'One note will stay' : `${affectedNotes} notes will stay`} in the
+          list. Drawings and pin positions on this photo will be removed.
+        </Text>
       </ConfirmationModal>
     </>
   );

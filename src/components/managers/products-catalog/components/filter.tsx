@@ -34,7 +34,7 @@ export default function Filter({
                 <Text variant='uppercase'>filter</Text>
                 <Close onClick={toggleModal} />
               </div>
-              <div className='h-full space-y-10 overflow-y-scroll py-6'>
+              <div className='min-h-0 flex-1 space-y-10 overflow-y-scroll overscroll-contain py-6 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_input]:min-h-11'>
                 <div className='space-y-6'>
                   <Text variant='uppercase'>sort by</Text>
                   <Sort />

@@ -55,7 +55,7 @@ export function activeCount(f: LibraryFilter): number {
     f.kinds.length > 0,
     f.types.length > 0,
     !!f.usage,
-    !!f.access,
+    !!f.access || !!f.originals,
     f.uploadedById > 0,
     !!(f.createdFrom || f.createdTo),
     f.projectTopicId > 0,
@@ -75,7 +75,7 @@ export function windowCount(f: LibraryFilter): number {
     f.uploadedById > 0,
     !!(f.createdFrom || f.createdTo),
     !!f.usage,
-    !!f.access,
+    !!f.access || !!f.originals,
     f.shared,
   ].filter(Boolean).length;
 }
@@ -92,6 +92,7 @@ export function clearWindow(f: LibraryFilter): LibraryFilter {
     createdTo: '',
     usage: undefined,
     access: undefined,
+    originals: undefined,
     shared: false,
   };
 }

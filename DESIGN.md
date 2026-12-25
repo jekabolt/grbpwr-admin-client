@@ -495,6 +495,79 @@ How blocks sit next to each other. Live samples: [/ui-kit#neighbours](/ui-kit#ne
 7. **Page edge:** the shell keeps 10px (`px-2.5`) to the first block. The ground (`pageBg`) shows only in gaps.
 8. **Warnings** live in the block they concern: `! N` in its header (`HeaderWarnings`) plus red text. A free `CalloutBox` between blocks is old debt (3 sites). _(rule, not linted)_
 
+### Spacing by available width
+
+Use the width available to the content, including split view. A wide tablet can show columns
+and still needs touch targets. Choose the layout by width and the hit area by pointer type.
+These are CSS pixels at the default text size. Preserve the same relationships when text grows.
+
+| Relationship | Phone, below 768 | Tablet, 768–1023 | Wide tablet or desktop, 1024+ | Owner |
+| --- | ---: | ---: | ---: | --- |
+| App edge to content, each side | 10 | 10 | 10 | Shell `px-2.5`, once |
+| Separate surfaces, toolbar to content, page heading to first surface | 24 | 24 | 24 | `SectionStack` or `gap-gutter` |
+| Inside a bordered section, each side | 16 | 16 | 16 | `Section` or `p-block` |
+| Block heading to body, groups inside a section | 10 | 10 | 10 | `gap-stack` or `space-y-stack` |
+| Fields in one app form, independent toolbar actions | 8 | 8 | 8 | `gap-2` |
+| Closely related view actions, icon to caption, field to hint | 4 | 4 | 4 | `gap-1` |
+| Segments sharing a border | 0 | 0 | 0 | `ViewSwitch` owns the seam |
+| Toolbar padding, horizontal × vertical | 10 × 8 | 10 × 8 | 10 × 8 | `Toolbar` |
+| Workspace creation fields and actions | 12 | 12 | 12 | One form grid, including its footer |
+| Public site side inset at 390 / 820 / 1440 | 17 | 34 | 54 | `--lk-pad` |
+| Public editorial section padding at those widths | 32 | 37 | 64 | `--lk-section-pad` |
+
+- **Phone.** Stack independent actions when their labels no longer fit. Keep the primary action
+  last and full width in a stacked form. Move secondary tools into the existing menu. A canvas
+  can reach the edge if its controls and the return path stay visible.
+- **Tablet.** Keep one column until both panels fit their content. Allow the toolbar to wrap at
+  group boundaries. Recheck with the keyboard open and at 50% split width. A scrollable panel
+  needs a visible start, reachable final action and a way to scroll without drawing.
+- **Wide.** `SectionStack row` starts at `lg`. Keep the same gutter across and down. Limit the
+  width of reading and entry columns. Put extra room outside the content or in the canvas.
+  Keep adjacent commands together. Use a flexible spacer only between distinct groups.
+- **Public pages.** The two fluid values above come from `clamp(17px, 4.1cqw, 54px)` and
+  `clamp(32px, 4.5cqw, 64px)`. Use the variables in site.css. The account card uses
+  `--entry-pad`. Product controls embedded in a landing page keep their product metrics.
+  Public navigation, article layout and print geometry have different roles.
+- **One owner per gap.** A parent with a row gap sets the distance. Pass `className='mb-0'`
+  to a direct `SectionHeader` there. Its normal-flow margin is for a parent without a gap.
+  `design/no-double-header-gap` checks literal grid and column classes. Measure rendered
+  distances for conditional classes, wrappers and CSS. Avoid spacer nodes and margin repairs.
+- **Empty states.** Collapse empty hints, unmounted actions and unused columns. A live status
+  may remain in the DOM with zero height and margin until it has text. Allow errors to wrap.
+  Reserve room only for measured content such as an image ratio, loading skeleton or dock.
+  Count the shell offset and safe area once. Test zero, one and many items before accepting
+  a fixed height, `justify-between` or a growing track. Check the last action at 200% zoom.
+
+### Choosing controls
+
+| Purpose | Existing component | Size and placement |
+| --- | --- | --- |
+| Commit a page or form | `Button` main, secondary for a peer | `lg` for page actions. Put secondary first and primary last. Match both sizes. |
+| Panel or dialog command | `Button` main or secondary | `sm` across the row. Use the existing footer and one primary. |
+| Dense table or canvas actions | `Button`, including a popover trigger through `asChild` | `xs` across the row. A canvas view group has a 24 px minimum with a fine pointer. |
+| Mutually exclusive modes | `ViewSwitch` | Equal height, shared baseline. Use equal columns for equivalent short labels. Keep independent actions outside the radio group. |
+| Filter, state, binary choice | `Chip`, `Pill`, `ToggleSwitch` or `CheckboxCommon` | Chips change a filter. Pills describe state. Use the switch for an immediate preference and a checkbox for selection. |
+| Text, number and selection | `InputField`, `TextareaField`, `Select`, `Combobox` | Match the bordered height of peers. Give long values the flexible column. Keep units visible. Use the label rules below. |
+| Dismiss or remove | `Close` | Default in the top trailing header slot. Dense size only where its expanded hit area remains clear. Give removal a specific accessible name. |
+| Navigation | `Link`, `BackLink`, existing header navigation | One visible route per local task. Retain a unique return path when the header is absent. Reserve inline link styling for links in copy. |
+| Wait and completion | `Button` loading or done, shared loader or skeleton | Preserve the control width. Put feedback where the result will appear. Keep focus and prevent a second submit. |
+
+Every peer in a row shares font, case, line height, vertical padding, border and baseline.
+Use natural widths with the same horizontal padding for different words. Give short equivalent
+commands the same minimum width. Keep icons optically centred. A change of state must not
+move the row. Use a single popover trigger element and preserve the component's focus behavior.
+
+On a coarse pointer, aim for a 44 × 44 target including the associated label. Prefer real layout
+space. An expanded invisible area must pass hit testing at the edges without stealing a neighbour.
+Keep the glyph at its normal size. The pointer rule applies in landscape too. On a fine pointer,
+keep dense controls readable and align field and action heights within each row.
+
+Before merging, compare the live kit, the feature and its nearest equivalent. Reuse an existing
+viewer, modal shell and loader before adding another rendering path. Check empty, pending,
+disabled, error, success, long unbroken text and wrapped translation states. Run
+`yarn lint:design`, `node scripts/design-lint-probe.mjs` and, after a build,
+`node scripts/workspace-controls-probe.mjs`. Inspect the real screen in both orientations.
+
 ### Blocks and headers
 
 `Section` is one logical block: `bgColor`, a `borderColor` outline, 16px `block` padding, and a

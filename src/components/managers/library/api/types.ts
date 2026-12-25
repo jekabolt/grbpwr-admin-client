@@ -230,6 +230,7 @@ export type LibraryFilter = {
   types: LibraryFileTypeKey[];
   accept: LibraryAcceptKey;
   sources: LibrarySourceKey[];
+  originals?: boolean;
   folderId: number;
   noFolder: boolean;
   includeSubfolders: boolean;
@@ -304,7 +305,12 @@ export function toPbFilter(f: LibraryFilter): LibraryItemFilter {
   return {
     kinds: f.kinds.length ? f.kinds : undefined,
     accept: f.accept === 'visual' ? 'LIBRARY_ACCEPT_VISUAL' : 'LIBRARY_ACCEPT_ANY',
-    sources: f.sources.length ? f.sources.map(sourceToPb) : undefined,
+    sources:
+      f.originals && (!f.sources.length || f.sources.includes('file'))
+        ? ['LIBRARY_SOURCE_FILE']
+        : f.sources.length
+          ? f.sources.map(sourceToPb)
+          : undefined,
     folderId: f.noFolder ? undefined : f.folderId || undefined,
     noFolder: f.noFolder || undefined,
     includeSubfolders: (!f.noFolder && f.folderId > 0 && f.includeSubfolders) || undefined,
@@ -343,6 +349,7 @@ export function canonicalFilter(f: LibraryFilter): LibraryFilter {
     types: str(f.types),
     accept: f.accept,
     sources: str(f.sources),
+    originals: f.originals || undefined,
     folderId: f.noFolder ? 0 : f.folderId,
     noFolder: f.noFolder,
     includeSubfolders: !f.noFolder && f.folderId > 0 && f.includeSubfolders,

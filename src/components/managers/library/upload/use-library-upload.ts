@@ -1,5 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { barFraction, type QueueRow } from 'components/managers/files/upload/queue';
+import {
+  barFraction,
+  canRetry,
+  hopelessReason,
+  type QueueRow,
+} from 'components/managers/files/upload/queue';
 import { uploadMediaInput } from 'components/managers/media/utils/useUploadMedia';
 import { useSnackBarStore } from 'lib/stores/store';
 import { useUploadQueueStore } from 'lib/stores/upload-queue';
@@ -24,12 +29,15 @@ export type PendingUpload = {
   exact: boolean;
   state: 'wait' | 'run' | 'done' | 'fail';
   reason?: string;
+  retryable?: boolean;
 };
 
 /** How long a just-uploaded tile keeps its tick. */
 const FRESH_MS = 4000;
 
-export type Outcome = { ok: true; ref: LibraryRef } | { ok: false; reason: string };
+export type Outcome =
+  | { ok: true; ref: LibraryRef }
+  | { ok: false; reason: string; rowId?: string; retryable?: boolean };
 
 function rowFailure(row: QueueRow): string {
   if (row.status === 'big') return 'too big';
@@ -38,8 +46,18 @@ function rowFailure(row: QueueRow): string {
 }
 
 /** Puts one file in the files queue and follows its row to the end. */
-function queueFile(file: File, onProgress: (p: number) => void): Promise<Outcome> {
-  const [rowId] = useUploadQueueStore.getState().enqueue([file], { topicIds: [], newTopics: [] });
+function queueFile(
+  file: File,
+  onProgress: (p: number) => void,
+  retryId?: string,
+): Promise<Outcome> {
+  const store = useUploadQueueStore.getState();
+  if (retryId) {
+    const row = store.queue.rows.find((r) => r.id === retryId);
+    if (!row) return Promise.resolve({ ok: false, reason: 'upload removed' });
+    if (canRetry(row)) store.retry(retryId);
+  }
+  const rowId = retryId ?? store.enqueue([file], { topicIds: [], newTopics: [] })[0];
   if (!rowId) return Promise.resolve({ ok: false, reason: 'upload failed' });
   return new Promise((resolve) => {
     let seen = false;
@@ -62,7 +80,7 @@ function queueFile(file: File, onProgress: (p: number) => void): Promise<Outcome
           id > 0 ? { ok: true, ref: { source: 'file', id } } : { ok: false, reason: 'failed' },
         );
       } else if (row.status === 'big' || row.status === 'lost' || row.status === 'fail') {
-        finish({ ok: false, reason: rowFailure(row) });
+        finish({ ok: false, reason: rowFailure(row), rowId, retryable: canRetry(row) });
       }
     };
     unsubscribe = useUploadQueueStore.subscribe(inspect);
@@ -78,7 +96,11 @@ async function uploadMedia(file: File): Promise<Outcome> {
   } catch (e) {
     // The server's message is a sentence; the tile has room for two words.
     const status = (e as { status?: number } | null)?.status;
-    return { ok: false, reason: status === 413 ? 'too big' : 'upload failed' };
+    return {
+      ok: false,
+      reason: hopelessReason(status) ?? 'upload failed',
+      retryable: !hopelessReason(status),
+    };
   }
 }
 
@@ -102,6 +124,12 @@ export function useLibraryUpload({ folderId, as = 'auto' }: { folderId: number; 
   const [pending, setPending] = useState<PendingUpload[]>([]);
   const [fresh, setFresh] = useState<ReadonlySet<RefKey>>(() => new Set());
   const seq = useRef(0);
+  const failures = useRef(
+    new Map<
+      string,
+      { file: File; folderId: number; as: UploadAs; rowId?: string; retryable?: boolean }
+    >(),
+  );
   const mounted = useRef(true);
   const freshTimer = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -120,9 +148,12 @@ export function useLibraryUpload({ folderId, as = 'auto' }: { folderId: number; 
   }, []);
 
   const upload = useCallback(
-    async (files: File[]): Promise<LibraryRef[]> => {
+    async (
+      files: File[],
+      destination: { folderId: number; as: UploadAs; rowId?: string } = live.current,
+    ): Promise<LibraryRef[]> => {
       if (!files.length) return [];
-      const { folderId: target, as: mode } = live.current;
+      const { folderId: target, as: mode } = destination;
       const batch = files.map((file) => ({ file, key: `u${++seq.current}` }));
       setPending((list) => [
         ...batch.map(({ file, key }) => ({
@@ -136,8 +167,23 @@ export function useLibraryUpload({ folderId, as = 'auto' }: { folderId: number; 
         ...list,
       ]);
 
-      const settle = (key: string, o: Outcome) =>
-        patch(key, o.ok ? { state: 'done', progress: 1 } : { state: 'fail', reason: o.reason });
+      const settle = (key: string, file: File, o: Outcome) => {
+        if (!o.ok && mounted.current && (o.retryable || o.rowId)) {
+          failures.current.set(key, {
+            file,
+            folderId: target,
+            as: mode,
+            rowId: o.rowId,
+            retryable: o.retryable,
+          });
+        }
+        patch(
+          key,
+          o.ok
+            ? { state: 'done', progress: 1 }
+            : { state: 'fail', reason: o.reason, retryable: o.retryable },
+        );
+      };
 
       const mediaJobs = batch.filter(({ file }) => engineOf(file, mode) === 'media');
       const fileJobs = batch.filter(({ file }) => engineOf(file, mode) === 'file');
@@ -147,17 +193,19 @@ export function useLibraryUpload({ folderId, as = 'auto' }: { folderId: number; 
         for (const { file, key } of mediaJobs) {
           patch(key, { state: 'run', progress: 0.1 });
           const o = await uploadMedia(file);
-          settle(key, o);
+          settle(key, file, o);
           out.push(o);
         }
         return out;
       })();
       const fileRun = Promise.all(
         fileJobs.map(async ({ file, key }) => {
-          const o = await queueFile(file, (p) =>
-            patch(key, p > 0 ? { state: 'run', progress: p } : { progress: p }),
+          const o = await queueFile(
+            file,
+            (p) => patch(key, p > 0 ? { state: 'run', progress: p } : { progress: p }),
+            destination.rowId,
           );
-          settle(key, o);
+          settle(key, file, o);
           return o;
         }),
       );
@@ -188,7 +236,28 @@ export function useLibraryUpload({ folderId, as = 'auto' }: { folderId: number; 
     [qc, patch, showMessage],
   );
 
+  const retry = useCallback(
+    async (key: string) => {
+      const job = failures.current.get(key);
+      if (!job?.retryable) return [];
+      // Consume the failed attempt synchronously, including on a double tap.
+      failures.current.delete(key);
+      setPending((list) => list.filter((p) => p.key !== key));
+      return upload([job.file], job);
+    },
+    [upload],
+  );
+
   const dismiss = useCallback((key?: string) => {
+    for (const [id, job] of failures.current) {
+      if (key && key !== id) continue;
+      failures.current.delete(id);
+      if (job.rowId) {
+        const store = useUploadQueueStore.getState();
+        const row = store.queue.rows.find((r) => r.id === job.rowId);
+        if (row && ['big', 'lost', 'fail'].includes(row.status)) store.dismiss(job.rowId);
+      }
+    }
     setPending((list) => list.filter((p) => (key ? p.key !== key : p.state !== 'fail')));
   }, []);
 
@@ -202,5 +271,5 @@ export function useLibraryUpload({ folderId, as = 'auto' }: { folderId: number; 
     failed: pending.filter((p) => p.state === 'fail').length,
   };
 
-  return { upload, dismiss, pending, fresh, progress, counts, busy: running.length > 0 };
+  return { upload, retry, dismiss, pending, fresh, progress, counts, busy: running.length > 0 };
 }

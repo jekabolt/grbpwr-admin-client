@@ -292,7 +292,7 @@ function RailStep({
             type='button'
             aria-label={`reorder step ${opNumber}`}
             {...dragHandleProps}
-            className='col-start-1 row-start-1 shrink-0 cursor-grab touch-none select-none px-1.5 py-1 leading-none text-labelColor hover:text-textColor active:cursor-grabbing'
+            className='col-start-1 row-start-1 shrink-0 cursor-grab touch-none select-none [@media(pointer:coarse)]:size-11 px-1.5 py-1 leading-none text-labelColor hover:text-textColor active:cursor-grabbing'
           >
             ⠿
           </button>

@@ -75,7 +75,18 @@ import { BoardZoom } from '../objects/section';
 import { SectionTitleEditor } from './section-title';
 import { textSizes, toggleMark } from '../model/text';
 import { withFontSize } from './text-fit';
-import { readBoardImage } from './image';
+import { LibraryPicker } from 'components/managers/library/picker/library-picker';
+import type { LibraryItem, LibraryRef } from 'components/managers/library/api/types';
+import { FileCardModal } from 'components/managers/files/components/file-card-modal';
+import { DxfQuickViewModal } from 'components/managers/tech-card/patterns/dxf-quick-view-modal';
+import {
+  arrangePictures,
+  boardAsset,
+  pairRules,
+  reopenGraded,
+  readBoardImage,
+  readLibraryPicture,
+} from './image';
 import { ImageCrop } from './image-crop';
 import { coverCrop, flipImage } from '../model/image';
 import { useBoardClipboard } from './use-clipboard';
@@ -170,8 +181,38 @@ export function Canvas({
   const replacing = useRef<string | null>(null);
   const pickImage = (replace: string | null = null) => {
     replacing.current = replace;
-    imagePicker.current?.click();
+    if (imagePicker.current) {
+      imagePicker.current.multiple = !replace;
+      imagePicker.current.click();
+    }
   };
+  const [library, setLibrary] = useState<{ refs: LibraryRef[]; items: LibraryItem[] } | null>(null);
+  const [sourceId, setSourceId] = useState<number>();
+  const { rules, error: pairError } = useMemo(() => pairRules(library?.items ?? []), [library]);
+  const [gradedSource, setGradedSource] = useState<BoardObject['dxfSource']>();
+  const [graded, setGraded] = useState<{ url: string; name: string }>();
+  useEffect(() => {
+    if (!gradedSource) return;
+    let disposed = false;
+    let url: string | undefined;
+    void reopenGraded(gradedSource)
+      .then((file) => {
+        if (disposed) return;
+        url = URL.createObjectURL(file);
+        setGraded({ url, name: file.name });
+      })
+      .catch((error) => {
+        if (disposed) return;
+        setGradedSource(undefined);
+        notifyFailure('WHITEBOARD', 'Could not open DXF + RUL', error);
+      });
+    return () => {
+      disposed = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [gradedSource]);
+  const placing = useRef(false);
+  const [loadingPictures, setLoadingPictures] = useState(false);
   const doc = useObjectDocument(board, writable);
   const [selected, select] = useState<string[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
@@ -243,6 +284,39 @@ export function Canvas({
       cam.setTool('select');
       // FigJam leaves a new table selected, not in a cell.
       if (!['stamp', 'image', 'table'].includes(item.kind)) startEditing(item.id);
+    }
+  }
+  async function placePictures(sources: (File | LibraryItem)[], center: Point) {
+    if (!writable || placing.current || !sources.length) return;
+    placing.current = true;
+    setLoadingPictures(true);
+    try {
+      const images: BoardObject[] = [];
+      // Decode one full-resolution photo at a time on memory-constrained devices.
+      for (const source of sources) {
+        if (!imagePicker.current) return;
+        try {
+          images.push(
+            await (source instanceof File
+              ? readBoardImage(source, center, author)
+              : readLibraryPicture(source, center, author, rules.get(source))),
+          );
+        } catch (error) {
+          notifyFailure('WHITEBOARD', 'Could not open ' + (source.name || 'image'), error);
+        }
+      }
+      if (!imagePicker.current || !images.length) return;
+      const batch = arrangePictures(images, center, doc.current.current);
+      const ids = new Set(batch.map((image) => image.id));
+      if (!doc.commit(assignSections([...doc.current.current, ...batch], ids))) return;
+      setLibrary(null);
+      select([...ids]);
+      cam.setTool('select');
+      const frame = bounds(batch);
+      if (frame && batch.length > 1) cam.reveal(frame);
+    } finally {
+      placing.current = false;
+      setLoadingPictures(false);
     }
   }
   const [finding, setFinding] = useState(false);
@@ -1149,24 +1223,56 @@ export function Canvas({
         const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'));
         if (!writable || !files.length) return;
         e.preventDefault();
-        const at = point(e);
-        try {
-          // Several pictures land side by side, the row centred on the drop point like FigJam's.
-          const read = await Promise.all(files.map((file) => readBoardImage(file, at, author)));
-          let x = at.x - (read.reduce((sum, o) => sum + o.width, 0) + (read.length - 1) * 24) / 2;
-          const images = read.map((image) => {
-            const placed = { ...image, x, y: at.y - image.height / 2 };
-            x += image.width + 24;
-            return placed;
-          });
-          const ids = new Set(images.map((o) => o.id));
-          if (doc.commit(assignSections([...doc.current.current, ...images], ids)))
-            select([...ids]);
-        } catch (error) {
-          notifyFailure('WHITEBOARD', 'Image could not be opened.', error);
-        }
+        await placePictures(files, point(e));
       }}
     >
+      {graded && (
+        <DxfQuickViewModal
+          url={graded.url}
+          fileName={graded.name}
+          onClose={() => {
+            setGraded(undefined);
+            setGradedSource(undefined);
+          }}
+        />
+      )}
+      {sourceId && (
+        <FileCardModal
+          id={sourceId}
+          topics={[]}
+          projects={[]}
+          writable={false}
+          onClose={() => setSourceId(undefined)}
+        />
+      )}
+      {writable && library && (
+        <LibraryPicker
+          open
+          title='Images and DXF patterns'
+          hint={pairError || 'For grading, select a DXF and RUL with matching names.'}
+          closeOnConfirm={false}
+          onOpenChange={(open) => {
+            if (!open) setLibrary(null);
+          }}
+          multiple
+          accept='any'
+          itemFilter={boardAsset}
+          selected={library.refs}
+          onSelectionChange={(refs, items) => setLibrary({ refs, items })}
+          busy={loadingPictures}
+          doneLabel={loadingPictures ? 'inserting…' : 'insert (' + library.refs.length + ')'}
+          doneDisabled={
+            !!pairError || !library.items.length || library.items.length !== library.refs.length
+          }
+          onDone={() => {
+            if (!pairError)
+              void placePictures(
+                library.items.filter((item) => ![...rules.values()].includes(item)),
+                viewCenter(),
+              );
+          }}
+        />
+      )}
       {writable && (
         <input
           type='file'
@@ -1175,9 +1281,11 @@ export function Canvas({
           accept='image/*'
           aria-label='Place image'
           onChange={async (event) => {
-            const file = event.target.files?.[0];
+            const files = Array.from(event.target.files ?? []);
+            const file = files[0];
             event.target.value = '';
             if (!file) return;
+            if (!replacing.current) return placePictures(files, viewCenter());
             const target = doc.current.current.find((o) => o.id === replacing.current);
             replacing.current = null;
             try {
@@ -1195,6 +1303,8 @@ export function Canvas({
                       ? {
                           ...o,
                           imageSrc: image.imageSrc,
+                          dxfSource: undefined,
+                          alt: undefined,
                           crop: coverCrop(o.width / o.height, image.width / image.height),
                           imageTurn: undefined,
                           flipX: undefined,
@@ -1203,7 +1313,6 @@ export function Canvas({
                       : o,
                   ),
                 );
-              else insert(image);
             } catch (error) {
               notifyFailure('WHITEBOARD', 'Image could not be opened.', error);
             }
@@ -1215,6 +1324,9 @@ export function Canvas({
         // Read by strokes that keep FigJam's board-unit width under a non-scaling stroke.
         style={{ '--board-zoom': camera.zoom } as CSSProperties}
         aria-label='Whiteboard objects'
+        onPointerDownCapture={(e) => {
+          if (cam.startTouch(e)) gesture.cancelGesture();
+        }}
         onContextMenu={(e) => {
           if (!writable || typing(e.target)) return;
           const id = (e.target as Element).closest('[data-object]')?.getAttribute('data-object');
@@ -1374,6 +1486,11 @@ export function Canvas({
             .elementFromPoint(e.clientX, e.clientY)
             ?.closest('[data-object]')
             ?.getAttribute('data-object');
+          const source = id ? doc.objects.find((o) => o.id === id)?.dxfSource : undefined;
+          if (!cam.panning && source) {
+            setSourceId(source.id);
+            return;
+          }
           if (writable && !cam.panning && id && doc.objects.some((o) => o.id === id && !o.locked)) {
             setTableEntry(point(e));
             startEditing(id);
@@ -1846,6 +1963,9 @@ export function Canvas({
             cropping={!!cropping && cropping.id === single?.id}
             crop={(on) => setEditing(on && single ? single.id : null)}
             replaceImage={() => single && pickImage(single.id)}
+            openDxf={() => setSourceId(single?.dxfSource?.id)}
+            openGraded={() => setGradedSource(single?.dxfSource)}
+            loadingGraded={!!gradedSource}
             cells={tableCells}
             wrap={commands.wrap}
             sortStickies={commands.sort}
@@ -1982,6 +2102,7 @@ export function Canvas({
           code={() => place('code', viewCenter(), undefined, true)}
           timer={() => place('timer', viewCenter(), undefined, true)}
           media={() => pickImage()}
+          library={() => setLibrary({ refs: [], items: [] })}
           link={(href) => {
             const item = createObject('link', viewCenter(), author);
             insert({
@@ -1993,6 +2114,16 @@ export function Canvas({
           }}
         />
       </ToolDock>
+      {doc.objects.length > 0 && !visibleObjects.length && cam.size.width > 0 && (
+        <Button
+          type='button'
+          variant='secondary'
+          className='absolute top-1/2 left-1/2 min-h-11 -translate-x-1/2 -translate-y-1/2'
+          onClick={cam.fit}
+        >
+          Show all objects
+        </Button>
+      )}
       <ZoomControl
         zoom={camera.zoom}
         onStep={cam.zoomStep}

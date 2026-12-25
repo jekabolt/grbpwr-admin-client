@@ -57,7 +57,7 @@ export function NavDropdownMenu({
                     to={item.route}
                     aria-current={groupActive ? 'page' : undefined}
                     className={cn(
-                      'block px-2 py-1 text-textBaseSize whitespace-nowrap underline-offset-2 transition-opacity hover:underline hover:opacity-70',
+                      'block px-2 py-1 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:content-center text-textBaseSize whitespace-nowrap underline-offset-2 transition-opacity hover:underline hover:opacity-70',
                       groupActive && 'underline',
                     )}
                   >
@@ -71,7 +71,7 @@ export function NavDropdownMenu({
             <NavigationMenu.Item key={group.label} className='relative'>
               <NavigationMenu.Trigger
                 className={cn(
-                  'group flex items-center gap-1 px-2 py-1 text-textBaseSize whitespace-nowrap cursor-pointer',
+                  'group flex items-center gap-1 px-2 py-1 [@media(pointer:coarse)]:min-h-11 text-textBaseSize whitespace-nowrap cursor-pointer',
                   // Hover matches the bar's logo/logout language (opacity), so the
                   // underline is reserved to mean "this section is open or active".
                   'underline-offset-4 transition-opacity hover:opacity-70',

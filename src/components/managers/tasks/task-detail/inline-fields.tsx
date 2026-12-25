@@ -93,12 +93,14 @@ export function InlineTitle({
         variant='default'
         onClick={() => setEditing(true)}
         aria-label='edit title'
-        className='min-h-11 w-fit max-w-full text-left text-lg font-bold leading-tight underline decoration-transparent underline-offset-4 outline-none hover:decoration-borderColor sm:min-h-0 sm:text-statBig'
+        className='min-h-11 w-fit max-w-full text-left text-lg [overflow-wrap:anywhere] font-bold leading-tight underline decoration-transparent underline-offset-4 outline-none hover:decoration-borderColor sm:[@media(pointer:fine)]:min-h-0 sm:text-statBig'
       >
         {value}
       </Button>
     ) : (
-      <h1 className='text-lg font-bold leading-tight sm:text-statBig'>{value}</h1>
+      <h1 className='text-lg font-bold leading-tight [overflow-wrap:anywhere] sm:text-statBig'>
+        {value}
+      </h1>
     );
   }
 
@@ -124,7 +126,7 @@ export function InlineTitle({
         aria-label='task title'
         rows={1}
         spareLines={0}
-        className='min-h-0 flex-1 border-0 bg-transparent px-0 py-1 text-lg font-bold leading-tight sm:text-statBig'
+        className='min-h-0 min-w-0 flex-1 border-0 bg-transparent px-0 py-1 text-lg [@media(pointer:coarse)]:min-h-11 font-bold leading-tight sm:text-statBig'
         value={draft}
         disabled={saving}
         onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
@@ -159,7 +161,7 @@ export function InlineTitle({
           loading={glyph === 'check' && saving}
           disabled={off}
           onClick={onClick}
-          className="relative flex h-[calc(1lh+0.5rem)] w-8 shrink-0 items-center justify-center text-lg leading-tight after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] sm:text-statBig"
+          className="relative flex h-[calc(1lh+0.5rem)] w-8 shrink-0 items-center justify-center text-lg leading-tight after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] sm:text-statBig [@media(pointer:coarse)]:size-11 [@media(pointer:coarse)]:after:inset-0"
         >
           <Glyph name={glyph} />
         </Button>

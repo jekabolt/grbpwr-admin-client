@@ -68,13 +68,16 @@ export function LibraryToolbar({
         { key: 'delete', run: folder.onDelete },
       ]
     : [];
-  const rowClass = cn('w-full text-left', phone ? 'h-11 px-2' : 'h-7 px-1');
+  const rowClass = cn(
+    'w-full text-left',
+    phone ? 'h-11 px-2' : 'h-7 px-1 [@media(pointer:coarse)]:h-11',
+  );
   const actions = [
     onUpload && { key: 'upload', run: onUpload },
     onNewFolder && { key: 'folder', run: onNewFolder },
     onNewNote && { key: 'note', run: onNewNote },
   ].filter((a): a is { key: string; run: () => void } => !!a);
-  const height = phone ? 'h-10' : 'h-8';
+  const height = phone ? 'h-10' : 'h-8 [@media(pointer:coarse)]:h-11';
 
   return (
     <Toolbar className={cn(!phone && 'flex-nowrap', phone && 'gap-1.5 px-2')}>
@@ -144,7 +147,7 @@ export function LibraryToolbar({
               variant='main'
               className={cn(
                 'flex shrink-0 items-center justify-center p-0',
-                phone ? 'size-10' : 'size-8',
+                phone ? 'size-10' : 'size-8 [@media(pointer:coarse)]:size-11',
               )}
             >
               <PlusIcon aria-hidden className={phone ? 'size-5.5' : 'size-5'} />

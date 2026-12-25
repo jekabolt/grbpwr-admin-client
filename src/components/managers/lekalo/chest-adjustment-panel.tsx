@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Close } from 'ui';
 import type { ShirtPoint } from './fixture';
-import { CanvasBottomPanel, canvasPanelBodyClass } from './canvas-bottom-panel';
+import { CanvasBottomPanel, canvasPanelBodyClass, canvasPanelHeaderClass } from './canvas-bottom-panel';
 import { chestDropMm, type readShirtChest } from './chest-adjustment';
 import type { PrecisionPreview } from './precision-pattern-preview';
 
@@ -55,7 +55,7 @@ export function ChestAdjustmentPanel({
         event.preventDefault();
         if (valid && !preview) onPreview(requested, proportion);
       }}>
-        <header className='flex min-h-9 shrink-0 items-center justify-between gap-2 border-b border-hairline px-3 pb-1.5'>
+        <header className={canvasPanelHeaderClass}>
           <div className='flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5'>
             <h2 className='text-small font-semibold'>Adjust half chest</h2>
             <span className='text-micro text-labelColor'>Size {size}</span>
@@ -65,7 +65,7 @@ export function ChestAdjustmentPanel({
               aria-expanded={showSeams} onClick={() => setShowSeams(!showSeams)}>
               {showSeams ? 'Edit target' : 'Seams (' + preview.impact.seams.length + ')'}
             </Button>}
-            <Close type='button' size='sm' className='min-h-7 min-w-7' aria-label='Close chest adjustment' onClick={onClose} />
+            <Close type='button' aria-label='Close chest adjustment' onClick={onClose} />
           </div>
         </header>
         <div role='group' aria-label='Focus chest panel' className='flex shrink-0 flex-wrap gap-1 border-b border-hairline px-3 py-1'>

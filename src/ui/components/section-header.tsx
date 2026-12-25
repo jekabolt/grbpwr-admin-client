@@ -30,7 +30,10 @@ export function SectionHeader({
 }) {
   return (
     <div
-      className={`mb-2.5 flex flex-wrap items-baseline gap-2 border-b-2 border-textColor pb-1 ${className ?? ''}`}
+      className={cn(
+        'mb-2.5 flex flex-wrap items-baseline gap-2 border-b-2 border-textColor pb-1',
+        className,
+      )}
     >
       {/* `min-w-0` + `break-words` — НЕСУЩАЯ ПАРА, а не уборка, и ровно та же, что уже вшита в
           `Tiles`. У флекс-элемента `min-width: auto`, то есть «не уже своего содержимого», а у
