@@ -17968,7 +17968,11 @@ function ShirtWorkbench({
                   { label: 'Keyboard shortcuts', run: () => setShowShortcuts(true) },
                 ]}
               />
-              <div role='group' aria-label='Editing workspace' className='flex shrink-0 gap-1'>
+              <div
+                role='group'
+                aria-label='Editing workspace'
+                className={'flex shrink-0 gap-1' + touchPanel}
+              >
                 <Button
                   type='button'
                   size='xs'

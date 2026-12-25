@@ -510,6 +510,12 @@
 .lk-site .lk-article-content li + li {
   margin-top: 7px;
 }
+.lk-site .lk-help .lk-article-content a:not([class]) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+}
 .lk-site .lk-article-content a:not([class]) {
   text-decoration: underline;
   text-underline-offset: 3px;

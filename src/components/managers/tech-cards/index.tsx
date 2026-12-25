@@ -53,7 +53,7 @@ export function TechCards() {
   return (
     <div className='flex flex-col gap-2.5 pb-16'>
       {/* 6.3 — title, view toggle, the attention counter and the page actions on one bar. */}
-      <Toolbar>
+      <Toolbar className='[@media(pointer:coarse)]:[&_:is(button,a)]:min-h-11 [@media(pointer:coarse)]:[&_:is(button,a)]:min-w-11'>
         <Text component='h1' variant='uppercase' tracking='section' className='font-bold'>
           tech cards
         </Text>

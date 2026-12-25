@@ -31,7 +31,7 @@ function Line({
   return (
     <Link
       to={to}
-      className='group flex min-h-8 items-baseline gap-2 border-t border-hairline py-1 text-textColor first:border-t-0'
+      className='group flex min-h-8 items-baseline [@media(pointer:coarse)]:min-h-11 gap-2 border-t border-hairline py-1 text-textColor first:border-t-0'
     >
       <span className='w-14 shrink-0 truncate text-labelColor tabular-nums'>{ticker}</span>
       <span className='min-w-0 flex-1 truncate group-hover:underline group-hover:underline-offset-2'>
