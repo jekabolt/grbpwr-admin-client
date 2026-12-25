@@ -104,7 +104,7 @@ export function ModelCardList() {
 
   return (
     <div className='flex flex-col gap-4'>
-      <div className='flex flex-col gap-3 sm:flex-row sm:items-center'>
+      <div className='flex flex-col gap-3 sm:flex-row sm:items-center [@media(pointer:coarse)]:[&_:is(input,button)]:min-h-11'>
         <div className='sm:w-64'>
           <Input
             value={name}
@@ -223,7 +223,6 @@ export function ModelCardList() {
                 {canEdit && id !== null && (
                   <div className='absolute top-1 right-1'>
                     <Close
-                      size='sm'
                       aria-label='delete model'
                       className='bg-bgColor'
                       onClick={(e: MouseEvent) => {

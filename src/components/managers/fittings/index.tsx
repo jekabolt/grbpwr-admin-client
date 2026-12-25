@@ -15,7 +15,12 @@ export function Fittings() {
           fittings
         </Text>
         {canCreate && (
-          <Button size='lg' variant='main' className='uppercase max-lg:hidden' asChild>
+          <Button
+            size='lg'
+            variant='main'
+            className='[@media(pointer:coarse)]:min-h-11 uppercase max-lg:hidden'
+            asChild
+          >
             <Link to={ROUTES.addFitting}>create new</Link>
           </Button>
         )}

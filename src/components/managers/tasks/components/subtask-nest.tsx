@@ -78,7 +78,7 @@ export function SubtaskCounter({
           e.stopPropagation();
           onToggle();
         }}
-        className='flex min-h-11 items-center gap-1.5 text-left sm:min-h-0'
+        className='flex min-h-11 items-center gap-1.5 text-left [@media(min-width:40rem)_and_(pointer:fine)]:min-h-0'
       >
         <Text size='micro' component='span' className='tabular-nums'>
           {done}/{total}

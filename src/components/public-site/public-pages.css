@@ -228,6 +228,8 @@
 }
 .lk-site .lk-entry-content[data-mode='new'] .lk-agreement :is(label, a) {
   min-height: 44px;
+  min-width: 44px;
+  justify-content: center;
 }
 .lk-site .lk-entry .lk-sheet-foot {
   padding-block: 6px 0;

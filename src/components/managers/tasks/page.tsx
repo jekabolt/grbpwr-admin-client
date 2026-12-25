@@ -621,7 +621,12 @@ export function Tasks() {
         title='tasks'
         action={
           writable && (
-            <Button variant='main' size='sm' onClick={() => setCreating('TASK_STATUS_TODO')}>
+            <Button
+              variant='main'
+              size='sm'
+              className='[@media(pointer:coarse)]:min-h-11'
+              onClick={() => setCreating('TASK_STATUS_TODO')}
+            >
               + new task
             </Button>
           )

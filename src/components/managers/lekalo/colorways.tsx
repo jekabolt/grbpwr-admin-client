@@ -69,7 +69,11 @@ export function ShirtColorwayMenu({
   return (
     <GenericPopover
       noTail
-      triggerProps={{ className: 'min-h-7 border border-borderColor bg-bgColor px-2', disabled }}
+      triggerProps={{
+        className:
+          'min-h-7 border border-borderColor bg-bgColor px-2 [@media(pointer:coarse)]:min-h-11',
+        disabled,
+      }}
       contentProps={{ side: 'top', align: 'start', sideOffset: 6 }}
       openElement={
         <Text component='span' size='micro'>

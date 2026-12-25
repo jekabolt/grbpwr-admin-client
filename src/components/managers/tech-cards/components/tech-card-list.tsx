@@ -446,7 +446,6 @@ export function TechCardList() {
                     <ColorwayBadge card={tc} />
                     {canEdit ? (
                       <Close
-                        size='sm'
                         aria-label='delete tech card'
                         className='bg-bgColor'
                         onClick={(e: React.MouseEvent) => {

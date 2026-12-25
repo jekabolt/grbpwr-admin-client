@@ -13,7 +13,12 @@ export function Models() {
           models
         </Text>
         {canWrite(SECTION.models) && (
-          <Button size='lg' variant='main' className='uppercase' asChild>
+          <Button
+            size='lg'
+            variant='main'
+            className='[@media(pointer:coarse)]:min-h-11 uppercase'
+            asChild
+          >
             <Link to={ROUTES.addModel}>create new</Link>
           </Button>
         )}

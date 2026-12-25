@@ -184,13 +184,14 @@ export function HelpCenter({ signedIn }: { signedIn: boolean }) {
         <div className='lk-article-content'>
           <Section title='Account and workspaces' id='account-and-workspaces'>
             <p>
-              <Link to={signedIn ? '/new' : '/signup'}>Create a workspace</Link> and confirm your
-              email to get started. If you already have an account, <Link to='/login'>log in</Link>{' '}
-              and choose a workspace.
+              Create a workspace and confirm your email to get started. If you already have an
+              account, log in and choose a workspace.
             </p>
-            <p>
-              <Link to='/reset'>Reset your password</Link> if you cannot sign in.
-            </p>
+            <nav aria-label='Account actions' className='flex flex-wrap gap-x-4 gap-y-1'>
+              <Link to={signedIn ? '/new' : '/signup'}>Create a workspace</Link>
+              <Link to='/login'>Log in</Link>
+              <Link to='/reset'>Reset your password</Link>
+            </nav>
           </Section>
           <Section title='Set up a tech card' id='tech-card-setup'>
             <p>
@@ -215,10 +216,8 @@ export function HelpCenter({ signedIn }: { signedIn: boolean }) {
             </ol>
           </Section>
           <Section title='Contact support' id='contact-support'>
-            <p>
-              Write to <a href={`mailto:${CONTACT}`}>{CONTACT}</a>. Include your workspace address
-              and the step you were on.
-            </p>
+            <p>Include your workspace address and the step you were on.</p>
+            <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
           </Section>
         </div>
       </div>

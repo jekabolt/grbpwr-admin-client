@@ -36,7 +36,12 @@ export function PatternsHome() {
     <Section
       title='patterns'
       action={
-        <Button variant='underline' size='xs' onClick={() => inputRef.current?.click()}>
+        <Button
+          variant='underline'
+          size='xs'
+          className='[@media(pointer:coarse)]:min-h-11'
+          onClick={() => inputRef.current?.click()}
+        >
           import dxf
         </Button>
       }

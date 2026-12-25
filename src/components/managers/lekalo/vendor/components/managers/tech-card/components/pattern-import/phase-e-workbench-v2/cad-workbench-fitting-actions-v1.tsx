@@ -32,7 +32,8 @@ export function CadWorkbenchFittingActionsV1({
             </Text>
           }
           triggerProps={{
-            className: 'min-h-6 border border-borderColor bg-bgColor px-2',
+            className:
+              'min-h-6 border border-borderColor bg-bgColor px-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11',
             'aria-label': 'File actions',
           }}
           noTail
@@ -44,7 +45,7 @@ export function CadWorkbenchFittingActionsV1({
                 size='xs'
                 variant='underline'
                 disabled={disabled}
-                className='min-h-7 justify-start text-left'
+                className='min-h-7 justify-start text-left [@media(pointer:coarse)]:min-h-11'
                 onClick={() => {
                   setOpen(false);
                   run();
@@ -121,7 +122,8 @@ export function CadWorkbenchFittingCardActionsV1({
           </Text>
         }
         triggerProps={{
-          className: 'min-h-6 border border-borderColor bg-bgColor px-2',
+          className:
+            'min-h-6 border border-borderColor bg-bgColor px-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11',
           'aria-label': 'Card library',
           disabled: hasDraft,
         }}

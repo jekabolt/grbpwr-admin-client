@@ -136,7 +136,7 @@ export function WorkspaceBrand({
         autoComplete='off'
         spellCheck={false}
         disabled={!live}
-        className='h-[1.625rem]'
+        className='h-[1.625rem] [@media(pointer:coarse)]:min-h-11'
       />
     ) : (
       <Line key={name} label={label}>

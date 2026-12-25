@@ -85,7 +85,7 @@ function Line({
     <Link
       to={to}
       className={cn(
-        'group grid min-h-9 items-center gap-x-3 gap-y-0.5 border-t border-hairline py-1.5 text-textColor first:border-t-0',
+        'group grid min-h-9 items-center [@media(pointer:coarse)]:min-h-11 gap-x-3 gap-y-0.5 border-t border-hairline py-1.5 text-textColor first:border-t-0',
         className,
       )}
     >
@@ -172,12 +172,22 @@ function MyTasks({ me, canAdd, className }: { me: string; canAdd: boolean; class
           <>
             {/* The whole list: my work, a board of my tasks across every board. */}
             {open.length > 0 && (
-              <Button variant='underline' size='xs' onClick={() => navigate(MY_WORK_PATH)}>
+              <Button
+                variant='underline'
+                size='xs'
+                className='[@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11'
+                onClick={() => navigate(MY_WORK_PATH)}
+              >
                 all {open.length}
               </Button>
             )}
             {canAdd && (
-              <AddDoor shape='inline' lowercase onClick={() => setAdding(true)}>
+              <AddDoor
+                shape='inline'
+                className='[@media(pointer:coarse)]:min-h-11'
+                lowercase
+                onClick={() => setAdding(true)}
+              >
                 task
               </AddDoor>
             )}
