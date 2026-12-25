@@ -1,7 +1,8 @@
+import { useSingleSubmit } from '../hooks/useSingleSubmit';
 import { ROUTES } from 'constants/routes';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, ConfirmationModal, Input } from 'ui';
+import { Button, Close, ConfirmationModal, Input } from 'ui';
 import { TaskFormValues } from '../api/types';
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { useCreateTask } from '../hooks/useTasks';
@@ -35,6 +36,7 @@ interface Props {
 
 export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
   const phone = useMediaQuery(PHONE_QUERY);
+  const touch = useMediaQuery('(pointer: coarse)');
   const navigate = useNavigate();
   const createTask = useCreateTask({ awaitRefresh: false });
   const [title, setTitle] = useState('');
@@ -62,7 +64,7 @@ export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
   const busy = createTask.isPending || fromTemplate.isPending;
   const canSubmit = !busy && (!!title.trim() || !!template) && !!boardId;
 
-  const submit = async () => {
+  const submit = useSingleSubmit(async () => {
     if (!canSubmit) return;
     if (template) {
       try {
@@ -93,7 +95,7 @@ export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
     } catch {
       /* тост показывает мутация; окно остаётся открытым */
     }
-  };
+  });
 
   const links = taskLinks(initial);
 
@@ -103,6 +105,7 @@ export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
       onOpenChange={onOpenChange}
       onConfirm={submit}
       title='new task'
+      preventOutsideDismiss={touch && (!!title.trim() || !!template)}
       hideHeader
       hideActions
       onOpenAutoFocus={(e) => {
@@ -113,6 +116,12 @@ export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
       width='md'
     >
       <div className='-m-2.5 flex min-w-0 flex-col lg:w-xl'>
+        <Close
+          type='button'
+          aria-label='cancel new task'
+          className='hidden self-end [@media(pointer:coarse)]:inline-flex'
+          onClick={() => onOpenChange(false)}
+        />
         <div className='flex min-w-0 items-stretch max-lg:flex-col lg:min-h-13'>
           <div className='flex shrink-0 items-center border-hairline px-3 max-lg:border-b lg:border-r'>
             <BoardPick phone={phone} value={boardId} onChange={setBoardId} quiet />

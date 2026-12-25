@@ -164,10 +164,10 @@ export function CadWorkbenchFittingToolbarV1({
         </div>
       )}
       <div
-        className={`pointer-events-none absolute right-2 left-2 flex flex-col items-end gap-1 [&>*]:pointer-events-auto ${clearBottomDock ? 'bottom-12' : 'bottom-2'}`}
+        className={`pointer-events-none absolute right-2 left-2 flex flex-col items-end gap-1 [&>*]:pointer-events-auto ${clearBottomDock ? 'bottom-[var(--cad-dock,3rem)]' : 'bottom-2'}`}
       >
         {selectionActions}
-        <div className='flex flex-wrap items-center justify-end gap-1 border border-borderColor bg-bgColor px-2 py-1'>
+        <div className='flex flex-wrap items-stretch justify-end gap-1 border border-borderColor bg-bgColor px-2 py-1 [&>button]:min-h-8 [@media(pointer:coarse)]:[&>button]:min-h-11 [@media(pointer:coarse)]:[&>button]:min-w-11'>
           {children}
           {settings}
         </div>

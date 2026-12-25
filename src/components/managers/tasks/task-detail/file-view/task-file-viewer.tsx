@@ -1,8 +1,10 @@
 import * as Dialog from '@radix-ui/react-dialog';
+import { ViewerShell } from 'components/managers/files/components/viewer-shell';
 import type { LibraryFile } from 'api/proto-http/admin';
 import { formatBytes } from 'components/managers/files/utils/format';
 import { usePasteFiles } from 'components/managers/media/utils/usePasteFiles';
-import type { ReactNode } from 'react';
+import { useEffect } from 'react';
+import type { SheetEditorSource } from './sheet-source';
 import { Button, Text, Toolbar, ToolbarSpacer } from 'ui';
 import { useTaskFileContent } from '../../hooks/useTasks';
 import { FileContentViewer } from './file-content-viewer';
@@ -26,47 +28,14 @@ export function TaskFileViewer({
   usePasteFiles({ claims: true, accepts: false, accept: 'any' }, () => {});
   const view = taskFileViewOf(file.fileName, file.contentType);
   return view === 'sheet' || view === 'delimited' ? (
-    <SheetViewer taskId={taskId} file={file} onClose={onClose} />
+    <TaskSheetViewer taskId={taskId} file={file} onClose={onClose} />
   ) : (
     <PlainViewer taskId={taskId} file={file} onClose={onClose} />
   );
 }
 
-function ViewerShell({
-  name,
-  onEscape,
-  onClose,
-  children,
-}: {
-  name: string;
-  onEscape?: (event: KeyboardEvent) => void;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Dialog.Root
-      open
-      onOpenChange={(o) => {
-        if (!o) onClose();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className='files-reader-overlay fixed inset-0 z-[var(--z-modal)] bg-overlay' />
-        <Dialog.Content
-          onEscapeKeyDown={onEscape}
-          className='files-reader-content fixed inset-0 z-[var(--z-modal)] flex flex-col gap-2.5 bg-pageBg p-2.5 focus:outline-none'
-        >
-          <Dialog.Title className='sr-only'>{name}</Dialog.Title>
-          <Dialog.Description className='sr-only'>attached file</Dialog.Description>
-          {children}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
-}
-
 /** Таблица: общая правка с описанием задачи. */
-function SheetViewer({
+function TaskSheetViewer({
   taskId,
   file,
   onClose,
@@ -76,12 +45,32 @@ function SheetViewer({
   onClose: () => void;
 }) {
   const source = useTaskSheetSource(taskId, file);
+  return <SheetViewer file={file} where='full' source={source} onClose={onClose} />;
+}
+
+export function SheetViewer({
+  file,
+  source,
+  where,
+  onClose,
+}: {
+  file: LibraryFile;
+  source: SheetEditorSource;
+  where: 'full' | 'library-full';
+  onClose: () => void;
+}) {
   const editor = useSheetEditor(file, source, onClose);
   const key = source.sessionKey;
+  const library = where === 'library-full';
+  const { canEdit, session, startEdit } = editor;
+  useEffect(() => {
+    if (library && canEdit && !session.editing) startEdit();
+  }, [library, canEdit, session.editing, startEdit]);
   return (
     <ViewerShell
       name={file.fileName ?? 'file'}
-      onClose={onClose}
+      description={library ? 'library file' : 'attached file'}
+      onClose={editor.requestClose}
       onEscape={(event) => {
         // Radix слушает клавишу на документе раньше поля ввода. Esc в ячейке возвращает ячейку,
         // а просмотр закрывается только дверью с вопросом про несохранённое.
@@ -89,7 +78,7 @@ function SheetViewer({
         if (!useSheetSessions.getState().sessions[key]?.active) editor.requestClose();
       }}
     >
-      <SheetView file={file} editor={editor} where='full' />
+      <SheetView file={file} editor={editor} where={where} />
     </ViewerShell>
   );
 }
@@ -110,7 +99,7 @@ function PlainViewer({
   );
 
   return (
-    <ViewerShell name={name} onClose={onClose}>
+    <ViewerShell name={name} description='attached file' onClose={onClose}>
       <FileContentViewer
         file={file}
         content={data?.content}

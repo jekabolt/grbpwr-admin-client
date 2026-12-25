@@ -14,13 +14,14 @@ export function hitTestNotchOutline(
   fixture: ShirtFixture,
   displayed: NotchDisplayOutline,
   snap: boolean,
+  tolerance?: number,
 ) {
   const outlines = (target: SVGGElement) => {
     const piece = fixture.pieces.find(({ pieceId }) => pieceId === target.dataset.cadZeroConnectPiece);
     if (!piece) return [];
     return [{ id: piece.pieceId, points: displayed(piece.pieceId) ?? piece.contours[0].vertices.map(({ pointMm }) => pointMm) }];
   };
-  const found = hitTestAddPoint(event, fixture, [], { corners: snap, midpoints: snap, contours: outlines });
+  const found = hitTestAddPoint(event, fixture, [], { corners: snap, midpoints: snap, contours: outlines, tolerance });
   if (!found || !displayed(found.hit.piece.pieceId)) return found;
   const hit = found.hit;
   const ring = hit.piece.contours[0].vertices.map(({ pointMm }) => pointMm);

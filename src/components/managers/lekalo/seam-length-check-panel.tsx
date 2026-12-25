@@ -511,7 +511,7 @@ export function SeamLengthCheckPanel({
               <FitPatternIcon />
             </Button>
           )}
-          <Close type='button' size='sm' aria-label='Close sewing length check' onClick={onClose} />
+          <Close type='button' aria-label='Close sewing length check' onClick={onClose} />
         </div>
       </header>
       <div className='flex min-h-0 flex-1 text-micro'>

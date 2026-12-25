@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Close } from 'ui';
-import { CanvasBottomPanel, canvasPanelBodyClass } from './canvas-bottom-panel';
+import { CanvasBottomPanel, canvasPanelBodyClass, canvasPanelHeaderClass } from './canvas-bottom-panel';
 import type { checkShirtSize, ShirtSizeRangeEdits } from './size-range';
 
 export type SizeRangeRow = {
@@ -70,12 +70,12 @@ export function SizeRangePanel({ rows, baseSize, saved, initial, ready, preview,
       event.preventDefault();
       if (valid && !preview) onPreview(changes, shareValue);
     }}>
-      <header className='flex min-h-9 shrink-0 items-center justify-between gap-2 border-b border-hairline px-3 pb-1.5'>
+      <header className={canvasPanelHeaderClass}>
         <div className='flex min-w-0 flex-wrap items-baseline gap-x-2'>
           <h2 className='text-small font-semibold'>Size range</h2>
           <span className='text-micro text-labelColor'>Base {baseSize}</span>
         </div>
-        <Close type='button' size='sm' className='min-h-7 min-w-7' aria-label='Close size range' onClick={onClose} />
+        <Close type='button' aria-label='Close size range' onClick={onClose} />
       </header>
       <div className={canvasPanelBodyClass + ' grid content-start gap-3 px-3 py-2 text-micro @min-[46rem]/sizes:grid-cols-2'}>
         <section className='grid min-w-0 content-start gap-2' aria-label='Adjust half chest across sizes'>

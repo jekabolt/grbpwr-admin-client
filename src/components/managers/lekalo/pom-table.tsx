@@ -47,9 +47,9 @@ type TableProps = {
   onImport: (rows: readonly ShirtPom[], sizes: readonly string[]) => void;
 };
 
-const fieldClass = 'grid min-w-0 gap-1';
-const selectClass = 'min-h-7 min-w-0 border border-borderColor bg-bgColor px-1 text-textColor';
-const menuItem = 'min-h-8 w-full justify-start px-2 text-left';
+const fieldClass = 'grid min-w-0 gap-1 [overflow-wrap:anywhere] [@media(pointer:coarse)]:[&_input]:min-h-11';
+const selectClass = 'min-h-7 [@media(pointer:coarse)]:min-h-11 min-w-0 border border-borderColor bg-bgColor px-1 text-textColor';
+const menuItem = 'min-h-8 [@media(pointer:coarse)]:min-h-11 w-full justify-start px-2 text-left';
 
 export function ShirtPomTable({
   rows,
@@ -281,7 +281,7 @@ export function ShirtPomTable({
   return (
     <section ref={section} aria-label='Points of measure' className='space-y-2'>
       <div role='group' aria-label='Measurement sheet actions'
-        className='flex flex-wrap items-center justify-between gap-2 border-b border-hairline py-1.5'>
+        className='[@media(pointer:coarse)]:[&_button]:min-h-11 flex flex-wrap items-center justify-between gap-2 border-b border-hairline py-1.5'>
         <GenericPopover title='Add measurement' contentProps={{ 'aria-label': 'Add measurement' }} noTail open={addMenu} onOpenChange={setAddMenu}
           triggerRef={addTrigger}
           triggerProps={{ className: 'min-h-8 border border-textColor bg-textColor px-2 text-control font-bold text-bgColor' }}
@@ -414,7 +414,7 @@ export function ShirtPomTable({
         </GenericPopover>
       </div>
       {creating && (
-        <form aria-label='New measurement specification' className='grid gap-2 border-b border-hairline py-2'
+        <form aria-label='New measurement specification' className='[@media(pointer:coarse)]:[&_button]:min-h-11 grid gap-2 border-b border-hairline py-2'
           onSubmit={(event) => {
             event.preventDefault();
             const fields = new FormData(event.currentTarget);
@@ -444,10 +444,10 @@ export function ShirtPomTable({
           }}>
           <div className='grid grid-cols-[minmax(0,1fr)_6.5rem] gap-2'>
             <label className={fieldClass}>Name
-              <Input name='name' required maxLength={90} autoFocus />
+              <Input name='name' className='w-full min-w-0' required maxLength={90} autoFocus />
             </label>
             <label className={fieldClass}>{base} ({unit})
-              <Input name='sample' type='number' min={0} step='any' />
+              <Input name='sample' className='w-full min-w-0' type='number' inputMode='decimal' min={0} max={100_000 / ratio} step='any' />
             </label>
           </div>
           <div className='flex gap-2'>
@@ -553,9 +553,9 @@ export function ShirtPomTable({
         />
         {(columnOverflow.left || columnOverflow.right) && (
           <div className='flex items-center gap-1' aria-label='Measurement columns'>
-            {columnOverflow.left && <button type='button' className='min-h-7 min-w-6 text-micro text-labelColor hover:text-textColor'
+            {columnOverflow.left && <button type='button' className='min-h-7 min-w-6 text-micro text-labelColor hover:text-textColor [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11'
               aria-label='Previous measurement columns' onClick={() => pageColumns(-1)}>←</button>}
-            {columnOverflow.right && <button type='button' className='min-h-7 whitespace-nowrap text-micro text-labelColor hover:underline'
+            {columnOverflow.right && <button type='button' className='min-h-7 whitespace-nowrap text-micro text-labelColor hover:underline [@media(pointer:coarse)]:min-h-11'
               aria-label='Show more measurement columns' onClick={() => pageColumns(1)}>
               {columnOverflow.left ? '→' : 'More columns →'}
             </button>}
@@ -580,7 +580,7 @@ export function ShirtPomTable({
           onBlurCapture={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusColumn(undefined);
           }}>
-        <DataTable className='[&_td]:align-middle [&_td]:py-1.5 [&_[data-column-highlighted]]:bg-highlightColor/8 [&_th[data-column-highlighted]]:text-highlightColor [&_tr:hover>td[data-column-highlighted]]:bg-highlightColor/18 [&_tr:focus-within>td[data-column-highlighted]]:bg-highlightColor/18'>
+        <DataTable className='[&_td]:align-middle [&_td]:py-1.5 [@media(pointer:coarse)]:[&_[data-measurement-column]]:px-0.5 [&_[data-column-highlighted]]:bg-highlightColor/8 [&_th[data-column-highlighted]]:text-highlightColor [&_tr:hover>td[data-column-highlighted]]:bg-highlightColor/18 [&_tr:focus-within>td[data-column-highlighted]]:bg-highlightColor/18'>
           <thead>
             <tr>
               <th scope='col' data-align='left' className='sticky left-0 z-10 bg-bgColor'>
@@ -766,21 +766,24 @@ function MeasurementNumberCell({ label, display, value, ratio, change }: {
   change: (value: number | undefined) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  // Keep the column stable when a compact value becomes an editable number.
+  const metrics = 'h-7 px-1 text-right tabular-nums [@media(pointer:coarse)]:h-11 ' +
+    (display.length > 6 ? 'w-28' : display.length > 4 ? 'w-20' : 'w-14');
   const numberButton = useRef<HTMLButtonElement>(null);
   const abort = useRef(false);
   if (!editing) {
-    return <button type='button' ref={numberButton} className='min-h-7 min-w-9 rounded-sm px-1 text-right tabular-nums hover:underline'
+    return <button type='button' ref={numberButton} className={metrics + ' hover:underline'}
       aria-label={`Edit ${label}: ${display}`} title={`Edit ${label}`}
       onClick={() => { abort.current = false; setEditing(true); }}>{display}</button>;
   }
   return <Input type='number' inputMode='decimal' step='any' min={0} max={100_000 / ratio}
     defaultValue={value === undefined ? '' : Number((value / ratio).toFixed(8))}
     placeholder={display === '—' ? undefined : display} aria-label={label} autoFocus
-    className='h-7 w-[5rem] min-w-0 px-1 text-right tabular-nums'
+    className={metrics}
     onBlur={(event: FocusEvent<HTMLInputElement>) => {
       const input = event.currentTarget;
       const next = input.value ? input.valueAsNumber * ratio : undefined;
-      if (!abort.current && input.validity.valid && next !== value) change(next);
+      if (!abort.current && input.validity.valid && input.value !== input.defaultValue && next !== value) change(next);
       setEditing(false);
     }}
     onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {

@@ -130,7 +130,7 @@ function TreeNode({
     <div>
       <div
         {...handlers}
-        className={`flex h-7 min-w-0 items-center pr-2.5 ${
+        className={`flex h-7 [@media(pointer:coarse)]:h-11 min-w-0 items-center pr-2.5 ${
           selected ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg'
         } ${over ? 'outline outline-2 outline-textColor' : ''}`}
       >
@@ -139,7 +139,7 @@ function TreeNode({
             variant='default'
             aria-label={`${expanded ? 'close' : 'open'} ${node.name}`}
             aria-expanded={expanded}
-            className='flex size-7 shrink-0 items-center justify-center border-0 p-0 text-inherit'
+            className='flex size-7 [@media(pointer:coarse)]:size-11 shrink-0 items-center justify-center border-0 p-0 text-inherit'
             onClick={() => onToggle(node.id)}
           >
             <span aria-hidden className='text-control leading-none'>
@@ -147,11 +147,11 @@ function TreeNode({
             </span>
           </Button>
         ) : (
-          <span aria-hidden className='block size-7 shrink-0' />
+          <span aria-hidden className='block size-7 [@media(pointer:coarse)]:size-11 shrink-0' />
         )}
         <Button
           variant='default'
-          className='flex h-7 min-w-0 flex-1 items-center border-0 p-0 text-left text-inherit normal-case'
+          className='flex h-7 [@media(pointer:coarse)]:h-11 min-w-0 flex-1 items-center border-0 p-0 text-left text-inherit normal-case'
           onClick={() => onGo(node.id)}
         >
           <span className='min-w-0 flex-1 truncate'>
@@ -236,7 +236,7 @@ export function FolderTree({
     >
       <div
         {...rootDrop.handlers}
-        className={`flex h-7 min-w-0 items-center pr-2.5 ${
+        className={`flex h-7 [@media(pointer:coarse)]:h-11 min-w-0 items-center pr-2.5 ${
           current === 'all' ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg'
         } ${rootDrop.over ? 'outline outline-2 outline-textColor' : ''}`}
       >
@@ -244,7 +244,7 @@ export function FolderTree({
           variant='default'
           aria-label={`${rootOpen ? 'close' : 'open'} library`}
           aria-expanded={rootOpen}
-          className='flex size-7 shrink-0 items-center justify-center border-0 p-0 text-inherit'
+          className='flex size-7 [@media(pointer:coarse)]:size-11 shrink-0 items-center justify-center border-0 p-0 text-inherit'
           onClick={() => toggle(0)}
         >
           <span aria-hidden className='text-control leading-none'>
@@ -253,7 +253,7 @@ export function FolderTree({
         </Button>
         <Button
           variant='default'
-          className='flex h-7 min-w-0 flex-1 items-center border-0 p-0 text-left text-inherit normal-case'
+          className='flex h-7 [@media(pointer:coarse)]:h-11 min-w-0 flex-1 items-center border-0 p-0 text-left text-inherit normal-case'
           onClick={() => onGo('all')}
         >
           <Text component='span' className='truncate text-inherit'>
@@ -265,14 +265,14 @@ export function FolderTree({
         <div className='pl-3.5'>
           <div
             {...unfiledDrop.handlers}
-            className={`flex h-7 min-w-0 items-center pr-2.5 ${
+            className={`flex h-7 [@media(pointer:coarse)]:h-11 min-w-0 items-center pr-2.5 ${
               current === 'unfiled' ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg'
             } ${unfiledDrop.over ? 'outline outline-2 outline-textColor' : ''}`}
           >
-            <span aria-hidden className='block size-7 shrink-0' />
+            <span aria-hidden className='block size-7 [@media(pointer:coarse)]:size-11 shrink-0' />
             <Button
               variant='default'
-              className='flex h-7 min-w-0 flex-1 items-center border-0 p-0 text-left text-inherit normal-case'
+              className='flex h-7 [@media(pointer:coarse)]:h-11 min-w-0 flex-1 items-center border-0 p-0 text-left text-inherit normal-case'
               onClick={() => onGo('unfiled')}
             >
               <Text component='span' className='truncate text-inherit'>

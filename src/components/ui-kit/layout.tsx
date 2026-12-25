@@ -61,8 +61,9 @@ function SectionDemo() {
 function SectionHeaderDemo() {
   return (
     <div className='flex flex-col gap-stack'>
-      <SectionHeader title='samples' question='what is late' />
+      <SectionHeader className='mb-0' title='samples' question='what is late' />
       <SectionHeader
+        className='mb-0'
         title='runs'
         action={
           <>
@@ -72,7 +73,7 @@ function SectionHeaderDemo() {
           </>
         }
       />
-      <SectionHeader title='fittings' action={<HeaderNext label='fit 2' />} />
+      <SectionHeader className='mb-0' title='fittings' action={<HeaderNext label='fit 2' />} />
     </div>
   );
 }

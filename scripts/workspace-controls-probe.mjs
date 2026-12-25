@@ -1,0 +1,448 @@
+// Run after yarn build: node scripts/workspace-controls-probe.mjs
+// Test the shipped components with a local form, no remote writes.
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, webkit } from '@playwright/test';
+import { build } from './probe-esbuild.mjs';
+
+const css = readdirSync('dist/assets')
+  .filter((name) => /^index-.*\.css$/.test(name))
+  .map((name) => readFileSync('dist/assets/' + name, 'utf8'))
+  .join('\n');
+assert.ok(css, 'Run yarn build before testing the controls');
+const { outputFiles } = await build({
+  stdin: {
+    resolveDir: process.cwd(),
+    loader: 'tsx',
+    contents: `
+    import {createRoot} from 'react-dom/client';
+    import {useState} from 'react';
+    import {MemoryRouter} from 'react-router-dom';
+    import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+    import {FormProvider,useForm} from 'react-hook-form';
+    import {EntryPage} from 'components/public-site/entry-page';
+    import {useCamera} from 'components/managers/whiteboards/editor/use-camera';
+    import {useRef} from 'react';
+    import {FilePicker} from 'components/managers/tasks/components/file-attachments';
+    import {BoardNameField} from 'components/managers/tasks/components/board-name-field';
+    import {ShirtPomTable} from 'components/managers/lekalo/pom-table';
+    import {PhotoStage} from 'components/managers/fitting/components/photo-stage';
+    import {EditRowItem} from 'components/managers/fitting/components/edit-row';
+    import {FittingWorkspaceContext} from 'components/managers/fitting/components/workspace';
+    import {ShirtMannequinSettingsMenu,defaultStageSettings} from 'components/managers/lekalo/stage-settings';
+    import {PatternImportDxfPhaseECadWorkbenchSplitShellV1 as Shell} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-split-shell-v1';
+    import {Button,SectionHeader,ToggleSwitch} from 'ui';
+    import {ShirtStageSettingsMenu} from 'components/managers/lekalo/stage-settings';
+    import {CadWorkbenchFittingToolbarV1 as FittingBar} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-fitting-toolbar-v1';
+    import {SheetForm,SheetRow,SheetInput,SheetFoot,SheetSubmit,SheetLink,AgreeRow} from 'components/auth/sheet';
+    import {AddressField} from 'components/auth/address';
+    const noop=()=>{};
+    const mediaUrl='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="430" height="230"></svg>');
+    const mediaById=new Map([1,2].map(id=>[id,{id,media:{fullSize:{mediaUrl}}}]));
+    import {useNotchMarkTool} from 'components/managers/lekalo/notch-mark-tool';
+    import {ShirtGradeLengthPanel} from 'components/managers/lekalo/grade-length-panel';
+    import {CollarUnitPanel} from 'components/managers/lekalo/collar-unit-panel';
+    function Grades(){
+      const edge={kind:'outline',key:'4',label:'Edge 4',mm:300};
+      const rows=['34','36','38','40','42','44','46','48'].map((size,i)=>({size,mm:300+i}));
+      return <div style={{height:730}}>
+        <ShirtGradeLengthPanel baseSize="36" pieces={[{id:'front',label:'FRONT'}]} pieceId="front" edges={[edge]} edge={edge}
+          rows={rows} color={()=>"black"} height={42} display="length" onHeight={noop} onPiece={noop} onEdge={noop}
+          onPreview={size=>window.gradeAction=size} onDisplay={noop} onFit={()=>window.gradeAction='fit'} onClose={()=>window.gradeAction='close'} />
+      </div>
+    }
+    function Notch(){
+      const [marks,setMarks]=useState([]);
+      const vertices=[[0,0],[100,0],[100,100],[0,100]].map(([x,y],i)=>({pointMm:{x,y},vertexId:String(i),normalizedArc:i/4}));
+      const piece={pieceId:'front',contours:[{vertices}],cameraMm:{minX:0,maxX:100,minY:0,maxY:100}};
+      const tool=useNotchMarkTool({pieces:[piece],seams:[]},marks,setMarks,noop,noop,noop);
+      return <div>
+        <button onClick={()=>tool.begin('notch')}>Start notch</button>
+        <div onPointerDown={tool.pick}>
+          <svg width="240" height="240" data-sheet-viewport="">
+            <g data-cad-zero-connect-piece="front" transform="translate(60,160)"><rect y="-100" width="100" height="100"/></g>
+          </svg>
+        </div>
+        <output data-notches={marks.length} data-top={String(tool.dockAtTop)} />
+        {tool.controls}
+      </div>
+    }
+    function Camera(){
+      const viewport = useRef(null);
+      const [x,setX]=useState(-5000);
+      const {camera}=useCamera(viewport,{x,y:-3000,width:150,height:150},null,true);
+      return <div id="camera" ref={viewport} style={{width:300,height:300}} data-x={camera.x} data-y={camera.y}
+        data-zoom={camera.zoom} data-object={x} onClick={()=>setX(5000)} />;
+    }
+    function Photos({count}){
+      const ids=count===1?[1]:[1,2];
+      const form=useForm({defaultValues:{mediaIds:ids,callouts:[{mediaId:1,kind:'pin',number:1,note:'Keep'}]}});
+      const [currentMediaId,setCurrentMediaId]=useState(1);
+      const [hotNumber,setHotNumber]=useState(null);
+      const [pendingMark,setPendingMark]=useState(null);
+      const [note,setNote]=useState('Edit');
+      window.photoForm=form;
+      return <FormProvider {...form}><FittingWorkspaceContext.Provider value={{
+        mediaById,currentMediaId,setCurrentMediaId,changeRequests:[],hotNumber,setHotNumber,saveNow:noop,pendingMark,setPendingMark
+      }}>
+        <output data-photo={currentMediaId} data-pending={pendingMark?.kind||''} />
+        <EditRowItem row={{number:1,note,target:'',status:'open'}} onNote={async value=>{setNote(value);return true}} onHover={noop} onResolved={noop} />
+        <PhotoStage/>
+      </FittingWorkspaceContext.Provider></FormProvider>
+    }
+    const root=createRoot(document.getElementById('root'));
+    const qc=new QueryClient({defaultOptions:{queries:{enabled:false}}});
+    window.show=mode=>root.render(<MemoryRouter><QueryClientProvider client={qc}>
+      {mode==='view'?<div style={{height:'90vh'}}><Shell compactFittingLayout workspaceControlsAtBottom fixedWorkspaceControls defaultViewMode='mannequin-only'
+        mannequin={<FittingBar clearBottomDock tool="select" settings={
+          <ShirtStageSettingsMenu settings={defaultStageSettings} update={noop} showStage onShowStage={noop}/>
+        }><Button variant="main" size="xs">Play</Button></FittingBar>}
+        workspaceViewAction={<><Button variant="secondary" size="xs">Techpack</Button>
+          <ShirtMannequinSettingsMenu settings={defaultStageSettings} update={noop} showBody onShowBody={noop}/></>}
+        /></div>:typeof mode==='number'?<Photos key={mode} count={mode}/>:
+        mode==='attachments'?<FilePicker selected={Array.from({length:65},(_,i)=>i+1)}
+          fileName={id=>'Ш'.repeat(100)+'-'+id+'.dxf'} mediaIds={[90,91,92,93]}
+          onDone={ids=>window.files=ids} onDoneMedia={ids=>window.media=ids} onClose={noop}/>:
+        mode==='blocked-collar'?<div style={{height:730}}>
+          <CollarUnitPanel neckline={[{mm:200}]} linked={false} blocker='Stand (marks)' onClear={noop} onPreview={noop} onApply={noop} onClose={noop}/>
+        </div>:
+        mode==='grades'?<Grades/>:
+        mode==='notch'?<Notch/>:
+        mode==='camera'?<Camera/>:
+        mode==='board'?<div id="testing-board" style={{width:270,maxWidth:'100%'}}>
+          <BoardNameField name="rename" takenTickers={new Set(['ABC'])} initial="QA" initialTicker="QA" onSubmit={(value,ticker)=>window.renamed=[value,ticker]} onCancel={noop}/>
+        </div>:
+        mode==='pom'?<div className="@container" style={{width:351,maxWidth:'100%'}}>
+          <ShirtPomTable rows={[{pom:{id:'qa',code:'1',name:'Front panel length',parts:[],specMm:{M:718}},values:[718]}]}
+            sizes={['M']} base='M' fitSize='M' unit='cm' grading={false} spec={{}} bodyRows={[]} demoRows={[]}
+            measured3D={new Map()} onShow={noop} onChange={noop} onGradingChange={noop}/>
+        </div>:
+        mode==='stack'?<div className='flex flex-col gap-gutter' id='stack'>
+          <SectionHeader className='mb-0' title='Tasks'/>
+          <ToggleSwitch label='Show on canvas' onCheckedChange={noop}/>
+        </div>:
+        <div className="lk-site"><EntryPage mode="new" firstWorkspace={mode==='first'}>
+          <SheetForm onSubmit={noop}>
+            <SheetRow label='name' htmlFor='team'><SheetInput name='team' placeholder='ostra' /></SheetRow>
+            <SheetRow label='address' htmlFor='address'>
+              <AddressField check={{slug:'',word:mode==='invalid'?'taken':'',status:mode==='invalid'?'taken':'empty'}} onChange={noop}/>
+            </SheetRow>
+            <SheetFoot left={mode==='first'?<AgreeRow checked={false} onChange={noop}/>:<SheetLink onClick={noop}>cancel</SheetLink>}>
+              <SheetSubmit disabled>continue</SheetSubmit>
+            </SheetFoot>
+          </SheetForm>
+        </EntryPage></div>}
+    </QueryClientProvider></MemoryRouter>);
+    window.show('view');
+  `,
+  },
+  bundle: true,
+  write: false,
+  jsx: 'automatic',
+  nodePaths: [resolve('src')],
+  alias: { '@': resolve('src') },
+  define: {
+    'process.env.NODE_ENV': '"production"',
+    'import.meta.env': '{}',
+    'import.meta.url': 'location.href',
+  },
+  loader: { '.css': 'empty', '.svg': 'text', '.png': 'dataurl' },
+});
+for (const engine of [webkit, chromium]) {
+  const browser = await engine.launch();
+  try {
+    for (const [width, hasTouch] of [
+      [1376, true],
+      [1032, true],
+      [375, true],
+      [320, true],
+      [1280, false],
+    ]) {
+      const p = await browser.newPage({ viewport: { width, height: 900 }, hasTouch });
+      const errors = [];
+      p.on('pageerror', (err) => {
+        errors.push(err.message);
+        console.error(err.message.slice(0, 200));
+      });
+      p.setDefaultTimeout(5000);
+      await p.route('**/*', (r) =>
+        r.request().isNavigationRequest()
+          ? r.fulfill({
+              contentType: 'text/html',
+              body: '<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div>',
+            })
+          : r.abort(),
+      );
+      await p.goto('https://workspace.test/');
+      await p.addStyleTag({ content: css });
+      for (const file of ['site', 'public-pages'])
+        await p.addStyleTag({ path: 'src/components/public-site/' + file + '.css' });
+      await p.addScriptTag({ content: outputFiles[0].text });
+      const group = p.locator('[aria-label="Workspace view"]');
+      await group.waitFor();
+      const sizes = await group.locator(':scope > *').evaluateAll((nodes) =>
+        nodes.map((e) => {
+          const { height, width, x, right, y } = e.getBoundingClientRect(),
+            s = getComputedStyle(e);
+          return {
+            height,
+            width,
+            x,
+            right,
+            y,
+            style: [s.fontSize, s.lineHeight, s.textTransform, s.padding].join('/'),
+          };
+        }),
+      );
+      console.log(engine.name(), width, sizes.map((s) => s.width + 'x' + s.height).join(' '));
+      assert.equal(sizes.length, 5);
+      assert.equal(new Set(sizes.map((s) => s.style)).size, 1, JSON.stringify(sizes));
+      assert.equal(new Set(sizes.map((s) => s.height)).size, 1);
+      if (width >= 375) assert.equal(new Set(sizes.map((s) => s.y)).size, 1);
+      for (const s of sizes) {
+        assert.ok(s.x >= 0 && s.right <= width && s.height >= (hasTouch ? 44 : 24));
+        if (hasTouch) assert.ok(s.width >= 44);
+      }
+      const activate = (e) => (hasTouch ? e.tap() : e.click());
+      await p.waitForFunction(() => {
+        const bar = document.querySelector('[data-fixed-workspace-controls]');
+        const shell = document.querySelector('[data-cad-workbench-split-shell-v1]');
+        return parseFloat(shell.style.getPropertyValue('--cad-dock')) >= bar.offsetHeight + 16;
+      });
+      const stage = p.getByText('Stage', { exact: true });
+      const fitting = await stage.boundingBox();
+      const dock = await group.boundingBox();
+      assert.ok(fitting.y + fitting.height <= dock.y - 4);
+      if (hasTouch) assert.ok(fitting.height >= 44);
+      await activate(stage);
+      await p.getByText('Background', { exact: true }).waitFor();
+      await p.keyboard.press('Escape');
+      await activate(group.getByText('Mannequin', { exact: true }));
+      await p.getByText('Edit pose', { exact: true }).waitFor();
+      await p.keyboard.press('Escape');
+      await p.evaluate(() => window.show('existing'));
+      await p.locator('#lk-entry-title').waitFor();
+      assert.equal(await p.locator('main a[href="/"]').count(), 0);
+      const layout = await p.evaluate(() => {
+        const rect = (s) => document.querySelector(s).getBoundingClientRect();
+        const address = rect('.lk-address-field');
+        return [
+          rect('#team').height,
+          address.height,
+          rect('.lk-sheet-foot > button').height,
+          rect('button[type=submit]').height,
+          rect('#address-status').height,
+          rect('.lk-sheet-foot').top - address.bottom,
+          document.documentElement.scrollWidth,
+        ];
+      });
+      assert.deepEqual(layout, [45, 45, 45, 45, 0, 12, width]);
+      await p.evaluate(() => window.show('invalid'));
+      await p.getByText('taken', { exact: true }).waitFor();
+      await p.evaluate(() => window.show('first'));
+      await p.locator('main a[href="/me"]').waitFor();
+      assert.equal(await p.locator('#address-status').evaluate((e) => e.offsetHeight), 0);
+      assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
+      await p.evaluate(() => window.show('stack'));
+      await p.locator('#stack').waitFor();
+      const [distance, rowHeight] = await p.locator('#stack').evaluate((e) => {
+        const [head, toggle] = [...e.children].map((c) => c.getBoundingClientRect());
+        return [toggle.top - head.bottom, toggle.height];
+      });
+      assert.equal(distance, 24);
+      if (hasTouch) assert.ok(rowHeight >= 44);
+      await p.evaluate(() => window.show('camera'));
+      const camera = p.locator('#camera');
+      await camera.waitFor();
+      const position = await camera.evaluate((e) => [+e.dataset.x, +e.dataset.y, +e.dataset.zoom]);
+      assert.ok(
+        Math.abs(position[0] + 150 / position[2] + 4925) < 1 &&
+          Math.abs(position[1] + 150 / position[2] + 2925) < 1,
+        JSON.stringify(position),
+      );
+      await activate(camera);
+      await p.locator('#camera[data-object="5000"]').waitFor();
+      assert.equal(Number(await camera.getAttribute('data-x')), position[0]);
+      await p.evaluate(() => window.show('board'));
+      const boardName = p.getByLabel('board name', { exact: true });
+      await boardName.fill('Ш'.repeat(64));
+      const key = p.getByLabel('board key', { exact: true });
+      await key.fill('ABC');
+      await key.press('Enter');
+      assert.equal(await p.evaluate(() => window.renamed), undefined);
+      await key.fill('XYZ');
+      const boardControls = await p
+        .locator('#testing-board input,#testing-board button')
+        .evaluateAll((nodes) => nodes.map((e) => [e.offsetWidth, e.offsetHeight]));
+      if (hasTouch)
+        assert.ok(
+          boardControls.every(([w, h]) => w >= 44 && h >= 44),
+          JSON.stringify(boardControls),
+        );
+      await activate(p.getByLabel('save name', { exact: true }));
+      assert.deepEqual(await p.evaluate(() => window.renamed), ['Ш'.repeat(64), 'XYZ']);
+      await p.evaluate(() => window.show('blocked-collar'));
+      await p.getByRole('alert').filter({ hasText: 'Stand (marks)' }).waitFor();
+      assert.ok(await p.getByRole('spinbutton').isDisabled());
+      assert.ok(await p.getByRole('button', { name: 'Preview changes' }).isDisabled());
+      assert.ok(await p.getByRole('button', { name: 'Close collar unit' }).isEnabled());
+      await p.evaluate(() => window.show('grades'));
+      const fit = p.getByRole('button', { name: 'Fit piece' });
+      await fit.waitFor();
+      const fitBounds = await fit.boundingBox();
+      if (hasTouch) {
+        assert.ok(fitBounds.width >= 44 && fitBounds.height >= 44, JSON.stringify(fitBounds));
+        await fit.tap({ position: { x: fitBounds.width - 3, y: fitBounds.height / 2 } });
+      } else {
+        await fit.click({ position: { x: fitBounds.width - 3, y: fitBounds.height / 2 } });
+      }
+      assert.equal(await p.evaluate(() => window.gradeAction), 'fit');
+      await activate(p.getByRole('button', { name: 'Preview 48 on pattern' }));
+      assert.equal(await p.evaluate(() => window.gradeAction), '48');
+      await activate(p.getByRole('button', { name: 'Close graded lengths' }));
+      assert.equal(await p.evaluate(() => window.gradeAction), 'close');
+      await p.evaluate(() => window.show('notch'));
+      await activate(p.getByText('Start notch'));
+      const sheet = p.locator('svg[data-sheet-viewport]');
+      const hitEdge = (gap) => {
+        const position = { x: 60 - gap, y: 101 };
+        return hasTouch ? sheet.tap({ position }) : sheet.click({ position });
+      };
+      await hitEdge(20);
+      await p.locator('[data-notches="0"]').waitFor({ state: 'attached' });
+      await hitEdge(12);
+      if (!hasTouch) {
+        assert.equal(await p.locator('[data-notches]').getAttribute('data-notches'), '0');
+        await hitEdge(6);
+      }
+      await p.locator('[data-notches="1"]').waitFor({ state: 'attached' });
+      await activate(p.getByText('Move panel down'));
+      await p.locator('[data-top="false"][data-notches="1"]').waitFor({ state: 'attached' });
+      await activate(p.getByText('Move panel up'));
+      await p.locator('[data-top="true"][data-notches="1"]').waitFor({ state: 'attached' });
+      await p.evaluate(() => window.show('pom'));
+      const minus = p.locator('td[data-measurement-column="@minus"]');
+      await minus.waitFor();
+      const columns = () =>
+        p
+          .locator('td[data-measurement-column]')
+          .evaluateAll((nodes) => nodes.map((e) => e.offsetWidth));
+      const before = await columns();
+      const minusButton = minus.locator('button');
+      await minusButton.evaluate((e) => e.scrollIntoView({ block: 'nearest', inline: 'end' }));
+      await activate(minusButton);
+      await minus.locator('input').waitFor();
+      const field = await minus.locator('input').boundingBox();
+      if (hasTouch) assert.ok(field.width >= 44 && field.height >= 44);
+      assert.deepEqual(await columns(), before);
+      await p.keyboard.press('Escape');
+      await minusButton.waitFor();
+      assert.deepEqual(await columns(), before);
+      await activate(p.getByRole('button', { name: /Add measurement/i }).first());
+      await activate(p.getByText('Enter spec', { exact: true }));
+      const spec = p.locator('form[aria-label="New measurement specification"]');
+      await spec.waitFor();
+      const bounds = await spec.evaluate((e) => ({
+        overflow: e.scrollWidth - e.clientWidth,
+        controls: Array.from(e.querySelectorAll('input,button')).map((c) => [
+          c.offsetWidth,
+          c.offsetHeight,
+        ]),
+      }));
+      assert.ok(bounds.overflow <= 1, JSON.stringify(bounds));
+      if (hasTouch)
+        for (const [w, h] of bounds.controls) assert.ok(w >= 44 && h >= 44, JSON.stringify(bounds));
+      await p.evaluate(() => window.show(2));
+      const modes = p.locator('[aria-label="drawing tool"] [role=radio]');
+      await modes.first().waitFor();
+      if (hasTouch) {
+        const boxes = await p
+          .locator('[data-edit-row] button,[aria-label="drawing tool"] [role=radio]')
+          .evaluateAll((nodes) => nodes.map((e) => [e.offsetWidth, e.offsetHeight]));
+        assert.ok(
+          boxes.every(([w, h]) => w >= 44 && h >= 44),
+          JSON.stringify(boxes),
+        );
+      }
+      if (width === 1376) {
+        const row = p.locator('[data-edit-row]');
+        await activate(row.getByText('Edit note', { exact: true }));
+        await row.locator('textarea').fill('Adjusted');
+        await activate(row.getByText('Save', { exact: true }));
+        await row.getByText('Adjusted', { exact: true }).waitFor();
+        await activate(p.getByLabel('Select mark', { exact: true }));
+        await activate(p.getByRole('option').filter({ hasText: 'Keep' }));
+        await activate(p.getByText('Move pin', { exact: true }));
+        await activate(p.locator('img[alt="fitting photo"]'));
+        const marks = await p.evaluate(() => window.photoForm.getValues('callouts'));
+        assert.equal(marks.length, 1);
+        assert.ok(
+          Math.abs(Number(marks[0].posX) - 0.5) < 0.02 &&
+            Math.abs(Number(marks[0].posY) - 0.5) < 0.02,
+          JSON.stringify(marks),
+        );
+      }
+      for (const n of [1, 2, 3, 4, 5, 0]) {
+        const mode = modes.nth(n);
+        await activate(mode);
+        assert.equal(await mode.getAttribute('aria-checked'), 'true');
+        await activate(mode);
+        assert.equal(await mode.getAttribute('aria-checked'), 'false');
+      }
+      await activate(modes.first());
+      if (hasTouch && width === 1376 && engine === chromium) {
+        const session = await p.context().newCDPSession(p);
+        const touch = (type, ...touchPoints) =>
+          session.send('Input.dispatchTouchEvent', { type, touchPoints });
+        for (const count of [2, 1]) {
+          if (count === 1) {
+            await p.evaluate(() => window.show(1));
+            await p.locator('[aria-label="remove photo 2"]').waitFor({ state: 'detached' });
+          }
+          const photo = p.locator('img[alt="fitting photo"]');
+          const b = await photo.boundingBox();
+          const start = { x: b.x + b.width * 0.8, y: b.y + b.height / 2 };
+          for (const delay of [680, 0]) {
+            await touch('touchStart', start);
+            await touch('touchMove', { x: start.x - 130, y: start.y });
+            if (delay) await p.waitForTimeout(delay);
+            await touch('touchEnd');
+            await p
+              .locator(
+                'output[data-photo="' + (!delay && count === 2 ? 2 : 1) + '"][data-pending=""]',
+              )
+              .waitFor({ state: 'attached' });
+          }
+          await photo.tap();
+          await p.locator('output[data-pending=pin]').waitFor({ state: 'attached' });
+        }
+        await p.locator('[aria-label="remove photo 1"]').tap();
+        await p.getByText(/One note will stay/).waitFor();
+      }
+      if (width === 1032 || width === 375) {
+        await p.evaluate(() => window.show('attachments'));
+        const review = p.getByRole('button', { name: 'review selected (69)', exact: true });
+        await activate(review);
+        const remove = p.getByRole('button', { name: /Deselect /i });
+        assert.equal(await remove.count(), 69);
+        await activate(remove.last());
+        assert.equal(await remove.count(), 68);
+        const dialog = p.getByRole('dialog').last();
+        assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+        await activate(p.getByRole('button', { name: 'back to library', exact: true }));
+        await activate(p.getByRole('button', { name: 'review selected (68)', exact: true }));
+        await activate(p.getByRole('button', { name: 'update 68', exact: true }));
+        assert.deepEqual(
+          await p.evaluate(() => window.files),
+          Array.from({ length: 64 }, (_, i) => i + 1),
+        );
+        assert.deepEqual(await p.evaluate(() => window.media), [90, 91, 92, 93]);
+      }
+      assert.deepEqual(errors, []);
+      await p.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}

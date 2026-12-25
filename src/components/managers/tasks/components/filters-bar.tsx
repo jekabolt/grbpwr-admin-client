@@ -43,7 +43,7 @@ import { isBlocked } from '../utils/relations';
 
 /** Phone tap target: 44px tall below sm, desktop density from sm. */
 export const TAP = 'min-h-11 shrink-0 sm:min-h-0';
-const filterTap = 'min-h-11 shrink-0 sm:min-h-8';
+const filterTap = 'min-h-11 shrink-0 sm:[@media(pointer:fine)]:min-h-8';
 
 export interface TaskFilters {
   priority: TaskPriority | '';
@@ -492,7 +492,9 @@ export function FiltersBar({
         </Button>
       )}
 
-      {search && <div className='ml-auto flex flex-wrap items-center gap-1.5'>{search}</div>}
+      {search && (
+        <div className='ml-auto flex min-w-0 max-w-full items-center gap-1.5'>{search}</div>
+      )}
     </ChipRow>
   );
 }

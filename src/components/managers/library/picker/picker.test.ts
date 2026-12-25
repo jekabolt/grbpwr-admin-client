@@ -2,7 +2,10 @@ import type { common_MediaFull, LibraryItem } from 'api/proto-http/admin';
 import { describe, expect, it, vi } from 'vitest';
 import { isPublishableType } from '../api/library';
 import { fileRef, mediaRef, splitRefs, visualKinds } from './refs';
-import { resolveRefsToMedia } from './use-copy-to-media';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { resolveRefsToMedia, useCopyToMedia } from './use-copy-to-media';
 
 vi.mock('api/api', () => ({ adminService: {} }));
 
@@ -60,6 +63,36 @@ describe('splitRefs (task: MEDIA → media ids, FILE → fileIds)', () => {
 });
 
 describe('resolveRefsToMedia', () => {
+  it('keeps the first origin when two files and a media tile share one id', async () => {
+    const out = await resolveRefsToMedia(
+      [fileRef(1), fileRef(2), mediaRef(7), mediaRef(8)],
+      [mediaItem(7), mediaItem(8)],
+      { copy: async () => ({ media: media(7), existed: true }), cache: new Map() },
+    );
+    expect(out.media.map((m) => m.id)).toEqual([7, 8]);
+    expect(out.origins).toEqual([fileRef(1), mediaRef(8)]);
+  });
+
+  it('shares an in-flight copy across taps and discards results after close', async () => {
+    const copy = vi.fn(async (id: number) => ({ media: media(id + 10), existed: false }));
+    let picker!: ReturnType<typeof useCopyToMedia>;
+    function Probe() {
+      picker = useCopyToMedia(copy);
+      return null;
+    }
+    const client = new QueryClient();
+    renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(Probe)));
+    const first = picker.resolve([fileRef(1)], [fileItem(1)]);
+    const second = picker.resolve([fileRef(1), fileRef(2)], [fileItem(1), fileItem(2)]);
+    expect(await first).toBeUndefined();
+    expect((await second)?.map((m) => m.id)).toEqual([11, 12]);
+    expect(copy.mock.calls).toEqual([[1], [2]]);
+    const closed = picker.resolve([fileRef(3)], [fileItem(3)]);
+    picker.cancel();
+    expect(await closed).toBeUndefined();
+    client.clear();
+  });
+
   it('copies FILE refs sequentially, keeps the order of selection', async () => {
     const calls: number[] = [];
     let running = 0;

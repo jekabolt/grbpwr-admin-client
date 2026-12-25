@@ -22,6 +22,9 @@ export type LibraryPickerProps = {
   doneDisabled?: boolean;
   /** Left of the footer actions, one short line (e.g. «2 selected»). */
   hint?: ReactNode;
+  /** Keep grid scroll and filters while reviewing a complete attachment selection. */
+  review?: ReactNode;
+  closeOnConfirm?: boolean;
   /** Extra footer actions between cancel and done (notes: «as table», «as link»). */
   footerActions?: ReactNode;
   /**
@@ -63,6 +66,8 @@ export function LibraryPicker({
   doneLabel = 'done',
   doneDisabled,
   hint,
+  review,
+  closeOnConfirm,
   footerActions,
   onUpload,
   pasteSelects,
@@ -83,6 +88,7 @@ export function LibraryPicker({
         onOpenChange(next);
       }}
       onConfirm={() => onDone?.()}
+      closeOnConfirm={closeOnConfirm}
       title={title}
       width='lg'
       lowercase
@@ -94,7 +100,8 @@ export function LibraryPicker({
       footerHint={hint}
       footerActions={footerActions}
     >
-      <div className='min-h-[60vh]'>
+      {review}
+      <div hidden={!!review} className='min-h-[60vh]'>
         <LibraryBrowser
           mode='pick'
           accept={accept}
@@ -104,7 +111,7 @@ export function LibraryPicker({
           selected={selected}
           onSelectionChange={busy ? () => undefined : onSelectionChange}
           onFilesPicked={onUpload}
-          pasteSelects={pasteSelects}
+          pasteSelects={!review && pasteSelects}
           itemFilter={itemFilter}
           errors={errors}
           busyKeys={busyKeys}

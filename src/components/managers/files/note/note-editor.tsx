@@ -236,7 +236,7 @@ export function NoteEditor({
           )}
         </Toolbar>
       ) : (
-        <Toolbar>
+        <Toolbar className='[@media(pointer:coarse)]:[&>button]:min-h-11'>
           <label className='flex items-center gap-2'>
             <Text size='micro' variant='label' component='span' className='uppercase'>
               name
@@ -246,7 +246,7 @@ export function NoteEditor({
               value={name}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => onNameChange(e.target.value)}
               placeholder={namePlaceholder}
-              className='w-[280px]'
+              className='w-[280px] [@media(pointer:coarse)]:min-h-11'
             />
           </label>
 

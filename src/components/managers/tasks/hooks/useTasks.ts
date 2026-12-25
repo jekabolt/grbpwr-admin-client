@@ -235,6 +235,7 @@ export function useTaskComments(taskId: number | null) {
     queryFn: () => tasksService.listComments(taskId as number),
     enabled: taskId != null,
     staleTime: 15_000,
+    refetchOnWindowFocus: 'always',
   });
 }
 

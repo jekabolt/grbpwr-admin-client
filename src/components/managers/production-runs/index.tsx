@@ -332,7 +332,7 @@ export function ProductionRuns() {
         />
       </StatGrid>
 
-      <Toolbar>
+      <Toolbar className='[@media(pointer:coarse)]:[&>select]:min-h-11 [@media(pointer:coarse)]:[&>input]:min-h-11 [@media(pointer:coarse)]:[&>button]:min-h-11'>
         <select
           className={cell}
           value={status}

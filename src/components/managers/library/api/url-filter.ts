@@ -116,8 +116,9 @@ export function decodeUrlFilter(params: URLSearchParams): {
   if (DAY_RE.test(to)) filter.createdTo = to;
   const use = params.get('use');
   if (use === 'used' || use === 'free') filter.usage = use;
+  if (params.get('originals') === '1') filter.originals = true;
   const access = params.get('access');
-  if (access === 'private' || access === 'public') filter.access = access;
+  if (!filter.originals && (access === 'private' || access === 'public')) filter.access = access;
   const ratios = list(params.get('ratio')).filter((r) => RATIO_RE.test(r));
   if (ratios.length) filter.ratios = ratios;
   if (params.get('shared') === '1') filter.shared = true;
@@ -142,6 +143,7 @@ const FILTER_KEYS = [
   'to',
   'use',
   'access',
+  'originals',
   'ratio',
   'shared',
   'sort',
@@ -175,7 +177,8 @@ export function encodeUrlFilter(
   if (DAY_RE.test(filter.createdFrom)) p.set('from', filter.createdFrom);
   if (DAY_RE.test(filter.createdTo)) p.set('to', filter.createdTo);
   if (filter.usage) p.set('use', filter.usage);
-  if (filter.access) p.set('access', filter.access);
+  if (filter.originals) p.set('originals', '1');
+  else if (filter.access) p.set('access', filter.access);
   if (filter.ratios.length) p.set('ratio', filter.ratios.join(','));
   if (filter.shared) p.set('shared', '1');
   if (sort !== DEFAULT_SORT) p.set('sort', sort);

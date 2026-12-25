@@ -23,6 +23,8 @@ export type NoteFileInsert = 'link' | 'preview' | 'file';
 
 type AttachmentPickerProps = {
   selected: number[];
+  fileName?: (id: number) => string | undefined;
+  mediaName?: (id: number) => string | undefined;
   onDone: (ids: number[]) => void;
   /** Media already on the task: shown selected beside the files. */
   mediaIds?: number[];
@@ -92,11 +94,14 @@ export function FilePicker(props: FilePickerProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+  const [review, setReview] = useState(false);
   const [draft, setDraft] = useState<LibraryRef[]>(initial);
   const takesFolders = !notePicker && !!props.onDoneFolders;
   const pickFolder = notePicker ? props.onPickFolder : undefined;
   // Имя папки для ссылки — из того же списка, что рисует дерево окна (кэш общий).
-  const folderNames = useLibraryFolders(WHOLE_LIBRARY, { enabled: !!pickFolder }).byId;
+  const folderNames = useLibraryFolders(WHOLE_LIBRARY, {
+    enabled: !!pickFolder || (review && takesFolders),
+  }).byId;
   const initialFolders = useMemo(
     () => (notePicker ? [] : props.folderIds ?? []),
     // Seeded once, like the draft.
@@ -121,7 +126,9 @@ export function FilePicker(props: FilePickerProps) {
         : 'detach all'
       : unchanged
         ? 'done'
-        : `attach ${count}`;
+        : initial.length || initialFolders.length
+          ? `update ${count}`
+          : `attach ${count}`;
 
   // Rows of everything picked so far: the browser answers only rows it has loaded.
   const keyOf = (item: LibraryItem) => {
@@ -225,7 +232,71 @@ export function FilePicker(props: FilePickerProps) {
       onDone={notePicker ? undefined : commit}
       doneLabel={commitLabel}
       doneDisabled={count === 0 && unchanged}
-      hint={notePicker ? undefined : `${count} selected`}
+      hint={
+        notePicker || (!count && !review) ? undefined : (
+          <Button
+            type='button'
+            size='xs'
+            variant='underline'
+            className='min-h-11'
+            aria-pressed={review}
+            onClick={() => setReview(!review)}
+          >
+            {review ? 'back to library' : 'review selected (' + count + ')'}
+          </Button>
+        )
+      }
+      review={
+        !notePicker &&
+        review && (
+          <div className='flex min-h-[60vh] min-w-0 flex-col gap-1'>
+            {!count && <span role='status'>No attachments selected.</span>}
+            {draft.map((ref) => {
+              const key = refKey(ref);
+              const name =
+                items.find((i) => keyOf(i) === key)?.name ||
+                (ref.source === 'file' ? props.fileName?.(ref.id) : props.mediaName?.(ref.id));
+              return (
+                <div key={key} className='flex min-w-0 items-center gap-2 border-b border-hairline'>
+                  <span className='min-w-0 flex-1 [overflow-wrap:anywhere]'>
+                    {name || ref.source + ' #' + ref.id}
+                  </span>
+                  <Button
+                    type='button'
+                    variant='underline'
+                    size='xs'
+                    className='min-h-11 shrink-0'
+                    aria-label={'Deselect ' + (name || key)}
+                    onClick={() => setDraft((prev) => prev.filter((r) => refKey(r) !== key))}
+                  >
+                    remove
+                  </Button>
+                </div>
+              );
+            })}
+            {folderDraft.map((id) => (
+              <div
+                key={'folder-' + id}
+                className='flex min-w-0 items-center gap-2 border-b border-hairline'
+              >
+                <span className='min-w-0 flex-1 [overflow-wrap:anywhere]'>
+                  Folder · {folderNames.get(id)?.name || '#' + id}
+                </span>
+                <Button
+                  type='button'
+                  variant='underline'
+                  size='xs'
+                  className='min-h-11 shrink-0'
+                  aria-label={'Deselect folder ' + id}
+                  onClick={() => setFolderDraft((prev) => prev.filter((n) => n !== id))}
+                >
+                  remove
+                </Button>
+              </div>
+            ))}
+          </div>
+        )
+      }
       footerActions={noteActions}
       busy={attaching}
       pasteSelects={!notePicker}

@@ -297,13 +297,13 @@ export function ShirtExportMenu({
           setError('');
           setTab(value);
         }}
-        className='flex-wrap'
+        className='max-w-full flex-wrap'
         disabled={busy !== undefined}
       />
       {tab === 'tech-pack' && project && (
         <div className='grid grid-cols-2 gap-1 border-b border-hairline py-2'>
           {techPackSections.map((section) => (
-            <label key={section} className='flex items-center gap-1 text-micro'>
+            <label key={section} className='flex items-center gap-1 text-micro [@media(pointer:coarse)]:min-h-11'>
               <CheckboxCommon
                 name={section}
                 checked={sections.includes(section)}
@@ -322,6 +322,7 @@ export function ShirtExportMenu({
         <div className='space-y-2 border-b border-hairline py-2'>
           <ViewSwitch
             label='Image view'
+            className='max-w-full flex-wrap'
             value={imageView}
             options={[
               { value: 'all', label: 'All' },

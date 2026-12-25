@@ -876,8 +876,9 @@ export function SketchTab({
 
   if (view === 'moodboard') {
     return (
-      <section className='flex flex-col gap-2.5 border border-borderColor bg-bgColor p-4'>
+      <section className='flex flex-col gap-stack border border-borderColor bg-bgColor p-block'>
         <SectionHeader
+          className='mb-0'
           title='moodboard'
           question='— mood, reference and swatch images; pin a note on any of them'
         />
@@ -899,8 +900,9 @@ export function SketchTab({
   }
 
   return (
-    <section className='flex flex-col gap-2.5 border border-borderColor bg-bgColor p-4'>
+    <section className='flex flex-col gap-stack border border-borderColor bg-bgColor p-block'>
       <SectionHeader
+        className='mb-0'
         title='technical sketch'
         question='— front / back / detail views, each carrying the numbered callouts the construction tab points at'
       />

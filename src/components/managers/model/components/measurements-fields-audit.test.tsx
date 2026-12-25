@@ -7,9 +7,35 @@ import {
   MeasurementsFields,
   MeasurementsHeaderActions,
 } from './measurements-fields';
-import { modelDefaultData, type ModelFormData } from './schema';
+import { modelDefaultData, modelSchema, type ModelFormData } from './schema';
 import { SheetMeasurementFocusProvider } from './sheet-measurement-focus';
-import { MeasurementUnitProvider } from './units';
+import { cleanMeasurementInput, MeasurementUnitProvider, measurementValueInMm } from './units';
+
+it('keeps pasted decimal separators in both units before rounding to millimetres', () => {
+  for (const raw of ['990,5', '990.5']) {
+    expect(measurementValueInMm(cleanMeasurementInput(raw)!, 'mm')).toBe(991);
+  }
+  expect(measurementValueInMm(cleanMeasurementInput('39,5')!, 'in')).toBe(1003);
+  expect(cleanMeasurementInput('1 005')).toBe('1005');
+  expect(cleanMeasurementInput('99,')).toBe('99.');
+  expect(cleanMeasurementInput('')).toBe('');
+  for (const raw of ['-9', '9-1', '9.9.9', '1e3', '99 cm']) {
+    expect(cleanMeasurementInput(raw)).toBeNull();
+  }
+});
+
+it('uses the server limit even on an otherwise empty measurement sheet', () => {
+  const valid = (mm: number) =>
+    modelSchema.safeParse({
+      ...modelDefaultData,
+      name: 'Test',
+      measurements: { BODY_MEASUREMENT_NAME_CHEST: mm },
+    }).success;
+  expect(valid(5000)).toBe(true);
+  expect(valid(5001)).toBe(false);
+  expect(valid(999999999)).toBe(false);
+  expect(valid(0)).toBe(true);
+});
 
 function Harness({
   measurements,

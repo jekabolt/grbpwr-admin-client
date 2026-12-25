@@ -1,3 +1,4 @@
+import { useSingleSubmit } from '../hooks/useSingleSubmit';
 import { renderFileTile } from 'components/managers/files/note/file-refs';
 import { MarkdownEditor } from 'components/shared/markdown-editor/markdown-editor';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
@@ -118,7 +119,7 @@ export function TaskComments({
    */
   const pendingIsMine = !!pendingDelete && isOwnComment(pendingDelete, account?.username);
 
-  async function submit() {
+  const submit = useSingleSubmit(async () => {
     const text = body.trim();
     // Enter не гаснет вместе с кнопкой: второе нажатие во время записи отправило бы дубль.
     if (!text || add.isPending) return;
@@ -128,11 +129,27 @@ export function TaskComments({
     } catch {
       /* snackbar shown by the mutation */
     }
-  }
+  });
 
   return (
     <Section
       title={`comments${comments.length ? ` · ${comments.length}` : ''}`}
+      action={
+        comments.length > 10 ? (
+          <Button
+            size='sm'
+            variant='underline'
+            className='[@media(pointer:coarse)]:min-h-11'
+            onClick={() =>
+              document
+                .getElementById(`comment-${comments[comments.length - 1].id}`)
+                ?.scrollIntoView({ block: 'center' })
+            }
+          >
+            latest
+          </Button>
+        ) : undefined
+      }
       className={className}
     >
       {/* Пусто — сразу поле «comment…», без строки-заглушки и без пустого блока над ним: отступ
@@ -191,7 +208,7 @@ export function TaskComments({
           <MarkdownEditor
             ariaLabel='new comment'
             placeholder='comment…'
-            className='max-h-40 min-h-0 overflow-y-auto py-1.5'
+            className='max-h-40 min-h-0 overflow-y-auto py-1.5 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:[&_[contenteditable]]:min-h-11'
             value={body}
             onChange={setBody}
             renderToken={(line) => <TaskText text={line} media={media} onOpen={onOpenMedia} />}
@@ -211,7 +228,7 @@ export function TaskComments({
           type='button'
           variant='main'
           size='sm'
-          className='min-h-11 shrink-0 sm:min-h-8'
+          className='min-h-11 shrink-0 sm:[@media(pointer:fine)]:min-h-8'
           loading={add.isPending}
           disabled={!body.trim()}
           onClick={submit}

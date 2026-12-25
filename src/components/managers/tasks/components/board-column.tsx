@@ -77,7 +77,7 @@ export function BoardColumn({
             shape='inline'
             onClick={() => onAdd(status)}
             aria-label={`add task to ${STATUS_LABEL[status]}`}
-            className='hidden sm:flex'
+            className='hidden sm:flex [@media(pointer:coarse)]:min-h-11'
           >
             task
           </AddDoor>

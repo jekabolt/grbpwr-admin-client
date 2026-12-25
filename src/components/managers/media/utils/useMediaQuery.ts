@@ -158,7 +158,7 @@ export type BulkDeleteResult = { deleted: number[]; failed: { id: number; reason
  * витрине, — это НЕ провал операции, это восемнадцать удалённых и два названных отказа.
  * Список инвалидируется один раз в конце, иначе сетка перерисовывалась бы на каждом ответе.
  */
-export function useDeleteManyMedia() {
+export function useDeleteManyMedia(onProgress?: (processed: number) => void) {
   const queryClient = useQueryClient();
   return useMutation<BulkDeleteResult, Error, number[]>({
     mutationFn: async (ids: number[]) => {
@@ -175,6 +175,7 @@ export function useDeleteManyMedia() {
               error instanceof Error ? error.message : 'the bucket refused without an explanation',
           });
         }
+        onProgress?.(deleted.length + failed.length);
       }
       return { deleted, failed };
     },

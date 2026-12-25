@@ -312,7 +312,7 @@ export function useCutTool(
     <span role={guideError ? 'alert' : 'status'}>{guideError || resultNotice || (proposed && !proposed.ok ? proposed.detail : undefined) ||
       (proposed?.ok ? `Cut length ${Number((mm / 10).toFixed(2))} cm` :
       anchors.length ? 'Click the finishing edge. Click or drag inside to shape the cut.' :
-        mode === 'cut' || mode === 'cut-only' ? 'Choose an internal line or click the starting edge.' :
+        mode === 'cut' || mode === 'cut-only' ? 'Choose an internal line or a starting edge on a single-size piece.' :
           `Click the ${mode}, then the waist edge. Add a point at the bust to shape the princess seam.`)}</span>
     {activeGuide && <>
       <Button type='button' size='xs' variant='main' aria-keyshortcuts='Enter' onClick={enter}>

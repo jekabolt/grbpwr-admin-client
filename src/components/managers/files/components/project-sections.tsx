@@ -53,7 +53,7 @@ export function ProjectHeader({
 }) {
   const dates = projectDates(project);
   return (
-    <div className='flex flex-col gap-2 border border-borderColor bg-bgColor p-block'>
+    <div className='flex flex-col gap-stack border border-borderColor bg-bgColor p-block'>
       {/* КРОШКА ВЕДЁТ В ИНДЕКС, А НЕ «НАЗАД». Пришли сюда по ссылке из задачи или с карточки
           вещи — «назад» вернуло бы в задачу; «all projects» отвечает на другой вопрос и всегда
           на один и тот же. */}
@@ -74,6 +74,7 @@ export function ProjectHeader({
       </div>
 
       <SectionHeader
+        className='mb-0'
         title={project.name ?? `#${project.id}`}
         question={
           <span className='flex flex-wrap items-center gap-1.5'>

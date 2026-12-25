@@ -5876,7 +5876,7 @@ function OperationEditor({
         >
           {editorHeading}
         </Text>
-        <div className='ml-auto flex shrink-0 items-center gap-3'>
+        <div className='ml-auto flex shrink-0 items-center gap-3 [@media(pointer:coarse)]:[&_button]:min-h-11'>
           {draft && (
             <Button
               type='button'

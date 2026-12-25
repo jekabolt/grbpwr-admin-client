@@ -62,6 +62,16 @@ export function useAddWhiteboard() {
   });
 }
 
+export function useArchiveWhiteboard() {
+  const settle = useSettle();
+  return useMutation({
+    mutationFn: (board: Whiteboard) =>
+      whiteboardService.ArchiveWhiteboard(board.uuid, !board.archivedAt),
+    onSuccess: settle,
+    onError: (e) => notifyFailure('WHITEBOARD', 'The archive could not be updated.', e),
+  });
+}
+
 export function useRenameWhiteboard(uuid: string) {
   const settle = useSettle();
   return useMutation({

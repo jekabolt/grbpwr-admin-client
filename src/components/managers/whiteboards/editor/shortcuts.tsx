@@ -181,7 +181,11 @@ export const useShortcutsSheet = create<{ open: boolean; toggle: () => void }>((
 export function OpenShortcuts() {
   const { open, toggle } = useShortcutsSheet();
   return (
-    <Button aria-expanded={open} onClick={toggle} className='text-small underline'>
+    <Button
+      aria-expanded={open}
+      onClick={toggle}
+      className='text-small underline [@media(pointer:coarse)]:min-h-11'
+    >
       Shortcuts
     </Button>
   );

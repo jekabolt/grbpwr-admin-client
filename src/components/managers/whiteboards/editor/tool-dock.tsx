@@ -113,7 +113,7 @@ const BAR =
   'flex items-center gap-1 rounded-(--fj-radius) bg-(--fj-surface) shadow-(--fj-elevation-200)';
 const TRAY = cn(BAR, 'absolute bottom-full left-1/2 mb-2 h-12 -translate-x-1/2 px-2');
 const ICON_BUTTON =
-  'flex size-8 items-center justify-center rounded-(--fj-radius-small) text-(--fj-ink) hover:bg-(--fj-hover) press:bg-(--fj-line) press:text-(--fj-ink) disabled:opacity-40';
+  'flex size-8 md:[@media(pointer:coarse)]:min-h-11 md:[@media(pointer:coarse)]:min-w-11 items-center justify-center rounded-(--fj-radius-small) text-(--fj-ink) hover:bg-(--fj-hover) press:bg-(--fj-line) press:text-(--fj-ink) disabled:opacity-40';
 const ON =
   'bg-(--fj-accent) text-(--fj-surface) hover:bg-(--fj-accent) press:bg-(--fj-accent-pressed) press:text-(--fj-surface)';
 const TRAY_ON = 'bg-(--fj-accent-soft) hover:bg-(--fj-accent-soft)';
@@ -624,7 +624,10 @@ export function ToolDock({
       <div
         role='toolbar'
         aria-label='Tools'
-        className={cn(BAR, 'absolute bottom-3 left-1/2 h-12 -translate-x-1/2 px-2')}
+        className={cn(
+          BAR,
+          'absolute bottom-3 left-1/2 h-12 -translate-x-1/2 px-2 max-sm:h-auto max-sm:w-[calc(100%-1rem)] max-sm:flex-wrap max-sm:justify-center max-sm:py-1',
+        )}
         // The dock is chrome, not canvas: a press here must not start a pan underneath.
         onPointerDown={(e) => e.stopPropagation()}
       >

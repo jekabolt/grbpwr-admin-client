@@ -195,7 +195,10 @@ export type BoardObject = Rect & {
   /** Drawing stroke width in board units; tape pattern. */
   strokeWidth?: number;
   tape?: Tape;
+  stickyGrowth?: { base: number; height: number };
   imageSrc?: string;
+  /** A snapshot plus a stable Library reference. Never persist signed URLs. */
+  dxfSource?: { id: number; name: string; rul?: { id: number; name: string } };
   /** Image crop window, quarter turns and mirrors: see model/image.ts. */
   crop?: Rect;
   imageTurn?: number;

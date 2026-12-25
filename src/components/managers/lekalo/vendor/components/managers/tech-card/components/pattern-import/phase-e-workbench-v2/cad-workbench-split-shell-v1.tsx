@@ -686,15 +686,37 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
         ?.focus();
   }, [rightOperationsPanel]);
 
+  // The dock can wrap at narrow widths. Leave one gap above its actual top edge.
+  const viewDockRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const dock = viewDockRef.current;
+    const shell = shellRef.current;
+    if (!dock || !shell) return;
+    const measure = () => {
+      const bottom = parseFloat(getComputedStyle(dock).bottom) || 0;
+      shell.style.setProperty('--cad-dock', `${Math.ceil(dock.getBoundingClientRect().height + bottom * 2)}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(dock);
+    return () => {
+      observer.disconnect();
+      shell.style.removeProperty('--cad-dock');
+    };
+  }, [compactFittingLayout, workspaceControlsAtBottom, fixedWorkspaceControls]);
+
   const workspaceViewControls = (
-    <div role='group' aria-label='Workspace view' className='flex items-center gap-1'>
+    <div
+      role='group'
+      aria-label='Workspace view'
+      className='flex flex-wrap items-stretch justify-center gap-1 [&>*]:min-h-6 [@media(pointer:coarse)]:[&>*]:min-h-11 [@media(pointer:coarse)]:[&>*]:min-w-11'
+    >
       {FITTING_VIEWS.map(({ mode, label, title }) => (
         <WorkbenchLayoutControl
           key={mode}
           editingLocked={editingLocked}
           variant={!fullscreenOverlay && viewMode === mode ? 'main' : 'secondary'}
           size='xs'
-          className='min-h-6'
           aria-pressed={!fullscreenOverlay && viewMode === mode}
           aria-label={workspaceControlsAtBottom ? label : undefined}
           disabled={mode === 'split' && !canSplit}
@@ -1240,8 +1262,8 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
               ref={panelRef}
               data-cad-workspace-overlay={fullscreenOverlay ? 'expanded' : 'docked'}
               className={!fullscreenOverlay
-                ? 'absolute inset-x-0 bottom-12 z-20 h-[calc(42%-3rem)] min-w-0 shrink-0 overflow-auto border-t border-borderColor bg-pageBg pb-3 @max-[63rem]:[&:has([data-workspace-overlay-editor])]:h-[calc(58%-3rem)] @min-[63rem]:relative @min-[63rem]:inset-auto @min-[63rem]:h-full @min-[63rem]:w-[min(var(--cad-workspace-overlay-width,clamp(22rem,34%,34rem)),67cqw)] @min-[63rem]:border-t-0 @min-[63rem]:border-l'
-                : 'absolute inset-0 bottom-12 z-50 overflow-auto bg-pageBg pb-3 @min-[63rem]:bottom-0 @min-[63rem]:pb-14'}
+                ? 'absolute inset-x-0 bottom-[var(--cad-dock,3rem)] z-20 h-[calc(42%-var(--cad-dock,3rem))] min-w-0 shrink-0 overflow-auto border-t border-borderColor bg-pageBg pb-3 @max-[63rem]:[&:has([data-workspace-overlay-editor])]:h-[calc(58%-var(--cad-dock,3rem))] @min-[63rem]:relative @min-[63rem]:inset-auto @min-[63rem]:h-full @min-[63rem]:w-[min(var(--cad-workspace-overlay-width,clamp(22rem,34%,34rem)),67cqw)] @min-[63rem]:border-t-0 @min-[63rem]:border-l'
+                : 'absolute inset-0 bottom-[var(--cad-dock,3rem)] z-50 overflow-auto bg-pageBg pb-3 @min-[63rem]:bottom-0 @min-[63rem]:pb-[var(--cad-dock,3.5rem)]'}
             >
               {workspaceOverlay}
             </div>
@@ -1257,15 +1279,15 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
             </div>
           )}
           {compactFittingLayout && workspaceControlsAtBottom && !fixedWorkspaceControls && (
-            <div className='absolute bottom-2 left-1/2 z-[51] -translate-x-1/2 border border-borderColor bg-bgColor p-1'>
+            <div ref={viewDockRef} className='absolute bottom-2 left-1/2 z-[51] w-max max-w-[calc(100%-1rem)] -translate-x-1/2 border border-borderColor bg-bgColor p-1'>
               {workspaceViewControls}
             </div>
           )}
         </div>
       </section>
       {compactFittingLayout && workspaceControlsAtBottom && fixedWorkspaceControls && createPortal(
-        <div data-fixed-workspace-controls=''
-          className='fixed bottom-2 left-1/2 z-40 -translate-x-1/2 border border-borderColor bg-bgColor p-1'>
+        <div ref={viewDockRef} data-fixed-workspace-controls=''
+          className='fixed bottom-2 left-1/2 z-40 w-max max-w-[calc(100%-1rem)] -translate-x-1/2 border border-borderColor bg-bgColor p-1'>
           {workspaceViewControls}
         </div>,
         document.body,

@@ -232,6 +232,8 @@ export function ViewSwitch<T extends string>({
                     // соседа слева и сверху, а `pl-px pt-px` полосы возвращает этот пиксель.
                     '-ml-px -mt-px flex h-8 min-w-0 select-none items-center justify-between gap-2 border px-2 text-micro uppercase tracking-label transition-colors'
                   : '-ml-px inline-flex select-none items-center border px-2 py-px text-micro uppercase tracking-label transition-colors first:ml-0',
+              '[@media(pointer:coarse)]:min-h-11',
+              !grid && '[@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:justify-center',
               off ? 'cursor-not-allowed' : 'cursor-pointer',
               // `relative` НА ВЫБРАННОМ — не украшение. Сегменты склеены `-ml-px`, то есть их
               // рамки лежат в одном пикселе, и позже нарисованный сосед закрывает край залитого

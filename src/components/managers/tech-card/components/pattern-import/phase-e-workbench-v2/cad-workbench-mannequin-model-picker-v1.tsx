@@ -122,7 +122,7 @@ export function PatternImportDxfPhaseECadMannequinViewToolbarV1({
 }>) {
   return (
     <nav
-      className='flex shrink-0 flex-wrap items-center gap-1 border-b border-borderColor px-2 py-1'
+      className='flex shrink-0 flex-wrap items-center gap-1 [@media(pointer:coarse)]:[&>button]:min-h-11 [@media(pointer:coarse)]:[&>button]:min-w-11 [@media(pointer:coarse)]:[&>label]:min-h-11 border-b border-borderColor px-2 py-1'
       aria-label='Mannequin view'
       data-cad-mannequin-view-toolbar=''
     >

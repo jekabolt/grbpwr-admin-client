@@ -1,8 +1,9 @@
 import { useRef, type ReactNode } from 'react';
 
+export const touchPanel = ' [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11 [@media(pointer:coarse)]:[&_input:not([type=checkbox])]:min-h-11 [@media(pointer:coarse)]:[&_select]:min-h-11';
 export const defaultCanvasPanelHeight = 42;
-export const canvasPanelHeaderClass = 'flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-hairline px-4 pb-3';
-export const canvasPanelBodyClass = 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3';
+export const canvasPanelHeaderClass = 'flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 pb-2 [&>div.flex]:flex-wrap';
+export const canvasPanelBodyClass = 'min-h-0 [@media(pointer:coarse)]:min-h-20 flex-1 overflow-y-auto overscroll-contain px-4 py-3';
 
 export function CanvasBottomPanel({ id, label, resizeLabel, height, onHeight, onClose, className = '', children }: {
   id: string;
@@ -25,7 +26,7 @@ export function CanvasBottomPanel({ id, label, resizeLabel, height, onHeight, on
       ref={panel}
       id={id}
       aria-label={label}
-      className={'flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden border-t border-borderColor bg-bgColor pb-12 ' + className}
+      className={'flex min-h-0 min-w-0 shrink-0 flex-col overflow-x-hidden overflow-y-auto overscroll-contain border-t border-borderColor bg-bgColor pb-[var(--cad-dock,3rem)] ' + className + touchPanel}
       style={{ height: height + '%' }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
@@ -49,7 +50,7 @@ export function CanvasBottomPanel({ id, label, resizeLabel, height, onHeight, on
         aria-valuenow={height}
         aria-valuetext={height + '% of the canvas area'}
         tabIndex={0}
-        className='group flex h-5 shrink-0 cursor-row-resize touch-none items-center justify-center outline-none'
+        className='group flex h-5 [@media(pointer:coarse)]:h-11 shrink-0 cursor-row-resize touch-none items-center justify-center outline-none'
         onPointerDown={(event) => {
           const parentHeight = panel.current?.parentElement?.clientHeight;
           if (!parentHeight || event.button !== 0 || drag.current) return;

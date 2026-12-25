@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { cn } from 'lib/utility';
 import {
+  AddDoor,
   BackLink,
   Button,
   CalloutBox,
@@ -108,13 +109,13 @@ const MENU_ITEM =
   'flex min-h-11 w-full items-center border-b border-hairline px-1 text-left text-control uppercase tracking-label hover:bg-bgSecondary sm:min-h-8';
 /** The chips under the title: every property, one size and one type (11px caps), Select or not. */
 const CHIP =
-  'min-h-11 w-auto gap-3 px-2.5 text-control uppercase leading-none tracking-label sm:min-h-8';
+  'min-h-11 w-auto gap-3 px-2.5 text-control uppercase leading-none tracking-label sm:[@media(pointer:fine)]:min-h-8';
 /** A chip that is not a Select (assignee, more): the same box, drawn by hand. */
 const CHIP_BOX =
-  'flex min-h-11 items-center gap-2 border border-borderColor bg-bgColor px-2.5 text-control uppercase leading-none tracking-label sm:min-h-8';
+  'flex min-h-11 items-center gap-2 border border-borderColor bg-bgColor px-2.5 text-control uppercase leading-none tracking-label sm:[@media(pointer:fine)]:min-h-8';
 /** The assignees picker inside a chip: its trigger loses its own box; the list keeps a usable width. */
 const ASSIGNEE_IN_CHIP =
-  'min-w-0 [&_[data-assignees-trigger]]:min-h-0 [&_[data-assignees-trigger]]:border-0 [&_[data-assignees-trigger]]:bg-transparent [&_[data-assignees-trigger]]:px-0 [&_[data-assignees-trigger]]:py-0 [&_[data-assignees-trigger]]:text-control [&_[data-assignees-trigger]]:uppercase [&_[data-assignees-popup]]:min-w-60';
+  'min-w-0 sm:w-60 sm:[@media(pointer:fine)]:[&_[data-assignees-trigger]]:min-h-0 [&_[data-assignees-trigger]]:border-0 [&_[data-assignees-trigger]]:bg-transparent [&_[data-assignees-trigger]]:px-0 [&_[data-assignees-trigger]]:py-0 [&_[data-assignees-trigger]]:text-control [&_[data-assignees-trigger]]:uppercase sm:[&_[data-assignees-popup]]:min-w-60';
 
 /** A select that is the value of a phone property row: no box, the row is the box. */
 const ROW_SELECT =
@@ -591,7 +592,7 @@ export function TaskDetail() {
       />
     </div>
   ) : (
-    <span className='flex items-center gap-1.5'>
+    <span className='flex min-w-0 items-center gap-1.5 [overflow-wrap:anywhere]'>
       <AvatarStack names={t.assignees} />
       <Text
         size='control'
@@ -820,7 +821,7 @@ export function TaskDetail() {
               {/* Подпись внутри чипа: «production» рядом со статусом без неё читалось бы как ещё
                   один статус. */}
               {boardSelect(CHIP, true)}
-              <div className={CHIP_BOX}>
+              <div className={cn(CHIP_BOX, 'max-w-full')}>
                 <Text
                   size='control'
                   component='span'
@@ -876,7 +877,7 @@ export function TaskDetail() {
           <ParentPicker task={task} onDone={() => setPickingParent(false)} />
         )}
 
-        {/* Блокер — меткой под полями: замок, «blocked by» и карточка; на блокере — «blocks»
+        {/* Ссылка на единственный список блокеров. На блокере остаётся «blocks»
             (макет DuLMLd8ECn8eY5Shq1Dj3Z). */}
         <BlockerMark task={task} canWrite={canWrite} />
 
@@ -1047,6 +1048,20 @@ export function TaskDetail() {
                 чтобы было видно, что к задаче можно добавить вложение. */
           <Section
             title={`attachments · ${attachmentCount}${uploadsLive ? ` +${uploadsLive}` : ''}`}
+            action={
+              canWrite && attachmentCount > 0 ? (
+                <AddDoor
+                  shape='inline'
+                  lowercase
+                  className='min-h-8 [@media(pointer:coarse)]:min-h-11'
+                  disabled={editLocked}
+                  onClick={openLibrary}
+                >
+                  library
+                </AddDoor>
+              ) : undefined
+            }
+            collapsible={attachmentCount > 10}
             className='min-w-0'
           >
             <AttachmentTiles
@@ -1061,7 +1076,7 @@ export function TaskDetail() {
               annotations={annotations}
               onOpenMedia={attachments.openIndex}
               onOpenViewerFile={attachments.openFile}
-              onAddMedia={canWrite ? openLibrary : undefined}
+              onAddMedia={canWrite && attachmentCount === 0 ? openLibrary : undefined}
               addDisabled={editLocked}
               onRemoveMedia={
                 canWrite
@@ -1122,6 +1137,16 @@ export function TaskDetail() {
       {canWrite && libraryOpen && (
         <FilePicker
           selected={t.fileIds}
+          fileName={(id) =>
+            task.files.find((file) => Number(file.id) === id)?.fileName || undefined
+          }
+          mediaName={(id) =>
+            media
+              .find((item) => item.id === id)
+              ?.fullSize?.split('?')[0]
+              .split('/')
+              .pop()
+          }
           mediaIds={t.mediaIds ?? []}
           folderIds={folderIdsRef.current}
           onDoneFolders={(ids) => void writeFolders(ids)}
@@ -1202,7 +1227,8 @@ export function TaskDetail() {
         width='sm'
       >
         <Text size='micro' component='span'>
-          Delete “{t.title}”? This can’t be undone.
+          Delete “<span className='[overflow-wrap:anywhere]'>{t.title}</span>”? This can’t be
+          undone.
         </Text>
       </ConfirmationModal>
     </div>

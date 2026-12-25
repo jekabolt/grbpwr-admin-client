@@ -298,9 +298,10 @@ export function TechCardList() {
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
             placeholder='search name / style №'
             aria-label='search tech cards'
+            className='[@media(pointer:coarse)]:min-h-11'
           />
         </div>
-        <ChipRow>
+        <ChipRow className='[@media(pointer:coarse)]:[&>button]:min-h-11'>
           <PickerChip
             title='purpose'
             // Название ОПЦИИ, а не голое значение URL: чип показывал «all», не называя, ЧЕМУ это
@@ -593,9 +594,12 @@ function PickerChip({
       open={open}
       onOpenChange={setOpen}
       title={title}
-      triggerProps={{ 'aria-label': `filter by ${title}` }}
+      triggerProps={{
+        'aria-label': `filter by ${title}`,
+        className: '[@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11',
+      }}
       openElement={
-        <Chip selected={selected} dashed={!selected}>
+        <Chip className='[@media(pointer:coarse)]:min-h-11' selected={selected} dashed={!selected}>
           {label}
         </Chip>
       }
@@ -609,7 +613,7 @@ function PickerChip({
               onSelect(o.value);
               setOpen(false);
             }}
-            className={`w-full border-b border-hairline py-1 text-left last:border-b-0 ${
+            className={`w-full border-b border-hairline py-1 text-left [overflow-wrap:anywhere] [@media(pointer:coarse)]:min-h-11 last:border-b-0 ${
               OPTION_INDENT[o.depth ?? 0] ?? ''
             }`}
           >

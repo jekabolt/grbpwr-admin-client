@@ -553,7 +553,7 @@ export function useClothFoldTool(
   const controls = active ? (
     <section
       aria-label='Fold controls'
-      className='pointer-events-auto grid max-w-full gap-2 border border-borderColor bg-bgColor p-2 text-micro [&_button]:min-h-7'
+      className='pointer-events-auto grid max-w-full gap-2 border border-borderColor bg-bgColor p-2 text-micro [&_button]:min-h-7 [@media(pointer:coarse)]:max-h-[50dvh] [@media(pointer:coarse)]:overflow-y-auto [@media(pointer:coarse)]:[&_:is(button,input,select)]:min-h-11'
     >
       <div className='flex flex-wrap items-center gap-2'>
         <span className='mr-auto font-bold'>{drawing ? 'Draw fold' : 'Fold'}</span>

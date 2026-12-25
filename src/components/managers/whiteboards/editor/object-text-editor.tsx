@@ -53,15 +53,20 @@ export function ObjectTextEditor({
           const text = e.target.value;
           const field = e.currentTarget;
           field.style.height = '0px';
-          const height =
-            active.kind === 'sticky'
-              ? Math.max(active.height, field.scrollHeight + 36)
+          // Remember the user's height across edits and reloads. A manual resize
+          // changes the stored height, so the new frame becomes the floor.
+          const floor =
+            active.stickyGrowth?.height === active.height
+              ? active.stickyGrowth.base
               : active.height;
+          const height =
+            active.kind === 'sticky' ? Math.max(floor, field.scrollHeight + 36) : active.height;
+          const stickyGrowth = height > floor ? { base: floor, height } : undefined;
           field.style.height = '';
           doc.commit(
             doc.current.current.map((o) =>
               o.id === active.id
-                ? { ...o, text, height, marks: adjustMarks(o.text, text, o.marks) }
+                ? { ...o, text, height, stickyGrowth, marks: adjustMarks(o.text, text, o.marks) }
                 : o,
             ),
             textGroup.current,

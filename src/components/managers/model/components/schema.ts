@@ -8,6 +8,9 @@ import {
 } from 'api/proto-http/admin';
 import { z } from 'zod';
 
+// Matches maxBodyMeasurementMM in internal/dto/model.go. Zero is an empty field.
+export const MAX_BODY_MM = 5000;
+
 const BODY_MEASUREMENT_SOURCES = [
   'BODY_MEASUREMENT_SOURCE_MANUAL_TAPE',
   'BODY_MEASUREMENT_SOURCE_THREE_D_SCAN',
@@ -31,7 +34,9 @@ export const modelSchema = z.object({
   comment: z.string().optional().default(''),
   gender: z.string().optional().default(''),
   defaultSizeIds: z.array(z.number()).default([]),
-  measurements: z.record(z.string(), z.number().min(0).optional()).default({}),
+  measurements: z
+    .record(z.string(), z.number().min(0).max(MAX_BODY_MM, 'Use up to 5000 mm').optional())
+    .default({}),
   // Kept separately so editing a value preserves authenticated source/protocol provenance without
   // turning metadata into another dense column of controls. Missing means a legacy/unrecorded row.
   measurementMetadata: z.record(z.string(), modelMeasurementMetadataSchema.optional()).default({}),

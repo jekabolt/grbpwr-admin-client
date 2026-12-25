@@ -1,3 +1,4 @@
+import { notify } from 'lib/stores/store';
 import { measurementSurfaceGuideIsApproximateV1 } from 'components/shared/measurement-surface-guide-precision-v1';
 import { cn } from 'lib/utility';
 import {
@@ -30,7 +31,7 @@ import {
   type ModelMeasurementFieldFindingV1,
 } from './model-measurement-field-audit';
 import { BODY_MEASUREMENT_GROUPS } from './measurements';
-import { ModelFormData } from './schema';
+import { MAX_BODY_MM, ModelFormData } from './schema';
 import { StaticMeasurementGuide } from './static-measurement-guide';
 import {
   measurementLabel,
@@ -39,8 +40,8 @@ import {
   useSheetMeasurementFocus,
 } from './sheet-measurement-focus';
 import {
+  cleanMeasurementInput,
   displayMeasurementValue,
-  type MeasurementUnit,
   measurementValueInMm,
   MeasurementUnitSwitch,
   useMeasurementUnit,
@@ -80,12 +81,6 @@ function measurementInputId(name: string): string {
 
 function measurementFindingListId(name: string): string {
   return `${measurementInputId(name)}-audit`;
-}
-
-function cleanMeasurementInput(value: string, unit: 'mm' | 'in'): string {
-  const normalized = value.replace(',', '.');
-  if (unit === 'mm') return normalized.replace(/[^0-9]/g, '');
-  return normalized.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
 }
 
 function nextMeasurementInput(current: HTMLInputElement): HTMLInputElement | undefined {
@@ -134,14 +129,14 @@ function MeasurementInput({
       data-mm={field.value ?? ''}
       data-unit={unit}
       inputMode='decimal'
-      pattern={unit === 'mm' ? '[0-9]*' : '[0-9]*[.,]?[0-9]*'}
+      pattern='[0-9]*[.,]?[0-9]*'
       enterKeyHint='next'
       autoComplete='off'
       autoCorrect='off'
       autoCapitalize='off'
       spellCheck={false}
       aria-label={measurementLabel(name)}
-      aria-invalid={findings.length > 0}
+      aria-invalid={findings.length > 0 || Number(field.value) > MAX_BODY_MM}
       aria-describedby={findings.length > 0 ? measurementFindingListId(name) : undefined}
       value={shown}
       placeholder='—'
@@ -167,20 +162,42 @@ function MeasurementInput({
           return;
         }
         if (event.metaKey || event.ctrlKey || event.altKey || event.key.length !== 1) return;
-        if (/[0-9]/.test(event.key)) return;
-        if (unit === 'in' && /[.,]/.test(event.key) && !/[.,]/.test(event.currentTarget.value))
-          return;
+        if (/[0-9.,]/.test(event.key)) return;
         event.preventDefault();
       }}
       onChange={(event: ChangeEvent<HTMLInputElement>) => {
-        const clean = cleanMeasurementInput(event.target.value, unit);
+        const clean = cleanMeasurementInput(event.target.value);
+        if (clean === null) {
+          notify({
+            sev: 'warn',
+            subject: 'MEASUREMENT',
+            text: 'not changed',
+            bad: 'enter a positive number',
+          });
+          return;
+        }
+        if (
+          !Number.isFinite(Number(clean)) ||
+          (measurementValueInMm(clean, unit) ?? 0) > MAX_BODY_MM
+        ) {
+          // Never leave a valid-looking prefix (e.g. 999) after typing 9999.
+          setDraft(editStart.current.display);
+          field.onChange(editStart.current.valueMm);
+          notify({
+            sev: 'warn',
+            subject: 'MEASUREMENT',
+            text: 'restored previous value',
+            bad: 'Maximum body measurement is 5000 mm',
+          });
+          return;
+        }
         setDraft(clean);
         writeEditedValue(clean);
       }}
       className={cn(
         prominent
           ? 'h-12 w-full py-0 text-right text-statBig tabular-nums'
-          : 'h-8 w-full py-0 text-right text-stat tabular-nums',
+          : 'h-8 w-full py-0 text-right text-stat tabular-nums [@media(pointer:coarse)]:min-h-11',
         empty && 'border-dashed border-highlightColor bg-bgColor',
       )}
     />

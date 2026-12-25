@@ -85,6 +85,8 @@ export function MediaSelector({
   const uploadMedia = useUploadMedia();
   // A picture that lives in files becomes media on choose (D7), then goes the usual way.
   const copyToMedia = useCopyToMedia();
+  const { cancel, refFor, resolve: resolveToMedia } = copyToMedia;
+  const [requested, setRequested] = useState<LibraryRef[] | null>(null);
   // Same narrowing as the old MediaManager props, said in library kinds.
   const kinds = useMemo(
     () => visualKinds({ showVideos, allowSvg, vectorOnly }),
@@ -143,11 +145,13 @@ export function MediaSelector({
   }, []);
 
   const closeAndReset = useCallback(() => {
+    cancel();
+    setRequested(null);
     setSelectedMedia([]);
     setDialogKey((prev) => prev + 1);
     setOpen(false);
     exitCrop();
-  }, [exitCrop]);
+  }, [cancel, exitCrop]);
 
   /**
    * Разрешённое медиа — по назначению режима.
@@ -172,7 +176,12 @@ export function MediaSelector({
         setSelectedMedia((prev) => {
           // Тот же снимок дважды в лоток не кладётся: приёмка может доехать пачкой, где один
           // файл уже выбран мышью, и «add all» вставил бы его тогда двумя строками.
-          const add = media.filter((m) => !prev.some((p) => p.id === m.id));
+          const ids = new Set(prev.map((m) => m.id));
+          const add = media.filter(({ id }) => {
+            if (!id || ids.has(id)) return false;
+            ids.add(id);
+            return true;
+          });
           return add.length ? [...prev, ...add] : prev;
         });
         exitCrop();
@@ -254,19 +263,27 @@ export function MediaSelector({
     ],
   );
 
-  const { resolve: resolveToMedia, refFor } = copyToMedia;
   // The tray holds media rows; the grid is told their refs (a copied file keeps its own tile lit).
   const selectedRefs = useMemo(
-    () => (trayMode ? selectedMedia.map(refFor) : []),
-    [trayMode, selectedMedia, refFor],
+    () => (trayMode ? requested ?? selectedMedia.map(refFor) : []),
+    [trayMode, requested, selectedMedia, refFor],
   );
   const handleLibrarySelection = useCallback(
     (refs: LibraryRef[], items: LibraryItem[]) => {
+      // A second tap must include pending copies, even before a file has a media id.
+      if (trayMode) setRequested(refs);
       void resolveToMedia(refs, items, selectedMedia).then((media) => {
-        if (media) handleSelectionChange(media);
+        if (!media) return;
+        setRequested(null);
+        if (!trayMode) return handleSelectionChange(media);
+        setSelectedMedia((prev) => {
+          // An upload may also have completed while these copies ran.
+          const seen = new Set([...selectedMedia, ...media].map((m) => m.id));
+          return [...media, ...prev.filter((m) => !seen.has(m.id))];
+        });
       });
     },
-    [resolveToMedia, selectedMedia, handleSelectionChange],
+    [resolveToMedia, selectedMedia, handleSelectionChange, trayMode],
   );
 
   // ⌘V ПРЯМО В ДИАЛОГЕ. Скриншот уже в буфере: заставлять сохранять его файлом, чтобы потом
@@ -348,13 +365,15 @@ export function MediaSelector({
   };
 
   const handleSave = () => {
-    if (selectedMedia.length > 0) {
+    if (!requested && selectedMedia.length > 0) {
       saveSelectedMedia(selectedMedia);
       closeAndReset();
     }
   };
 
   const handleOpenChange = (newOpen: boolean) => {
+    cancel();
+    setRequested(null);
     setOpen(newOpen);
     setSelectedMedia([]);
     exitCrop();
@@ -510,7 +529,7 @@ export function MediaSelector({
                       <Close
                         size='sm'
                         aria-label={`remove ${m.id} from the tray`}
-                        // Снимается ЗДЕСЬ, и сетка узнаёт об этом сразу: набор у неё тот же самый.
+                        disabled={!!requested}
                         onClick={() =>
                           setSelectedMedia((prev) => prev.filter((x) => x.id !== m.id))
                         }
@@ -548,7 +567,7 @@ export function MediaSelector({
                     variant='main'
                     size='lg'
                     onClick={handleSave}
-                    disabled={selectedMedia.length === 0}
+                    disabled={!!requested || selectedMedia.length === 0}
                   >
                     add all ({selectedMedia.length})
                   </Button>

@@ -38,7 +38,13 @@ const SECTION_NAME: Record<SectionKey, string> = {
 
 /** Row geometry per surface. `lead` puts a sub-heading's text where the value labels start. */
 const GEO = {
-  desk: { row: 'h-7 px-3', lead: 'pl-6.5', grp: 'h-10 pt-3', search: 'h-7 pl-12.5 pr-3', av: 16 },
+  desk: {
+    row: 'h-7 px-3 [@media(pointer:coarse)]:h-11',
+    lead: 'pl-6.5',
+    grp: 'h-10 pt-3',
+    search: 'h-7 pl-12.5 pr-3 [@media(pointer:coarse)]:h-11',
+    av: 16,
+  },
   phone: {
     row: 'h-11 px-4',
     lead: 'pl-7.5',
@@ -350,16 +356,28 @@ export function FilterWindow({
   if (showAccess) {
     groups.push({
       key: 'access',
-      rows: (['private', 'public'] as const).map((a) => (
-        <ValueRow
-          key={a}
-          geo={geo}
-          label={a}
-          count={facets?.[a]}
-          on={filter.access === a}
-          onClick={() => set({ access: filter.access === a ? undefined : a })}
-        />
-      )),
+      rows: (
+        <>
+          <ValueRow
+            geo={geo}
+            label='original files · include published copies'
+            on={!!filter.originals}
+            onClick={() => set({ originals: !filter.originals || undefined, access: undefined })}
+          />
+          {(['private', 'public'] as const).map((a) => (
+            <ValueRow
+              key={a}
+              geo={geo}
+              label={a}
+              count={facets?.[a]}
+              on={filter.access === a}
+              onClick={() =>
+                set({ originals: undefined, access: filter.access === a ? undefined : a })
+              }
+            />
+          ))}
+        </>
+      ),
     });
   }
   // Shared is about library files and folders, so it stands where files are listed.
@@ -387,7 +405,7 @@ export function FilterWindow({
   const moreSet = [
     !!(filter.createdFrom || filter.createdTo),
     !!filter.usage,
-    !!filter.access,
+    !!filter.access || !!filter.originals,
     filter.shared,
   ];
   const moreCount = moreSet.filter(Boolean).length;
@@ -455,7 +473,7 @@ export function FilterWindow({
         variant='default'
         disabled={!anySet}
         onClick={() => onChange({ ...clearWindow(filter), topicIds: [] })}
-        className='text-control text-labelColor disabled:text-borderColor disabled:opacity-100'
+        className='text-control text-labelColor disabled:text-borderColor disabled:opacity-100 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11'
       >
         clear
       </Button>

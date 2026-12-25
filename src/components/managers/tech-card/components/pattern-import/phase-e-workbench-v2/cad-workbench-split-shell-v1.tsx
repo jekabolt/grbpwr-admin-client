@@ -777,7 +777,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
               <Button
                 type='button'
                 variant='default'
-                className='group relative z-10 w-px shrink-0 cursor-col-resize bg-borderColor before:absolute before:-inset-x-2 before:inset-y-0'
+                className='group relative z-10 w-px shrink-0 cursor-col-resize touch-none bg-borderColor before:absolute before:-inset-x-2 [@media(pointer:coarse)]:before:-inset-x-3 before:inset-y-0'
                 role='separator'
                 aria-label='Resize 2D and mannequin zones'
                 aria-orientation='vertical'
@@ -837,7 +837,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
               <Button
                 type='button'
                 variant='default'
-                className='group relative z-10 w-px shrink-0 cursor-col-resize bg-borderColor before:absolute before:-inset-x-2 before:inset-y-0'
+                className='group relative z-10 w-px shrink-0 cursor-col-resize touch-none bg-borderColor before:absolute before:-inset-x-2 [@media(pointer:coarse)]:before:-inset-x-3 before:inset-y-0'
                 aria-label='Resize Assembly Order window'
                 aria-orientation='vertical'
                 onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) =>

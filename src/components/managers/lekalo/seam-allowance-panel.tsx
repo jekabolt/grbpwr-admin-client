@@ -123,7 +123,7 @@ export function ShirtSeamAllowancePanel({
           <div className='ml-auto flex items-center gap-2'>
             {corner && !blocker && <Button ref={foldEntry} type='button' size='xs' variant='secondary'
               className='min-h-8 normal-case!' onClick={() => setCheckingFold(true)}>Check fold</Button>}
-            <Close type='button' size='sm' aria-label='Close seam allowance' onClick={onClose} />
+            <Close type='button' aria-label='Close seam allowance' onClick={onClose} />
           </div>
         </header>
           {pieceId && (

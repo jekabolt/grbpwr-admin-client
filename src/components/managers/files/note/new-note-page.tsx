@@ -50,6 +50,7 @@ export function NewNotePage() {
   const { canWrite, resolved } = usePermissions();
   const writable = useFilesWritable(canWrite(SECTION.files));
   const phone = useMediaQuery(PHONE_QUERY);
+  const touch = useMediaQuery('(pointer: coarse)');
 
   const [value, setValue] = useState('');
   const [name, setName] = useState('');
@@ -223,6 +224,7 @@ export function NewNotePage() {
           canSave={canSave}
           onSave={save}
           onLeaveEdit={leave}
+          onBack={!phone && touch ? leave : undefined}
           wrapLines={wrapLines}
           onWrapLinesChange={setWrapLines}
           sizeHint={tooBig ? 'too big to save' : undefined}
@@ -231,7 +233,7 @@ export function NewNotePage() {
               bulk
               view='labels'
               buttonLabel='labels'
-              buttonClassName={phone ? 'min-h-11 shrink-0' : undefined}
+              buttonClassName={phone || touch ? 'min-h-11 shrink-0' : undefined}
               disabled={!writable}
               actions={{ color, assignedTopics: tags, topics, onLabels }}
             />

@@ -104,7 +104,7 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
 
           <div className='flex shrink-0 grow basis-0 items-center justify-end gap-1'>
             <Button
-              className='flex items-center gap-1.5 px-2 underline-offset-2 transition-colors hover:underline hover:opacity-70'
+              className='flex items-center gap-1.5 px-2 [@media(pointer:coarse)]:min-h-11 underline-offset-2 transition-colors hover:underline hover:opacity-70'
               onClick={() => setPaletteOpen(true)}
             >
               search
@@ -134,7 +134,7 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
                 <Button
                   asChild
                   className={cn(
-                    'px-2 underline-offset-2 transition-colors hover:underline hover:opacity-70',
+                    'px-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:content-center underline-offset-2 transition-colors hover:underline hover:opacity-70',
                     pathname === ROUTES.shop && 'underline',
                   )}
                 >
@@ -147,7 +147,7 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
                 <Button
                   asChild
                   className={cn(
-                    'px-2 underline-offset-2 transition-colors hover:underline hover:opacity-70',
+                    'px-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:content-center underline-offset-2 transition-colors hover:underline hover:opacity-70',
                     pathname === ROUTES.workspace && 'underline',
                   )}
                 >
@@ -159,7 +159,7 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
               <div className='hidden lg:block'>
                 <Button
                   asChild
-                  className='px-2 underline-offset-2 transition-colors hover:underline hover:opacity-70'
+                  className='px-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:content-center underline-offset-2 transition-colors hover:underline hover:opacity-70'
                 >
                   <Link to={ROUTES.me}>my profile</Link>
                 </Button>
@@ -168,7 +168,7 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
             <InboxLink icon={team} />
             {!team && (
               <Button
-                className='px-2 underline-offset-2 hover:underline transition-colors hover:opacity-70 cursor-pointer'
+                className='px-2 underline-offset-2 hover:underline transition-colors hover:opacity-70 cursor-pointer [@media(pointer:coarse)]:min-h-11'
                 onClick={() => void handleLogout()}
               >
                 logout
@@ -180,7 +180,9 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
       <div
         className={cn(
           'h-full px-2.5 print:pt-0',
-          team && pathname === ROUTES.me ? 'pt-18 lg:pt-20' : 'pt-26',
+          team && pathname === ROUTES.me
+            ? 'pt-18 lg:pt-20'
+            : '[--shell-offset:6.5rem] pt-(--shell-offset)',
         )}
       >
         {gate === 'missing' ? (

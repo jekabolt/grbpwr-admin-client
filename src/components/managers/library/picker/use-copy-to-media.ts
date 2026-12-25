@@ -84,6 +84,16 @@ export async function resolveRefsToMedia(
       out.failed.push({ ref, name: item?.name ?? '', word: copyFailureWord(error) });
     }
   }
+  // Different file refs can resolve to the same media row. Keep its first
+  // position and matching origin, including mixed file + media picks.
+  const ids = new Set<number>();
+  const unique = out.media.map(({ id }) => {
+    if (!id || ids.has(id)) return false;
+    ids.add(id);
+    return true;
+  });
+  out.media = out.media.filter((_, i) => unique[i]);
+  out.origins = out.origins.filter((_, i) => unique[i]);
   return out;
 }
 
@@ -97,7 +107,24 @@ export function useCopyToMedia(copy: CopyFn = copyLibraryFileToMedia) {
   const cache = useRef(new Map<number, common_MediaFull>());
   /** media id → the FILE ref it was copied from, so the grid keeps that tile selected. */
   const origin = useRef(new Map<number, LibraryRef>());
+  const pending = useRef(new Map<number, ReturnType<CopyFn>>());
+  const copyOnce = useCallback(
+    (id: number) => {
+      const active = pending.current.get(id);
+      if (active) return active;
+      const job = copy(id).finally(() => pending.current.delete(id));
+      pending.current.set(id, job);
+      return job;
+    },
+    [copy],
+  );
   const turn = useRef(0);
+  const cancel = useCallback(() => {
+    ++turn.current;
+    setBusy(false);
+    setBusyKeys([]);
+    setErrors({});
+  }, []);
   const [busy, setBusy] = useState(false);
   /** Tiles whose copy runs now; the grid dims them and says «copying». */
   const [busyKeys, setBusyKeys] = useState<RefKey[]>([]);
@@ -124,7 +151,13 @@ export function useCopyToMedia(copy: CopyFn = copyLibraryFileToMedia) {
         setBusyKeys(copying);
       }
       try {
-        const res = await resolveRefsToMedia(refs, items, { copy, cache: cache.current, known });
+        const res = await resolveRefsToMedia(refs, items, {
+          copy: copyOnce,
+          cache: cache.current,
+          known,
+        });
+        if (res.copied > 0) void invalidateLibrary(qc);
+        if (mine !== turn.current) return undefined;
         res.media.forEach((m, i) => {
           const from = res.origins[i];
           if (m.id && from?.source === 'file') origin.current.set(m.id, from);
@@ -140,9 +173,7 @@ export function useCopyToMedia(copy: CopyFn = copyLibraryFileToMedia) {
         for (const f of res.failed) {
           showMessage(f.name ? `${f.name} · ${f.word}` : f.word, 'error');
         }
-        // A copy made a new media row: the grid and the old screens must see it.
-        if (res.copied > 0) void invalidateLibrary(qc);
-        return mine === turn.current ? res.media : undefined;
+        return res.media;
       } finally {
         if (mine === turn.current) {
           setBusy(false);
@@ -150,7 +181,7 @@ export function useCopyToMedia(copy: CopyFn = copyLibraryFileToMedia) {
         }
       }
     },
-    [copy, qc, showMessage],
+    [copyOnce, qc, showMessage],
   );
 
   /** The ref a held media row is shown under in the grid: its FILE origin, if it was copied. */
@@ -160,5 +191,5 @@ export function useCopyToMedia(copy: CopyFn = copyLibraryFileToMedia) {
     [],
   );
 
-  return { resolve, refFor, busy, busyKeys, errors };
+  return { resolve, cancel, refFor, busy, busyKeys, errors };
 }

@@ -64,6 +64,7 @@ scripts/sketch-tile-probe.mjs
 scripts/step-name-probe.mjs
 scripts/step-residue-probe.mjs
 scripts/step-roundtrip-probe.mjs
+scripts/task-board-touch-probe.mjs
 scripts/tech-card-list-collection-probe.mjs
 scripts/tech-card-list-purpose-probe.mjs
 scripts/tech-card-tile-probe.mjs

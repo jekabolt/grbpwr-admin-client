@@ -1,3 +1,4 @@
+import { useSingleSubmit } from '../hooks/useSingleSubmit';
 import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { cn } from 'lib/utility';
@@ -313,8 +314,8 @@ function RelationTile({ relation, onRemove }: { relation: TaskRelation; onRemove
 const GRID = 'grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3';
 
 /**
- * МЕТКА ПОД ПОЛЯМИ: замок + «blocked by» + карточка блокера; на самом блокере — «blocks».
- * Закрытый блокер — серый и зачёркнутый, замок пропадает. Синей полосы нет.
+ * Сводка ведёт к списку «blocked by» ниже. Обратная связь «blocks» показана только здесь.
+ * Если все блокеры закрыты, замок пропадает. Синей полосы нет.
  */
 export function BlockerMark({ task, canWrite }: { task: Task; canWrite: boolean }) {
   const deleteRelation = useDeleteTaskRelation();
@@ -325,18 +326,30 @@ export function BlockerMark({ task, canWrite }: { task: Task; canWrite: boolean 
   return (
     <div className='flex flex-col gap-3'>
       {groups.map(({ kind, rows }) => {
-        const open = kind === 'TASK_LINK_KIND_BLOCKED_BY' && openBlockers(rows).length > 0;
+        if (kind === 'TASK_LINK_KIND_BLOCKED_BY') {
+          const count = openBlockers(rows).length;
+          return (
+            <Button
+              key={kind}
+              size='sm'
+              variant='underline'
+              className='flex w-fit items-center gap-1.5 [@media(pointer:coarse)]:min-h-11'
+              onClick={() =>
+                document.getElementById('task-blockers')?.scrollIntoView({ block: 'start' })
+              }
+            >
+              {count > 0 && <Glyph name='lock' aria-hidden className='size-3.5' />}
+              {RELATION_LABEL[kind]} · {rows.length} ({count} open)
+            </Button>
+          );
+        }
         return (
           <div key={kind} className='flex flex-col gap-1.5'>
             <Text
               size='micro'
               component='span'
-              className={cn(
-                'flex items-center gap-1.5 uppercase tracking-label',
-                !open && 'text-labelColor',
-              )}
+              className='flex items-center gap-1.5 uppercase tracking-label text-labelColor'
             >
-              {open && <Glyph name='lock' aria-hidden className='size-3.5' />}
               {RELATION_LABEL[kind]}
             </Text>
             <div className='flex flex-col gap-2'>
@@ -385,6 +398,7 @@ function TaskAddSlot({
 }) {
   const [open, setOpen] = useState(false);
   const [searching, setSearching] = useState(!onCreate);
+  const [limit, setLimit] = useState(8);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [active, setActive] = useState(-1);
@@ -394,7 +408,7 @@ function TaskAddSlot({
   const { data } = useTasks(ALL_TASKS, open && searching);
 
   const q = draft.trim().toLowerCase();
-  const found = useMemo(() => {
+  const matches = useMemo(() => {
     if (!searching) return [];
     return (data?.tasks ?? [])
       .filter((t) => !t.archivedAt && !exclude.has(t.id))
@@ -403,18 +417,19 @@ function TaskAddSlot({
       )
       .sort(
         (a, b) => Number(a.status === 'TASK_STATUS_DONE') - Number(b.status === 'TASK_STATUS_DONE'),
-      )
-      .slice(0, 8);
+      );
   }, [data, searching, exclude, q, boardId]);
+  const found = matches.slice(0, limit);
 
   const close = () => {
     setOpen(false);
     setDraft('');
     setActive(-1);
     setSearching(!onCreate);
+    setLimit(8);
   };
 
-  async function run(fn: () => Promise<void>) {
+  const run = useSingleSubmit(async (fn: () => Promise<void>) => {
     setBusy(true);
     try {
       await fn();
@@ -426,7 +441,7 @@ function TaskAddSlot({
       setBusy(false);
       inputRef.current?.focus();
     }
-  }
+  });
 
   if (!open) {
     return (
@@ -452,9 +467,10 @@ function TaskAddSlot({
           aria-label={searching ? `find ${noun}` : `new ${noun}`}
           placeholder={searching ? 'search tasks' : 'title'}
           value={draft}
-          className='min-h-11 min-w-0 flex-1 border-0 focus:border-0 sm:min-h-8'
+          className='min-h-11 min-w-0 flex-1 border-0 focus:border-0 sm:[@media(pointer:fine)]:min-h-8'
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
             setDraft(e.target.value);
+            setLimit(8);
             setActive(e.target.value.trim() ? 0 : -1);
           }}
           onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -493,7 +509,7 @@ function TaskAddSlot({
               inputRef.current?.focus();
             }}
             className={cn(
-              'flex min-h-11 w-11 shrink-0 items-center justify-center border-l border-borderColor sm:min-h-8 sm:w-9',
+              'flex min-h-11 w-11 shrink-0 items-center justify-center border-l border-borderColor sm:[@media(pointer:fine)]:min-h-8 sm:[@media(pointer:fine)]:w-9',
               searching ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg',
             )}
           >
@@ -502,42 +518,62 @@ function TaskAddSlot({
         )}
       </div>
       {searching && (
-        <div role='listbox' className='-mt-px border border-textColor bg-bgColor'>
-          {found.length === 0 ? (
-            <div className='px-2 py-1.5'>
-              <Text size='micro' variant='label' component='span'>
-                {q ? `nothing matches “${draft.trim()}”` : 'nothing to pick'}
-              </Text>
-            </div>
-          ) : (
-            found.map((t, i) => (
-              <Button
-                key={t.id}
-                type='button'
-                variant='default'
-                role='option'
-                aria-selected={i === active}
-                disabled={busy}
-                onMouseEnter={() => setActive(i)}
-                onClick={() => void run(() => onPick(t))}
-                className={cn(
-                  'flex min-h-11 w-full items-center gap-3 px-2 text-left sm:min-h-7',
-                  i === active && 'bg-pageBg',
-                )}
-              >
-                <Text size='micro' variant='label' component='span' className='w-16 shrink-0'>
-                  {t.ticker}
+        <>
+          <div
+            role='listbox'
+            className='-mt-px max-h-[45dvh] overflow-y-auto overscroll-contain border border-textColor bg-bgColor'
+          >
+            {found.length === 0 ? (
+              <div className='px-2 py-1.5 [overflow-wrap:anywhere]'>
+                <Text size='micro' variant='label' component='span'>
+                  {q ? `nothing matches “${draft.trim()}”` : 'nothing to pick'}
                 </Text>
-                <Text size='micro' component='span' className='min-w-0 flex-1 truncate'>
-                  {t.task.title || 'untitled'}
-                </Text>
-                <Text size='micro' variant='label' component='span' className='shrink-0'>
-                  {STATUS_LABEL[t.status]}
-                </Text>
-              </Button>
-            ))
+              </div>
+            ) : (
+              found.map((t, i) => (
+                <Button
+                  key={t.id}
+                  type='button'
+                  variant='default'
+                  role='option'
+                  aria-selected={i === active}
+                  disabled={busy}
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => void run(() => onPick(t))}
+                  className={cn(
+                    'flex min-h-11 w-full items-center gap-3 px-2 text-left sm:[@media(pointer:fine)]:min-h-7',
+                    i === active && 'bg-pageBg',
+                  )}
+                >
+                  <Text size='micro' variant='label' component='span' className='w-16 shrink-0'>
+                    {t.ticker}
+                  </Text>
+                  <Text
+                    size='micro'
+                    component='span'
+                    className='min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]'
+                  >
+                    {t.task.title || 'untitled'}
+                  </Text>
+                  <Text size='micro' variant='label' component='span' className='shrink-0'>
+                    {STATUS_LABEL[t.status]}
+                  </Text>
+                </Button>
+              ))
+            )}
+          </div>
+          {matches.length > found.length && (
+            <Button
+              type='button'
+              size='xs'
+              variant='underline'
+              className='min-h-11'
+              onClick={() => setLimit((size) => size + 24)}
+            >
+              Show more · {found.length} of {matches.length}
+            </Button>
           )}
-        </div>
+        </>
       )}
     </div>
   );
@@ -603,6 +639,7 @@ export function TaskRelations({
       {(canWrite || children.length > 0 || hasParent) && (
         <Section
           title='subtasks'
+          collapsible={children.length > 10}
           className={className}
           question={
             children.length > 0 && (
@@ -665,6 +702,7 @@ export function TaskRelations({
 
       {(canWrite || blockedBy.length > 0) && (
         <Section
+          id='task-blockers'
           title='blocked by'
           className={className}
           question={openCount > 0 ? `${openCount} open` : undefined}

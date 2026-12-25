@@ -8,20 +8,39 @@ import { type FolderDrop, useFolderDrop } from './folders';
 const FRAME = { aspectRatio: '4/5' } as const;
 
 /** What the tile says under its name: waiting, the percent, the tick, or the refusal. */
-function uploadSub(p: PendingUpload, onRemove: () => void) {
-  if (p.state === 'fail')
-    return (
-      <span className='text-error'>
-        {p.reason ?? 'failed'} ·{' '}
+type UploadProps = { upload: PendingUpload; onRemove: () => void; onRetry?: () => void };
+
+function uploadActions({ upload, onRemove, onRetry }: UploadProps) {
+  if (upload.state !== 'fail') return null;
+  return (
+    <span className='flex flex-wrap gap-2'>
+      {upload.retryable && onRetry && (
         <Button
-          variant='underline'
-          className='inline p-0 align-baseline text-micro'
-          onClick={onRemove}
+          type='button'
+          variant='secondary'
+          size='sm'
+          className='[@media(pointer:coarse)]:min-h-11'
+          onClick={onRetry}
         >
-          remove
+          retry
         </Button>
-      </span>
-    );
+      )}
+      <Button
+        type='button'
+        variant='underline'
+        size='sm'
+        className='[@media(pointer:coarse)]:min-h-11'
+        onClick={onRemove}
+      >
+        remove
+      </Button>
+    </span>
+  );
+}
+
+function uploadSub(p: PendingUpload) {
+  if (p.state === 'fail')
+    return <span className='whitespace-normal text-error'>{p.reason ?? 'failed'}</span>;
   if (p.state === 'done')
     return (
       <>
@@ -34,7 +53,8 @@ function uploadSub(p: PendingUpload, onRemove: () => void) {
 }
 
 /** A file on its way, in the grid: the picture frame, a 2px rail under it, the state. */
-export function UploadTile({ upload, onRemove }: { upload: PendingUpload; onRemove: () => void }) {
+export function UploadTile(props: UploadProps) {
+  const { upload } = props;
   const rail = upload.state === 'done' ? 100 : upload.state === 'fail' ? 0 : upload.progress * 100;
   return (
     <Tile
@@ -46,18 +66,27 @@ export function UploadTile({ upload, onRemove }: { upload: PendingUpload; onRemo
       }
       name={upload.name}
       title={upload.name}
-      sub={uploadSub(upload, onRemove)}
+      sub={uploadSub(upload)}
       lowercase
-    />
+    >
+      {uploadActions(props)}
+    </Tile>
   );
 }
 
 /** The same in the list view: one line. */
-export function UploadRow({ upload, onRemove }: { upload: PendingUpload; onRemove: () => void }) {
+export function UploadRow(props: UploadProps) {
+  const { upload } = props;
   return (
-    <Text size='small' variant='label' className='truncate px-1 py-1'>
-      {upload.name} · {uploadSub(upload, onRemove)}
-    </Text>
+    <div className='flex min-w-0 flex-wrap items-center gap-2 px-1 py-1'>
+      <Text size='small' variant='label' className='min-w-0 flex-1 truncate' title={upload.name}>
+        {upload.name}
+      </Text>
+      <Text size='small' variant='label'>
+        {uploadSub(upload)}
+      </Text>
+      {uploadActions(props)}
+    </div>
   );
 }
 

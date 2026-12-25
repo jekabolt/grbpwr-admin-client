@@ -128,8 +128,12 @@ export function Fulfillment() {
 
   if (!canView) {
     return (
-      <div className='flex flex-col gap-2.5 pb-16'>
-        <SectionHeader title='fulfillment' question='orders to pack, ship and close out' />
+      <div className='flex flex-col gap-stack pb-16'>
+        <SectionHeader
+          className='mb-0'
+          title='fulfillment'
+          question='orders to pack, ship and close out'
+        />
         <CalloutBox tone='note'>
           <Text size='micro' variant='label' component='span'>
             You don’t have access to this section — ask a super admin to grant it.
@@ -140,8 +144,9 @@ export function Fulfillment() {
   }
 
   return (
-    <div className='flex flex-col gap-4 pb-16'>
+    <div className='flex flex-col gap-gutter pb-16'>
       <SectionHeader
+        className='mb-0'
         title='fulfillment'
         question='what is paid and waiting to ship — and what is already on its way?'
         action={

@@ -25,6 +25,19 @@ export const ZOOM_STOPS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4] as const;
 /** Screen px left around the content when fitting. */
 export const FIT_PADDING = 64;
 
+// Keep the world point under the midpoint of the two fingers, even at the zoom limits.
+export function pinchCamera(camera: Camera, before: [Point, Point], after: [Point, Point]): Camera {
+  const midpoint = ([a, b]: [Point, Point]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const span = ([a, b]: [Point, Point]) => Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+  const from = midpoint(before);
+  const to = midpoint(after);
+  return panBy(
+    zoomAt(camera, from, (camera.zoom * span(after)) / span(before)),
+    to.x - from.x,
+    to.y - from.y,
+  );
+}
+
 export const clampZoom = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 
 const viewportOrigin = { left: 0, top: 0 };

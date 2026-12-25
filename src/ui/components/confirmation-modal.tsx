@@ -85,6 +85,8 @@ interface Props {
    * timer cannot promise: at commit the outer scope still traps the focus and pulls it back.
    */
   onOpenAutoFocus?: (event: Event) => void;
+  /** Keep a draft open on accidental outside taps. Escape and explicit close still work. */
+  preventOutsideDismiss?: boolean;
   /** The cancel button disabled — for a dialog whose cancel is a second answer, not a way out. */
   cancelDisabled?: boolean;
   /** Optional focus target for a guarded dialog whose safest answer must receive initial focus. */
@@ -138,6 +140,7 @@ export function ConfirmationModal({
   closeOnConfirm = true,
   onCloseAutoFocus,
   onOpenAutoFocus,
+  preventOutsideDismiss,
   cancelDisabled,
   cancelRef,
   headerActions,
@@ -187,6 +190,9 @@ export function ConfirmationModal({
             reachable on a short viewport; inset-x-2.5 already spans nearly the full width there. */}
         <DialogPrimitives.Content
           onOpenAutoFocus={onOpenAutoFocus}
+          onPointerDownOutside={
+            preventOutsideDismiss ? (event) => event.preventDefault() : undefined
+          }
           onCloseAutoFocus={onCloseAutoFocus}
           className={
             fullScreen
@@ -207,7 +213,7 @@ export function ConfirmationModal({
                   variant={lowercase ? undefined : 'uppercase'}
                   tracking='group'
                   component='span'
-                  className='font-bold'
+                  className='min-w-0 font-bold [overflow-wrap:anywhere]'
                 >
                   {title}
                 </Text>
@@ -262,7 +268,7 @@ export function ConfirmationModal({
           {(!hideActions || footerHint || footerActions) && (
             <div
               className={cn(
-                'flex shrink-0 items-center justify-end gap-1.5 border-t border-borderColor px-2.5 py-1.5',
+                'flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-borderColor px-2.5 py-1.5 [&>button]:min-h-8 [@media(pointer:coarse)]:[&>button]:min-h-11',
                 sheet && 'max-lg:p-2.5 max-lg:[&>button]:flex-1',
               )}
             >

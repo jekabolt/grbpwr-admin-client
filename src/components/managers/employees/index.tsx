@@ -343,8 +343,9 @@ export function Employees() {
   const archivingInfo = archiving?.id ? salaryByEmployee.get(archiving.id) : undefined;
 
   return (
-    <div className='flex flex-col gap-6 pb-16'>
+    <div className='flex flex-col gap-gutter pb-16'>
       <SectionHeader
+        className='mb-0'
         title='employees'
         question='who is on the team — and is each salary booked as a cost?'
         action={

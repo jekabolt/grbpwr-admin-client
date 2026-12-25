@@ -3,7 +3,7 @@ import { Button, Close } from 'ui';
 import type { ShirtPoint } from './fixture';
 import { cornerFoldToleranceMm as thresholdMm, inspectCornerFold, type CornerFoldFirst } from './corner-fold-check';
 import type { allowanceLayout, AllowanceProfile } from './seam-allowance';
-import { CanvasBottomPanel, canvasPanelBodyClass } from './canvas-bottom-panel';
+import { CanvasBottomPanel, canvasPanelBodyClass, canvasPanelHeaderClass } from './canvas-bottom-panel';
 
 type Layout = ReturnType<typeof allowanceLayout>;
 type Fold = ReturnType<typeof inspectCornerFold>;
@@ -67,13 +67,13 @@ export function CornerFoldReview({
 
   return <CanvasBottomPanel id='lekalo-seam-allowance' label='Corner fold check' resizeLabel='Fold check panel height'
     className='@container/foldcheck' height={height} onHeight={setHeight} onClose={onBack}>
-    <header className='flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-1 border-b border-hairline px-2 pb-1.5'>
+    <header className={canvasPanelHeaderClass}>
       <div className='flex items-center gap-2'>
         <Button ref={firstBack} type='button' size='xs' variant='underline' className={small + ' px-0!'}
           aria-label='Back to corner shape' onClick={onBack}><span aria-hidden>{'\u2190'}</span> Back</Button>
         <h2 tabIndex={-1} data-corner-fold-heading='' className='text-small font-semibold'>Corner {index} fold check</h2>
       </div>
-      <Close type='button' size='sm' className='min-h-7 min-w-7' aria-label='Close seam allowance' onClick={onClose} />
+      <Close type='button' aria-label='Close seam allowance' onClick={onClose} />
     </header>
     <div className={canvasPanelBodyClass + ' grid content-start gap-2 px-2 py-1.5 text-micro @min-[18rem]/foldcheck:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]'}>
       <div className='grid min-w-0 content-start gap-1.5'>

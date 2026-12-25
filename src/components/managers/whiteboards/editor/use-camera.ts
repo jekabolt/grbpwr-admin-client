@@ -7,6 +7,7 @@ import {
   Rect,
   fitBounds,
   panBy,
+  pinchCamera,
   wheelZoomFactor,
   zoomAt,
   zoomStop,
@@ -51,18 +52,19 @@ export function useCamera(
   const [dragging, setDragging] = useState(false);
   const [cursor, setCursor] = useState<Point | null>(null);
   const placed = useRef(false);
+  const initialBounds = useRef(content);
   const drag = useRef<{ id: number; last: Point } | null>(null);
 
-  // Size: the first measurement places the origin in the middle; later ones keep the camera.
+  // Canvas mounts with the saved document. Fit once, then preserve user pan/zoom.
   useLayoutEffect(() => {
     const el = viewport.current;
     if (!el) return;
     const measure = () => {
       const next = { width: el.clientWidth, height: el.clientHeight };
       setSize(next);
-      if (!placed.current && next.width > 0) {
+      if (!placed.current && next.width > 0 && next.height > 0) {
         placed.current = true;
-        setCamera(fitBounds(null, next));
+        setCamera(fitBounds(initialBounds.current, next));
       }
     };
     measure();
@@ -191,6 +193,42 @@ export function useCamera(
 
   const panning = tool === 'hand' || spaceHeld;
 
+  // The drawing tools place objects immediately. Restrict a two-finger camera gesture
+  // to Select and Hand so a navigation gesture can never commit a drawing or an erasure.
+  const fingers = useRef(new Map<number, Point>());
+  const pinching = useRef(false);
+  const startTouch = (e: PointerEvent<SVGSVGElement>) => {
+    if (e.pointerType !== 'touch' || typing(e.target) || (!panning && tool !== 'select'))
+      return false;
+    const points = fingers.current;
+    points.set(e.pointerId, local(e.clientX, e.clientY));
+    if (points.size < 2 && !pinching.current) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    pinching.current = true;
+    drag.current = null;
+    setDragging(false);
+    return true;
+  };
+  const moveTouch = (e: PointerEvent<HTMLDivElement>) => {
+    const points = fingers.current;
+    if (!points.has(e.pointerId)) return;
+    const previous = points.get(e.pointerId)!;
+    const next = local(e.clientX, e.clientY);
+    points.set(e.pointerId, next);
+    if (!pinching.current) return;
+    e.stopPropagation();
+    if (points.size !== 2) return;
+    const other = [...points.values()].find((p) => p !== next)!;
+    setCamera((c) => pinchCamera(c, [previous, other], [next, other]));
+  };
+  const endTouch = (e: PointerEvent<HTMLDivElement>) => {
+    if (!fingers.current.delete(e.pointerId) || !pinching.current) return;
+    // Do not turn the remaining finger into a selection or drag.
+    e.stopPropagation();
+    if (!fingers.current.size) pinching.current = false;
+  };
+
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     // The middle button pans with any tool, as in every canvas editor.
     if (!(panning && e.button === 0) && e.button !== 1) return;
@@ -226,7 +264,11 @@ export function useCamera(
     zoomTo,
     reveal: (rect: Rect) => setCamera(fitBounds(rect, size)),
     fit,
+    startTouch,
     handlers: {
+      onPointerMoveCapture: moveTouch,
+      onPointerUpCapture: endTouch,
+      onPointerCancelCapture: endTouch,
       onPointerDown,
       onPointerMove,
       onPointerUp: endDrag,

@@ -40,19 +40,26 @@ export function ToggleSwitch({
   };
 
   return (
-    <div className='flex items-start gap-5' onPointerDown={arm} onKeyDown={arm}>
+    <div
+      className='flex items-start gap-5 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center [@media(pointer:coarse)]:gap-0'
+      onPointerDown={arm}
+      onKeyDown={arm}
+    >
       <Switch.Root
         id={id}
         checked={checked}
         disabled={disabled}
         aria-invalid={invalid || undefined}
         onCheckedChange={onCheckedChange}
-        className='group/switch relative mt-0.5 h-3 w-6 shrink-0 cursor-pointer border border-textColor bg-bgColor'
+        className='group/switch relative mt-0.5 h-3 w-6 shrink-0 cursor-pointer border border-textColor bg-bgColor [@media(pointer:coarse)]:mt-0 [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-y-[17px] [@media(pointer:coarse)]:after:-inset-x-px'
       >
         <Switch.Thumb data-moving={moving || undefined} className={THUMB} />
       </Switch.Root>
       {label && (
-        <Label htmlFor={id} className='min-w-0 flex-1'>
+        <Label
+          htmlFor={id}
+          className='min-w-0 flex-1 [@media(pointer:coarse)]:flex [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center [@media(pointer:coarse)]:pl-5'
+        >
           <Text className='break-words'>{label}</Text>
         </Label>
       )}

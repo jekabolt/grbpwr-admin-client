@@ -35,6 +35,7 @@ export function InsertMenu({
   code,
   timer,
   media,
+  library,
   link,
 }: {
   writable: boolean;
@@ -42,6 +43,7 @@ export function InsertMenu({
   code: () => void;
   timer: () => void;
   media: () => void;
+  library: () => void;
   link: (href: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -83,7 +85,7 @@ export function InsertMenu({
     },
     {
       name: 'Media',
-      hint: 'Upload an image from this device',
+      hint: 'Add images from this device',
       icon: (
         <>
           <rect x='2' y='3' width='12' height='10' rx='1' />
@@ -91,6 +93,12 @@ export function InsertMenu({
         </>
       ),
       run: () => done(media),
+    },
+    {
+      name: 'Library',
+      hint: 'Insert images or DXF patterns',
+      icon: <path d='M1.5 4h5l1-2H14v11H1.5ZM2 6h12' />,
+      run: () => done(library),
     },
     {
       name: 'Links',

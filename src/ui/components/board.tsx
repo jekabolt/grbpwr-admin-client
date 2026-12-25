@@ -38,7 +38,7 @@ export function BoardColumn({
     <div
       style={{ flex: `0 0 ${width}px` }}
       className={cn(
-        'flex max-w-[85vw] flex-col border border-borderColor bg-bgColor',
+        'flex min-w-0 max-w-[85vw] flex-col border border-borderColor bg-bgColor',
         isDropTarget && 'ring-2 ring-inset ring-textColor',
         className,
       )}

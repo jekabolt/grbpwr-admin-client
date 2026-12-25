@@ -93,6 +93,14 @@ export function FolderNameInput({
       onCancel();
       return;
     }
+    if (Array.from(name).length > 120) {
+      setError('Use up to 120 characters');
+      return;
+    }
+    if (/[/\p{Cc}]/u.test(name)) {
+      setError('Remove slashes and control characters');
+      return;
+    }
     setBusy(true);
     try {
       await onSave(name);
@@ -104,7 +112,9 @@ export function FolderNameInput({
   };
 
   return (
-    <span className={`inline-flex min-w-0 items-center gap-1.5 ${className ?? ''}`}>
+    <span
+      className={`inline-flex min-w-0 items-center gap-1.5 [@media(pointer:coarse)]:flex-wrap ${className ?? ''}`}
+    >
       <Input
         type='text'
         value={value}
@@ -113,7 +123,7 @@ export function FolderNameInput({
         placeholder={placeholder}
         aria-label={placeholder}
         aria-invalid={!!error || undefined}
-        className={`min-w-0 flex-1 ${error ? 'border-error' : ''}`}
+        className={`min-w-0 flex-1 [@media(pointer:coarse)]:basis-24 [@media(pointer:coarse)]:min-h-11 ${error ? 'border-error' : ''}`}
         onFocus={(e: FocusEvent<HTMLInputElement>) => e.currentTarget.select()}
         onChange={(e: ChangeEvent<HTMLInputElement>) => {
           setValue(e.target.value);
@@ -129,11 +139,29 @@ export function FolderNameInput({
           }
         }}
         onBlur={() => {
-          if (!error && !busy) void save();
+          // The on-screen keyboard can blur the field before the user taps Cancel.
+          if (!error && !busy && !window.matchMedia?.('(pointer: coarse)').matches) void save();
         }}
       />
+      <span className='hidden shrink-0 gap-1 [@media(pointer:coarse)]:flex'>
+        <Button
+          type='button'
+          className='min-h-11 min-w-11'
+          disabled={busy || !value.trim() || value.trim() === initial}
+          onClick={() => void save()}
+        >
+          save
+        </Button>
+        <Close type='button' aria-label='cancel' disabled={busy} onClick={onCancel} />
+      </span>
       {error && (
-        <Text size='micro' variant='errorLabel' component='span' className='shrink-0'>
+        <Text
+          size='micro'
+          variant='errorLabel'
+          component='span'
+          role='alert'
+          className='min-w-0 basis-full [overflow-wrap:anywhere]'
+        >
           {error}
         </Text>
       )}
@@ -398,7 +426,7 @@ export function ItemMenu({
   /** One row: 44 high on the phone, 28 on the desktop, a hairline under each. */
   const ROW = cn(
     'flex shrink-0 items-center border-b border-hairline px-2',
-    phone ? 'min-h-11' : 'min-h-7',
+    phone ? 'min-h-11' : 'min-h-7 [@media(pointer:coarse)]:min-h-11',
   );
   const finishPick = () => {
     setQuery('');
@@ -430,7 +458,7 @@ export function ItemMenu({
             ? { asChild: true }
             : {
                 'aria-label': 'item menu',
-                className: `${TILE_CORNER} ${TILE_QUIET} flex size-5 items-center justify-center ${triggerClassName ?? ''}`,
+                className: `${TILE_CORNER} ${TILE_QUIET} flex size-5 items-center justify-center [@media(pointer:coarse)]:size-11 ${triggerClassName ?? ''}`,
               }
         }
         contentProps={{
@@ -528,7 +556,9 @@ export function ItemMenu({
                     disabled={labeling}
                     className={cn(
                       'flex shrink-0 items-center justify-center p-0',
-                      phone ? 'h-11 w-9' : 'h-7 w-5.5',
+                      phone
+                        ? 'h-11 w-9'
+                        : 'h-7 w-5.5 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-9',
                     )}
                     onClick={() => {
                       if (bulk || color !== c) onLabels(colorLabelDelta(c));
@@ -594,7 +624,7 @@ export function ItemMenu({
                     aria-label='add tag'
                     className={cn(
                       'shrink-0 self-stretch pl-3 underline underline-offset-3',
-                      phone ? 'min-h-11' : 'min-h-7',
+                      phone ? 'min-h-11' : 'min-h-7 [@media(pointer:coarse)]:min-h-11',
                     )}
                     onClick={() => setPicking(true)}
                   >

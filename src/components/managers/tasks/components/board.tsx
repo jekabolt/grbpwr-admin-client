@@ -11,9 +11,11 @@ import {
   MeasuringStrategy,
   PointerSensor,
   PointerSensorOptions,
+  TouchSensor,
   useSensor,
   useSensors,
 } from '@dnd-kit/core';
+import { getEventCoordinates } from '@dnd-kit/utilities';
 import { toDate } from 'components/home/model';
 import { notify } from 'lib/stores/store';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -50,12 +52,7 @@ const PHONE_STATUS_LABEL: Record<TaskStatus, string> = {
   TASK_STATUS_DONE: 'done',
 };
 
-/**
- * ДРАГ — ТОЛЬКО МЫШЬЮ/ПЕРОМ. На телефоне палец, начавший жест на карточке, обязан листать
- * страницу, а не поднимать карточку: TouchSensor снят, а PointerSensor (он ловит и касания —
- * pointer events общие) отсекает `pointerType === 'touch'`. Переезд на телефоне — через pill
- * статуса или горизонтальный жест на самой карточке.
- */
+// Touch has its own hold delay. The mouse/pen distance threshold would steal a scroll first.
 class MousePointerSensor extends PointerSensor {
   static activators = [
     {
@@ -204,6 +201,7 @@ export function Board({
 
   const sensors = useSensors(
     useSensor(MousePointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
     // Space lifts a card; ↵ opens it (board keys, item 11), so it no longer lifts.
     useSensor(KeyboardSensor, { coordinateGetter: keyboardStep, keyboardCodes: KEY_CODES }),
   );
@@ -220,11 +218,15 @@ export function Board({
 
   useEffect(() => {
     if (activeId == null) return undefined;
-    const track = (event: PointerEvent) => {
-      pointer.current = { x: event.clientX, y: event.clientY };
+    const track = (event: PointerEvent | TouchEvent) => {
+      pointer.current = getEventCoordinates(event);
     };
     window.addEventListener('pointermove', track, { capture: true, passive: true });
-    return () => window.removeEventListener('pointermove', track, { capture: true });
+    window.addEventListener('touchmove', track, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('pointermove', track, true);
+      window.removeEventListener('touchmove', track, true);
+    };
   }, [activeId]);
 
   // The slot follows the cursor itself, so a tall card with its middle far away still lands where
@@ -252,8 +254,7 @@ export function Board({
     const id = Number(e.active.id);
     const task = tasks.find((t) => t.id === id);
     if (!task) return;
-    const start = e.activatorEvent as PointerEvent;
-    pointer.current = 'clientY' in start ? { x: start.clientX, y: start.clientY } : null;
+    pointer.current = getEventCoordinates(e.activatorEvent);
     const column = byStatus[task.status];
     const home: DropSlot = {
       status: task.status,

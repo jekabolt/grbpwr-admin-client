@@ -122,6 +122,7 @@ export function useNotchMarkTool(fixture: ShirtFixture, marks: readonly PatternM
   onChange: (marks: readonly PatternMark[], selected?: PatternMark) => void,
   onSelect: (mark: PatternMark) => void, notchOutline: NotchDisplayOutline, onCloseNotch: () => void) {
   const [mode, setMode] = useState<NotchMarkMode>();
+  const [dockAtTop, setDockAtTop] = useState(true);
   const [last, setLast] = useState<NotchMarkMode>('notch');
   const [kind, setKind] = useState<MarkKind>('drill');
   const [name, setName] = useState('Bust point');
@@ -143,7 +144,7 @@ export function useNotchMarkTool(fixture: ShirtFixture, marks: readonly PatternM
   }
   function locate(event: PointerEvent<HTMLDivElement>) {
     if (mode === 'notch') {
-      const found = hitTestNotchOutline(event, fixture, notchOutline, true);
+      const found = hitTestNotchOutline(event, fixture, notchOutline, true, event.pointerType === 'touch' ? 16 : undefined);
       if (!found) return;
       const { hit } = found;
       const vertices = hit.piece.contours[0].vertices;
@@ -368,10 +369,10 @@ export function useNotchMarkTool(fixture: ShirtFixture, marks: readonly PatternM
           <Input name='distance' type='number' min={0} max={max} step='any' required
             aria-invalid={value !== '' && !valid}
             aria-describedby={value !== '' && !valid ? distanceWarningId : undefined}
-            className='min-h-8 w-18' value={value}
+            className='min-h-8 w-24' value={value}
             onChange={(event: ChangeEvent<HTMLInputElement>) => changeDistance({ value: event.target.value })} />
         </label>
-        <label className='flex min-h-8 items-center gap-1 whitespace-nowrap'>
+        <label className='flex min-h-8 items-center gap-1 whitespace-nowrap [@media(pointer:coarse)]:min-h-11'>
           <input type='checkbox' checked={keepDistance}
             onChange={(event) => changeDistance({ fixed: event.currentTarget.checked })} />
           Keep this distance
@@ -384,6 +385,10 @@ export function useNotchMarkTool(fixture: ShirtFixture, marks: readonly PatternM
     <div className='ml-auto flex flex-wrap items-center justify-between gap-2'>
       {selected && <Button type='button' size='xs' variant='underline' className='min-h-8 normal-case!' onClick={remove}>
         Remove {mode === 'notch' ? 'notch' : 'mark'}
+      </Button>}
+      {mode === 'notch' && <Button type='button' size='xs' variant='underline' className='min-h-8 normal-case!'
+        onClick={() => setDockAtTop((top) => !top)}>
+        {dockAtTop ? 'Move panel down' : 'Move panel up'}
       </Button>}
       {mode === 'notch' && <Button type='button' size='xs' variant='secondary' className='min-h-8 normal-case!'
         onClick={onCloseNotch}>Done</Button>}
@@ -415,7 +420,7 @@ export function useNotchMarkTool(fixture: ShirtFixture, marks: readonly PatternM
     </label>}
   </div>;
   return {
-    mode, last, selectedId, begin, move, pick, select, remove, overlay, controls, settings,
+    mode, last, dockAtTop, selectedId, begin, move, pick, select, remove, overlay, controls, settings,
     clearHover: () => { if (mode !== 'notch') setHover(undefined); },
   };
 }

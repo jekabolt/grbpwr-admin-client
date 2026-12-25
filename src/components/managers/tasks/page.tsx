@@ -79,7 +79,7 @@ const CALENDAR_VIEW = 'calendar';
 type RailView = '' | typeof CLOSED_VIEW | typeof CALENDAR_VIEW;
 // Boards block (owner 18.12, mockup CwfwsBQ98E5B7c8xRUh31T «boards block» A): no frame, one size
 // and case, the current board filled ink.
-const RAIL_ROW = 'min-h-7 px-2';
+const RAIL_ROW = 'min-h-7 px-2 [@media(pointer:coarse)]:min-h-11';
 const RAIL_ROW_ON = 'bg-textColor !text-bgColor [&_*]:!text-bgColor [&_span]:font-normal';
 const SHEET_ROW_ON = 'bg-textColor text-bgColor [&_*]:!text-bgColor';
 /** The phone select's last line opens the new-board field instead of choosing a board. */
@@ -189,9 +189,10 @@ export function Tasks() {
   // The address names the board; the stored one is only the fallback for a bare `/tasks`.
   const boardParam = (params.get('board') ?? '').trim().toLowerCase();
   const urlBoard = boards.find((b) => boardKey(b) === boardParam)?.id;
+  const unknownBoard = !!boardParam && boardParam !== MY_WORK && !urlBoard;
   const activeBoard = useMemo(
-    () => urlBoard ?? resolveBoard(storedBoard, boards),
-    [urlBoard, storedBoard, boards],
+    () => (unknownBoard ? 0 : urlBoard ?? resolveBoard(storedBoard, boards)),
+    [unknownBoard, urlBoard, storedBoard, boards],
   );
   // «closed» sits in the rail after the boards; the last board stays chosen underneath it, and
   // choosing any board (rail, chip, select, a new board, a search hit) leaves the summary.
@@ -222,10 +223,9 @@ export function Tasks() {
       /* storage blocked: the view just is not remembered */
     }
   }, [railView]);
-  const setActiveBoard = (id: number) => {
+  const setActiveBoard = (id: number, entry = boards.find((b) => b.id === id)) => {
     setRailViewState('');
     setStoredBoard(String(id));
-    const entry = boards.find((b) => b.id === id);
     if (entry) editParams((next) => next.set('board', boardKey(entry)));
   };
   const openMyWork = () => {
@@ -242,7 +242,7 @@ export function Tasks() {
   }, [activeBoard]);
   const activeEntry = boards.find((b) => b.id === activeBoard);
   const activeName = activeEntry?.name ?? '';
-  // A bare or stale `board=` gets the board on screen written in, so the address is always a link.
+  // Only a bare URL may inherit the stored board. A stale link must never open another board.
   useEffect(() => {
     if (closedView || boardParam === MY_WORK || !activeEntry) return;
     const key = boardKey(activeEntry);
@@ -282,7 +282,7 @@ export function Tasks() {
     try {
       const created = await addBoard.mutateAsync({ name, ticker });
       setAddingBoard(false);
-      if (created.id) setActiveBoard(created.id);
+      if (created.id) setActiveBoard(created.id, created);
     } catch {
       /* snackbar shown by the mutation; keep the field open */
     }
@@ -290,7 +290,8 @@ export function Tasks() {
   async function submitRename(name: string, ticker: string) {
     if (!activeBoard) return;
     try {
-      await renameBoard.mutateAsync({ id: activeBoard, name, ticker });
+      const updated = await renameBoard.mutateAsync({ id: activeBoard, name, ticker });
+      if (updated.id && boardParam && boardParam !== MY_WORK) setActiveBoard(updated.id, updated);
       setRenamingBoard(false);
     } catch {
       /* snackbar shown by the mutation; keep the field open */
@@ -333,7 +334,7 @@ export function Tasks() {
         onClick={() => setDeletingBoard(activeEntry)}
         className={cn(
           'flex shrink-0 items-center justify-center text-error',
-          phone ? 'min-h-11 w-11' : 'size-7',
+          phone ? 'min-h-11 w-11' : 'size-7 [@media(pointer:coarse)]:size-11',
         )}
       >
         <Glyph name='close' className='size-4' />
@@ -587,10 +588,36 @@ export function Tasks() {
     );
   }
 
+  if (unknownBoard && !closedView) {
+    return (
+      <Section title='tasks'>
+        {boardsQuery.isLoading ? (
+          <SkeletonLine />
+        ) : boardsQuery.isError ? (
+          <Button variant='secondary' size='sm' onClick={() => void boardsQuery.refetch()}>
+            Couldn’t load boards. Retry
+          </Button>
+        ) : (
+          <div className='flex flex-wrap items-center gap-2'>
+            <Text>This board is unavailable. It may have been renamed or removed.</Text>
+            <Button
+              variant='secondary'
+              size='sm'
+              className='[@media(pointer:coarse)]:min-h-11'
+              onClick={() => editParams((next) => next.delete('board'))}
+            >
+              Back to tasks
+            </Button>
+          </div>
+        )}
+      </Section>
+    );
+  }
+
   return (
-    <div className='flex w-full flex-col gap-4 pb-24 sm:pb-10'>
+    <div className='flex w-full flex-col gap-gutter pb-24 sm:pb-10'>
       <SectionHeader
-        className='max-sm:hidden [&_h3]:normal-case [&_h3]:tracking-normal'
+        className='mb-0 max-sm:hidden [&_h3]:normal-case [&_h3]:tracking-normal'
         title='tasks'
         action={
           writable && (
@@ -623,7 +650,7 @@ export function Tasks() {
                   variant='default'
                   aria-label='new board'
                   onClick={startAdding}
-                  className='flex size-5 items-center justify-center text-labelColor hover:text-textColor'
+                  className='flex size-5 items-center justify-center text-labelColor [@media(pointer:coarse)]:size-11 hover:text-textColor'
                 >
                   <Glyph name='plus' className='size-3.5' />
                 </Button>
@@ -952,17 +979,17 @@ export function Tasks() {
                       </>
                     )
                   }
-                  className='w-96'
+                  className='w-96 min-w-0 max-w-full'
                 />
               ) : (
-                <Text component='h2' className='font-bold'>
+                <Text component='h2' className='min-w-0 font-bold [overflow-wrap:anywhere]'>
                   {writable ? (
                     <Button
                       type='button'
                       variant='default'
                       aria-label='rename board'
                       onClick={() => startRenaming(true)}
-                      className='cursor-text border-b border-dashed border-transparent font-bold hover:border-labelColor'
+                      className='max-w-full cursor-text whitespace-normal [overflow-wrap:anywhere] border-b border-dashed border-transparent font-bold [@media(pointer:coarse)]:min-h-11 hover:border-labelColor'
                     >
                       {activeName}
                     </Button>
@@ -1000,10 +1027,10 @@ export function Tasks() {
                       onClear={search.clear}
                       className='w-60 xl:w-90'
                     />
-                    {searchScope}
                   </>
                 }
               />
+              {searchScope}
             </Toolbar>
           )}
 

@@ -63,8 +63,12 @@ export function FittingCardList() {
       size: sizeId ? String(findInDictionary(dictionary, sizeId, 'size') || sizeId) : '',
       ordinal: techCardId ? fittingOrdinal(siblingsOf.get(techCardId), id) : 0,
     });
-    return parts.garment ? <FittingTitle parts={parts} stacked /> : `fitting ${id}`;
+    return parts;
   };
+
+  const pending = pendingDelete && fittings.find((row) => row.id === pendingDelete.id)?.fitting;
+  const deleting =
+    pendingDelete && cardTitle(pendingDelete.id, pending?.techCardId, pending?.sampleId);
 
   function confirmDelete() {
     if (!pendingDelete) return;
@@ -135,7 +139,11 @@ export function FittingCardList() {
                       <Placeholder aspect='3/4' label='fitting' />
                     )
                   }
-                  name={title}
+                  name={
+                    <span className='block min-h-[2lh]'>
+                      {title.garment ? <FittingTitle parts={title} stacked /> : `fitting #${id}`}
+                    </span>
+                  }
                   onClick={() => navigate(`/fittings/${id}`)}
                   className='h-full w-full'
                 >
@@ -152,8 +160,7 @@ export function FittingCardList() {
                 {canEdit && (
                   <div className='absolute top-1 right-1'>
                     <Close
-                      size='sm'
-                      aria-label='delete fitting'
+                      aria-label={`delete fitting #${id}`}
                       className='bg-bgColor'
                       onClick={(e: React.MouseEvent) => {
                         e.stopPropagation();
@@ -178,10 +185,22 @@ export function FittingCardList() {
         open={!!pendingDelete}
         onOpenChange={(open) => !open && setPendingDelete(null)}
         onConfirm={confirmDelete}
-        title='delete fitting'
+        title={`delete fitting #${pendingDelete?.id ?? ''}`}
         confirmLabel='delete'
         cancelLabel='cancel'
       >
+        {deleting && (
+          <Text component='p' className='break-words'>
+            {[
+              deleting.head,
+              deleting.garment,
+              ...deleting.tail,
+              pending?.roundNumber ? `round ${pending.roundNumber}` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </Text>
+        )}
         <Text>delete this fitting? this cannot be undone.</Text>
       </ConfirmationModal>
     </div>
