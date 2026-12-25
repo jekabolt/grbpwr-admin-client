@@ -2999,10 +2999,7 @@ function ShirtWorkbench({
   });
   const modelCatalog = useAllModels();
   const catalogModels = useMemo(
-    () =>
-      (modelCatalog.data ?? []).filter(
-        (entry) => entry.id && entry.id !== model.id && entry.model?.measurements?.length,
-      ),
+    () => (modelCatalog.data ?? []).filter((entry) => entry.id && entry.id !== model.id),
     [modelCatalog.data],
   );
   const mannequin = useMemo(
@@ -3016,11 +3013,11 @@ function ShirtWorkbench({
     () => resizeMannequin(mannequin?.profile ?? model, mannequinSizes),
     [mannequin, mannequinSizes],
   );
-  // The engine's own verdict, the one it writes on the stage: without these sizes there is no body.
-  const hasBody = useMemo(
+  // The stage draws a body for any model; the sizes it lacks or refuses are stand-ins there.
+  const standInSizes = useMemo(
     () =>
       Boolean(mannequin) &&
-      resolveModelOpenReferencePreviewInputV1(modelPreviewInputFromSavedModelV1(selectedModel)).ok,
+      !resolveModelOpenReferencePreviewInputV1(modelPreviewInputFromSavedModelV1(selectedModel)).ok,
     [mannequin, selectedModel],
   );
   // The built-in profile is a body for projects that already stand on it, never an offer.
@@ -17570,7 +17567,7 @@ function ShirtWorkbench({
       showBody={showBody}
       onShowBody={setShowBody}
       onEditPose={
-        hasBody && pose.binding && !running && !importing && !poseEditing
+        mannequin && pose.binding && !running && !importing && !poseEditing
           ? editMannequinPose
           : undefined
       }
@@ -23512,8 +23509,7 @@ function ShirtWorkbench({
                       replace: false,
                     }}
                     modelAction={
-                      mannequin &&
-                      !hasBody &&
+                      standInSizes &&
                       catalogModels.some(({ id }) => id === modelId) && (
                         <Link
                           to={{ search }}
@@ -23521,7 +23517,7 @@ function ShirtWorkbench({
                           replace={false}
                           className='shrink-0 text-micro font-bold uppercase underline underline-offset-2'
                         >
-                          edit model
+                          check sizes
                         </Link>
                       )
                     }
@@ -23691,7 +23687,7 @@ function ShirtWorkbench({
                       </GenericPopover>
                     </div>
                   )}
-                  {hasBody && finishing && !insideGeometry && (
+                  {mannequin && finishing && !insideGeometry && (
                     <Button
                       type='button'
                       size='xs'
@@ -23935,7 +23931,7 @@ function ShirtWorkbench({
                           : cachedFit
                             ? undefined
                             : !body
-                              ? hasBody && 'Preparing mannequin…'
+                              ? mannequin && 'Preparing mannequin…'
                               : importing
                                 ? 'Importing DXF…'
                                 : !hasSewing
@@ -24009,7 +24005,7 @@ function ShirtWorkbench({
                           type='button'
                           size='xs'
                           variant={fitMapKind ? 'main' : 'secondary'}
-                          disabled={!hasBody}
+                          disabled={!mannequin}
                           aria-expanded={Boolean(fitMapKind)}
                           aria-controls={fitMapKind ? 'lekalo-fit-map' : undefined}
                           className='col-span-2 flex! items-center justify-center gap-1.5 text-control!'

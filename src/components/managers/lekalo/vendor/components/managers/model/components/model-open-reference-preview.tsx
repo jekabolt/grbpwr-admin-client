@@ -138,7 +138,7 @@ import {
   Text,
 } from 'ui';
 import {
-  resolveModelOpenReferencePreviewInputV1,
+  resolveModelOpenReferencePreviewDisplayInputV1,
   type ModelOpenReferencePreviewInputV1,
 } from 'components/managers/model/components/model-open-reference-preview-input-v1';
 import {
@@ -590,7 +590,9 @@ export const MODEL_OPEN_REFERENCE_PREVIEW_LIMB_BUNDLE_SHA256_V1 =
   MEASUREMENT_OPEN_REFERENCE_DISPLAY_SNAPSHOT_OWNER_LIMB_BUNDLE_SHA256_V1;
 const NOOP = () => undefined;
 const MeasurementWatertightSurfaceV1Stage = lazy(() =>
-  import('components/managers/lekalo/vendor/components/shared/measurement-watertight-surface-v1-stage').then((module) => ({
+  import(
+    'components/managers/lekalo/vendor/components/shared/measurement-watertight-surface-v1-stage'
+  ).then((module) => ({
     default: module.MeasurementWatertightSurfaceV1Stage,
   })),
 );
@@ -1620,7 +1622,7 @@ function ModelOpenReferencePresetPreviewV1({
   viewPreset = 'front',
   workbenchViewOptions,
 }: ModelOpenReferencePreviewFromInputProps) {
-  const resolution = useMemo(() => resolveModelOpenReferencePreviewInputV1(input), [input]);
+  const resolution = useMemo(() => resolveModelOpenReferencePreviewDisplayInputV1(input), [input]);
   const requestedLimbKeys = useMemo(
     () =>
       resolution.ok ? modelOpenReferencePreviewRequestedLimbKeysV1(resolution.measurements) : [],
@@ -2490,7 +2492,7 @@ function ModelOpenReferenceFullBodyPreviewEditor<Pose extends object>({
 }: ModelOpenReferencePreviewFromInputProps & {
   readonly editor: FullBodyPoseEditorAdapter<Pose>;
 }) {
-  const resolution = useMemo(() => resolveModelOpenReferencePreviewInputV1(input), [input]);
+  const resolution = useMemo(() => resolveModelOpenReferencePreviewDisplayInputV1(input), [input]);
   const inputFingerprint = useMemo(() => modelOpenReferencePreviewFingerprintV1(input), [input]);
   const bodyBuildFingerprint = useMemo(
     () =>
@@ -4285,7 +4287,7 @@ function ModelOpenReferenceLinkedPreviewV2({
 }: ModelOpenReferencePreviewFromInputProps) {
   const workbench = variant === 'workbench';
   const card = variant === 'card';
-  const resolution = useMemo(() => resolveModelOpenReferencePreviewInputV1(input), [input]);
+  const resolution = useMemo(() => resolveModelOpenReferencePreviewDisplayInputV1(input), [input]);
   const requestedLimbKeys = useMemo(
     () =>
       resolution.ok ? modelOpenReferencePreviewRequestedLimbKeysV1(resolution.measurements) : [],

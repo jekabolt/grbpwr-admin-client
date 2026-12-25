@@ -61,6 +61,17 @@ export function cleanMeasurementInput(value: string): string | null {
   return /^\d*(?:\.\d*)?$/.test(normalized) ? normalized : null;
 }
 
+/** Rounded inward, so both ends typed back are inside the range. */
+export function displayMeasurementRange(
+  [minimum, maximum]: readonly [number, number],
+  unit: MeasurementUnit,
+): string {
+  if (unit === 'mm') return `${minimum}–${maximum}`;
+  const inches = (mm: number, round: (value: number) => number) =>
+    (round((mm / 25.4) * 10) / 10).toFixed(1);
+  return `${inches(minimum, Math.ceil)}–${inches(maximum, Math.floor)}`;
+}
+
 export function measurementValueInMm(
   displayValue: string,
   unit: MeasurementUnit,

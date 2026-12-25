@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { auditModelMeasurementFieldsV1 } from './model-measurement-field-audit';
+import {
+  auditModelMeasurementEntriesV1,
+  auditModelMeasurementFieldsV1,
+  modelMeasurementRangeMmV1,
+} from './model-measurement-field-audit';
 
 const VALID = Object.freeze({
   BODY_MEASUREMENT_NAME_HEIGHT: 1720,
@@ -80,5 +84,50 @@ describe('model measurement field audit v1', () => {
     );
     expect(serialized).not.toContain(':170');
     expect(serialized).not.toContain(':970');
+  });
+});
+
+describe('modelMeasurementRangeMmV1', () => {
+  const name = (field: string) => `BODY_MEASUREMENT_NAME_${field}`;
+  const errorsAt = (field: string, valueMm: number, others: Record<string, number>) =>
+    auditModelMeasurementFieldsV1({ ...others, [name(field)]: valueMm }).byMeasurementName[
+      name(field)
+    ] ?? [];
+
+  it('gives the full range of an empty form', () => {
+    expect(modelMeasurementRangeMmV1(name('HEIGHT'), {})).toEqual([1300, 2100]);
+    expect(modelMeasurementRangeMmV1('unknown', {})).toBeNull();
+  });
+
+  it.each(['INSEAM', 'SLEEVE_LENGTH', 'ACROSS_SHOULDER'])(
+    'narrows %s by the height to exactly what the audit accepts',
+    (field) => {
+      const others = { [name('HEIGHT')]: 1700 };
+      const [minimum, maximum] = modelMeasurementRangeMmV1(name(field), others)!;
+      expect(errorsAt(field, minimum, others)).toEqual([]);
+      expect(errorsAt(field, maximum, others)).toEqual([]);
+      expect(errorsAt(field, minimum - 1, others)).not.toEqual([]);
+      expect(errorsAt(field, maximum + 1, others)).not.toEqual([]);
+    },
+  );
+
+  it('ignores a height typed in centimetres', () => {
+    expect(modelMeasurementRangeMmV1(name('INSEAM'), { [name('HEIGHT')]: 178 })).toEqual([
+      500, 1100,
+    ]);
+  });
+});
+
+describe('auditModelMeasurementEntriesV1', () => {
+  const values = { BODY_MEASUREMENT_NAME_HEIGHT: 178 };
+
+  it('marks a wrong entry once it is left and never the empty fields', () => {
+    expect(Object.keys(auditModelMeasurementEntriesV1(values, null).byMeasurementName)).toEqual([
+      'BODY_MEASUREMENT_NAME_HEIGHT',
+    ]);
+    expect(auditModelMeasurementEntriesV1(values, 'BODY_MEASUREMENT_NAME_HEIGHT').errorCount).toBe(
+      0,
+    );
+    expect(auditModelMeasurementEntriesV1({}, null).errorCount).toBe(0);
   });
 });

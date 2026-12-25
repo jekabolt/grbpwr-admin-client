@@ -1,9 +1,11 @@
 import {
   adaptProjectBodyMeasurements,
+  CANONICAL_MEASUREMENT_PLAUSIBILITY_MM,
   PROJECT_BODY_MEASUREMENT_ALIASES,
   type CanonicalMeasurementKey,
   type MeasurementAdapterDiagnosticCode,
   type ProjectBodyMeasurementRecord,
+  validateCanonicalMeasurementCorrelations,
 } from 'lib/cloth/body/measurement-adapter';
 
 export type ModelMeasurementFieldAuditCodeV1 = Extract<
@@ -146,4 +148,69 @@ export function auditModelMeasurementFieldsV1(
     fieldCount: Object.keys(frozenByMeasurementName).length,
     unassignedErrorCount,
   });
+}
+
+/** The audit of a form still being filled in: only finished entries count, not the missing ones. */
+export function auditModelMeasurementEntriesV1(
+  values: Readonly<Record<string, number | undefined>>,
+  typing: string | null,
+): ModelMeasurementFieldAuditV1 {
+  const entries = Object.entries(auditModelMeasurementFieldsV1(values).byMeasurementName).flatMap(
+    ([name, findings]) => {
+      const kept =
+        name === typing ? [] : findings.filter(({ code }) => code !== 'missing-required');
+      return kept.length ? [[name, Object.freeze(kept)] as const] : [];
+    },
+  );
+  if (!entries.length) return EMPTY_MODEL_MEASUREMENT_FIELD_AUDIT_V1;
+  return Object.freeze({
+    byMeasurementName: Object.freeze(Object.fromEntries(entries)),
+    errorCount: entries.reduce((count, [, findings]) => count + findings.length, 0),
+    fieldCount: entries.length,
+    unassignedErrorCount: 0,
+  });
+}
+
+const CANONICAL_KEY_BY_SOURCE_NAME = new Map(
+  Object.entries(SOURCE_NAME_BY_CANONICAL_KEY).map(
+    ([key, name]) => [name, key as CanonicalMeasurementKey] as const,
+  ),
+);
+
+/**
+ * The millimetres the mannequin accepts for one field, narrowed by the sizes already entered. An
+ * entry outside its own range narrows nothing, and entries that leave no room give the full range.
+ */
+export function modelMeasurementRangeMmV1(
+  name: string,
+  values: Readonly<Record<string, number | undefined>>,
+): readonly [minimum: number, maximum: number] | null {
+  const key = CANONICAL_KEY_BY_SOURCE_NAME.get(name);
+  if (!key) return null;
+  const full = CANONICAL_MEASUREMENT_PLAUSIBILITY_MM[key];
+  const sizes: Partial<Record<CanonicalMeasurementKey, number>> = {};
+  const records: ProjectBodyMeasurementRecord[] = [];
+  for (const [otherName, valueMm] of Object.entries(values)) {
+    const other = CANONICAL_KEY_BY_SOURCE_NAME.get(otherName);
+    if (!other || other === key || valueMm == null) continue;
+    const [minimum, maximum] = CANONICAL_MEASUREMENT_PLAUSIBILITY_MM[other];
+    if (!(valueMm >= minimum && valueMm <= maximum)) continue;
+    sizes[other] = valueMm;
+    records.push({ name: otherName, valueMm });
+  }
+  const inProportion = (valueMm: number) => {
+    sizes[key] = valueMm;
+    return !validateCanonicalMeasurementCorrelations(sizes).some(({ keys }) => keys.includes(key));
+  };
+  let [minimum, maximum] = full;
+  while (minimum <= maximum && !inProportion(minimum)) minimum += 1;
+  while (maximum >= minimum && !inProportion(maximum)) maximum -= 1;
+  // The adapter holds one bound the proportions do not: the inseam stays below its share of height.
+  const refused = (valueMm: number) =>
+    adaptProjectBodyMeasurements([...records, { name, valueMm }]).diagnostics.some(
+      ({ severity, code, canonicalKey }) =>
+        severity === 'error' && code === 'invalid-value' && canonicalKey === key,
+    );
+  if (minimum <= maximum && refused(maximum)) maximum -= 1;
+  return minimum <= maximum ? [minimum, maximum] : full;
 }

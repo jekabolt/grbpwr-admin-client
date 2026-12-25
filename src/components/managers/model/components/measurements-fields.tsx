@@ -9,6 +9,7 @@ import {
   SyntheticEvent,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -25,8 +26,9 @@ import {
   ViewSwitch,
 } from 'ui';
 import {
+  auditModelMeasurementEntriesV1,
   auditModelMeasurementFieldsV1,
-  EMPTY_MODEL_MEASUREMENT_FIELD_AUDIT_V1,
+  modelMeasurementRangeMmV1,
   type ModelMeasurementFieldAuditV1,
   type ModelMeasurementFieldFindingV1,
 } from './model-measurement-field-audit';
@@ -41,6 +43,7 @@ import {
 } from './sheet-measurement-focus';
 import {
   cleanMeasurementInput,
+  displayMeasurementRange,
   displayMeasurementValue,
   measurementValueInMm,
   MeasurementUnitSwitch,
@@ -90,6 +93,16 @@ function nextMeasurementInput(current: HTMLInputElement): HTMLInputElement | und
   return inputs[inputs.indexOf(current) + 1];
 }
 
+/** `600–1600` in the shown unit: what the field takes beside the sizes already entered. */
+function useMeasurementRange(name: string): string {
+  const values = useMeasurements();
+  const { unit } = useMeasurementUnit();
+  return useMemo(() => {
+    const range = modelMeasurementRangeMmV1(name, values);
+    return range ? displayMeasurementRange(range, unit) : '';
+  }, [name, unit, values]);
+}
+
 function MeasurementInput({
   name,
   findings,
@@ -105,6 +118,7 @@ function MeasurementInput({
   const { field } = useController({ control, name: `measurements.${name}` });
   const { setFocus, setFocused } = useSheetMeasurementFocus();
   const { unit } = useMeasurementUnit();
+  const range = useMeasurementRange(name);
   const [draft, setDraft] = useState<string | null>(null);
   const editStart = useRef<{ display: string; valueMm: number | undefined }>({
     display: '',
@@ -139,7 +153,7 @@ function MeasurementInput({
       aria-invalid={findings.length > 0 || Number(field.value) > MAX_BODY_MM}
       aria-describedby={findings.length > 0 ? measurementFindingListId(name) : undefined}
       value={shown}
-      placeholder='—'
+      placeholder={range || '—'}
       onFocus={(event: FocusEvent<HTMLInputElement>) => {
         const display = displayMeasurementValue(field.value, unit);
         editStart.current = { display, valueMm: field.value };
@@ -198,7 +212,8 @@ function MeasurementInput({
         prominent
           ? 'h-12 w-full py-0 text-right text-statBig tabular-nums'
           : 'h-8 w-full py-0 text-right text-stat tabular-nums [@media(pointer:coarse)]:min-h-11',
-        empty && 'border-dashed border-highlightColor bg-bgColor',
+        empty &&
+          'border-dashed border-highlightColor bg-bgColor placeholder:text-textBaseSize placeholder:text-labelColor',
       )}
     />
   );
@@ -211,6 +226,7 @@ function MeasurementFindingList({
   name: string;
   findings: readonly ModelMeasurementFieldFindingV1[];
 }) {
+  const range = useMeasurementRange(name);
   if (findings.length === 0) return null;
   return (
     <ul id={measurementFindingListId(name)} className='flex flex-col gap-0.5'>
@@ -218,6 +234,7 @@ function MeasurementFindingList({
         <li key={`${finding.code}:${finding.message}`}>
           <Text component='span' size='micro' variant='errorLabel' className='leading-tight'>
             ! {finding.message}
+            {range && finding.code !== 'missing-required' ? ` · ${range}` : null}
           </Text>
         </li>
       ))}
@@ -320,7 +337,11 @@ function MeasurementGroup({
 
 function useMeasurementFieldAudit(showAudit: boolean): ModelMeasurementFieldAuditV1 {
   const values = useMeasurements();
-  return showAudit ? auditModelMeasurementFieldsV1(values) : EMPTY_MODEL_MEASUREMENT_FIELD_AUDIT_V1;
+  const { focused } = useSheetMeasurementFocus();
+  // A new model is still being typed: its empty fields and the field in hand are not errors yet.
+  return showAudit
+    ? auditModelMeasurementFieldsV1(values)
+    : auditModelMeasurementEntriesV1(values, focused);
 }
 
 export function MeasurementsHeaderActions({
