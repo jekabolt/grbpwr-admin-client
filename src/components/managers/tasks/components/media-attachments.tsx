@@ -6,9 +6,9 @@ import { rememberMedia, resolveMedia } from '../api/tasksService';
 import type { TaskMediaAnnotations } from '../api/types';
 import { annotationsOf, NotesMark, useTaskMediaViewer } from './task-media-viewer';
 
-/** Та же кнопка-глиф, что в подвале плитки галереи: 16 пикселей, серая, чёрная под курсором. */
+/** Та же кнопка-глиф, что в подвале плитки галереи: компактная с мышью, на сенсорном экране занимает половину плитки. */
 const ARROW =
-  'flex min-h-11 w-full shrink-0 items-center justify-center text-micro leading-none text-labelColor hover:text-textColor disabled:text-borderColor disabled:hover:text-borderColor sm:size-4 sm:min-h-0 sm:w-4';
+  'flex min-h-11 w-full shrink-0 items-center justify-center text-micro leading-none text-labelColor hover:text-textColor disabled:text-borderColor disabled:hover:text-borderColor sm:[@media(pointer:fine)]:size-4 sm:[@media(pointer:fine)]:min-h-0';
 
 /**
  * Picked library media → the new id list. Remembers each picked item for the thumbnail cache,
@@ -76,8 +76,8 @@ export function MediaAttachments({
           return (
             // КЛЮЧ С ПОЗИЦИЕЙ: один и тот же файл может оказаться в списке дважды (через пикер не
             // пройдёт, а с провода — да), и одинаковые ключи React'а перепутали бы плитки местами.
-            <div key={`${id}:${index}`} className='w-24 sm:w-16'>
-              <div className='relative h-24 w-24 border border-borderColor sm:h-16 sm:w-16'>
+            <div key={`${id}:${index}`} className='w-24 sm:[@media(pointer:fine)]:w-16'>
+              <div className='relative h-24 w-24 border border-borderColor sm:[@media(pointer:fine)]:h-16 sm:[@media(pointer:fine)]:w-16'>
                 {m?.thumbnail ? (
                   <Button
                     type='button'
@@ -122,14 +122,14 @@ export function MediaAttachments({
                 </div>
               )}
               {value.length > 1 && (
-                <div className='grid grid-cols-2 items-center border-t border-hairline px-0.5 sm:flex sm:gap-1'>
+                <div className='grid grid-cols-2 items-center border-t border-hairline px-0.5 sm:[@media(pointer:fine)]:flex sm:[@media(pointer:fine)]:gap-1'>
                   <Button
                     type='button'
                     aria-label={`move attachment ${index + 1} earlier`}
                     title='earlier in the order; the first becomes the cover'
                     disabled={index === 0}
                     onClick={() => onChange(moveItem(value, index, index - 1))}
-                    className={`${ARROW} order-2 sm:order-none`}
+                    className={`${ARROW} order-2 sm:[@media(pointer:fine)]:order-none`}
                   >
                     ←
                   </Button>
@@ -137,7 +137,7 @@ export function MediaAttachments({
                     size='nano'
                     variant='label'
                     component='span'
-                    className='order-1 col-span-2 text-center tabular-nums sm:order-none sm:col-span-1'
+                    className='order-1 col-span-2 text-center tabular-nums sm:[@media(pointer:fine)]:order-none sm:[@media(pointer:fine)]:col-span-1'
                   >
                     {index + 1}
                   </Text>
@@ -147,7 +147,7 @@ export function MediaAttachments({
                     title='later in the order'
                     disabled={index === value.length - 1}
                     onClick={() => onChange(moveItem(value, index, index + 1))}
-                    className={`${ARROW} order-3 sm:order-none`}
+                    className={`${ARROW} order-3 sm:[@media(pointer:fine)]:order-none`}
                   >
                     →
                   </Button>

@@ -63,7 +63,7 @@ export function TaskActionRow({
       onClick={onPick}
       onMouseMove={onHover}
       className={cn(
-        'flex min-h-11 w-full items-center gap-2.5 border-b border-l-2 border-hairline px-4 py-2 text-left last:border-b-0 sm:min-h-0 sm:px-2.5',
+        'flex min-h-11 w-full items-center gap-2.5 border-b border-l-2 border-hairline px-4 py-2 text-left last:border-b-0 sm:[@media(pointer:fine)]:min-h-0 sm:px-2.5',
         active ? 'border-l-textColor bg-pageBg' : 'border-l-transparent bg-bgColor',
       )}
     >

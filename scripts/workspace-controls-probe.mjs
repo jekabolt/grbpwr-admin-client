@@ -24,6 +24,9 @@ const { outputFiles } = await build({
     import {EntryPage} from 'components/public-site/entry-page';
     import {useCamera} from 'components/managers/whiteboards/editor/use-camera';
     import {useRef} from 'react';
+    import {RelatedTasks} from 'components/managers/tasks/components/related-tasks';
+    import {MediaAttachments} from 'components/managers/tasks/components/media-attachments';
+    import {Chip} from 'ui';
     import {FilePicker} from 'components/managers/tasks/components/file-attachments';
     import {BoardNameField} from 'components/managers/tasks/components/board-name-field';
     import {ShirtPomTable} from 'components/managers/lekalo/pom-table';
@@ -101,6 +104,13 @@ const { outputFiles } = await build({
         workspaceViewAction={<><Button variant="secondary" size="xs">Techpack</Button>
           <ShirtMannequinSettingsMenu settings={defaultStageSettings} update={noop} showBody onShowBody={noop}/></>}
         /></div>:typeof mode==='number'?<Photos key={mode} count={mode}/>:
+        mode==='task-controls'?<div>
+          <RelatedTasks techCardId={7}/>
+          <MediaAttachments hideSlot value={[101,102,103]} onChange={v=>window.reordered=v}/>
+          <Chip onClick={noop}>filter</Chip>
+          <p>Copy this description</p>
+          <input aria-label="editable" defaultValue="editable"/>
+        </div>:
         mode==='attachments'?<FilePicker selected={Array.from({length:65},(_,i)=>i+1)}
           fileName={id=>'Ш'.repeat(100)+'-'+id+'.dxf'} mediaIds={[90,91,92,93]}
           onDone={ids=>window.files=ids} onDoneMedia={ids=>window.media=ids} onClose={noop}/>:
@@ -442,6 +452,31 @@ for (const engine of [webkit, chromium]) {
         );
         assert.deepEqual(await p.evaluate(() => window.media), [90, 91, 92, 93]);
       }
+      await p.evaluate(() => window.show('task-controls'));
+      const linked = p.getByLabel('linked tasks', { exact: true });
+      const arrow = p.getByLabel('move attachment 2 earlier');
+      await linked.waitFor();
+      assert.ok(await linked.evaluate((e) => e.offsetWidth <= e.firstElementChild.offsetWidth + 2));
+      for (const control of [linked, arrow, p.getByRole('button', { name: 'filter' })]) {
+        const { width: w, height: h, selection } = await control.evaluate((e) => ({
+          width: e.offsetWidth,
+          height: e.offsetHeight,
+          selection: getComputedStyle(e).userSelect || getComputedStyle(e).webkitUserSelect,
+        }));
+        assert.equal(selection, 'none');
+        if (hasTouch && (control === linked || control === arrow)) {
+          assert.ok(w >= 44 && h >= 44, JSON.stringify({ width, w, h }));
+        }
+      }
+      for (const field of [p.getByText('Copy this description'), p.getByLabel('editable')]) {
+        assert.notEqual(await field.evaluate((e) => getComputedStyle(e).userSelect || getComputedStyle(e).webkitUserSelect), 'none');
+      }
+      await activate(arrow);
+      assert.deepEqual(await p.evaluate(() => window.reordered), [102, 101, 103]);
+      await activate(linked);
+      const openBoard = p.getByRole('link', { name: 'open board' });
+      await openBoard.waitFor();
+      if (hasTouch) assert.ok((await openBoard.boundingBox()).height >= 44);
       assert.deepEqual(errors, []);
       await p.close();
     }

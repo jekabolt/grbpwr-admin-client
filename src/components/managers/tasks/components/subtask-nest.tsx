@@ -127,7 +127,7 @@ export function SubtaskList({ task, onOpen }: { task: Task; onOpen: (task: Task)
               e.stopPropagation();
               onOpen(c);
             }}
-            className='flex min-h-11 w-full items-center gap-2 border-b border-hairline px-2.5 text-left last:border-b-0 hover:bg-bgColor sm:min-h-8'
+            className='flex min-h-11 w-full items-center gap-2 border-b border-hairline px-2.5 text-left last:border-b-0 hover:bg-bgColor sm:[@media(pointer:fine)]:min-h-8'
           >
             {c.ticker && (
               <Text

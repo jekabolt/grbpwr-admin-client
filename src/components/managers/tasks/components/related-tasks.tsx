@@ -82,7 +82,8 @@ export function RelatedTasks({
       className={cn('w-[260px]', className)}
       triggerProps={{
         'aria-label': 'linked tasks',
-        className: 'flex min-h-11 items-center sm:min-h-0',
+        className:
+          'flex min-h-11 w-fit max-w-full select-none items-center sm:[@media(pointer:fine)]:min-h-0',
       }}
       openElement={
         <Pill tone={tasks.length ? 'ink' : 'mut'} className='hover:bg-textColor hover:text-bgColor'>
@@ -90,7 +91,7 @@ export function RelatedTasks({
         </Pill>
       }
     >
-      <div className='flex flex-col gap-2'>
+      <div className='flex max-h-[min(70dvh,28rem)] flex-col gap-2 overflow-y-auto overscroll-contain'>
         {isLoading ? (
           <Text size='micro' variant='label' component='span'>
             loading…
@@ -105,7 +106,7 @@ export function RelatedTasks({
               <li key={t.id}>
                 <Link
                   to={taskPath(t)}
-                  className='flex min-h-11 items-center justify-between gap-2 py-1.5 hover:text-textColor sm:min-h-0'
+                  className='flex min-h-11 items-center justify-between gap-2 py-1.5 hover:text-textColor sm:[@media(pointer:fine)]:min-h-0'
                 >
                   <Text size='micro' component='span' className='min-w-0 truncate'>
                     {t.task.title || 'untitled task'}
@@ -116,7 +117,12 @@ export function RelatedTasks({
             ))}
           </ul>
         )}
-        <Button asChild variant='underline' size='xs' className='min-h-11 self-start sm:min-h-0'>
+        <Button
+          asChild
+          variant='underline'
+          size='xs'
+          className='inline-flex min-h-11 items-center self-start sm:[@media(pointer:fine)]:min-h-0'
+        >
           <Link to='/tasks'>open board</Link>
         </Button>
       </div>

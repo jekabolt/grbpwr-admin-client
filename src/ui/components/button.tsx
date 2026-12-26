@@ -288,11 +288,17 @@ export function Button({
         hasDone
           ? cn(
               buttonVariants({ variant, isLoading: loading, size }),
+              !asChild && 'select-none',
               'transition-colors duration-150 ease-out motion-reduce:transition-none',
               isDone && DONE_CLASS[variant ?? 'default'],
               className,
             )
-          : buttonVariants({ variant, isLoading: loading, size, className })
+          : buttonVariants({
+              variant,
+              isLoading: loading,
+              size,
+              className: [!asChild && 'select-none', className],
+            })
       }
       data-done={isDone || undefined}
     >
