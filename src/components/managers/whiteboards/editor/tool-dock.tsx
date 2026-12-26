@@ -445,7 +445,8 @@ function ShapeLibrary({
           name='shape-search'
           autoFocus
           aria-label='Search shapes'
-          placeholder='Search shapes'
+          inputMode='search'
+          placeholder='search shapes'
           value={query}
           onChange={(e: ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
         />

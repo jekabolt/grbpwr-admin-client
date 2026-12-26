@@ -296,7 +296,8 @@ export function TechCardList() {
             name='name'
             value={name}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
-            placeholder='search name / style №'
+            inputMode='search'
+            placeholder='search style № / name'
             aria-label='search tech cards'
             className='[@media(pointer:coarse)]:min-h-11'
           />

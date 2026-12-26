@@ -14,6 +14,7 @@ import {
   CalloutBox,
   CheckboxCommon,
   ConfirmationModal,
+  Input,
   Section,
   Text,
   EmptyCell,
@@ -567,11 +568,13 @@ export const Dictionaries: FC = () => {
       {tab === 'countries' && (
         <>
           <div className='flex flex-wrap items-center justify-between gap-2'>
-            <input
-              className={cn(inputCls, 'max-w-xs')}
-              placeholder='search by code or name…'
+            <Input
+              className='max-w-xs'
+              inputMode='search'
+              placeholder='search by code or name'
+              aria-label='search countries'
               value={countryQuery}
-              onChange={(e) => setCountryQuery(e.target.value)}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCountryQuery(e.target.value)}
             />
             <Text variant='inactive' size='small'>
               {filteredCountries.length} of {countries.length}

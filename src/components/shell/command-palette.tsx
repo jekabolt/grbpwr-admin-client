@@ -240,6 +240,7 @@ function PaletteBody({
           value={draft}
           autoFocus
           autoComplete='off'
+          inputMode='search'
           placeholder='search'
           aria-label='search'
           role='combobox'

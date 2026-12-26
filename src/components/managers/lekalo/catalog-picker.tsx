@@ -189,7 +189,8 @@ export function ShirtCatalogPicker({
             <>
               <Input
                 name='fabric-search'
-                placeholder='Search fabrics'
+                inputMode='search'
+                placeholder='search fabrics'
                 aria-label='Search fabrics'
                 value={search}
                 onChange={(event: ChangeEvent<HTMLInputElement>) => setSearch(event.target.value)}
@@ -594,7 +595,8 @@ function WarehouseList<Item extends { article: FinishMaterial }>({
           <Input
             name={'warehouse-' + name + '-search'}
             aria-label={'Search warehouse ' + name}
-            placeholder='Search by name or article'
+            inputMode='search'
+            placeholder='search by name or article'
             value={search}
             onChange={(event: ChangeEvent<HTMLInputElement>) => {
               setLimit(12);

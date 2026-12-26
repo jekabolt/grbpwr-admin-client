@@ -13,7 +13,7 @@ import { FilterWindow, filterCount } from './filter-window';
 /**
  * The toolbar's two boxes (owner pick 05.12, «a — поиск в ряду»): `filter` — the filter window,
  * with tags and sort inside — and `view`, one box for grid · all inside · list. Desktop: words at
- * the bar's control height. Phone: 40px squares with a line icon, the filter's number in the
+ * the bar's control height. Phone: 44px squares with a line icon, the filter's number in the
  * corner, so the search keeps the row.
  */
 
@@ -37,7 +37,7 @@ export function BoxTrigger({
       {...rest}
       className={cn(
         'flex shrink-0 items-center gap-2 whitespace-nowrap',
-        phone ? 'h-10 px-2' : 'h-8 [@media(pointer:coarse)]:h-11',
+        phone ? 'h-11 px-2' : 'h-8 [@media(pointer:coarse)]:h-11',
         on ? 'text-textColor' : 'text-labelColor',
         className,
       )}
@@ -86,7 +86,7 @@ function SquareTrigger({
       aria-label={label}
       {...rest}
       className={cn(
-        'relative flex size-10 shrink-0 items-center justify-center p-0 text-textColor',
+        'relative flex size-11 shrink-0 items-center justify-center p-0 text-textColor',
         on && 'border-textColor',
       )}
     >
@@ -239,7 +239,7 @@ export function ViewBox({
             }}
             className={cn(
               'flex w-full items-center gap-2.5 text-left',
-              phone ? 'h-11 px-2' : 'h-7 px-1 [@media(pointer:coarse)]:h-11',
+              phone ? 'h-11 px-2' : 'h-8 px-1 [@media(pointer:coarse)]:h-11',
               v.value === view ? 'text-textColor underline underline-offset-3' : 'text-labelColor',
             )}
           >

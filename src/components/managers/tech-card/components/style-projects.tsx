@@ -195,7 +195,9 @@ function LinkProjectDialog({
         <Input
           name='projectSearch'
           value={search}
-          placeholder='search a project'
+          inputMode='search'
+          placeholder='search projects'
+          aria-label='search projects'
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
         />
         {topicsQuery.isPending ? (

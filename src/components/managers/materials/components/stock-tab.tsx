@@ -590,6 +590,7 @@ export function StockTab() {
     <div className='flex items-center gap-1.5'>
       <Input
         value={query}
+        inputMode='search'
         placeholder='search'
         aria-label='search'
         data-testid='search'

@@ -24,6 +24,13 @@ const { outputFiles } = await build({
     import {EntryPage} from 'components/public-site/entry-page';
     import {useCamera} from 'components/managers/whiteboards/editor/use-camera';
     import {useRef} from 'react';
+    import {LibraryToolbar} from 'components/managers/library/browser/library-toolbar';
+    import {EMPTY_FILTER} from 'components/managers/library/api/types';
+    import {TaskSearchField} from 'components/managers/tasks/components/task-search';
+    function TaskSearch(){
+      const [query,setQuery]=useState('');
+      return <TaskSearchField value={query} onChange={setQuery} onClear={()=>setQuery('')}/>;
+    }
     import {RelatedTasks} from 'components/managers/tasks/components/related-tasks';
     import {MediaAttachments} from 'components/managers/tasks/components/media-attachments';
     import {Chip} from 'ui';
@@ -51,7 +58,11 @@ const { outputFiles } = await build({
       if(mode==='block-draft')return <BlockEditorDialog editingUid="1" index={0} block={{type:'text',translations:[{body:'draft'}]}} typeLabel="text" isNew open onOpenChange={setOpen}>draft</BlockEditorDialog>;
       return <ConfirmationModal title={'X'.repeat(300)} footerHint={'Keep this reason visible. '.repeat(5)} open onOpenChange={setOpen}
         confirmLabel="save changes" confirmLoading={busy} closeOnConfirm={false} onConfirm={()=>{window.saves=(window.saves||0)+1;setBusy(true)}}>
-        <div style={{height:1600}}>scroll this form</div>
+        <div style={{height:1600}}>
+          <select aria-label="native select"><option>tech card</option></select>
+          <select aria-label="list box" size={5}><option>tech card</option></select>
+          scroll this form
+        </div>
       </ConfirmationModal>;
     }
     const noop=()=>{};
@@ -118,7 +129,13 @@ const { outputFiles } = await build({
         workspaceViewAction={<><Button variant="secondary" size="xs">Techpack</Button>
           <ShirtMannequinSettingsMenu settings={defaultStageSettings} update={noop} showBody onShowBody={noop}/></>}
         /></div>:typeof mode==='number'?<Photos key={mode} count={mode}/>:
-        ['csv','block-draft','busy-dialog'].includes(mode)?<DialogCase key={mode} mode={mode}/>:mode==='task-controls'?<div>
+        ['csv','block-draft','busy-dialog'].includes(mode)?<DialogCase key={mode} mode={mode}/>:
+        mode==='library-toolbar'?<div data-library-toolbar>
+          <LibraryToolbar phone={innerWidth<640} filter={EMPTY_FILTER} onChange={noop} search="" onSearch={noop}
+            sort="new" onSort={noop} view="grid" onView={noop} items={[]} onUpload={noop}
+            folder={{onMove:noop,onRename:noop,onDelete:noop}}/>
+        </div>:mode==='task-controls'?<div>
+          <TaskSearch/>
           <RelatedTasks techCardId={7}/>
           <MediaAttachments hideSlot value={[101,102,103]} onChange={v=>window.reordered=v}/>
           <Chip onClick={noop}>filter</Chip>
@@ -183,7 +200,7 @@ for (const engine of [webkit, chromium]) {
       [320, true],
       [1280, false],
     ]) {
-      const p = await browser.newPage({ viewport: { width, height: 900 }, hasTouch });
+      const p = await browser.newPage({ viewport: { width, height: 900 }, hasTouch, isMobile: hasTouch });
       const errors = [];
       p.on('pageerror', (err) => {
         errors.push(err.message);
@@ -470,10 +487,38 @@ for (const engine of [webkit, chromium]) {
         );
         assert.deepEqual(await p.evaluate(() => window.media), [90, 91, 92, 93]);
       }
+      await p.evaluate(() => window.show('library-toolbar'));
+      const libraryBar = p.locator('[data-library-toolbar]');
+      await libraryBar.getByRole('button', { name: 'add', exact: true }).waitFor();
+      const peers = await libraryBar.locator('input,button').evaluateAll((els) =>
+        els.map((el) => {
+          const {x,y,width,height} = el.getBoundingClientRect();
+          return {x,y,width,height};
+        }),
+      );
+      assert.equal(peers.length, 5);
+      assert.ok(peers.every((r)=>r.height === (hasTouch ? 44 : 32) && r.y === peers[0].y && r.x+r.width<=width+1),JSON.stringify(peers));
+      assert.ok(peers[0].width >= 60);
       await p.evaluate(() => window.show('task-controls'));
       const linked = p.getByLabel('linked tasks', { exact: true });
       const arrow = p.getByLabel('move attachment 2 earlier');
       await linked.waitFor();
+      const search = p.getByLabel('search tasks', {exact:true});
+      await search.fill('Ш'.repeat(160));
+      const clearSearch = p.getByRole('button', {name:'clear',exact:true});
+      await clearSearch.waitFor();
+      assert.equal(await search.getAttribute('inputmode'), 'search');
+      const searchRect = await search.boundingBox();
+      const clearRect = await clearSearch.boundingBox();
+      assert.ok(searchRect.height >= (hasTouch ? 44 : 32));
+      assert.equal(searchRect.height, clearRect.height);
+      assert.ok(searchRect.x + searchRect.width <= clearRect.x && clearRect.x + clearRect.width <= width + 1);
+      await search.press('Escape');
+      assert.equal(await search.inputValue(), '');
+      await search.fill('query');
+      await activate(clearSearch);
+      assert.equal(await search.inputValue(), '');
+
       assert.ok(await linked.evaluate((e) => e.offsetWidth <= e.firstElementChild.offsetWidth + 2));
       for (const control of [linked, arrow, p.getByRole('button', { name: 'filter' })]) {
         const { width: w, height: h, selection } = await control.evaluate((e) => ({
@@ -530,6 +575,9 @@ for (const engine of [webkit, chromium]) {
       await p.evaluate(() => window.show('busy-dialog'));
       const save = modal.getByRole('button',{name:/^save changes$/i});
       await save.waitFor();
+      const selectHeight = (await modal.getByLabel('native select').boundingBox()).height;
+      assert.equal(selectHeight, hasTouch ? 44 : 32);
+      assert.ok((await modal.getByLabel('list box').boundingBox()).height > selectHeight);
       const rect = await save.boundingBox();
       const outside = await modal.evaluate(e=>e.scrollWidth>e.clientWidth+1 || e.getBoundingClientRect().bottom>innerHeight+1);
       assert.ok(!outside);

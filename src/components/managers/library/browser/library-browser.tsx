@@ -1493,12 +1493,13 @@ export function LibraryBrowser({
       type='text'
       value={search}
       onChange={(e: ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
+      inputMode='search'
       placeholder='search'
       aria-label='search'
       className={
         page
           ? 'min-w-0 flex-1 lg:max-w-60 lg:flex-none'
-          : `min-w-0 flex-1 sm:max-w-60 ${phone ? 'h-10' : 'h-8'}`
+          : `min-w-0 flex-1 sm:max-w-60 ${phone ? 'h-11' : 'h-8 [@media(pointer:coarse)]:h-11'}`
       }
     />
   );
@@ -1974,7 +1975,7 @@ export function LibraryBrowser({
     </div>
   );
 
-  const phoneStatus = bulk ? null : uploadStatus('h-10 shrink-0 px-2');
+  const phoneStatus = bulk ? null : uploadStatus('h-11 shrink-0 px-2');
   const phoneLayout = (
     <div className={`flex flex-col gap-2.5 ${bulk ? 'pb-20' : ''}`}>
       {(page || loc !== 'all') && headline}

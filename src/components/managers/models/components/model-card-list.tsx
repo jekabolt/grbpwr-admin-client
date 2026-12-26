@@ -109,7 +109,9 @@ export function ModelCardList() {
           <Input
             value={name}
             onChange={(e: ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
+            inputMode='search'
             placeholder='search by name'
+            aria-label='search by name'
           />
         </div>
         <div className='sm:w-48'>

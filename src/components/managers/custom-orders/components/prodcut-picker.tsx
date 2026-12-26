@@ -131,7 +131,9 @@ export function ProductPicker({
           <Input
             name='product-picker-search'
             type='text'
+            inputMode='search'
             placeholder='search by name or SKU'
+            aria-label='search by name or SKU'
             value={search}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
           />

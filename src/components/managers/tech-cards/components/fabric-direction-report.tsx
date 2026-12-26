@@ -252,6 +252,7 @@ export function FabricDirectionReport() {
             name='fabric-direction-search'
             value={query}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
+            inputMode='search'
             placeholder='search style № / name'
             aria-label='search the fabric-direction worklist'
           />

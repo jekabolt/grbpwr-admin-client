@@ -356,6 +356,7 @@ export function CatalogTab() {
     <Input
       name='material-search'
       aria-label='search materials'
+      inputMode='search'
       placeholder='search'
       value={query}
       onChange={(event: React.ChangeEvent<HTMLInputElement>) => updateQuery(event.target.value)}

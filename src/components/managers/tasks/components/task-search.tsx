@@ -34,6 +34,7 @@ export function TaskSearchField({
         name={name}
         type='text'
         value={value}
+        inputMode='search'
         placeholder='search'
         autoComplete='off'
         aria-label='search tasks'

@@ -112,6 +112,7 @@ export default function ConsolePage() {
           <Input
             name='team-search'
             type='text'
+            inputMode='search'
             placeholder='search'
             autoComplete='off'
             aria-label='search teams'

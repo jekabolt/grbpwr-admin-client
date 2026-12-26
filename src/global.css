@@ -784,8 +784,14 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
     select,
     button[role='combobox']
   ):not(table *, [role='grid'] *, [hidden]) {
-  min-height: 32px;
+  --modal-field-height: 32px;
+  min-height: var(--modal-field-height);
   @media (pointer: coarse) {
-    min-height: 44px;
+    --modal-field-height: 44px;
   }
+}
+
+/* WebKit can ignore min-height on a native single-line select. */
+[data-modal-body] select:not([multiple], [size]:not([size='1']), table *, [role='grid'] *, [hidden]) {
+  height: var(--modal-field-height);
 }
