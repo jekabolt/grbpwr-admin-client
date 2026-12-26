@@ -4,8 +4,8 @@ import { addMonths, format, parseISO } from 'date-fns';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { notify } from 'lib/stores/store';
-import { CalloutBox, ConfirmationModal, Text } from 'ui';
-import { Callout, CheckRow, GroupHeader } from '../../components/kit';
+import { CalloutBox, ConfirmationModal, Text, GroupLabel } from 'ui';
+import { CheckRow } from '../../components/kit';
 import { errorText, isRefused, isTransient, reasonOf } from '../../utils/feedback';
 import { formatBase } from '../../utils/format';
 import { useClosePeriod, useReconciliation } from '../../utils/hooks';
@@ -121,7 +121,7 @@ export function ClosePeriodConfirm({ period, onOpenChange }: Props) {
         </Text>
 
         <div className='flex flex-col'>
-          <GroupHeader className='mt-0'>pre-close check</GroupHeader>
+          <GroupLabel className='mt-0'>pre-close check</GroupLabel>
           {reconLoading ? (
             <Text size='small' variant='inactive'>
               checking reconciliation…
@@ -154,8 +154,8 @@ export function ClosePeriodConfirm({ period, onOpenChange }: Props) {
         {refusal && <CalloutBox tone='error'>{refusal}</CalloutBox>}
 
         {notReady && (
-          <Callout tone='attention' className='flex flex-col gap-2'>
-            <span className='text-[10px] font-bold uppercase tracking-wide text-error'>
+          <CalloutBox tone='error' className='flex flex-col gap-2'>
+            <span className='text-micro font-bold uppercase tracking-wide text-error'>
               not ready:
             </span>
             <ul className='flex flex-col gap-1 pl-4'>
@@ -171,7 +171,7 @@ export function ClosePeriodConfirm({ period, onOpenChange }: Props) {
             >
               open reconciliation →
             </Link>
-          </Callout>
+          </CalloutBox>
         )}
       </div>
     </ConfirmationModal>

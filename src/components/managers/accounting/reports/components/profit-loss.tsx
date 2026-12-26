@@ -1,10 +1,9 @@
 import { googletype_Decimal } from 'api/proto-http/admin';
 import { Fragment } from 'react';
-import { Section, Text } from 'ui';
+import { Section, Text, GroupLabel } from 'ui';
 import { useProfitLoss } from '../../utils/hooks';
 import { AmountCell } from '../../components/amount-cell';
 import {
-  GroupHeader,
   Note,
   STACK_PROFIT,
   STACK_SHADES,
@@ -146,9 +145,9 @@ export function ProfitLossTab({ from, to, onDrill }: Props) {
         )}
 
         <div className='flex items-center justify-between gap-2'>
-          <GroupHeader className='mb-0 mt-0 flex-1 border-b-0 pb-0'>
+          <GroupLabel className='mb-0 mt-0 flex-1 border-b-0 pb-0'>
             Full month-by-month breakdown
-          </GroupHeader>
+          </GroupLabel>
           <CopyTableButton headers={copyHeaders} rows={copyRows} filename='profit-loss' />
         </div>
         <div className='overflow-x-auto'>

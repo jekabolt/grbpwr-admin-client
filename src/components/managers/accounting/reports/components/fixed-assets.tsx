@@ -12,6 +12,10 @@ import {
   Form,
   DecimalField,
   InputField,
+  BarRow,
+  Pill,
+  Row,
+  EmptyCell,
 } from 'ui';
 import { applyServerFieldErrors } from 'utils/field-errors';
 import { inputToDecimal, normalizeDecimalInput } from 'utils/decimal';
@@ -22,7 +26,7 @@ import {
   useFixedAssets,
   usePostDepreciation,
 } from '../../utils/hooks';
-import { BarRow, Callout, Note, Pill, RowLine, clampPct } from '../../components/kit';
+import { Note, clampPct } from '../../components/kit';
 import { errorText, isRefused, reasonOf } from '../../utils/feedback';
 import { formatBase } from '../../utils/format';
 import { ReportState, toISODate } from './report-utils';
@@ -150,30 +154,30 @@ function FixedAssetCard({ asset, rangeEnd }: { asset: FixedAsset; rangeEnd: stri
   const pct = cost != null && cost > 0 && accumulated != null ? (accumulated / cost) * 100 : 0;
 
   return (
-    <Callout className='text-textColor'>
+    <CalloutBox className='text-textColor'>
       <div className='mb-1 flex items-center justify-between gap-2'>
         <span className='truncate font-bold'>{asset.name}</span>
-        <Pill tone={disposed ? 'muted' : 'ok'}>
+        <Pill tone={disposed ? 'mut' : 'ok'}>
           {disposed ? `disposed ${asset.disposedOn}` : 'active'}
         </Pill>
       </div>
-      <RowLine
+      <Row
         label={
           <>
             Cost
-            <span className='ml-1 text-[11px] text-labelColor'>(bought {asset.acquiredOn})</span>
+            <span className='ml-1 text-control text-labelColor'>(bought {asset.acquiredOn})</span>
           </>
         }
         value={formatBase(asset.costBase)}
       />
-      <RowLine
+      <Row
         label={
           <>
             Monthly charge
-            <span className='ml-1 text-[11px] text-labelColor'>(cost spread over its life)</span>
+            <span className='ml-1 text-control text-labelColor'>(cost spread over its life)</span>
           </>
         }
-        value={monthly != null ? `≈ ${fmtNum(monthly)} / mo over ${life} mo` : '—'}
+        value={monthly != null ? `≈ ${fmtNum(monthly)} / mo over ${life} mo` : <EmptyCell />}
       />
       <div className='border-b border-borderColor'>
         <BarRow
@@ -182,19 +186,19 @@ function FixedAssetCard({ asset, rangeEnd }: { asset: FixedAsset; rangeEnd: stri
           value={accumulated != null ? `≈ ${fmtNum(accumulated)}` : '—'}
         />
       </div>
-      <RowLine
+      <Row
         label={
           <>
             Net book value
-            <span className='ml-1 text-[11px] font-normal text-labelColor'>
+            <span className='ml-1 text-control font-normal text-labelColor'>
               (what it&apos;s still worth on paper)
             </span>
           </>
         }
-        value={nbv != null ? `≈ ${fmtNum(nbv)}` : '—'}
-        total
+        value={nbv != null ? `≈ ${fmtNum(nbv)}` : <EmptyCell />}
+        emphasis
       />
-    </Callout>
+    </CalloutBox>
   );
 }
 

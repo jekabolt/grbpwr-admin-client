@@ -1,7 +1,7 @@
 import { AcctPeriod } from 'api/proto-http/admin';
 import { format, parseISO } from 'date-fns';
-import { Button, Tooltip, EmptyCell } from 'ui';
-import { Pill, RowLine } from '../../components/kit';
+import { Button, Tooltip, EmptyCell, Pill, Row } from 'ui';
+
 import { formatAcctDate } from '../../utils/format';
 
 // AcctPeriod.period is a plain `YYYY-MM-DD` date (always the 1st of the month, no time/zone
@@ -35,7 +35,7 @@ type Props = {
   onReopen: (period: AcctPeriod) => void;
 };
 
-// Month timeline under the close checklist ("Checklist" variant, 05 "Список"): one RowLine per
+// Month timeline under the close checklist ("Checklist" variant, 05 "Список"): one Row per
 // month — label + closed-at/by breadcrumbs on the left, a status Pill and the close/reopen action
 // on the right. Small list (one row per calendar month since the ledger's first posting) — no
 // pagination/sticky-header machinery needed at this volume (08.8 anti-patterns).
@@ -47,13 +47,13 @@ export function PeriodsList({ periods, canWrite, onClose, onReopen }: Props) {
         const isClosed = p.status === 'closed';
         const past = isPastMonth(p.period);
         return (
-          <RowLine
+          <Row
             key={p.period}
             label={
               <span className='flex flex-col'>
                 <span className='font-medium'>{formatPeriodLabel(p.period)}</span>
                 {isClosed && (p.closedAt || p.closedBy) ? (
-                  <span className='text-[10px] uppercase tracking-wide text-labelColor'>
+                  <span className='text-micro uppercase tracking-wide text-labelColor'>
                     closed {p.closedAt ? formatAcctDate(p.closedAt) : <EmptyCell />}
                     {p.closedBy ? ` by ${p.closedBy}` : ''}
                   </span>
@@ -64,7 +64,7 @@ export function PeriodsList({ periods, canWrite, onClose, onReopen }: Props) {
               <span className='flex items-center gap-2'>
                 {/* Closed = the figures behind it are final (green "done" state); open reads
                     muted/neutral — an open month is not an error. */}
-                <Pill tone={isClosed ? 'ok' : 'muted'}>{p.status || <EmptyCell />}</Pill>
+                <Pill tone={isClosed ? 'ok' : 'mut'}>{p.status || <EmptyCell />}</Pill>
                 {/* Every non-actionable state shows a VISIBLE reason (not a bare "—"), with the
                     full explanation on hover — so it's never ambiguous whether an action is
                     missing or simply not applicable yet. */}

@@ -1,3 +1,4 @@
+import { cn } from 'lib/utility';
 import { cva, VariantProps } from 'class-variance-authority';
 
 /**
@@ -44,7 +45,7 @@ interface Props extends VariantProps<typeof pillVariants> {
 
 export function Pill({ tone, lowercase, children, className, ...props }: Props) {
   return (
-    <span {...props} className={pillVariants({ tone, lowercase, className })}>
+    <span {...props} className={cn(pillVariants({ tone, lowercase }), className)}>
       {children}
     </span>
   );

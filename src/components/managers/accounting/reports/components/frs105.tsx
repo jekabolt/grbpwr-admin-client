@@ -1,7 +1,7 @@
 import { googletype_Decimal } from 'api/proto-http/admin';
-import { Section, SectionStack, Text } from 'ui';
+import { Section, SectionStack, Text, CalloutBox, GroupLabel, Row, StatGrid, Stat } from 'ui';
 import { AmountCell } from '../../components/amount-cell';
-import { Callout, GroupHeader, RowLine, StatGrid, StatTile, Verdict } from '../../components/kit';
+import { Verdict } from '../../components/kit';
 import { formatBase, isNegative } from '../../utils/format';
 import { useFrs105Accounts } from '../../utils/hooks';
 import { CopyTableButton } from './copy-table-button';
@@ -76,19 +76,19 @@ export function Frs105Tab({ from, to }: Props) {
                 The company {madeLoss ? 'made a loss of' : 'made'} {formatBase(data?.profitForYear)}{' '}
                 this year and is worth {formatBase(data?.netAssets)}.
               </Verdict>
-              <StatGrid>
-                <StatTile
+              <StatGrid min={130}>
+                <Stat
                   label='Turnover'
                   value={formatBase(data?.turnover)}
                   sub={`figures in ${data?.currency ?? '—'}`}
                 />
-                <StatTile
+                <Stat
                   label='Profit for the year'
                   value={formatBase(data?.profitForYear)}
                   tone={madeLoss ? 'down' : 'up'}
                   sub='after tax'
                 />
-                <StatTile
+                <Stat
                   label='Net assets'
                   value={formatBase(data?.netAssets)}
                   sub='assets minus liabilities'
@@ -96,17 +96,17 @@ export function Frs105Tab({ from, to }: Props) {
               </StatGrid>
             </div>
 
-            <Callout>
+            <CalloutBox>
               <Text variant='uppercase' size='small' className='font-medium'>
                 draft — for accountant finalisation
               </Text>
               <div className='mt-1'>
                 <CaveatsNote caveats={data?.caveats ?? []} />
               </div>
-            </Callout>
+            </CalloutBox>
 
             <div className='flex flex-col gap-2'>
-              <GroupHeader className='mt-0'>Statutory format (for filing)</GroupHeader>
+              <GroupLabel className='mt-0'>Statutory format (for filing)</GroupLabel>
               <div className='flex justify-end'>
                 <CopyTableButton headers={copyHeaders} rows={copyRows} filename='frs105-accounts' />
               </div>
@@ -131,14 +131,14 @@ export function Frs105Tab({ from, to }: Props) {
 function Frs105Statement({ title, lines }: { title: string; lines: Line[] }) {
   return (
     <div>
-      <GroupHeader>{title}</GroupHeader>
+      <GroupLabel>{title}</GroupLabel>
       {lines.map((l) => (
-        <RowLine
+        <Row
           key={l.label}
           label={l.label}
           value={<AmountCell as='span' value={l.value} />}
-          bold={l.bold}
-          total={l.total}
+          className={l.bold ? 'font-bold' : undefined}
+          emphasis={l.total}
         />
       ))}
     </div>

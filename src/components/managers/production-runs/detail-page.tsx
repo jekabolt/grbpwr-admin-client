@@ -1,3 +1,4 @@
+import { RunStatusBadge } from './components/run-rows';
 import { colourwayName } from './components/run-composition';
 import {
   common_ProductionRun,
@@ -46,8 +47,6 @@ import {
   overdueDays,
   runDate,
   runPackPath,
-  runStatusLabel,
-  runStatusTone,
 } from './components/options';
 import { ProductionRunModal } from './components/production-run-modal';
 import { AuxReceive, ReceiveModal } from './components/receive-modal';
@@ -758,11 +757,7 @@ export function ProductionRunDetail() {
             <Text variant='uppercase' size='large'>
               PR-{run.id}
             </Text>
-            <span
-              className={`inline-block border px-1.5 py-0.5 text-textBaseSize uppercase ${runStatusTone(ins?.status)}`}
-            >
-              {runStatusLabel(ins?.status)}
-            </span>
+            <RunStatusBadge status={ins?.status} />
           </div>
           <Text variant='inactive' size='small'>
             <Link to={`${ROUTES.techCards}/${ins?.techCardId}`} className='underline'>
