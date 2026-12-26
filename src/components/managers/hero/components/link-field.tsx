@@ -264,7 +264,7 @@ function ArchiveBody({
           <Button
             type='button'
             size='lg'
-            variant='simple'
+            variant='main'
             className='uppercase'
             onClick={() => fetchNextPage()}
             disabled={isFetchingNextPage}

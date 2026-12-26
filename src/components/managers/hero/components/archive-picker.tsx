@@ -143,7 +143,7 @@ export function ArchivePicker({ open, onClose, onSave, selectedArchiveId }: Prop
           <Button
             type='button'
             size='lg'
-            variant='simple'
+            variant='main'
             className='uppercase'
             onClick={() => fetchNextPage()}
             disabled={!hasNextPage || isFetchingNextPage}

@@ -200,7 +200,7 @@ export function ModelCardList() {
                 <div className='absolute top-2 left-2 z-10'>
                   <Button
                     type='button'
-                    variant='simpleReverseWithBorder'
+                    variant='secondary'
                     size='xs'
                     aria-label={
                       id === null

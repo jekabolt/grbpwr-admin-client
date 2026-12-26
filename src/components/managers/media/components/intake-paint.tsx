@@ -175,7 +175,7 @@ export function IntakePaint({
       <div className='flex flex-shrink-0 items-center justify-between px-2.5 py-2'>
         <Button
           size='sm'
-          variant='simple'
+          variant='main'
           className='min-h-8 min-w-8 text-bgColor [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11'
           aria-label='undo'
           disabled={!hist.length}
@@ -185,7 +185,7 @@ export function IntakePaint({
         </Button>
         <Button
           size='sm'
-          variant='simple'
+          variant='main'
           className='min-h-8 min-w-8 text-bgColor [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11'
           disabled={!ink.strokes.length && !ink.texts.length}
           onClick={() => {
@@ -252,7 +252,7 @@ export function IntakePaint({
             <Button
               key={t.id}
               size='sm'
-              variant='simple'
+              variant='main'
               aria-label={t.label}
               aria-pressed={tool === t.id}
               className={cn(
@@ -302,7 +302,7 @@ export function IntakePaint({
           />
         </span>
         <div className='ml-auto flex items-center gap-2 [&>button]:min-h-8 [@media(pointer:coarse)]:[&>button]:min-h-11'>
-          <Button size='sm' variant='simple' className='uppercase text-bgColor' onClick={onCancel}>
+          <Button size='sm' variant='main' className='uppercase text-bgColor' onClick={onCancel}>
             cancel
           </Button>
           <Button

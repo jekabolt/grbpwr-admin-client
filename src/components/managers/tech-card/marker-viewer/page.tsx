@@ -210,7 +210,7 @@ export function TechCardMarkerViewer() {
                     return (
                       <div className='marker-viewer-piece-row' key={piece.id}>
                         <Button
-                          variant={active ? 'simple' : 'simpleReverse'}
+                          variant={active ? 'main' : 'simpleReverse'}
                           className='marker-viewer-piece-button'
                           aria-pressed={active}
                           onClick={() => setSelectedPieceId(piece.id)}

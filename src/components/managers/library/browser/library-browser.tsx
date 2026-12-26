@@ -1754,7 +1754,7 @@ export function LibraryBrowser({
                 )}
               >
                 <Button
-                  variant='simpleReverseWithBorder'
+                  variant='secondary'
                   data-selection-ignore
                   aria-label='open'
                   title='open'

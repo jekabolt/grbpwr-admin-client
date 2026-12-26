@@ -334,7 +334,7 @@ export const ProductPickerModal: FC<ProductsPickerData> = ({
             <Button
               type='button'
               size='lg'
-              variant='simple'
+              variant='main'
               className='uppercase'
               onClick={loadMore}
             >

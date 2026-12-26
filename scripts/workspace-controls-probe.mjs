@@ -147,6 +147,13 @@ const { outputFiles } = await build({
           <label>Apply to size<CheckboxCommon onChange={next=>window.changed=next}/></label>
           <Button variant="surface" className="absolute left-0 top-[700px] size-11" aria-label="place marker">+</Button>
           <Select native aria-label="native size"><option>S</option><option>M</option></Select>
+          {[undefined, 'sm', 'lg'].map(size => (
+            <div key={size || 'default'} data-command-pair="" className="flex gap-2">
+              <Button variant="secondary" size={size}>cancel</Button>
+              <Button variant="main" size={size}>apply</Button>
+              <Button variant="main" size={size} loading>apply</Button>
+            </div>
+          ))}
           <Select name="custom-size" placeholder="custom size" items={[{value:'S',label:'S'}]}/>
         </div>:
         mode==='attachments'?<FilePicker selected={Array.from({length:65},(_,i)=>i+1)}
@@ -564,6 +571,17 @@ for (const engine of [webkit, chromium]) {
       assert.equal(await p.evaluate(()=>window.changed), true);
       await activate(flag);
       assert.equal(await p.evaluate(()=>window.changed), false);
+      const commands = await p.locator('[data-command-pair]').evaluateAll((groups) =>
+        groups.map((group) => [...group.querySelectorAll('button')].map((button) => (
+          [button.offsetWidth, button.offsetHeight, button.disabled]
+        ))),
+      );
+      assert.equal(commands.length, 3);
+      for (const [cancel, apply, loading] of commands) {
+        assert.equal(cancel[1], apply[1]);
+        assert.ok(apply[1] >= (hasTouch ? 44 : 32));
+        assert.deepEqual(loading, [apply[0], apply[1], true]);
+      }
       const marker=p.getByRole('button',{name:'place marker'});
       assert.deepEqual(await marker.evaluate(e=>[e.offsetLeft,e.offsetTop,e.offsetHeight,e.offsetWidth]),[0,700,44,44]);
       for(const ctrl of [flag,marker]) assert.equal(await ctrl.evaluate(e=>getComputedStyle(e).userSelect || getComputedStyle(e).webkitUserSelect),'none');

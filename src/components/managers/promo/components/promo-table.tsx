@@ -148,7 +148,7 @@ export function PromoTable({ promos }: { promos: Promo[] }) {
         <div className='w-full h-full flex items-center justify-center'>
           <Button
             size='lg'
-            variant='simple'
+            variant='main'
             className='hover:cursor-pointer'
             onClick={() => handleStartEdit(p.promoCodeInsert)}
           >

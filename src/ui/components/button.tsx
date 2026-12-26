@@ -17,25 +17,7 @@ export const buttonVariants = cva('disabled:cursor-not-allowed block press:trans
         'press:bg-textColor',
         'press:text-bgColor',
       ],
-      simple: [
-        'text-bgColor',
-        'bg-textColor',
-        'hover:bg-bgColor',
-        'hover:text-textColor',
-        'press:bg-bgColor',
-        'press:text-textColor',
-      ],
       simpleReverse: ['text-textColor', 'bg-bgColor', 'press:bg-textColor', 'press:text-bgColor'],
-      simpleReverseWithBorder: [
-        'text-textColor',
-        'bg-bgColor',
-        'border',
-        'border-borderColor',
-        'leading-4',
-        'press:border-textColor',
-        'press:bg-textColor',
-        'press:text-bgColor',
-      ],
       main: [
         'border',
         'border-textColor',
@@ -85,31 +67,6 @@ export const buttonVariants = cva('disabled:cursor-not-allowed block press:trans
         'press:text-textColor',
         'press:no-underline',
       ],
-      underlineWithColors: [
-        'underline',
-        'text-highlightColor',
-        'disabled:text-borderColor',
-        'visited:text-visitedLinkColor',
-        'press:bg-textColor',
-        'press:text-bgColor',
-        'press:no-underline',
-      ],
-      strikeThrough: [
-        'relative',
-        'text-textBaseSize',
-        'text-borderColor',
-        'before:absolute',
-        'before:top-1/2',
-        'before:left-0',
-        'before:w-full',
-        'before:h-[1px]',
-        'before:-translate-y-1/2',
-        "before:content-['']",
-        'before:bg-[var(--inactive)]',
-        'disabled:cursor-not-allowed',
-        'press:bg-textColor',
-        'press:text-bgColor',
-      ],
     },
     isLoading: {
       true: ['relative overflow-hidden'],
@@ -130,11 +87,17 @@ export const buttonVariants = cva('disabled:cursor-not-allowed block press:trans
       ],
       default: ['text-textBaseSize'],
       // Page-level actions only: Save, Release, Create.
-      lg: ['py-2.5', 'px-4', 'text-textBaseSize'],
-      giant: ['py-10', 'px-16', 'text-textGiantSmallSize', 'lg:text-textGiantSize'],
+      lg: ['py-2.5', 'px-4', 'text-textBaseSize', '[@media(pointer:coarse)]:min-h-11'],
     },
   },
   compoundVariants: [
+    // A bordered command without a size still needs a usable height.
+    // Inline links, table controls and canvas markers keep their own layout.
+    {
+      variant: ['main', 'secondary'],
+      size: 'default',
+      className: 'min-h-8 [@media(pointer:coarse)]:min-h-11',
+    },
     {
       variant: 'main',
       isLoading: true,
@@ -179,7 +142,6 @@ interface Props
 const DONE_CLASS: Partial<Record<string, string>> = {
   main: 'bg-bgColor text-textColor border-textColor hover:bg-bgColor hover:text-textColor',
   secondary: 'bg-bgColor text-textColor border-textColor hover:bg-bgColor hover:text-textColor',
-  simple: 'bg-bgColor text-textColor hover:bg-bgColor hover:text-textColor',
 };
 
 /**
