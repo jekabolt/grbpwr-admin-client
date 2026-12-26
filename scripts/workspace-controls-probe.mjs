@@ -44,6 +44,7 @@ const { outputFiles } = await build({
     import {PatternImportDxfPhaseECadWorkbenchSplitShellV1 as Shell} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-split-shell-v1';
     import {Button,SectionHeader,ToggleSwitch,Input,Select,Textarea,CheckboxCommon} from 'ui';
     import {ShirtStageSettingsMenu} from 'components/managers/lekalo/stage-settings';
+    import {CadWorkbenchFittingActionsV1 as PlacementActions} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-fitting-actions-v1';
     import {CadWorkbenchFittingToolbarV1 as FittingBar} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-fitting-toolbar-v1';
     import {SheetForm,SheetRow,SheetInput,SheetFoot,SheetSubmit,SheetLink,AgreeRow} from 'components/auth/sheet';
     import {AddressField} from 'components/auth/address';
@@ -132,6 +133,7 @@ const { outputFiles } = await build({
           <ShirtMannequinSettingsMenu settings={defaultStageSettings} update={noop} showBody onShowBody={noop}/></>}
         /></div>:typeof mode==='number'?<Photos key={mode} count={mode}/>:
         ['csv','block-draft','busy-dialog'].includes(mode)?<DialogCase key={mode} mode={mode}/>:
+        mode==='placement-actions'?<PlacementActions file={[]} part="history" undo={()=>window.undo=true} redo={()=>window.redo=true}/>:
         mode==='library-toolbar'?<div data-library-toolbar>
           <LibraryToolbar phone={innerWidth<640} filter={EMPTY_FILTER} onChange={noop} search="" onSearch={noop}
             sort="new" onSort={noop} view="grid" onView={noop} items={[]} onUpload={noop}
@@ -281,6 +283,16 @@ for (const engine of [webkit, chromium]) {
       await activate(group.getByText('Mannequin', { exact: true }));
       await p.getByText('Edit pose', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
+      await p.evaluate(() => window.show('placement-actions'));
+      for (const action of ['Undo', 'Redo']) {
+        const control = p.getByTitle(action + ' placement edit');
+        await control.waitFor();
+        const rect = await control.boundingBox();
+        const target = hasTouch ? 44 : 24;
+        assert.ok(rect.height >= target && rect.width >= target, JSON.stringify(rect));
+        await activate(control);
+        assert.equal(await p.evaluate((key) => window[key], action.toLowerCase()), true);
+      }
       await p.evaluate(() => window.show('existing'));
       await p.locator('#lk-entry-title').waitFor();
       assert.equal(await p.locator('main a[href="/"]').count(), 0);
