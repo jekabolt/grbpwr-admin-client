@@ -3,7 +3,7 @@ import { normalizeStatusName } from 'components/managers/orders-catalog/componen
 import { REASONS } from 'constants/constants';
 import { cn } from 'lib/utility';
 import { useEffect, useMemo, useState } from 'react';
-import { Button, CheckboxCommon, ConfirmationModal, Pill, Text } from 'ui';
+import { Select, Button, CheckboxCommon, ConfirmationModal, Pill, Text } from 'ui';
 import { money, toNum } from '../money';
 import { lineUnits, refundedUnitsByItemId } from './order-items';
 
@@ -186,15 +186,11 @@ export function RefundConfirmation({
           <Text variant='uppercase' size='micro' className='tracking-label'>
             fate of the returned units
           </Text>
-          <select
-            className='w-full border border-borderColor bg-bgColor p-2 text-textBaseSize outline-none'
-            value={disposition}
-            onChange={(e) => setDisposition(e.target.value)}
-          >
+          <Select native value={disposition} onChange={(e) => setDisposition(e.target.value)}>
             <option value='restock'>restock — fit to sell, back on the shelf</option>
             <option value='writeoff'>writeoff — worn / damaged, write it off</option>
             <option value='seconds'>seconds — marked down, into B-stock</option>
-          </select>
+          </Select>
           {disposition !== 'restock' ? (
             <Text size='small' variant='inactive'>
               {disposition === 'writeoff'

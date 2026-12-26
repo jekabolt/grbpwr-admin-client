@@ -1,7 +1,7 @@
 import type { common_AdminColorwayRef } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
 import { useSyncExternalStore, type JSX } from 'react';
-import { HATCH, Text, Placeholder } from 'ui';
+import { Button, HATCH, Text, Placeholder } from 'ui';
 
 import { findPantone, pantoneVersion, subscribePantone } from '../pantone-swatches';
 import { archivedRef, colorwayLabel } from './colorway-picker';
@@ -55,9 +55,9 @@ export function ColourwayStrip({
             const name = colorwayLabel(colorway);
             const hex = swatchHex(colorway);
             return (
-              <button
+              <Button
+                variant='surface'
                 key={id}
-                type='button'
                 aria-pressed={selected}
                 aria-label={`${name}${archived ? ', archived' : ''}`}
                 title={archived ? `${name} · archived` : name}
@@ -91,13 +91,13 @@ export function ColourwayStrip({
                 >
                   {name}
                 </Text>
-              </button>
+              </Button>
             );
           })}
 
       {!loading && (
-        <button
-          type='button'
+        <Button
+          variant='surface'
           disabled={disabled || !onCreate}
           onClick={onCreate}
           data-colourway-create=''
@@ -125,7 +125,7 @@ export function ColourwayStrip({
           >
             new
           </Text>
-        </button>
+        </Button>
       )}
     </div>
   );

@@ -527,9 +527,14 @@ export function IdeasMenuBody({
             </p>
           ) : (
             server.ideas.map((idea) => (
-              <button key={idea} type='button' onClick={() => onPick(idea)} className={MENU_ROW}>
+              <Button
+                variant='surface'
+                key={idea}
+                onClick={() => onPick(idea)}
+                className={MENU_ROW}
+              >
                 {idea}
-              </button>
+              </Button>
             ))
           )}
         </div>
@@ -543,9 +548,9 @@ export function IdeasMenuBody({
         >
           {server && <MenuGroupLabel>more</MenuGroupLabel>}
           {more.map((idea) => (
-            <button key={idea} type='button' onClick={() => onPick(idea)} className={MENU_ROW}>
+            <Button variant='surface' key={idea} onClick={() => onPick(idea)} className={MENU_ROW}>
               {idea}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -573,15 +578,15 @@ export function RecentMenuBody({
       </p>
     );
   const row = (text: string) => (
-    <button
+    <Button
+      variant='surface'
       key={text}
-      type='button'
       title={text}
       onClick={() => onPick(text)}
       className={cn(MENU_ROW, 'line-clamp-2')}
     >
       {text}
-    </button>
+    </Button>
   );
   return (
     <div className='flex flex-col py-1' data-recent-menu=''>

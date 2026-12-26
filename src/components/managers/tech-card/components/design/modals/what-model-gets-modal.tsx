@@ -1,3 +1,4 @@
+import { Button } from 'ui';
 import type {
   DesignInputHeld,
   GetDesignBandResponse,
@@ -358,8 +359,8 @@ function HeldLine({
           {reason === 'held' && onSendAgain && (
             <>
               {' '}
-              <button
-                type='button'
+              <Button
+                variant='surface'
                 data-wmg-send-again={h.mediaId}
                 disabled={sending}
                 onClick={() => {
@@ -369,7 +370,7 @@ function HeldLine({
                 className='text-textColor underline underline-offset-2 hover:no-underline disabled:text-labelColor'
               >
                 {sending ? 'sending…' : 'send again ›'}
-              </button>
+              </Button>
             </>
           )}
           {caption && (

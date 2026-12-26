@@ -3,7 +3,7 @@ import { useDictionary } from 'lib/providers/dictionary-provider';
 import { errorText, isRefused, reasonOf } from 'components/managers/accounting/utils/feedback';
 import { notify } from 'lib/stores/store';
 import { useEffect, useMemo, useState } from 'react';
-import { Button, CalloutBox, ConfirmationModal, Text } from 'ui';
+import { Input, Select, Button, CalloutBox, ConfirmationModal, Text } from 'ui';
 import { decimalToInput, normalizeDecimalInput, parseDecimalNumber } from 'utils/decimal';
 import {
   monthToApi,
@@ -21,7 +21,7 @@ import {
   opexCategoryLabel,
   shiftMonth,
 } from '../utils/options';
-import { AmountInput, CategorySelect, CurrencySelect, Field, fieldCls, MonthInput } from './fields';
+import { AmountInput, CategorySelect, CurrencySelect, Field, MonthInput } from './fields';
 
 type Kind = 'oneoff' | 'recurring';
 type Step = 'type' | 'details' | 'review';
@@ -351,8 +351,8 @@ export function OpexWizard({
                 label='employee (optional — salary link)'
                 hint='Links this template to a person and pre-fills their default cost.'
               >
-                <select
-                  className={fieldCls}
+                <Select
+                  native
                   value={d.employeeId || 0}
                   onChange={(e) => applyEmployee(Number(e.target.value) || 0)}
                 >
@@ -366,12 +366,11 @@ export function OpexWizard({
                       {e.employee?.role ? ` · ${e.employee.role}` : ''}
                     </option>
                   ))}
-                </select>
+                </Select>
               </Field>
             )}
 
-            <input
-              className={fieldCls}
+            <Input
               value={d.label}
               onChange={(e) => set({ label: e.target.value })}
               placeholder='label'
@@ -407,8 +406,7 @@ export function OpexWizard({
               </div>
             )}
 
-            <input
-              className={fieldCls}
+            <Input
               value={d.note}
               onChange={(e) => set({ note: e.target.value })}
               placeholder='note (optional)'
@@ -512,8 +510,8 @@ function KindCard({
   onClick: () => void;
 }) {
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       onClick={onClick}
       className='group flex flex-col gap-1 border border-borderColor p-3 text-left transition-colors hover:border-textColor'
     >
@@ -527,7 +525,7 @@ function KindCard({
       <Text size='small' variant='label'>
         {example}
       </Text>
-    </button>
+    </Button>
   );
 }
 

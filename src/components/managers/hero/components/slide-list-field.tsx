@@ -2,7 +2,7 @@ import { LANGUAGES } from 'constants/constants';
 import { cn } from 'lib/utility';
 import { useEffect, useRef, useState } from 'react';
 import { useFieldArray, useFormContext, useWatch } from 'react-hook-form';
-import { AddDoor, Text, Close } from 'ui';
+import { Button, AddDoor, Text, Close } from 'ui';
 import { UnifiedTranslationFields } from 'components/shared/translation/unified-translation-fields';
 import { LinkField } from './link-field';
 import { MediaPairField } from './media-pair-field';
@@ -105,8 +105,8 @@ export function SlideListField({
         return (
           <div key={field.id} className='border border-borderColor'>
             <div className='flex items-center gap-1 p-2'>
-              <button
-                type='button'
+              <Button
+                variant='surface'
                 onClick={() => toggle(field.id)}
                 aria-expanded={isOpen}
                 className='flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer'
@@ -131,27 +131,27 @@ export function SlideListField({
                   )}
                 </span>
                 <span className='shrink-0 text-labelColor'>{isOpen ? '▴' : '▾'}</span>
-              </button>
+              </Button>
 
               <div className='flex shrink-0 items-center'>
-                <button
-                  type='button'
+                <Button
+                  variant='surface'
                   disabled={i === 0}
                   onClick={() => move(i, i - 1)}
                   aria-label={`move ${itemLabel} up`}
                   className='px-1.5 py-1 leading-none cursor-pointer text-borderColor hover:text-textColor disabled:opacity-40 disabled:cursor-not-allowed'
                 >
                   ↑
-                </button>
-                <button
-                  type='button'
+                </Button>
+                <Button
+                  variant='surface'
                   disabled={i === fields.length - 1}
                   onClick={() => move(i, i + 1)}
                   aria-label={`move ${itemLabel} down`}
                   className='px-1.5 py-1 leading-none cursor-pointer text-borderColor hover:text-textColor disabled:opacity-40 disabled:cursor-not-allowed'
                 >
                   ↓
-                </button>
+                </Button>
                 <Close size='sm' onClick={() => remove(i)} aria-label={`remove ${itemLabel}`} />
               </div>
             </div>

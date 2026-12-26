@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
-import { Text } from 'ui';
+import { Button, Text } from 'ui';
 import { cn } from 'lib/utility';
 import { CatalogTab } from './components/catalog-tab';
 import { StockTab } from './components/stock-tab';
@@ -47,9 +47,9 @@ export function Materials() {
 
       <div className='flex items-center gap-4 border-b border-borderColor'>
         {TABS.map((t) => (
-          <button
+          <Button
+            variant='surface'
             key={t.id}
-            type='button'
             onClick={() => select(t.id)}
             className={cn(
               'border-b-2 px-1 pb-2 text-textBaseSize uppercase transition-colors',
@@ -57,7 +57,7 @@ export function Materials() {
             )}
           >
             {t.label}
-          </button>
+          </Button>
         ))}
       </div>
 

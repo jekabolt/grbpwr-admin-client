@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { zipSync } from 'fflate';
 import { downloadFile } from 'lib/pattern-export/download';
 import {
+  GenericPopover,
   Button, buttonVariants, CheckboxCommon, DownloadIcon, Select, Text, ViewSwitch } from 'ui';
-import GenericPopover from 'components/managers/lekalo/vendor/ui/components/popover';
 
 import type {
   MeasurementSurfaceAcceptedClothV1,
@@ -427,8 +427,8 @@ export function ShirtExportMenu({
             {required.map(({ id, label, target }) => (
               <li key={id}>
                 {target && onInspect
-                  ? <button type='button' className='w-full rounded-none border border-borderColor px-2 py-1 text-left underline'
-                      onClick={() => inspect(target)} disabled={busy !== undefined}>{label}</button>
+                  ? <Button variant='underline' className='w-full rounded-none border border-borderColor px-2 py-1 text-left'
+                      onClick={() => inspect(target)} disabled={busy !== undefined}>{label}</Button>
                   : <p className='px-2 py-1'>{label}</p>}
               </li>
             ))}
@@ -439,8 +439,8 @@ export function ShirtExportMenu({
               {review.map(({ id, label, target }) => (
                 <li key={id}>
                   {target && onInspect
-                    ? <button type='button' className='w-full px-2 py-1 text-left underline hover:bg-pageBg'
-                        onClick={() => inspect(target)} disabled={busy !== undefined}>{label}</button>
+                    ? <Button variant='surface' className='w-full px-2 py-1 text-left underline hover:bg-pageBg'
+                        onClick={() => inspect(target)} disabled={busy !== undefined}>{label}</Button>
                     : <p className='px-2 py-1'>{label}</p>}
                 </li>
               ))}

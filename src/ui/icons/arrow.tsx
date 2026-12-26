@@ -1,5 +1,8 @@
 import { SVGProps } from 'react';
 
+// The native select cannot contain an SVG child. Its background uses this same path.
+export const ARROW_PATH = 'M12 10L8 6L4 10';
+
 export function Arrow(props: SVGProps<SVGSVGElement>) {
   return (
     <svg
@@ -18,7 +21,7 @@ export function Arrow(props: SVGProps<SVGSVGElement>) {
           в `FieldsGroup` тем же способом никогда не применялся `text-borderColor` у
           выключенной группы. Хозяин по-прежнему может переопределить: `{...props}` идёт после. */}
       <path
-        d='M12 10L8 6L4 10'
+        d={ARROW_PATH}
         stroke='currentColor'
         strokeWidth='1.33333'
         strokeLinecap='round'

@@ -795,3 +795,22 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
 [data-modal-body] select:not([multiple], [size]:not([size='1']), table *, [role='grid'] *, [hidden]) {
   height: var(--modal-field-height);
 }
+
+
+/* Limit selection suppression to controls. Links, comments and editable content
+   retain the browser's selection, context menu and copy behavior. */
+@layer base {
+  :where(button, [role='tab'], [role='switch'], [role='checkbox'], [role='radio'], [data-task-card]):not([contenteditable]) {
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  :where(input, textarea, [contenteditable='true'], [contenteditable='plaintext-only']) {
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+  @media (pointer: coarse) {
+    :where(label:has(> button[role='checkbox']), label:has(> input[type='radio']:not(.sr-only))) {
+      min-height: 44px;
+    }
+  }
+}

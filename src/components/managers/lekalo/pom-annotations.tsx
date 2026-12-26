@@ -1,3 +1,4 @@
+import { Button } from 'ui';
 import { useEffect, useRef } from 'react';
 import { isCalloutKey } from './callouts';
 import { MeasurementPointHandle } from './measurement-point-handle';
@@ -408,8 +409,7 @@ function SurfaceEndpointHandle({ endpoint, onMove }: {
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   return (
-    <button
-      type='button'
+    <Button variant='surface'
       data-pom-surface-endpoint={endpoint.id}
       aria-label={endpoint.label}
       aria-keyshortcuts='ArrowUp ArrowDown ArrowLeft ArrowRight'
@@ -462,7 +462,7 @@ function SurfaceEndpointHandle({ endpoint, onMove }: {
       }}
     >
       <span className='pointer-events-none size-3 rounded-full border-2 border-highlightColor bg-white ring-1 ring-white group-hover/endpoint:bg-highlightColor group-active/endpoint:bg-highlightColor' />
-    </button>
+    </Button>
   );
 }
 
@@ -527,7 +527,7 @@ export function SurfacePomMarks<T extends PomSurfaceEndpoint>({
         return (
           <div key={id} data-pom-projected={id} style={{ visibility: 'hidden' }}
             className={`group absolute -translate-x-1/2 -translate-y-1/2 ${active ? 'z-10' : ''}`}>
-            <button type='button' data-pom-in-3d={id}
+            <Button variant='surface' data-pom-in-3d={id}
               aria-label={`3D · ${pom.code} · ${pom.name}`} aria-pressed={active} title={pom.name}
               className={
                 'pointer-events-auto grid h-7 min-w-7 place-items-center whitespace-nowrap border-2 px-1 text-[12px] leading-none font-bold outline-offset-2 ' +
@@ -538,16 +538,16 @@ export function SurfacePomMarks<T extends PomSurfaceEndpoint>({
               }
               onClick={() => onSelect(id)}>
               {pom.code}
-            </button>
+            </Button>
             {active && (
               <span className='absolute bottom-full left-1/2 mb-1.5 flex w-max max-w-32 -translate-x-1/2 flex-col items-center rounded-sm border border-white bg-textColor px-1.5 py-0.5 text-center text-micro text-bgColor [margin-left:var(--pom-caption-offset,0px)] group-data-[pom-caption-below]:top-full group-data-[pom-caption-below]:bottom-auto group-data-[pom-caption-below]:mt-1.5 group-data-[pom-caption-below]:mb-0'>
                 {value && <span>{value}</span>}
                 <span className='hidden group-data-[pom-hidden-side]:inline'>Reverse side</span>
                 {callout && <span className='line-clamp-2 group-data-[pom-hidden-side]:hidden'>{pom.name}</span>}
-                {onMove && <button type='button'
-                  className='pointer-events-auto min-h-6 w-full border-t border-bgColor/40 px-1 text-center underline'
+                {onMove && <Button variant='underline'
+                  className='pointer-events-auto min-h-6 w-full border-t border-bgColor/40 px-1 text-center'
                   aria-label={callout ? `Move callout ${pom.code}` : `Move measurement ${pom.code}`}
-                  onClick={() => onMove(id)}>Move</button>}
+                  onClick={() => onMove(id)}>Move</Button>}
               </span>
             )}
           </div>

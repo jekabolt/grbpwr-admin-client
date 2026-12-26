@@ -6,6 +6,7 @@ import type {
 import { Fragment, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
+  Button,
   CalloutBox,
   DataTable,
   EmptyCell,
@@ -332,8 +333,8 @@ function ActorTable({
             <Fragment key={g.actor}>
               <tr data-spend-actor={g.actor}>
                 <td>
-                  <button
-                    type='button'
+                  <Button
+                    variant='surface'
                     aria-expanded={isOpen}
                     onClick={() => flip(g.actor)}
                     className='flex cursor-pointer items-baseline gap-1.5 text-left hover:underline'
@@ -347,7 +348,7 @@ function ActorTable({
                         {ACTOR_NOTE[g.actor]}
                       </Text>
                     )}
-                  </button>
+                  </Button>
                 </td>
                 <td>{formatUsd(g.usd) ?? <EmptyCell />}</td>
                 <td>{g.calls}</td>

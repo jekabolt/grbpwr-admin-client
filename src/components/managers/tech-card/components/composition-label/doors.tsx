@@ -193,8 +193,8 @@ export function QrEditor({
           {'{base_sku} {sku} {size} {colorway_id} {style}'}: base SKU is lower-cased
         </Text>
       )}
-      <button
-        type='button'
+      <Button
+        variant='surface'
         onClick={() => {
           if (preset !== 'storefront') onChange({ qrTemplate: draft.trim() });
           onDone();
@@ -203,7 +203,7 @@ export function QrEditor({
         className='cursor-pointer self-start text-micro uppercase tracking-label underline-offset-2 hover:underline'
       >
         done
-      </button>
+      </Button>
     </div>
   );
 }

@@ -60,7 +60,18 @@ import { NestingWorkerClient } from 'lib/nesting/worker/client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { Link } from 'react-router-dom';
-import { Button, CalloutBox, CheckboxCommon, Chip, ChipRow, GroupLabel, Pill, Row, Text } from 'ui';
+import {
+  Input,
+  Button,
+  CalloutBox,
+  CheckboxCommon,
+  Chip,
+  ChipRow,
+  GroupLabel,
+  Pill,
+  Row,
+  Text,
+} from 'ui';
 import { extractFieldViolations } from 'utils/field-errors';
 import {
   aliasInScope,
@@ -1079,7 +1090,7 @@ export function BatchMarkerQueue({
                 <Text size='micro' variant='label' component='span'>
                   budget, s
                 </Text>
-                <input
+                <Input
                   className='w-12 border border-borderColor bg-bgColor px-1 text-right text-textBaseSize'
                   inputMode='numeric'
                   value={budgetS}

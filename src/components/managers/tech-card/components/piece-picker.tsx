@@ -1,7 +1,7 @@
 import { cn } from 'lib/utility';
 import { useMemo, useState } from 'react';
 import { useWatch } from 'react-hook-form';
-import { Chip, ChipRow, GenericPopover, Text } from 'ui';
+import { Button, Input, Chip, ChipRow, GenericPopover, Text } from 'ui';
 import { stripRefsOf, type CutStripLike } from './cut-strips/strip-pieces';
 import { PieceShape, type FoundPiece } from './nesting/dxf-geometry';
 
@@ -112,7 +112,7 @@ export function PieceList({
 
   return (
     <div className='flex flex-col gap-1.5'>
-      <input
+      <Input
         autoFocus
         className={searchCls}
         placeholder='find a piece'
@@ -145,9 +145,9 @@ export function PieceList({
           const on = selected.includes(p.lineKey);
           if (!visual) {
             return (
-              <button
+              <Button
+                variant='surface'
                 key={p.lineKey}
-                type='button'
                 aria-pressed={on}
                 onClick={() => onToggle(p.lineKey)}
                 className={cn(
@@ -159,7 +159,7 @@ export function PieceList({
                   {on ? (multiple ? '☑' : '●') : multiple ? '☐' : '○'}
                 </span>
                 <span className='truncate uppercase'>{p.name}</span>
-              </button>
+              </Button>
             );
           }
           const found = shapeOf?.(p.lineKey) ?? null;
@@ -168,9 +168,9 @@ export function PieceList({
             // залитая ink'ом с белым текстом: ровно тот же контракт «выбранного», что у Chip, и
             // читается он без цвета, одним весом. Галочки здесь нет намеренно — она дублировала бы
             // заливку и отъедала бы место у имени, которое и так короткое.
-            <button
+            <Button
+              variant='surface'
               key={p.lineKey}
-              type='button'
               aria-pressed={on}
               title={`${p.name}${found ? '' : ' · not in the patterns'}`}
               onClick={() => onToggle(p.lineKey)}
@@ -210,7 +210,7 @@ export function PieceList({
               >
                 {p.name}
               </span>
-            </button>
+            </Button>
           );
         })}
       </div>

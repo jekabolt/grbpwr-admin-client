@@ -216,8 +216,8 @@ function SignoffSectionCard({
       )}
     >
       <div className='flex flex-wrap items-center gap-1.5'>
-        <button
-          type='button'
+        <Button
+          variant='surface'
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
           className='flex items-center'
@@ -226,7 +226,7 @@ function SignoffSectionCard({
             {label}
           </Text>
           <FoldCaret open={open} />
-        </button>
+        </Button>
         {/* mid-flight, needs a human → blue. It replaces the state pill: "approved" next to
             "changed after approval" would be two answers to the same question. */}
         {changed ? (

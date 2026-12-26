@@ -1,5 +1,5 @@
 import { useId, useMemo, useState, type ChangeEvent, type PointerEvent } from 'react';
-import { Button, Input, Select, Text } from 'ui';
+import { CheckboxCommon, Button, Input, Select, Text } from 'ui';
 import { inside, SHEET_INK } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
 import { localAddPoint, edgeSnapLabel } from './add-point-tool';
 import { distanceToPolyline } from 'lib/grade-map/geom';
@@ -357,14 +357,14 @@ export function useNotchMarkTool(fixture: ShirtFixture, marks: readonly PatternM
           saveDistance();
         }}>
         <label className='flex items-center gap-1'>From
-          <select
-            className='min-h-8 border border-borderColor bg-bgColor px-1 focus-visible:[outline:2px_solid_var(--color-highlightColor)]!'
+          <Select native
+            className='focus-visible:[outline:2px_solid_var(--color-highlightColor)]!'
             value={anchor}
             onChange={(event) => changeDistance({ from: event.currentTarget.value === 'end' ? 'end' : 'start', value: undefined })}
           >
             <option value='start'>A</option>
             <option value='end'>B</option>
-          </select>
+          </Select>
         </label>
         <label className='flex items-center gap-1'>Cut distance (mm)
           <Input name='distance' type='number' min={0} max={max} step='any' required
@@ -374,8 +374,8 @@ export function useNotchMarkTool(fixture: ShirtFixture, marks: readonly PatternM
             onChange={(event: ChangeEvent<HTMLInputElement>) => changeDistance({ value: event.target.value })} />
         </label>
         <label className='flex min-h-8 items-center gap-1 whitespace-nowrap [@media(pointer:coarse)]:min-h-11'>
-          <input type='checkbox' checked={keepDistance}
-            onChange={(event) => changeDistance({ fixed: event.currentTarget.checked })} />
+          <CheckboxCommon checked={keepDistance}
+            onChange={(nextChecked) => changeDistance({ fixed: nextChecked })} />
           Keep this distance
         </label>
         <Button type='submit' size='xs' variant='secondary' className='min-h-8 normal-case!' disabled={!valid}>

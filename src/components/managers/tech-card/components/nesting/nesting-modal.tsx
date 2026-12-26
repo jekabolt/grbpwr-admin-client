@@ -14,6 +14,7 @@ import { useSnackBarStore } from 'lib/stores/store';
 import { extractFieldViolations } from 'utils/field-errors';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Select,
   Button,
   CheckboxCommon,
   ConfirmationModal,
@@ -358,7 +359,7 @@ function NumBox({
     return Number.isFinite(n) ? n : null;
   };
   return (
-    <input
+    <Input
       id={name}
       name={name}
       type='text'
@@ -3403,7 +3404,8 @@ export function NestingModal({
             .filter(Boolean)
             .join(' · ')}
         >
-          <select
+          <Select
+            native
             name='nest-fabric-select'
             className={`${BOX} cursor-pointer appearance-none truncate pr-5 ${
               noSlotChosen ? 'text-error' : ''
@@ -3418,7 +3420,7 @@ export function NestingModal({
                 {slotLabel(b)}
               </option>
             ))}
-          </select>
+          </Select>
           <span
             aria-hidden
             className='pointer-events-none absolute top-1/2 right-[7px] -translate-y-1/2 text-labelColor'
@@ -3536,8 +3538,8 @@ export function NestingModal({
             rotate 90°
           </Text>
           {/* Переключатель той же коробкой, что и поля: нажатое состояние — заливка чернилом. */}
-          <button
-            type='button'
+          <Button
+            variant='surface'
             id='nest-crossgrain'
             name='nest-crossgrain'
             aria-pressed={crossGrain}
@@ -3548,7 +3550,7 @@ export function NestingModal({
             }`}
           >
             {crossGrain ? 'on' : 'off'}
-          </button>
+          </Button>
         </div>
       </div>
     </GenericPopover>
@@ -3616,9 +3618,9 @@ export function NestingModal({
               ? ` · ${ungradedAllUni ? 'UNI' : 'no size'} ${ungradedCount}`
               : ''}
           </Text>
-          <button
-            type='button'
-            className='text-micro uppercase underline hover:opacity-70'
+          <Button
+            variant='underline'
+            className='text-micro uppercase'
             disabled={busy}
             onClick={() =>
               guardManual(() => {
@@ -3635,7 +3637,7 @@ export function NestingModal({
             }
           >
             select all
-          </button>
+          </Button>
         </div>
         {pieces.map((p) => {
           const fits = fitsWidth.get(p.id) ?? false;

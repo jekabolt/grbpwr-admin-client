@@ -13,7 +13,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useFormContext, useFormState, useWatch } from 'react-hook-form';
-import { AddDoor, Button, Chip, Pill, Text, FoldCaret, Close } from 'ui';
+import { Input, AddDoor, Button, Chip, Pill, Text, FoldCaret, Close } from 'ui';
 
 import type { AssemblyBlock } from './assembly-blocks';
 import {
@@ -2070,15 +2070,15 @@ export function AssemblyFullscreen({
               aria-hidden={!dockOpen}
             >
               <div className='flex shrink-0 items-center gap-2 border-b border-hairline px-2 py-1'>
-                <button
-                  type='button'
+                <Button
+                  variant='surface'
                   onClick={closeDock}
                   title='collapse the dock (])'
                   aria-label='collapse the dock'
                   className='text-labelColor transition-colors hover:text-textColor'
                 >
                   <FoldCaret open className='ml-0' />
-                </button>
+                </Button>
                 <Text
                   size='micro'
                   variant='uppercase'
@@ -2239,7 +2239,7 @@ export function AssemblyFullscreen({
               role='dialog'
               aria-label='find a piece or a unit'
             >
-              <input
+              <Input
                 ref={findInputRef}
                 value={findQuery}
                 onChange={(e) => {
@@ -2811,8 +2811,8 @@ function SketchSticker({
         style={{ touchAction: 'none' }}
         onPointerDown={onHeadPointerDown}
       >
-        <button
-          type='button'
+        <Button
+          variant='surface'
           onClick={onFold}
           aria-expanded={!folded}
           aria-label={folded ? 'open the sketch' : 'collapse the sketch to its head'}
@@ -2820,7 +2820,7 @@ function SketchSticker({
           className='text-labelColor transition-colors hover:text-textColor'
         >
           <FoldCaret open={!folded} className='ml-0' />
-        </button>
+        </Button>
         <Text
           size='micro'
           variant='uppercase'

@@ -76,7 +76,7 @@ components:
     typography: '{typography.body}'
     rounded: '{rounded.none}'
     padding: '3px 7px'
-    height: '22px'
+    height: '32px'
   pill:
     backgroundColor: 'transparent'
     textColor: '{colors.label}'
@@ -132,8 +132,8 @@ components:
 | BorderDashedIcon           | Icon set                           | `src/ui/icons/index.ts`                     | —                                                                                                                                                                                                                                                                               | [view](/ui-kit#BorderDashedIcon)           |
 | BoxIcon                    | Icon set                           | `src/ui/icons/index.ts`                     | —                                                                                                                                                                                                                                                                               | [view](/ui-kit#BoxIcon)                    |
 | buildMonthIndex            | Month to list offset index         | `src/ui/hooks/use-month-index.ts`           | —                                                                                                                                                                                                                                                                               | [view](/ui-kit#buildMonthIndex)            |
-| Button                     | Clickable action, all styles       | `src/ui/components/button.tsx`              | variant: default\|simple\|simpleReverse\|simpleReverseWithBorder\|main\|secondary\|underline\|underlineReverse\|underlineWithColors\|strikeThrough · isLoading: true\|false · size: xs\|sm\|default\|lg\|giant                                                                  | [view](/ui-kit#Button)                     |
-| buttonVariants             | Clickable action, all styles       | `src/ui/components/button.tsx`              | variant: default\|simple\|simpleReverse\|simpleReverseWithBorder\|main\|secondary\|underline\|underlineReverse\|underlineWithColors\|strikeThrough · isLoading: true\|false · size: xs\|sm\|default\|lg\|giant                                                                  | [view](/ui-kit#buttonVariants)             |
+| Button                     | Clickable action, all styles       | `src/ui/components/button.tsx`              | variant: surface\|default\|simple\|simpleReverse\|simpleReverseWithBorder\|main\|secondary\|underline\|underlineReverse\|underlineWithColors\|strikeThrough · isLoading: true\|false · size: xs\|sm\|default\|lg\|giant                                                         | [view](/ui-kit#Button)                     |
+| buttonVariants             | Clickable action, all styles       | `src/ui/components/button.tsx`              | variant: surface\|default\|simple\|simpleReverse\|simpleReverseWithBorder\|main\|secondary\|underline\|underlineReverse\|underlineWithColors\|strikeThrough · isLoading: true\|false · size: xs\|sm\|default\|lg\|giant                                                         | [view](/ui-kit#buttonVariants)             |
 | CalloutBox                 | Inline message box                 | `src/ui/components/callout-box.tsx`         | tone: error\|warning\|note                                                                                                                                                                                                                                                      | [view](/ui-kit#CalloutBox)                 |
 | Canvas                     | Drawing with numbered pins         | `src/ui/components/canvas.tsx`              | —                                                                                                                                                                                                                                                                               | [view](/ui-kit#Canvas)                     |
 | ChatBubbleIcon             | Icon set                           | `src/ui/icons/index.ts`                     | —                                                                                                                                                                                                                                                                               | [view](/ui-kit#ChatBubbleIcon)             |
@@ -443,7 +443,7 @@ scrolling body, ruled footer, and `sm` / `md` / `lg` widths. `Drawer` uses the s
 right edge.
 
 - Use the shell header for the title and trailing Close. Keep the 10 px side inset and
-  6 px vertical padding. Stack fields with a 10 px gap and labels with a 4 px gap.
+  6 px vertical padding. Separate groups by 10 px, fields by 8 px and labels from fields by 4 px.
   Use 8 px between adjacent commands. Let the body scroll inside 90dvh.
 - Keep footer buttons at least 32 px tall for a mouse and 44 px for touch. Apply the same
   minimum to standalone fields. The shell sets an explicit height on native single-line
@@ -642,7 +642,11 @@ implement this. Feature-local row helpers follow the same rule but are not primi
 
 ### Buttons
 
-Variant and size are independent.
+Variant and size are independent. Choose one main action in a group. Use secondary for
+alternative commands, underline for inline actions, Close for dismissal, Chip for a choice
+and Pill for a status. `Button variant='surface'` owns interaction for a tile, marker or
+custom-shaped hit area. Its parent owns placement and size. Use the existing command variants
+for ordinary actions. Keep related actions together on wrap, including Techpack and Mannequin.
 
 - `main` uses a `textColor` fill, `bgColor` text, and a `textColor` frame. It inverts on hover.
 - `secondary` is transparent with a `borderColor` frame and `textColor` text. It fills
@@ -666,9 +670,15 @@ A `Pill` is read-only; a `Chip` is interactive.
 
 ### Inputs and Selects
 
-- `Input`, `Select`, and `Combobox` use a 1px `borderColor` frame, `bgColor` fill, 22px minimum
-  height, 3px / 7px padding, and 12px text. `Textarea` has a 44px minimum and auto-grows by
-  default.
+- `Input`, `Select`, `Combobox` and `Textarea` share the field frame. Keep the 1px border,
+  3px / 7px padding, 12px type and the same focus and error states. Standalone fields have
+  a 32px minimum with a mouse and 44px on touch. Use compact rows only for a dense table or
+  inspector with its own interaction area. `Textarea` starts at 44px and grows by default.
+- Use `Select native` for option elements, browser form submission and the system picker.
+  Use `Select items` for rich options and `Combobox` for searchable lists. Keep multi-row
+  selects at their native height. Set only layout constraints at the call site.
+- Preserve selection in field values, comments, descriptions and editable content. Disable
+  selection and touch callouts on board headers, drag handles and command buttons only.
 - Focus changes the frame to `textColor`. `aria-invalid` changes it to `error`; the primitive owns
   this styling, not the screen or form wrapper.
 - Use the floating-surface table above for dropdown frames and shadows.

@@ -1,7 +1,7 @@
 import { useAdmins } from 'components/managers/tech-card/components/useRoles';
 import { useState } from 'react';
 import { PersonAvatar, PersonLabel } from 'components/people/person';
-import { GenericPopover, Text } from 'ui';
+import { Button, GenericPopover, Text } from 'ui';
 import { useSetFulfillmentAssignee } from '../hooks/useFulfillment';
 
 // ffAssign v2 — the assignee is an Avatar on the card that opens a Popover to
@@ -92,8 +92,8 @@ function AssigneeRow({
   onClick: () => void;
 }) {
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       onClick={onClick}
       aria-pressed={selected}
       className={
@@ -105,6 +105,6 @@ function AssigneeRow({
       <Text size='micro' component='span' className='tracking-label'>
         {label}
       </Text>
-    </button>
+    </Button>
   );
 }

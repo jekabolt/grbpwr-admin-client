@@ -1,3 +1,4 @@
+import { Input } from 'ui';
 import { loadSourcePixels } from 'components/managers/media/utils/getExpanded';
 import { urlToDataUrl } from 'lib/features/getCropped';
 import { cn } from 'lib/utility';
@@ -911,7 +912,7 @@ export function AdjustRange({
   onChange: (v: number) => void;
 }) {
   return (
-    <input
+    <Input
       type='range'
       min={min}
       max={max}

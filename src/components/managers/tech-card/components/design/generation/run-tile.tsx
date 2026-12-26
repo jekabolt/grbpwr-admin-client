@@ -1,3 +1,4 @@
+import { Button } from 'ui';
 import type {
   GetDesignBandResponse,
   common_DesignPicture,
@@ -380,8 +381,8 @@ export function RunTile({
     const kindOk = pictureBenchKind(picture) === targetKind;
     const pickable = isPickablePicture(picture) && kindOk && !replaced;
     return (
-      <button
-        type='button'
+      <Button
+        variant='surface'
         data-picture={pictureId || undefined}
         data-deck-member={deckMemberOf || undefined}
         onClick={pickable ? () => pick.resolve(pictureId) : undefined}
@@ -410,7 +411,7 @@ export function RunTile({
           selected={pickable}
           className='w-full'
         />
-      </button>
+      </Button>
     );
   }
 

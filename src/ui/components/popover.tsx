@@ -7,6 +7,7 @@ import { cn } from 'lib/utility';
 
 import { Close } from './close';
 import Text from './text';
+import Tooltip from './tooltip';
 
 /**
  * The one popover shell. Reference grammar:
@@ -28,6 +29,8 @@ type Props = {
   contentProps?: Popover.PopoverContentProps;
   // e.g. { 'aria-label': 'more actions' } when openElement is an icon with no text.
   triggerProps?: Popover.PopoverTriggerProps;
+  triggerRef?: React.Ref<HTMLButtonElement>;
+  triggerTooltip?: string;
   className?: string;
   noTail?: boolean;
   /** Controlled mode — omit for self-managed open state. */
@@ -41,6 +44,8 @@ export default function GenericPopover({
   children,
   contentProps,
   triggerProps,
+  triggerRef,
+  triggerTooltip,
   className,
   noTail,
   open,
@@ -53,11 +58,15 @@ export default function GenericPopover({
     onOpenChange?.(v);
   };
 
+  const trigger = (
+    <Popover.Trigger ref={triggerRef} className='flex items-center' {...triggerProps}>
+      {typeof openElement === 'function' ? openElement(isOpen) : openElement}
+    </Popover.Trigger>
+  );
+
   return (
     <Popover.Root open={isOpen} onOpenChange={setOpen}>
-      <Popover.Trigger className='flex items-center' {...triggerProps}>
-        {typeof openElement === 'function' ? openElement(isOpen) : openElement}
-      </Popover.Trigger>
+      {triggerTooltip ? <Tooltip trigger={trigger}>{triggerTooltip}</Tooltip> : trigger}
       <PopoverContent className={className} title={title} noTail={noTail} {...contentProps}>
         {children}
       </PopoverContent>

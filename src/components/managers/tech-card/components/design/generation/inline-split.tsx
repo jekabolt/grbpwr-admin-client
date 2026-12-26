@@ -210,14 +210,14 @@ export function InlineSplit({
           </span>
         ) : (
           <SplitQuietActions cut={cut}>
-            <button
-              type='button'
+            <Button
+              variant='surface'
               className={SPLIT_QUIET}
               data-split-keep={pictureId}
               onClick={() => keepAsOnePicture(techCardId, pictureId)}
             >
               keep as one picture
-            </button>
+            </Button>
           </SplitQuietActions>
         )}
         <Button

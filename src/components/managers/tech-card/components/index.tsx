@@ -51,6 +51,7 @@ import { flushSync } from 'react-dom';
 import { useForm, useWatch, type FieldErrors, type UseFormReturn } from 'react-hook-form';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  CheckboxCommon,
   BackLink,
   Button,
   Pill,
@@ -4029,11 +4030,10 @@ export function TechCardForm({
             card's colour range is still on screen. */}
         {seedableCodes.length > 0 && (
           <label className='mt-2 flex items-start gap-1.5'>
-            <input
-              type='checkbox'
+            <CheckboxCommon
               checked={seedColours}
               disabled={converting}
-              onChange={(e) => setSeedColours(e.target.checked)}
+              onChange={(nextChecked) => setSeedColours(nextChecked)}
             />
             <Text size='micro' variant='label' component='span'>
               keep colours as colour variants · {seedableCodes.join(', ')}
@@ -4157,9 +4157,9 @@ export function TechCardForm({
                     const isNext = nextStep?.tab === tab.id;
                     const filled = !isNext && isFilled(tab.id);
                     return (
-                      <button
+                      <Button
+                        variant='surface'
                         key={tab.id}
-                        type='button'
                         onClick={() => {
                           if (tab.id === 'assembly-order' && markedOperationCount > 0) {
                             const first = firstMarkedOperation(
@@ -4207,7 +4207,7 @@ export function TechCardForm({
                             {errorCount}
                           </Pill>
                         )}
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>

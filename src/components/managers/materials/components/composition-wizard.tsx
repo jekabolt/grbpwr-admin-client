@@ -7,15 +7,13 @@ import {
   notifyFailure,
 } from 'components/managers/production-runs/components/feedback';
 import { useEffect, useMemo, useState } from 'react';
-import { Button, Text, EmptyCell, ConfirmationModal, useDoneFlash } from 'ui';
+import { Input, Button, Text, EmptyCell, ConfirmationModal, useDoneFlash } from 'ui';
 import { parseDecimalNumber, sanitizeDecimal } from 'utils/decimal';
 
 // #37: one structured fibre share — a dictionary fibre code + a percent (edited as a plain string,
 // converted to google.type.Decimal at the schema boundary by the material modal's submit()). Owned
 // here so the wizard is the single editor of composition and the modal only imports the shape.
 export type CompRow = { fiberCode: string; percent: string };
-
-const cell = 'w-full border border-borderColor bg-bgColor px-2 py-1 text-textBaseSize';
 
 type Step = 'fibres' | 'percent' | 'review';
 const STEPS: { key: Step; label: string }[] = [
@@ -226,9 +224,9 @@ export function CompositionWizard({
                 {displayFibers.map((f) => {
                   const selected = rows.some((r) => r.fiberCode === f.code);
                   return (
-                    <button
+                    <Button
+                      variant='surface'
                       key={f.code}
-                      type='button'
                       aria-pressed={selected}
                       onClick={() => toggle(f.code!)}
                       className={cn(
@@ -249,7 +247,7 @@ export function CompositionWizard({
                           </Text>
                         )}
                       </span>
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
@@ -270,16 +268,14 @@ export function CompositionWizard({
                   <Text size='small' variant='inactive' className='normal-case'>
                     code
                   </Text>
-                  <input
+                  <Input
                     aria-label='fibre code'
-                    className={cell}
                     value={newCode}
                     onChange={(e) => setNewCode(e.target.value)}
                   />
                 </label>
                 <div className='flex min-w-0 flex-col gap-1'>
-                  <input
-                    className={cell}
+                  <Input
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                     placeholder='name'
@@ -314,8 +310,8 @@ export function CompositionWizard({
                     {fiberLabel(r.fiberCode)}
                   </Text>
                   <div className='flex shrink-0 items-center gap-1'>
-                    <input
-                      className={cn(cell, 'w-24')}
+                    <Input
+                      className='w-24'
                       inputMode='decimal'
                       value={r.percent}
                       onChange={(e) => setPercent(r.fiberCode, sanitizeDecimal(e.target.value, 2))}

@@ -1158,15 +1158,15 @@ function AssemblySkeletonPanel({
             {proposal && (
               <>
                 <div className='mb-1.5'>
-                  <button
-                    type='button'
+                  <Button
+                    variant='surface'
                     onClick={() => setOptionsOpen((v) => !v)}
                     aria-expanded={optionsOpen}
                     className='inline-flex items-center text-micro uppercase tracking-label text-labelColor hover:text-textColor'
                   >
                     options
                     <FoldCaret open={optionsOpen} />
-                  </button>
+                  </Button>
                   {optionsOpen && (
                     <ChipRow className='mt-1'>
                       <Text
@@ -1644,9 +1644,9 @@ function ModeChoice({
         {options.map((o) => {
           const on = mode === o.id;
           return (
-            <button
+            <Button
+              variant='surface'
               key={o.id}
-              type='button'
               role='radio'
               aria-checked={on}
               onClick={() => onChoose(o.id)}
@@ -1669,7 +1669,7 @@ function ModeChoice({
               >
                 {o.detail}
               </Text>
-            </button>
+            </Button>
           );
         })}
       </div>

@@ -320,8 +320,8 @@ function SourceRow({
 }): JSX.Element {
   const none = !loading && !failed && n === 0;
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       disabled={none}
       onClick={onChoose}
       data-reuse-source={source}
@@ -347,7 +347,7 @@ function SourceRow({
               ? 'none yet'
               : `${n} picture${n === 1 ? '' : 's'}`}
       </span>
-    </button>
+    </Button>
   );
 }
 

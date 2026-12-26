@@ -948,8 +948,8 @@ function AnswerLine({
   const text = answerText(answer);
   const mediaId = q?.mediaId ?? 0;
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       disabled={readOnly}
       onClick={onOpen}
       className='grid w-full grid-cols-[76px_minmax(0,1fr)_minmax(0,1fr)] items-baseline gap-3 py-1 text-left enabled:cursor-pointer enabled:hover:bg-pageBg'
@@ -981,7 +981,7 @@ function AnswerLine({
       >
         {text || 'later'}
       </Text>
-    </button>
+    </Button>
   );
 }
 
@@ -1161,8 +1161,8 @@ function QuestionView({
             только `skip`. */}
         <div className='relative flex items-baseline' data-quiz-head=''>
           {onBack && (
-            <button
-              type='button'
+            <Button
+              variant='surface'
               aria-label='back'
               title='back'
               data-quiz-back=''
@@ -1174,7 +1174,7 @@ function QuestionView({
               )}
             >
               ‹
-            </button>
+            </Button>
           )}
           <Text size='micro' variant='label' tracking='label' component='p' className='uppercase'>
             {roleStep
@@ -1188,14 +1188,14 @@ function QuestionView({
             {onLater && (
               <>
                 {' · '}
-                <button
-                  type='button'
+                <Button
+                  variant='surface'
                   data-quiz-later=''
                   onClick={onLater}
                   className={cn(headDoor, 'uppercase')}
                 >
                   later
-                </button>
+                </Button>
               </>
             )}
           </Text>

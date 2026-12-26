@@ -728,7 +728,7 @@ export function CapName({
 
   if (editing)
     return (
-      <input
+      <Input
         ref={inputRef}
         data-detail-rename=''
         aria-label={`rename ${label}`}
@@ -752,9 +752,9 @@ export function CapName({
     );
 
   return (
-    <button
+    <Button
+      variant='surface'
       ref={buttonRef}
-      type='button'
       data-detail-name={label}
       title='rename'
       aria-label={`rename detail ${label}`}
@@ -769,7 +769,7 @@ export function CapName({
       )}
     >
       {label}
-    </button>
+    </Button>
   );
 }
 
@@ -790,8 +790,8 @@ export function UndoRemoval({
   className?: string;
 }) {
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       data-undo-removal={label}
       aria-label={`undo — put the removed picture back into ${label}`}
       title='undo — put the removed picture back'
@@ -806,7 +806,7 @@ export function UndoRemoval({
       )}
     >
       {pending ? 'undo…' : 'undo'}
-    </button>
+    </Button>
   );
 }
 
@@ -1261,11 +1261,11 @@ export function BenchSlot(props: BenchSlotProps) {
           сохранена вместе с самим `PickModeProvider` (он же владеет Esc) как названный след. */}
       {!disabled && picking && (
         <div>
-          <button type='button' onClick={onCancelPick} className='cursor-pointer underline'>
+          <Button variant='underline' onClick={onCancelPick}>
             <Text size='nano' variant='label' component='span'>
               choosing — click a picture in the band · cancel
             </Text>
-          </button>
+          </Button>
         </div>
       )}
 
@@ -1556,8 +1556,8 @@ export function DetailSlotDoor({
             {filled ? 'remove + picture?' : 'remove?'}
           </Text>
           <span className='inline-flex items-center gap-2'>
-            <button
-              type='button'
+            <Button
+              variant='surface'
               data-detail-door-confirm=''
               aria-label={`remove ${label}`}
               title={filled ? 'the picture leaves the slot and stays in the history' : undefined}
@@ -1565,32 +1565,32 @@ export function DetailSlotDoor({
               onClick={run}
             >
               yes
-            </button>
-            <button
+            </Button>
+            <Button
+              variant='surface'
               ref={noRef}
-              type='button'
               data-detail-door-cancel=''
               aria-label={`keep ${label}`}
               className={DOOR_QUIET}
               onClick={() => disarm(true)}
             >
               no
-            </button>
+            </Button>
           </span>
         </>
       ) : proposed ? (
         <>
-          <button
-            type='button'
+          <Button
+            variant='surface'
             data-detail-door-keep=''
             aria-label={`keep proposed detail ${label}`}
             className='inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap border border-warning px-[7px] py-px text-micro uppercase leading-none tracking-pill text-warning transition-colors hover:bg-warning hover:text-bgColor focus-visible:bg-warning focus-visible:text-bgColor motion-reduce:transition-none'
             onClick={onKeep}
           >
             keep
-          </button>
-          <button
-            type='button'
+          </Button>
+          <Button
+            variant='surface'
             data-detail-door-dismiss=''
             aria-label={`dismiss proposed detail ${label}`}
             disabled={busy}
@@ -1598,12 +1598,12 @@ export function DetailSlotDoor({
             onClick={run}
           >
             dismiss
-          </button>
+          </Button>
         </>
       ) : (
-        <button
+        <Button
+          variant='surface'
           ref={removeRef}
-          type='button'
           data-detail-door-remove=''
           aria-label={`remove detail slot ${label}`}
           disabled={busy}
@@ -1611,7 +1611,7 @@ export function DetailSlotDoor({
           onClick={() => setPhase('armed')}
         >
           remove
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -1637,8 +1637,8 @@ export function StaleDetailDoor({
         <Pill tone='attention'>stale</Pill>
       </span>
       {!disabled && door.onKeep && (
-        <button
-          type='button'
+        <Button
+          variant='surface'
           data-detail-stale-keep=''
           aria-label={`keep stale detail ${label}`}
           title='it still agrees with the views — keep it'
@@ -1646,11 +1646,11 @@ export function StaleDetailDoor({
           onClick={door.onKeep}
         >
           keep
-        </button>
+        </Button>
       )}
       {!disabled && (
-        <button
-          type='button'
+        <Button
+          variant='surface'
           data-detail-stale-discard=''
           aria-label={`discard stale detail ${label}`}
           title='empty the slot — the picture stays in the history, the detail can be drawn again'
@@ -1658,7 +1658,7 @@ export function StaleDetailDoor({
           onClick={door.onDiscard}
         >
           discard
-        </button>
+        </Button>
       )}
     </div>
   );

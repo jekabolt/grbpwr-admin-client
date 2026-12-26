@@ -1,6 +1,5 @@
 import { useId, useState, type ChangeEvent } from 'react';
-import { Button, Input, Select, Text } from 'ui';
-import GenericPopover from 'components/managers/lekalo/vendor/ui/components/popover';
+import { GenericPopover, Button, Input, Select, Text } from 'ui';
 import type { ShirtArtworkState } from './artwork-storage';
 
 const fonts = [

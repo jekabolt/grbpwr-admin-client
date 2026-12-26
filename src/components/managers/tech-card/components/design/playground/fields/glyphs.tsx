@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 
-import { Tooltip } from 'ui';
+import { Button, Tooltip } from 'ui';
 
 /**
  * The small line glyphs that head a playground section: what KIND of input sits under the title.
@@ -68,13 +68,13 @@ export function InfoTip({ label, children }: { label: string; children: string }
       align='start'
       className='max-w-[260px] normal-case'
       trigger={
-        <button
-          type='button'
+        <Button
+          variant='surface'
           aria-label={`about ${label}`}
           className='inline-flex cursor-help items-center text-labelColor hover:text-textColor'
         >
           ⓘ
-        </button>
+        </Button>
       }
     >
       {children}

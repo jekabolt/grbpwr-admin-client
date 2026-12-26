@@ -1,6 +1,5 @@
 import { useId, useState, type ChangeEvent } from 'react';
-import { Button, CheckboxCommon, Input, Select, Text } from 'ui';
-import GenericPopover from 'components/managers/lekalo/vendor/ui/components/popover';
+import { GenericPopover, Button, CheckboxCommon, Input, Select, Text } from 'ui';
 import { z } from 'zod';
 import { catalogFabricSchema } from './catalog-picker';
 

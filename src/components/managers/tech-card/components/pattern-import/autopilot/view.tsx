@@ -282,18 +282,18 @@ function GroupLine({
           {g.line}
         </Text>
         {door && (
-          <button type='button' onClick={onCheck} className={QUIET_LINK}>
+          <Button variant='underline' onClick={onCheck} className='shrink-0 text-micro'>
             check
-          </button>
+          </Button>
         )}
-        <button
-          type='button'
+        <Button
+          variant='surface'
           aria-expanded={raw}
           onClick={() => setRaw((v) => !v)}
           className={`${QUIET_LINK} text-labelColor`}
         >
           {raw ? 'hide' : 'details'}
-        </button>
+        </Button>
       </span>
       {g.pieces.length > 0 && (
         <span className='flex flex-wrap gap-1'>
@@ -414,9 +414,9 @@ export function GuessesPill({
               <Text size='micro' component='span' className='min-w-0 flex-1'>
                 {STEP_WORD[st] ?? st}
               </Text>
-              <button
-                type='button'
-                className={QUIET_LINK}
+              <Button
+                variant='underline'
+                className='shrink-0 text-micro'
                 title={`back to ${STEP_WORD[st] ?? st} — change these answers there (skip stops)`}
                 onClick={() => {
                   setOpen(false);
@@ -424,7 +424,7 @@ export function GuessesPill({
                 }}
               >
                 back
-              </button>
+              </Button>
             </span>
             <ul className='flex flex-col gap-0.5'>
               {guesses

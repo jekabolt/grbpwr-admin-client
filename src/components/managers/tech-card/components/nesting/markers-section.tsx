@@ -509,8 +509,8 @@ export function MarkersSection({
           !last && 'border-b border-hairline',
         )}
       >
-        <button
-          type='button'
+        <Button
+          variant='surface'
           className='min-w-0 truncate text-left'
           disabled={openingId === id}
           onClick={(e) => {
@@ -535,7 +535,7 @@ export function MarkersSection({
               opening…
             </Text>
           )}
-        </button>
+        </Button>
         <span className='text-right'>
           {cons != null ? (
             `${cons} cm / unit`

@@ -7,11 +7,9 @@ import {
   notifyFailure,
 } from 'components/managers/production-runs/components/feedback';
 import { useState } from 'react';
-import { ConfirmationModal, Row, Text, EmptyCell } from 'ui';
+import { Button, Input, Select, ConfirmationModal, Row, Text, EmptyCell } from 'ui';
 import { decimalToInput } from 'utils/decimal';
 import { useAddMaterialPrice, useMaterialPrices } from './useMaterials';
-
-const cell = 'border border-borderColor bg-bgColor px-2 py-1 text-textBaseSize';
 
 // Price history timeline (🔒 costing) + AddMaterialPrice. New prices are `manual`;
 // `production_run`-sourced entries are written by receiving a production run.
@@ -155,8 +153,7 @@ export function MaterialPricesModal({
                   BOM estimate and COGS by the VAT rate.
                 </Text>
                 <div className='grid grid-cols-2 gap-2 sm:grid-cols-4'>
-                  <input
-                    className={cell}
+                  <Input
                     type='number'
                     step='0.0001'
                     min='0'
@@ -165,8 +162,8 @@ export function MaterialPricesModal({
                     value={form.price}
                     onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))}
                   />
-                  <select
-                    className={cell}
+                  <Select
+                    native
                     value={form.currency}
                     onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))}
                   >
@@ -175,17 +172,15 @@ export function MaterialPricesModal({
                         {c.value}
                       </option>
                     ))}
-                  </select>
-                  <input
-                    className={cell}
+                  </Select>
+                  <Input
                     type='date'
                     title='valid from (required)'
                     aria-label='valid from'
                     value={form.validFrom}
                     onChange={(e) => setForm((f) => ({ ...f, validFrom: e.target.value }))}
                   />
-                  <input
-                    className={cell}
+                  <Input
                     placeholder='note'
                     value={form.note}
                     onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
@@ -196,8 +191,8 @@ export function MaterialPricesModal({
                   <Text variant='inactive' size='small'>
                     invoice shows gross?
                   </Text>
-                  <input
-                    className={`${cell} w-28`}
+                  <Input
+                    className='w-28'
                     type='number'
                     step='0.0001'
                     min='0'
@@ -206,8 +201,8 @@ export function MaterialPricesModal({
                     value={gross.amount}
                     onChange={(e) => setGross((g) => ({ ...g, amount: e.target.value }))}
                   />
-                  <input
-                    className={`${cell} w-16`}
+                  <Input
+                    className='w-16'
                     type='number'
                     step='0.1'
                     min='0'
@@ -216,13 +211,9 @@ export function MaterialPricesModal({
                     value={gross.ratePct}
                     onChange={(e) => setGross((g) => ({ ...g, ratePct: e.target.value }))}
                   />
-                  <button
-                    type='button'
-                    onClick={grossToNet}
-                    className='underline underline-offset-2 hover:opacity-70'
-                  >
+                  <Button variant='underline' onClick={grossToNet}>
                     <Text size='small'>→ fill net</Text>
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}

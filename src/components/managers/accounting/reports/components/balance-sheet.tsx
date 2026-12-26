@@ -1,6 +1,10 @@
-import { AcctBalanceSheetRow, AcctBalanceSheetSection, googletype_Decimal } from 'api/proto-http/admin';
+import {
+  AcctBalanceSheetRow,
+  AcctBalanceSheetSection,
+  googletype_Decimal,
+} from 'api/proto-http/admin';
 import { useBalanceSheet } from '../../utils/hooks';
-import { Section } from 'ui';
+import { Button, Section } from 'ui';
 import { CheckStrip, TAccount, TColumn, TLine, Verdict } from '../../components/kit';
 import { CopyTableButton } from './copy-table-button';
 import { formatBase, isNegative } from '../../utils/format';
@@ -22,15 +26,19 @@ function AcctLine({ row, onDrill }: { row: AcctBalanceSheetRow; onDrill: (c: str
   return (
     <TLine
       label={
-        <button
-          type='button'
+        <Button
+          variant='surface'
           className='text-left underline-offset-2 hover:underline'
           onClick={() => row.code && onDrill(row.code)}
         >
           {row.code} — {row.name}
-        </button>
+        </Button>
       }
-      value={<span className={isNegative(row.balance) ? 'text-error' : ''}>{formatBase(row.balance)}</span>}
+      value={
+        <span className={isNegative(row.balance) ? 'text-error' : ''}>
+          {formatBase(row.balance)}
+        </span>
+      }
     />
   );
 }
@@ -71,12 +79,21 @@ export function BalanceSheetTab({ asOf, onDrill }: Props) {
   const equityRows = data?.equity?.rows ?? [];
 
   return (
-    <ReportState isLoading={isLoading} isError={isError} onRetry={() => refetch()} isEmpty={isEmpty}>
+    <ReportState
+      isLoading={isLoading}
+      isError={isError}
+      onRetry={() => refetch()}
+      isEmpty={isEmpty}
+    >
       <Section>
         <CaveatsNote caveats={caveats} />
         <Verdict>{`The business is worth ${formatBase(data?.totalEquity)} to you (what you own minus what you owe).`}</Verdict>
         <div className='flex justify-end'>
-          <CopyTableButton headers={['account', 'balance']} rows={copyRows} filename='balance-sheet' />
+          <CopyTableButton
+            headers={['account', 'balance']}
+            rows={copyRows}
+            filename='balance-sheet'
+          />
         </div>
 
         <div className='max-w-3xl'>

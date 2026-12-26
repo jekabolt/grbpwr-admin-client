@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent, type PointerEvent } from 'react';
-import { Button, CheckIcon, InfoCircledIcon, Input, Text } from 'ui';
+import { Select, Button, CheckIcon, InfoCircledIcon, Input, Text } from 'ui';
 import { hitTestAddPoint, localAddPoint, pointOnAddPointSpan, type AddedPointHit, type CanvasBoundary } from './add-point-tool';
 import { closestOnPolyline } from 'lib/pattern-import/semantics/geom';
 import { mapCutSpanToSewing } from './authored-yoke';
@@ -469,10 +469,10 @@ export function useFullness(
         <label className='flex items-center gap-1'>Depth (mm)<Input type='number' min={5} max={150} step='any' required defaultValue={depth}
           onChange={(event: ChangeEvent<HTMLInputElement>) => input(event, setDepth, 5, 150)} className='w-16' /></label>
         <label className='flex items-center gap-1'>Type
-          <select className='border border-borderColor bg-bgColor px-1' value={pleatStyle} onChange={(event) => setPleatStyle(event.currentTarget.value as PleatStyle)}>
+          <Select native value={pleatStyle} onChange={(event) => setPleatStyle(event.currentTarget.value as PleatStyle)}>
             <option value='knife-right'>Knife right</option><option value='knife-left'>Knife left</option>
             <option value='box'>Box</option><option value='inverted'>Inverted</option>
-          </select>
+          </Select>
         </label>
       </>}
       {pickHold ? <span role='status'>Click the panel that stays in place.</span> : spec && <span role='status'>{mode === 'spread'

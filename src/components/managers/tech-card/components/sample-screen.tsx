@@ -26,6 +26,9 @@ import { cn } from 'lib/utility';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  Button,
+  Input,
+  Select,
   BackLink,
   AddDoor,
   addDoorClass,
@@ -488,13 +491,13 @@ export function SampleScreen({
                 showVideos={false}
                 saveSelectedMedia={onPick}
                 trigger={
-                  <button
-                    type='button'
+                  <Button
+                    variant='surface'
                     aria-label='sample photo'
                     className='block w-full cursor-pointer'
                   >
                     {photoFace}
-                  </button>
+                  </Button>
                 }
               />
             ) : (
@@ -951,13 +954,13 @@ function MaterialsBlock({
         <>
           {canReadCosting && totalCost > 0 && <HeaderNote>{money(totalCost)}</HeaderNote>}
           {issued.count > 0 && (
-            <button
-              type='button'
+            <Button
+              variant='surface'
               onClick={() => setShowMovements((v) => !v)}
               className={cn(HEADER_TEXT, 'text-labelColor underline hover:text-textColor')}
             >
               movements
-            </button>
+            </Button>
           )}
           <HeaderWarnings items={warnings} />
         </>
@@ -987,7 +990,7 @@ function MaterialsBlock({
           {canEdit &&
             (adding ? (
               <Tile selected media={<MaterialSwatch material={adding} />} name={adding.name ?? '—'}>
-                <input
+                <Input
                   autoFocus
                   inputMode='decimal'
                   aria-label={`quantity of ${adding.name ?? 'material'}`}
@@ -1186,8 +1189,8 @@ function RndBlock({
               {decimalToInput(e.amount)} {e.currency}
             </Text>
             {canWriteCosting && confirmId === e.id ? (
-              <button
-                type='button'
+              <Button
+                variant='surface'
                 aria-label='confirm delete'
                 onClick={() => {
                   setConfirmId(0);
@@ -1205,7 +1208,7 @@ function RndBlock({
                 className='text-micro uppercase text-error'
               >
                 delete
-              </button>
+              </Button>
             ) : canWriteCosting ? (
               <Close
                 size='sm'
@@ -1230,7 +1233,7 @@ function RndBlock({
                 : 'sm:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))_auto]',
             )}
           >
-            <input
+            <Input
               aria-label='what it was'
               placeholder='what'
               autoFocus={!draft.description}
@@ -1240,7 +1243,8 @@ function RndBlock({
               onKeyDown={onKey}
               className={cell()}
             />
-            <select
+            <Select
+              native
               aria-label='kind'
               value={draft.kind}
               disabled={add.isPending}
@@ -1253,8 +1257,8 @@ function RndBlock({
                   {k}
                 </option>
               ))}
-            </select>
-            <input
+            </Select>
+            <Input
               aria-label='date'
               type='date'
               value={draft.date}
@@ -1267,7 +1271,7 @@ function RndBlock({
                 'flex appearance-none items-center leading-[28px] tabular-nums [&::-webkit-date-and-time-value]:text-left [&::-webkit-date-and-time-value]:leading-[28px] [&::-webkit-datetime-edit]:p-0',
               )}
             />
-            <input
+            <Input
               aria-label='amount'
               inputMode='decimal'
               placeholder='amount ↵'
@@ -1278,7 +1282,8 @@ function RndBlock({
               onKeyDown={onKey}
               className={cell('text-right tabular-nums')}
             />
-            <select
+            <Select
+              native
               aria-label='currency'
               value={draft.currency}
               disabled={add.isPending}
@@ -1291,9 +1296,10 @@ function RndBlock({
                   {c.value}
                 </option>
               ))}
-            </select>
+            </Select>
             {fittings.length > 0 && (
-              <select
+              <Select
+                native
                 aria-label='for fitting'
                 value={draft.fittingId}
                 disabled={add.isPending}
@@ -1307,13 +1313,14 @@ function RndBlock({
                     {fittingName(f.id)}
                   </option>
                 ))}
-              </select>
+              </Select>
             )}
             <Close size='sm' aria-label='cancel' onClick={() => setDraft(null)} />
           </div>
         )}
         {canWriteCosting && !draft && (
-          <select
+          <Select
+            native
             aria-label='add an expense'
             value=''
             onChange={(e) => {
@@ -1328,7 +1335,7 @@ function RndBlock({
                 {p.label}
               </option>
             ))}
-          </select>
+          </Select>
         )}
       </div>
     </Section>

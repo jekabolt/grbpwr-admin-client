@@ -307,7 +307,7 @@ export function ColourPicker({
             была бы переизобретением стандартного органа, что этот продукт запрещает прямо. */}
         <label className='block'>
           <span className='sr-only'>hue</span>
-          <input
+          <Input
             type='range'
             min={0}
             max={359}
@@ -364,9 +364,8 @@ export function ColourPicker({
             </Text>
             <div className='flex flex-wrap gap-1'>
               {swatches.map((r, i) => (
-                <button
+                <Button variant='surface'
                   key={`${r.hex}-${i}`}
-                  type='button'
                   disabled={disabled}
                   data-colour-recent={r.hex}
                   title={r.code ? `${r.code} · ${r.hex}` : r.hex}

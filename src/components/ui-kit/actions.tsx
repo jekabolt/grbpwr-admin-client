@@ -44,6 +44,22 @@ function ButtonDemo() {
           ),
         })),
         {
+          label: 'surface · tile',
+          cells: [
+            <Button
+              key='tile'
+              variant='surface'
+              aria-label='open tile'
+              className='size-11 border border-borderColor'
+            >
+              01
+            </Button>,
+            null,
+            null,
+            null,
+          ],
+        },
+        {
           label: 'main disabled',
           cells: SIZES.map((size) => (
             <Button variant='main' size={size} disabled>

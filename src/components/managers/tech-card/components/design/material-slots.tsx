@@ -15,6 +15,7 @@ import { useTechCard } from 'components/managers/tech-cards/components/useTechCa
 import { useSnackBarStore } from 'lib/stores/store';
 import { cn } from 'lib/utility';
 import {
+  Select,
   addDoorClass,
   Button,
   Close,
@@ -359,7 +360,8 @@ export function MaterialSlots({
    * от кнопки.
    */
   const addPlaceholder = readOnly ? null : (
-    <select
+    <Select
+      native
       data-b16-family-select=''
       aria-label='add a material slot'
       value=''
@@ -375,7 +377,7 @@ export function MaterialSlots({
           {FAMILY_TITLE[family]}
         </option>
       ))}
-    </select>
+    </Select>
   );
 
   return (
@@ -1246,14 +1248,14 @@ function FibreField({ index, raw, readable }: { index: number; raw: string; read
             onClick={() => write('')}
           />
         )}
-        <button
-          type='button'
+        <Button
+          variant='surface'
           data-b16-fiber-door={index}
           onClick={() => setOpen(true)}
           className='flex shrink-0 items-center border-l border-hairline px-[7px] text-textBaseSize hover:bg-textColor hover:text-bgColor'
         >
           select ▸
-        </button>
+        </Button>
       </div>
       <CompositionModal
         isOpen={open}

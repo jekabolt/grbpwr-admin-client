@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
-import { Button, DataTable, Input, Text, ViewSwitch } from 'ui';
-import GenericPopover from 'components/managers/lekalo/vendor/ui/components/popover';
+import { GenericPopover, BackLink, CheckboxCommon, Select, Button, DataTable, Input, Text, ViewSwitch } from 'ui';
 import { downloadFile } from 'lib/pattern-export/download';
 import {
   formatPatternImportDxfPhaseEMeasurementValueV1 as formatLength,
@@ -48,7 +47,7 @@ type TableProps = {
 };
 
 const fieldClass = 'grid min-w-0 gap-1 [overflow-wrap:anywhere] [@media(pointer:coarse)]:[&_input]:min-h-11';
-const selectClass = 'min-h-7 [@media(pointer:coarse)]:min-h-11 min-w-0 border border-borderColor bg-bgColor px-1 text-textColor';
+
 const menuItem = 'min-h-8 [@media(pointer:coarse)]:min-h-11 w-full justify-start px-2 text-left';
 
 export function ShirtPomTable({
@@ -316,12 +315,10 @@ export function ShirtPomTable({
           openElement={<>Table <span aria-hidden='true' className='ml-2'>⌄</span></>}>
           {tableMenu === 'sizes' ? (
           <div className='grid gap-3 p-1 text-micro'>
-            <Button type='button' size='xs' variant='underline' className='justify-self-start'
-              onClick={() => setTableMenu('actions')}>← Table actions</Button>
+            <BackLink className='justify-self-start [@media(pointer:coarse)]:min-h-11' onClick={() => setTableMenu('actions')}>Table actions</BackLink>
             <label className={fieldClass}>
               Sample size
-              <select
-                className={selectClass}
+              <Select native
                 value={base}
                 onChange={(event) => {
                   try {
@@ -335,7 +332,7 @@ export function ShirtPomTable({
                 {sizes.map((size) => (
                   <option key={size}>{size}</option>
                 ))}
-              </select>
+              </Select>
             </label>
             <form
               className='grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2'
@@ -553,12 +550,12 @@ export function ShirtPomTable({
         />
         {(columnOverflow.left || columnOverflow.right) && (
           <div className='flex items-center gap-1' aria-label='Measurement columns'>
-            {columnOverflow.left && <button type='button' className='min-h-7 min-w-6 text-micro text-labelColor hover:text-textColor [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11'
-              aria-label='Previous measurement columns' onClick={() => pageColumns(-1)}>←</button>}
-            {columnOverflow.right && <button type='button' className='min-h-7 whitespace-nowrap text-micro text-labelColor hover:underline [@media(pointer:coarse)]:min-h-11'
+            {columnOverflow.left && <Button variant='surface' className='min-h-7 min-w-6 text-micro text-labelColor hover:text-textColor [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11'
+              aria-label='Previous measurement columns' onClick={() => pageColumns(-1)}>←</Button>}
+            {columnOverflow.right && <Button variant='surface' className='min-h-7 whitespace-nowrap text-micro text-labelColor hover:underline [@media(pointer:coarse)]:min-h-11'
               aria-label='Show more measurement columns' onClick={() => pageColumns(1)}>
               {columnOverflow.left ? '→' : 'More columns →'}
-            </button>}
+            </Button>}
           </div>
         )}
       </div>
@@ -639,8 +636,7 @@ export function ShirtPomTable({
                     <div className={hasAdjustment
                       ? 'relative grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-start gap-x-1'
                       : 'relative flex items-start gap-1'}>
-                      <button
-                        type='button'
+                      <Button variant='surface'
                         draggable={rows.length > 1}
                         aria-label={`Reorder ${pom.name} with Up or Down`}
                         title='Drag to reorder or press Up / Down'
@@ -661,9 +657,8 @@ export function ShirtPomTable({
                         }}
                       >
                         ⠿
-                      </button>
-                      <button
-                        type='button'
+                      </Button>
+                      <Button variant='surface'
                         data-pom-id={pom.id}
                         aria-pressed={selected}
                         aria-label={`Show ${pom.name} in workspace`}
@@ -700,7 +695,7 @@ export function ShirtPomTable({
                               <span className='block text-labelColor'>Point</span>
                             ) : null)}
                         </span>
-                      </button>
+                      </Button>
                       {hasAdjustment && (
                         <Button type='button' size='xs' variant='underline'
                           className='col-start-2 row-start-2 min-h-7 justify-self-start px-0 normal-case!'
@@ -772,9 +767,9 @@ function MeasurementNumberCell({ label, display, value, ratio, change }: {
   const numberButton = useRef<HTMLButtonElement>(null);
   const abort = useRef(false);
   if (!editing) {
-    return <button type='button' ref={numberButton} className={metrics + ' hover:underline'}
+    return <Button variant='surface' ref={numberButton} className={metrics + ' hover:underline'}
       aria-label={`Edit ${label}: ${display}`} title={`Edit ${label}`}
-      onClick={() => { abort.current = false; setEditing(true); }}>{display}</button>;
+      onClick={() => { abort.current = false; setEditing(true); }}>{display}</Button>;
   }
   return <Input type='number' inputMode='decimal' step='any' min={0} max={100_000 / ratio}
     defaultValue={value === undefined ? '' : Number((value / ratio).toFixed(8))}
@@ -881,13 +876,13 @@ function MeasurementRowMenu({ pom, sample, base, unit, ratio, bodyRows, onOpen, 
               onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
           </label>
           <label className={fieldClass}>Size rule
-            <select className={selectClass} value={rule}
+            <Select native value={rule}
               onChange={(event) => setRule(event.currentTarget.value as RuleChoice)}>
               {!hasGradeGeometry && rule === 'grow' && <option value='grow'>{modeName}</option>}
               {ruleChoices.map((choice) => <option value={choice} key={choice}>{ruleLabels[choice]}</option>)}
               <option value='linear'>Step per size</option>
               {(availableBodyRows.length > 0 || rule === 'linked') && <option value='linked'>Body chart</option>}
-            </select>
+            </Select>
           </label>
           {pom.grade?.type === 'linear' && <label className={fieldClass}>Step ({unit})
             <Input type='number' step='any' key={pom.grade.stepMm} defaultValue={pom.grade.stepMm / ratio}
@@ -900,12 +895,12 @@ function MeasurementRowMenu({ pom, sample, base, unit, ratio, bodyRows, onOpen, 
           </label>}
           {pom.grade?.type === 'linked' && <>
             <label className={fieldClass}>Body measurement
-              <select className={selectClass} value={pom.grade.key} onChange={(event) => {
+              <Select native value={pom.grade.key} onChange={(event) => {
                 if (pom.grade?.type === 'linked') change({ ...pom, grade: { ...pom.grade, key: event.currentTarget.value } });
               }}>
                 {!availableBodyRows.some(({ key }) => key === activeBody) && <option value={activeBody}>Unavailable link</option>}
                 {availableBodyRows.map(({ key, label }) => <option value={key} key={key}>{label}</option>)}
-              </select>
+              </Select>
             </label>
             <label className={fieldClass}>Scale ×
               <Input type='number' step='any' min={0} max={10} key={pom.grade.scale} defaultValue={pom.grade.scale}
@@ -927,13 +922,13 @@ function MeasurementRowMenu({ pom, sample, base, unit, ratio, bodyRows, onOpen, 
               onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
           </label>
           <label className='flex min-h-7 items-center gap-1.5'>
-            <input type='checkbox' checked={Boolean(pom.qc)}
-              onChange={(event) => change({ ...pom, qc: event.currentTarget.checked ? true : undefined })} />
+            <CheckboxCommon checked={Boolean(pom.qc)}
+              onChange={(nextChecked) => change({ ...pom, qc: nextChecked ? true : undefined })} />
             Checked by QC
           </label>
           <label className='flex min-h-7 items-center gap-1.5'>
-            <input type='checkbox' checked={Boolean(pom.excluded)}
-              onChange={(event) => change({ ...pom, excluded: event.currentTarget.checked ? true : undefined })} />
+            <CheckboxCommon checked={Boolean(pom.excluded)}
+              onChange={(nextChecked) => change({ ...pom, excluded: nextChecked ? true : undefined })} />
             Exclude from Tech Pack
           </label>
         </div>

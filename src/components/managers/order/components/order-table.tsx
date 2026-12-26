@@ -3,7 +3,7 @@ import { common_OrderItem } from 'api/proto-http/frontend';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { cn } from 'lib/utility';
 import { useMemo } from 'react';
-import { Media, Text } from 'ui';
+import { CheckboxCommon, Media, Text } from 'ui';
 
 const HIDDEN_ON_MOBILE_STYLE = 'hidden lg:table-cell';
 
@@ -216,12 +216,12 @@ export function OrderTable({
                   >
                     {showPartialRefundCheckboxes && (
                       <td className='w-10 border-b border-hairline px-1.5 py-1 text-center'>
-                        <input
-                          type='checkbox'
+                        <CheckboxCommon
+                          cell
+                          aria-label={`select unit ${idx + 1} for refund`}
                           checked={isSelected}
                           disabled={!!isRefunded}
                           onChange={handleUnitToggle}
-                          className='cursor-pointer disabled:cursor-not-allowed'
                         />
                       </td>
                     )}

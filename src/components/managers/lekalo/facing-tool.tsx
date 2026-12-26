@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent } from 'react';
-import { Button, Input } from 'ui';
+import { Select, Button, Input } from 'ui';
 import { bboxOf, pathOf, project } from 'lib/grade-map/geom';
 import { hitTestAddPoint, pointOnAddPointSpan, type CanvasBoundary } from './add-point-tool';
 import {
@@ -34,8 +34,7 @@ type CreatedFacing = {
 const mm = (value: number) => value.toLocaleString('en', { maximumFractionDigits: 2 }) + ' mm';
 const svgPoints = (points: readonly ShirtPoint[]) =>
   points.map(({ x, y }) => x + ',' + -y).join(' ');
-const fieldClass =
-  'min-h-8 min-w-0 max-w-full border border-borderColor bg-bgColor px-1 focus-visible:[outline:2px_solid_var(--color-highlightColor)]!';
+const fieldClass = 'max-w-full focus-visible:[outline:2px_solid_var(--color-highlightColor)]!';
 
 function FacingEdgeOverlay({ points, unit }: { points: readonly ShirtPoint[]; unit: number }) {
   return (
@@ -311,7 +310,8 @@ export function useFacingTool({
         <div className='grid grid-cols-2 gap-1.5'>
           <label className='grid gap-0.5'>
             Pattern piece
-            <select
+            <Select
+              native
               className={fieldClass}
               value={draft.pieceId}
               onChange={(event) => {
@@ -326,11 +326,12 @@ export function useFacingTool({
                   {pieceLabels.get(pieceId) ?? pieceId}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className='grid gap-0.5'>
             Source edge
-            <select
+            <Select
+              native
               ref={edgeControl}
               className={fieldClass}
               value={draft.edgeKey}
@@ -349,7 +350,7 @@ export function useFacingTool({
                   </option>
                 );
               })}
-            </select>
+            </Select>
           </label>
           <Button
             type='button'

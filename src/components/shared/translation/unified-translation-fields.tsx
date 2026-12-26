@@ -4,7 +4,7 @@ import { translateToAllLanguages } from 'lib/translate';
 import { cn } from 'lib/utility';
 import { useEffect, useRef, useState } from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
-import { Button, Input, Text, RichTextField, useDoneFlash } from 'ui';
+import { Textarea, Button, Input, Text, RichTextField, useDoneFlash } from 'ui';
 import { LanguageButtons } from './language-buttons';
 
 type FieldConfig = {
@@ -314,7 +314,8 @@ export function UnifiedTranslationFields({ fieldPrefix, fields, editMode = true 
           if (field.type === 'textarea') {
             return (
               <div key={field.name} className='space-y-1'>
-                <textarea
+                <Textarea
+                  autoGrow={false}
                   value={fieldValue}
                   onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
                     handleFieldChange(field.name, e.target.value)

@@ -12,6 +12,7 @@ import { useDictionary } from 'lib/providers/dictionary-provider';
 import { notify } from 'lib/stores/store';
 import { useMemo, useState } from 'react';
 import {
+  Select,
   Button,
   CalloutBox,
   Close,
@@ -1069,8 +1070,8 @@ export function CutReceipts({
 
                 {editable && addable.length > 0 ? (
                   <div className='mt-1'>
-                    <select
-                      className='border border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize'
+                    <Select
+                      native
                       aria-label={`add a size to the receipt · ${layTitle(lay)}`}
                       value=''
                       onChange={(e) => {
@@ -1088,7 +1089,7 @@ export function CutReceipts({
                           {sizeLabel(s)}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 ) : null}
               </div>

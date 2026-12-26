@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type PointerEvent } from 'react';
-import { Button, CheckIcon, Input, Text } from 'ui';
+import { Button, Close, CheckIcon, Input, Text } from 'ui';
 import type { FindDrawingSnap } from './drawing-snap';
 import type { ShirtPoint } from './fixture';
 import { assertPatternOutline, type WorkspacePatternPiece } from './workspace-pieces';
@@ -20,7 +20,12 @@ export function patternShapeCursor(shape: CanvasShape | 'pen') {
     ellipse: '<ellipse cx="19" cy="17" rx="6" ry="4"/>',
     pen: '<path d="m14 21 2-6 5-4 3 3-5 5-5 2Zm2-6 4 4"/>',
   }[shape];
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="27" height="25"><g fill="none" stroke="white" stroke-width="3"><path d="M1 8h14M8 1v14"/>' + symbol + '</g><g fill="none" stroke="black"><path d="M1 8h14M8 1v14"/>' + symbol + '</g></svg>';
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="27" height="25"><g fill="none" stroke="white" stroke-width="3"><path d="M1 8h14M8 1v14"/>' +
+    symbol +
+    '</g><g fill="none" stroke="black"><path d="M1 8h14M8 1v14"/>' +
+    symbol +
+    '</g></svg>';
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 8 8, crosshair`;
 }
 
@@ -31,7 +36,12 @@ function toPattern(svg: SVGSVGElement, clientX: number, clientY: number) {
   return { x: point.x, y: -point.y };
 }
 
-function boundsForDrag(shape: CanvasShape, a: ShirtPoint, b: ShirtPoint, constrained: boolean): Bounds {
+function boundsForDrag(
+  shape: CanvasShape,
+  a: ShirtPoint,
+  b: ShirtPoint,
+  constrained: boolean,
+): Bounds {
   if (shape === 'circle') {
     const radius = Math.hypot(b.x - a.x, b.y - a.y);
     return { x: a.x - radius, y: a.y - radius, width: radius * 2, height: radius * 2 };
@@ -45,18 +55,26 @@ function boundsForDrag(shape: CanvasShape, a: ShirtPoint, b: ShirtPoint, constra
 
 function outlineFor(shape: CanvasShape, { x, y, width, height }: Bounds): ShirtPoint[] {
   if (shape === 'rectangle')
-    return [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }];
+    return [
+      { x, y },
+      { x: x + width, y },
+      { x: x + width, y: y + height },
+      { x, y: y + height },
+    ];
 
   return Array.from({ length: 64 }, (_, index) => {
-    const angle = index * Math.PI / 32;
+    const angle = (index * Math.PI) / 32;
     return {
-      x: x + width * (1 + Math.cos(angle)) / 2,
-      y: y + height * (1 + Math.sin(angle)) / 2,
+      x: x + (width * (1 + Math.cos(angle))) / 2,
+      y: y + (height * (1 + Math.sin(angle))) / 2,
     };
   });
 }
 
-export function useCanvasShapes(onSave: (piece: WorkspacePatternPiece) => void, findSnap: FindDrawingSnap) {
+export function useCanvasShapes(
+  onSave: (piece: WorkspacePatternPiece) => void,
+  findSnap: FindDrawingSnap,
+) {
   const [mode, setMode] = useState<CanvasShape>();
   const [draft, setDraft] = useState<Bounds>();
   const [entry, setEntry] = useState<{ start: ShirtPoint; left: number; top: number }>();
@@ -80,7 +98,11 @@ export function useCanvasShapes(onSave: (piece: WorkspacePatternPiece) => void, 
   function save(bounds: Bounds) {
     if (!mode) return;
     try {
-      if (![bounds.width, bounds.height].every((n) => Number.isFinite(n) && n >= minSize && n <= maxSize))
+      if (
+        ![bounds.width, bounds.height].every(
+          (n) => Number.isFinite(n) && n >= minSize && n <= maxSize,
+        )
+      )
         throw new Error('Enter dimensions from 0.1 to 200 cm. Maximum circle radius is 100 cm.');
       const outline = outlineFor(mode, bounds);
       assertPatternOutline(outline);
@@ -93,7 +115,9 @@ export function useCanvasShapes(onSave: (piece: WorkspacePatternPiece) => void, 
 
   function pick(event: PointerEvent<HTMLDivElement>) {
     if (!mode || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey) return false;
-    const svg = event.target instanceof Element && event.target.closest<SVGSVGElement>('svg[data-sheet-viewport]');
+    const svg =
+      event.target instanceof Element &&
+      event.target.closest<SVGSVGElement>('svg[data-sheet-viewport]');
     if (!svg) return false;
     const start = findSnap(event)?.world ?? toPattern(svg, event.clientX, event.clientY);
     if (!start) return false;
@@ -108,7 +132,9 @@ export function useCanvasShapes(onSave: (piece: WorkspacePatternPiece) => void, 
   function move(event: PointerEvent<HTMLDivElement>) {
     const active = drag.current;
     if (!active || active.id !== event.pointerId || !mode) return false;
-    const end = (!event.shiftKey && findSnap(event)?.world) || toPattern(active.svg, event.clientX, event.clientY);
+    const end =
+      (!event.shiftKey && findSnap(event)?.world) ||
+      toPattern(active.svg, event.clientX, event.clientY);
     if (end) setDraft(boundsForDrag(mode, active.start, end, event.shiftKey));
     return true;
   }
@@ -122,28 +148,56 @@ export function useCanvasShapes(onSave: (piece: WorkspacePatternPiece) => void, 
       const area = event.currentTarget.getBoundingClientRect();
       setEntry({ start: active.start, left: active.x - area.left, top: active.y - area.top });
     } else {
-      const end = (!event.shiftKey && findSnap(event)?.world) || toPattern(active.svg, event.clientX, event.clientY);
+      const end =
+        (!event.shiftKey && findSnap(event)?.world) ||
+        toPattern(active.svg, event.clientX, event.clientY);
       if (end) save(boundsForDrag(mode, active.start, end, event.shiftKey));
     }
     return true;
   }
 
   const overlay = mode && draft && <CanvasShapePreview mode={mode} bounds={draft} />;
-  const controls = mode && (entry ? (
-    <ShapeDimensions mode={mode} left={entry.left} top={entry.top} error={error} onCancel={cancel}
-      onCommit={(width, height) => {
-        const { x, y } = entry.start;
-        save(mode === 'circle'
-          ? { x: x - width / 2, y: y - height / 2, width, height }
-          : { x, y: y - height, width, height });
-      }}
-    />
-  ) : error && <Text component='p' role='alert' className='pointer-events-none absolute bottom-12 left-9 z-20 bg-bgColor px-2 py-1'>{error}</Text>);
+  const controls =
+    mode &&
+    (entry ? (
+      <ShapeDimensions
+        mode={mode}
+        left={entry.left}
+        top={entry.top}
+        error={error}
+        onCancel={cancel}
+        onCommit={(width, height) => {
+          const { x, y } = entry.start;
+          save(
+            mode === 'circle'
+              ? { x: x - width / 2, y: y - height / 2, width, height }
+              : { x, y: y - height, width, height },
+          );
+        }}
+      />
+    ) : (
+      error && (
+        <Text
+          component='p'
+          role='alert'
+          className='pointer-events-none absolute bottom-12 left-9 z-20 bg-bgColor px-2 py-1'
+        >
+          {error}
+        </Text>
+      )
+    ));
 
   return { mode, begin, cancel, pick, move, finish, controls, overlay };
 }
 
-function ShapeDimensions({ mode, left, top, error, onCommit, onCancel }: {
+function ShapeDimensions({
+  mode,
+  left,
+  top,
+  error,
+  onCommit,
+  onCancel,
+}: {
   mode: CanvasShape;
   left: number;
   top: number;
@@ -157,7 +211,10 @@ function ShapeDimensions({ mode, left, top, error, onCommit, onCancel }: {
     <form
       aria-label={`${label[mode]} dimensions`}
       className='absolute z-20 flex max-w-[calc(100%-16px)] flex-wrap items-center gap-2 border border-borderColor bg-bgColor p-2 text-micro'
-      style={{ left: `clamp(8px, ${left + 10}px, max(8px, calc(100% - ${circle ? 205 : 300}px)))`, top: `clamp(8px, ${top + 10}px, max(8px, calc(100% - 122px)))` }}
+      style={{
+        left: `clamp(8px, ${left + 10}px, max(8px, calc(100% - ${circle ? 205 : 300}px)))`,
+        top: `clamp(8px, ${top + 10}px, max(8px, calc(100% - 122px)))`,
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
@@ -175,26 +232,55 @@ function ShapeDimensions({ mode, left, top, error, onCommit, onCancel }: {
     >
       <label htmlFor={`${id}-width`} className='flex items-center gap-1.5'>
         <span>{circle ? 'Radius' : 'Width'}</span>
-        <Input autoFocus name='width' id={`${id}-width`} aria-label={circle ? 'Radius (cm)' : 'Width (cm)'}
-          type='number' required step='any' min={circle ? 0.05 : 0.1} max={circle ? 100 : 200} className='w-16' />
+        <Input
+          autoFocus
+          name='width'
+          id={`${id}-width`}
+          aria-label={circle ? 'Radius (cm)' : 'Width (cm)'}
+          type='number'
+          required
+          step='any'
+          min={circle ? 0.05 : 0.1}
+          max={circle ? 100 : 200}
+          className='w-16'
+        />
         <span aria-hidden>cm</span>
       </label>
       {!circle && (
         <label htmlFor={`${id}-height`} className='flex items-center gap-1.5'>
           <span>Height</span>
-          <Input name='height' id={`${id}-height`} aria-label='Height (cm)'
-            type='number' required step='any' min={0.1} max={200} className='w-16' />
+          <Input
+            name='height'
+            id={`${id}-height`}
+            aria-label='Height (cm)'
+            type='number'
+            required
+            step='any'
+            min={0.1}
+            max={200}
+            className='w-16'
+          />
           <span aria-hidden>cm</span>
         </label>
       )}
       <span className='flex items-center gap-1'>
-        <Button type='submit' size='xs' variant='main' aria-label='Create' title='Create (Enter)' className='grid! size-6 place-items-center p-0'>
+        <Button
+          type='submit'
+          size='xs'
+          variant='main'
+          aria-label='Create'
+          title='Create (Enter)'
+          className='grid! size-8 [@media(pointer:coarse)]:size-11 place-items-center p-0'
+        >
           <CheckIcon width={14} height={14} aria-hidden />
         </Button>
-        <Button type='button' size='xs' variant='secondary' aria-label='Cancel' title='Cancel (Esc)'
-          className='size-6 p-0' onClick={onCancel}>×</Button>
+        <Close aria-label='Cancel' title='Cancel (Esc)' onClick={onCancel} />
       </span>
-      {error && <span role='alert' className='basis-full'>{error}</span>}
+      {error && (
+        <span role='alert' className='basis-full'>
+          {error}
+        </span>
+      )}
     </form>
   );
 }
@@ -206,15 +292,29 @@ function CanvasShapePreview({ mode, bounds }: { mode: CanvasShape; bounds: Bound
   return (
     <g pointerEvents='none' data-canvas-shape-preview={mode}>
       <polygon
-        points={outlineFor(mode, bounds).map((point) => `${point.x},${-point.y}`).join(' ')}
-        fill='var(--color-highlightColor)' fillOpacity={0.12}
-        stroke='var(--color-highlightColor)' vectorEffect='non-scaling-stroke'
+        points={outlineFor(mode, bounds)
+          .map((point) => `${point.x},${-point.y}`)
+          .join(' ')}
+        fill='var(--color-highlightColor)'
+        fillOpacity={0.12}
+        stroke='var(--color-highlightColor)'
+        vectorEffect='non-scaling-stroke'
       />
       <g transform={`translate(${cx} ${cy})`}>
         <svg x='0' y='0' width='1' height='1' overflow='visible' aria-hidden>
-          <text x='0' y='0' textAnchor='middle' fill='var(--color-textColor)' stroke='var(--color-bgColor)'
-            paintOrder='stroke' fontSize={Math.max(14, Math.min(42, width / 8))} strokeWidth={3}>
-            {mode === 'circle' ? `r ${formatCm(width / 2)} cm` : `${formatCm(width)} × ${formatCm(height)} cm`}
+          <text
+            x='0'
+            y='0'
+            textAnchor='middle'
+            fill='var(--color-textColor)'
+            stroke='var(--color-bgColor)'
+            paintOrder='stroke'
+            fontSize={Math.max(14, Math.min(42, width / 8))}
+            strokeWidth={3}
+          >
+            {mode === 'circle'
+              ? `r ${formatCm(width / 2)} cm`
+              : `${formatCm(width)} × ${formatCm(height)} cm`}
           </text>
         </svg>
       </g>

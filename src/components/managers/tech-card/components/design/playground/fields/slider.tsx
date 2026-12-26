@@ -1,3 +1,4 @@
+import { Input } from 'ui';
 import { useId, type JSX } from 'react';
 
 import { cn } from 'lib/utility';
@@ -84,7 +85,7 @@ export function Slider<T extends string | number>({
           {info && <InfoTip label={label}>{info}</InfoTip>}
         </div>
       )}
-      <input
+      <Input
         id={id}
         type='range'
         min={0}

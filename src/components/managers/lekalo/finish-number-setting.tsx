@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { Input, Text } from 'ui';
-import { ConfirmationModal } from 'components/managers/lekalo/vendor/ui/components/confirmation-modal';
+import { ConfirmationModal, Input, Text } from 'ui';
 
 export function FinishNumberSetting({
   label,

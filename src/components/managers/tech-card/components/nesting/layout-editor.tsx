@@ -19,7 +19,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Text } from 'ui';
+import { Button, Text } from 'ui';
 import { grainDisplaySegment } from 'lib/nesting/geom/grain-display';
 import type { FabricDirection, Placement, PieceDTO, Pt, RotationDeg } from 'lib/nesting/types';
 import { allowedRotations, placedPoly } from 'lib/nesting/types';
@@ -964,13 +964,13 @@ export function LayoutEditor({
             </Text>
             {rotsFor(selPiece, placements[selected].rot, placements[selected].flipped).length >
               1 && (
-              <button
-                type='button'
-                className='pointer-events-auto text-nano uppercase underline hover:opacity-70'
+              <Button
+                variant='underline'
+                className='pointer-events-auto text-nano uppercase'
                 onClick={rotateSelected}
               >
                 rotate (R)
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -978,8 +978,8 @@ export function LayoutEditor({
         {/* Угол холста: «по ширине», «весь маркер» и кнопки модалки (выгрузка) — одна группа,
             один размер 28×28, одна линия. */}
         <div className='absolute bottom-1.5 right-1.5 z-[1] flex items-center gap-1'>
-          <button
-            type='button'
+          <Button
+            variant='surface'
             aria-label='fit fabric width'
             title='fit fabric width'
             onClick={() => setUserView(null)}
@@ -998,9 +998,9 @@ export function LayoutEditor({
               <path d='M0.5 0.5H13.5M0.5 13.5H13.5' />
               <path d='M7 2.5V11.5M5 4.5L7 2.5L9 4.5M5 9.5L7 11.5L9 9.5' fill='none' />
             </svg>
-          </button>
-          <button
-            type='button'
+          </Button>
+          <Button
+            variant='surface'
             aria-label='show the whole marker'
             title='show the whole marker'
             onClick={() => setUserView(fitAll)}
@@ -1018,7 +1018,7 @@ export function LayoutEditor({
             >
               <path d='M0.5 4.5V0.5H4.5M9.5 0.5H13.5V4.5M13.5 9.5V13.5H9.5M4.5 13.5H0.5V9.5' />
             </svg>
-          </button>
+          </Button>
           {corner}
         </div>
       </div>

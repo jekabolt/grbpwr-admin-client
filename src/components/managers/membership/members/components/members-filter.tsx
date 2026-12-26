@@ -1,4 +1,4 @@
-import { Input, Selector, Text } from 'ui';
+import { Button, Input, Selector, Text } from 'ui';
 import { MembersFilters } from '../../utils/hooks';
 import { MEMBER_STATUS_OPTIONS, TIER_KEY_BY_CODE, TIER_OPTIONS } from '../../utils/tier-utils';
 
@@ -143,14 +143,9 @@ export function MembersFilter({
         />
       </div>
 
-      <button
-        type='button'
-        onClick={onReset}
-        disabled={isLoading}
-        className='underline underline-offset-2 hover:opacity-70 disabled:opacity-50 pb-1'
-      >
+      <Button variant='underline' onClick={onReset} disabled={isLoading} className='pb-1'>
         <Text variant='inactive'>reset</Text>
-      </button>
+      </Button>
     </div>
   );
 }

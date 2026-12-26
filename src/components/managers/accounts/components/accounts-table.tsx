@@ -1,7 +1,7 @@
 import { AdminAccount } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
 import { useState } from 'react';
-import { Button, CalloutBox, ConfirmationModal, Text } from 'ui';
+import { Button, Pill, CalloutBox, ConfirmationModal, Text } from 'ui';
 import { formatDateShort } from '../../orders-catalog/components/utility';
 import { ACCESS, useDeleteAccount, useSetAccountDisabled } from '../utils/hooks';
 import { SpecialtiesField } from './specialties-field';
@@ -10,21 +10,6 @@ const ACCESS_ABBR: Record<string, string> = {
   [ACCESS.READ]: 'R',
   [ACCESS.WRITE]: 'W',
 };
-
-function StatusBadge({ disabled }: { disabled?: boolean }) {
-  return (
-    <span
-      className={cn(
-        'shrink-0 border px-1.5 py-0.5',
-        disabled ? 'border-error' : 'border-borderColor',
-      )}
-    >
-      <Text variant={disabled ? 'error' : 'uppercase'} size='small'>
-        {disabled ? 'disabled' : 'active'}
-      </Text>
-    </span>
-  );
-}
 
 function AccessChips({ account }: { account: AdminAccount }) {
   if (account.isSuper) {
@@ -130,7 +115,7 @@ export function AccountsTable({
                     </Text>
                   )}
                 </div>
-                <StatusBadge disabled={a.disabled} />
+                <Pill tone={a.disabled ? 'warn' : 'mut'}>{a.disabled ? 'disabled' : 'active'}</Pill>
               </div>
 
               {/* «Чем занимается» стоит ВЫШЕ доступов и отдельно от них намеренно: это

@@ -15,7 +15,7 @@ import {
   patternUploadErrorMessage,
   stripDataUrlPrefix,
 } from 'utils/pattern';
-import { Button, ConfirmationModal, Input, Text } from 'ui';
+import { Select, Button, ConfirmationModal, Input, Text } from 'ui';
 import { useFileDropSlot } from 'lib/file-drop';
 
 export type UploadedPattern = {
@@ -227,8 +227,9 @@ export function PatternUploadModal({
               }
             />
             {slots.length > 0 && isDxfFile(row.file) && (
-              <select
-                className='h-8 w-full border border-borderColor bg-bgColor px-1.5 text-micro'
+              <Select
+                native
+                className='text-micro'
                 aria-label={`material for ${row.file.name}`}
                 value={row.scopeKey}
                 disabled={busy || row.status === 'done'}
@@ -244,7 +245,7 @@ export function PatternUploadModal({
                     {s.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             )}
             {row.status === 'uploading' && (
               <Text size='micro' variant='label'>

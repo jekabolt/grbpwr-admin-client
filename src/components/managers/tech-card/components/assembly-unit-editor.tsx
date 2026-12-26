@@ -2,7 +2,7 @@ import { common_TechCardMachineType } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
 import { Fragment } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
-import { Text, EmptyCell } from 'ui';
+import { Button, Text, EmptyCell } from 'ui';
 import { parseDecimalNumber } from 'utils/decimal';
 
 import type { AssemblyBlock } from './assembly-blocks';
@@ -284,8 +284,8 @@ function InsertSlot({
     );
   }
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       onClick={() => onInsert(at)}
       aria-label={`insert a step after step ${afterNumber}`}
       title={`a new step right after ${afterNumber}, inside ▣ ${unitName} — you pick what it does`}
@@ -316,7 +316,7 @@ function InsertSlot({
       >
         + insert here
       </Text>
-    </button>
+    </Button>
   );
 }
 

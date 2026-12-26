@@ -43,15 +43,11 @@ export function BatchActionBar({
             <Text variant='uppercase' className='font-bold'>
               {selectedCount} selected
             </Text>
-            <button
-              type='button'
-              onClick={onClear}
-              className='cursor-pointer underline underline-offset-2 hover:opacity-70'
-            >
+            <Button variant='underline' onClick={onClear}>
               <Text variant='label' size='small'>
                 clear
               </Text>
-            </button>
+            </Button>
             {nothingActionable && (
               <Text variant='label' size='small'>
                 nothing to hide in selection

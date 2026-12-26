@@ -11,7 +11,7 @@ import { useState } from 'react';
 import type { AllowanceDecision, PtMm, SeedId } from 'lib/pattern-import/types';
 import { cn } from 'lib/utility';
 import { PATIMPORT } from 'lib/pattern-import/types';
-import { Chip, ChipRow, Text, Input } from 'ui';
+import { Button, Chip, ChipRow, Text, Input } from 'ui';
 import type { ImportSessionApi } from '../use-import-session';
 import { countWords, openQuestions } from '../use-import-session';
 import { ask, useAnsweredAndGo, useLikelySlot } from '../ui-bits';
@@ -98,7 +98,8 @@ export function OutlineQuestion({
   const answers = (
     <span className='flex w-full min-w-0 flex-col gap-2'>
       <span className='flex flex-col gap-1.5'>
-        <button
+        <Button
+          variant='surface'
           type='button'
           {...ask('details-outline')}
           // the file names the layer every outline lies on (PASSPORT (c)): that answer is the
@@ -118,10 +119,11 @@ export function OutlineQuestion({
           <Text size='micro' variant='label' component='span'>
             Cut on the printed outline. No extra width.
           </Text>
-        </button>
+        </Button>
       </span>
       <span className='flex flex-col gap-1.5'>
-        <button
+        <Button
+          variant='surface'
           type='button'
           {...ask('details-outline')}
           data-ask-hint='pick a picture'
@@ -138,7 +140,7 @@ export function OutlineQuestion({
           <Text size='micro' variant='label' component='span'>
             Cut {mm} mm outside the printed seam.
           </Text>
-        </button>
+        </Button>
         <Text size='micro' variant='label' component='span'>
           Or choose a width to add it immediately
         </Text>

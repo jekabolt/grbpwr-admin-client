@@ -346,7 +346,8 @@ export function useBringOwnModel(techCardId: number): BringOwnModel {
           с файлами внутри: вторая половина пары ложится в него тем же жестом. `group` кормит тихий
           угол ✕ по закону углов примитива плитки. */}
       <div className='group relative'>
-        <button
+        <Button
+          variant='surface'
           type='button'
           aria-label='upload your own 3d model, with a preview picture'
           aria-busy={busy ? true : undefined}
@@ -441,7 +442,7 @@ export function useBringOwnModel(techCardId: number): BringOwnModel {
               </Text>
             </span>
           )}
-        </button>
+        </Button>
         {/* ВЫЛОЖИТЬ ИЗ КАДРА — тихий угол по закону углов плитки: верх справа, ✕, появляется по
             наведению. Ничего не отправлялось, поэтому вопроса нет. */}
         {has && !busy && (

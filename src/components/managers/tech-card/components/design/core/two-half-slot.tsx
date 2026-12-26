@@ -1,6 +1,6 @@
 import type { common_MediaFull } from 'api/proto-http/admin';
 import { MediaSlot } from 'components/managers/media/components/media-slot';
-import { PLACEHOLDER_SURFACE, Glyph } from 'ui';
+import { Button, PLACEHOLDER_SURFACE, Glyph } from 'ui';
 import { cn } from 'lib/utility';
 import type { JSX } from 'react';
 
@@ -109,7 +109,8 @@ function DrawHalf({
   [k: `data-${string}`]: unknown;
 }): JSX.Element {
   return (
-    <button
+    <Button
+      variant='surface'
       type='button'
       data-draw-half={anchor ?? ''}
       {...rest}
@@ -121,7 +122,7 @@ function DrawHalf({
     >
       {glyph ?? <Glyph name='pen' />}
       <span className='leading-tight'>{label}</span>
-    </button>
+    </Button>
   );
 }
 

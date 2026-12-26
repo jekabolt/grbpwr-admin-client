@@ -143,13 +143,12 @@ export function LedgerTab({ code, from, to }: Props) {
                         {formatAcctDate(r.occurredAt)}
                       </td>
                       <td className='px-2 py-1'>
-                        <button
-                          type='button'
-                          className='underline underline-offset-2 hover:opacity-70'
+                        <Button
+                          variant='underline'
                           onClick={() => setSelectedEntry(r.entryId ?? null)}
                         >
                           #{r.entryId}
-                        </button>
+                        </Button>
                       </td>
                       <td className='px-2 py-1'>{r.description}</td>
                       <td className='whitespace-nowrap px-2 py-1'>

@@ -21,7 +21,7 @@ import { findInDictionary } from 'lib/features/findInDictionary';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, GroupLabel, Text, EmptyCell, useDoneFlash } from 'ui';
+import { Input, Button, GroupLabel, Text, EmptyCell, useDoneFlash } from 'ui';
 import { ulid } from 'utils/ulid';
 
 // СОСТАВ ПАРТИИ ПРЯМО В КОСТИНГЕ — колорвей × размер × количество, без ухода с вкладки.
@@ -295,7 +295,7 @@ export function BatchComposition({
                   {columns.map((s) => (
                     <td key={s} className={`${cellBox} text-right tabular-nums`}>
                       {editable ? (
-                        <input
+                        <Input
                           className='w-14 border border-borderColor bg-bgColor px-1 text-right text-textBaseSize'
                           inputMode='numeric'
                           aria-label={`${r.label} · ${sizeLabel(s)}`}

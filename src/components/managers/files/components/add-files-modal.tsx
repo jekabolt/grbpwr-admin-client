@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { LibraryFile } from 'api/proto-http/admin';
 import { useSnackBarStore } from 'lib/stores/store';
-import { Chip, ChipRow, ConfirmationModal, Input, Text, Tile, Tiles } from 'ui';
+import { Button, Chip, ChipRow, ConfirmationModal, Input, Text, Tile, Tiles } from 'ui';
 import { failureText } from '../api/rpc-error';
 import { useFilesMutations, useFileTopics, useLibraryFiles } from '../hooks/useFiles';
 import { plural } from '../upload/text';
@@ -173,13 +173,13 @@ export function AddFilesToProjectModal({
             <Text size='micro' variant='error' component='span'>
               {failureText(filesQuery.error, "the library didn't load")}
             </Text>
-            <button
-              type='button'
+            <Button
+              variant='underline'
               onClick={() => filesQuery.refetch()}
-              className='text-micro uppercase tracking-label text-labelColor underline hover:text-textColor'
+              className='text-micro uppercase tracking-label text-labelColor hover:text-textColor'
             >
               try again
-            </button>
+            </Button>
           </div>
         ) : files.length === 0 ? (
           <Text size='micro' variant='label'>
@@ -273,14 +273,14 @@ export function AddFilesToProjectModal({
         )}
 
         {filesQuery.hasNextPage && (
-          <button
-            type='button'
+          <Button
+            variant='underline'
             disabled={filesQuery.isFetchingNextPage}
             onClick={() => filesQuery.fetchNextPage()}
-            className='self-start text-micro uppercase tracking-label text-labelColor underline hover:text-textColor disabled:opacity-50'
+            className='self-start text-micro uppercase tracking-label text-labelColor hover:text-textColor'
           >
             {filesQuery.isFetchingNextPage ? 'loading…' : 'show more'}
-          </button>
+          </Button>
         )}
       </div>
     </ConfirmationModal>

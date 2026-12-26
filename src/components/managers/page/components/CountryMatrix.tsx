@@ -5,7 +5,7 @@ import type {
   GeographySection,
 } from 'api/proto-http/admin';
 import { FC, ReactNode, useState } from 'react';
-import { Text, EmptyCell } from 'ui';
+import { Button, Text, EmptyCell } from 'ui';
 import { countryDisplay, UNMATCHED_COUNTRY } from '../countries';
 import { formatCurrency, formatNumber, parseDecimal } from '../utils';
 
@@ -305,16 +305,16 @@ export const CountryMatrix: FC<CountryMatrixProps> = ({ geography, canReadCostin
         {views.length > 1 && (
           <div className='flex border border-borderColor'>
             {views.map((v) => (
-              <button
+              <Button
+                variant='surface'
                 key={v}
-                type='button'
                 onClick={() => setActive(v)}
                 className={`px-3 py-1.5 text-textBaseSize uppercase transition-colors ${
                   v === view ? 'bg-textColor text-bgColor' : 'text-labelColor hover:text-textColor'
                 }`}
               >
                 {VIEW_LABEL[v]}
-              </button>
+              </Button>
             ))}
           </div>
         )}

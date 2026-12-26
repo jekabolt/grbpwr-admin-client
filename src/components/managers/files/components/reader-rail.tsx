@@ -1,3 +1,4 @@
+import { Button } from 'ui';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { cn } from 'lib/utility';
@@ -41,10 +42,10 @@ export function ReaderRail({
       className='flex w-[100px] shrink-0 flex-col overflow-y-auto border border-borderColor bg-bgColor'
     >
       {Array.from({ length: numPages }, (_, i) => i + 1).map((n) => (
-        <button
+        <Button
+          variant='surface'
           key={n}
           ref={n === current ? currentRef : undefined}
-          type='button'
           aria-pressed={visible.includes(n)}
           aria-label={`page ${n}`}
           onClick={() => onPick(n)}
@@ -72,7 +73,7 @@ export function ReaderRail({
               </span>
             ) : null}
           </span>
-        </button>
+        </Button>
       ))}
     </div>
   );

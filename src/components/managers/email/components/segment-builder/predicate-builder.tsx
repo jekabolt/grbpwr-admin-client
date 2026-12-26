@@ -50,9 +50,9 @@ function AndOrToggle({
   return (
     <div className='flex border border-borderColor'>
       {(['AND', 'OR'] as const).map((op) => (
-        <button
+        <Button
+          variant='surface'
           key={op}
-          type='button'
           disabled={disabled}
           onClick={() => onChange(op)}
           className={cn(
@@ -66,7 +66,7 @@ function AndOrToggle({
           <Text size='small' variant='uppercase' className={value === op ? '!text-bgColor' : ''}>
             {op}
           </Text>
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -201,8 +201,8 @@ function GroupNodeCard({
           </Text>
         </div>
         {!isRoot && !disabled && onRemove && (
-          <button
-            type='button'
+          <Button
+            variant='surface'
             onClick={onRemove}
             aria-label='remove group'
             className='leading-none'
@@ -210,7 +210,7 @@ function GroupNodeCard({
             <Text size='small' variant='inactive'>
               remove group
             </Text>
-          </button>
+          </Button>
         )}
       </div>
 

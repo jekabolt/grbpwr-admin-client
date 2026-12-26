@@ -5,7 +5,7 @@ import { SECTION } from 'constants/routes';
 import { failureClassOfError } from 'components/managers/tech-card/components/useTechCardAutosave';
 import { notify } from 'lib/stores/store';
 import { useState } from 'react';
-import { Button, CalloutBox, ConfirmationModal, Text, useDoneFlash } from 'ui';
+import { Input, Button, CalloutBox, ConfirmationModal, Text, useDoneFlash } from 'ui';
 
 const label = (m: string) => m.replace('PAYMENT_METHOD_NAME_ENUM_', '').replace(/_/g, ' ');
 const cellClass =
@@ -111,7 +111,7 @@ export function PaymentFeesEditor({
             <Text size='small' className='uppercase'>
               {label(m)}
             </Text>
-            <input
+            <Input
               className={cellClass}
               type='number'
               step='0.01'
@@ -122,7 +122,7 @@ export function PaymentFeesEditor({
               value={get(m).pct}
               onChange={(e) => set(m, { pct: e.target.value })}
             />
-            <input
+            <Input
               className={cellClass}
               type='number'
               step='0.01'

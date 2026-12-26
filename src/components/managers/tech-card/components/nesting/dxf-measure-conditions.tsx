@@ -21,7 +21,7 @@
 // из него выводится и норма строки, и серверная оценка снизу.
 import { useMemo, useState } from 'react';
 import { useWatch, type Control } from 'react-hook-form';
-import { CalloutBox, Selector, Text } from 'ui';
+import { Input, CalloutBox, Selector, Text } from 'ui';
 import { useWorkshopSettings } from '../../../workshop/useWorkshopSettings';
 import type { TechCardFormData } from '../schema';
 import { clampSeamAllowanceMm, engineCmToMm, MAX_SEAM_ALLOWANCE_MM } from './allowance-units';
@@ -235,8 +235,8 @@ export function DxfMeasureConditionsFields({ state }: { state: DxfMeasureState }
         <Text size='micro' variant='label' component='span'>
           seam allowance, mm
         </Text>
-        <input
-          className='h-8 w-full border border-borderColor px-2 text-small'
+        <Input
+          className='text-small'
           inputMode='decimal'
           value={f.seamInput === '' ? String(f.prefillValue) : f.seamInput}
           onChange={(e) => f.setSeamInput(e.target.value.replace(/[^\d.,]/g, '').replace(',', '.'))}

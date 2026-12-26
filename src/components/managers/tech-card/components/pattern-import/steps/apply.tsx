@@ -635,22 +635,22 @@ function RulPackage({ scopes }: { scopes: readonly DraftScope[] }) {
             label={<span title={info}>{label}</span>}
             value={
               <span className='inline-flex items-center gap-2' title={info}>
-                <button
-                  type='button'
-                  className='text-micro underline hover:text-labelColor'
+                <Button
+                  variant='underline'
+                  className='text-micro hover:text-labelColor'
                   data-testid='pattern-import-rul-dxf'
                   onClick={() => saveText(r.dxfFilename, r.dxfText, 'application/dxf')}
                 >
                   {r.dxfFilename}
-                </button>
-                <button
-                  type='button'
-                  className='text-micro underline hover:text-labelColor'
+                </Button>
+                <Button
+                  variant='underline'
+                  className='text-micro hover:text-labelColor'
                   data-testid='pattern-import-rul-rul'
                   onClick={() => saveText(r.rulFilename, r.rulText, 'text/plain')}
                 >
                   {r.rulFilename}
-                </button>
+                </Button>
               </span>
             }
           />

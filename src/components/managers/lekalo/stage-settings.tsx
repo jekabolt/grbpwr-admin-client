@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Button, Select, ToggleSwitch } from 'ui';
-import GenericPopover from 'components/managers/lekalo/vendor/ui/components/popover';
+import { GenericPopover, Button, Select, ToggleSwitch } from 'ui';
 import type { MeasurementSurfaceWorkbenchAppearanceV1 } from 'components/managers/lekalo/vendor/components/shared/measurement-watertight-surface-v1-stage';
 
 const environments = [

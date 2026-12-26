@@ -41,11 +41,11 @@ export function SelectionToolbar({
             checked={allOnPageSelected}
             onChange={() => onSelectAll()}
           />
-          <button type='button' onClick={onSelectAll} className='cursor-pointer'>
+          <Button variant='surface' onClick={onSelectAll} className='cursor-pointer'>
             <Text variant='uppercase' size='small'>
               {allOnPageSelected ? 'clear page' : `select all (${totalOnPage})`}
             </Text>
-          </button>
+          </Button>
         </div>
         <Text variant='label' size='small'>
           {selectedCount} selected

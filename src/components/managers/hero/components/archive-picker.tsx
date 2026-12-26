@@ -3,7 +3,7 @@
 import { common_ArchiveList } from 'api/proto-http/admin';
 import { useInfiniteArchives } from 'components/managers/archives/components/useArchiveQuery';
 import { ChangeEvent, useEffect, useMemo, useState } from 'react';
-import { Button, Input, Media, Text, EmptyCell } from 'ui';
+import { CheckboxCommon, Button, Input, Media, Text, EmptyCell } from 'ui';
 import { HeroModal } from './hero-modal';
 
 interface Props {
@@ -96,11 +96,9 @@ export function ArchivePicker({ open, onClose, onSave, selectedArchiveId }: Prop
                     className='border-b border-borderColor hover:bg-bgColor/50 text-center'
                   >
                     <td className='border border-borderColor p-2'>
-                      <input
-                        type='checkbox'
+                      <CheckboxCommon
                         checked={isSelected}
                         onChange={() => setSelectedArchive(isSelected ? undefined : archive)}
-                        className='cursor-pointer'
                       />
                     </td>
                     <td className='border border-borderColor p-2'>

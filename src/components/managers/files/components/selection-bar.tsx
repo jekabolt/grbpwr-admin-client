@@ -803,9 +803,9 @@ export function FilesSelectionBar({
                   const on = id === sortProject;
                   const dates = projectDates(p);
                   return (
-                    <button
+                    <Button
+                      variant='surface'
                       key={id}
-                      type='button'
                       aria-pressed={on}
                       // СМЕНА ИЛИ СНЯТИЕ ПРОЕКТА СБРАСЫВАЕТ РОЛЬ. Словарь принадлежит проекту, и
                       // выбранная роль в соседнем проекте — не «то же слово», а чужая строка:
@@ -835,7 +835,7 @@ export function FilesSelectionBar({
                       <Text size='micro' component='span' className='tabular-nums'>
                         {Number(p.filesCount ?? 0)}
                       </Text>
-                    </button>
+                    </Button>
                   );
                 })}
               </div>

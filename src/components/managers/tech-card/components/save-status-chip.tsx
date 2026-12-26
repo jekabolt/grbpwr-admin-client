@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { AutosaveStatus } from './design/autosave-contract';
-import { GroupLabel, Pill, GenericPopover, Text } from 'ui';
+import { Button, GroupLabel, Pill, GenericPopover, Text } from 'ui';
 import type { FormErrorRow } from './stage-progress';
 import type { MachineState } from './useTechCardAutosave';
 import type { StagedChange } from './useTechCardStaging';
@@ -220,8 +220,8 @@ export function SaveStatusChip({
   // appendage: its whole labelled surface opens versions, exactly as it reads.
   if (decision) {
     return (
-      <button
-        type='button'
+      <Button
+        variant='surface'
         onClick={decision.run}
         title={decision.title}
         className={`flex items-stretch`}
@@ -230,7 +230,7 @@ export function SaveStatusChip({
         <Pill tone={tone} className='cursor-pointer hover:bg-pageBg'>
           {label}
         </Pill>
-      </button>
+      </Button>
     );
   }
 
@@ -266,8 +266,8 @@ export function SaveStatusChip({
       >
         <div className='flex flex-col gap-2 py-0.5'>
           {walk && (
-            <button
-              type='button'
+            <Button
+              variant='surface'
               data-save-first-error={walk.path}
               onClick={() => {
                 walking.current = true;
@@ -287,7 +287,7 @@ export function SaveStatusChip({
               <Text size='micro' variant='label' component='span' className='shrink-0 underline'>
                 {walk.tab}
               </Text>
-            </button>
+            </Button>
           )}
           {status !== 'saved' && status !== 'idle' ? (
             <Text size='micro' variant='label' component='p'>

@@ -1,9 +1,10 @@
+import { FIELD_FRAME } from './input';
 import { cn } from 'lib/utility';
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 
-export interface TextareaProps {
+export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
   className?: string;
-  name: string;
+  name?: string;
   variant?: 'default' | 'secondary';
   /**
    * Поле само держит высоту «текст + 3 пустые строки» (по умолчанию — везде). Опт-аут нужен там,
@@ -13,7 +14,6 @@ export interface TextareaProps {
   autoGrow?: boolean;
   /** Spare lines under the caret while auto-growing (default 3). 0 = an empty field is one row. */
   spareLines?: number;
-  [k: string]: any;
 }
 
 /**
@@ -143,16 +143,14 @@ const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
     return (
       <textarea
         id={name}
+        name={name}
         ref={setRef}
         className={cn(
-          // Same box as Input. It used to be min-h-56 (224px) with a 40px bottom
-          // margin and no border, which is why every notes field dominated its section.
-          'block min-h-[44px] w-full appearance-none rounded-none border border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize transition-colors focus:border-textColor focus:outline-none',
+          FIELD_FRAME,
+          'block min-h-11 appearance-none select-text placeholder:text-borderColor',
           // Ручной драг за уголок дерётся с автовысотой: следующий же символ затирает высоту,
           // которую человек только что выставил рукой. Без автовысоты уголок остаётся.
           autoGrow ? 'resize-none overflow-y-auto' : 'resize-y',
-          'aria-[invalid=true]:border-error aria-[invalid=true]:focus:border-error',
-          'placeholder:text-borderColor disabled:bg-pageBg disabled:text-labelColor',
           {
             'border-borderColor': variant === 'secondary',
           },

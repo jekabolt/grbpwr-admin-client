@@ -2,7 +2,7 @@ import { common_MediaFull } from 'api/proto-http/admin';
 import { isVideo } from 'lib/features/filterContentType';
 import { cn } from 'lib/utility';
 import { useEffect, useRef, useState } from 'react';
-import { Media, Text } from 'ui';
+import { Button, Media, Text } from 'ui';
 import {
   MediaViewer,
   mediaFullToViewerItem,
@@ -245,8 +245,8 @@ export function MediaGallerySelector({
                     controls lives UNDER the picture, so nothing fights it for a corner.
                     z-10 / z-20 ниже — ЛОКАЛЬНЫЙ СТЕК ПЛИТКИ (мишень клика, поверх неё метки), а
                     не слой страницы: слои живут в семантической шкале var(--z-*). */}
-                <button
-                  type='button'
+                <Button
+                  variant='surface'
                   aria-label={`open frame ${i + 1} of ${media.length}`}
                   onClick={() => viewer.openAt(i)}
                   className='absolute inset-0 z-10 cursor-zoom-in'

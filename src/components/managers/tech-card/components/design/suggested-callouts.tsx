@@ -124,8 +124,8 @@ export function SuggestedCallouts({
                     ))}
                     {!disabled && (
                       <>
-                        <button
-                          type='button'
+                        <Button
+                          variant='surface'
                           aria-label='accept'
                           title='accept'
                           data-callout-accept={id}
@@ -133,7 +133,7 @@ export function SuggestedCallouts({
                           className='flex h-5 w-5 shrink-0 items-center justify-center text-micro text-labelColor hover:text-textColor'
                         >
                           <span aria-hidden>✓</span>
-                        </button>
+                        </Button>
                         <Close
                           size='sm'
                           aria-label='dismiss'

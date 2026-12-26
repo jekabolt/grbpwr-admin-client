@@ -4,7 +4,7 @@ import { ROUTES } from 'constants/routes';
 import { cn } from 'lib/utility';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Close, Text, UndoRow } from 'ui';
+import { Button, Close, Text, UndoRow } from 'ui';
 import { epochSecondsToRfc3339 } from './map-schema-to-campaign';
 import { useDeleteCampaign } from './useCampaign';
 
@@ -103,8 +103,8 @@ export function CampaignCard({ campaign }: { campaign: common_EmailCampaignFull 
           className='absolute right-1.5 top-1.5 z-10 bg-bgColor'
         />
       )}
-      <button
-        type='button'
+      <Button
+        variant='surface'
         onClick={() => navigate(`${ROUTES.emailCampaigns}/${campaign.id}`)}
         className='group flex h-full w-full flex-col gap-3 border border-borderColor bg-bgColor p-4 text-left transition-colors hover:bg-textColor hover:text-bgColor'
       >
@@ -143,7 +143,7 @@ export function CampaignCard({ campaign }: { campaign: common_EmailCampaignFull 
             {when}
           </Text>
         </div>
-      </button>
+      </Button>
     </div>
   );
 }

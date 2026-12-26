@@ -241,16 +241,15 @@ export function AcctJournalPage() {
               onSelect={setSelectedEntry}
               renderRowAction={(entry) =>
                 entryReversible(entry) ? (
-                  <button
-                    type='button'
+                  <Button
+                    variant='underline'
                     onClick={() => setReverseEntryId(entry.id ?? null)}
-                    className='underline underline-offset-2 hover:opacity-70'
                     title='post the mirror entry that undoes this one'
                   >
                     <Text size='small' variant='inactive'>
                       reverse
                     </Text>
-                  </button>
+                  </Button>
                 ) : null
               }
             />

@@ -1,7 +1,7 @@
 import type { common_DesignPartsPieces } from 'api/proto-http/admin';
 import { notify } from 'lib/stores/store';
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import { Button, Chip, Pill, Text } from 'ui';
+import { Input, Button, Chip, Pill, Text } from 'ui';
 
 /**
  * ═══ PIECES — THE CLOSED NAMES OF PARTS (M6, tmp/plans/flat-consistency 107) ═══════════════════
@@ -78,7 +78,7 @@ function PieceInput({
     }
   };
   return (
-    <input
+    <Input
       // eslint-disable-next-line jsx-a11y/no-autofocus -- opened by the click that asked for it
       autoFocus
       value={value}

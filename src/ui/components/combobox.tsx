@@ -1,3 +1,4 @@
+import Input, { FIELD_FRAME, FIELD_HEIGHT } from './input';
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Text from './text';
@@ -160,10 +161,9 @@ export function Combobox({
         disabled={readOnly}
         onClick={() => (open ? close() : setOpen(true))}
         className={cn(
-          // Та же коробка, что у Input и триггера Select: пикер не имеет права выглядеть иначе,
-          // чем соседние контролы той же сетки.
-          'flex min-h-[22px] w-full items-center justify-between gap-2 border border-borderColor bg-bgColor px-[7px] py-[3px] text-left text-textBaseSize transition-colors focus:border-textColor focus:outline-none',
-          'aria-[invalid=true]:border-error aria-[invalid=true]:focus:border-error',
+          FIELD_FRAME,
+          FIELD_HEIGHT,
+          'flex select-none items-center justify-between gap-2 text-left',
           readOnly && 'pointer-events-none cursor-default opacity-90',
           size === 'sm' && SIZE_SM,
         )}
@@ -183,7 +183,7 @@ export function Combobox({
           ref={popRef}
           className='absolute left-0 right-0 top-full z-[var(--z-popover)] mt-px border border-borderColor bg-bgColor'
         >
-          <input
+          <Input
             ref={inputRef}
             type='text'
             value={query}
@@ -196,7 +196,8 @@ export function Combobox({
               setActive(e.target.value.trim() ? 0 : -1);
             }}
             onKeyDown={onKeyDown}
-            className='block min-h-[22px] w-full appearance-none rounded-none border-0 border-b border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize placeholder:text-borderColor focus:outline-none'
+            inputMode='search'
+            className='border-0 border-b'
           />
           <div ref={listRef} className='max-h-[280px] overflow-auto' role='listbox'>
             {groups.length === 0 && (

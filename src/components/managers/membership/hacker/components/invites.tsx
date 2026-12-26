@@ -3,7 +3,16 @@ import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { SECTION } from 'constants/routes';
 import { useState } from 'react';
 import { errorSentence, isRefusal } from 'components/shared/notify-failure';
-import { Button, CalloutBox, CopyToClipboard, Input, Section, Text, EmptyCell } from 'ui';
+import {
+  CheckboxCommon,
+  Button,
+  CalloutBox,
+  CopyToClipboard,
+  Input,
+  Section,
+  Text,
+  EmptyCell,
+} from 'ui';
 import { formatDateShort } from '../../../orders-catalog/components/utility';
 import {
   useGenerateHackerInvite,
@@ -105,10 +114,9 @@ export function HackerInvites() {
 
       {/* List */}
       <label className='flex items-center gap-2 cursor-pointer'>
-        <input
-          type='checkbox'
+        <CheckboxCommon
           checked={activeOnly}
-          onChange={(e) => setActiveOnly(e.target.checked)}
+          onChange={(nextChecked) => setActiveOnly(nextChecked)}
         />
         <Text size='small'>active invites only</Text>
       </label>

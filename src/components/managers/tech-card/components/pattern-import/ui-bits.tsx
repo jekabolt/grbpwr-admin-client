@@ -3,7 +3,7 @@
 // ui/components/input.tsx and the panel grammar of assembly-fullscreen.tsx, named once.
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cn } from 'lib/utility';
-import { Close, FoldCaret, Input, Text } from 'ui';
+import { Button, Select, Close, FoldCaret, Input, Text } from 'ui';
 import type { WizardEvent } from 'lib/pattern-import/types';
 
 /**
@@ -224,7 +224,8 @@ export function NativeSelect({
   [k: string]: unknown;
 }) {
   return (
-    <select
+    <Select
+      native
       {...rest}
       value={value}
       aria-invalid={invalid || undefined}
@@ -242,7 +243,7 @@ export function NativeSelect({
           {o.label}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 
@@ -888,7 +889,8 @@ export function Fold({
   };
   return (
     <div className={cn('mt-2 flex flex-col gap-1', className)} data-fold={open ? 'open' : 'folded'}>
-      <button
+      <Button
+        variant='surface'
         type='button'
         aria-expanded={open}
         onClick={toggle}
@@ -899,7 +901,7 @@ export function Fold({
           {label}
         </Text>
         <FoldCaret open={open} />
-      </button>
+      </Button>
       {open && <div className='min-w-0'>{children}</div>}
     </div>
   );

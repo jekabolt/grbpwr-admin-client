@@ -2873,7 +2873,8 @@ export function PiecesStep({
         />
         <div className='grid grid-cols-2 gap-2'>
           {pics.map((x, i) => (
-            <button
+            <Button
+              variant='surface'
               key={x.label}
               type='button'
               {...ask(ASK_KEY.region, i === 0)}
@@ -2904,7 +2905,7 @@ export function PiecesStep({
               <Text size='micro' component='span'>
                 {doing === x.label && session.busy ? `${x.label}…` : x.label}
               </Text>
-            </button>
+            </Button>
           ))}
         </div>
         <ChipRow>
@@ -2935,9 +2936,9 @@ export function PiecesStep({
       <div className='flex flex-col gap-3' data-touch-all={gs.length}>
         <div className='grid grid-cols-3 gap-2'>
           {gs.map((g) => (
-            <button
+            <Button
+              variant='surface'
               key={g.key}
-              type='button'
               aria-label={`${g.seeds.map(nameOf).join(' + ')}: ask apart`}
               title='ask this one apart'
               disabled={!!session.busy}
@@ -2961,7 +2962,7 @@ export function PiecesStep({
                   ? `${nameOf(g.likely.seed)} isn't a piece`
                   : g.seeds.map(nameOf).join(' + ')}
               </Text>
-            </button>
+            </Button>
           ))}
         </div>
         <div className='flex flex-wrap items-center gap-2'>
@@ -4993,7 +4994,8 @@ export function PiecesStep({
                       // the card's own suggestion (first in the list) is shown picked in advance
                       const suggested = x.label === named?.pick;
                       return (
-                        <button
+                        <Button
+                          variant='surface'
                           key={x.label}
                           type='button'
                           {...ask(ASK_KEY.model, i === 0)}
@@ -5040,7 +5042,7 @@ export function PiecesStep({
                                 : ' · suggested by the card'
                               : ''}
                           </Text>
-                        </button>
+                        </Button>
                       );
                     })}
                   </div>
@@ -5087,9 +5089,9 @@ export function PiecesStep({
                                   ? js.filter((x) => x.seed === host).slice(0, 1)
                                   : [];
                             return (
-                              <button
+                              <Button
+                                variant='surface'
                                 key={it.a.id}
-                                type='button'
                                 aria-pressed={flipped}
                                 data-aside-tile={it.a.id}
                                 title='click to give this one the other answer'
@@ -5119,7 +5121,7 @@ export function PiecesStep({
                                 <Text size='micro' variant='label' component='span'>
                                   {letterOf(i)} · {groupWord(groupNow.group, it, flipped)}
                                 </Text>
-                              </button>
+                              </Button>
                             );
                           })}
                         </div>
@@ -5281,9 +5283,9 @@ export function PiecesStep({
                         in size
                       </Text>
                       {badRanks.map((x) => (
-                        <button
+                        <Button
+                          variant='surface'
                           key={x.rank}
-                          type='button'
                           title={`size ${labelOf(x.rank)}: ${OUTCOME[x.outcome].word}`}
                           onClick={() => jump({ seed: active.seed, rank: x.rank })}
                           className={cn(
@@ -5292,7 +5294,7 @@ export function PiecesStep({
                           )}
                         >
                           {labelOf(x.rank)}
-                        </button>
+                        </Button>
                       ))}
                     </div>
                   )}
@@ -5626,8 +5628,8 @@ export function PiecesStep({
                 {asideGroups.map(({ key: k, list }) => {
                   return (
                     <li key={k} className='pb-1'>
-                      <button
-                        type='button'
+                      <Button
+                        variant='surface'
                         aria-expanded={asideOpen === k}
                         onClick={() => {
                           setAsideOpen(asideOpen === k ? null : k);
@@ -5647,13 +5649,13 @@ export function PiecesStep({
                           {list.length} · {asideWords(list[0])}
                         </Text>
                         <FoldCaret open={asideOpen === k} />
-                      </button>
+                      </Button>
                       {asideOpen === k && (
                         <ul className='flex flex-col pl-3'>
                           {list.map((a) => (
                             <li key={a.id} className='flex items-center gap-2 py-0.5'>
-                              <button
-                                type='button'
+                              <Button
+                                variant='surface'
                                 title={a.why || 'Show on sheet'}
                                 onClick={() => {
                                   setZoomToAside(true);
@@ -5669,7 +5671,7 @@ export function PiecesStep({
                                   {a.areaMm2 > 0 ? ' · ' : ''}
                                   {a.areaMm2 > 0 ? `${(a.areaMm2 / 100).toFixed(0)} cm²` : ''}
                                 </Text>
-                              </button>
+                              </Button>
                               <Button
                                 variant='underline'
                                 size='xs'

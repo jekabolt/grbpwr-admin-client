@@ -10,6 +10,8 @@ import {
 } from 'components/managers/accounting/utils/feedback';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Input,
+  Select,
   Button,
   CalloutBox,
   CheckboxCommon,
@@ -38,7 +40,7 @@ import {
   monthLabelShort,
   opexCategoryLabel,
 } from '../utils/options';
-import { AmountInput, CategorySelect, CurrencySelect, Field, fieldCls, MonthInput } from './fields';
+import { AmountInput, CategorySelect, CurrencySelect, Field, MonthInput } from './fields';
 import { OpexWizard } from './opex-wizard';
 
 const toMonth = (v?: string) => (v ? v.slice(0, 7) : '');
@@ -503,8 +505,7 @@ function RecurringFormModal({
       width='md'
     >
       <div className='flex flex-col gap-2.5'>
-        <input
-          className={fieldCls}
+        <Input
           value={d.label}
           aria-invalid={bad('label') || undefined}
           onChange={(e) => set({ label: e.target.value })}
@@ -518,8 +519,8 @@ function RecurringFormModal({
         </Field>
         {employees.length > 0 || d.employeeId > 0 ? (
           <Field label='employee (optional — salary link)'>
-            <select
-              className={fieldCls}
+            <Select
+              native
               value={d.employeeId || 0}
               onChange={(e) => set({ employeeId: Number(e.target.value) || 0 })}
             >
@@ -535,7 +536,7 @@ function RecurringFormModal({
                   {e.employee?.role ? ` · ${e.employee.role}` : ''}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
         ) : null}
         <div className='grid grid-cols-[1fr_7rem] gap-2'>
@@ -568,8 +569,7 @@ function RecurringFormModal({
           </Field>
         </div>
 
-        <input
-          className={fieldCls}
+        <Input
           value={d.note}
           onChange={(e) => set({ note: e.target.value })}
           placeholder='note (optional)'

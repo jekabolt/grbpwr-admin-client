@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Button, Input, Text } from 'ui';
+import { CheckboxCommon, Button, Input, Text } from 'ui';
 import { polylineLength } from 'lib/fusing-dxf/edge-runs';
 import { edgeLengthGeometry, edgeLengthRuns, edgeLengthSpan, type EdgeLengthAnchor } from './edge-length';
 import { canvasHandleRadius, spacedCanvasPoints } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
@@ -530,8 +530,8 @@ export function ShirtPieceHandles({
             ))}
           </div>
           <label className='flex items-center gap-2'>
-            <input type='checkbox' checked={lockNeighbors} onChange={(event) => {
-              setLockNeighbors(event.currentTarget.checked);
+            <CheckboxCommon checked={lockNeighbors} onChange={(nextChecked) => {
+              setLockNeighbors(nextChecked);
               setLengthError(undefined);
             }} />
             Keep neighbouring outline points

@@ -1,6 +1,6 @@
 import { common_Colorway } from 'api/proto-http/admin';
 import { useFormContext } from 'react-hook-form';
-import { Close, Media, Text } from 'ui';
+import { Button, Close, Media, Text } from 'ui';
 import { ProductPickerModal } from './productPickerModal';
 import { ProductSelectionApi } from './useProductSelection';
 
@@ -90,24 +90,24 @@ export function HeroProductPicker({
             />
             {!single && selected.length > 1 && (
               <div className='absolute bottom-0 left-0 flex w-full justify-between'>
-                <button
-                  type='button'
+                <Button
+                  variant='surface'
                   onClick={() => moveAt(i, -1)}
                   disabled={i === 0}
                   className='bg-bgColor px-1 leading-none text-textColor disabled:opacity-30'
                   aria-label='move product earlier'
                 >
                   ‹
-                </button>
-                <button
-                  type='button'
+                </Button>
+                <Button
+                  variant='surface'
                   onClick={() => moveAt(i, 1)}
                   disabled={i === selected.length - 1}
                   className='bg-bgColor px-1 leading-none text-textColor disabled:opacity-30'
                   aria-label='move product later'
                 >
                   ›
-                </button>
+                </Button>
               </div>
             )}
           </div>

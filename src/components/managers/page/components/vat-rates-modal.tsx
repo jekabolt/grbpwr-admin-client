@@ -6,10 +6,9 @@ import { SECTION } from 'constants/routes';
 import { failureClassOfError } from 'components/managers/tech-card/components/useTechCardAutosave';
 import { notify } from 'lib/stores/store';
 import { useEffect, useState } from 'react';
-import { AddDoor, CalloutBox, ConfirmationModal, Text, Close } from 'ui';
+import { Input, AddDoor, CalloutBox, ConfirmationModal, Text, Close } from 'ui';
 
 type Row = { countryCode: string; ratePct: string; validFrom: string };
-const cell = 'border border-borderColor bg-bgColor px-2 py-1 text-textBaseSize disabled:opacity-50';
 
 // Destination-country VAT rates used to compute net-of-VAT revenue. Get + Upsert.
 export function VatRatesModal({
@@ -118,16 +117,15 @@ export function VatRatesModal({
                 key={i}
                 className='col-span-4 grid grid-cols-[5rem_1fr_9rem_2rem] items-center gap-2'
               >
-                <input
-                  className={`${cell} uppercase`}
+                <Input
+                  className='uppercase'
                   maxLength={2}
                   placeholder='DE'
                   disabled={!canEdit}
                   value={r.countryCode}
                   onChange={(e) => upd(i, { countryCode: e.target.value })}
                 />
-                <input
-                  className={cell}
+                <Input
                   type='number'
                   step='0.01'
                   min='0'
@@ -137,8 +135,7 @@ export function VatRatesModal({
                   value={r.ratePct}
                   onChange={(e) => upd(i, { ratePct: e.target.value })}
                 />
-                <input
-                  className={cell}
+                <Input
                   type='date'
                   disabled={!canEdit}
                   value={r.validFrom}

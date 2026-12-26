@@ -213,9 +213,9 @@ export function Analitic() {
       <Section className='p-0'>
         <nav className='flex gap-1 overflow-x-auto' aria-label='Metrics tabs'>
           {TAB_IDS.map((tabId) => (
-            <button
+            <Button
+              variant='surface'
               key={tabId}
-              type='button'
               onClick={() => setActiveTab(tabId)}
               className={`whitespace-nowrap border-b-2 px-4 py-3 text-textBaseSize font-medium transition-colors ${
                 activeTab === tabId
@@ -224,7 +224,7 @@ export function Analitic() {
               }`}
             >
               {TAB_LABELS[tabId]}
-            </button>
+            </Button>
           ))}
         </nav>
       </Section>

@@ -1,3 +1,4 @@
+import { Button } from 'ui';
 import { cn } from 'lib/utility';
 import { useSearchParams } from 'react-router-dom';
 import { AcctSectionHeader } from '../components/section-header';
@@ -88,9 +89,9 @@ export function AcctReportsPage() {
         {TABS.map((t) => {
           const active = t.id === tab;
           return (
-            <button
+            <Button
+              variant='surface'
               key={t.id}
-              type='button'
               onClick={() => patch({ tab: t.id })}
               aria-current={active ? 'page' : undefined}
               className={cn(
@@ -101,7 +102,7 @@ export function AcctReportsPage() {
               )}
             >
               {t.label}
-            </button>
+            </Button>
           );
         })}
       </div>

@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
-import { Button, Text } from 'ui';
-import GenericPopover from 'components/managers/lekalo/vendor/ui/components/popover';
+import { GenericPopover, Button, Text } from 'ui';
 import {
   ptsAttr,
   type ViewBox,

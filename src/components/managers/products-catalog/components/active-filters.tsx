@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
-import { Chip, Text } from 'ui';
+import { Button, Chip, Text } from 'ui';
 
 const GENDER_LABELS: Record<string, string> = {
   GENDER_ENUM_FEMALE: 'women',
@@ -125,15 +125,11 @@ export function ActiveFilters() {
           {chip.label}
         </Chip>
       ))}
-      <button
-        type='button'
-        onClick={() => removeKeys(CHIP_PARAM_KEYS)}
-        className='underline underline-offset-2 hover:opacity-70 cursor-pointer'
-      >
+      <Button variant='underline' onClick={() => removeKeys(CHIP_PARAM_KEYS)}>
         <Text variant='inactive' size='small'>
           clear all
         </Text>
-      </button>
+      </Button>
     </div>
   );
 }

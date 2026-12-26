@@ -1,4 +1,4 @@
-import { CheckIcon } from 'ui';
+import { Button, CheckIcon } from 'ui';
 import { LANGUAGES } from 'constants/constants';
 import { cn } from 'lib/utility';
 
@@ -22,9 +22,9 @@ export function LanguageButtons({
         const isFilled = isLanguageFilled(language.id);
         const isSelected = language.id === selectedLanguageId;
         return (
-          <button
+          <Button
+            variant='surface'
             key={language.id}
-            type='button'
             onClick={(e: React.MouseEvent<HTMLButtonElement>) => onLanguageChange(e, language.id)}
             className={cn(
               'flex items-center gap-1 border px-2 py-1 text-textBaseSize uppercase transition-colors cursor-pointer',
@@ -43,7 +43,7 @@ export function LanguageButtons({
           >
             {isFilled && <CheckIcon className='size-3 shrink-0' />}
             {language.code.toUpperCase()}
-          </button>
+          </Button>
         );
       })}
     </div>

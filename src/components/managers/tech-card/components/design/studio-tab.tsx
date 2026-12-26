@@ -99,9 +99,9 @@ function PickBanner() {
       <Text variant='selected' size='control'>
         choosing for {target.label} — click a picture in the band below
       </Text>
-      <button type='button' className='uppercase underline' onClick={cancel}>
+      <Button variant='underline' className='uppercase' onClick={cancel}>
         esc to cancel
-      </button>
+      </Button>
     </div>
   );
 }

@@ -4,6 +4,7 @@
 // на друга; у вертикальной лица сверху, изнанки снизу), пунктир сгиба — тот, что рисует сам движок.
 // Поверх — двери: каждая напечатанная величина есть кнопка ровно на своём месте. Всё, что здесь
 // сверх `PaperSvg`, — только экран: в файл не идёт ни штрих.
+import { Button } from 'ui';
 import { cn } from 'lib/utility';
 import { forwardRef, useId, type CSSProperties } from 'react';
 import type { PaperDoc } from '../../assembly-print/paper';
@@ -150,9 +151,9 @@ const RegionDoor = forwardRef<
             ? ''
             : 'group-hover/bench:outline group-hover/bench:outline-1 group-hover/bench:outline-dashed group-hover/bench:outline-labelColor';
   return (
-    <button
+    <Button
+      variant='surface'
       ref={ref}
-      type='button'
       data-region={r.line}
       data-region-key={r.key}
       data-part={r.part}
@@ -185,6 +186,6 @@ const RegionDoor = forwardRef<
           !
         </span>
       ) : null}
-    </button>
+    </Button>
   );
 });

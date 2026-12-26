@@ -3,14 +3,12 @@ import { adminService } from 'api/api';
 import { common_ProductionRun, common_ProductionRunStatus } from 'api/proto-http/admin';
 import { techCardKeys } from 'components/managers/tech-cards/components/useTechCardQuery';
 import { useEffect, useState } from 'react';
-import { ConfirmationModal, Text } from 'ui';
+import { Input, Select, Textarea, ConfirmationModal, Text } from 'ui';
 import { decimalToInput, inputToDecimal, sanitizeDecimal } from 'utils/decimal';
 import { FailNote, isRefusal, notifyFailure } from './feedback';
 import { runStatusLabel, runStatusOptions } from './options';
 import { updateRunErrorMessage, useUpdateRunSection } from './useProductionRuns';
 
-const cell =
-  'min-h-8 w-full min-w-0 [@media(pointer:coarse)]:min-h-11 border border-borderColor bg-bgColor px-2 py-1.5 text-textBaseSize';
 const isoToDate = (ts?: string) => (ts ? ts.slice(0, 10) : '');
 const dateToIso = (d: string) => (d ? new Date(`${d}T00:00:00Z`).toISOString() : undefined);
 
@@ -185,8 +183,8 @@ export function ProductionRunModal({
         <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
           <label className='flex flex-col gap-1'>
             <Text size='small'>tech card *</Text>
-            <select
-              className={cell}
+            <Select
+              native
               value={d.techCardId || 0}
               // A run's tech card is fixed at creation: moving one style's batch onto another
               // style would re-point its lines at colourways that are not the card's.
@@ -199,12 +197,12 @@ export function ProductionRunModal({
                   TC-{t.id} · {t.styleNumber || t.name || 'untitled'}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className='flex flex-col gap-1'>
             <Text size='small'>release (optional — plan from snapshot)</Text>
-            <select
-              className={cell}
+            <Select
+              native
               value={d.releaseId || 0}
               onChange={(e) => set({ releaseId: Number(e.target.value) || 0 })}
             >
@@ -218,12 +216,12 @@ export function ProductionRunModal({
                   {r.unitCost?.value ? ` · ${decimalToInput(r.unitCost)} ${r.currency || ''}` : ''}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className='flex flex-col gap-1'>
             <Text size='small'>status</Text>
-            <select
-              className={cell}
+            <Select
+              native
               value={d.status}
               onChange={(e) => set({ status: e.target.value as common_ProductionRunStatus })}
             >
@@ -235,12 +233,11 @@ export function ProductionRunModal({
                   {o.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className='flex flex-col gap-1'>
             <Text size='small'>started at</Text>
-            <input
-              className={cell}
+            <Input
               type='date'
               value={d.startedAt}
               onChange={(e) => set({ startedAt: e.target.value })}
@@ -251,8 +248,7 @@ export function ProductionRunModal({
           </label>
           <label className='flex flex-col gap-1'>
             <Text size='small'>planned start</Text>
-            <input
-              className={cell}
+            <Input
               type='date'
               value={d.plannedStartAt}
               onChange={(e) => set({ plannedStartAt: e.target.value })}
@@ -260,8 +256,7 @@ export function ProductionRunModal({
           </label>
           <label className='flex flex-col gap-1'>
             <Text size='small'>promised</Text>
-            <input
-              className={cell}
+            <Input
               type='date'
               value={d.promisedAt}
               onChange={(e) => set({ promisedAt: e.target.value })}
@@ -272,8 +267,7 @@ export function ProductionRunModal({
           </label>
           <label className='flex flex-col gap-1'>
             <Text size='small'>actual cutting wastage %</Text>
-            <input
-              className={cell}
+            <Input
               inputMode='decimal'
               placeholder='e.g. 12.5'
               value={d.actualWastagePercent}
@@ -287,8 +281,8 @@ export function ProductionRunModal({
         </div>
 
         <div className='flex flex-col gap-1'>
-          <textarea
-            className={cell}
+          <Textarea
+            autoGrow={false}
             rows={2}
             value={d.notes}
             onChange={(e) => set({ notes: e.target.value })}

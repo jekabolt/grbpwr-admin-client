@@ -17,7 +17,7 @@ import { heroTypes } from 'constants/constants';
 import { cn } from 'lib/utility';
 import { FC, useCallback, useEffect, useRef, useState } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
-import { AddDoor, Text, Close } from 'ui';
+import { Button, AddDoor, Text, Close } from 'ui';
 import { HeroSchema } from './schema';
 import { SortableEntity } from './sortable-entity';
 
@@ -253,13 +253,13 @@ export const BlockRail: FC<BlockRailProps> = ({
                           <Text variant='inactive' size='small'>
                             #{index + 1} deleted
                           </Text>
-                          <button
-                            type='button'
-                            className='cursor-pointer px-1 py-0.5 underline'
+                          <Button
+                            variant='underline'
+                            className='px-1 py-0.5'
                             onClick={() => handleRestoreEntity(uid)}
                           >
                             <Text size='small'>restore</Text>
-                          </button>
+                          </Button>
                         </div>
                       );
                     }
@@ -276,16 +276,17 @@ export const BlockRail: FC<BlockRailProps> = ({
                           isSelected ? 'border border-textColor' : 'border border-borderColor',
                         )}
                       >
-                        <button
+                        <Button
+                          variant='surface'
                           type='button'
                           className='flex items-center px-1.5 py-1 leading-none cursor-grab touch-none select-none text-borderColor hover:text-textColor active:cursor-grabbing'
                           aria-label='drag to reorder block'
                           {...dragHandleProps}
                         >
                           ⠿
-                        </button>
-                        <button
-                          type='button'
+                        </Button>
+                        <Button
+                          variant='surface'
                           onClick={() => onSelectBlock(uid)}
                           className='flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer'
                         >
@@ -334,7 +335,7 @@ export const BlockRail: FC<BlockRailProps> = ({
                               </Text>
                             )}
                           </span>
-                        </button>
+                        </Button>
                         <Close
                           size='sm'
                           aria-label='delete block'

@@ -1,4 +1,4 @@
-import { Drawer, Placeholder, Text } from 'ui';
+import { Button, Drawer, Placeholder, Text } from 'ui';
 
 // One reason the card can't be released, plus the tab that fixes it. The SAME list the header
 // renders as pills (phase 05) — one source, two renderings.
@@ -40,9 +40,9 @@ export function ReleaseBlockersModal({
       ) : (
         <div className='flex flex-col'>
           {blockers.map((b, i) => (
-            <button
+            <Button
+              variant='surface'
               key={`${b.tab}-${i}`}
-              type='button'
               onClick={() => goTo(b.tab)}
               className='flex items-center gap-2 border-b border-hairline py-1 text-left last:border-b-0 hover:bg-pageBg'
             >
@@ -59,7 +59,7 @@ export function ReleaseBlockersModal({
               <Text size='micro' variant='label' component='span' className='shrink-0 underline'>
                 {b.tab} ›
               </Text>
-            </button>
+            </Button>
           ))}
         </div>
       )}

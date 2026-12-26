@@ -3460,8 +3460,8 @@ export function PlateGrid({
                     Ловит указатель ТОЛЬКО имя (`pointer-events-auto` на нём одном) — мёртвая
                     зона в углу чертежа равна слову, а не всей шапке. Для клавиатуры дверь уже есть
                     (`data-open-large` поверхности), поэтому вторая остановка табом не заводится. */}
-                <button
-                  type='button'
+                <Button
+                  variant='surface'
                   tabIndex={-1}
                   aria-hidden='true'
                   data-plate-open={plate.mediaId}
@@ -3483,7 +3483,7 @@ export function PlateGrid({
                         (`detach …`), в увеличенном виде и в строке «где» списка указаний. */}
                     {plate.caption || plate.name}
                   </Text>
-                </button>
+                </Button>
                 {plate.origin === 'bench' && <Pill tone='mut'>bench</Pill>}
                 {plate.origin === 'run' && <Pill tone='mut'>not on the card</Pill>}
                 {marksChosen && plate.chosen && <Pill tone='ok'>chosen</Pill>}
@@ -3945,8 +3945,8 @@ function ModelPlateTile({
           </span>
         ) : null}
       </div>
-      <button
-        type='button'
+      <Button
+        variant='surface'
         onClick={() => onView3d(plate)}
         title={`open ${plate.name} in 3D — orbit it and take a snapshot from any angle to get a picture of it`}
         className='flex w-auto max-w-[85vw] cursor-pointer flex-col items-center justify-center gap-2 border border-borderColor bg-pageBg text-labelColor hover:text-textColor'
@@ -3959,7 +3959,7 @@ function ModelPlateTile({
         <Text size='nano' variant='label' component='span' className='normal-case'>
           no thumbnail came back — a snapshot from the 3D window makes one
         </Text>
-      </button>
+      </Button>
     </div>
   );
 }

@@ -127,8 +127,8 @@ export function SaveFailureLine({
             {failure.sentence}
           </Text>
           {failure.kind === 'invalid' && firstError && (
-            <button
-              type='button'
+            <Button
+              variant='surface'
               className={DOOR}
               aria-label={`go to ${firstError.path}`}
               onClick={() => onRevealError(firstError.path)}
@@ -136,7 +136,7 @@ export function SaveFailureLine({
               <Text size='micro' variant='label' component='span'>
                 → field
               </Text>
-            </button>
+            </Button>
           )}
           {failure.kind === 'stopped' && (
             <Button type='button' variant='secondary' size='xs' onClick={onRetry}>
@@ -144,11 +144,11 @@ export function SaveFailureLine({
             </Button>
           )}
           {failure.kind === 'conflict' && (
-            <button type='button' className={DOOR} onClick={onOpenConflict}>
+            <Button variant='surface' className={DOOR} onClick={onOpenConflict}>
               <Text size='micro' variant='label' component='span'>
                 → decide
               </Text>
-            </button>
+            </Button>
           )}
         </div>
       )}

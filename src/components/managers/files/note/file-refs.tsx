@@ -16,7 +16,7 @@ import { useLibraryFolders } from 'components/managers/library/hooks/useLibraryF
 import { folderLinkPath } from 'components/shared/markdown/refs';
 import { SECTION } from 'constants/routes';
 import { workspacePath } from 'lib/host';
-import { Media, Placeholder, Tile } from 'ui';
+import { Button, Media, Placeholder, Tile } from 'ui';
 import { filesService } from '../api/filesService';
 import { errorStatus } from '../api/rpc-error';
 import { filesKeys } from '../hooks/useFiles';
@@ -241,14 +241,14 @@ export function FileRefImage({
   // (визуальный редактор) — квик вью файла поверх страницы, не новая вкладка (владелец 18.12).
   return (
     <>
-      <button
-        type='button'
+      <Button
+        variant='surface'
         onClick={onZoom ?? (() => setViewing(true))}
         title={onZoom ? `${name} — enlarge` : name}
         className={`${NOTE_PICTURE_FRAME} cursor-zoom-in`}
       >
         {picture}
-      </button>
+      </Button>
       {viewing && file && <FileQuickView file={file} onClose={() => setViewing(false)} />}
     </>
   );

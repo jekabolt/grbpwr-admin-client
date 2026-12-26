@@ -1052,8 +1052,8 @@ export function BomField({
     const price = resolveBomPrice(l, m);
     const hold = bomLineHold(l.lineKey, cutStripsWatch, operationsWatch);
     const tile = (
-      <button
-        type='button'
+      <Button
+        variant='surface'
         disabled={!canEdit || hold.held}
         data-bom-held={hold.held ? i : undefined}
         onClick={() => setPicking({ section: l.section || '', line: i, quiet: true })}
@@ -1090,7 +1090,7 @@ export function BomField({
             missing article
           </span>
         ) : null}
-      </button>
+      </Button>
     );
     return (
       <div
@@ -1313,9 +1313,9 @@ export function BomField({
               used in colourway recipes
             </Text>
             {removeUsers.map((u) => (
-              <button
+              <Button
+                variant='surface'
                 key={u.colorwayId}
-                type='button'
                 onClick={() => {
                   setConfirmRemove(null);
                   goToColorway(u.colorwayId);
@@ -1323,7 +1323,7 @@ export function BomField({
                 className='border-b border-hairline py-1 text-left text-micro underline-offset-2 last:border-b-0 hover:underline'
               >
                 open {u.sku}
-              </button>
+              </Button>
             ))}
           </div>
         ) : removeHold.length > 0 ? null : (

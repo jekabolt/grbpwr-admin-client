@@ -13,7 +13,7 @@ import { grainDisplaySegment } from 'lib/nesting/geom/grain-display';
 import type { PieceDTO, Pt } from 'lib/nesting/types';
 import { LabelSpace, planLabel, type LabelPlan } from 'lib/nesting/render/label-fit';
 import type { BoxMm } from 'lib/pattern-import/types';
-import { GenericPopover, Text } from 'ui';
+import { Button, CheckboxCommon, GenericPopover, Text } from 'ui';
 import { GrainArrow } from '../grain-arrow';
 import { BodySilhouette } from './body-silhouette';
 import { outlineGeo } from './sheet-outline-geo';
@@ -93,9 +93,9 @@ export function CanvasSegments({
       {options.map((o, i) => {
         const on = o.key === value;
         return (
-          <button
+          <Button
+            variant='surface'
             key={o.key || '(none)'}
-            type='button'
             aria-pressed={on}
             onClick={() => onChange(o.key)}
             className={`flex h-7 min-w-7 items-center justify-center border px-2 text-micro uppercase tracking-pill ${i > 0 ? 'border-l-0' : ''} ${
@@ -105,7 +105,7 @@ export function CanvasSegments({
             }`}
           >
             {o.label}
-          </button>
+          </Button>
         );
       })}
     </div>
@@ -778,8 +778,8 @@ export function PieceSheet({
         {/* Угол холста: «весь лист» (только когда кадр ушёл от вписанного) и настройки вида. */}
         <div className='absolute right-1.5 bottom-1.5 flex items-center gap-1'>
           {view && (
-            <button
-              type='button'
+            <Button
+              variant='surface'
               aria-label='show the whole sheet'
               title='show the whole sheet'
               onClick={() => {
@@ -799,7 +799,7 @@ export function PieceSheet({
               >
                 <path d='M0.5 4.5V0.5H4.5M9.5 0.5H13.5V4.5M13.5 9.5V13.5H9.5M4.5 13.5H0.5V9.5' />
               </svg>
-            </button>
+            </Button>
           )}
           <GenericPopover
             noTail
@@ -833,10 +833,9 @@ export function PieceSheet({
                   key={k}
                   className='flex cursor-pointer items-center gap-1.5 [@media(pointer:coarse)]:min-h-11'
                 >
-                  <input
-                    type='checkbox'
+                  <CheckboxCommon
                     checked={prefs[k]}
-                    onChange={(e) => setPref(k, e.target.checked)}
+                    onChange={(nextChecked) => setPref(k, nextChecked)}
                   />
                   <Text size='micro' variant='label' component='span'>
                     {label}

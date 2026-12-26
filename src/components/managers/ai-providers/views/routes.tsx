@@ -6,7 +6,7 @@ import type {
   GetAiProvidersConfigResponse,
 } from 'api/proto-http/admin';
 import { useId, useState } from 'react';
-import { GroupLabel, Input, Section, Select, Text, EmptyCell } from 'ui';
+import { Button, GroupLabel, Input, Section, Select, Text, EmptyCell } from 'ui';
 import { useSetAiDefaults, useSetAiRoute } from '../utils/hooks';
 import { WriteError } from './write-error';
 
@@ -210,10 +210,6 @@ function groupPurposes(purposes: AiPurposeInfo[]) {
 
 // The two defaults. Both travel in every write; the one not touched goes as "" — "unchanged" —
 // so this select never re-sends the other one's value over a change made elsewhere.
-// A text action inside a micro line (the key slot's pattern): it inherits the line's size and says it
-// is clickable by its underline.
-const LINE_ACTION =
-  'cursor-pointer underline underline-offset-2 hover:opacity-70 disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50';
 
 type DefaultCapability = 'chat' | 'image';
 
@@ -261,17 +257,17 @@ function DefaultsRow({ config }: { config: GetAiProvidersConfigResponse }) {
       >
         switch {n === 1 ? `the ${word} purpose` : `all ${n} ${word} purposes`} to{' '}
         {labelOf(providers, asking.value)} too? ·{' '}
-        <button type='button' onClick={() => answer(true)} className={LINE_ACTION}>
+        <Button variant='underline' onClick={() => answer(true)}>
           yes
-        </button>{' '}
+        </Button>{' '}
         /{' '}
-        <button type='button' onClick={() => answer(false)} className={LINE_ACTION}>
+        <Button variant='underline' onClick={() => answer(false)}>
           only the default
-        </button>{' '}
+        </Button>{' '}
         / {/* The safe answer holds the focus: Enter on an unread question changes nothing. */}
-        <button type='button' autoFocus onClick={() => setAsking(null)} className={LINE_ACTION}>
+        <Button variant='underline' autoFocus onClick={() => setAsking(null)}>
           cancel
-        </button>
+        </Button>
       </Text>
     );
   };

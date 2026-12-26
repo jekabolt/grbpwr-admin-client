@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { FileTopic } from 'api/proto-http/admin';
 import { useSnackBarStore } from 'lib/stores/store';
-import { Button, Text } from 'ui';
+import { Textarea, Button, Text } from 'ui';
 import { failureText } from '../api/rpc-error';
 import { topicsService } from '../api/topicsService';
 import { invalidateFileViews } from '../hooks/useFiles';
@@ -81,13 +81,14 @@ export function ProjectDescription({
   if (editing) {
     return (
       <div className='flex flex-col gap-1'>
-        <textarea
+        <Textarea
+          autoGrow={false}
           rows={7}
           value={draft}
           aria-label='project description'
           placeholder='what is being shot, for whom, and what lands in here'
           onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setDraft(e.target.value)}
-          className='w-full max-w-[80ch] border border-borderColor bg-bgColor px-2 py-1.5 text-micro'
+          className='max-w-[80ch] text-micro'
         />
         <div className='flex flex-wrap items-center gap-2'>
           <Button

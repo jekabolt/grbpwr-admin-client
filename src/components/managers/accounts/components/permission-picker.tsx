@@ -1,6 +1,6 @@
 import { AccessLevel, AdminPermission, AdminSectionInfo } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
-import { Button, CalloutBox, Text } from 'ui';
+import { Button, CalloutBox, Text, ViewSwitch } from 'ui';
 import { ACCESS } from '../utils/hooks';
 
 const LEVELS: { label: string; value: AccessLevel }[] = [
@@ -8,45 +8,6 @@ const LEVELS: { label: string; value: AccessLevel }[] = [
   { label: 'read', value: ACCESS.READ },
   { label: 'write', value: ACCESS.WRITE },
 ];
-
-// Connected 3-segment control. Active segment is the inverse fill (brutalist
-// monochrome "selected"); inactive segments use labelColor (AA) not the decorative
-// inactive gray.
-function AccessControl({
-  value,
-  onChange,
-  disabled,
-}: {
-  value: AccessLevel;
-  onChange: (v: AccessLevel) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <div role='group' aria-label='access level' className='flex shrink-0 border border-borderColor'>
-      {LEVELS.map((lvl, i) => {
-        const active = value === lvl.value;
-        return (
-          <button
-            key={lvl.value}
-            type='button'
-            aria-pressed={active}
-            disabled={disabled}
-            onClick={() => onChange(lvl.value)}
-            className={cn(
-              'px-3 py-1 text-textBaseSize uppercase transition-colors disabled:cursor-not-allowed',
-              i > 0 && 'border-l border-borderColor',
-              active
-                ? 'bg-textColor text-bgColor'
-                : 'bg-bgColor text-labelColor hover:bg-borderColor hover:text-textColor',
-            )}
-          >
-            {lvl.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 interface Props {
   sections: AdminSectionInfo[];
@@ -151,7 +112,9 @@ export function PermissionPicker({ sections, value, onChange, disabled, loading 
                   </Text>
                 )}
               </div>
-              <AccessControl
+              <ViewSwitch
+                label={`access level for ${s.title || key}`}
+                options={LEVELS}
                 value={current}
                 onChange={(lvl) => setLevel(key, lvl)}
                 disabled={disabled}

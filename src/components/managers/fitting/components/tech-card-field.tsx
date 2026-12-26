@@ -7,7 +7,7 @@ import { stageLabel } from 'components/managers/tech-cards/components/utils';
 import { cn } from 'lib/utility';
 import { useEffect, useRef, useState } from 'react';
 import { useController, useFormContext } from 'react-hook-form';
-import { Close, Input, Row, Text } from 'ui';
+import { Button, Close, Input, Row, Text } from 'ui';
 import { FittingFormData } from './schema';
 
 // The list endpoint returns lightweight list items (flat header fields); GetTechCard
@@ -133,9 +133,9 @@ export function TechCardField() {
               </Text>
             ) : (
               results.map((tc) => (
-                <button
+                <Button
+                  variant='surface'
                   key={tc.id}
-                  type='button'
                   onClick={() => choose(tc)}
                   className={cn(
                     'flex w-full flex-col items-start gap-0.5 border-b border-borderColor px-2 py-1.5 text-left transition-colors last:border-b-0 hover:bg-highlightColor/5',
@@ -148,7 +148,7 @@ export function TechCardField() {
                     {tc.brand ? ` · ${tc.brand}` : ''}
                     {tc.stage ? ` · ${stageLabel(tc.stage)}` : ''}
                   </Text>
-                </button>
+                </Button>
               ))
             )}
           </div>

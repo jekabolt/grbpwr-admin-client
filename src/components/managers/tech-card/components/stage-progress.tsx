@@ -478,8 +478,8 @@ export function StageProgress({
                 <ol className='flex flex-col'>
                   {formErrors.map((e) => (
                     <li key={e.path} className='border-b border-hairline last:border-b-0'>
-                      <button
-                        type='button'
+                      <Button
+                        variant='surface'
                         onClick={() => onRevealError(e.path)}
                         className={`flex w-full items-baseline gap-2 py-1 text-left hover:bg-pageBg`}
                       >
@@ -499,7 +499,7 @@ export function StageProgress({
                         >
                           → {e.tab}
                         </Text>
-                      </button>
+                      </Button>
                     </li>
                   ))}
                 </ol>

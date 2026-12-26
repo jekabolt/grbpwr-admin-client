@@ -163,8 +163,8 @@ function StepCell({
     );
   }
   const button = (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       data-step={step.id}
       data-state={state}
       // THE REASON IS A VALUE, NOT A STYLING. Readable by a probe through the attribute and by a
@@ -175,7 +175,7 @@ function StepCell({
       className={cn(CELL, 'hover:bg-pageBg', className)}
     >
       {body}
-    </button>
+    </Button>
   );
   if (!note || later) return button;
   return (

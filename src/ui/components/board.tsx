@@ -43,7 +43,7 @@ export function BoardColumn({
         className,
       )}
     >
-      <div className='flex items-center gap-1.5 border-b border-borderColor bg-pageBg px-2 py-1'>
+      <div className='flex select-none items-center gap-1.5 border-b border-borderColor bg-pageBg px-2 py-1 [-webkit-touch-callout:none]'>
         <Text
           size='micro'
           variant='uppercase'

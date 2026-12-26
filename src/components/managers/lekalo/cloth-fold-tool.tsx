@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ChangeEvent, type PointerEvent, type Ref } from 'react';
-import { Button, Input } from 'ui';
+import { Select, Button, Input } from 'ui';
 import { distanceToPolyline } from 'lib/grade-map/geom';
 import cdt2d, { type Cdt2dEdge, type Cdt2dPoint } from 'cdt2d';
 import {
@@ -588,8 +588,9 @@ export function useClothFoldTool(
       {!drawing && (availableLineGroups.length > 0 || drawn) && (
         <label className='flex items-center gap-2'>
           Fold line
-          <select
-            className='min-h-7 min-w-0 flex-1 border border-borderColor bg-bgColor px-1'
+          <Select
+            native
+            className='flex-1'
             value={selection?.id ?? ''}
             onChange={(event) => {
               const line =
@@ -613,7 +614,7 @@ export function useClothFoldTool(
                 ))}
               </optgroup>
             ))}
-          </select>
+          </Select>
         </label>
       )}
       {drawing && (
@@ -644,8 +645,8 @@ export function useClothFoldTool(
         >
           <label className='flex items-center gap-2'>
             Piece
-            <select
-              className='min-h-7 border border-borderColor bg-bgColor px-1'
+            <Select
+              native
               value={coordinatePieceId}
               onChange={(event) => setCoordinatePieceId(event.target.value)}
               required
@@ -658,19 +659,13 @@ export function useClothFoldTool(
                   {pieceName(fixture, pieceId)}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <div className='grid grid-cols-2 gap-1'>
             {(['x1', 'y1', 'x2', 'y2'] as const).map((field) => (
               <label key={field} className='flex items-center gap-1'>
                 {field.toUpperCase()}
-                <input
-                  type='number'
-                  step='any'
-                  name={field}
-                  className='min-h-7 w-16 border border-borderColor px-1'
-                  required
-                />
+                <Input type='number' step='any' name={field} className='w-16' required />
               </label>
             ))}
           </div>
@@ -687,14 +682,14 @@ export function useClothFoldTool(
             {sequence.map((line, index) => (
               <li key={line.id} className='flex items-center gap-1'>
                 <span className='w-4 shrink-0 text-right tabular-nums'>{index + 1}.</span>
-                <button
-                  type='button'
+                <Button
+                  variant='underline'
                   aria-pressed={selection?.id === line.id}
                   className='min-w-0 flex-1 truncate px-1 text-left aria-pressed:underline'
                   onClick={() => select(line)}
                 >
                   {line.title}
-                </button>
+                </Button>
                 <Button
                   type='button'
                   size='xs'
@@ -721,8 +716,8 @@ export function useClothFoldTool(
           {previewOpen && (
             <label className='flex items-center gap-2'>
               Preview
-              <select
-                className='min-h-7 border border-borderColor bg-bgColor px-1'
+              <Select
+                native
                 value={previewStep && previewStep <= sequence.length ? previewStep : ''}
                 onChange={(event) =>
                   setPreviewStep(event.target.value ? Number(event.target.value) : undefined)
@@ -734,7 +729,7 @@ export function useClothFoldTool(
                     Step {index + 1} · {title}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           )}
         </fieldset>
@@ -822,7 +817,7 @@ export function FoldFields({
     <div className='flex flex-wrap items-center gap-2'>
       <label className='flex items-center gap-2'>
         angle
-        <input
+        <Input
           ref={angleRef}
           type='range'
           className='accent-textColor'

@@ -175,13 +175,13 @@ export function TechCardTasksPanel({ techCardId }: { techCardId: number }) {
           <Text variant='error' size='small'>
             failed to load tasks
           </Text>
-          <button
-            type='button'
+          <Button
+            variant='underline'
             onClick={() => refetch()}
-            className='text-textBaseSize uppercase underline hover:text-textColor'
+            className='uppercase hover:text-textColor'
           >
             retry
-          </button>
+          </Button>
         </div>
       ) : tasks.length === 0 ? (
         <Text variant='inactive' size='small'>

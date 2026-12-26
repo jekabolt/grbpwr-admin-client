@@ -1,5 +1,5 @@
 import { cn } from 'lib/utility';
-import { Tooltip } from 'ui';
+import { Button, Tooltip } from 'ui';
 
 type Props = {
   text?: string;
@@ -16,8 +16,8 @@ export function CaveatBadge({ text, className }: Props) {
   return (
     <Tooltip
       trigger={
-        <button
-          type='button'
+        <Button
+          variant='surface'
           aria-label={`caveat: ${text}`}
           className={cn(
             'inline-flex size-4 shrink-0 cursor-help items-center justify-center border border-error text-[10px] font-bold leading-none text-error',
@@ -25,7 +25,7 @@ export function CaveatBadge({ text, className }: Props) {
           )}
         >
           !
-        </button>
+        </Button>
       }
     >
       <span className='block max-w-64 text-textBaseSize'>{text}</span>

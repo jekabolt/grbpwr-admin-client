@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ChangeEvent, type PointerEvent } from 'react';
-import { Button, Input } from 'ui';
+import { Select, Button, Input } from 'ui';
 import { dist, lerp, pathOf, signedArea } from 'lib/grade-map/geom';
 import { hitTestAddPoint, type AddedPointHit, type CanvasBoundary } from './add-point-tool';
 import type { ShirtFixture, ShirtPoint } from './fixture';
@@ -577,7 +577,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
       (point) =>
         point.index === listedPoint.index && sourceKey(point.hit) === sourceKey(listedPoint.hit),
     );
-  const selectClass = 'min-h-8 max-w-full border border-borderColor bg-bgColor px-1';
+  const selectClass = 'max-w-full';
   const pointOption = (point: ShirtPoint, index: number) => {
     const bounds = pieceInList!.cameraMm;
     const x = point.x - bounds.minX;
@@ -596,7 +596,8 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
       <div className='grid gap-1.5 border-l border-hairline pl-2'>
         <label className='grid gap-0.5'>
           Pattern piece
-          <select
+          <Select
+            native
             className={selectClass}
             value={listedPiece}
             onChange={(event) => {
@@ -614,12 +615,13 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
                 {keyboard.pieceLabels.get(pieceId) ?? pieceId}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         {pieceInList && (
           <label className='grid gap-0.5'>
             Geometry
-            <select
+            <Select
+              native
               className={selectClass}
               value={listedSource}
               onChange={(event) => {
@@ -634,14 +636,15 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
                   {label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         )}
         {listedGeometry && (
           <div className='flex flex-wrap items-end gap-1.5'>
             <label className='grid min-w-0 flex-1 gap-0.5'>
               {mode === 'align' ? 'Point' : 'Edge'}
-              <select
+              <Select
+                native
                 className={selectClass}
                 value={listedChoice}
                 onChange={(event) => {
@@ -681,7 +684,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
                     </option>
                   ))
                 )}
-              </select>
+              </Select>
             </label>
             <Button
               type='button'
@@ -819,8 +822,8 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
         {mode === 'align' && (
           <label className='grid gap-1'>
             Piece axis
-            <select
-              className='min-h-7 border border-borderColor bg-bgColor px-1'
+            <Select
+              native
               value={axis}
               onChange={(event) => {
                 setAxis(event.currentTarget.value as AlignmentAxis);
@@ -829,7 +832,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
             >
               <option value='horizontal'>Same height (Y)</option>
               <option value='vertical'>Same X</option>
-            </select>
+            </Select>
           </label>
         )}
         <Button

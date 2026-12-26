@@ -3,6 +3,7 @@ import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { SECTION } from 'constants/routes';
 import { useState } from 'react';
 import {
+  CheckboxCommon,
   ConfirmationModal,
   Button,
   CalloutBox,
@@ -228,10 +229,9 @@ export function MemberActions({ member }: { member: Member }) {
           GDPR right-to-erasure. This permanently removes personal data and cannot be undone.
         </Text>
         <label className='mt-3 flex items-center gap-2 cursor-pointer'>
-          <input
-            type='checkbox'
+          <CheckboxCommon
             checked={eraseConfirm}
-            onChange={(e) => setEraseConfirm(e.target.checked)}
+            onChange={(nextChecked) => setEraseConfirm(nextChecked)}
           />
           <Text>I understand this is permanent</Text>
         </label>

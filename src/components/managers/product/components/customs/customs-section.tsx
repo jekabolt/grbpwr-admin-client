@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useState, type Ref } from 'react';
 import { useWatch } from 'react-hook-form';
-import { Button, CalloutBox, Input, Text, useDoneFlash } from 'ui';
+import { Textarea, Button, CalloutBox, Input, Text, useDoneFlash } from 'ui';
 import {
   CustomsForm,
   emptyCustoms,
@@ -166,12 +166,13 @@ export function ProductCustomsSection({
       </div>
 
       <div className='flex flex-col gap-1'>
-        <textarea
+        <Textarea
+          autoGrow={false}
           name='customs-description'
           rows={2}
           maxLength={2000}
           disabled={!canWrite}
-          className='w-full resize-y rounded-none border border-borderColor bg-bgColor p-2 text-textBaseSize transition-colors focus:border-textColor focus:outline-none disabled:opacity-60'
+          className='resize-y disabled:opacity-60'
           value={form.customsDescription}
           onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
             set('customsDescription', e.target.value)

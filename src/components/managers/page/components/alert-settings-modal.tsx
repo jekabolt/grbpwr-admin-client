@@ -6,10 +6,9 @@ import { SECTION } from 'constants/routes';
 import { failureClassOfError } from 'components/managers/tech-card/components/useTechCardAutosave';
 import { notify } from 'lib/stores/store';
 import { useEffect, useState } from 'react';
-import { CalloutBox, ConfirmationModal, Text } from 'ui';
+import { Input, CalloutBox, ConfirmationModal, Text } from 'ui';
 
-const cell =
-  'w-24 border border-borderColor bg-bgColor px-2 py-1 text-textBaseSize disabled:opacity-50';
+const cell = 'w-24';
 
 type Draft = {
   coverageWarnPct: string;
@@ -183,7 +182,7 @@ export function AlertSettingsModal({
                   {f.hint}
                 </Text>
               </div>
-              <input
+              <Input
                 className={cell}
                 type='number'
                 min='0'

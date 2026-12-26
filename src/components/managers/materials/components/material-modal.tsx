@@ -20,6 +20,7 @@ import {
 } from 'components/managers/production-runs/components/feedback';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Input,
   Button,
   Combobox,
   ConfirmationModal,
@@ -74,10 +75,6 @@ const presenceDecimal = (
   if (now === decimalToInput(stored)) return undefined;
   return inputToDecimal(now) ?? CLEAR_MATERIAL_DECIMAL;
 };
-
-// Same box metrics as <Input> — every control in the admin is a 1px box at 3px/7px, 22px min.
-const cell =
-  'block min-h-[22px] w-full appearance-none border border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize focus:border-textColor focus:outline-none';
 
 // CTI typing (S15/PLM-rework Q5): material_class selects which typed attribute set below applies.
 // MATERIAL_CLASS_UNKNOWN is not offered as a choice — legacy rows are resolved to FABRIC or OTHER
@@ -801,8 +798,7 @@ export function MaterialModal({
           <GroupLabel>identity</GroupLabel>
           <div className={grid}>
             <div className='flex flex-col gap-1'>
-              <input
-                className={cell}
+              <Input
                 value={d.name}
                 aria-invalid={fail?.name || undefined}
                 onChange={(e) => set({ name: e.target.value })}
@@ -862,8 +858,7 @@ export function MaterialModal({
               <Text variant='label' size='micro' tracking='label' className='uppercase'>
                 unit
               </Text>
-              <input
-                className={cell}
+              <Input
                 placeholder='m / pcs / kg'
                 value={d.unit}
                 onChange={(e) => {
@@ -912,8 +907,7 @@ export function MaterialModal({
           {sourcingOpen && (
             <div className={grid}>
               <div className='sm:col-span-2 flex flex-col gap-1'>
-                <input
-                  className={cell}
+                <Input
                   value={d.supplierRef}
                   onChange={(e) => set({ supplierRef: e.target.value })}
                   placeholder='supplier ref'
@@ -953,8 +947,7 @@ export function MaterialModal({
                   <Text variant='label' size='micro' tracking='label' className='uppercase'>
                     width (cm)
                   </Text>
-                  <input
-                    className={cell}
+                  <Input
                     inputMode='decimal'
                     value={d.fabric.widthCm}
                     onChange={(e) => setFabric({ widthCm: sanitizeDecimal(e.target.value) })}
@@ -964,8 +957,7 @@ export function MaterialModal({
                   <Text variant='label' size='micro' tracking='label' className='uppercase'>
                     selvedge (cm per edge)
                   </Text>
-                  <input
-                    className={cell}
+                  <Input
                     inputMode='decimal'
                     value={d.fabric.selvedgeCm}
                     onChange={(e) => setFabric({ selvedgeCm: sanitizeDecimal(e.target.value) })}
@@ -975,8 +967,7 @@ export function MaterialModal({
                   <Text variant='label' size='micro' tracking='label' className='uppercase'>
                     weight (gsm)
                   </Text>
-                  <input
-                    className={cell}
+                  <Input
                     inputMode='decimal'
                     value={d.fabric.weightGsm}
                     onChange={(e) => setFabric({ weightGsm: sanitizeDecimal(e.target.value) })}
@@ -1000,8 +991,8 @@ export function MaterialModal({
                     <Text variant='label' size='micro' tracking='label' className='uppercase'>
                       fabric direction
                     </Text>
-                    <select
-                      className={cell}
+                    <Select
+                      native
                       value={d.fabric.fabricDirection}
                       onChange={(e) => setFabric({ fabricDirection: e.target.value })}
                     >
@@ -1010,14 +1001,13 @@ export function MaterialModal({
                           {o.label}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                   <label className='flex flex-col gap-1'>
                     <Text variant='label' size='micro' tracking='label' className='uppercase'>
                       shrinkage (%)
                     </Text>
-                    <input
-                      className={cell}
+                    <Input
                       inputMode='decimal'
                       value={d.fabric.shrinkagePct}
                       onChange={(e) => setFabric({ shrinkagePct: sanitizeDecimal(e.target.value) })}
@@ -1027,8 +1017,7 @@ export function MaterialModal({
                     <Text variant='label' size='micro' tracking='label' className='uppercase'>
                       roll length (m)
                     </Text>
-                    <input
-                      className={cell}
+                    <Input
                       inputMode='decimal'
                       value={d.fabric.rollLengthM}
                       onChange={(e) => setFabric({ rollLengthM: sanitizeDecimal(e.target.value) })}
@@ -1045,16 +1034,14 @@ export function MaterialModal({
                 <Text variant='label' size='micro' tracking='label' className='uppercase'>
                   diameter (mm)
                 </Text>
-                <input
-                  className={cell}
+                <Input
                   inputMode='decimal'
                   value={d.hardware.diameterMm}
                   onChange={(e) => setHardware({ diameterMm: sanitizeDecimal(e.target.value) })}
                 />
               </label>
               <div className='flex flex-col gap-1'>
-                <input
-                  className={cell}
+                <Input
                   value={d.hardware.dimensions}
                   onChange={(e) => setHardware({ dimensions: e.target.value })}
                   placeholder='dimensions'
@@ -1063,8 +1050,7 @@ export function MaterialModal({
                 />
               </div>
               <div className='flex flex-col gap-1'>
-                <input
-                  className={cell}
+                <Input
                   value={d.hardware.finish}
                   onChange={(e) => setHardware({ finish: e.target.value })}
                   placeholder='finish'
@@ -1073,8 +1059,7 @@ export function MaterialModal({
                 />
               </div>
               <div className='flex flex-col gap-1'>
-                <input
-                  className={cell}
+                <Input
                   value={d.hardware.baseMaterial}
                   onChange={(e) => setHardware({ baseMaterial: e.target.value })}
                   placeholder='base material'
@@ -1086,8 +1071,7 @@ export function MaterialModal({
                 <Text variant='label' size='micro' tracking='label' className='uppercase'>
                   weight (g)
                 </Text>
-                <input
-                  className={cell}
+                <Input
                   inputMode='decimal'
                   value={d.hardware.weightG}
                   onChange={(e) => setHardware({ weightG: sanitizeDecimal(e.target.value) })}
@@ -1099,8 +1083,7 @@ export function MaterialModal({
           {d.materialClass === 'MATERIAL_CLASS_THREAD' && (
             <div className={grid}>
               <div className='flex flex-col gap-1'>
-                <input
-                  className={cell}
+                <Input
                   value={d.thread.ticketTex}
                   onChange={(e) => setThread({ ticketTex: e.target.value })}
                   placeholder='ticket / tex'
@@ -1112,16 +1095,14 @@ export function MaterialModal({
                 <Text variant='label' size='micro' tracking='label' className='uppercase'>
                   length per cone (m)
                 </Text>
-                <input
-                  className={cell}
+                <Input
                   inputMode='decimal'
                   value={d.thread.lengthPerConeM}
                   onChange={(e) => setThread({ lengthPerConeM: sanitizeDecimal(e.target.value) })}
                 />
               </label>
               <div className='flex flex-col gap-1'>
-                <input
-                  className={cell}
+                <Input
                   value={d.thread.needleReco}
                   onChange={(e) => setThread({ needleReco: e.target.value })}
                   placeholder='needle reco'
@@ -1135,8 +1116,7 @@ export function MaterialModal({
           {d.materialClass === 'MATERIAL_CLASS_PACKAGING' && (
             <div className={grid}>
               <div className='flex flex-col gap-1'>
-                <input
-                  className={cell}
+                <Input
                   value={d.packaging.substrate}
                   onChange={(e) => setPackaging({ substrate: e.target.value })}
                   placeholder='substrate'
@@ -1145,8 +1125,7 @@ export function MaterialModal({
                 />
               </div>
               <div className='flex flex-col gap-1'>
-                <input
-                  className={cell}
+                <Input
                   value={d.packaging.dimensions}
                   onChange={(e) => setPackaging({ dimensions: e.target.value })}
                   placeholder='dimensions'
@@ -1158,16 +1137,14 @@ export function MaterialModal({
                 <Text variant='label' size='micro' tracking='label' className='uppercase'>
                   gsm
                 </Text>
-                <input
-                  className={cell}
+                <Input
                   inputMode='decimal'
                   value={d.packaging.gsm}
                   onChange={(e) => setPackaging({ gsm: sanitizeDecimal(e.target.value) })}
                 />
               </label>
               <div className='flex flex-col gap-1'>
-                <input
-                  className={cell}
+                <Input
                   value={d.packaging.printMethod}
                   onChange={(e) => setPackaging({ printMethod: e.target.value })}
                   placeholder='print method'
@@ -1191,14 +1168,14 @@ export function MaterialModal({
                   ) : (
                     d.otherAttrsRows.map((r, i) => (
                       <div key={i} className='flex items-center gap-2'>
-                        <input
-                          className={`${cell} min-w-0 flex-1`}
+                        <Input
+                          className='min-w-0 flex-1'
                           placeholder='name'
                           value={r.key}
                           onChange={(e) => setKvRow(i, { key: e.target.value })}
                         />
-                        <input
-                          className={`${cell} min-w-0 flex-1`}
+                        <Input
+                          className='min-w-0 flex-1'
                           placeholder='value'
                           value={r.value}
                           onChange={(e) => setKvRow(i, { value: e.target.value })}
@@ -1249,8 +1226,7 @@ export function MaterialModal({
                   <Text variant='label' size='micro' tracking='label' className='uppercase'>
                     cutting coefficient
                   </Text>
-                  <input
-                    className={cell}
+                  <Input
                     inputMode='decimal'
                     placeholder='not set'
                     value={d.cuttingCoefficient}
@@ -1270,8 +1246,7 @@ export function MaterialModal({
                   <Text variant='label' size='micro' tracking='label' className='uppercase'>
                     fabric thickness, mm
                   </Text>
-                  <input
-                    className={cell}
+                  <Input
                     inputMode='decimal'
                     placeholder='not measured'
                     value={d.fabricThicknessMm}
@@ -1370,8 +1345,7 @@ export function MaterialModal({
                 <Text variant='label' size='micro' tracking='label' className='uppercase'>
                   min stock ({d.unit.trim() || 'unit'})
                 </Text>
-                <input
-                  className={cell}
+                <Input
                   inputMode='decimal'
                   placeholder='low-stock alert'
                   value={d.minStock}
@@ -1388,8 +1362,7 @@ export function MaterialModal({
                 />
               </div>
               <div className='flex flex-col gap-1'>
-                <input
-                  className={cell}
+                <Input
                   value={d.pantone}
                   onChange={(e) => set({ pantone: e.target.value })}
                   placeholder='pantone'
@@ -1398,8 +1371,7 @@ export function MaterialModal({
                 />
               </div>
               <div className='sm:col-span-2 flex flex-col gap-1'>
-                <input
-                  className={cell}
+                <Input
                   value={d.notes}
                   onChange={(e) => set({ notes: e.target.value })}
                   placeholder='notes'
@@ -1431,8 +1403,7 @@ export function MaterialModal({
               </Button>
             </div>
             {codeOverride && (
-              <input
-                className={cell}
+              <Input
                 placeholder='unique among active'
                 value={d.code}
                 onChange={(e) => set({ code: e.target.value })}

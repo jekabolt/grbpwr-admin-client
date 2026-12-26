@@ -3,6 +3,7 @@
 // the garment question one picture of each garment's pieces, and the square tiles of the pieces
 // and of the outlines left out on a guess. Display only; the canvas stays the place where answers
 // are drawn.
+import { Button } from 'ui';
 import { memo, useId } from 'react';
 import type { BoxMm, PtMm } from 'lib/pattern-import/types';
 import { cn } from 'lib/utility';
@@ -503,7 +504,8 @@ export function OutlineTile({
       own.add(i);
   }
   return (
-    <button
+    <Button
+      variant='surface'
       type='button'
       aria-label={label}
       aria-pressed={picked}
@@ -562,7 +564,7 @@ export function OutlineTile({
           ✓
         </span>
       )}
-    </button>
+    </Button>
   );
 }
 

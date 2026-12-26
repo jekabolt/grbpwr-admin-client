@@ -5,7 +5,16 @@
 // автосейв встал бы для всей карточки. Сумма части ≠ 100 — предупреждение, не запрет.
 import { cn } from 'lib/utility';
 import { useMemo, useState } from 'react';
-import { AddDoor, CheckboxCommon, Combobox, type ComboboxGroup, Input, Text, Close } from 'ui';
+import {
+  Button,
+  AddDoor,
+  CheckboxCommon,
+  Combobox,
+  type ComboboxGroup,
+  Input,
+  Text,
+  Close,
+} from 'ui';
 import type { OverrideFiber } from '../../care-labels/composition-override';
 import type { FiberDict } from '../../care-labels/composition-resolver';
 import { LABEL_PART_NAME, LABEL_PARTS } from '../../care-labels/label-parts';
@@ -175,9 +184,9 @@ export function FibreEditor({
         ) : (
           <span />
         )}
-        <button type='button' className={linkClass} onClick={onDone} data-fibre-done=''>
+        <Button variant='surface' className={linkClass} onClick={onDone} data-fibre-done=''>
           done
-        </button>
+        </Button>
       </div>
     </div>
   );

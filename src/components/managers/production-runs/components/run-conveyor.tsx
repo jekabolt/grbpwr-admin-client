@@ -1,6 +1,6 @@
 import { common_ProductionRunStatus } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
-import { Text } from 'ui';
+import { Button, Text } from 'ui';
 
 // The run conveyor: a production run is six phases long, and the detail page shows the one the
 // run is IN — the rest collapse to a line each. This module owns two things: WHERE the run is
@@ -467,15 +467,15 @@ export function RunConveyor({
             )}
           >
             {onSelect ? (
-              <button
-                type='button'
+              <Button
+                variant='surface'
                 onClick={() => onSelect(s.id)}
                 aria-expanded={open}
                 aria-controls={panelId?.(s.id)}
                 className={cn('block w-full px-2.5 py-2 text-left')}
               >
                 {body}
-              </button>
+              </Button>
             ) : (
               body
             )}

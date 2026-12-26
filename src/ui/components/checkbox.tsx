@@ -17,7 +17,7 @@ export default function CheckboxCommon({
   cell,
   ...props
 }: {
-  name: string;
+  name?: string;
   onChange?: (checked: boolean) => void;
   className?: string;
   locked?: boolean;

@@ -2,11 +2,11 @@ import { OpexLine, OpexLineInsert } from 'api/proto-http/admin';
 import { errorText, isRefused, reasonOf } from 'components/managers/accounting/utils/feedback';
 import { notify } from 'lib/stores/store';
 import { useEffect, useMemo, useState } from 'react';
-import { CalloutBox, ConfirmationModal, Text, EmptyCell } from 'ui';
+import { Button, Input, Select, CalloutBox, ConfirmationModal, Text, EmptyCell } from 'ui';
 import { decimalToInput, normalizeDecimalInput, parseDecimalNumber } from 'utils/decimal';
 import { monthToApi, useDeleteOpexLine, useUpsertOpexLines } from '../utils/hooks';
 import { isRecurringLine, opexVatRegimeOptions } from '../utils/options';
-import { AmountInput, CategorySelect, CurrencySelect, Field, fieldCls } from './fields';
+import { AmountInput, CategorySelect, CurrencySelect, Field } from './fields';
 
 // opxLineEdit v1 (keep) — edit one manual OPEX line for a month (creation goes through the wizard),
 // now on the shared ConfirmationModal shell. OpexLineInsert carries no id, so the server upserts by
@@ -240,8 +240,7 @@ export function LineFormModal({
           <CategorySelect value={d.category} onChange={(v) => set({ category: v })} />
         </Field>
 
-        <input
-          className={fieldCls}
+        <Input
           value={d.label}
           aria-invalid={bad('label') || undefined}
           onChange={(e) => set({ label: e.target.value })}
@@ -263,8 +262,7 @@ export function LineFormModal({
           </Field>
         </div>
 
-        <input
-          className={fieldCls}
+        <Input
           value={d.note}
           onChange={(e) => set({ note: e.target.value })}
           placeholder='note (optional)'
@@ -274,8 +272,8 @@ export function LineFormModal({
 
         {/* opxVat v2: the document group is optional and folded away by default. */}
         <div className='border-t border-borderColor pt-2.5'>
-          <button
-            type='button'
+          <Button
+            variant='surface'
             aria-expanded={docOpen}
             onClick={() => setDocOpen((v) => !v)}
             className='flex w-full items-center gap-1.5 text-left text-labelColor hover:text-textColor'
@@ -292,7 +290,7 @@ export function LineFormModal({
             >
               document / VAT (optional)
             </Text>
-          </button>
+          </Button>
 
           {docOpen && (
             <div className='mt-2 flex flex-col gap-2.5'>
@@ -305,8 +303,8 @@ export function LineFormModal({
                   />
                 </Field>
                 <Field label='VAT regime'>
-                  <select
-                    className={fieldCls}
+                  <Select
+                    native
                     value={d.vatRegime}
                     aria-invalid={bad('vatRegime') || undefined}
                     onChange={(e) => set({ vatRegime: e.target.value })}
@@ -316,21 +314,19 @@ export function LineFormModal({
                         {o.label}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </Field>
               </div>
               <div className='grid grid-cols-2 gap-2'>
                 <Field label='invoice no.'>
-                  <input
-                    className={fieldCls}
+                  <Input
                     value={d.docNumber}
                     onChange={(e) => set({ docNumber: e.target.value })}
                     placeholder='e.g. FV/2026/07/12'
                   />
                 </Field>
                 <Field label='invoice date'>
-                  <input
-                    className={fieldCls}
+                  <Input
                     type='date'
                     value={d.docDate}
                     onChange={(e) => set({ docDate: e.target.value })}
@@ -339,16 +335,14 @@ export function LineFormModal({
               </div>
               <div className='grid grid-cols-2 gap-2'>
                 <Field label='supplier VAT id'>
-                  <input
-                    className={fieldCls}
+                  <Input
                     value={d.supplierVatId}
                     onChange={(e) => set({ supplierVatId: e.target.value })}
                     placeholder='e.g. PL1234567890'
                   />
                 </Field>
 
-                <input
-                  className={fieldCls}
+                <Input
                   value={d.supplierName}
                   onChange={(e) => set({ supplierName: e.target.value })}
                   placeholder='supplier name'

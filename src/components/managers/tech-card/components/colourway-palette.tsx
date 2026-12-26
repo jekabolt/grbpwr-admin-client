@@ -1,7 +1,7 @@
 import type { common_ColorwayColour, common_Language } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
 import { useMemo, useState, type JSX } from 'react';
-import { AddDoor, Input, Text, FoldCaret, EmptyCell, Close } from 'ui';
+import { Button, AddDoor, Input, Text, FoldCaret, EmptyCell, Close } from 'ui';
 
 import {
   blankRow,
@@ -327,8 +327,8 @@ export function ColourwayPaletteEditor({
 
       {/* ═══ ПЕРЕВОДЫ ИМЕНИ — СВЁРНУТЫ: нужны не каждому колорвею. Пусто = имя оператора. */}
       <div className='flex flex-col gap-1.5'>
-        <button
-          type='button'
+        <Button
+          variant='surface'
           data-cw-i18n-toggle=''
           aria-expanded={i18nOpen}
           className='flex items-center gap-1.5 self-start text-left'
@@ -341,7 +341,7 @@ export function ColourwayPaletteEditor({
             </Text>
           )}
           <FoldCaret open={i18nOpen} className='ml-0 text-labelColor' />
-        </button>
+        </Button>
         {i18nOpen &&
           (langs.length === 0 ? (
             <Hint>no other storefront languages are configured</Hint>

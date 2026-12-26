@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { Button, Input } from 'ui';
+import { Select, Button, Input } from 'ui';
 import type { ShirtFixture, ShirtPoint, ShirtSeam } from './fixture';
 import {
   balanceShoulders,
@@ -38,7 +38,7 @@ const rows = [
   { title: 'Shoulder to hem', key: 'shoulderToHemMm', unit: 'mm' },
   { title: 'Hem edge', key: 'hemMm', unit: 'mm' },
 ] as const;
-const field = 'min-h-8 min-w-0 max-w-full border border-borderColor bg-bgColor px-1 focus-visible:[outline:2px_solid_var(--color-highlightColor)]!';
+const field = 'max-w-full focus-visible:[outline:2px_solid_var(--color-highlightColor)]!';
 const number = (value: number | undefined, unit: string) =>
   value === undefined ? '—' : value.toLocaleString('en', { maximumFractionDigits: 2 }) + (unit === '°' || !unit ? unit : ' ' + unit);
 const pathPoints = (points: readonly ShirtPoint[]) => points.map(({ x, y }) => x + ',' + -y).join(' ');
@@ -198,29 +198,29 @@ export function useShoulderBalanceTool<Plan>(
         <div className={'grid grid-cols-2 gap-1.5 @min-[40rem]:grid-cols-4' +
           (compactView !== 'adjust' ? ' @max-[29rem]:hidden' : '')}>
           <label className='grid min-w-0 gap-0.5'>Shoulder
-            <select ref={control} className={field} value={draft.seamId} onChange={(event) => {
+            <Select native ref={control} className={field} value={draft.seamId} onChange={(event) => {
               const operation = choices.find(({ id }) => id === event.currentTarget.value);
               if (!operation) return;
               change({ seamId: operation.id, lower: '0' });
               focusPieces(operation);
             }}>
               {choices.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-            </select>
+            </Select>
           </label>
           <label className='grid min-w-0 gap-0.5'>Pieces
-            <select className={field} value={draft.onto} onChange={(event) =>
+            <Select native className={field} value={draft.onto} onChange={(event) =>
               change({ onto: event.currentTarget.value as BalanceTarget })}>
               <option value='both'>Front and back</option>
               <option value='front'>Front</option>
               <option value='back'>Back and facing</option>
-            </select>
+            </Select>
           </label>
           <label className='grid min-w-0 gap-0.5'>Keep fixed
-            <select className={field} value={draft.anchor} onChange={(event) =>
+            <Select native className={field} value={draft.anchor} onChange={(event) =>
               change({ anchor: event.currentTarget.value as BalanceAnchor })}>
               <option value='neck'>Neck point</option>
               <option value='armhole'>Armhole point</option>
-            </select>
+            </Select>
           </label>
           <label className='grid min-w-0 gap-0.5'>{rebuildsCut ? 'Lower base point (mm)' : 'Lower cut point (mm)'}
             <Input className={field} type='number' step='any' value={draft.lower}

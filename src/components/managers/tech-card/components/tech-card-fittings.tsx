@@ -82,20 +82,21 @@ function FittingCard({ fitting }: { fitting: common_Fitting }) {
           photos.map((m, i) => {
             const url = thumbUrl(m);
             return (
-              <button
+              <Button
+                size='sm'
+                variant='secondary'
                 key={m.id ?? i}
-                type='button'
                 aria-label={`view photo ${i + 1} of ${title}`}
                 onClick={() => viewer.openAt(i)}
                 style={{ ...THUMB }}
-                className='shrink-0 cursor-zoom-in overflow-hidden border border-borderColor'
+                className='shrink-0 cursor-zoom-in overflow-hidden'
               >
                 {isVideo(url) ? (
                   <video src={url} muted className='size-full object-cover' />
                 ) : (
                   <img src={url} alt='' className='size-full object-cover' />
                 )}
-              </button>
+              </Button>
             );
           })
         )}

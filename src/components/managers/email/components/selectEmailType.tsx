@@ -6,7 +6,7 @@ import {
 } from 'constants/email-campaign';
 import { cn } from 'lib/utility';
 import React, { FC, useEffect, useRef, useState } from 'react';
-import { Input, Text } from 'ui';
+import { Button, Input, Text } from 'ui';
 import { v4 as uuidv4 } from 'uuid';
 import { makeEmptyBlock } from './schema';
 
@@ -78,9 +78,9 @@ export const SelectEmailType: FC<SelectEmailTypeProps> = ({
     const type = EMAIL_TYPE_BY_VALUE[value];
     if (!type) return null;
     return (
-      <button
+      <Button
+        variant='surface'
         key={value}
-        type='button'
         onClick={() => addBlock(value)}
         className={cn(
           'group flex h-full flex-col items-start gap-1 border border-borderColor p-3 text-left transition-colors',
@@ -94,7 +94,7 @@ export const SelectEmailType: FC<SelectEmailTypeProps> = ({
           <span className='text-lg leading-none'>+</span>
         </div>
         <span className='text-small leading-tight'>{EMAIL_BLOCK_TYPE_DESCRIPTIONS[value]}</span>
-      </button>
+      </Button>
     );
   };
 

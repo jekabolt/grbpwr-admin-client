@@ -164,8 +164,8 @@ function ArtworkTile({
       </div>
     );
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       aria-pressed={armed}
       disabled={disabled}
       onClick={onArm}
@@ -174,7 +174,7 @@ function ArtworkTile({
       className={TILE_BTN}
     >
       {face}
-    </button>
+    </Button>
   );
 }
 
@@ -198,8 +198,8 @@ function HardwareTile({
 }): JSX.Element {
   const cap = count > 0 ? `${m.name} · ${count}` : m.name;
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       aria-pressed={armed}
       disabled={disabled}
       onClick={onArm}
@@ -240,7 +240,7 @@ function HardwareTile({
         {m.name}
         {count > 0 && <span className='whitespace-nowrap'>{` · ${count}`}</span>}
       </Text>
-    </button>
+    </Button>
   );
 }
 
@@ -279,9 +279,9 @@ function PaintPalette({
             const armed =
               paint.armed === m.label && paint.tool !== 'erase' && paint.tool !== 'artwork';
             return (
-              <button
+              <Button
+                variant='surface'
                 key={m.label}
-                type='button'
                 aria-pressed={armed}
                 disabled={disabled}
                 onClick={() => paint.arm(m.label)}
@@ -317,7 +317,7 @@ function PaintPalette({
                 >
                   {m.name}
                 </Text>
-              </button>
+              </Button>
             );
           })}
         <div

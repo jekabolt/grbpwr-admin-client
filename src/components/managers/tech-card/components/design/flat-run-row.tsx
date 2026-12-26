@@ -1047,9 +1047,9 @@ export function FlatRunRow({
                   </div>
                   <span className='flex gap-2'>
                     {STRUCTURE_ROLES.map(({ role: r, label }) => (
-                      <button
+                      <Button
+                        variant='surface'
                         key={r}
-                        type='button'
                         data-structure-pick={r}
                         aria-pressed={role === r}
                         disabled={choiceOff}
@@ -1065,7 +1065,7 @@ export function FlatRunRow({
                         )}
                       >
                         {label}
-                      </button>
+                      </Button>
                     ))}
                   </span>
                 </div>
@@ -1158,15 +1158,15 @@ export function FlatRunRow({
               <Text size='micro' component='span' className='min-w-0 flex-1 normal-case'>
                 <b>not started</b> · {short}
               </Text>
-              <button
-                type='button'
+              <Button
+                variant='surface'
                 onClick={dismiss}
                 className='shrink-0 text-labelColor hover:text-textColor'
               >
                 <Text size='nano' variant='uppercase' tracking='label' component='span'>
                   dismiss
                 </Text>
-              </button>
+              </Button>
             </div>
           </CalloutBox>
         ) : (
