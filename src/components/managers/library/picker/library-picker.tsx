@@ -1,11 +1,24 @@
 import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
-import type { ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
 import { ConfirmationModal } from 'ui';
 import type { LibraryItem, LibraryKind, LibraryRef, LibrarySourceKey, RefKey } from '../api/types';
 import { LibraryBrowser } from '../browser/library-browser';
 import type { DiskFolder } from '../upload/folder-upload';
 
-export type LibraryPickerProps = {
+export type LibraryPickerProps = Pick<
+  ComponentProps<typeof ConfirmationModal>,
+  | 'trigger'
+  | 'triggerRef'
+  | 'onCloseAutoFocus'
+  | 'headerActions'
+  | 'dock'
+  | 'hideCancel'
+  | 'preventOutsideDismiss'
+> & {
+  targetRatios?: number[];
+  browserKey?: number;
+  children?: ReactNode;
+
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
@@ -49,8 +62,7 @@ export type LibraryPickerProps = {
 };
 
 /**
- * The one library window for fields that take any file (tasks, notes, labels). Fields for pictures
- * and video open the same browser inside MediaSelector's own dialog, with crop and tray.
+ * Shared picker for tasks, notes, labels and media. A crop can temporarily replace the grid.
  */
 export function LibraryPicker({
   open,
@@ -77,11 +89,18 @@ export function LibraryPicker({
   busyKeys,
   pickFolders,
   onDiskFolders,
+  browserKey,
+  targetRatios,
+  children,
+  ...modalProps
 }: LibraryPickerProps) {
+  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const phone = useMediaQuery(PHONE_QUERY);
 
   return (
     <ConfirmationModal
+      {...modalProps}
+      bodyRef={setScrollEl}
       open={open}
       onOpenChange={(next) => {
         if (!next && busy) return;
@@ -103,6 +122,9 @@ export function LibraryPicker({
       {review}
       <div hidden={!!review} className='min-h-[60vh]'>
         <LibraryBrowser
+          key={browserKey}
+          targetRatios={targetRatios}
+          scrollEl={review ? null : scrollEl}
           mode='pick'
           accept={accept}
           kinds={kinds}
@@ -119,6 +141,7 @@ export function LibraryPicker({
           onDiskFolders={onDiskFolders}
         />
       </div>
+      {children}
     </ConfirmationModal>
   );
 }

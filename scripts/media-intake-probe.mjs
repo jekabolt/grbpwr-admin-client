@@ -281,7 +281,8 @@ async function safeDisabled(locator) {
   }
 }
 
-const tiles = () => page.locator('[role="listitem"]').count();
+// The single-file stage has its own remove command. Multi-file mode has a thumbnail list.
+const tiles = () => page.locator('[role="listitem"], [role="dialog"] button[aria-label="remove"]').count();
 const dialogOpen = () => page.locator('[role="dialog"]').count();
 const pillText = async () => {
   const n = await page.locator('[role="dialog"]').count();
@@ -350,31 +351,26 @@ ck((await tiles()) === 1, 'слот на одну картинку держит 
 head('3. кроп и удаление на плитке');
 await mount({});
 await paste({ count: 1 });
-const cropBtn = page.locator('[role="listitem"] button', { hasText: /^crop$/ }).first();
-const opacityOf = async (loc) => loc.evaluate((n) => getComputedStyle(n.parentElement).opacity);
-ck((await cropBtn.count()) === 1, 'у картинки есть кнопка crop');
-if (!CSS) {
-  console.log('  скип  стили админки не собраны (нет dist/assets/*.css) — про наведение сказать нечего');
-} else {
-  const before = await opacityOf(cropBtn);
-  await page.locator('[role="listitem"]').first().hover();
-  await page.waitForTimeout(250);
-  const after = await opacityOf(cropBtn);
-  ck(before === '0' && after === '1', 'кнопки проявляются по наведению', `${before} → ${after}`);
-  // ВТОРАЯ ПОЛОВИНА: та же кнопка обязана быть достижима БЕЗ наведения — с клавиатуры.
-  // Указатель уводится в угол, а не на слот: слот накрыт оверлеем модалки.
-  await page.mouse.move(2, 2);
-  await page.waitForTimeout(250);
-  ck((await opacityOf(cropBtn)) === '0', 'без наведения кнопки спрятаны — есть чему проявляться');
-  await cropBtn.focus();
-  await page.waitForTimeout(200);
-  ck((await opacityOf(cropBtn)) === '1', 'и по фокусу с клавиатуры — тоже');
-}
+const cropBtn = page.getByRole('button', {name:'crop', exact:true});
+await cropBtn.waitFor();
+ck(await cropBtn.isVisible(), 'crop доступен без наведения');
+await cropBtn.focus();
+await page.keyboard.press('Space');
+ck(await cropBtn.getAttribute('aria-pressed')==='true','клавиатура включает рамку');
+await cropBtn.click();
+ck(await cropBtn.getAttribute('aria-pressed')==='false','повторное нажатие выключает рамку');
+await page.getByRole('button',{name:'draw',exact:true}).click();
+await page.getByRole('button',{name:'undo',exact:true}).waitFor();
+await page.keyboard.press('Escape');
+await cropBtn.waitFor();
+ck(await tiles()===1 && await calls()===0, 'Escape из рисования возвращает к файлу без отправки');
+await page.getByRole('button',{name:'remove',exact:true}).click();
+ck(await tiles()===0 && await calls()===0, 'удаление единственного файла без отправки');
 
 await mount({ accept: 'media' });
 await paste({ count: 1, kind: 'video' });
 ck((await tiles()) === 1, 'ролик встаёт в очередь', `их ${await tiles()}`);
-ck((await page.locator('[role="listitem"] button', { hasText: /^crop$/ }).count()) === 0,
+ck((await page.getByRole('button', {name:'crop', exact:true}).count()) === 0,
   'у ролика кнопки crop НЕТ — кроп видео это перекодирование');
 
 // ── 4. «НАЖАЛИ АПЛОУД — ОНИ В ТОМ ВИДЕ И ОТПРАВЛЯЮТСЯ» ─────────────────────────────────────────
@@ -383,7 +379,7 @@ uploadN = 0; uploadFails = false; uploadDelayMs = 700;
 await mount({});
 await paste({ count: 3 });
 ck((await tiles()) === 3, 'в очереди три кадра', `их ${await tiles()}`);
-ck(await tryClick(page.locator('button', { hasText: /^upload all \(3\)$/i }).first()),
+ck(await tryClick(page.locator('button', { hasText: /^upload \(3\)$/i }).first()),
   'кнопка отправки нажалась');
 await page.waitForTimeout(400);
 ck((await dialogOpen()) === 0, 'модалка ушла с экрана сразу после нажатия');
@@ -438,7 +434,7 @@ await mount({ insideModal: true });
 ck(await hostOpen(), 'чужое модальное окно открыто — конфигурация та самая');
 await paste({ count: 2 });
 ck((await tiles()) === 2, 'два кадра в очереди внутри чужого окна', `их ${await tiles()}`);
-await tryClick(page.locator('button', { hasText: /^upload all \(2\)$/i }).first());
+await tryClick(page.locator('button', { hasText: /^upload \(2\)$/i }).first());
 await page.waitForTimeout(1400);
 const hit = await pillHit();
 ck(hit.found, 'пилюля на экране');
@@ -461,7 +457,7 @@ head('5. Esc во время отправки');
 uploadN = 0; uploadDelayMs = 700;
 await mount({});
 await paste({ count: 2 });
-await tryClick(page.locator('button', { hasText: /^upload all \(2\)$/i }).first());
+await tryClick(page.locator('button', { hasText: /^upload \(2\)$/i }).first());
 await page.waitForTimeout(200);
 await page.keyboard.press('Escape');
 await page.waitForTimeout(200);
@@ -480,7 +476,7 @@ head('5б. отмена во время отправки');
 uploadN = 0; uploadFails = false; uploadDelayMs = 700;
 await mount({});
 await paste({ count: 3 });
-await tryClick(page.locator('button', { hasText: /^upload all \(3\)$/i }).first());
+await tryClick(page.locator('button', { hasText: /^upload \(3\)$/i }).first());
 await page.waitForTimeout(300);
 await tryClick(page.locator('body > div > button').filter({ hasText: /upload/i }).first());
 await page.waitForTimeout(300);
@@ -497,18 +493,14 @@ ck((await calls()) === 1, 'одним вызовом', `вызовов ${await c
 
 // ── 5в. ОДИН КЛИК В ВЕДОМОМ СЦЕНАРИИ ──────────────────────────────────────────────────────────
 //
-// Один кадр в слот с жёсткой пропорцией — самый частый жест этого органа. Кроп открывается сам,
-// и «crop & add» / «add without crop» обязаны отправлять ОДНИМ нажатием: второго клика владелец
-// не заказывал.
-head('5в. один кадр в слот с жёсткой пропорцией: одно нажатие');
+// A locked ratio starts with the frame enabled. The single upload submits the current frame.
+head('5в. один кадр в слот с жёсткой пропорцией');
 uploadN = 0; uploadDelayMs = 0;
 await mount({ lockAspect: true, aspect: 1, purpose: 'thumbnail' });
 await paste({ count: 1, kind: 'big' });
 await page.waitForTimeout(700);
-const saveBtn = page.locator('[role="dialog"] button', { hasText: /^crop & add$/i });
-const asIsBtn = page.locator('[role="dialog"] button', { hasText: /^add without crop$/i });
-ck((await saveBtn.count()) === 1, 'кроп открылся сам и его кнопка называется «crop & add»');
-ck((await asIsBtn.count()) === 1, 'рядом — «add without crop»');
+const saveBtn = page.getByRole('button',{name:/^upload$/i});
+ck(await cropBtn.isDisabled() && await cropBtn.getAttribute('aria-pressed')==='true', 'обязательная рамка включена и заблокирована');
 const clicked = await tryClick(saveBtn.first());
 ck(clicked, 'кнопка доступна');
 await page.waitForFunction(() => window.__intake.calls() > 0, null, { timeout: 20000 }).catch(() => {});
@@ -518,13 +510,14 @@ ck((await delivered()).length === 1, 'ровно один кадр', `их ${(aw
 ck((await dialogOpen()) === 0, 'и окно ушло с экрана само');
 
 uploadN = 0;
-await mount({ lockAspect: true, aspect: 1 });
+await mount({ lockAspect: false });
 await paste({ count: 1 });
 await page.waitForTimeout(700);
-await tryClick(page.locator('[role="dialog"] button', { hasText: /^add without crop$/i }).first());
+ck(await cropBtn.getAttribute('aria-pressed')==='false', 'свободный кадр без обрезки');
+await tryClick(saveBtn.first());
 await page.waitForFunction(() => window.__intake.calls() > 0, null, { timeout: 20000 }).catch(() => {});
 await page.waitForTimeout(300);
-ck((await calls()) === 1, '«add without crop» — тоже ОДНО нажатие', `вызовов ${await calls()}`);
+ck((await calls()) === 1, 'отправка оригинала одним нажатием', `вызовов ${await calls()}`);
 
 // ── 6. ОТМЕНА ДО ОТПРАВКИ НЕ ДОСТАВЛЯЕТ НИЧЕГО ─────────────────────────────────────────────────
 head('6. отмена до отправки');
@@ -542,7 +535,7 @@ head('7. отказ бакета');
 uploadN = 0; uploadFails = true; uploadDelayMs = 0;
 await mount({});
 await paste({ count: 2 });
-await tryClick(page.locator('button', { hasText: /^upload all \(2\)$/i }).first());
+await tryClick(page.locator('button', { hasText: /^upload \(2\)$/i }).first());
 await page.waitForFunction(() => !/uploading/i.test(document.body.innerText), null, { timeout: 20000 }).catch(() => {});
 await page.waitForTimeout(600);
 const failPill = await pillText();
@@ -551,10 +544,10 @@ ck((await calls()) === 0, 'ничего не доставлено — отказ
 if (failPill) await tryClick(page.locator('body > div > button').filter({ hasText: /failed/i }).first());
 await page.waitForTimeout(300);
 ck((await dialogOpen()) === 1, 'разворот возвращает окно');
-ck((await page.locator('button', { hasText: /^retry failed \(2\)$/i }).count()) === 1,
+ck((await page.locator('button', { hasText: /^retry \(2\)$/i }).count()) === 1,
   'и в нём стоит повтор на две строки');
 uploadFails = false;
-await tryClick(page.locator('button', { hasText: /^retry failed \(2\)$/i }).first());
+await tryClick(page.locator('button', { hasText: /^retry \(2\)$/i }).first());
 await page.waitForFunction(() => window.__intake.delivered().length >= 2, null, { timeout: 20000 });
 await page.waitForTimeout(400);
 ck((await delivered()).length === 2, 'повтор довёз обе', `их ${(await delivered()).length}`);

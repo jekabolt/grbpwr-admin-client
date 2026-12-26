@@ -1,10 +1,9 @@
-import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { common_MediaFull } from 'api/proto-http/admin';
 import { isVideo } from 'lib/features/filterContentType';
 import { useSnackBarStore } from 'lib/stores/store';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Close, Pill, RatioGlyph, Text } from 'ui';
-import { LibraryBrowser } from 'components/managers/library/browser/library-browser';
+import { LibraryPicker } from 'components/managers/library/picker/library-picker';
 import type { LibraryItem, LibraryRef } from 'components/managers/library/api/types';
 import { visualKinds } from 'components/managers/library/picker/refs';
 import { useCopyToMedia } from 'components/managers/library/picker/use-copy-to-media';
@@ -61,7 +60,6 @@ export function MediaSelector({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [selectedMedia, setSelectedMedia] = useState<common_MediaFull[]>([]);
   const [dialogKey, setDialogKey] = useState(0);
-  const [virtualScrollEl, setVirtualScrollEl] = useState<HTMLDivElement | null>(null);
 
   // Crop-on-select state (slots with a fixed ratio).
   const [cropMedia, setCropMedia] = useState<common_MediaFull | null>(null);
@@ -382,10 +380,16 @@ export function MediaSelector({
     }
   };
 
+  const showDone = !cropMedia && oneAtATime && allowMultiple;
+  const showTray = !cropMedia && trayMode;
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={handleOpenChange}>
-      <DialogPrimitive.Trigger asChild ref={triggerRef}>
-        {trigger ?? (
+    <LibraryPicker
+      open={open}
+      onOpenChange={handleOpenChange}
+      title={purpose || 'media'}
+      triggerRef={triggerRef}
+      trigger={
+        trigger ?? (
           <Button
             variant='main'
             size='lg'
@@ -393,206 +397,126 @@ export function MediaSelector({
           >
             {label}
           </Button>
-        )}
-      </DialogPrimitive.Trigger>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className='fixed inset-0 z-[var(--z-modal)] bg-overlay' />
-        <DialogPrimitive.Content
-          onCloseAutoFocus={
-            returnFocusWithoutScroll
-              ? (e) => {
-                  // Radix skips its own `trigger.focus()` once this is prevented.
-                  e.preventDefault();
-                  triggerRef.current?.focus({ preventScroll: true });
-                }
-              : undefined
-          }
-          className='fixed left-[50%] top-[50%] z-[var(--z-modal)] flex h-[90vh] w-full max-w-6xl translate-x-[-50%] translate-y-[-50%] flex-col border border-borderColor bg-bgColor p-2.5'
-        >
-          <div className='flex flex-shrink-0 flex-wrap items-center gap-2'>
-            {/* ХЛЕБНЫЕ КРОШКИ ВМЕСТО ПОДМЕНЫ ЗАГОЛОВКА. Кроп не отдельный экран, а второй шаг
-                того же выбора: раньше тело диалога подменялось целиком и слово в заголовке
-                менялось с «select» на «crop», из-за чего было неясно, куда делась библиотека и
-                как в неё вернуться. */}
-            {/* Заголовок ДИАЛОГА, а не страницы: 12px жирным прописным, как `SectionHeader`. */}
-            <DialogPrimitive.Title asChild>
-              <Text component='h2' variant='uppercase' tracking='section' className='font-bold'>
-                {purpose ? purpose : 'media'}
-              </Text>
-            </DialogPrimitive.Title>
+        )
+      }
+      onCloseAutoFocus={
+        returnFocusWithoutScroll
+          ? (e) => {
+              // Radix skips its own `trigger.focus()` once this is prevented.
+              e.preventDefault();
+              triggerRef.current?.focus({ preventScroll: true });
+            }
+          : undefined
+      }
+      headerActions={
+        <>
+          <Text size='micro' variant='label' component='span' className='uppercase tracking-label'>
+            <span className={cropMedia ? '' : 'font-bold text-textColor'}>select</span>
+            {' › '}
+            <span className={cropMedia ? 'font-bold text-textColor' : ''}>crop</span>
+          </Text>
+
+          {/* ОДНА ПИЛЮЛЯ, И ОНА ГОВОРИТ ПРАВДУ. Требование — это `slot.constrained`, а не
+                «в списке есть конкретное соотношение»: список `['4:5','Custom']` конкретное
+                содержит, но НИЧЕГО не требует, и шапка показывала обе пилюли разом — «нужно 4:5»
+                и «любое соотношение» рядом. */}
+          {slot.constrained && primaryLabel && (
+            <Pill tone='ink'>
+              <span className='flex items-center gap-1'>
+                <RatioGlyph ratio={primaryLabel} size={9} />
+                needs {primaryLabel}
+              </span>
+            </Pill>
+          )}
+          {copyToMedia.busy && <Pill>copying</Pill>}
+          {!slot.constrained && slot.hasCustom && (
+            <Pill>
+              {primaryLabel ? (
+                <span className='flex items-center gap-1'>
+                  <RatioGlyph ratio={primaryLabel} size={9} />
+                  {primaryLabel} or free
+                </span>
+              ) : (
+                'any ratio'
+              )}
+            </Pill>
+          )}
+        </>
+      }
+      browserKey={dialogKey}
+      accept='visual'
+      kinds={kinds}
+      targetRatios={targetRatios}
+      onUpload={takeFiles}
+      selected={selectedRefs}
+      multiple={trayMode}
+      errors={copyToMedia.errors}
+      busyKeys={copyToMedia.busyKeys}
+      onSelectionChange={handleLibrarySelection}
+      review={
+        cropMedia ? (
+          <MediaCropper
+            selectedFile={cropSrc ?? undefined}
+            initialAspect={cropAspect}
+            lockAspect={ratioConstrained}
+            busy={isUploading}
+            saveCroppedImage={handleCropSave}
+            onUseOriginal={handleUseOriginal}
+            onCancel={exitCrop}
+          />
+        ) : null
+      }
+      dock={
+        showTray &&
+        selectedMedia.length > 0 && (
+          <div className='flex shrink-0 items-center gap-2 overflow-x-auto overscroll-x-contain border-t border-hairline p-2.5'>
             <Text
               size='micro'
               variant='label'
               component='span'
-              className='uppercase tracking-label'
+              className='shrink-0 uppercase tracking-label'
             >
-              <span className={cropMedia ? '' : 'font-bold text-textColor'}>select</span>
-              {' › '}
-              <span className={cropMedia ? 'font-bold text-textColor' : ''}>crop</span>
+              in the tray {selectedMedia.length}
             </Text>
-
-            {/* ОДНА ПИЛЮЛЯ, И ОНА ГОВОРИТ ПРАВДУ. Требование — это `slot.constrained`, а не
-                «в списке есть конкретное соотношение»: список `['4:5','Custom']` конкретное
-                содержит, но НИЧЕГО не требует, и шапка показывала обе пилюли разом — «нужно 4:5»
-                и «любое соотношение» рядом. */}
-            {slot.constrained && primaryLabel && (
-              <Pill tone='ink'>
-                <span className='flex items-center gap-1'>
-                  <RatioGlyph ratio={primaryLabel} size={9} />
-                  needs {primaryLabel}
-                </span>
-              </Pill>
-            )}
-            {copyToMedia.busy && <Pill>copying</Pill>}
-            {!slot.constrained && slot.hasCustom && (
-              <Pill>
-                {primaryLabel ? (
-                  <span className='flex items-center gap-1'>
-                    <RatioGlyph ratio={primaryLabel} size={9} />
-                    {primaryLabel} or free
-                  </span>
-                ) : (
-                  'any ratio'
-                )}
-              </Pill>
-            )}
-
-            <div className='ml-auto flex items-center gap-2'>
-              <DialogPrimitive.Close asChild>
-                <Close />
-              </DialogPrimitive.Close>
-            </div>
-          </div>
-
-          {cropMedia ? (
-            <div className='mt-4 flex-1 min-h-0 overflow-y-auto'>
-              <MediaCropper
-                selectedFile={cropSrc ?? undefined}
-                initialAspect={cropAspect}
-                lockAspect={ratioConstrained}
-                busy={isUploading}
-                saveCroppedImage={handleCropSave}
-                onUseOriginal={handleUseOriginal}
-                onCancel={exitCrop}
-              />
-            </div>
-          ) : (
-            <>
-              {/* Подсказка под заголовком снята: правило владельца — никакого поясняющего
-                  текста, метки в 1–3 слова. Состояние (`needs 4:5`) стоит в строке заголовка.
-                  Описание диалога остаётся только для экранного диктора. */}
-              <DialogPrimitive.Description className='sr-only'>
-                {pasted.length > 0 ? 'pasted files' : 'library'}
-              </DialogPrimitive.Description>
-
-              <div ref={setVirtualScrollEl} className='mt-2.5 flex-1 min-h-0 overflow-y-scroll'>
-                <LibraryBrowser
-                  key={dialogKey}
-                  mode='pick'
-                  accept='visual'
-                  kinds={kinds}
-                  targetRatios={targetRatios}
-                  // Файл с диска и файл, брошенный в сетку, идут той же дорогой, что и ⌘V:
-                  // превью, кроп по пропорции этого слота, подтверждение. В общую очередь
-                  // библиотеки они не попадают.
-                  onFilesPicked={takeFiles}
-                  // НАБОР ЖИВЁТ ЗДЕСЬ, У ЛОТКА. Пока сетка вела свой список, крестик лотка не
-                  // говорил ей ничего: следующий выбор возвращал убранный кадр обратно.
-                  selected={selectedRefs}
-                  multiple={oneAtATime ? false : allowMultiple}
-                  scrollEl={virtualScrollEl}
-                  errors={copyToMedia.errors}
-                  busyKeys={copyToMedia.busyKeys}
-                  onSelectionChange={handleLibrarySelection}
+            {selectedMedia.map((m) => (
+              <span key={m.id} className='relative shrink-0'>
+                <img
+                  src={m.media?.thumbnail?.mediaUrl}
+                  alt=''
+                  className='size-11 border border-borderColor bg-pageBg object-cover'
                 />
-              </div>
-
-              {/* ЛОТОК ВЫБРАННОГО. Раньше о наборе говорил только счётчик «3 selected»: что
-                  именно набрано, приходилось помнить, а убрать лишнее — искать плитку в сетке. */}
-              {trayMode && selectedMedia.length > 0 && (
-                <div className='mt-2.5 flex flex-shrink-0 flex-wrap items-center gap-1.5 border-t border-hairline pt-2'>
-                  <Text
-                    size='micro'
-                    variant='label'
-                    component='span'
-                    className='uppercase tracking-label'
-                  >
-                    in the tray {selectedMedia.length}
-                  </Text>
-                  {selectedMedia.map((m) => (
-                    <span key={m.id} className='relative'>
-                      <img
-                        src={m.media?.thumbnail?.mediaUrl}
-                        alt=''
-                        className='size-10 border border-borderColor bg-pageBg object-cover'
-                      />
-                      <Close
-                        size='sm'
-                        aria-label={`remove ${m.id} from the tray`}
-                        disabled={!!requested}
-                        onClick={() =>
-                          setSelectedMedia((prev) => prev.filter((x) => x.id !== m.id))
-                        }
-                        className='absolute -right-1 -top-1 bg-bgColor'
-                      />
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {oneAtATime && allowMultiple && (
-                // ЛИНЕЙКА ВНУТРИ КОРОБКИ — `hairline`. `borderColor` держит ВНЕШНИЙ контур
-                // диалога, и подвал, отбитый им же, читался как второй бокс внутри первого.
-                <div className='flex flex-shrink-0 items-center justify-between gap-4 border-t border-hairline pt-2.5'>
-                  <Text variant='label' size='small'>
-                    every addition goes straight to the gallery, close when you have enough
-                  </Text>
-                  <DialogPrimitive.Close asChild>
-                    <Button size='lg' variant='main' className='uppercase'>
-                      done
-                    </Button>
-                  </DialogPrimitive.Close>
-                </div>
-              )}
-
-              {trayMode && (
-                <div className='flex flex-shrink-0 items-center justify-end gap-4 border-t border-hairline bg-bgColor pt-2.5'>
-                  <DialogPrimitive.Close asChild>
-                    <Button size='lg' className='uppercase' variant='simpleReverse'>
-                      cancel
-                    </Button>
-                  </DialogPrimitive.Close>
-                  <Button
-                    className='uppercase'
-                    variant='main'
-                    size='lg'
-                    onClick={handleSave}
-                    disabled={!!requested || selectedMedia.length === 0}
-                  >
-                    add all ({selectedMedia.length})
-                  </Button>
-                </div>
-              )}
-            </>
-          )}
-
-          {/* Приёмка вставленного — поверх диалога библиотеки, той же дорогой, что и вставка
-              прямо в слот: превью, кроп, подтверждение. */}
-          <MediaIntakeDialog
-            files={pasted}
-            // Never crop a vector (the cropper rasterises); see useMediaIntake.
-            aspect={vectorOnly ? undefined : cropAspect}
-            lockAspect={vectorOnly ? false : ratioConstrained}
-            purpose={purpose}
-            // Очередью правит сама приёмка: пачка может доехать наполовину, и отказавшееся
-            // остаётся в ней с причиной. Гасить очередь здесь значило бы выбрасывать то, что
-            // человек ещё может повторить.
-            onQueueChange={setPasted}
-            onDone={commitMedia}
-            onCancel={() => setPasted([])}
-          />
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+                <Close
+                  aria-label={`remove ${m.id} from the tray`}
+                  disabled={!!requested}
+                  onClick={() => setSelectedMedia((prev) => prev.filter((x) => x.id !== m.id))}
+                  className='absolute inset-0 size-11 items-start justify-end bg-textColor/40 p-0.5 text-bgColor [@media(pointer:coarse)]:p-0.5'
+                />
+              </span>
+            ))}
+          </div>
+        )
+      }
+      onDone={showTray ? handleSave : showDone ? () => handleOpenChange(false) : undefined}
+      preventOutsideDismiss={!!cropMedia || selectedMedia.length > 0}
+      closeOnConfirm={false}
+      hideCancel={showDone}
+      doneLabel={showTray ? 'add all (' + selectedMedia.length + ')' : 'done'}
+      doneDisabled={showTray && (!!requested || !selectedMedia.length)}
+      hint={showDone ? 'every addition goes straight to the gallery' : undefined}
+    >
+      <MediaIntakeDialog
+        files={pasted}
+        // Never crop a vector (the cropper rasterises); see useMediaIntake.
+        aspect={vectorOnly ? undefined : cropAspect}
+        lockAspect={vectorOnly ? false : ratioConstrained}
+        purpose={purpose}
+        // Очередью правит сама приёмка: пачка может доехать наполовину, и отказавшееся
+        // остаётся в ней с причиной. Гасить очередь здесь значило бы выбрасывать то, что
+        // человек ещё может повторить.
+        onQueueChange={setPasted}
+        onDone={commitMedia}
+        onCancel={() => setPasted([])}
+      />
+    </LibraryPicker>
   );
 }

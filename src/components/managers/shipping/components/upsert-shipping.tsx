@@ -109,10 +109,11 @@ export function UpsertShipping({ id, open, onOpenChange }: UpsertShippingProps) 
     <UpsertShippingModal
       open={open}
       onOpenChange={onOpenChange}
+      loading={isLoading}
       onSave={form.handleSubmit(onSubmit)}
     >
       <Form {...form}>
-        <form>
+        <form onSubmit={form.handleSubmit(onSubmit)}>
           {formError && (
             <CalloutBox tone='error' className='mb-4'>
               <Text size='micro' component='span' role='alert'>

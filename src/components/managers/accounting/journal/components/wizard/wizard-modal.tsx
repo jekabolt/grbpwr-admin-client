@@ -1,20 +1,9 @@
-import * as DialogPrimitives from '@radix-ui/react-dialog';
 import { AcctJournalEntry, AcctJournalLineInput } from 'api/proto-http/admin';
 import { CreateSupplierModal } from 'components/managers/accounting/subledgers/components/create-supplier-modal';
 import { notify } from 'lib/stores/store';
 import { ReactNode, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  BackLink,
-  Button,
-  CalloutBox,
-  ConfirmationModal,
-  Input,
-  Selector,
-  Text,
-  ToggleSwitch,
-  Close,
-} from 'ui';
+import { Button, CalloutBox, ConfirmationModal, Input, Selector, Text, ToggleSwitch } from 'ui';
 import { inputToDecimal, parseDecimalNumber, sanitizeDecimal } from 'utils/decimal';
 import { Callout, CheckRow, CheckStrip, GroupHeader, Verdict } from '../../../components/kit';
 import { errorText, isRefused, reasonOf } from '../../../utils/feedback';
@@ -358,279 +347,250 @@ export function WizardModal({ onClose, onAdvanced, onCreated }: Props) {
   ) : null;
 
   return (
-    <DialogPrimitives.Root
-      open
-      onOpenChange={(o) => {
-        if (!o) requestClose();
-      }}
-    >
-      <DialogPrimitives.Portal container={document.body}>
-        <DialogPrimitives.Overlay className='fixed inset-0 z-[var(--z-modal)] h-screen bg-overlay' />
-        <DialogPrimitives.Content
-          onOpenAutoFocus={(e) => e.preventDefault()}
-          className='fixed inset-x-2.5 top-1/2 z-[var(--z-modal)] flex max-h-[90vh] w-auto -translate-y-1/2 flex-col overflow-y-auto border border-borderColor bg-bgColor text-textColor lg:inset-x-auto lg:left-1/2 lg:w-[680px] lg:-translate-x-1/2'
-        >
-          <div className='sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-borderColor bg-bgColor px-4 py-3'>
-            <div className='flex items-baseline gap-3'>
-              <DialogPrimitives.Title className='text-lg uppercase'>
-                new journal entry
-              </DialogPrimitives.Title>
-              <Text size='small' variant='inactive'>
-                {step === 1
-                  ? 'step 1 — what happened?'
-                  : step === 2
-                    ? 'step 2 — details'
-                    : 'step 3 — review'}
-              </Text>
-            </div>
-            <div className='flex items-center gap-3'>
-              <button
-                type='button'
-                onClick={onAdvanced}
-                className='underline underline-offset-2 hover:opacity-70'
-              >
-                <Text size='small'>manual (advanced)</Text>
-              </button>
-              <Close onClick={requestClose} />
-            </div>
-          </div>
-          <DialogPrimitives.Description className='sr-only'>
-            Create a journal entry from a business case
-          </DialogPrimitives.Description>
+    <>
+      <ConfirmationModal
+        open
+        onOpenChange={(o) => {
+          if (!o) requestClose();
+        }}
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        title='new journal entry'
+        description='Create a journal entry from a business case'
+        headerActions={
+          <Button
+            type='button'
+            variant='underline'
+            className='min-h-8 [@media(pointer:coarse)]:min-h-11'
+            onClick={onAdvanced}
+          >
+            manual (advanced)
+          </Button>
+        }
+        hideActions={step === 1}
+        hideCancel
+        closeOnConfirm={false}
+        onConfirm={() => (step === 2 ? toReview() : post())}
+        confirmLabel={step === 2 ? 'review' : 'post entry'}
+        confirmLoading={step === 3 && pending}
+        confirmDisabled={!!monthInfo?.closed || (step === 3 && (unbalanced || !result))}
+        footerActions={
+          step !== 1 && (
+            <Button
+              type='button'
+              variant='secondary'
+              size='sm'
+              onClick={() => setStep(step === 2 ? 1 : 2)}
+            >
+              back
+            </Button>
+          )
+        }
+      >
+        <div className='flex flex-col gap-2.5'>
+          <Text size='small' variant='label'>
+            {step === 1
+              ? 'step 1 — what happened?'
+              : step === 2
+                ? 'step 2 — details'
+                : 'step 3 — review'}
+          </Text>
+          {step === 1 && (
+            <>
+              <Verdict className='mb-0'>
+                Pick what happened in plain words — the accounts are already decided for you.
+              </Verdict>
+              <Input
+                value={query}
+                autoFocus
+                placeholder='search: stripe, rent, influencer, vat…'
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
+              />
 
-          <div className='flex flex-col gap-4 p-4'>
-            {step === 1 && (
-              <>
-                <Verdict className='mb-0'>
-                  Pick what happened in plain words — the accounts are already decided for you.
-                </Verdict>
-                <Input
-                  value={query}
-                  autoFocus
-                  placeholder='search: stripe, rent, influencer, vat…'
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
-                />
-
-                {routeCase && route ? (
-                  <Callout className='text-textColor'>
-                    <Text size='small' className='font-bold'>
-                      {routeCase.title} — no journal entry here
-                    </Text>
-                    <Text size='small' variant='label' className='mt-1'>
-                      {route.hint}
-                    </Text>
-                    <div className='mt-2 flex gap-2'>
-                      <Button
-                        variant='main'
-                        size='lg'
-                        onClick={() => {
-                          onClose();
-                          navigate(route.to);
-                        }}
-                      >
-                        go there
-                      </Button>
-                      <Button variant='secondary' size='lg' onClick={() => setRouteCase(null)}>
-                        cancel
-                      </Button>
-                    </div>
-                  </Callout>
-                ) : null}
-
-                {grouped.length === 0 ? (
-                  <Text variant='inactive'>
-                    nothing matches — try another word, or use manual (advanced)
+              {routeCase && route ? (
+                <Callout className='text-textColor'>
+                  <Text size='small' className='font-bold'>
+                    {routeCase.title} — no journal entry here
                   </Text>
-                ) : (
-                  grouped.map((g) => (
-                    <div key={g.group}>
-                      <GroupHeader className='mt-0'>{g.group}</GroupHeader>
-                      <div className='flex flex-col gap-2'>
-                        {g.items.map((s) => (
-                          <button
-                            key={s.id}
-                            type='button'
-                            onClick={() => pickScenario(s)}
-                            className='flex w-full flex-col gap-0.5 border border-borderColor p-2.5 text-left hover:border-textColor'
-                          >
-                            <span className='flex w-full items-center gap-2'>
-                              <Text component='span' className='font-bold'>
-                                {s.emoji ? `${s.emoji} ` : ''}
-                                {s.title}
-                              </Text>
-                              {s.route ? (
-                                <Text component='span' variant='inactive' className='ml-auto'>
-                                  →
-                                </Text>
-                              ) : null}
-                            </span>
-                            <Text component='span' size='small' variant='label'>
-                              {s.what}
-                            </Text>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ))
-                )}
-              </>
-            )}
-
-            {step === 2 && scenario && (
-              <>
-                <BackLink onClick={() => setStep(1)}>all cases</BackLink>
-                <div>
-                  <Verdict className='mb-1'>
-                    {scenario.emoji ? `${scenario.emoji} ` : ''}
-                    {scenario.title}
-                  </Verdict>
-                  <Text size='small' variant='label'>
-                    {scenario.what}
-                  </Text>
-                </div>
-                <div className='flex flex-col gap-4'>
-                  {(scenario.fields ?? []).map((f) => (
-                    <WizardFieldControl
-                      key={f.id}
-                      field={f}
-                      value={answers[f.id]}
-                      error={fieldErrors[f.id]}
-                      supplierOptions={supplierOptions}
-                      onChange={(v) =>
-                        f.kind === 'supplier'
-                          ? setSupplierAnswer(f.id, String(v))
-                          : setAnswer(f.id, v)
-                      }
-                      onNewSupplier={() => setSupplierModalOpen(true)}
-                    />
-                  ))}
-                </div>
-                {periodWarning}
-                {buildError && (
-                  <Text size='small' className='text-error'>
-                    {buildError}
-                  </Text>
-                )}
-                <div className='flex items-center justify-end gap-2'>
-                  <Button type='button' variant='secondary' size='lg' onClick={() => setStep(1)}>
-                    back
-                  </Button>
-                  <Button
-                    type='button'
-                    variant='main'
-                    size='lg'
-                    disabled={!!monthInfo?.closed}
-                    onClick={toReview}
-                  >
-                    review
-                  </Button>
-                </div>
-              </>
-            )}
-
-            {step === 3 && scenario && result && (
-              <>
-                <div>
-                  <Verdict className='mb-1'>what will happen</Verdict>
-                  <Text size='small'>{result.description}</Text>
                   <Text size='small' variant='label' className='mt-1'>
-                    posts {result.lines.length} lines dated {occurredAt}
-                    {result.supplierId ? ', tagged to the supplier for ap / ar' : ''}
-                    {result.fixedAsset
-                      ? ` — and first registers fixed asset “${result.fixedAsset.name}” ` +
-                        `(${result.fixedAsset.cost} EUR over ${result.fixedAsset.usefulLifeMonths} months)`
-                      : ''}
+                    {route.hint}
                   </Text>
-                </div>
-
-                <div className='border border-borderColor'>
-                  <div className='grid grid-cols-[56px_1fr_40px_96px] gap-2 border-b border-borderColor bg-pageBg px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-labelColor'>
-                    <span>code</span>
-                    <span>account</span>
-                    <span>side</span>
-                    <span className='text-right'>amount</span>
-                  </div>
-                  {result.lines.map((l, i) => (
-                    <div
-                      key={i}
-                      className='grid grid-cols-[56px_1fr_40px_96px] items-baseline gap-2 border-b border-borderColor px-2.5 py-1 last:border-b-0'
+                  <div className='mt-2 flex gap-2'>
+                    <Button
+                      variant='main'
+                      size='lg'
+                      onClick={() => {
+                        onClose();
+                        navigate(route.to);
+                      }}
                     >
-                      <span className='tabular-nums'>{l.accountCode}</span>
-                      <span>
-                        {l.accountName}
-                        {l.note ? <span className='text-labelColor'> — {l.note}</span> : null}
-                      </span>
-                      <span>{l.side === 'debit' ? 'Dr' : 'Cr'}</span>
-                      <span className='text-right tabular-nums'>{l.amount}</span>
+                      go there
+                    </Button>
+                    <Button variant='secondary' size='lg' onClick={() => setRouteCase(null)}>
+                      cancel
+                    </Button>
+                  </div>
+                </Callout>
+              ) : null}
+
+              {grouped.length === 0 ? (
+                <Text variant='inactive'>
+                  nothing matches — try another word, or use manual (advanced)
+                </Text>
+              ) : (
+                grouped.map((g) => (
+                  <div key={g.group}>
+                    <GroupHeader className='mt-0'>{g.group}</GroupHeader>
+                    <div className='flex flex-col gap-2'>
+                      {g.items.map((s) => (
+                        <button
+                          key={s.id}
+                          type='button'
+                          onClick={() => pickScenario(s)}
+                          className='flex w-full flex-col gap-0.5 border border-borderColor p-2.5 text-left hover:border-textColor'
+                        >
+                          <span className='flex w-full items-center gap-2'>
+                            <Text component='span' className='font-bold'>
+                              {s.emoji ? `${s.emoji} ` : ''}
+                              {s.title}
+                            </Text>
+                            {s.route ? (
+                              <Text component='span' variant='inactive' className='ml-auto'>
+                                →
+                              </Text>
+                            ) : null}
+                          </span>
+                          <Text component='span' size='small' variant='label'>
+                            {s.what}
+                          </Text>
+                        </button>
+                      ))}
                     </div>
+                  </div>
+                ))
+              )}
+            </>
+          )}
+
+          {step === 2 && scenario && (
+            <>
+              <div>
+                <Verdict className='mb-1'>
+                  {scenario.emoji ? `${scenario.emoji} ` : ''}
+                  {scenario.title}
+                </Verdict>
+                <Text size='small' variant='label'>
+                  {scenario.what}
+                </Text>
+              </div>
+              <div className='flex flex-col gap-4'>
+                {(scenario.fields ?? []).map((f) => (
+                  <WizardFieldControl
+                    key={f.id}
+                    field={f}
+                    value={answers[f.id]}
+                    error={fieldErrors[f.id]}
+                    supplierOptions={supplierOptions}
+                    onChange={(v) =>
+                      f.kind === 'supplier'
+                        ? setSupplierAnswer(f.id, String(v))
+                        : setAnswer(f.id, v)
+                    }
+                    onNewSupplier={() => setSupplierModalOpen(true)}
+                  />
+                ))}
+              </div>
+              {periodWarning}
+              {buildError && (
+                <Text size='small' className='text-error'>
+                  {buildError}
+                </Text>
+              )}
+            </>
+          )}
+
+          {step === 3 && scenario && result && (
+            <>
+              <div>
+                <Verdict className='mb-1'>what will happen</Verdict>
+                <Text size='small'>{result.description}</Text>
+                <Text size='small' variant='label' className='mt-1'>
+                  posts {result.lines.length} lines dated {occurredAt}
+                  {result.supplierId ? ', tagged to the supplier for ap / ar' : ''}
+                  {result.fixedAsset
+                    ? ` — and first registers fixed asset “${result.fixedAsset.name}” ` +
+                      `(${result.fixedAsset.cost} EUR over ${result.fixedAsset.usefulLifeMonths} months)`
+                    : ''}
+                </Text>
+              </div>
+
+              <div className='border border-borderColor'>
+                <div className='grid grid-cols-[56px_1fr_40px_96px] gap-2 border-b border-borderColor bg-pageBg px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-labelColor'>
+                  <span>code</span>
+                  <span>account</span>
+                  <span>side</span>
+                  <span className='text-right'>amount</span>
+                </div>
+                {result.lines.map((l, i) => (
+                  <div
+                    key={i}
+                    className='grid grid-cols-[56px_1fr_40px_96px] items-baseline gap-2 border-b border-borderColor px-2.5 py-1 last:border-b-0'
+                  >
+                    <span className='tabular-nums'>{l.accountCode}</span>
+                    <span>
+                      {l.accountName}
+                      {l.note ? <span className='text-labelColor'> — {l.note}</span> : null}
+                    </span>
+                    <span>{l.side === 'debit' ? 'Dr' : 'Cr'}</span>
+                    <span className='text-right tabular-nums'>{l.amount}</span>
+                  </div>
+                ))}
+              </div>
+
+              <CheckStrip
+                tone={unbalanced ? 'bad' : 'ok'}
+                label={
+                  <span className='tabular-nums'>
+                    Σ debit {fmt(sums.debit)} · Σ credit {fmt(sums.credit)}
+                  </span>
+                }
+                value={
+                  unbalanced
+                    ? `off by ${fmt(sums.diff)} — catalog bug, posting refused`
+                    : 'balanced'
+                }
+                className='mt-0'
+              />
+
+              {result.caveats.map((c, i) => (
+                <Callout key={i} className='border-warning'>
+                  <Text size='small' className='text-warning'>
+                    {c}
+                  </Text>
+                </Callout>
+              ))}
+
+              {result.checklist.length > 0 && (
+                <div className='border border-borderColor p-2.5'>
+                  <Text size='small' className='mb-1 font-bold uppercase'>
+                    after posting, also do:
+                  </Text>
+                  {result.checklist.map((c, i) => (
+                    <CheckRow key={i}>
+                      <Text component='span' size='small'>
+                        {c}
+                      </Text>
+                    </CheckRow>
                   ))}
                 </div>
+              )}
 
-                <CheckStrip
-                  tone={unbalanced ? 'bad' : 'ok'}
-                  label={
-                    <span className='tabular-nums'>
-                      Σ debit {fmt(sums.debit)} · Σ credit {fmt(sums.credit)}
-                    </span>
-                  }
-                  value={
-                    unbalanced
-                      ? `off by ${fmt(sums.diff)} — catalog bug, posting refused`
-                      : 'balanced'
-                  }
-                  className='mt-0'
-                />
+              {periodWarning}
 
-                {result.caveats.map((c, i) => (
-                  <Callout key={i} className='border-warning'>
-                    <Text size='small' className='text-warning'>
-                      {c}
-                    </Text>
-                  </Callout>
-                ))}
-
-                {result.checklist.length > 0 && (
-                  <div className='border border-borderColor p-2.5'>
-                    <Text size='small' className='mb-1 font-bold uppercase'>
-                      after posting, also do:
-                    </Text>
-                    {result.checklist.map((c, i) => (
-                      <CheckRow key={i}>
-                        <Text component='span' size='small'>
-                          {c}
-                        </Text>
-                      </CheckRow>
-                    ))}
-                  </div>
-                )}
-
-                {periodWarning}
-
-                {postError && <CalloutBox tone='error'>{postError}</CalloutBox>}
-
-                <div className='flex items-center justify-end gap-2'>
-                  <Button type='button' variant='secondary' size='lg' onClick={() => setStep(2)}>
-                    back
-                  </Button>
-                  <Button
-                    type='button'
-                    variant='main'
-                    size='lg'
-                    disabled={pending || unbalanced || !!monthInfo?.closed}
-                    onClick={post}
-                  >
-                    {createAsset.isPending
-                      ? 'registering asset…'
-                      : createEntry.isPending
-                        ? 'posting…'
-                        : 'post entry'}
-                  </Button>
-                </div>
-              </>
-            )}
-          </div>
-        </DialogPrimitives.Content>
-      </DialogPrimitives.Portal>
+              {postError && <CalloutBox tone='error'>{postError}</CalloutBox>}
+            </>
+          )}
+        </div>
+      </ConfirmationModal>
 
       <ConfirmationModal
         open={discardOpen}
@@ -648,7 +608,7 @@ export function WizardModal({ onClose, onAdvanced, onCreated }: Props) {
       {/* Inline supplier creation, same as ManualEntryModal — the suppliers query invalidates on
           create, so the new name shows up in the selector right away. */}
       <CreateSupplierModal open={supplierModalOpen} onOpenChange={setSupplierModalOpen} />
-    </DialogPrimitives.Root>
+    </>
   );
 }
 

@@ -442,6 +442,19 @@ Document-flow surfaces are flat. The only elevation tokens are:
 scrolling body, ruled footer, and `sm` / `md` / `lg` widths. `Drawer` uses the same anatomy at the
 right edge.
 
+- Use the shell header for the title and trailing Close. Keep the 10 px side inset and
+  6 px vertical padding. Stack fields with a 10 px gap and labels with a 4 px gap.
+  Use 8 px between adjacent commands. Let the body scroll inside 90dvh.
+- Keep footer buttons at least 32 px tall for a mouse and 44 px for touch. Apply the same
+  minimum to standalone fields. Preserve the layout of tables and editing grids. Place an
+  explanation for a disabled action in the footer where it can wrap.
+- Pass `confirmLoading` during submission. Use `closeOnConfirm={false}` for validation or
+  asynchronous saves and dismiss on success. Use `hideActions` for read-only content.
+  Preserve focus with the original trigger. Guard uncommitted drafts on outside taps.
+- Open files, pictures and video through `LibraryPicker`. A selection tray scrolls in a single
+  horizontal row. Each remove action has its own 44 px square. Keep the browser and the
+  primary action reachable with 0, 1 or 69 selected items.
+
 ### Z-index
 
 Use semantic variables across page layers:

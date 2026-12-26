@@ -1,5 +1,4 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import * as DialogPrimitives from '@radix-ui/react-dialog';
 import {
   common_Colorway,
   common_EmailCampaignInsert,
@@ -23,6 +22,7 @@ import {
   Button,
   Section,
   SectionStack,
+  ConfirmationModal,
   Text,
   Form,
   InputField,
@@ -454,30 +454,25 @@ export function CampaignBuilder() {
           onDuplicate={handleDuplicate}
         />
 
-        <DialogPrimitives.Root open={addMenuOpen} onOpenChange={setAddMenuOpen}>
-          <DialogPrimitives.Portal>
-            <DialogPrimitives.Overlay className='fixed inset-0 z-50 h-screen bg-overlay' />
-            <DialogPrimitives.Content className='fixed inset-x-2 bottom-2 top-2 z-50 flex flex-col overflow-y-auto border border-borderColor bg-bgColor px-2.5 pb-4 pt-5 text-textColor lg:inset-x-auto lg:bottom-auto lg:left-1/2 lg:top-1/2 lg:h-[88vh] lg:w-[92vw] lg:max-w-[900px] lg:-translate-x-1/2 lg:-translate-y-1/2 lg:p-4'>
-              <DialogPrimitives.Title className='mb-3 shrink-0'>
-                <Text variant='uppercase' size='large'>
-                  add a block
-                </Text>
-              </DialogPrimitives.Title>
-              <DialogPrimitives.Description className='sr-only'>
-                pick an email block type to append to the campaign body
-              </DialogPrimitives.Description>
-              <SelectEmailType
-                append={append}
-                entityRefs={entityRefs}
-                onAdded={(uid) => {
-                  setAddMenuOpen(false);
-                  setEditingUid(uid);
-                  setPendingNewUid(uid);
-                }}
-              />
-            </DialogPrimitives.Content>
-          </DialogPrimitives.Portal>
-        </DialogPrimitives.Root>
+        <ConfirmationModal
+          open={addMenuOpen}
+          onOpenChange={setAddMenuOpen}
+          title='add a block'
+          description='Pick an email block type to add to the campaign'
+          onConfirm={() => setAddMenuOpen(false)}
+          width='lg'
+          hideActions
+        >
+          <SelectEmailType
+            append={append}
+            entityRefs={entityRefs}
+            onAdded={(uid) => {
+              setAddMenuOpen(false);
+              setEditingUid(uid);
+              setPendingNewUid(uid);
+            }}
+          />
+        </ConfirmationModal>
 
         <TestSendModal
           open={testOpen}

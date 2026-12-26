@@ -40,6 +40,20 @@ const { outputFiles } = await build({
     import {CadWorkbenchFittingToolbarV1 as FittingBar} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-fitting-toolbar-v1';
     import {SheetForm,SheetRow,SheetInput,SheetFoot,SheetSubmit,SheetLink,AgreeRow} from 'components/auth/sheet';
     import {AddressField} from 'components/auth/address';
+    import {ConfirmationModal} from 'ui';
+    import {ImportCsvModal} from 'components/managers/accounting/bank/components/import-csv-modal';
+    import {BlockEditorDialog} from 'components/shared/block-editor-dialog';
+    function DialogCase({mode}){
+      const [open,setOpen]=useState(true);
+      const [busy,setBusy]=useState(false);
+      if(!open)return null;
+      if(mode==='csv') return <ImportCsvModal onClose={()=>setOpen(false)}/>;
+      if(mode==='block-draft')return <BlockEditorDialog editingUid="1" index={0} block={{type:'text',translations:[{body:'draft'}]}} typeLabel="text" isNew open onOpenChange={setOpen}>draft</BlockEditorDialog>;
+      return <ConfirmationModal title={'X'.repeat(300)} footerHint={'Keep this reason visible. '.repeat(5)} open onOpenChange={setOpen}
+        confirmLabel="save changes" confirmLoading={busy} closeOnConfirm={false} onConfirm={()=>{window.saves=(window.saves||0)+1;setBusy(true)}}>
+        <div style={{height:1600}}>scroll this form</div>
+      </ConfirmationModal>;
+    }
     const noop=()=>{};
     const mediaUrl='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="430" height="230"></svg>');
     const mediaById=new Map([1,2].map(id=>[id,{id,media:{fullSize:{mediaUrl}}}]));
@@ -104,7 +118,7 @@ const { outputFiles } = await build({
         workspaceViewAction={<><Button variant="secondary" size="xs">Techpack</Button>
           <ShirtMannequinSettingsMenu settings={defaultStageSettings} update={noop} showBody onShowBody={noop}/></>}
         /></div>:typeof mode==='number'?<Photos key={mode} count={mode}/>:
-        mode==='task-controls'?<div>
+        ['csv','block-draft','busy-dialog'].includes(mode)?<DialogCase key={mode} mode={mode}/>:mode==='task-controls'?<div>
           <RelatedTasks techCardId={7}/>
           <MediaAttachments hideSlot value={[101,102,103]} onChange={v=>window.reordered=v}/>
           <Chip onClick={noop}>filter</Chip>
@@ -442,7 +456,11 @@ for (const engine of [webkit, chromium]) {
         await activate(remove.last());
         assert.equal(await remove.count(), 68);
         const dialog = p.getByRole('dialog').last();
-        assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+        const dialogBounds = await dialog.evaluate((el) => ({
+          width: el.clientWidth, scroll: el.scrollWidth,
+          excess: [...el.querySelectorAll('*')].filter(c=>c.getBoundingClientRect().right>el.getBoundingClientRect().right+1).slice(0,4).map(c=>[c.tagName,c.className?.toString()?.slice(0,120),c.getBoundingClientRect().right])
+        }));
+        assert.ok(dialogBounds.scroll <= dialogBounds.width + 1, JSON.stringify(dialogBounds));
         await activate(p.getByRole('button', { name: 'back to library', exact: true }));
         await activate(p.getByRole('button', { name: 'review selected (68)', exact: true }));
         await activate(p.getByRole('button', { name: 'update 68', exact: true }));
@@ -477,6 +495,54 @@ for (const engine of [webkit, chromium]) {
       const openBoard = p.getByRole('link', { name: 'open board' });
       await openBoard.waitFor();
       if (hasTouch) assert.ok((await openBoard.boundingBox()).height >= 44);
+      await p.evaluate(() => window.show('csv'));
+      const modal = p.getByRole('dialog');
+      const submit = modal.getByRole('button', { name: /^import$/i });
+      await submit.waitFor();
+      const close = modal.getByRole('button', {name:'close', exact:true});
+      const cancel = modal.getByRole('button', {name:/^cancel$/i});
+      const source = modal.getByRole('combobox');
+      for(const field of [close, source, submit, cancel]) {
+        const box = await field.boundingBox();
+        assert.ok(box.height >= (hasTouch ? 44 : 32) && box.width >= (hasTouch ? 44 : 32),JSON.stringify({width,box}));
+      }
+      await activate(source);
+      await activate(p.getByRole('option',{name:'Revolut'}));
+      await activate(submit);
+      await modal.getByText('paste the CSV export').waitFor();
+      const csv = modal.getByLabel('csv export');
+      await csv.fill('long,'+'z'.repeat(3200));
+      await p.mouse.click(2,2);
+      assert.equal((await csv.inputValue()).length,3205);
+      assert.ok(await modal.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+      await activate(cancel);
+      await modal.waitFor({state:'hidden'});
+
+      await p.evaluate(() => window.show('block-draft'));
+      await modal.waitFor();
+      await p.keyboard.press('Escape');
+      await p.mouse.click(2,2);
+      assert.ok(await modal.isVisible());
+      await activate(cancel);
+      await modal.waitFor({state:'hidden'});
+
+      await p.setViewportSize({width,height:360});
+      await p.evaluate(() => window.show('busy-dialog'));
+      const save = modal.getByRole('button',{name:/^save changes$/i});
+      await save.waitFor();
+      const rect = await save.boundingBox();
+      const outside = await modal.evaluate(e=>e.scrollWidth>e.clientWidth+1 || e.getBoundingClientRect().bottom>innerHeight+1);
+      assert.ok(!outside);
+      const body=modal.locator('[data-modal-body]');
+      assert.ok(await body.evaluate(e=>{e.scrollTop=e.scrollHeight;return e.scrollTop>0 && e.clientHeight>=44;}));
+      await activate(save);
+      await modal.locator('button[aria-busy=true]').waitFor();
+      assert.ok(await save.isDisabled());
+      assert.deepEqual(await save.boundingBox(),rect);
+      await save.evaluate(e=>e.click());
+      assert.equal(await p.evaluate(()=>window.saves),1);
+      await activate(close);
+      await modal.waitFor({state:'hidden'});
       assert.deepEqual(errors, []);
       await p.close();
     }

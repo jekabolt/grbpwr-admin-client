@@ -1,5 +1,4 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import * as DialogPrimitives from '@radix-ui/react-dialog';
 import { AcctJournalEntry, AcctJournalLineInput } from 'api/proto-http/admin';
 import { CreateSupplierModal } from 'components/managers/accounting/subledgers/components/create-supplier-modal';
 import { notify } from 'lib/stores/store';
@@ -307,223 +306,201 @@ export function ManualEntryModal({ onClose, onCreated }: Props) {
   };
 
   return (
-    <DialogPrimitives.Root
-      open
-      onOpenChange={(o) => {
-        if (!o) requestClose();
-      }}
-    >
-      <DialogPrimitives.Portal container={document.body}>
-        <DialogPrimitives.Overlay className='fixed inset-0 z-[var(--z-modal)] h-screen bg-overlay' />
-        <DialogPrimitives.Content
-          onOpenAutoFocus={(e) => e.preventDefault()}
-          className='fixed inset-x-2.5 top-1/2 z-[var(--z-modal)] flex max-h-[90vh] w-auto -translate-y-1/2 flex-col overflow-y-auto border border-borderColor bg-bgColor text-textColor lg:inset-x-auto lg:left-1/2 lg:w-[760px] lg:-translate-x-1/2'
-        >
-          <div className='sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-borderColor bg-bgColor px-4 py-3'>
-            <DialogPrimitives.Title className='text-lg uppercase'>
-              new journal entry
-            </DialogPrimitives.Title>
-            <Close onClick={requestClose} />
-          </div>
-          <DialogPrimitives.Description className='sr-only'>
-            Create a manual journal entry
-          </DialogPrimitives.Description>
-
-          <Form {...form}>
-            <div className='flex flex-col gap-4 p-4'>
-              {/* Template-first (approved variant): the plain-English presets lead the modal
+    <>
+      <ConfirmationModal
+        open
+        onOpenChange={(o) => {
+          if (!o) requestClose();
+        }}
+        description='Create a manual journal entry'
+        title='new journal entry'
+        width='lg'
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        onConfirm={form.handleSubmit(onSubmit)}
+        confirmDisabled={submitDisabled}
+        confirmLoading={createEntry.isPending}
+        confirmLabel='post entry'
+        closeOnConfirm={false}
+      >
+        <Form {...form}>
+          <div className='flex flex-col gap-2.5 min-w-0'>
+            {/* Template-first (approved variant): the plain-English presets lead the modal
                   (03 §3.2 — one-click prefill of the two lines, everything editable after). */}
-              <div>
-                <Verdict className='mb-2'>
-                  Pick what happened in plain words — the right accounts fill themselves in.
-                </Verdict>
-                <div className='flex flex-wrap gap-2'>
-                  {MANUAL_ENTRY_PRESETS.map((p) => (
-                    <Button
-                      key={p.label}
-                      type='button'
-                      variant='secondary'
-                      size='lg'
-                      className='uppercase'
-                      onClick={() => applyPreset(p)}
-                    >
-                      {p.label}
-                    </Button>
-                  ))}
-                </div>
-                <Callout className='mt-3 text-small'>
-                  <span className='font-bold text-textColor'>
-                    Templates only prefill the accounts.
-                  </span>{' '}
-                  Every field stays editable — date, amounts, lines and notes are yours to change.
-                </Callout>
-              </div>
-
-              <div className='grid grid-cols-1 gap-4 sm:grid-cols-[1fr_2fr]'>
-                <Controller
-                  control={form.control}
-                  name='occurredAt'
-                  render={({ field, fieldState }) => (
-                    <label className='flex flex-col gap-1'>
-                      <Text variant='inactive' size='small'>
-                        date
-                      </Text>
-                      <Input
-                        {...field}
-                        type='date'
-                        max={new Date(Date.now() + 864e5).toISOString().slice(0, 10)}
-                      />
-                      {fieldState.error && (
-                        <Text size='small' className='text-error'>
-                          {fieldState.error.message}
-                        </Text>
-                      )}
-                    </label>
-                  )}
-                />
-                <Controller
-                  control={form.control}
-                  name='description'
-                  render={({ field, fieldState }) => (
-                    <div className='flex flex-col gap-1'>
-                      <Input
-                        {...field}
-                        value={field.value ?? ''}
-                        autoFocus
-                        placeholder='description'
-                        aria-label='description'
-                        title='description'
-                      />
-                      {fieldState.error && (
-                        <Text size='small' className='text-error'>
-                          {fieldState.error.message}
-                        </Text>
-                      )}
-                    </div>
-                  )}
-                />
-              </div>
-
-              {monthInfo?.closed ? (
-                <div className='border border-error p-3'>
-                  <Text size='small' className='text-error'>
-                    {monthInfo.month} is closed — the server will reject this entry. pick a date in
-                    an open month, or reopen the period first (periods tab).
-                  </Text>
-                </div>
-              ) : monthInfo?.isPast ? (
-                <div className='border border-borderColor p-3'>
-                  <Text size='small' variant='inactive'>
-                    dated {monthInfo.month} (an open past month) — the list shows the current month
-                    by default, so this entry won&apos;t appear there after posting. use the
-                    toast&apos;s &quot;view&quot; or switch the list range to find it.
-                  </Text>
-                </div>
-              ) : null}
-
-              {hasAPLine && (
-                <div className='flex flex-col gap-2 border border-borderColor p-3'>
-                  <Text variant='inactive' size='small'>
-                    supplier — required: a line posts to 2010 accounts payable
-                  </Text>
-                  <div className='flex flex-wrap items-center gap-3'>
-                    <Selector
-                      label='supplier'
-                      options={supplierOptions}
-                      value={supplierId ? String(supplierId) : 'none'}
-                      onChange={(v: string) => {
-                        setSupplierId(v === 'none' ? undefined : Number(v));
-                        setSupplierError(false);
-                      }}
-                      compact
-                    />
-                    <button
-                      type='button'
-                      onClick={() => setSupplierModalOpen(true)}
-                      className='underline underline-offset-2 hover:opacity-70'
-                    >
-                      <Text size='small'>+ new supplier</Text>
-                    </button>
-                  </div>
-                  {supplierError ? (
-                    <Text size='small' className='text-error'>
-                      pick the supplier — without it the amount lands in the anonymous
-                      &quot;(untagged)&quot; AP row nobody can chase
-                    </Text>
-                  ) : (
-                    <Text size='small' variant='inactive'>
-                      keeps accounts payable tracked per supplier in ap / ar
-                    </Text>
-                  )}
-                </div>
-              )}
-
-              <div className='flex flex-col gap-3'>
-                {fields.map((f, index) => (
-                  <LineRow
-                    key={f.id}
-                    index={index}
-                    count={fields.length}
-                    accountOptions={accountOptions}
-                    isLast={index === fields.length - 1}
-                    showBalance={index === fields.length - 1 && baseImbalance}
-                    onDuplicate={() => insert(index + 1, { ...form.getValues(`lines.${index}`) })}
-                    onRemove={() => remove(index)}
-                    onBalance={balanceLastLine}
-                    onEnterLast={() => append(emptyLine('debit'))}
-                  />
+            <div>
+              <Verdict className='mb-2'>
+                Pick what happened in plain words — the right accounts fill themselves in.
+              </Verdict>
+              <div className='flex flex-wrap gap-2'>
+                {MANUAL_ENTRY_PRESETS.map((p) => (
+                  <Button
+                    key={p.label}
+                    type='button'
+                    variant='secondary'
+                    size='lg'
+                    className='uppercase'
+                    onClick={() => applyPreset(p)}
+                  >
+                    {p.label}
+                  </Button>
                 ))}
-                <AddDoor onClick={() => append(emptyLine('debit'))}>line</AddDoor>
               </div>
+              <Callout className='mt-3 text-small'>
+                <span className='font-bold text-textColor'>
+                  Templates only prefill the accounts.
+                </span>{' '}
+                Every field stays editable — date, amounts, lines and notes are yours to change.
+              </Callout>
+            </div>
 
-              {/* Live balance footer (UX 8.4) — same computed sums, now asserted as a CheckStrip
+            <div className='grid grid-cols-1 gap-4 sm:grid-cols-[1fr_2fr]'>
+              <Controller
+                control={form.control}
+                name='occurredAt'
+                render={({ field, fieldState }) => (
+                  <label className='flex flex-col gap-1'>
+                    <Text variant='inactive' size='small'>
+                      date
+                    </Text>
+                    <Input
+                      {...field}
+                      type='date'
+                      max={new Date(Date.now() + 864e5).toISOString().slice(0, 10)}
+                    />
+                    {fieldState.error && (
+                      <Text size='small' className='text-error'>
+                        {fieldState.error.message}
+                      </Text>
+                    )}
+                  </label>
+                )}
+              />
+              <Controller
+                control={form.control}
+                name='description'
+                render={({ field, fieldState }) => (
+                  <div className='flex flex-col gap-1'>
+                    <Input
+                      {...field}
+                      value={field.value ?? ''}
+                      autoFocus
+                      placeholder='description'
+                      aria-label='description'
+                      title='description'
+                    />
+                    {fieldState.error && (
+                      <Text size='small' className='text-error'>
+                        {fieldState.error.message}
+                      </Text>
+                    )}
+                  </div>
+                )}
+              />
+            </div>
+
+            {monthInfo?.closed ? (
+              <div className='border border-error p-3'>
+                <Text size='small' className='text-error'>
+                  {monthInfo.month} is closed — the server will reject this entry. pick a date in an
+                  open month, or reopen the period first (periods tab).
+                </Text>
+              </div>
+            ) : monthInfo?.isPast ? (
+              <div className='border border-borderColor p-3'>
+                <Text size='small' variant='inactive'>
+                  dated {monthInfo.month} (an open past month) — the list shows the current month by
+                  default, so this entry won&apos;t appear there after posting. use the toast&apos;s
+                  &quot;view&quot; or switch the list range to find it.
+                </Text>
+              </div>
+            ) : null}
+
+            {hasAPLine && (
+              <div className='flex flex-col gap-2 border border-borderColor p-3'>
+                <Text variant='inactive' size='small'>
+                  supplier — required: a line posts to 2010 accounts payable
+                </Text>
+                <div className='flex flex-wrap items-center gap-3'>
+                  <Selector
+                    label='supplier'
+                    options={supplierOptions}
+                    value={supplierId ? String(supplierId) : 'none'}
+                    onChange={(v: string) => {
+                      setSupplierId(v === 'none' ? undefined : Number(v));
+                      setSupplierError(false);
+                    }}
+                    compact
+                  />
+                  <button
+                    type='button'
+                    onClick={() => setSupplierModalOpen(true)}
+                    className='underline underline-offset-2 hover:opacity-70'
+                  >
+                    <Text size='small'>+ new supplier</Text>
+                  </button>
+                </div>
+                {supplierError ? (
+                  <Text size='small' className='text-error'>
+                    pick the supplier — without it the amount lands in the anonymous
+                    &quot;(untagged)&quot; AP row nobody can chase
+                  </Text>
+                ) : (
+                  <Text size='small' variant='inactive'>
+                    keeps accounts payable tracked per supplier in ap / ar
+                  </Text>
+                )}
+              </div>
+            )}
+
+            <div className='flex flex-col gap-3'>
+              {fields.map((f, index) => (
+                <LineRow
+                  key={f.id}
+                  index={index}
+                  count={fields.length}
+                  accountOptions={accountOptions}
+                  isLast={index === fields.length - 1}
+                  showBalance={index === fields.length - 1 && baseImbalance}
+                  onDuplicate={() => insert(index + 1, { ...form.getValues(`lines.${index}`) })}
+                  onRemove={() => remove(index)}
+                  onBalance={balanceLastLine}
+                  onEnterLast={() => append(emptyLine('debit'))}
+                />
+              ))}
+              <AddDoor onClick={() => append(emptyLine('debit'))}>line</AddDoor>
+            </div>
+
+            {/* Live balance footer (UX 8.4) — same computed sums, now asserted as a CheckStrip
                   when every line is base EUR; FX entries keep the server-validated note because
                   their base value is only known after conversion. */}
-              {balance.hasSrc ? (
-                <div className='flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-textColor pt-3'>
-                  <Text size='small'>
-                    Σ debit <span className='tabular-nums'>{fmt(balance.debit)}</span>
-                  </Text>
-                  <Text size='small'>
-                    Σ credit <span className='tabular-nums'>{fmt(balance.credit)}</span>
-                  </Text>
-                  <Text size='small' variant='inactive'>
-                    balance validated on server (FX)
-                  </Text>
-                </div>
-              ) : (
-                <CheckStrip
-                  tone={baseImbalance ? 'bad' : 'ok'}
-                  label={
-                    <span className='tabular-nums'>
-                      Σ debit {fmt(balance.debit)} · Σ credit {fmt(balance.credit)}
-                    </span>
-                  }
-                  value={baseImbalance ? `off by ${fmt(balance.difference)}` : 'balanced'}
-                  className='mt-0'
-                />
-              )}
-
-              {refusal && <CalloutBox tone='error'>{refusal}</CalloutBox>}
-
-              <div className='flex items-center justify-end gap-2'>
-                <Button type='button' variant='secondary' size='lg' onClick={requestClose}>
-                  cancel
-                </Button>
-                <Button
-                  type='button'
-                  variant='main'
-                  size='lg'
-                  disabled={submitDisabled}
-                  onClick={form.handleSubmit(onSubmit)}
-                >
-                  {createEntry.isPending ? 'posting…' : 'post entry'}
-                </Button>
+            {balance.hasSrc ? (
+              <div className='flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-textColor pt-3'>
+                <Text size='small'>
+                  Σ debit <span className='tabular-nums'>{fmt(balance.debit)}</span>
+                </Text>
+                <Text size='small'>
+                  Σ credit <span className='tabular-nums'>{fmt(balance.credit)}</span>
+                </Text>
+                <Text size='small' variant='inactive'>
+                  balance validated on server (FX)
+                </Text>
               </div>
-            </div>
-          </Form>
-        </DialogPrimitives.Content>
-      </DialogPrimitives.Portal>
+            ) : (
+              <CheckStrip
+                tone={baseImbalance ? 'bad' : 'ok'}
+                label={
+                  <span className='tabular-nums'>
+                    Σ debit {fmt(balance.debit)} · Σ credit {fmt(balance.credit)}
+                  </span>
+                }
+                value={baseImbalance ? `off by ${fmt(balance.difference)}` : 'balanced'}
+                className='mt-0'
+              />
+            )}
+
+            {refusal && <CalloutBox tone='error'>{refusal}</CalloutBox>}
+          </div>
+        </Form>
+      </ConfirmationModal>
 
       <ConfirmationModal
         open={discardOpen}
@@ -541,7 +518,7 @@ export function ManualEntryModal({ onClose, onCreated }: Props) {
       {/* Inline supplier creation so an AP entry never forces a detour to ap / ar; the suppliers
           query invalidates on create, so the new name shows up in the selector right away. */}
       <CreateSupplierModal open={supplierModalOpen} onOpenChange={setSupplierModalOpen} />
-    </DialogPrimitives.Root>
+    </>
   );
 }
 

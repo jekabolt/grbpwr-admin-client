@@ -1,7 +1,6 @@
-import * as DialogPrimitives from '@radix-ui/react-dialog';
 import { notify } from 'lib/stores/store';
 import { useState } from 'react';
-import { Button, CalloutBox, Close, Text } from 'ui';
+import { CalloutBox, ConfirmationModal, Select, Textarea, Text } from 'ui';
 import { errorText, isRefused, isTransient, reasonOf } from '../../utils/feedback';
 import { useImportBankCsv } from '../../utils/hooks';
 
@@ -9,12 +8,9 @@ import { useImportBankCsv } from '../../utils/hooks';
 // live today; kept as a select so a second bank slots in without a layout change.
 const SOURCES = [{ value: 'revolut', label: 'Revolut' }];
 
-const cell = 'w-full border border-borderColor bg-bgColor px-2 py-1.5 text-textBaseSize';
-
 // Import bank statement (4.1): paste a raw Revolut CSV export, the backend parses it into inbox
 // lines and dedupes against already-imported ones. The response counts (parsed / imported /
-// skipped) are surfaced verbatim so an operator sees exactly what landed. Kept as a raw dialog (not
-// ConfirmationModal) so a parse error keeps the pasted text on screen instead of closing.
+// skipped) are surfaced verbatim so an operator sees exactly what landed.
 export function ImportCsvModal({ onClose }: { onClose: () => void }) {
   const importCsv = useImportBankCsv();
   const [source, setSource] = useState('revolut');
@@ -67,74 +63,59 @@ export function ImportCsvModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <DialogPrimitives.Root open onOpenChange={(o) => !o && onClose()}>
-      <DialogPrimitives.Portal container={document.body}>
-        <DialogPrimitives.Overlay className='fixed inset-0 z-[var(--z-modal)] h-screen bg-overlay' />
-        <DialogPrimitives.Content className='fixed inset-x-2.5 top-1/2 z-[var(--z-modal)] flex max-h-[90vh] w-auto -translate-y-1/2 flex-col overflow-y-auto border border-borderColor bg-bgColor text-textColor lg:inset-x-auto lg:left-1/2 lg:w-[620px] lg:-translate-x-1/2'>
-          <div className='sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-borderColor bg-bgColor px-4 py-3'>
-            <DialogPrimitives.Title className='text-lg uppercase'>
-              import bank statement
-            </DialogPrimitives.Title>
-            <Close onClick={onClose} />
-          </div>
-          <DialogPrimitives.Description className='sr-only'>
-            Paste a bank CSV export to import statement lines into the inbox
-          </DialogPrimitives.Description>
+    <ConfirmationModal
+      open
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      description='Paste a bank CSV export to import statement lines into the inbox'
+      title='import bank statement'
+      confirmLoading={importCsv.isPending}
+      onConfirm={submit}
+      confirmLabel='import'
+      preventOutsideDismiss={!!csvText.trim()}
+      closeOnConfirm={false}
+    >
+      <div className='flex flex-col gap-2.5 min-w-0'>
+        <label className='flex flex-col gap-1'>
+          <Text variant='inactive' size='small'>
+            source
+          </Text>
+          <Select
+            name='source'
+            placeholder='source'
+            itemClassName='min-h-8 [@media(pointer:coarse)]:min-h-11'
+            items={SOURCES}
+            value={source}
+            onValueChange={setSource}
+            fullWidth
+          />
+        </label>
 
-          <div className='flex flex-col gap-3 p-4'>
-            <label className='flex flex-col gap-1'>
-              <Text variant='inactive' size='small'>
-                source
-              </Text>
-              <select className={cell} value={source} onChange={(e) => setSource(e.target.value)}>
-                {SOURCES.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+        <div className='flex flex-col gap-1'>
+          <Textarea
+            name='csv-export'
+            autoGrow={false}
+            className='min-h-[220px] font-mono'
+            value={csvText}
+            aria-invalid={(refusal !== null && !csvText.trim()) || undefined}
+            onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
+              setRefusal(null);
+              setCsvText(e.target.value);
+            }}
+            autoFocus
+            placeholder='csv export'
+            aria-label='csv export'
+            title='csv export'
+          />
+        </div>
 
-            <div className='flex flex-col gap-1'>
-              <textarea
-                className={`${cell} min-h-[220px] font-mono`}
-                value={csvText}
-                aria-invalid={(refusal !== null && !csvText.trim()) || undefined}
-                onChange={(e) => {
-                  setRefusal(null);
-                  setCsvText(e.target.value);
-                }}
-                autoFocus
-                placeholder='csv export'
-                aria-label='csv export'
-                title='csv export'
-              />
-            </div>
+        <Text variant='inactive' size='small'>
+          Already-imported lines are skipped automatically — re-importing the same export is safe.
+        </Text>
 
-            <Text variant='inactive' size='small'>
-              Already-imported lines are skipped automatically — re-importing the same export is
-              safe.
-            </Text>
-
-            {refusal && <CalloutBox tone='error'>{refusal}</CalloutBox>}
-
-            <div className='flex items-center justify-end gap-2'>
-              <Button type='button' variant='secondary' size='lg' onClick={onClose}>
-                cancel
-              </Button>
-              <Button
-                type='button'
-                variant='main'
-                size='lg'
-                disabled={importCsv.isPending}
-                onClick={submit}
-              >
-                {importCsv.isPending ? 'importing…' : 'import'}
-              </Button>
-            </div>
-          </div>
-        </DialogPrimitives.Content>
-      </DialogPrimitives.Portal>
-    </DialogPrimitives.Root>
+        {refusal && <CalloutBox tone='error'>{refusal}</CalloutBox>}
+      </div>
+    </ConfirmationModal>
   );
 }

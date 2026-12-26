@@ -1,5 +1,5 @@
-import * as DialogPrimitives from '@radix-ui/react-dialog';
-import { Button, Close, Text } from 'ui';
+import { useState } from 'react';
+import { Button, ConfirmationModal } from 'ui';
 
 export function HeroModal({
   children,
@@ -17,41 +17,26 @@ export function HeroModal({
   trigger?: React.ReactNode | null;
 }) {
   const defaultTrigger = (
-    <Button variant='main' size='lg' type='button' onClick={() => onOpenChange?.(true)}>
+    <Button variant='main' size='lg' type='button'>
       add products
     </Button>
   );
+  const [localOpen, setLocalOpen] = useState(false);
   return (
-    <DialogPrimitives.Root open={open} onOpenChange={(isOpen) => onOpenChange?.(isOpen)}>
-      {trigger !== null && (
-        <DialogPrimitives.Trigger asChild>{trigger ?? defaultTrigger}</DialogPrimitives.Trigger>
-      )}
-      <DialogPrimitives.Portal>
-        <DialogPrimitives.Overlay className='fixed inset-0 z-50 h-screen bg-overlay' />
-        <DialogPrimitives.Content className='fixed inset-x-2 bottom-2 top-2 z-50 flex flex-col border border-borderColor bg-bgColor px-2.5 pb-4 pt-5 text-textColor lg:inset-x-auto lg:left-1/2 lg:top-1/2 lg:bottom-auto lg:h-[600px] lg:w-auto lg:-translate-x-1/2 lg:-translate-y-1/2 lg:p-2.5'>
-          <DialogPrimitives.Description className='sr-only'>{title}</DialogPrimitives.Description>
-          <DialogPrimitives.Title className='sr-only'>{title}</DialogPrimitives.Title>
-          <div className='flex h-full flex-col gap-2'>
-            <DialogPrimitives.Close asChild>
-              <div className='flex shrink-0 items-center justify-between'>
-                <Text variant='uppercase'>{title}</Text>
-                <Close />
-              </div>
-            </DialogPrimitives.Close>
-            <div className='h-full overflow-y-auto'>{children}</div>
-            <div className='flex gap-3 justify-end items-center'>
-              <DialogPrimitives.Close asChild>
-                <Button variant='main' size='lg'>
-                  cancel
-                </Button>
-              </DialogPrimitives.Close>
-              <Button type='button' variant='main' size='lg' onClick={handleSave}>
-                save
-              </Button>
-            </div>
-          </div>
-        </DialogPrimitives.Content>
-      </DialogPrimitives.Portal>
-    </DialogPrimitives.Root>
+    <ConfirmationModal
+      open={open ?? localOpen}
+      onOpenChange={(next) => {
+        if (open === undefined) setLocalOpen(next);
+        onOpenChange?.(next);
+      }}
+      title={title}
+      trigger={trigger === null ? undefined : trigger ?? defaultTrigger}
+      onConfirm={handleSave}
+      confirmLabel='save'
+      closeOnConfirm={false}
+      width='lg'
+    >
+      {children}
+    </ConfirmationModal>
   );
 }

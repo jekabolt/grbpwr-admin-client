@@ -1,8 +1,7 @@
-import * as DialogPrimitives from '@radix-ui/react-dialog';
 import { ROUTES } from 'constants/routes';
 import { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Loader, Text, EmptyCell, Close } from 'ui';
+import { Loader, Text, EmptyCell, ConfirmationModal } from 'ui';
 import { formatAcctDate, sourceTypeLabel } from '../utils/format';
 import { useJournalEntry } from '../utils/hooks';
 import { AmountCell } from './amount-cell';
@@ -35,116 +34,106 @@ export function EntryDetailModal({ entryId, onOpenChange, actions }: Props) {
       : undefined;
 
   return (
-    <DialogPrimitives.Root open={open} onOpenChange={onOpenChange}>
-      <DialogPrimitives.Portal container={document.body}>
-        <DialogPrimitives.Overlay className='fixed inset-0 z-[var(--z-modal)] h-screen bg-overlay' />
-        <DialogPrimitives.Content className='fixed inset-x-2.5 top-1/2 z-[var(--z-modal)] flex max-h-[90vh] w-auto -translate-y-1/2 flex-col overflow-y-auto border border-borderColor bg-bgColor text-textColor lg:inset-x-auto lg:left-1/2 lg:w-[640px] lg:-translate-x-1/2'>
-          <div className='sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-borderColor bg-bgColor px-4 py-3'>
-            <DialogPrimitives.Title className='text-lg uppercase'>
-              journal entry{entryId ? ` #${entryId}` : ''}
-            </DialogPrimitives.Title>
-            <DialogPrimitives.Close asChild>
-              <Close />
-            </DialogPrimitives.Close>
-          </div>
-          <DialogPrimitives.Description className='sr-only'>
-            Journal entry detail
-          </DialogPrimitives.Description>
+    <ConfirmationModal
+      open={open}
+      onOpenChange={onOpenChange}
+      description='Journal entry detail'
+      title={'journal entry' + (entryId ? ' #' + entryId : '')}
+      hideActions
+      onConfirm={() => onOpenChange(false)}
+      footerActions={entry ? actions : undefined}
+    >
+      <div className='flex min-h-32 flex-col gap-2.5 min-w-0'>
+        {isLoading ? (
+          <Loader />
+        ) : isError || !entry ? (
+          <Text variant='error'>failed to load entry</Text>
+        ) : (
+          <>
+            <div className='flex flex-col gap-1'>
+              <div className='flex flex-wrap items-center justify-between gap-2'>
+                <Text size='small' variant='inactive'>
+                  {formatAcctDate(entry.occurredAt)}
+                </Text>
+                <Text size='small' variant='inactive'>
+                  created by {entry.createdBy || <EmptyCell />}
+                </Text>
+              </div>
+              <Text>{entry.description}</Text>
+              <div className='flex flex-wrap items-center gap-2'>
+                <Text size='small' variant='inactive'>
+                  {sourceTypeLabel(entry.sourceType)}
+                </Text>
+                {orderUuid ? (
+                  <Link to={`${ROUTES.orders}/${orderUuid}`} className='text-small underline'>
+                    {orderUuid}
+                  </Link>
+                ) : entry.sourceKey ? (
+                  <Text size='small' variant='inactive'>
+                    {entry.sourceKey}
+                  </Text>
+                ) : null}
+                {entry.reversalOf ? (
+                  <Text size='small' variant='inactive'>
+                    reversal of #{entry.reversalOf}
+                  </Text>
+                ) : null}
+                {entry.reversedBy ? (
+                  <Text size='small' variant='inactive'>
+                    reversed by #{entry.reversedBy}
+                  </Text>
+                ) : null}
+              </div>
+              {entry.hasCaveat && entry.caveat ? (
+                <Text size='small' className='text-error'>
+                  {entry.caveat}
+                </Text>
+              ) : null}
+            </div>
 
-          <div className='flex min-h-32 flex-col gap-4 p-4'>
-            {isLoading ? (
-              <Loader />
-            ) : isError || !entry ? (
-              <Text variant='error'>failed to load entry</Text>
-            ) : (
-              <>
-                <div className='flex flex-col gap-1'>
-                  <div className='flex flex-wrap items-center justify-between gap-2'>
-                    <Text size='small' variant='inactive'>
-                      {formatAcctDate(entry.occurredAt)}
-                    </Text>
-                    <Text size='small' variant='inactive'>
-                      created by {entry.createdBy || <EmptyCell />}
-                    </Text>
-                  </div>
-                  <Text>{entry.description}</Text>
-                  <div className='flex flex-wrap items-center gap-2'>
-                    <Text size='small' variant='inactive'>
-                      {sourceTypeLabel(entry.sourceType)}
-                    </Text>
-                    {orderUuid ? (
-                      <Link to={`${ROUTES.orders}/${orderUuid}`} className='text-small underline'>
-                        {orderUuid}
-                      </Link>
-                    ) : entry.sourceKey ? (
-                      <Text size='small' variant='inactive'>
-                        {entry.sourceKey}
-                      </Text>
-                    ) : null}
-                    {entry.reversalOf ? (
-                      <Text size='small' variant='inactive'>
-                        reversal of #{entry.reversalOf}
-                      </Text>
-                    ) : null}
-                    {entry.reversedBy ? (
-                      <Text size='small' variant='inactive'>
-                        reversed by #{entry.reversedBy}
-                      </Text>
-                    ) : null}
-                  </div>
-                  {entry.hasCaveat && entry.caveat ? (
-                    <Text size='small' className='text-error'>
-                      {entry.caveat}
-                    </Text>
-                  ) : null}
-                </div>
+            <div className='overflow-x-auto'>
+              <table className='w-full min-w-max border-collapse border border-borderColor'>
+                <thead className='h-10 bg-borderColor'>
+                  <tr className='border-b border-borderColor'>
+                    <th className='px-2 text-left text-textBaseSize uppercase'>account</th>
+                    <th className='px-2 text-right text-textBaseSize uppercase'>debit</th>
+                    <th className='px-2 text-right text-textBaseSize uppercase'>credit</th>
+                    <th className='px-2 text-left text-textBaseSize uppercase'>note</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(entry.lines ?? []).map((line, idx) => (
+                    <tr key={line.id ?? idx} className='border-b border-borderColor'>
+                      <td className='px-2 py-1'>
+                        {line.accountCode} — {line.accountName}
+                      </td>
+                      <AmountCell value={line.side === 'debit' ? line.amount : undefined} />
+                      <AmountCell value={line.side === 'credit' ? line.amount : undefined} />
+                      <td className='px-2 py-1 text-small text-labelColor'>{line.note}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td className='px-2 py-1' />
+                    <AmountCell value={entry.total} bold />
+                    <AmountCell value={entry.total} bold />
+                    <td className='px-2 py-1' />
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
 
-                <div className='overflow-x-auto'>
-                  <table className='w-full min-w-max border-collapse border border-borderColor'>
-                    <thead className='h-10 bg-borderColor'>
-                      <tr className='border-b border-borderColor'>
-                        <th className='px-2 text-left text-textBaseSize uppercase'>account</th>
-                        <th className='px-2 text-right text-textBaseSize uppercase'>debit</th>
-                        <th className='px-2 text-right text-textBaseSize uppercase'>credit</th>
-                        <th className='px-2 text-left text-textBaseSize uppercase'>note</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(entry.lines ?? []).map((line, idx) => (
-                        <tr key={line.id ?? idx} className='border-b border-borderColor'>
-                          <td className='px-2 py-1'>
-                            {line.accountCode} — {line.accountName}
-                          </td>
-                          <AmountCell value={line.side === 'debit' ? line.amount : undefined} />
-                          <AmountCell value={line.side === 'credit' ? line.amount : undefined} />
-                          <td className='px-2 py-1 text-small text-labelColor'>{line.note}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                    <tfoot>
-                      <tr>
-                        <td className='px-2 py-1' />
-                        <AmountCell value={entry.total} bold />
-                        <AmountCell value={entry.total} bold />
-                        <td className='px-2 py-1' />
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-
-                <div className='flex items-center justify-between gap-2'>
-                  {/* The store enforces Σdebit==Σcredit at write time (ErrAcctUnbalanced) — a
+            <div className='flex items-center justify-between gap-2'>
+              {/* The store enforces Σdebit==Σcredit at write time (ErrAcctUnbalanced) — a
                       persisted entry is always balanced. Reusing the shared badge here keeps
                       the trust signal visually consistent with TB/BS instead of a bespoke
                       label. */}
-                  <BalancedBadge balanced={true} />
-                  {actions ? <div className='flex items-center gap-2'>{actions}</div> : null}
-                </div>
-              </>
-            )}
-          </div>
-        </DialogPrimitives.Content>
-      </DialogPrimitives.Portal>
-    </DialogPrimitives.Root>
+              <BalancedBadge balanced={true} />
+            </div>
+          </>
+        )}
+      </div>
+    </ConfirmationModal>
   );
 }

@@ -1,16 +1,16 @@
-import * as DialogPrimitives from '@radix-ui/react-dialog';
 import { useQuery } from '@tanstack/react-query';
 import { adminService } from 'api/api';
 import { common_ProductionRun, common_ProductionRunStatus } from 'api/proto-http/admin';
 import { techCardKeys } from 'components/managers/tech-cards/components/useTechCardQuery';
 import { useEffect, useState } from 'react';
-import { Button, Close, Text } from 'ui';
+import { ConfirmationModal, Text } from 'ui';
 import { decimalToInput, inputToDecimal, sanitizeDecimal } from 'utils/decimal';
 import { FailNote, isRefusal, notifyFailure } from './feedback';
 import { runStatusLabel, runStatusOptions } from './options';
 import { updateRunErrorMessage, useUpdateRunSection } from './useProductionRuns';
 
-const cell = 'w-full border border-borderColor bg-bgColor px-2 py-1.5 text-textBaseSize';
+const cell =
+  'min-h-8 w-full min-w-0 [@media(pointer:coarse)]:min-h-11 border border-borderColor bg-bgColor px-2 py-1.5 text-textBaseSize';
 const isoToDate = (ts?: string) => (ts ? ts.slice(0, 10) : '');
 const dateToIso = (d: string) => (d ? new Date(`${d}T00:00:00Z`).toISOString() : undefined);
 
@@ -164,153 +164,140 @@ export function ProductionRunModal({
   };
 
   return (
-    <DialogPrimitives.Root open={open} onOpenChange={onOpenChange}>
-      <DialogPrimitives.Portal>
-        <DialogPrimitives.Overlay className='fixed inset-0 z-[var(--z-modal)] h-screen bg-overlay' />
-        <DialogPrimitives.Content className='fixed inset-x-2.5 top-1/2 z-50 flex max-h-[90vh] w-auto -translate-y-1/2 flex-col overflow-y-auto border border-borderColor bg-bgColor text-textColor lg:inset-x-auto lg:left-1/2 lg:w-[520px] lg:-translate-x-1/2'>
-          <div className='sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-borderColor bg-bgColor px-4 py-3'>
-            <DialogPrimitives.Title className='text-lg uppercase'>
-              {`production run PR-${run?.id ?? ''}`}
-            </DialogPrimitives.Title>
-            <DialogPrimitives.Close asChild>
-              <Close />
-            </DialogPrimitives.Close>
+    <ConfirmationModal
+      open={open}
+      onOpenChange={onOpenChange}
+      description="The run's tech card, release, status and dates. Plan lines on the detail page."
+      title={'production run PR-' + (run?.id ?? '')}
+      confirmLabel='save'
+      onConfirm={submit}
+      confirmLoading={busy}
+      dock={
+        fail && (
+          <div className='max-h-[20dvh] overflow-y-auto px-2.5 pb-2.5'>
+            <FailNote verb='not saved' text={fail} className='w-full' />
           </div>
-          <DialogPrimitives.Description className='sr-only'>
-            The run's tech card, release, status and dates. Plan lines on the detail page.
-          </DialogPrimitives.Description>
-
-          <div className='flex flex-col gap-4 p-4'>
-            <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
-              <label className='flex flex-col gap-1'>
-                <Text size='small'>tech card *</Text>
-                <select
-                  className={cell}
-                  value={d.techCardId || 0}
-                  // A run's tech card is fixed at creation: moving one style's batch onto another
-                  // style would re-point its lines at colourways that are not the card's.
-                  disabled
-                  onChange={(e) => set({ techCardId: Number(e.target.value) || 0, releaseId: 0 })}
-                >
-                  <option value={0}>— select —</option>
-                  {techCards.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      TC-{t.id} · {t.styleNumber || t.name || 'untitled'}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className='flex flex-col gap-1'>
-                <Text size='small'>release (optional — plan from snapshot)</Text>
-                <select
-                  className={cell}
-                  value={d.releaseId || 0}
-                  onChange={(e) => set({ releaseId: Number(e.target.value) || 0 })}
-                >
-                  <option value={0}>— latest tech card —</option>
-                  {/* A release's identity is its releaseNumber — `version` is a reserved field the
+        )
+      }
+      closeOnConfirm={false}
+    >
+      <div className='flex flex-col gap-2.5 min-w-0'>
+        <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
+          <label className='flex flex-col gap-1'>
+            <Text size='small'>tech card *</Text>
+            <select
+              className={cell}
+              value={d.techCardId || 0}
+              // A run's tech card is fixed at creation: moving one style's batch onto another
+              // style would re-point its lines at colourways that are not the card's.
+              disabled
+              onChange={(e) => set({ techCardId: Number(e.target.value) || 0, releaseId: 0 })}
+            >
+              <option value={0}>— select —</option>
+              {techCards.map((t) => (
+                <option key={t.id} value={t.id}>
+                  TC-{t.id} · {t.styleNumber || t.name || 'untitled'}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className='flex flex-col gap-1'>
+            <Text size='small'>release (optional — plan from snapshot)</Text>
+            <select
+              className={cell}
+              value={d.releaseId || 0}
+              onChange={(e) => set({ releaseId: Number(e.target.value) || 0 })}
+            >
+              <option value={0}>— latest tech card —</option>
+              {/* A release's identity is its releaseNumber — `version` is a reserved field the
                       backend no longer emits, so labelling by it rendered every entry as a bare "v"
                       and two releases at the same unit cost became indistinguishable. */}
-                  {releases.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      Rev.{r.releaseNumber ?? '—'}
-                      {r.unitCost?.value
-                        ? ` · ${decimalToInput(r.unitCost)} ${r.currency || ''}`
-                        : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className='flex flex-col gap-1'>
-                <Text size='small'>status</Text>
-                <select
-                  className={cell}
-                  value={d.status}
-                  onChange={(e) => set({ status: e.target.value as common_ProductionRunStatus })}
-                >
-                  {!statusOptions.some((o) => o.value === d.status) && (
-                    <option value={d.status}>{runStatusLabel(d.status)}</option>
-                  )}
-                  {statusOptions.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className='flex flex-col gap-1'>
-                <Text size='small'>started at</Text>
-                <input
-                  className={cell}
-                  type='date'
-                  value={d.startedAt}
-                  onChange={(e) => set({ startedAt: e.target.value })}
-                />
-                <Text variant='label' size='small'>
-                  when work actually began — the fact, not the plan
-                </Text>
-              </label>
-              <label className='flex flex-col gap-1'>
-                <Text size='small'>planned start</Text>
-                <input
-                  className={cell}
-                  type='date'
-                  value={d.plannedStartAt}
-                  onChange={(e) => set({ plannedStartAt: e.target.value })}
-                />
-              </label>
-              <label className='flex flex-col gap-1'>
-                <Text size='small'>promised</Text>
-                <input
-                  className={cell}
-                  type='date'
-                  value={d.promisedAt}
-                  onChange={(e) => set({ promisedAt: e.target.value })}
-                />
-                <Text variant='label' size='small'>
-                  the delivery date this run is committed to; an open run past it reads as “late”
-                </Text>
-              </label>
-              <label className='flex flex-col gap-1'>
-                <Text size='small'>actual cutting wastage %</Text>
-                <input
-                  className={cell}
-                  inputMode='decimal'
-                  placeholder='e.g. 12.5'
-                  value={d.actualWastagePercent}
-                  onChange={(e) => set({ actualWastagePercent: sanitizeDecimal(e.target.value) })}
-                />
-                <Text variant='label' size='small'>
-                  overrides the BOM estimate for this run's cost; leave blank to use the BOM's
-                  estimated cutting wastage
-                </Text>
-              </label>
-            </div>
+              {releases.map((r) => (
+                <option key={r.id} value={r.id}>
+                  Rev.{r.releaseNumber ?? '—'}
+                  {r.unitCost?.value ? ` · ${decimalToInput(r.unitCost)} ${r.currency || ''}` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className='flex flex-col gap-1'>
+            <Text size='small'>status</Text>
+            <select
+              className={cell}
+              value={d.status}
+              onChange={(e) => set({ status: e.target.value as common_ProductionRunStatus })}
+            >
+              {!statusOptions.some((o) => o.value === d.status) && (
+                <option value={d.status}>{runStatusLabel(d.status)}</option>
+              )}
+              {statusOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className='flex flex-col gap-1'>
+            <Text size='small'>started at</Text>
+            <input
+              className={cell}
+              type='date'
+              value={d.startedAt}
+              onChange={(e) => set({ startedAt: e.target.value })}
+            />
+            <Text variant='label' size='small'>
+              when work actually began — the fact, not the plan
+            </Text>
+          </label>
+          <label className='flex flex-col gap-1'>
+            <Text size='small'>planned start</Text>
+            <input
+              className={cell}
+              type='date'
+              value={d.plannedStartAt}
+              onChange={(e) => set({ plannedStartAt: e.target.value })}
+            />
+          </label>
+          <label className='flex flex-col gap-1'>
+            <Text size='small'>promised</Text>
+            <input
+              className={cell}
+              type='date'
+              value={d.promisedAt}
+              onChange={(e) => set({ promisedAt: e.target.value })}
+            />
+            <Text variant='label' size='small'>
+              the delivery date this run is committed to; an open run past it reads as “late”
+            </Text>
+          </label>
+          <label className='flex flex-col gap-1'>
+            <Text size='small'>actual cutting wastage %</Text>
+            <input
+              className={cell}
+              inputMode='decimal'
+              placeholder='e.g. 12.5'
+              value={d.actualWastagePercent}
+              onChange={(e) => set({ actualWastagePercent: sanitizeDecimal(e.target.value) })}
+            />
+            <Text variant='label' size='small'>
+              overrides the BOM estimate for this run's cost; leave blank to use the BOM's estimated
+              cutting wastage
+            </Text>
+          </label>
+        </div>
 
-            <div className='flex flex-col gap-1'>
-              <textarea
-                className={cell}
-                rows={2}
-                value={d.notes}
-                onChange={(e) => set({ notes: e.target.value })}
-                placeholder='notes'
-                aria-label='notes'
-                title='notes'
-              />
-            </div>
-          </div>
-
-          <div className='sticky bottom-0 flex flex-wrap justify-end gap-2 border-t border-borderColor bg-bgColor px-4 py-3'>
-            <FailNote verb='not saved' text={fail} className='w-full' />
-            <Button type='button' variant='secondary' size='lg' onClick={() => onOpenChange(false)}>
-              cancel
-            </Button>
-            <Button type='button' variant='main' size='lg' disabled={busy} onClick={submit}>
-              {busy ? 'saving…' : 'save'}
-            </Button>
-          </div>
-        </DialogPrimitives.Content>
-      </DialogPrimitives.Portal>
-    </DialogPrimitives.Root>
+        <div className='flex flex-col gap-1'>
+          <textarea
+            className={cell}
+            rows={2}
+            value={d.notes}
+            onChange={(e) => set({ notes: e.target.value })}
+            placeholder='notes'
+            aria-label='notes'
+            title='notes'
+          />
+        </div>
+      </div>
+    </ConfirmationModal>
   );
 }
