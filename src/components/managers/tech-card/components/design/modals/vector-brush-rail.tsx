@@ -980,7 +980,7 @@ function Ramp({
       onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
         onChange(valueAt(Number(e.target.value)))
       }
-      className='h-[14px] min-w-0 flex-1 cursor-pointer accent-textColor disabled:cursor-default'
+      className='h-3.5 min-w-0 flex-1 cursor-pointer accent-textColor disabled:cursor-default'
     />
   );
 }
@@ -1557,7 +1557,7 @@ export function VectorBrushRail(p: RailProps) {
   }, [curInk, p.selected]);
 
   return (
-    <div className='flex h-full w-[264px] shrink-0 flex-col gap-2 overflow-y-auto border border-borderColor bg-bgColor p-2.5'>
+    <div className='flex h-full w-66 shrink-0 flex-col gap-2 overflow-y-auto border border-borderColor bg-bgColor p-stack'>
       {showStitches && (
         <div>
           <GroupLabel

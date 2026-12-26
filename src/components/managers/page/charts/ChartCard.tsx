@@ -29,7 +29,7 @@ export const ChartCard: FC<ChartCardProps> = ({
   children,
 }) => {
   return (
-    <div className={`flex min-h-[280px] flex-col ${className ?? ''}`}>
+    <div className={`flex min-h-70 flex-col ${className ?? ''}`}>
       {(title || action) && (
         <GroupLabel flush action={action}>
           {title}

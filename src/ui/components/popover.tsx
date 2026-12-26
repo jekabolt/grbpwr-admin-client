@@ -131,10 +131,8 @@ export function PopoverContent({
   className,
   noTail,
   ...contentProps
-}: {
+}: Popover.PopoverContentProps & {
   children: React.ReactNode;
-  title?: string;
-  className?: string;
   noTail?: boolean;
 }) {
   const bindScroller = useScrollableInsideLock();

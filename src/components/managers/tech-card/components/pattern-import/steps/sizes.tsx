@@ -989,7 +989,7 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
             onChange={(v) => setRole(c, v)}
             options={ROLES}
             aria-label={`what this line is (line ${c.id})`}
-            className='h-7 w-full max-w-[136px]'
+            className='h-7 w-full max-w-34'
           />
         }
         q={q}
@@ -1190,7 +1190,7 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
               <HeaderWarnings items={warnings} />
             </span>
           }
-          bodyClassName='p-4'
+          bodyClassName='p-block'
         >
           <div className='flex flex-col gap-4'>
             {card.sizes.length === 0 && (
@@ -1280,7 +1280,8 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
                 <span className='flex flex-wrap items-center gap-3 text-labelColor'>
                   {lf.hist.length > 0 && (
                     <Button
-                      variant='surface'
+                      variant='underline'
+                      size='xs'
                       className={cn('hover:text-textColor')}
                       onClick={() => {
                         lf.sel = lf.hist.at(-1) ?? [];
@@ -1293,7 +1294,8 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
                   )}
                   {picks.length > 0 && (
                     <Button
-                      variant='surface'
+                      variant='underline'
+                      size='xs'
                       className={cn('hover:text-textColor')}
                       onClick={() => setSel([])}
                     >
@@ -1301,7 +1303,8 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
                     </Button>
                   )}
                   <Button
-                    variant='surface'
+                    variant='underline'
+                    size='xs'
                     className={cn('hover:text-textColor')}
                     onClick={closeLines}
                   >
@@ -1866,7 +1869,7 @@ function DrawnSizes({
           <Chip
             selected
             pressed
-            className='h-[22px]'
+            className='h-5.5'
             title={`read off the sheet: ${why} — click to take it back and answer yourself`}
             onClick={() => commit(0)}
           >
@@ -1877,7 +1880,7 @@ function DrawnSizes({
           <Chip
             selected={answer === autoQuick}
             pressed={answer === autoQuick}
-            className='h-[22px]'
+            className='h-5.5'
             {...ask('sizes-count', unanswered)}
             data-ask-hint='pick how many sizes are drawn'
             title={`the sheet says so: ${why}`}
@@ -1891,7 +1894,7 @@ function DrawnSizes({
             tone={answer === inferred.n ? 'default' : 'attention'}
             selected={answer === inferred.n}
             pressed={answer === inferred.n}
-            className='h-[22px]'
+            className='h-5.5'
             {...ask('sizes-count', unanswered)}
             data-ask-hint='pick how many sizes are drawn'
             title={`suggested: ${inferred.why}`}
@@ -1904,7 +1907,7 @@ function DrawnSizes({
           <Chip
             selected={answer === card}
             pressed={answer === card}
-            className='h-[22px]'
+            className='h-5.5'
             title="the card's size range — the sheet may draw fewer"
             onClick={() => (answer !== card ? commit(card) : setOpen(false))}
           >
@@ -1929,7 +1932,7 @@ function DrawnSizes({
               ? `the file does not say how many sizes it draws — count the outlines of one piece${auto?.evidence.length && auto.n == null ? ` (read off the sheet, not enough to set it: ${why})` : ''}`
               : undefined
           }
-          className='h-[22px] w-16 tabular-nums'
+          className='h-5.5 w-16 tabular-nums'
           onBlur={(ev: React.FocusEvent<HTMLInputElement>) => {
             const raw = ev.currentTarget.value.trim();
             const n = raw === '' ? null : Math.round(Number(raw));
@@ -2065,14 +2068,14 @@ function RowDetail({
             {term('fix')}
             <dd className='flex min-w-0 flex-wrap items-center gap-1.5'>
               <Chip
-                className='h-[22px] w-28 justify-center'
+                className='h-5.5 w-28 justify-center'
                 onClick={() => onSplit('look')}
                 title='two looks went into this row: give the lines of the second look a row of their own'
               >
                 split by look
               </Chip>
               <Chip
-                className='h-[22px] w-28 justify-center'
+                className='h-5.5 w-28 justify-center'
                 onClick={() => onSplit('nesting')}
                 title='two sizes drawn alike went into this row: split its lines by the sizes they run between'
               >
@@ -2167,7 +2170,7 @@ function Act({
       type='button'
       {...rest}
       className={cn(
-        'inline-flex h-7 items-center border bg-bgColor px-2.5 whitespace-nowrap transition-colors',
+        'inline-flex h-7 items-center border bg-bgColor px-stack whitespace-nowrap transition-colors',
         primary
           ? 'border-warning text-warning hover:bg-warning hover:text-bgColor'
           : 'border-borderColor hover:border-textColor',
@@ -2303,7 +2306,7 @@ function LinePicture({
     <svg
       viewBox={`${box.minX} ${vy(box.maxY)} ${W} ${H}`}
       preserveAspectRatio='xMidYMid meet'
-      className='block h-[200px] w-full border border-borderColor bg-bgColor'
+      className='block h-50 w-full border border-borderColor bg-bgColor'
       role='img'
       aria-label={title}
     >
@@ -2317,9 +2320,7 @@ function LinePicture({
 
 /** The fixed slot the line sample sits in, so the size names line up under one another. */
 function SwatchCell({ children }: { children?: React.ReactNode }) {
-  return (
-    <span className='flex h-6 w-[60px] shrink-0 items-center overflow-hidden'>{children}</span>
-  );
+  return <span className='flex h-6 w-15 shrink-0 items-center overflow-hidden'>{children}</span>;
 }
 
 /**
@@ -2422,7 +2423,7 @@ function MapRow({
         </span>
       </div>
       {q && open && (
-        <div className='flex flex-col gap-2 pb-3 pl-[68px]'>
+        <div className='flex flex-col gap-2 pb-3 pl-17'>
           <Text component='p' className='text-warning' title={q.title}>
             {q.text}
           </Text>
@@ -2448,7 +2449,7 @@ function MapRow({
 /** The box a card size sits in: solid ink when set, dashed grey when nothing goes there. */
 const boxCls = (filled: boolean, invalid: boolean, guess = false) =>
   cn(
-    'flex h-8 w-full max-w-[136px] items-center justify-between gap-2 border bg-bgColor px-2.5 text-left transition-colors',
+    'flex h-8 w-full max-w-34 items-center justify-between gap-2 border bg-bgColor px-stack text-left transition-colors',
     invalid
       ? 'border-error text-error'
       : guess
@@ -2548,7 +2549,7 @@ function CardSizeBox({
         setOpen(v);
         if (!v) setRenaming(false);
       }}
-      className='w-[232px]'
+      className='w-58'
       triggerProps={{
         className: boxCls(!!e.card, invalid, guess),
         disabled: busy,
@@ -2644,7 +2645,7 @@ function CardGapBox({
     <GenericPopover
       open={open}
       onOpenChange={setOpen}
-      className='w-[232px]'
+      className='w-58'
       triggerProps={{
         className: boxCls(false, false),
         disabled: busy,

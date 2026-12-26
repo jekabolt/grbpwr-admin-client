@@ -328,7 +328,7 @@ function AssemblyTile({
           open={editOpen}
           onOpenChange={setEditOpen}
           title='assembly line'
-          className='w-[280px]'
+          className='w-70'
           triggerProps={{ 'aria-label': 'edit assembly line', className: 'block w-full text-left' }}
           openElement={face}
         >

@@ -42,6 +42,8 @@ const { outputFiles } = await build({
     import {FittingWorkspaceContext} from 'components/managers/fitting/components/workspace';
     import {ShirtMannequinSettingsMenu,defaultStageSettings} from 'components/managers/lekalo/stage-settings';
     import {PatternImportDxfPhaseECadWorkbenchSplitShellV1 as Shell} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-split-shell-v1';
+    import {DateRangePicker} from 'components/managers/page/components/DateRangePicker';
+    import StatusFilter from 'components/managers/products-catalog/components/status-filter';
     import {Button,SectionHeader,ToggleSwitch,Input,Select,Textarea,CheckboxCommon} from 'ui';
     import {ShirtStageSettingsMenu} from 'components/managers/lekalo/stage-settings';
     import {CadWorkbenchFittingActionsV1 as PlacementActions} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-fitting-actions-v1';
@@ -133,6 +135,16 @@ const { outputFiles } = await build({
           <ShirtMannequinSettingsMenu settings={defaultStageSettings} update={noop} showBody onShowBody={noop}/></>}
         /></div>:typeof mode==='number'?<Photos key={mode} count={mode}/>:
         ['csv','block-draft','busy-dialog'].includes(mode)?<DialogCase key={mode} mode={mode}/>:
+        mode==='command-sizes'?<div className="p-stack">
+          <div className="flex flex-wrap gap-1" data-compact="">
+            {['main','secondary','underline','default'].map(v=><Button variant={v} size="xs" key={v}>A</Button>)}
+            <Button variant="surface" className="size-4">B</Button>
+            <Chip onClick={noop}>C</Chip>
+          </div>
+          <Button aria-label="image point" variant="surface" fixedGeometry className="size-4">D</Button>
+          <StatusFilter />
+          <DateRangePicker period="custom" compareMode="previous" onPeriodChange={noop} onCompareModeChange={noop} />
+        </div>:
         mode==='placement-actions'?<PlacementActions file={[]} part="history" undo={()=>window.undo=true} redo={()=>window.redo=true}/>:
         mode==='library-toolbar'?<div data-library-toolbar>
           <LibraryToolbar phone={innerWidth<640} filter={EMPTY_FILTER} onChange={noop} search="" onSearch={noop}
@@ -216,7 +228,11 @@ for (const engine of [webkit, chromium]) {
       [320, true],
       [1280, false],
     ]) {
-      const p = await browser.newPage({ viewport: { width, height: 900 }, hasTouch, isMobile: hasTouch });
+      const p = await browser.newPage({
+        viewport: { width, height: 900 },
+        hasTouch,
+        isMobile: hasTouch,
+      });
       const errors = [];
       p.on('pageerror', (err) => {
         errors.push(err.message);
@@ -282,6 +298,47 @@ for (const engine of [webkit, chromium]) {
       await p.keyboard.press('Escape');
       await activate(group.getByText('Mannequin', { exact: true }));
       await p.getByText('Edit pose', { exact: true }).waitFor();
+      await p.keyboard.press('Escape');
+      await p.evaluate(() => window.show('command-sizes'));
+      const compact = p.locator('[data-compact] button');
+      await compact.first().waitFor();
+      const boundsCompact = await compact.evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const { x, y, width, height } = node.getBoundingClientRect();
+          return {
+            width,
+            height,
+            hit: node.contains(document.elementFromPoint(x + width / 2, y + height / 2)),
+          };
+        }),
+      );
+      assert.equal(boundsCompact.length, 6);
+      for (const rect of boundsCompact) {
+        const min = hasTouch ? 44 : 24;
+        assert.ok(rect.width >= min && rect.height >= min && rect.hit, JSON.stringify(rect));
+      }
+      assert.equal((await p.getByLabel('image point').boundingBox()).width, 16);
+      const statuses = p.getByRole('radiogroup', { name: 'status' });
+      await activate(statuses.getByRole('radio', { name: 'archived' }));
+      await statuses.getByRole('radio', { name: 'archived', checked: true }).waitFor();
+      await statuses.getByRole('radio', { name: 'archived' }).press('Home');
+      await statuses.getByRole('radio', { name: 'all', checked: true }).waitFor();
+      assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
+      await activate(p.getByRole('button', { name: /select range/i }));
+      const month = p.locator('.rdp-root');
+      await month.waitFor();
+      await p.waitForTimeout(100);
+      const calendar = await month.evaluate((e) => {
+        const panel = e.closest('[role=dialog]');
+        const b = panel.getBoundingClientRect();
+        return [
+          b.left >= 0,
+          b.right <= innerWidth + 1,
+          b.bottom <= innerHeight + 1,
+          e.parentElement.scrollWidth - e.parentElement.clientWidth,
+        ];
+      });
+      assert.deepEqual(calendar, [true, true, true, 0]);
       await p.keyboard.press('Escape');
       await p.evaluate(() => window.show('placement-actions'));
       for (const action of ['Undo', 'Redo']) {
@@ -505,8 +562,16 @@ for (const engine of [webkit, chromium]) {
         assert.equal(await remove.count(), 68);
         const dialog = p.getByRole('dialog').last();
         const dialogBounds = await dialog.evaluate((el) => ({
-          width: el.clientWidth, scroll: el.scrollWidth,
-          excess: [...el.querySelectorAll('*')].filter(c=>c.getBoundingClientRect().right>el.getBoundingClientRect().right+1).slice(0,4).map(c=>[c.tagName,c.className?.toString()?.slice(0,120),c.getBoundingClientRect().right])
+          width: el.clientWidth,
+          scroll: el.scrollWidth,
+          excess: [...el.querySelectorAll('*')]
+            .filter((c) => c.getBoundingClientRect().right > el.getBoundingClientRect().right + 1)
+            .slice(0, 4)
+            .map((c) => [
+              c.tagName,
+              c.className?.toString()?.slice(0, 120),
+              c.getBoundingClientRect().right,
+            ]),
         }));
         assert.ok(dialogBounds.scroll <= dialogBounds.width + 1, JSON.stringify(dialogBounds));
         await activate(p.getByRole('button', { name: 'back to library', exact: true }));
@@ -523,27 +588,36 @@ for (const engine of [webkit, chromium]) {
       await libraryBar.getByRole('button', { name: 'add', exact: true }).waitFor();
       const peers = await libraryBar.locator('input,button').evaluateAll((els) =>
         els.map((el) => {
-          const {x,y,width,height} = el.getBoundingClientRect();
-          return {x,y,width,height};
+          const { x, y, width, height } = el.getBoundingClientRect();
+          return { x, y, width, height };
         }),
       );
       assert.equal(peers.length, 5);
-      assert.ok(peers.every((r)=>r.height === (hasTouch ? 44 : 32) && r.y === peers[0].y && r.x+r.width<=width+1),JSON.stringify(peers));
+      assert.ok(
+        peers.every(
+          (r) =>
+            r.height === (hasTouch ? 44 : 32) && r.y === peers[0].y && r.x + r.width <= width + 1,
+        ),
+        JSON.stringify(peers),
+      );
       assert.ok(peers[0].width >= 60);
       await p.evaluate(() => window.show('task-controls'));
       const linked = p.getByLabel('linked tasks', { exact: true });
       const arrow = p.getByLabel('move attachment 2 earlier');
       await linked.waitFor();
-      const search = p.getByLabel('search tasks', {exact:true});
+      const search = p.getByLabel('search tasks', { exact: true });
       await search.fill('Ш'.repeat(160));
-      const clearSearch = p.getByRole('button', {name:'clear',exact:true});
+      const clearSearch = p.getByRole('button', { name: 'clear', exact: true });
       await clearSearch.waitFor();
       assert.equal(await search.getAttribute('inputmode'), 'search');
       const searchRect = await search.boundingBox();
       const clearRect = await clearSearch.boundingBox();
       assert.ok(searchRect.height >= (hasTouch ? 44 : 32));
       assert.equal(searchRect.height, clearRect.height);
-      assert.ok(searchRect.x + searchRect.width <= clearRect.x && clearRect.x + clearRect.width <= width + 1);
+      assert.ok(
+        searchRect.x + searchRect.width <= clearRect.x &&
+          clearRect.x + clearRect.width <= width + 1,
+      );
       await search.press('Escape');
       assert.equal(await search.inputValue(), '');
       await search.fill('query');
@@ -552,7 +626,11 @@ for (const engine of [webkit, chromium]) {
 
       assert.ok(await linked.evaluate((e) => e.offsetWidth <= e.firstElementChild.offsetWidth + 2));
       for (const control of [linked, arrow, p.getByRole('button', { name: 'filter' })]) {
-        const { width: w, height: h, selection } = await control.evaluate((e) => ({
+        const {
+          width: w,
+          height: h,
+          selection,
+        } = await control.evaluate((e) => ({
           width: e.offsetWidth,
           height: e.offsetHeight,
           selection: getComputedStyle(e).userSelect || getComputedStyle(e).webkitUserSelect,
@@ -563,31 +641,52 @@ for (const engine of [webkit, chromium]) {
         }
       }
       for (const field of [p.getByText('Copy this description'), p.getByLabel('editable')]) {
-        assert.notEqual(await field.evaluate((e) => getComputedStyle(e).userSelect || getComputedStyle(e).webkitUserSelect), 'none');
+        assert.notEqual(
+          await field.evaluate(
+            (e) => getComputedStyle(e).userSelect || getComputedStyle(e).webkitUserSelect,
+          ),
+          'none',
+        );
       }
-      for (const [label, expected] of [['editable','editable'], ['comment','Copy this comment']]) {
+      for (const [label, expected] of [
+        ['editable', 'editable'],
+        ['comment', 'Copy this comment'],
+      ]) {
         const input = p.getByLabel(label, { exact: true });
         await input.selectText();
-        assert.equal(await input.evaluate(e => e.value.slice(e.selectionStart,e.selectionEnd)), expected);
+        assert.equal(
+          await input.evaluate((e) => e.value.slice(e.selectionStart, e.selectionEnd)),
+          expected,
+        );
       }
-      const fields = p.locator('[aria-label="editable"],[aria-label="native size"],button[aria-label="custom size"]');
-      const frames = await fields.evaluateAll(nodes => nodes.map(e => {
-        const c = getComputedStyle(e);
-        return [e.offsetHeight,c.borderTopWidth,c.paddingInlineStart,c.fontSize];
-      }));
-      assert.equal(frames.length,3);
-      assert.equal(new Set(frames.map(f => JSON.stringify(f))).size,1,JSON.stringify(frames));
-      assert.equal(frames[0][0],hasTouch?44:32);
-      const flag = p.getByRole('checkbox', {name:'Apply to size'});
-      await activate(flag);
-      assert.equal(await p.evaluate(()=>window.changed), true);
-      await activate(flag);
-      assert.equal(await p.evaluate(()=>window.changed), false);
-      const commands = await p.locator('[data-command-pair]').evaluateAll((groups) =>
-        groups.map((group) => [...group.querySelectorAll('button')].map((button) => (
-          [button.offsetWidth, button.offsetHeight, button.disabled]
-        ))),
+      const fields = p.locator(
+        '[aria-label="editable"],[aria-label="native size"],button[aria-label="custom size"]',
       );
+      const frames = await fields.evaluateAll((nodes) =>
+        nodes.map((e) => {
+          const c = getComputedStyle(e);
+          return [e.offsetHeight, c.borderTopWidth, c.paddingInlineStart, c.fontSize];
+        }),
+      );
+      assert.equal(frames.length, 3);
+      assert.equal(new Set(frames.map((f) => JSON.stringify(f))).size, 1, JSON.stringify(frames));
+      assert.equal(frames[0][0], hasTouch ? 44 : 32);
+      const flag = p.getByRole('checkbox', { name: 'Apply to size' });
+      await activate(flag);
+      assert.equal(await p.evaluate(() => window.changed), true);
+      await activate(flag);
+      assert.equal(await p.evaluate(() => window.changed), false);
+      const commands = await p
+        .locator('[data-command-pair]')
+        .evaluateAll((groups) =>
+          groups.map((group) =>
+            [...group.querySelectorAll('button')].map((button) => [
+              button.offsetWidth,
+              button.offsetHeight,
+              button.disabled,
+            ]),
+          ),
+        );
       assert.equal(commands.length, 3);
       for (const [cancel, apply, loading] of commands) {
         assert.equal(cancel[1], apply[1]);
@@ -595,9 +694,18 @@ for (const engine of [webkit, chromium]) {
         assert.ok(apply[1] >= (hasTouch ? 44 : 32));
         assert.deepEqual(loading, [apply[0], apply[1], true]);
       }
-      const marker=p.getByRole('button',{name:'place marker'});
-      assert.deepEqual(await marker.evaluate(e=>[e.offsetLeft,e.offsetTop,e.offsetHeight,e.offsetWidth]),[0,700,44,44]);
-      for(const ctrl of [flag,marker]) assert.equal(await ctrl.evaluate(e=>getComputedStyle(e).userSelect || getComputedStyle(e).webkitUserSelect),'none');
+      const marker = p.getByRole('button', { name: 'place marker' });
+      assert.deepEqual(
+        await marker.evaluate((e) => [e.offsetLeft, e.offsetTop, e.offsetHeight, e.offsetWidth]),
+        [0, 700, 44, 44],
+      );
+      for (const ctrl of [flag, marker])
+        assert.equal(
+          await ctrl.evaluate(
+            (e) => getComputedStyle(e).userSelect || getComputedStyle(e).webkitUserSelect,
+          ),
+          'none',
+        );
       await activate(arrow);
       assert.deepEqual(await p.evaluate(() => window.reordered), [102, 101, 103]);
       await activate(linked);
@@ -608,55 +716,66 @@ for (const engine of [webkit, chromium]) {
       const modal = p.getByRole('dialog');
       const submit = modal.getByRole('button', { name: /^import$/i });
       await submit.waitFor();
-      const close = modal.getByRole('button', {name:'close', exact:true});
-      const cancel = modal.getByRole('button', {name:/^cancel$/i});
+      const close = modal.getByRole('button', { name: 'close', exact: true });
+      const cancel = modal.getByRole('button', { name: /^cancel$/i });
       const source = modal.getByRole('combobox');
-      for(const field of [close, source, submit, cancel]) {
+      for (const field of [close, source, submit, cancel]) {
         const box = await field.boundingBox();
-        assert.ok(box.height >= (hasTouch ? 44 : 32) && box.width >= (hasTouch ? 44 : 32),JSON.stringify({width,box}));
+        assert.ok(
+          box.height >= (hasTouch ? 44 : 32) && box.width >= (hasTouch ? 44 : 32),
+          JSON.stringify({ width, box }),
+        );
       }
       await activate(source);
-      await activate(p.getByRole('option',{name:'Revolut'}));
+      await activate(p.getByRole('option', { name: 'Revolut' }));
       await activate(submit);
       await modal.getByText('paste the CSV export').waitFor();
       const csv = modal.getByLabel('csv export');
-      await csv.fill('long,'+'z'.repeat(3200));
-      await p.mouse.click(2,2);
-      assert.equal((await csv.inputValue()).length,3205);
-      assert.ok(await modal.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+      await csv.fill('long,' + 'z'.repeat(3200));
+      await p.mouse.click(2, 2);
+      assert.equal((await csv.inputValue()).length, 3205);
+      assert.ok(await modal.evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
       await activate(cancel);
-      await modal.waitFor({state:'hidden'});
+      await modal.waitFor({ state: 'hidden' });
 
       await p.evaluate(() => window.show('block-draft'));
       await modal.waitFor();
       await p.keyboard.press('Escape');
-      await p.mouse.click(2,2);
+      await p.mouse.click(2, 2);
       assert.ok(await modal.isVisible());
       await activate(cancel);
-      await modal.waitFor({state:'hidden'});
+      await modal.waitFor({ state: 'hidden' });
 
-      await p.setViewportSize({width,height:360});
+      await p.setViewportSize({ width, height: 360 });
       await p.evaluate(() => window.show('busy-dialog'));
-      const save = modal.getByRole('button',{name:/^save changes$/i});
+      const save = modal.getByRole('button', { name: /^save changes$/i });
       await save.waitFor();
-      await modal.getByLabel('native select').selectOption({value:''});
-      assert.equal(await p.evaluate(()=>window.nativeOption),'');
+      await modal.getByLabel('native select').selectOption({ value: '' });
+      assert.equal(await p.evaluate(() => window.nativeOption), '');
       const selectHeight = (await modal.getByLabel('native select').boundingBox()).height;
       assert.equal(selectHeight, hasTouch ? 44 : 32);
       assert.ok((await modal.getByLabel('list box').boundingBox()).height > selectHeight);
       const rect = await save.boundingBox();
-      const outside = await modal.evaluate(e=>e.scrollWidth>e.clientWidth+1 || e.getBoundingClientRect().bottom>innerHeight+1);
+      const outside = await modal.evaluate(
+        (e) =>
+          e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().bottom > innerHeight + 1,
+      );
       assert.ok(!outside);
-      const body=modal.locator('[data-modal-body]');
-      assert.ok(await body.evaluate(e=>{e.scrollTop=e.scrollHeight;return e.scrollTop>0 && e.clientHeight>=44;}));
+      const body = modal.locator('[data-modal-body]');
+      assert.ok(
+        await body.evaluate((e) => {
+          e.scrollTop = e.scrollHeight;
+          return e.scrollTop > 0 && e.clientHeight >= 44;
+        }),
+      );
       await activate(save);
       await modal.locator('button[aria-busy=true]').waitFor();
       assert.ok(await save.isDisabled());
-      assert.deepEqual(await save.boundingBox(),rect);
-      await save.evaluate(e=>e.click());
-      assert.equal(await p.evaluate(()=>window.saves),1);
+      assert.deepEqual(await save.boundingBox(), rect);
+      await save.evaluate((e) => e.click());
+      assert.equal(await p.evaluate(() => window.saves), 1);
       await activate(close);
-      await modal.waitFor({state:'hidden'});
+      await modal.waitFor({ state: 'hidden' });
       assert.deepEqual(errors, []);
       await p.close();
     }

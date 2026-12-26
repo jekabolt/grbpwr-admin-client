@@ -132,7 +132,7 @@ function ReaderShell({ name, children }: { name: string; children: React.ReactNo
           </Button>
         </Dialog.Close>
       </Toolbar>
-      <div className='flex min-h-0 flex-1 items-center justify-center border border-borderColor bg-bgColor p-4'>
+      <div className='flex min-h-0 flex-1 items-center justify-center border border-borderColor bg-bgColor p-block'>
         {children}
       </div>
     </>
@@ -370,7 +370,7 @@ function PdfStage({
               value={query}
               inputMode='search'
               placeholder='search in the document'
-              className='max-w-[220px]'
+              className='max-w-55'
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                 setQuery(e.target.value);
                 setHit(1);
@@ -445,7 +445,7 @@ function PdfStage({
         ))}
 
       {status === 'failed' ? (
-        <div className='flex min-h-0 flex-1 items-center justify-center border border-borderColor bg-bgColor p-4'>
+        <div className='flex min-h-0 flex-1 items-center justify-center border border-borderColor bg-bgColor p-block'>
           <div className='flex max-w-[52ch] flex-col items-center gap-2 text-center'>
             <Text size='micro' className='uppercase'>
               {failure?.head ?? "the file didn't open"}
@@ -476,13 +476,13 @@ function PdfStage({
           </div>
         </div>
       ) : status === 'loading' || !doc ? (
-        <div className='flex min-h-0 flex-1 items-center justify-center border border-borderColor bg-bgColor p-4'>
+        <div className='flex min-h-0 flex-1 items-center justify-center border border-borderColor bg-bgColor p-block'>
           <Text size='micro' variant='label'>
             opening the document…
           </Text>
         </div>
       ) : (
-        <div className='flex min-h-0 flex-1 gap-2.5'>
+        <div className='flex min-h-0 flex-1 gap-stack'>
           {/* Через showPage, а не setPage: клик по миниатюре — такой же переход к странице,
               как ↓ и «показать», и он обязан держать пары разворота (`pageForSpread`, доказан
               пробой). setPage ставил страницу как есть, пары съезжали на одну, и показанная

@@ -93,7 +93,7 @@ function SaturationSquare({
       tabIndex={disabled ? -1 : 0}
       data-colour-square
       className={cn(
-        'relative h-[120px] w-full cursor-crosshair border border-textColor',
+        'relative h-30 w-full cursor-crosshair border border-textColor',
         disabled && 'pointer-events-none opacity-50',
       )}
       style={{
@@ -123,7 +123,7 @@ function SaturationSquare({
           по полю, где есть и чёрный угол, и белый, и одноцветное кольцо в одном из них исчезает. */}
       <span
         aria-hidden='true'
-        className='pointer-events-none absolute block size-[10px] border-2 border-bgColor outline outline-1 outline-textColor'
+        className='pointer-events-none absolute block size-2.5 border-2 border-bgColor outline outline-1 outline-textColor'
         style={{
           left: `calc(${hsv.s * 100}% - 5px)`,
           top: `calc(${(1 - hsv.v) * 100}% - 5px)`,
@@ -263,7 +263,7 @@ export function ColourPicker({
         onOpenChange?.(next);
       }}
       noTail
-      className='w-[240px]'
+      className='w-60'
       /* Своё лицо занимает ВСЮ ширину колонки: у Radix-триггера свой `flex items-center`, и
          кадр 132px внутри него схлопнулся бы по контенту. */
       triggerProps={{
@@ -274,21 +274,20 @@ export function ColourPicker({
       }}
       openElement={
         face ?? (
-        <span
-          data-colour-swatch
-          className={cn(
-            'block size-[22px] shrink-0 border border-textColor',
-            disabled && 'opacity-50',
-          )}
-          style={
-            paintable
-              ? { background: normaliseHex(hex) }
-              : {
-                  backgroundImage:
-                    'repeating-linear-gradient(45deg, #ccc 0 3px, #fff 3px 6px)',
-                }
-          }
-        />
+          <span
+            data-colour-swatch
+            className={cn(
+              'block size-5.5 shrink-0 border border-textColor',
+              disabled && 'opacity-50',
+            )}
+            style={
+              paintable
+                ? { background: normaliseHex(hex) }
+                : {
+                    backgroundImage: 'repeating-linear-gradient(45deg, #ccc 0 3px, #fff 3px 6px)',
+                  }
+            }
+          />
         )
       }
     >
@@ -314,7 +313,7 @@ export function ColourPicker({
             value={Math.round(hsv.h)}
             disabled={disabled}
             data-colour-hue
-            className='h-[14px] w-full cursor-pointer appearance-none border border-textColor'
+            className='h-3.5 w-full cursor-pointer appearance-none border border-textColor'
             style={{
               background: 'linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)',
             }}
@@ -327,7 +326,7 @@ export function ColourPicker({
         </label>
 
         <div className='flex items-center gap-1.5'>
-          <div className='w-[92px]'>
+          <div className='w-23'>
             <Input
               name='colour-hex'
               value={hex ?? ''}
@@ -364,7 +363,8 @@ export function ColourPicker({
             </Text>
             <div className='flex flex-wrap gap-1'>
               {swatches.map((r, i) => (
-                <Button variant='surface'
+                <Button
+                  variant='surface'
                   key={`${r.hex}-${i}`}
                   disabled={disabled}
                   data-colour-recent={r.hex}
@@ -387,7 +387,7 @@ export function ColourPicker({
                       ? onPickRecent(normaliseHex(r.hex), (r.code ?? '').trim())
                       : onPick(normaliseHex(r.hex))
                   }
-                  className='size-[18px] border border-textColor'
+                  className='size-4.5 border border-textColor'
                   style={{ background: normaliseHex(r.hex) }}
                 />
               ))}

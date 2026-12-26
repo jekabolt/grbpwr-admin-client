@@ -273,7 +273,7 @@ function InsertSlot({
     // ТОЧКИ, ВЕДУЩЕЙ В ОТКАЗ, НЕ СУЩЕСТВУЕТ. Остаётся линейка и, если есть что сказать, слова:
     // молчаливая пустота на месте органа объясняет меньше, чем названная причина.
     return (
-      <div className='flex h-[18px] items-center gap-1.5'>
+      <div className='flex h-4.5 items-center gap-1.5'>
         {words && (
           <Text size='micro' variant='label' component='span' className='min-w-0 shrink truncate'>
             {words}
@@ -289,7 +289,7 @@ function InsertSlot({
       onClick={() => onInsert(at)}
       aria-label={`insert a step after step ${afterNumber}`}
       title={`a new step right after ${afterNumber}, inside ▣ ${unitName} — you pick what it does`}
-      className='group relative flex h-[18px] w-full items-center gap-1.5 text-left'
+      className='group relative flex h-4.5 w-full items-center gap-1.5 text-left'
     >
       {words && (
         <Text size='micro' variant='label' component='span' className='min-w-0 shrink truncate'>

@@ -52,7 +52,7 @@ export const PieceMapShape = memo(function PieceMapShape({
   const padX = padPx * u + (boxW * u - 2 * padPx * u - picture.w) / 2;
   const padY = padPx * u + (boxH * u - 2 * padPx * u - picture.h) / 2;
   const halo = {
-    stroke: '#fff',
+    stroke: 'var(--color-bgColor)',
     strokeWidth: 3 * u,
     paintOrder: 'stroke' as const,
     strokeLinejoin: 'round' as const,
@@ -100,16 +100,16 @@ export const PieceMapShape = memo(function PieceMapShape({
       role='img'
       aria-label={label}
     >
-      <polygon points={outline} style={{ fill: '#e6e6e6', stroke: 'none' }} />
+      <polygon points={outline} style={{ fill: 'var(--color-hairline)', stroke: 'none' }} />
       <polygon
         points={outline}
-        style={{ fill: 'none', stroke: '#fff', strokeWidth: 3 }}
+        style={{ fill: 'none', stroke: 'var(--color-bgColor)', strokeWidth: 3 }}
         vectorEffect='non-scaling-stroke'
         strokeLinejoin='round'
       />
       <polygon
         points={outline}
-        style={{ fill: 'none', stroke: '#000', strokeWidth: 1 }}
+        style={{ fill: 'none', stroke: 'var(--color-textColor)', strokeWidth: 1 }}
         vectorEffect='non-scaling-stroke'
         strokeLinejoin='round'
       />
@@ -120,7 +120,7 @@ export const PieceMapShape = memo(function PieceMapShape({
           y1={n.at[1]}
           x2={n.at[0] + n.inward[0] * NOTCH_PX * u}
           y2={n.at[1] + n.inward[1] * NOTCH_PX * u}
-          style={{ stroke: '#000', strokeWidth: 1.5 }}
+          style={{ stroke: 'var(--color-textColor)', strokeWidth: 1.5 }}
           vectorEffect='non-scaling-stroke'
         />
       ))}
@@ -131,7 +131,11 @@ export const PieceMapShape = memo(function PieceMapShape({
           <polyline
             key={e.id}
             points={ptsAttr(e.pts)}
-            style={{ fill: 'none', stroke: dim ? GREY : '#000', strokeWidth: hot ? 4 : 2.5 }}
+            style={{
+              fill: 'none',
+              stroke: dim ? GREY : 'var(--color-textColor)',
+              strokeWidth: hot ? 4 : 2.5,
+            }}
             vectorEffect='non-scaling-stroke'
             strokeLinecap='butt'
             strokeLinejoin='round'
@@ -157,11 +161,13 @@ export const PieceMapShape = memo(function PieceMapShape({
                 const dim = active != null && !hot;
                 return (
                   <Fragment key={s}>
-                    {k > 0 && <tspan style={{ fill: dim ? GREY : '#000' }}>·</tspan>}
+                    {k > 0 && (
+                      <tspan style={{ fill: dim ? GREY : 'var(--color-textColor)' }}>·</tspan>
+                    )}
                     <tspan
                       data-map-number={s}
                       style={{
-                        fill: dim ? GREY : '#000',
+                        fill: dim ? GREY : 'var(--color-textColor)',
                         cursor: onPickStep ? 'pointer' : undefined,
                       }}
                       onMouseEnter={onHoverStep ? () => onHoverStep(s) : undefined}

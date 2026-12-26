@@ -116,7 +116,7 @@ export function RegionCrop({
               x={m.at.x}
               y={vy(m.at.y)}
               fontSize={unit * 12}
-              fill='#ffffff'
+              fill='var(--color-bgColor)'
               textAnchor='middle'
               dominantBaseline='central'
             >
@@ -811,7 +811,7 @@ export function TouchCrop({
           x={p.at.x + dx}
           y={vy(p.at.y + dy)}
           fontSize={unit * 8}
-          fill='#ffffff'
+          fill='var(--color-bgColor)'
           textAnchor='middle'
           dominantBaseline='central'
         >
@@ -835,7 +835,7 @@ export function TouchCrop({
           height={unit * 3}
           patternTransform='rotate(45)'
         >
-          <rect width={unit * 3} height={unit * 3} fill='#ffffff' />
+          <rect width={unit * 3} height={unit * 3} fill='var(--color-bgColor)' />
           <line
             x1={0}
             y1={0}

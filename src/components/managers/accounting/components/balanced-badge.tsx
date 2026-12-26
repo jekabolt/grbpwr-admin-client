@@ -1,5 +1,5 @@
 import { cn } from 'lib/utility';
-import { EmptyCell } from 'ui';
+import { EmptyCell, Pill } from 'ui';
 
 type Props = {
   balanced?: boolean;
@@ -21,14 +21,8 @@ export function BalancedBadge({ balanced, className }: Props) {
     );
   }
   return (
-    <span
-      className={cn(
-        'whitespace-nowrap text-textBaseSize uppercase',
-        balanced ? 'text-success' : 'text-error',
-        className,
-      )}
-    >
+    <Pill tone={balanced ? 'ok' : 'warn'} className={className}>
       {balanced ? '✓ balanced' : '✗ out of balance'}
-    </span>
+    </Pill>
   );
 }

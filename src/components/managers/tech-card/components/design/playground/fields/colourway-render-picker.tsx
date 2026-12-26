@@ -158,7 +158,7 @@ export function ColourwayRenderPicker({
   return (
     <div className='flex flex-col gap-4' data-colourway-render-picker={shown ?? ''}>
       <FieldRow label='Colourway' className='py-2'>
-        <div className='ml-auto w-[280px] max-w-full'>
+        <div className='ml-auto w-70 max-w-full'>
           <Select
             name='playground-product-colourway'
             value={shown === null ? undefined : String(shown)}
@@ -186,7 +186,7 @@ export function ColourwayRenderPicker({
         shown !== null && (
           <div className='flex flex-col gap-2'>
             <div
-              className='flex flex-wrap items-start gap-2.5'
+              className='flex flex-wrap items-start gap-stack'
               role='group'
               aria-label='fabric renders of this colourway'
             >
@@ -196,7 +196,7 @@ export function ColourwayRenderPicker({
                 const on = at >= 0;
                 const dead = disabled || (!on && full);
                 return (
-                  <div key={id} className='w-[88px] shrink-0' data-product-render={id}>
+                  <div key={id} className='w-22 shrink-0' data-product-render={id}>
                     <PictureTile
                       url={mediaThumb(m)}
                       alt={`render ${i + 1} of this colourway`}

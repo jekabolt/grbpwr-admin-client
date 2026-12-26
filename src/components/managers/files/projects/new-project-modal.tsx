@@ -139,14 +139,14 @@ export function NewProjectModal({
               type='date'
               value={from}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setFrom(e.target.value)}
-              className='w-[160px]'
+              className='w-40'
             />
             <Input
               name='newProjectTo'
               type='date'
               value={to}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTo(e.target.value)}
-              className='w-[160px]'
+              className='w-40'
             />
           </div>
           {datesReversed && (

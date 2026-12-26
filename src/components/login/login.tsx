@@ -67,7 +67,7 @@ export const LoginBlock: FC<{ onSignedIn?: () => void }> = ({ onSignedIn }) => {
                 as={Input}
                 name='password'
                 placeholder='password'
-                className='h-10 text-base'
+                className='h-10 text-reading'
                 type='password'
               />
             </div>

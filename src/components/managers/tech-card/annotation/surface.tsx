@@ -2251,6 +2251,7 @@ export function AnnotationSurface({
           {onOpenLarge && (
             <Button
               variant='surface'
+              fixedGeometry
               data-open-large=''
               className='sr-only'
               aria-label={`zoom ${alt || 'picture'}`}
@@ -2448,7 +2449,7 @@ export function AnnotationSurface({
                   <g
                     key={`ghost:${g.key}`}
                     data-callout-ghost-shape={g.key}
-                    style={{ color: 'var(--color-labelColor)' }}
+                    className='text-labelColor'
                     opacity={ghostHot === g.key ? 1 : 0.7}
                   >
                     <CalloutShape
@@ -2918,12 +2919,32 @@ export function AnnotationSurface({
           </div>
 
           {zoom && scale > 1 && (
-            <FrameButton
-              label={`${Math.round(scale * 100)}%`}
-              title='back to the original scale'
-              onPress={resetZoom}
-              className='bottom-1 left-1'
-            />
+            <Button
+              asChild
+              size='xs'
+              variant='secondary'
+              className='absolute bottom-1 left-1 z-[4] grid cursor-pointer select-none place-items-center tabular-nums'
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                resetZoom();
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
+                e.stopPropagation();
+                resetZoom();
+              }}
+            >
+              <span
+                role='button'
+                tabIndex={0}
+                title='back to the original scale'
+                aria-label='back to the original scale'
+              >
+                {Math.round(scale * 100)}%
+              </span>
+            </Button>
           )}
           {/* ЧТО ДЕЛАТЬ СО ВЗВЕДЁННЫМ «+ POINT» — НА САМОМ КАДРЕ, а не строкой под ним.
               Под кадром эта строка растила бы плитку на время ожидания, то есть двигала бы вниз
@@ -3186,43 +3207,6 @@ function hitPath(kind: string, pts: ShapePoint[], label: ShapePoint, caps = ''):
 // `<fieldset disabled>` выпущенной карточки, а задизейбленность НАСЛЕДУЕТСЯ: у нативной кнопки под
 // таким предком не стреляют ни клик, ни фокус. На выпущенной карточке это убило бы не правку (её и
 // так нет), а ЧТЕНИЕ — зум, изоляцию, выбор кадра. Запись гасится пропом `frozen`, и только им.
-
-function FrameButton({
-  label,
-  title,
-  onPress,
-  className,
-}: {
-  label: string;
-  title: string;
-  onPress: () => void;
-  className?: string;
-}) {
-  return (
-    <span
-      role='button'
-      tabIndex={0}
-      title={title}
-      aria-label={title}
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={(e) => {
-        e.stopPropagation();
-        onPress();
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        e.preventDefault();
-        onPress();
-      }}
-      className={cn(
-        'absolute z-[4] cursor-pointer border border-borderColor bg-bgColor px-1.5 py-px text-nano uppercase leading-none tracking-label tabular-nums hover:bg-textColor hover:text-bgColor',
-        className,
-      )}
-    >
-      {label}
-    </span>
-  );
-}
 
 /**
  * ФОКУС ОТ МЫШИ НЕ РИСУЕТ РАМКУ (владелец, 04.10: «осталось это квадратное выделение у
@@ -3496,7 +3480,7 @@ function Plate({
         // фигуры не было видно нигде: прочитав «callout 5» в операции, найти эту мерку глазами
         // было нельзя. У снимка шага номера у фигур нет вовсе (там адресуют не им), и владелец
         // его не передаёт.
-        <span className='mr-1 inline-block bg-textColor px-[3px] leading-tight text-bgColor tabular-nums'>
+        <span className='mr-1 inline-block bg-textColor px-1 leading-tight text-bgColor tabular-nums'>
           {number}
         </span>
       )}

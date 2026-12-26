@@ -17,6 +17,8 @@ const VALID_GENDERS = Object.keys(GENDER_MAP);
  */
 const twMerge = extendTailwindMerge({
   extend: {
+    // Local spacing overrides (e.g. mb-0 after mb-stack) must replace the default.
+    theme: { spacing: ['stack', 'block', 'gutter'] },
     classGroups: {
       'font-size': [
         {

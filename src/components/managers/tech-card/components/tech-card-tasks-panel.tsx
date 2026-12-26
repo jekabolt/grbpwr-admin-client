@@ -50,7 +50,7 @@ function TaskTile({ task }: { task: Task }) {
   return (
     <Link
       to={taskPath(task)}
-      className='flex flex-col gap-1.5 border border-borderColor bg-bgColor p-2.5 outline-none transition-[border-color,transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:shadow-[2px_2px_0_0_var(--text)] motion-reduce:hover:translate-y-0'
+      className='flex flex-col gap-1.5 border border-borderColor bg-bgColor p-stack outline-none transition-[border-color,transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:border-textColor motion-reduce:hover:translate-y-0'
     >
       <div className='flex items-center justify-between gap-2'>
         <span
@@ -141,7 +141,7 @@ export function TechCardTasksPanel({ techCardId }: { techCardId: number }) {
   if (!canView) return null;
 
   return (
-    <div className='-mx-2.5 flex flex-col gap-2 border-b border-borderColor px-2.5 py-3'>
+    <div className='-mx-2.5 flex flex-col gap-2 border-b border-borderColor px-stack py-3'>
       <div className='flex flex-wrap items-center justify-between gap-2'>
         <div className='flex items-baseline gap-2'>
           <Text variant='uppercase' size='small'>

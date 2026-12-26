@@ -188,9 +188,9 @@ function NewCollectionDialog({
       closeOnConfirm={false}
       width='sm'
     >
-      <div className='space-y-2.5' data-new-collection=''>
+      <div className='space-y-stack' data-new-collection=''>
         <div className='space-y-px'>
-          <label htmlFor={inputId} className='flex min-h-[19px] items-center leading-none'>
+          <label htmlFor={inputId} className='flex min-h-5 items-center leading-none'>
             <Text size='micro' variant='label' tracking='label' className='leading-none uppercase'>
               name
             </Text>

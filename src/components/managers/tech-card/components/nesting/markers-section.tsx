@@ -505,7 +505,7 @@ export function MarkersSection({
         title={rowTooltip(m, colorway)}
         onClick={() => openingId == null && openMarker(id)}
         className={cn(
-          'grid cursor-pointer grid-cols-[minmax(0,1fr)_140px_80px_110px_80px_160px] items-baseline gap-x-4 py-1.5 tabular-nums hover:bg-pageBg',
+          'grid cursor-pointer min-w-192 grid-cols-[minmax(0,1fr)_8rem_5rem_7rem_5rem_10rem] items-baseline gap-x-4 py-1.5 tabular-nums hover:bg-pageBg',
           !last && 'border-b border-hairline',
         )}
       >
@@ -604,9 +604,9 @@ export function MarkersSection({
         </CalloutBox>
       )}
       {groups.map((g) => (
-        <div key={g.key}>
+        <div key={g.key} className='min-w-0 overflow-x-auto overscroll-x-contain'>
           {groups.length > 1 && <GroupLabel>{g.label}</GroupLabel>}
-          <div className='grid grid-cols-[minmax(0,1fr)_140px_80px_110px_80px_160px] gap-x-4 border-b border-borderColor pb-1 text-micro uppercase tracking-label text-labelColor'>
+          <div className='grid min-w-192 grid-cols-[minmax(0,1fr)_8rem_5rem_7rem_5rem_10rem] gap-x-4 border-b border-borderColor pb-1 text-micro uppercase tracking-label text-labelColor'>
             <span>marker</span>
             <span className='text-right'>per unit</span>
             <span className='text-right'>width</span>

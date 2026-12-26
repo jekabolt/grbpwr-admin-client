@@ -67,7 +67,7 @@ function TypeGlyph({ value }: { value: ArchiveItemValue }) {
       );
     case 'ARCHIVE_ITEM_TYPE_TEXT': // stacked lines of copy
       return (
-        <div className={cn(FRAME, 'flex-col items-start justify-center gap-[3px]')} aria-hidden>
+        <div className={cn(FRAME, 'flex-col items-start justify-center gap-1')} aria-hidden>
           <div className={cn('h-[3px] w-full', FILL)} />
           <div className={cn('h-[3px] w-full', FILL)} />
           <div className={cn('h-[3px] w-2/3', FILL)} />
@@ -143,7 +143,7 @@ export const SelectItemType: FC<SelectItemTypeProps> = ({ onAdd }) => {
         onClick={() => onAdd(value)}
         aria-label={`add ${t.label} block`}
         className={cn(
-          'group flex h-full min-h-[84px] items-start gap-3 border border-borderColor p-3 text-left transition-colors',
+          'group flex h-full min-h-21 items-start gap-3 border border-borderColor p-3 text-left transition-colors',
           'hover:bg-textColor hover:text-bgColor',
         )}
       >

@@ -155,7 +155,7 @@ export function SamplesTab({
               className='relative p-0'
             >
               <Placeholder
-                className='min-h-[182px] flex-1 border-0 text-center'
+                className='min-h-45.5 flex-1 border-0 text-center'
                 label={
                   <span className='flex flex-col items-center gap-1'>
                     {auto.progress ? (

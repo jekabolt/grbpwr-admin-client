@@ -151,7 +151,7 @@ export function AcctJournalPage() {
   const canReverse = !!selectedEntry && entryReversible(selectedEntry);
 
   return (
-    <div className='px-2.5'>
+    <div className='px-stack'>
       <AcctSectionHeader>
         {canWriteAcct && (
           <>
@@ -177,7 +177,7 @@ export function AcctJournalPage() {
         )}
       </AcctSectionHeader>
 
-      <div className='flex flex-col gap-4 py-6'>
+      <div className='flex flex-col gap-gutter py-gutter'>
         <EntriesFilter
           filters={filters}
           accounts={activeAccounts}
@@ -191,7 +191,7 @@ export function AcctJournalPage() {
             <Loader />
           </div>
         ) : isError ? (
-          <div className='border border-error bg-bgColor p-4 text-center'>
+          <div className='border border-error bg-bgColor p-block text-center'>
             <Text className='mb-3 text-error'>Failed to load entries</Text>
             <Button variant='secondary' size='lg' onClick={() => refetch()}>
               retry

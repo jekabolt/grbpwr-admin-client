@@ -232,7 +232,7 @@ export function useShoulderBalanceTool<Plan>(
           (compactView !== 'adjust' ? ' @max-[29rem]:hidden' : '')}>
           The base shoulder points control the move. Generated cut edges update with the allowance.
         </p>}
-        {warning && <p role='alert' className='text-errorColor'>{warning}</p>}
+        {warning && <p role='alert' className='text-error'>{warning}</p>}
         {current && <div className={compactView !== 'measurements' ? '@max-[29rem]:hidden' : undefined}>
           <table className='w-full table-fixed text-left leading-tight tabular-nums'>
             <caption className='sr-only'>Measurements before and after the shoulder move</caption>

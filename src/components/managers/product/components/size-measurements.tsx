@@ -244,7 +244,7 @@ export function SizeMeasurements({
         <div className='overflow-x-auto'>
           <table className='w-full border-collapse border border-borderColor min-w-max'>
             <thead className='bg-borderColor'>
-              <tr className='border-b border-text'>
+              <tr className='border-b border-textColor'>
                 <th className={cn(cellClass, 'sticky left-0 bg-borderColor z-10')}>
                   <Text variant='uppercase'>size</Text>
                 </th>
@@ -274,7 +274,7 @@ export function SizeMeasurements({
                 const sizeMeta = dictionary?.sizes?.find((s) => s.id === size.id);
 
                 return (
-                  <tr key={size.id} className='border-b border-text last:border-b-0'>
+                  <tr key={size.id} className='border-b border-textColor last:border-b-0'>
                     <td className={cn(cellClass, 'sticky left-0 bg-bgColor z-10')}>
                       <Text
                         variant='uppercase'

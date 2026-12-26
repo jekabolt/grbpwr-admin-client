@@ -330,7 +330,7 @@ export function DetailsEditor({
       action={<ConstructionAction techCardId={techCardId} />}
       /* ЗАЗОР «ШАПКА БЛОКА → СОДЕРЖИМОЕ» — ТЕМ ЖЕ ТОКЕНОМ, ЧТО У CARD DETAILS (r3 п.3/15/34/38),
          объявленным в `design/core`. ЗАМЕРЕНО: без него шов здесь 10px против 20px эталона —
-         `mb-2.5` шапки и `mt` от `space-y-stack` секции СХЛОПЫВАЮТСЯ (соседние маржины в обычном
+         `mb-stack` шапки и `mt` от `space-y-stack` секции СХЛОПЫВАЮТСЯ (соседние маржины в обычном
          потоке), и max(10,10) остаётся десятью.
 
          ⚠ `GROUP_GAP` СЮДА НЕ ПРИМЕНЯЕТСЯ, И ЭТО НЕ ПРОПУСК: он живёт на `GroupLabel`, а в этом
@@ -339,7 +339,7 @@ export function DetailsEditor({
          которого владелец не просил. */
       className={GROUP_SEAM}
     >
-      <div className='space-y-2.5' data-c19-aspects=''>
+      <div className='space-y-stack' data-c19-aspects=''>
         {/* СПИСОК И ЕГО ПОСЛЕДНИЙ, ПУСТОЙ РЯД — ОДИН СТОЛБИК. Дверь `+ aspect` стоит там, где
           появится аспект, а не в шапке блока (п.6): ряд-плейсхолдер держит тот же левый край и тот
           же ритм, что заполненные ряды над ним, поэтому «добавить» читается как продолжение
@@ -393,7 +393,7 @@ export function DetailsEditor({
                     aria-label='aspect kind'
                     value={newStandard}
                     onChange={(e) => setNewStandard(e.target.value)}
-                    className='min-h-[22px] w-44 appearance-none rounded-none border border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize focus:border-textColor focus:outline-none'
+                    className='min-h-5.5 w-44 appearance-none rounded-none border border-borderColor bg-bgColor px-2 py-1 text-textBaseSize focus:border-textColor focus:outline-none'
                   >
                     <option value=''>— not set —</option>
                     {remainingStandard.map((a) => (
@@ -626,10 +626,11 @@ function AspectRow({
           const media = mediaOf(id);
           const url = urlOf(id);
           return (
-            <div key={id} className='min-w-[100px]' data-c19-aspect-pic={id}>
-              <div className='relative size-[100px] border border-borderColor bg-pageBg'>
+            <div key={id} className='min-w-25' data-c19-aspect-pic={id}>
+              <div className='relative size-25 border border-borderColor bg-pageBg'>
                 <Button
                   variant='surface'
+                  fixedGeometry
                   onClick={() => url && onOpenViewer(imgIndex, ids)}
                   disabled={!url}
                   aria-label='view the image'

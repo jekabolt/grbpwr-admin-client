@@ -241,7 +241,7 @@ function GalleryPicker({
                 >
                   {g.label}
                 </GroupLabel>
-                <div className='flex flex-wrap items-start gap-2.5'>
+                <div className='flex flex-wrap items-start gap-stack'>
                   {g.media.map((m) => {
                     const id = m.id ?? 0;
                     const already = taken.has(id);
@@ -250,7 +250,7 @@ function GalleryPicker({
                     const dead = already || full;
                     const name = names?.get(id);
                     return (
-                      <div key={id} className='flex w-[112px] shrink-0 flex-col gap-1'>
+                      <div key={id} className='flex w-28 shrink-0 flex-col gap-1'>
                         <PictureTile
                           url={mediaThumb(m)}
                           alt={name ?? `picture ${id}`}
@@ -286,7 +286,7 @@ function GalleryPicker({
             ))}
           </div>
         )}
-        <div className='sticky -bottom-2.5 z-[var(--z-sticky)] -mx-2.5 -mb-2.5 mt-5 flex items-center gap-2 border-t border-borderColor bg-bgColor px-2.5 py-1.5'>
+        <div className='sticky -bottom-2.5 z-[var(--z-sticky)] -mx-2.5 -mb-2.5 mt-5 flex items-center gap-2 border-t border-borderColor bg-bgColor px-stack py-1.5'>
           <Counter n={picked.length} noun='picture' total={Math.max(room, 0)} />
           <Button
             variant='main'
@@ -326,7 +326,7 @@ function SourceRow({
       onClick={onChoose}
       data-reuse-source={source}
       className={cn(
-        'flex w-full items-baseline gap-3 px-2.5 py-2 text-left',
+        'flex w-full items-baseline gap-3 px-stack py-2 text-left',
         none ? 'cursor-not-allowed' : 'hover:bg-pageBg',
       )}
     >
@@ -513,7 +513,7 @@ export function ReuseDoor({
           onOpenChange={(o) => !locked && setMenuOpen(o)}
           title='reuse from'
           noTail
-          className='w-[260px]'
+          className='w-65'
           contentProps={{ align: 'start', side: 'bottom', sideOffset: 4 }}
           triggerProps={{
             disabled: locked,

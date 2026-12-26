@@ -56,7 +56,7 @@ export function SizeRangeCompare({ sizes, body, mannequinName, options, onClose 
   }
   return <dialog ref={dialog} onCancel={(event) => { event.preventDefault(); onClose(); }}
     aria-labelledby='lekalo-compare-sizes-title'
-    className='m-auto max-h-[min(90vh,55rem)] w-[min(96vw,62rem)] max-w-none overflow-auto border border-borderColor bg-bgColor text-textColor backdrop:bg-black/35'>
+    className='m-auto max-h-[min(90vh,55rem)] w-[min(96vw,62rem)] max-w-none overflow-auto border border-borderColor bg-bgColor text-textColor backdrop:bg-textColor/35'>
     <div className='grid gap-3 p-3'>
       <header className='flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2'>
         <div><h2 id='lekalo-compare-sizes-title' className='text-small font-semibold'>Compare size fittings</h2>

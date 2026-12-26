@@ -577,7 +577,17 @@ command paired with an outlined alternative, preserve the selected state with `a
 and a filled treatment. Reserve `simpleReverse` for a flat action on a white surface and
 `underlineReverse` for a text action on a dark background. Use the existing link style in copy.
 A bordered command without a size uses the panel inset and a minimum height of 32 px with a mouse.
-On touch, main and secondary in default, sm and lg have a minimum target of 44 × 44 px.
+Use xs for dense table and list actions. Its visual label stays small, with a 24 × 24 px
+minimum on a fine pointer. On touch, reserve at least 44 × 44 px for each command, including
+xs, interactive chips and clickable tiles. Passive pills and labels keep their content height.
+Use the shared `ui-hit` layout rule. Allow a row to wrap or give a wide table its own scroll
+area before reducing a hit area. Keep the table heading and data in the same scroller.
+
+Reserve `Button variant="surface"` for a clickable tile, handle or graphical surface with
+its own content layout. Only use `fixedGeometry` for coordinate-bound image and canvas
+regions or visually hidden triggers. Keep visible overlay commands independent of the region.
+For spacing overrides pass the final utility through `cn`. Keep its spacing theme in sync with
+`stack`, `block` and `gutter` so an override replaces the component default.
 Pick an explicit size by role for new commands. Check long text and active states at 320 px.
 
 Every peer in a row shares font, case, line height, vertical padding, border and baseline.

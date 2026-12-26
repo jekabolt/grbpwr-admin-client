@@ -1012,7 +1012,8 @@ function UndoRow({
         {removedNow.length} removed from the prompt ·
       </Text>
       <Button
-        variant='surface'
+        variant='underline'
+        size='xs'
         data-flat-removed-undo={group}
         disabled={!canWrite}
         onClick={() => onUndo({ ...removal, mediaIds: removedNow })}

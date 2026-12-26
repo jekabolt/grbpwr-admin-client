@@ -274,7 +274,7 @@ export function CampaignBuilder() {
   return (
     <Form {...form}>
       <form onSubmit={(e) => e.preventDefault()} className='flex flex-col'>
-        <div className='sticky top-0 z-10 -mx-2.5 mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-borderColor bg-bgColor px-2.5 py-3'>
+        <div className='sticky top-0 z-10 -mx-2.5 mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-borderColor bg-bgColor px-stack py-3'>
           <div className='flex items-baseline gap-2'>
             <BackLink onClick={() => navigate(ROUTES.emailCampaigns)}>campaigns</BackLink>
             <Text variant='uppercase' size='large'>
@@ -361,7 +361,7 @@ export function CampaignBuilder() {
         )}
 
         <SectionStack row>
-          <div className='max-h-[50vh] shrink-0 overflow-y-auto lg:max-h-none lg:overflow-visible lg:sticky lg:top-20 lg:w-[260px]'>
+          <div className='max-h-[50vh] shrink-0 overflow-y-auto lg:max-h-none lg:overflow-visible lg:sticky lg:top-20 lg:w-65'>
             <BlockRail
               entityRefs={entityRefs}
               arrayHelpers={{ move }}

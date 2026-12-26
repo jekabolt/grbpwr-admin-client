@@ -10,7 +10,7 @@
 //             the field resets operator + values; changing the operator resizes values.
 
 import { cn } from 'lib/utility';
-import { Button, Close, Select, Text } from 'ui';
+import { Button, Close, Select, Text, Chip } from 'ui';
 import {
   defaultOperatorForField,
   FIELDS,
@@ -48,25 +48,17 @@ function AndOrToggle({
   disabled?: boolean;
 }) {
   return (
-    <div className='flex border border-borderColor'>
+    <div className='flex flex-wrap gap-1'>
       {(['AND', 'OR'] as const).map((op) => (
-        <Button
-          variant='surface'
+        <Chip
           key={op}
+          selected={value === op}
+          pressed={value === op}
           disabled={disabled}
           onClick={() => onChange(op)}
-          className={cn(
-            'px-2.5 py-1 leading-none transition-colors',
-            value === op
-              ? 'bg-textColor text-bgColor'
-              : 'text-textColor hover:bg-textColor hover:text-bgColor',
-            disabled && 'pointer-events-none opacity-60',
-          )}
         >
-          <Text size='small' variant='uppercase' className={value === op ? '!text-bgColor' : ''}>
-            {op}
-          </Text>
-        </Button>
+          {op}
+        </Chip>
       ))}
     </div>
   );
@@ -105,7 +97,7 @@ function LeafRow({
           issue ? 'border-error' : 'border-borderColor',
         )}
       >
-        <div className='shrink-0 lg:w-[190px]'>
+        <div className='shrink-0 lg:w-47.5'>
           <Select
             name={`field-${node.id}`}
             items={FIELD_ITEMS}
@@ -116,7 +108,7 @@ function LeafRow({
             fullWidth
           />
         </div>
-        <div className='shrink-0 lg:w-[150px]'>
+        <div className='shrink-0 lg:w-37.5'>
           <Select
             name={`op-${node.id}`}
             items={ops.map((op) => ({ value: op, label: operatorLabel(op, fieldDef.kind) }))}
@@ -201,12 +193,7 @@ function GroupNodeCard({
           </Text>
         </div>
         {!isRoot && !disabled && onRemove && (
-          <Button
-            variant='surface'
-            onClick={onRemove}
-            aria-label='remove group'
-            className='leading-none'
-          >
+          <Button size='xs' onClick={onRemove} aria-label='remove group' className='leading-none'>
             <Text size='small' variant='inactive'>
               remove group
             </Text>

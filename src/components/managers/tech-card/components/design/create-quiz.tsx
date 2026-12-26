@@ -603,10 +603,7 @@ function ProductCreateQuiz({
                 aria-label='back'
                 title='back'
                 onClick={back}
-                className={cn(
-                  headDoor,
-                  'absolute top-1/2 -left-5 size-6 -translate-y-1/2 text-textBaseSize leading-none',
-                )}
+                className={cn(headDoor, 'mr-1 size-6 shrink-0 text-textBaseSize leading-none')}
               >
                 ‹
               </Button>
@@ -662,10 +659,7 @@ function ProductCreateQuiz({
                 aria-label='back'
                 title='back'
                 onClick={back}
-                className={cn(
-                  headDoor,
-                  'absolute top-0 -left-5 size-6 text-textBaseSize leading-none',
-                )}
+                className={cn(headDoor, 'mr-1 size-6 shrink-0 text-textBaseSize leading-none')}
               >
                 ‹
               </Button>
@@ -697,7 +691,7 @@ function ProductCreateQuiz({
           </div>
           <div className='grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-2'>
             <div className='min-w-0 space-y-px'>
-              <label htmlFor={nameId} className='flex min-h-[19px] items-center'>
+              <label htmlFor={nameId} className='flex min-h-5 items-center'>
                 <Text size='micro' variant='label' tracking='label' className='uppercase'>
                   name *
                 </Text>
@@ -720,7 +714,7 @@ function ProductCreateQuiz({
               />
             </div>
             <div className='min-w-0 space-y-px'>
-              <label htmlFor={styleId} className='flex min-h-[19px] items-center'>
+              <label htmlFor={styleId} className='flex min-h-5 items-center'>
                 <Text size='micro' variant='label' tracking='label' className='uppercase'>
                   style number *
                 </Text>
@@ -878,10 +872,7 @@ function AuxCreateQuiz({
           aria-label='back'
           title='back'
           onClick={back}
-          className={cn(
-            headDoor,
-            'absolute top-1/2 -left-5 size-6 -translate-y-1/2 text-textBaseSize leading-none',
-          )}
+          className={cn(headDoor, 'mr-1 size-6 shrink-0 text-textBaseSize leading-none')}
         >
           ‹
         </Button>
@@ -1074,11 +1065,7 @@ function OptionChips({
                 className='whitespace-normal text-left'
               >
                 {o.family ? (
-                  <GarmentPictogram
-                    family={o.family}
-                    view='front'
-                    className='h-5 w-[14px] shrink-0'
-                  />
+                  <GarmentPictogram family={o.family} view='front' className='h-5 w-3.5 shrink-0' />
                 ) : null}
                 {o.label}
               </Chip>

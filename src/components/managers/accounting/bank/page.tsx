@@ -11,6 +11,7 @@ import {
   GroupLabel,
   Pill,
   Row,
+  ViewSwitch,
 } from 'ui';
 import { EntryDetailModal } from '../components/entry-detail-modal';
 import { Note, Verdict } from '../components/kit';
@@ -251,40 +252,26 @@ export function AcctBankPage() {
   };
 
   return (
-    <div className='px-2.5'>
+    <div className='px-stack'>
       <AcctSectionHeader>
         <Button variant='main' size='lg' onClick={() => setImportOpen(true)}>
           import CSV
         </Button>
       </AcctSectionHeader>
 
-      <div className='flex flex-col gap-4 py-6'>
+      <div className='flex flex-col gap-gutter py-gutter'>
         <Text variant='inactive' size='small'>
           bank statement lines the posting worker could not auto-book — post each against a
           counter-account, or ignore an internal transfer leg
         </Text>
 
-        <div className='flex flex-wrap items-center gap-1'>
-          {STATES.map((s) => {
-            const active = s.value === state;
-            return (
-              <Button
-                variant='surface'
-                key={s.value || 'all'}
-                onClick={() => setState(s.value)}
-                aria-current={active ? 'page' : undefined}
-                className={cn(
-                  'border px-3 py-1.5 text-textBaseSize uppercase transition-colors',
-                  active
-                    ? 'border-textColor text-textColor'
-                    : 'border-borderColor text-borderColor hover:text-textColor',
-                )}
-              >
-                {s.label}
-              </Button>
-            );
-          })}
-        </div>
+        <ViewSwitch
+          label='transaction status'
+          value={state}
+          options={STATES}
+          onChange={setState}
+          className='max-w-full flex-wrap self-start'
+        />
 
         <ReportState
           isLoading={isLoading}

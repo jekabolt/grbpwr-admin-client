@@ -209,7 +209,7 @@ export function InventoryLine({
           </Text>
         </span>
       ) : null}
-      <Text size='nano' variant='uppercase' component='span' className='w-[92px] shrink-0'>
+      <Text size='nano' variant='uppercase' component='span' className='w-23 shrink-0'>
         {name}
       </Text>
       {origin ? (

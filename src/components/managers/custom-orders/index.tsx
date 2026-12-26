@@ -6,7 +6,7 @@ export function CustomOrders() {
     useCustomOrder();
 
   return (
-    <div className='flex flex-col gap-6'>
+    <div className='flex flex-col gap-gutter'>
       <CustomOrderForm
         selectedProducts={selectedProducts}
         onSuccess={clearSelection}

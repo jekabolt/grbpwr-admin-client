@@ -125,7 +125,7 @@ export function SuggestedCallouts({
                     {!disabled && (
                       <>
                         <Button
-                          variant='surface'
+                          size='xs'
                           aria-label='accept'
                           title='accept'
                           data-callout-accept={id}

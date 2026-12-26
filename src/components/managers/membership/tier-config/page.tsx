@@ -40,7 +40,7 @@ export function TierConfig() {
 
   return (
     <div className='flex flex-col w-full gap-6 pb-24'>
-      <div className='-mx-2.5 flex flex-wrap items-center justify-between gap-3 border-b border-borderColor bg-bgColor px-2.5 py-3'>
+      <div className='-mx-2.5 flex flex-wrap items-center justify-between gap-3 border-b border-borderColor bg-bgColor px-stack py-3'>
         <Text variant='uppercase' size='large'>
           tier configuration
         </Text>
@@ -68,8 +68,8 @@ export function TierConfig() {
             title={formatTierLabel(entry.tierCode, entry.displayName)}
             action={
               entry.isInviteOnly ? (
-                <span className='inline-block px-1.5 py-0.5 bg-black text-white'>
-                  <Text className='!text-white'>invite-only</Text>
+                <span className='inline-block px-1.5 py-0.5 bg-textColor text-bgColor'>
+                  <Text className='!text-bgColor'>invite-only</Text>
                 </span>
               ) : undefined
             }

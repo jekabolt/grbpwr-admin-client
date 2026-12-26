@@ -124,7 +124,7 @@ function RoleRow({
           variant='label'
           tracking='label'
           component='span'
-          className='w-[104px] shrink-0 uppercase leading-none'
+          className='w-26 shrink-0 uppercase leading-none'
         >
           {label}
           {required && <span className='font-bold text-textColor'> *</span>}
@@ -157,7 +157,7 @@ function RoleRow({
                 if (!o) setQ('');
               }}
               title={`assign ${label}`}
-              className='w-[280px]'
+              className='w-70'
               triggerProps={{
                 disabled: busy && !open,
                 'aria-label': `assign somebody to ${label}`,

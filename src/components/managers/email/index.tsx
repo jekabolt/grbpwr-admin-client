@@ -2,10 +2,10 @@ import { common_EmailCampaignStatus, common_EmailCampaignTopic } from 'api/proto
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { STATUS_LABELS, TOPIC_LABELS } from 'constants/email-campaign';
 import { ROUTES, SECTION } from 'constants/routes';
-import { cn } from 'lib/utility';
+
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Text } from 'ui';
+import { Button, Text, Chip } from 'ui';
 import { CampaignCard } from './components/campaign-card';
 import { useCampaignsPaged } from './components/useCampaign';
 
@@ -38,23 +38,16 @@ function FilterRow<T extends string | undefined>({
   label: (v: T) => string;
 }) {
   return (
-    <div className='flex flex-wrap gap-1.5'>
+    <div className='flex flex-wrap gap-1'>
       {values.map((v) => (
-        <Button
-          variant='surface'
+        <Chip
           key={v ?? 'all'}
+          selected={active === v}
+          pressed={active === v}
           onClick={() => onChange(v)}
-          className={cn(
-            'border px-2 py-1 leading-none transition-colors',
-            active === v
-              ? 'border-textColor bg-textColor text-bgColor'
-              : 'border-borderColor hover:bg-textColor hover:text-bgColor',
-          )}
         >
-          <Text size='small' variant='uppercase' className={active === v ? '!text-bgColor' : ''}>
-            {label(v)}
-          </Text>
-        </Button>
+          {label(v)}
+        </Chip>
       ))}
     </div>
   );
@@ -77,7 +70,7 @@ export function EmailCampaigns() {
   const canCreate = canWrite(SECTION.marketing);
 
   return (
-    <div className='flex flex-col gap-6'>
+    <div className='flex flex-col gap-gutter'>
       <div className='flex flex-wrap items-center justify-between gap-3'>
         <Text variant='uppercase' size='large'>
           email campaigns

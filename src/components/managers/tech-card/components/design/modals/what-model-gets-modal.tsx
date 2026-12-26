@@ -360,7 +360,8 @@ function HeldLine({
             <>
               {' '}
               <Button
-                variant='surface'
+                variant='underline'
+                size='xs'
                 data-wmg-send-again={h.mediaId}
                 disabled={sending}
                 onClick={() => {

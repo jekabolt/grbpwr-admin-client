@@ -86,10 +86,10 @@ export function SamplePicker({
       // Pinned width: inside a floating popper an unconstrained panel resolves to a
       // viewport-driven box instead of a compact card, and the mini-card grid below stops
       // reading as a grid. 240px is exactly two 96px tiles wide.
-      className='w-[240px] max-w-[calc(100vw-1.5rem)]'
+      className='w-60 max-w-[calc(100vw-1.5rem)]'
       openElement={
         <span
-          className={`flex min-h-[22px] w-full items-center gap-2 border border-borderColor bg-bgColor px-[7px] py-[3px] text-left ${
+          className={`flex min-h-5.5 w-full items-center gap-2 border border-borderColor bg-bgColor px-2 py-1 text-left ${
             isDisabled ? 'bg-pageBg text-labelColor' : 'hover:border-textColor'
           }`}
         >
@@ -107,7 +107,7 @@ export function SamplePicker({
         <Button
           variant='surface'
           aria-pressed={value === 0}
-          className={`flex justify-between gap-2.5 border-b border-hairline px-1 py-1 text-left ${value === 0 ? 'bg-textColor text-bgColor [&_*]:text-bgColor' : ''}`}
+          className={`flex justify-between gap-stack border-b border-hairline px-1 py-1 text-left ${value === 0 ? 'bg-textColor text-bgColor [&_*]:text-bgColor' : ''}`}
           onClick={() => pick(0)}
         >
           <Text size='micro' variant='label' component='span'>

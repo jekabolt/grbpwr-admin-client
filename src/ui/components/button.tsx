@@ -79,7 +79,7 @@ export const buttonVariants = cva('disabled:cursor-not-allowed block press:trans
       sm: [
         'min-h-8',
         '[@media(pointer:coarse)]:min-h-11',
-        'px-2.5',
+        'px-stack',
         'py-1',
         'text-micro',
         'uppercase',
@@ -87,7 +87,7 @@ export const buttonVariants = cva('disabled:cursor-not-allowed block press:trans
       ],
       default: ['text-textBaseSize'],
       // Page-level actions only: Save, Release, Create.
-      lg: ['py-2.5', 'px-4', 'text-textBaseSize', '[@media(pointer:coarse)]:min-h-11'],
+      lg: ['py-stack', 'px-4', 'text-textBaseSize', '[@media(pointer:coarse)]:min-h-11'],
     },
   },
   compoundVariants: [
@@ -96,7 +96,7 @@ export const buttonVariants = cva('disabled:cursor-not-allowed block press:trans
     {
       variant: ['main', 'secondary'],
       size: 'default',
-      className: 'min-h-8 px-2.5 py-1 [@media(pointer:coarse)]:min-h-11',
+      className: 'min-h-8 px-stack py-1 [@media(pointer:coarse)]:min-h-11',
     },
     {
       variant: ['main', 'secondary'],
@@ -124,6 +124,8 @@ export const buttonVariants = cva('disabled:cursor-not-allowed block press:trans
 interface Props
   extends VariantProps<typeof buttonVariants>,
     Omit<React.DOMAttributes<HTMLButtonElement>, 'children'> {
+  /** Only a canvas, a media overlay or a hidden trigger can own its hit rectangle. */
+  fixedGeometry?: boolean;
   asChild?: boolean;
   children?: React.ReactNode;
   loading?: boolean;
@@ -166,6 +168,7 @@ export function useDoneFlash(ms = 1500) {
 }
 
 export function Button({
+  fixedGeometry,
   asChild,
   children,
   loading = false,
@@ -195,6 +198,17 @@ export function Button({
   //
   // При `asChild` тип НЕ ставится: там рендерится `<a>`/`<Link>`, у которого `type` значит
   // совсем другое (MIME-подсказка). Явно переданный проп при этом всё равно доезжает.
+  const target =
+    variant === 'surface'
+      ? !fixedGeometry
+      : size === 'xs' ||
+        size === 'sm' ||
+        size === 'lg' ||
+        variant === 'main' ||
+        variant === 'secondary' ||
+        variant === 'underline' ||
+        variant === 'underlineReverse';
+  const hit = target && 'ui-hit';
   const typeProps =
     Component === 'button' ? { type: type ?? 'button' } : type !== undefined ? { type } : {};
 
@@ -280,10 +294,11 @@ export function Button({
       // twMerge only for done: its skin must beat the variant's bg, text and edge.
       className={
         variant === 'surface' && !loading && !hasDone
-          ? cn(SURFACE, className)
+          ? cn(SURFACE, hit, className)
           : hasDone
             ? cn(
                 buttonVariants({ variant, isLoading: loading, size }),
+                hit,
                 !asChild && 'select-none',
                 'transition-colors duration-150 ease-out motion-reduce:transition-none',
                 isDone && DONE_CLASS[variant ?? 'default'],
@@ -293,7 +308,7 @@ export function Button({
                 variant,
                 isLoading: loading,
                 size,
-                className: [!asChild && 'select-none', className],
+                className: [hit, !asChild && 'select-none', className],
               })
       }
       data-done={isDone || undefined}

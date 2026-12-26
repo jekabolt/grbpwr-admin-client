@@ -123,7 +123,7 @@ export function TransformFrameOverlay({
       data-frame-axis={axis ? '1' : '0'}
     >
       {/* ЧТО ПРИБУДЕТ — НАРИСОВАНО ТЕМ, ЧЕМ ПРИБУДЕТ. Не «подсветка роста», а сама будущая
-          бумага: на сером грунте вьюпорта (#f2f2f2) белое поле читается как новый лист ровно по
+          бумага: на сером грунте вьюпорта (var(--color-pageBg)) белое поле читается как новый лист ровно по
           тому же правилу, на котором стоит весь админ, — белое это МАТЕРИАЛ, серое это земля. */}
       {cropFill != null &&
         growth.map((r, i) => (
@@ -192,7 +192,7 @@ export function TransformFrameOverlay({
         />
       ) : (
         <>
-          <path d={d} fill='none' stroke='#fff' strokeWidth={3 / k} />
+          <path d={d} fill='none' stroke='var(--color-bgColor)' strokeWidth={3 / k} />
           <path
             d={d}
             fill='none'
@@ -210,7 +210,7 @@ export function TransformFrameOverlay({
           key={`warp-edge-${i}`}
           points={ptsAttr(line)}
           fill='none'
-          stroke='#fff'
+          stroke='var(--color-bgColor)'
           strokeWidth={3 / k}
           data-warp-edge-under={i}
         />
@@ -233,7 +233,7 @@ export function TransformFrameOverlay({
           key={`warp-inner-under-${i}`}
           points={ptsAttr(line)}
           fill='none'
-          stroke='#fff'
+          stroke='var(--color-bgColor)'
           strokeWidth={2 / k}
           opacity={0.7}
         />
@@ -300,7 +300,7 @@ export function TransformFrameOverlay({
               y={at[1] - r}
               width={r * 2}
               height={r * 2}
-              fill={on ? 'currentColor' : '#fff'}
+              fill={on ? 'currentColor' : 'var(--color-bgColor)'}
               stroke='currentColor'
               strokeWidth={1.25 / k}
               data-frame-handle={h}
@@ -324,7 +324,7 @@ export function TransformFrameOverlay({
             y={at[1] - r}
             width={r * 2}
             height={r * 2}
-            fill={on ? 'currentColor' : '#fff'}
+            fill={on ? 'currentColor' : 'var(--color-bgColor)'}
             stroke='currentColor'
             strokeWidth={1.25 / k}
             data-warp-node={i}
@@ -344,7 +344,7 @@ export function TransformFrameOverlay({
             const arc = `M ${at[0] - rr} ${at[1]} A ${rr} ${rr} 0 0 1 ${at[0]} ${at[1] - rr}`;
             return (
               <>
-                <path d={arc} fill='none' stroke='#fff' strokeWidth={3.5 / k} />
+                <path d={arc} fill='none' stroke='var(--color-bgColor)' strokeWidth={3.5 / k} />
                 <path d={arc} fill='none' stroke='currentColor' strokeWidth={1.5 / k} />
                 <path
                   d={`M ${at[0] - rr - 2.4 / k} ${at[1] - 3.2 / k} L ${at[0] - rr} ${at[1] + 1 / k} L ${at[0] - rr + 2.4 / k} ${at[1] - 3.2 / k}`}

@@ -134,7 +134,7 @@ const HATCH = 7;
 const HATCH_SHARE = 0.3;
 /**
  * f6 · a region the labeller left UNASSIGNED (no part, no opening), while unpainted: the error red
- * (#ff0000, DESIGN.md `red`) as a 1 px diagonal every LOST_HATCH px at this share — never silent
+ * (var(--color-error), DESIGN.md `red`) as a 1 px diagonal every LOST_HATCH px at this share — never silent
  * paper. With the caption's worded `unassigned` pill, so it is not carried by colour alone.
  */
 const LOST_HATCH = 5;
@@ -459,7 +459,7 @@ function ArtworkLayer({ art }: { art: SideArtwork }): JSX.Element {
                     cx={r.at.x}
                     cy={r.at.y}
                     r={4.5}
-                    fill='#fff'
+                    fill='var(--color-bgColor)'
                     stroke={stroke}
                     strokeWidth={1.5}
                   />
@@ -470,7 +470,7 @@ function ArtworkLayer({ art }: { art: SideArtwork }): JSX.Element {
                       y={v.y - 4}
                       width={8}
                       height={8}
-                      fill='#fff'
+                      fill='var(--color-bgColor)'
                       stroke={stroke}
                       strokeWidth={1.5}
                     />
@@ -1169,15 +1169,15 @@ function PaintSide({
             {/* White under the dashes: an edge riding on a black line stays readable. */}
             <polygon
               points={outline}
-              fill={session.skins.get(session.armed)?.hex ?? '#000'}
+              fill={session.skins.get(session.armed)?.hex ?? 'var(--color-textColor)'}
               fillOpacity={0.3}
-              stroke='#fff'
+              stroke='var(--color-bgColor)'
               strokeWidth={stroke}
             />
             <polygon
               points={outline}
               fill='none'
-              stroke='#000'
+              stroke='var(--color-textColor)'
               strokeWidth={stroke}
               strokeDasharray={`${stroke * 3} ${stroke * 2}`}
             />
@@ -1188,8 +1188,8 @@ function PaintSide({
                 y={p.y - stroke * 2}
                 width={stroke * 4}
                 height={stroke * 4}
-                fill={i === 0 ? '#000' : '#fff'}
-                stroke='#000'
+                fill={i === 0 ? 'var(--color-textColor)' : 'var(--color-bgColor)'}
+                stroke='var(--color-textColor)'
                 strokeWidth={stroke}
               />
             ))}

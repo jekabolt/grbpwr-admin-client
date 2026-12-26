@@ -9,7 +9,7 @@ import Text from './text';
  *   ═══════════════════════════════════════
  *   [field] [field]
  *
- * This replaces the local `Section` wrappers (`<section class="border p-4">` +
+ * This replaces the local `Section` wrappers (`<section class="border p-block">` +
  * `<Text size="large">`) that every manager grew its own copy of. Box-in-box was the
  * single biggest visual difference from the reference.
  *
@@ -31,7 +31,7 @@ export function SectionHeader({
   return (
     <div
       className={cn(
-        'mb-2.5 flex flex-wrap items-baseline gap-2 border-b-2 border-textColor pb-1',
+        'mb-stack flex flex-wrap items-baseline gap-2 border-b-2 border-textColor pb-1',
         className,
       )}
     >
@@ -56,7 +56,11 @@ export function SectionHeader({
           {question}
         </Text>
       )}
-      {action && <div className='ml-auto flex items-center gap-1.5'>{action}</div>}
+      {action && (
+        <div className='ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1'>
+          {action}
+        </div>
+      )}
     </div>
   );
 }

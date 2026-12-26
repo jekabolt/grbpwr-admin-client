@@ -137,7 +137,7 @@ export default function FileProjectsIndex() {
                 value={q}
                 placeholder='find a project'
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQ(e.target.value)}
-                className='w-[190px]'
+                className='w-47.5'
               />
               <Button asChild size='xs' variant='secondary'>
                 <Link to={ROUTES.files}>library</Link>

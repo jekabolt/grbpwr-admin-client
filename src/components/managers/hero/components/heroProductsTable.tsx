@@ -116,7 +116,7 @@ export const HeroProductTable: FC<
   ) => (
     <>
       {isFeaturedProducts && (
-        <td className='border border-text p-2'>
+        <td className='border border-textColor p-2'>
           <Button
             variant='surface'
             type='button'
@@ -128,7 +128,7 @@ export const HeroProductTable: FC<
           </Button>
         </td>
       )}
-      <td className='border border-text p-2'>
+      <td className='border border-textColor p-2'>
         <Button
           variant='underline'
           onClick={() => navigate(`/products/${product.id}`)}
@@ -137,7 +137,7 @@ export const HeroProductTable: FC<
           {product.id}
         </Button>
       </td>
-      <td className='border border-text lg:w-16'>
+      <td className='border border-textColor lg:w-16'>
         {product.display?.thumbnail?.media?.thumbnail?.mediaUrl && (
           <Media
             src={product.display?.thumbnail?.media?.thumbnail?.mediaUrl}
@@ -145,29 +145,29 @@ export const HeroProductTable: FC<
             type='image'
             pixelPreview={product.display?.thumbnail?.media?.pixelPreview}
             blurhash={product.display?.thumbnail?.media?.blurhash}
-            className='w-[100px] h-auto object-contain'
+            className='w-25 h-auto object-contain'
           />
         )}
       </td>
-      <td className='border border-text p-2'>
+      <td className='border border-textColor p-2'>
         <Text>{product.display?.translations?.[0]?.name}</Text>
       </td>
-      <td className='border border-text p-2'>
+      <td className='border border-textColor p-2'>
         <Text variant={product.status === 'COLORWAY_LIFECYCLE_STATUS_ACTIVE' ? 'default' : 'error'}>
           {COLORWAY_STATUS_LABEL[product.status || ''] || 'unknown'}
         </Text>
       </td>
-      <td className='border border-text p-2'>
+      <td className='border border-textColor p-2'>
         <Text>{`${product.prices?.[1].price?.value} ${product.prices?.[1].currency}`}</Text>
       </td>
-      <td className='border border-text p-2'>
+      <td className='border border-textColor p-2'>
         <Text>{`${product.display?.merchandising?.salePercentage?.value} %`}</Text>
       </td>
-      <td className='border border-text p-2'>
+      <td className='border border-textColor p-2'>
         <Text>{getCategoryName(product.display?.merchandising?.topCategoryId)}</Text>
       </td>
       {isFeaturedProducts && (
-        <td className='border border-text'>
+        <td className='border border-textColor'>
           <Close size='sm' onClick={() => handleDelete(index)} aria-label='delete' />
         </td>
       )}
@@ -176,11 +176,11 @@ export const HeroProductTable: FC<
 
   return (
     <div className='overflow-x-auto'>
-      <table className='w-full border-collapse border border-text'>
+      <table className='w-full border-collapse border border-textColor'>
         <thead>
-          <tr className='bg-bgColor border-b border-text'>
+          <tr className='bg-bgColor border-b border-textColor'>
             {columnLabels.map((label) => (
-              <th key={label} className='border border-text p-2 text-center'>
+              <th key={label} className='border border-textColor p-2 text-center'>
                 <Text variant='uppercase'>{label}</Text>
               </th>
             ))}
@@ -204,7 +204,7 @@ export const HeroProductTable: FC<
                       <tr
                         ref={setNodeRef}
                         style={style}
-                        className='border-b border-text hover:bg-bgColor/50 text-center'
+                        className='border-b border-textColor hover:bg-bgColor/50 text-center'
                       >
                         {renderCells(product, index, dragHandleProps)}
                       </tr>
@@ -217,7 +217,10 @@ export const HeroProductTable: FC<
         ) : (
           <tbody>
             {data.map((product, index) => (
-              <tr key={product.id} className='border-b border-text hover:bg-bgColor/50 text-center'>
+              <tr
+                key={product.id}
+                className='border-b border-textColor hover:bg-bgColor/50 text-center'
+              >
                 {renderCells(product, index)}
               </tr>
             ))}

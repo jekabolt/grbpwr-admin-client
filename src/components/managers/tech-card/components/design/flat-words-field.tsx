@@ -82,7 +82,7 @@ export function FlatWordsField({
           data-flat-words-class={classLine}
           title='follows the card’s category'
           className={cn(
-            'pointer-events-none absolute left-px right-px top-px truncate px-[7px] pt-[3px] text-textBaseSize leading-[18px]',
+            'pointer-events-none absolute left-px right-px top-px truncate px-2 pt-1 text-textBaseSize leading-4.5',
             classLine ? 'text-textColor' : 'text-labelColor',
           )}
         >
@@ -101,14 +101,14 @@ export function FlatWordsField({
           rows={2}
           maxLength={FLAT_WORDS_MAX}
           placeholder={speaks ? 'your own lines, sent as typed' : ''}
-          style={{ paddingTop: 21, paddingBottom: 22 }}
+          className='py-6'
         />
         <Text
           size='nano'
           variant='label'
           component='span'
           data-flat-words-count={value.length}
-          className='pointer-events-none absolute bottom-[6px] right-[10px] tabular-nums'
+          className='pointer-events-none absolute bottom-1.5 right-2.5 tabular-nums'
         >
           {value.length} / {FLAT_WORDS_MAX}
         </Text>

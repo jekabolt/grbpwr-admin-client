@@ -217,7 +217,8 @@ function SignoffSectionCard({
     >
       <div className='flex flex-wrap items-center gap-1.5'>
         <Button
-          variant='surface'
+          variant='underline'
+          size='xs'
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
           className='flex items-center'

@@ -99,7 +99,7 @@ export function StockHistory({ productId, sizes = [] }: Props) {
               )}
             </div>
           </div>
-          <div className='shrink-0 lg:w-[380px]'>
+          <div className='shrink-0 lg:w-95'>
             <StockTrendChart
               changes={changes}
               productId={productId}

@@ -90,12 +90,12 @@ export function MarkerPicker({
       onOpenChange={setOpen}
       noTail
       title='section marker'
-      className='w-[300px]'
+      className='w-75'
       triggerProps={{
         disabled,
         'aria-label': 'select a marker',
         className: cn(
-          'flex w-[200px] items-center gap-2 border bg-bgColor px-[7px] py-[3px] text-left',
+          'flex w-50 items-center gap-2 border bg-bgColor px-2 py-1 text-left',
           // Секция без раскладки не сохранится — поле краснеет сразу, а не после отказа сервера.
           selected ? 'border-borderColor' : 'border-error',
         ),
@@ -123,7 +123,7 @@ export function MarkerPicker({
           Chip, кликабельного токена, а не строки списка). */}
       <div role='listbox' aria-label='section marker' className='-mx-2 -my-1.5'>
         {runMarkers.length === 0 ? (
-          <div className='px-2 py-2.5'>
+          <div className='px-2 py-stack'>
             <Text size='micro' variant='label'>
               this run has no cutting markers yet
             </Text>

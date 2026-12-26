@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
-import { Button, Text } from 'ui';
-import { cn } from 'lib/utility';
+import { Text, ViewSwitch } from 'ui';
+
 import { CatalogTab } from './components/catalog-tab';
 import { StockTab } from './components/stock-tab';
 import { MovementsTab } from './components/movements-tab';
@@ -17,7 +17,7 @@ const TABS: { id: Tab; label: string }[] = [
 // URL (?tab=) so a filtered stock/movements view is a shareable link (R-1).
 export function Materials() {
   const [params, setParams] = useSearchParams();
-  const tab = (params.get('tab') as Tab) || 'catalog';
+  const tab = TABS.find((item) => item.id === params.get('tab'))?.id ?? 'catalog';
 
   const select = (id: Tab) => {
     // Clicking the already-active tab is a no-op — running the reset would wipe
@@ -38,28 +38,20 @@ export function Materials() {
   };
 
   return (
-    <div className='flex flex-col gap-6 pb-16'>
-      <div className='-mx-2.5 flex flex-wrap items-center justify-between gap-3 border-b border-borderColor bg-bgColor px-2.5 py-3'>
+    <div className='flex flex-col gap-gutter pb-16'>
+      <div className='-mx-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-borderColor bg-bgColor px-stack py-2'>
         <Text variant='uppercase' size='large'>
           materials
         </Text>
       </div>
 
-      <div className='flex items-center gap-4 border-b border-borderColor'>
-        {TABS.map((t) => (
-          <Button
-            variant='surface'
-            key={t.id}
-            onClick={() => select(t.id)}
-            className={cn(
-              'border-b-2 px-1 pb-2 text-textBaseSize uppercase transition-colors',
-              tab === t.id ? 'border-textColor' : 'border-transparent hover:opacity-70',
-            )}
-          >
-            {t.label}
-          </Button>
-        ))}
-      </div>
+      <ViewSwitch
+        label='materials view'
+        value={tab}
+        options={TABS.map(({ id, label }) => ({ value: id, label }))}
+        onChange={select}
+        className='max-w-full flex-wrap self-start'
+      />
 
       {tab === 'stock' ? <StockTab /> : tab === 'movements' ? <MovementsTab /> : <CatalogTab />}
     </div>

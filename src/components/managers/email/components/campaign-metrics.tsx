@@ -49,7 +49,7 @@ function VariantComparison({
     <div className='space-y-2'>
       <GroupLabel>A/B variant comparison</GroupLabel>
       <div className='overflow-x-auto'>
-        <table className='w-full min-w-[560px] border-collapse text-left'>
+        <table className='w-full min-w-140 border-collapse text-left'>
           <thead>
             <tr className='border-b border-borderColor'>
               {['variant', 'sent', 'delivered', 'open', 'click', 'bounce'].map((h) => (

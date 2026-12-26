@@ -68,7 +68,7 @@ function Face({ url }: { url: string }): JSX.Element | null {
       src={url}
       alt=''
       loading='lazy'
-      className='h-[18px] w-[14px] shrink-0 border border-borderColor object-cover'
+      className='h-4.5 w-3.5 shrink-0 border border-borderColor object-cover'
     />
   );
 }
@@ -128,7 +128,7 @@ export function ModelPhotoPicker({
   return (
     <div className='flex flex-col gap-4' data-model-photo-picker={modelId}>
       <FieldRow label='Profile' className='py-2'>
-        <div className='ml-auto w-[280px] max-w-full'>
+        <div className='ml-auto w-70 max-w-full'>
           <Select
             name='playground-model-profile'
             value={modelId > 0 ? String(modelId) : undefined}
@@ -163,7 +163,7 @@ export function ModelPhotoPicker({
             </Text>
           ) : (
             <div
-              className='flex flex-wrap items-start gap-2.5'
+              className='flex flex-wrap items-start gap-stack'
               role='group'
               aria-label={`photos of ${chosen ? modelName(chosen) : `model ${modelId}`}`}
             >
@@ -174,7 +174,7 @@ export function ModelPhotoPicker({
                   if (!on) onChange({ modelId, photo: m });
                 };
                 return (
-                  <div key={id} className='w-[88px] shrink-0' data-model-photo={id}>
+                  <div key={id} className='w-22 shrink-0' data-model-photo={id}>
                     <PictureTile
                       url={mediaThumb(m)}
                       alt={`photo ${i + 1} of this model`}

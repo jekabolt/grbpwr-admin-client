@@ -210,7 +210,7 @@ function ShapeDimensions({
   return (
     <form
       aria-label={`${label[mode]} dimensions`}
-      className='absolute z-20 flex max-w-[calc(100%-16px)] flex-wrap items-center gap-2 border border-borderColor bg-bgColor p-2 text-micro'
+      className='absolute z-20 flex max-w-[calc(100%-var(--spacing)*4)] flex-wrap items-center gap-2 border border-borderColor bg-bgColor p-2 text-micro'
       style={{
         left: `clamp(8px, ${left + 10}px, max(8px, calc(100% - ${circle ? 205 : 300}px)))`,
         top: `clamp(8px, ${top + 10}px, max(8px, calc(100% - 122px)))`,

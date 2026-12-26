@@ -743,7 +743,7 @@ export function ReleasesField({
           as “released”.
         </Text>
       ) : (
-        <div className='grid grid-cols-1 gap-2.5 sm:grid-cols-[140px_1fr]'>
+        <div className='grid grid-cols-1 gap-stack sm:grid-cols-[9rem_minmax(0,1fr)]'>
           <div className='border border-borderColor'>
             {releases.map((r) => {
               const active = r.id != null && r.id === selected?.id;

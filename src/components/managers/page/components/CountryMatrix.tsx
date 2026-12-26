@@ -5,7 +5,7 @@ import type {
   GeographySection,
 } from 'api/proto-http/admin';
 import { FC, ReactNode, useState } from 'react';
-import { Button, Text, EmptyCell } from 'ui';
+import { Text, EmptyCell, ViewSwitch } from 'ui';
 import { countryDisplay, UNMATCHED_COUNTRY } from '../countries';
 import { formatCurrency, formatNumber, parseDecimal } from '../utils';
 
@@ -303,20 +303,13 @@ export const CountryMatrix: FC<CountryMatrixProps> = ({ geography, canReadCostin
       <div className='flex flex-wrap items-center justify-between gap-2'>
         <h3 className='text-textBaseSize font-bold uppercase'>Countries</h3>
         {views.length > 1 && (
-          <div className='flex border border-borderColor'>
-            {views.map((v) => (
-              <Button
-                variant='surface'
-                key={v}
-                onClick={() => setActive(v)}
-                className={`px-3 py-1.5 text-textBaseSize uppercase transition-colors ${
-                  v === view ? 'bg-textColor text-bgColor' : 'text-labelColor hover:text-textColor'
-                }`}
-              >
-                {VIEW_LABEL[v]}
-              </Button>
-            ))}
-          </div>
+          <ViewSwitch
+            label='country metrics'
+            value={view}
+            options={views.map((v) => ({ value: v, label: VIEW_LABEL[v] }))}
+            onChange={setActive}
+            className='max-w-full flex-wrap self-start'
+          />
         )}
       </div>
 

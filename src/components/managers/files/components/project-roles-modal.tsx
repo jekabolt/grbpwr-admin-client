@@ -290,7 +290,7 @@ export function ProjectRolesModal({
                 value={newRole}
                 disabled={!writable}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setNewRole(e.target.value)}
-                className='w-[220px]'
+                className='w-55'
                 placeholder='new role'
                 aria-label='new role'
                 title='new role'
@@ -345,7 +345,7 @@ export function ProjectRolesModal({
               onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                 setEditRoleOrder(e.target.value)
               }
-              className='w-[120px]'
+              className='w-30'
             />
           </div>
           <Text size='micro' variant='label'>

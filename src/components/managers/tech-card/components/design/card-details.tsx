@@ -158,14 +158,14 @@ function isFilled(key: MetaField, v: unknown): boolean {
 /**
  * Six tracks, 16px between columns, 10px between rows — the prototype's `.cardgrid`.
  *
- * `[&_label]:min-h-[19px]` is the prototype's «rowline:first-child{min-height:19px}» — ОДНА высота
+ * `[&_label]:min-h-5` is the prototype's «rowline:first-child{min-height:19px}» — ОДНА высота
  * строки подписи на весь блок, чтобы два поля одного ряда начинались на одной линии независимо от
  * того, что стоит в подписи (у части полей это не голый текст, а подпись с органом справа). Правило
  * висит на сетке, а не на каждом поле, потому что половина полей рисует подпись внутри примитива
  * (`FormLabel`), которым этот файл не владеет.
  */
 const GRID =
-  'grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-6 [&_label]:flex [&_label]:min-h-[19px] [&_label]:items-center';
+  'grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-6 [&_label]:flex [&_label]:min-h-5 [&_label]:items-center';
 const W3 = 'min-w-0 sm:col-span-3';
 const W2 = 'min-w-0 sm:col-span-2';
 
@@ -1023,7 +1023,7 @@ export function CardDetails({
         <GroupLabel flush className={GROUP_GAP}>
           base model &amp; sample size
         </GroupLabel>
-        <div className='[&_label]:flex [&_label]:min-h-[19px] [&_label]:items-center'>
+        <div className='[&_label]:flex [&_label]:min-h-5 [&_label]:items-center'>
           <BaseModelFields />
         </div>
       </div>
@@ -1034,7 +1034,7 @@ export function CardDetails({
           the tiles on the right — so the rows space out to the tiles, and never squeeze. */}
       <div className='flex min-w-0 flex-col gap-gutter lg:flex-row lg:items-stretch'>
         <div
-          className={cn('flex min-w-0 flex-col', isAux ? 'flex-1' : 'lg:w-[420px] lg:shrink-0')}
+          className={cn('flex min-w-0 flex-col', isAux ? 'flex-1' : 'lg:w-105 lg:shrink-0')}
           data-card-group='roles'
         >
           {/* БЕЗ СЧЁТЧИКА. Владелец (r3 п.2): «RESPONSIBLE ROLES „2 OF 4 ROLES“ не нужно, и так

@@ -137,7 +137,9 @@ export const ProductCharts: FC<ProductChartsProps> = ({ metrics }) => {
     const share = typeof idx === 'number' ? categoryData[idx]?.sharePct : undefined;
     const label = items[0]?.name ?? '';
     const shareLine =
-      share != null && share > 0 ? ` <span style="color:#666">· ${share.toFixed(0)}%</span>` : '';
+      share != null && share > 0
+        ? ` <span style="color:var(--color-labelColor)">· ${share.toFixed(0)}%</span>`
+        : '';
     return `<div style="font-size:11px;line-height:1.6">${label}<br/><b>${formatCurrency(
       Number(items[0]?.value ?? 0),
     )}</b>${shareLine}</div>`;

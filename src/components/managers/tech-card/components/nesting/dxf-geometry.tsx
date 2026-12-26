@@ -463,7 +463,7 @@ export const PieceShape = memo(function PieceShape({
       ) : (
         <polygon
           points={points}
-          fill='#f2f2f2'
+          fill='var(--color-pageBg)'
           stroke='#111111'
           strokeWidth={box.w / 120 || 0.01}
           strokeLinejoin='round'

@@ -99,7 +99,7 @@ export function ClothIsRow({
           >
             <span className='uppercase'>weight</span> g/m²
           </Text>
-          <div className='w-[84px] shrink-0'>
+          <div className='w-21 shrink-0'>
             <Input
               name='design-cloth-weight'
               data-cloth-weight

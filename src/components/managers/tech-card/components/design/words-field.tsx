@@ -96,7 +96,7 @@ export function WordsField({
           ⚠ ЧИСЛО — СЫРАЯ ДЛИНА, А НЕ ОБРЕЗАННАЯ: режет `maxLength` по сырой длине.
           ⚠ `pointer-events: none` НЕСУЩИЙ, и кнопка его ОТМЕНЯЕТ для себя: угол лежит НАД полем, и
           клик в него мимо кнопки обязан ставить каретку. Полка под угол — нижний отступ поля
-          (30px, инлайном: класса такого роста в собранном CSS может не быть). */}
+          с учётом высоты кнопки на таче. */}
       <div className='relative'>
         <Textarea
           {...textarea}
@@ -107,22 +107,13 @@ export function WordsField({
           maxLength={WORDS_MAX}
           placeholder={placeholder}
           aria-label={label}
-          style={{ paddingBottom: 30 }}
-          className='resize-y'
+          className='resize-y pb-8 [@media(pointer:coarse)]:pb-14'
         />
         <div
           data-words-corner=''
           /* `right: 16`, а не 6: в самом углу стоит ручка `resize-y` поля, и кнопка на ней
              закрывала бы её (замерено снимком стенда). */
-          style={{
-            position: 'absolute',
-            bottom: 6,
-            right: 16,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            pointerEvents: 'none',
-          }}
+          className='pointer-events-none absolute bottom-1.5 right-block flex items-center gap-2'
         >
           <Text
             size='nano'

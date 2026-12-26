@@ -15,7 +15,7 @@ export function Toolbar({
   return (
     <div
       className={cn(
-        'flex flex-wrap items-center gap-2 border border-borderColor px-2.5 py-2',
+        'flex min-w-0 flex-wrap items-center gap-2 border border-borderColor px-stack py-2',
         sticky ? 'bg-pageBg' : 'bg-bgColor',
         className,
       )}

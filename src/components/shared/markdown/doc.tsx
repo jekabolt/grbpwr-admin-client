@@ -384,7 +384,7 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
     if (token.startsWith('`')) {
       out.push(
         // Тинт кода — `pageBg`, единственный светлый фон палитры.
-        <code key={key} className='bg-pageBg px-[3px]'>
+        <code key={key} className='bg-pageBg px-1'>
           {token.slice(1, -1)}
         </code>,
       );
@@ -580,7 +580,7 @@ export function MarkdownDoc({ blocks, className }: { blocks: Block[]; className?
               <h2
                 key={key}
                 data-md-line={b.line}
-                className='mt-2.5 mb-1 border-b border-hairline pb-0.5 font-bold uppercase tracking-group'
+                className='mt-stack mb-1 border-b border-hairline pb-0.5 font-bold uppercase tracking-group'
               >
                 {inline(b.lines[0], key)}
               </h2>

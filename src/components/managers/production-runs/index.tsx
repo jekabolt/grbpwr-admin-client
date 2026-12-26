@@ -226,8 +226,8 @@ export function ProductionRuns() {
   };
 
   return (
-    <div className='flex flex-col gap-6 pb-16'>
-      <div className='-mx-2.5 flex flex-wrap items-center justify-between gap-3 border-b border-borderColor bg-bgColor px-2.5 py-3'>
+    <div className='flex flex-col gap-gutter pb-16'>
+      <div className='-mx-2.5 flex flex-wrap items-center justify-between gap-3 border-b border-borderColor bg-bgColor px-stack py-3'>
         <Text variant='uppercase' size='large'>
           production runs
         </Text>

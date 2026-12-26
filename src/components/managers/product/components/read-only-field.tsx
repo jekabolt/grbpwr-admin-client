@@ -38,17 +38,6 @@ export function ReadOnlyField({
   );
 }
 
-// A read-only chip — for a single derived value that reads better as a tile than a text row.
-export function ReadOnlyChip({ children }: { children: ReactNode }) {
-  return (
-    <span className='inline-flex items-center border border-borderColor px-2 py-0.5'>
-      <Text size='small' variant='uppercase' component='span'>
-        {children}
-      </Text>
-    </span>
-  );
-}
-
 // Turns the old dead "edit them on the tech card" hints into a real navigation target — the owning
 // style IS a tech card (same pattern <ProductCostSection/> uses for the cost-source card).
 export function TechCardLink({

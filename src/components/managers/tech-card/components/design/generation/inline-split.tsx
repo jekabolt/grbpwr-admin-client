@@ -211,7 +211,8 @@ export function InlineSplit({
         ) : (
           <SplitQuietActions cut={cut}>
             <Button
-              variant='surface'
+              variant='underline'
+              size='xs'
               className={SPLIT_QUIET}
               data-split-keep={pictureId}
               onClick={() => keepAsOnePicture(techCardId, pictureId)}

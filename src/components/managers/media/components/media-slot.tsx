@@ -354,6 +354,7 @@ export function MediaSlot({
       {onOpenViewer && (
         <Button
           variant='surface'
+          fixedGeometry
           aria-label={`view ${alt}`}
           onClick={onOpenViewer}
           className='absolute inset-0 cursor-zoom-in'

@@ -98,7 +98,7 @@ export function StockTable({ changes = [], isLoading, sizes = [] }: StockTablePr
             list.map((c) => (
               <tr
                 key={c.id}
-                className='group border-b border-text last:border-b-0 h-10 hover:bg-highlightColor/20 transition-colors'
+                className='group border-b border-textColor last:border-b-0 h-10 hover:bg-highlightColor/20 transition-colors'
               >
                 {COLUMNS.map((col) => (
                   <td

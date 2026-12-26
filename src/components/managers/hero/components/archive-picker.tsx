@@ -52,11 +52,11 @@ export function ArchivePicker({ open, onClose, onSave, selectedArchiveId }: Prop
   const columnLabels = ['select', 'id', 'thumbnail', 'tag', 'heading'];
 
   const content = error ? (
-    <div className='text-error p-4'>
+    <div className='text-error p-block'>
       Error loading archives: {error instanceof Error ? error.message : 'Unknown error'}
     </div>
   ) : isLoading ? (
-    <div className='p-4 text-center'>
+    <div className='p-block text-center'>
       <Text>Loading archives...</Text>
     </div>
   ) : (
@@ -72,7 +72,7 @@ export function ArchivePicker({ open, onClose, onSave, selectedArchiveId }: Prop
           className='max-w-xs lg:w-64'
         />
       </div>
-      <div className='overflow-auto w-full max-h-[min(70vh,500px)]'>
+      <div className='max-h-[min(70dvh,32rem)] w-full overflow-auto overscroll-contain'>
         <table className='w-full border-collapse border border-borderColor min-w-max'>
           <thead className='bg-borderColor h-10'>
             <tr className='border-b border-borderColor'>
@@ -112,7 +112,7 @@ export function ArchivePicker({ open, onClose, onSave, selectedArchiveId }: Prop
                           type='image'
                           pixelPreview={archive.thumbnail.media.pixelPreview}
                           blurhash={archive.thumbnail.media.blurhash}
-                          className='w-[100px] h-auto object-contain'
+                          className='w-25 h-auto object-contain'
                         />
                       )}
                     </td>

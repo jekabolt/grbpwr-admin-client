@@ -104,7 +104,7 @@ export function CompositionPicker({
       <div className='flex items-center gap-1.5'>
         {/* The value is composed in the dialog, never typed — so it is a read-only PLATE, not an
             input that merely refuses keystrokes. */}
-        <div className='min-h-[22px] min-w-0 flex-1 border border-borderColor bg-pageBg px-[7px] py-[3px]'>
+        <div className='min-h-5.5 min-w-0 flex-1 border border-borderColor bg-pageBg px-2 py-1'>
           <Text className={display ? 'truncate' : 'truncate text-borderColor'}>
             {display || <EmptyCell />}
           </Text>

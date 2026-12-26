@@ -27,7 +27,8 @@ function AcctLine({ row, onDrill }: { row: AcctBalanceSheetRow; onDrill: (c: str
     <TLine
       label={
         <Button
-          variant='surface'
+          variant='underline'
+          size='xs'
           className='text-left underline-offset-2 hover:underline'
           onClick={() => row.code && onDrill(row.code)}
         >

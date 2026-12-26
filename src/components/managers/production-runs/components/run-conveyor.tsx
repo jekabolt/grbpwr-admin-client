@@ -1,6 +1,6 @@
 import { common_ProductionRunStatus } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
-import { Button, Text } from 'ui';
+import { Button, Text, Pill } from 'ui';
 
 // The run conveyor: a production run is six phases long, and the detail page shows the one the
 // run is IN — the rest collapse to a line each. This module owns two things: WHERE the run is
@@ -364,16 +364,14 @@ export function StepGlyph({
 export function UnsavedBadge({ what, inverted }: { what: string[]; inverted?: boolean }) {
   const title = `unsaved: ${what.join(', ')}`;
   return (
-    <Text
-      size='nano'
-      tracking='label'
-      component='span'
-      className={cn('whitespace-nowrap uppercase', inverted ? 'text-bgColor' : 'text-warning')}
+    <Pill
+      tone='attention'
+      className={inverted ? 'border-bgColor text-bgColor' : undefined}
       title={title}
     >
-      <span aria-hidden>• unsaved</span>
+      <span aria-hidden>unsaved</span>
       <span className='sr-only'>{title}</span>
-    </Text>
+    </Pill>
   );
 }
 
@@ -463,7 +461,7 @@ export function RunConveyor({
             className={cn(
               'border-r border-b border-borderColor',
               open && 'bg-textColor',
-              !onSelect && 'px-2.5 py-2',
+              !onSelect && 'px-stack py-2',
             )}
           >
             {onSelect ? (
@@ -472,7 +470,7 @@ export function RunConveyor({
                 onClick={() => onSelect(s.id)}
                 aria-expanded={open}
                 aria-controls={panelId?.(s.id)}
-                className={cn('block w-full px-2.5 py-2 text-left')}
+                className={cn('block w-full px-stack py-2 text-left')}
               >
                 {body}
               </Button>

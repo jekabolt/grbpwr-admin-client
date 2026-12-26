@@ -136,7 +136,7 @@ export function GradeSizes({ ask, spec }: { ask: GradeAsk; spec: PieceSpec | und
               height={MINI}
               viewBox={`${cx - box / 2} ${cy - box / 2} ${box} ${box}`}
               aria-label={`size ${r.size}: ${r.at.length} ${gradeWord(ask, r.at.length)}`}
-              className={anyLit ? 'outline outline-1 outline-[#2323ff]' : undefined}
+              className={anyLit ? 'outline outline-1 outline-[var(--color-warning)]' : undefined}
             >
               {s && s.cut.length > 2 && (
                 <polygon
@@ -188,7 +188,7 @@ export function GradeSizes({ ask, spec }: { ask: GradeAsk; spec: PieceSpec | und
                 ),
               )}
             </svg>
-            <Text size='micro' component='span' className={anyLit ? 'text-[#2323ff]' : undefined}>
+            <Text size='micro' component='span' className={anyLit ? 'text-warning' : undefined}>
               {r.size} · {r.at.length}
             </Text>
           </span>

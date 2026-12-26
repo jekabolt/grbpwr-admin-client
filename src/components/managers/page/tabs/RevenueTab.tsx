@@ -68,7 +68,7 @@ const Delta: FC<{
         ? `${diff > 0 ? '+' : diff < 0 ? '−' : ''}${Math.abs(diff).toFixed(1)}pp`
         : formatNumberDelta(diff);
   return (
-    <Text variant='uppercase' className={`text-[10px] ${color}`}>
+    <Text variant='uppercase' className={`text-micro ${color}`}>
       {arrow}
       {text}
     </Text>
@@ -76,7 +76,7 @@ const Delta: FC<{
 };
 
 const Muted: FC<{ children: ReactNode }> = ({ children }) => (
-  <Text variant='uppercase' className='text-labelColor text-[10px]'>
+  <Text variant='uppercase' className='text-labelColor text-micro'>
     {children}
   </Text>
 );
@@ -220,7 +220,7 @@ export function RevenueTab({
       value: (
         <>
           {formatNumber(refundedCount)}{' '}
-          <span className='text-labelColor text-[11px]'>of {formatNumber(ordersN)}</span>
+          <span className='text-labelColor text-control'>of {formatNumber(ordersN)}</span>
         </>
       ),
       sub: showRates ? (
@@ -232,7 +232,7 @@ export function RevenueTab({
       value: (
         <>
           {formatNumber(cancelledCount)}{' '}
-          <span className='text-labelColor text-[11px]'>of {formatNumber(ordersN)}</span>
+          <span className='text-labelColor text-control'>of {formatNumber(ordersN)}</span>
         </>
       ),
       sub:
@@ -367,7 +367,7 @@ export function RevenueTab({
               </span>
             )}
           </summary>
-          <div className='space-y-6 p-4'>
+          <div className='space-y-6 p-block'>
             <DeliveryPanel delivery={delivery} />
             <div className='grid gap-4 md:grid-cols-2'>
               <TimeSeriesChart

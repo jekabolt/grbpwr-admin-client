@@ -81,7 +81,7 @@ export function DraftInput({
         }
       }}
       onBlur={d.commit}
-      className={cn(FIELD, 'min-h-[22px]')}
+      className={cn(FIELD, 'min-h-5.5')}
     />
   );
 }

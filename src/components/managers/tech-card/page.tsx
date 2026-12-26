@@ -92,7 +92,7 @@ export function TechCard() {
     // save instead of firing it themselves. Keyed by route id so navigating between two cards starts
     // clean — two cards must never share a staging queue. A card created here keeps its key (above).
     <TechCardStagingProvider key={mount.current.key}>
-      <div className='flex flex-col gap-6'>
+      <div className='flex flex-col gap-gutter'>
         <TechCardForm
           isEditMode={isEditMode}
           id={id}

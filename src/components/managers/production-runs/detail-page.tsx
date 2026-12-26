@@ -930,7 +930,7 @@ export function ProductionRunDetail() {
           between the band and the first panel — thirty-odd cells of chrome that pushed the thing
           an operator came to do below the fold. They are one ledger column now, and it stays in
           view while the panel beside it scrolls. */}
-          <div className='grid gap-6 lg:grid-cols-[1fr_250px]'>
+          <div className='grid gap-gutter lg:grid-cols-[minmax(0,1fr)_16rem]'>
             <div className='flex min-w-0 flex-col gap-6'>
               {/* The phases' panels: ONE keyed list, active phase first, everything else hidden. See
               mountedPanels — the list is what keeps a draft alive across a phase change, so

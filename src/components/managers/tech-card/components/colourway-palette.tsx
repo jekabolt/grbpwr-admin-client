@@ -328,7 +328,7 @@ export function ColourwayPaletteEditor({
       {/* ═══ ПЕРЕВОДЫ ИМЕНИ — СВЁРНУТЫ: нужны не каждому колорвею. Пусто = имя оператора. */}
       <div className='flex flex-col gap-1.5'>
         <Button
-          variant='surface'
+          size='xs'
           data-cw-i18n-toggle=''
           aria-expanded={i18nOpen}
           className='flex items-center gap-1.5 self-start text-left'

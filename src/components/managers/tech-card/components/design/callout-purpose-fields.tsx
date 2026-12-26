@@ -366,11 +366,7 @@ function OwnPicture({
     return (
       // Миниатюра и Close — одним куском: при переносе строки чипов они не расходятся.
       <span className='inline-flex items-center gap-1'>
-        <img
-          src={url}
-          alt=''
-          className='h-[18px] w-[18px] border border-borderColor object-contain'
-        />
+        <img src={url} alt='' className='h-4.5 w-4.5 border border-borderColor object-contain' />
         <Chip disabled={disabled} onClick={onClear} onRemove={onClear} title={clearTitle}>
           {label}
         </Chip>

@@ -470,11 +470,11 @@ export function SplitQuietActions({ cut, children }: { cut: SplitCut; children?:
   return (
     <span className='flex items-baseline gap-3'>
       {cut.mode === 'split' && (
-        <Button variant='surface' className={SPLIT_QUIET} onClick={cut.addSide}>
+        <Button variant='underline' size='xs' className={SPLIT_QUIET} onClick={cut.addSide}>
           + side
         </Button>
       )}
-      <Button variant='surface' className={SPLIT_QUIET} onClick={cut.reset}>
+      <Button variant='underline' size='xs' className={SPLIT_QUIET} onClick={cut.reset}>
         reset
       </Button>
       {children}

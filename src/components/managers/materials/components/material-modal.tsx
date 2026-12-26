@@ -789,7 +789,7 @@ export function MaterialModal({
       width='lg'
     >
       {/* matModal v2 — two panes at lg (inputs · live article preview), one column below lg. */}
-      <div className='flex w-full flex-col gap-3 lg:grid lg:grid-cols-[1fr_240px] lg:gap-3'>
+      <div className='flex w-full flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_16rem] lg:gap-block'>
         {/* ---- LEFT PANE — every input group kept as-is (identity, sourcing, attributes-by-
             class, composition, warehouse); disclosures, validation + submit payload unchanged.
             Only the image + the article/code affordance move to the preview pane on the right. */}
@@ -1201,7 +1201,7 @@ export function MaterialModal({
                   <Text variant='label' size='micro' tracking='label' className='uppercase'>
                     legacy value — read-only
                   </Text>
-                  <div className='overflow-x-auto whitespace-pre-wrap break-words border border-borderColor bg-pageBg px-[7px] py-[3px] text-micro text-labelColor'>
+                  <div className='overflow-x-auto whitespace-pre-wrap break-words border border-borderColor bg-pageBg px-2 py-1 text-micro text-labelColor'>
                     {d.otherAttrsRaw}
                   </div>
                 </div>

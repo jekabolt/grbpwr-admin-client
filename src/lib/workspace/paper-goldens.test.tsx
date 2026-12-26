@@ -60,11 +60,17 @@ beforeAll(() => {
   process.env.TZ = 'UTC';
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
-  Object.assign(globalThis, {
-    window: { location: { origin: 'https://admin.beta.grbpwr.com' } },
-  });
+  // The VAT case reloads the module graph with the session event listeners.
+  vi.stubGlobal(
+    'window',
+    Object.assign(new EventTarget(), {
+      location: { origin: 'https://admin.beta.grbpwr.com' },
+    }),
+  );
+  vi.stubGlobal('document', new EventTarget());
 });
 afterAll(() => {
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 

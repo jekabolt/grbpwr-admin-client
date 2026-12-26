@@ -79,7 +79,7 @@ export function RelatedTasks({
   return (
     <GenericPopover
       title='linked tasks'
-      className={cn('w-[260px]', className)}
+      className={cn('w-65', className)}
       triggerProps={{
         'aria-label': 'linked tasks',
         className:

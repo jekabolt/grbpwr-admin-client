@@ -37,14 +37,14 @@ import { effectiveCaps, kindDef, type AnnotationCapsKey } from './kinds';
 
 export const CALLOUT_COLOR_HEX: Record<string, string> = {
   red: '#d02b2b',
-  blue: '#2323ff',
-  green: '#0f7a34',
+  blue: 'var(--color-warning)',
+  green: 'var(--color-success)',
   orange: '#d97a00',
   // Белый — единственный цвет, читаемый на чёрной ткани, а чёрная ткань это половина снимков узла.
   // Он не теряется на светлом фоне, потому что БЕЛЫЙ ДВУХСЛОЕН ПО ОПРЕДЕЛЕНИЮ: под ним всегда
   // лежит чернильная подложка (см. `Stroke`), и на белой бумаге он печатается полой линией с
   // чёрными краями. Это не опция отрисовки, а идентичность цвета.
-  white: '#ffffff',
+  white: 'var(--color-bgColor)',
 };
 
 export const calloutInk = (color?: string) => (color && CALLOUT_COLOR_HEX[color]) || 'currentColor';
@@ -178,7 +178,7 @@ function Stroke({ d, color, width, dashed, halo, markerEnd, markerStart }: Strok
   const join = dashed ? 'miter' : 'round';
   const white = color === 'white';
   // Подложка у белого — ЧЕРНИЛЬНАЯ и безусловная; у прочих — белая и только на фото.
-  const under = white ? 'currentColor' : '#fff';
+  const under = white ? 'currentColor' : 'var(--color-bgColor)';
   const showUnder = white || halo;
   return (
     <>

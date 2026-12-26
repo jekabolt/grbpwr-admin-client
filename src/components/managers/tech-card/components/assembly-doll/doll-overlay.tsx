@@ -259,7 +259,7 @@ export default function DollOverlay({ open, onClose }: { open: boolean; onClose:
 
           {/* The modal never scrolls: on a phone the doll keeps 55 % of the screen and the
               measures scroll inside their own block below it. */}
-          <div className='flex min-h-0 flex-1 flex-col gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-[minmax(0,1fr)] lg:gap-gutter'>
+          <div className='flex min-h-0 flex-1 flex-col gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_min(40%,22rem)] lg:grid-rows-[minmax(0,1fr)] lg:gap-gutter'>
             <Section
               title='doll'
               action={

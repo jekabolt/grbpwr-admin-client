@@ -28,14 +28,14 @@ export default function Filter({
       {isOpen && (
         <div className='hidden lg:block'>
           <Overlay cover='screen' onClick={toggleModal} disablePointerEvents={false} />
-          <div className='fixed inset-y-2 right-2 z-30 w-[445px] border border-borderColor bg-bgColor p-2.5 text-textColor'>
+          <div className='fixed inset-y-2 right-2 z-30 w-md max-w-[calc(100%-1rem)] border border-borderColor bg-bgColor p-stack text-textColor'>
             <div className='flex h-full flex-col'>
               <div className='flex items-center justify-between'>
                 <Text variant='uppercase'>filter</Text>
                 <Close onClick={toggleModal} />
               </div>
-              <div className='min-h-0 flex-1 space-y-10 overflow-y-scroll overscroll-contain py-6 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_input]:min-h-11'>
-                <div className='space-y-6'>
+              <div className='min-h-0 flex-1 space-y-gutter overflow-y-auto overscroll-contain py-block [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_input]:min-h-11'>
+                <div className='space-y-stack'>
                   <Text variant='uppercase'>sort by</Text>
                   <Sort />
                 </div>
@@ -49,7 +49,7 @@ export default function Filter({
               <div className='flex items-center justify-end gap-2 bg-bgColor'>
                 <Button
                   className='w-1/2 uppercase'
-                  variant='main'
+                  variant='secondary'
                   size='lg'
                   onClick={handleClearAll}
                 >

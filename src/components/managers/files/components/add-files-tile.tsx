@@ -29,7 +29,7 @@ export function AddFilesTile({ label, onClick }: { label: string; onClick: () =>
           <Placeholder
             aspect='square'
             label='+'
-            className='w-full border-0 text-2xl leading-none'
+            className='w-full border-0 text-statBig leading-none'
           />
         }
       />

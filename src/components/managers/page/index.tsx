@@ -4,7 +4,7 @@ import { ROUTES, SECTION } from 'constants/routes';
 import { subDays } from 'date-fns';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Button, Section, SectionStack, Text, useDoneFlash } from 'ui';
+import { Button, Section, SectionStack, Text, useDoneFlash, ViewSwitch } from 'ui';
 import { BackendAlerts, DateRangePicker, PersistentKpiBar } from './components';
 import { AlertSettingsModal } from './components/alert-settings-modal';
 import { VatRatesModal } from './components/vat-rates-modal';
@@ -211,22 +211,13 @@ export function Analitic() {
       <BackendAlerts alerts={dashboard?.alerts} />
 
       <Section className='p-0'>
-        <nav className='flex gap-1 overflow-x-auto' aria-label='Metrics tabs'>
-          {TAB_IDS.map((tabId) => (
-            <Button
-              variant='surface'
-              key={tabId}
-              onClick={() => setActiveTab(tabId)}
-              className={`whitespace-nowrap border-b-2 px-4 py-3 text-textBaseSize font-medium transition-colors ${
-                activeTab === tabId
-                  ? 'border-textColor text-textColor'
-                  : 'border-transparent text-labelColor hover:text-textColor'
-              }`}
-            >
-              {TAB_LABELS[tabId]}
-            </Button>
-          ))}
-        </nav>
+        <ViewSwitch
+          label='Metrics tabs'
+          value={activeTab}
+          options={TAB_IDS.map((v) => ({ value: v, label: TAB_LABELS[v] }))}
+          onChange={setActiveTab}
+          className='max-w-full flex-wrap self-start'
+        />
       </Section>
 
       {isLoading && (

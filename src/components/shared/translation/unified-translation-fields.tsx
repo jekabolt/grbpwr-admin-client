@@ -324,7 +324,7 @@ export function UnifiedTranslationFields({ fieldPrefix, fields, editMode = true 
                   aria-label={name}
                   title={name}
                   className={cn(
-                    'w-full border leading-4 bg-transparent resize-none min-h-[100px] focus:outline-none p-2',
+                    'w-full border leading-4 bg-transparent resize-none min-h-25 focus:outline-none p-2',
                     errorMessage || over ? 'border-error' : 'border-borderColor',
                   )}
                   rows={field.rows || 4}

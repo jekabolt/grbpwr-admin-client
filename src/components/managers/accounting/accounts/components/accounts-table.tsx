@@ -65,7 +65,7 @@ export function AccountsTable({ accounts, canWrite, isLoading, onRename, onArchi
                   {a.isSystem ? (
                     <Tooltip
                       trigger={
-                        <Button variant='surface' className='cursor-help text-borderColor'>
+                        <Button size='xs' className='cursor-help text-borderColor'>
                           <Text variant='inactive'>managed</Text>
                         </Button>
                       }

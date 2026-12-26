@@ -156,7 +156,7 @@ export function useLocalBackWidth<Plan>(
             }} />
         </label>)}
       </div>
-      {warning && <p role='alert' className='text-errorColor'>{warning}</p>}
+      {warning && <p role='alert' className='text-error'>{warning}</p>}
       {support?.zone && <dl className='grid grid-cols-2 gap-1.5 tabular-nums' aria-label='Back measurements'>
         <div><dt className='text-labelColor'>Width at level</dt><dd data-local-width-measure=''>
           {mm(support.zone.section.width)}{preview?.value && <> {'\u2192'} <strong>{mm(preview.value.checked.width)}</strong></>}

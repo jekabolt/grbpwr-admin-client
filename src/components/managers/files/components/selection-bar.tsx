@@ -616,7 +616,7 @@ export function FilesSelectionBar({
           )}
 
           {selected.length > 0 && (
-            <div className='flex flex-wrap items-center gap-2.5 bg-textColor px-2.5 py-1.5 text-bgColor'>
+            <div className='flex flex-wrap items-center gap-stack bg-textColor px-stack py-1.5 text-bgColor'>
               <Text component='span' className='tabular-nums'>
                 selected {files(selected.length)}
               </Text>
@@ -689,7 +689,7 @@ export function FilesSelectionBar({
         closeOnConfirm={false}
         width='md'
       >
-        <div className='flex flex-col gap-2.5'>
+        <div className='flex flex-col gap-stack'>
           {/* ДВЕ ЗАПИСИ ЗА ОДНИМ НАЖАТИЕМ — СКАЗАНО ДО НАЖАТИЯ, а не в плашке после него. */}
           <Text>
             {sortScope === 'project'
@@ -750,7 +750,7 @@ export function FilesSelectionBar({
                 }
                 setNewTopic('');
               }}
-              className='max-w-[220px]'
+              className='max-w-55'
             />
             {/* ДОПИСЫВАЕТ, А НЕ ЗАМЕНЯЕТ, и это сказано прямо: выделение помнит темы на момент
                 клика, а чужая правка набора между кликом и отправкой при replace стёрлась бы. */}
@@ -784,7 +784,7 @@ export function FilesSelectionBar({
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                   setProjectQuery(e.target.value)
                 }
-                className='max-w-[220px]'
+                className='max-w-55'
               />
             )}
             {projects.length === 0 ? (

@@ -493,7 +493,8 @@ function LabDipRow({
 
   const link = (label: string, onClick: () => void) => (
     <Button
-      variant='surface'
+      variant='underline'
+      size='xs'
       disabled={!canEdit}
       onClick={onClick}
       className='cursor-pointer text-micro uppercase tracking-label text-labelColor underline-offset-2 hover:text-textColor hover:underline focus-visible:underline disabled:cursor-default disabled:no-underline disabled:opacity-50'
@@ -618,7 +619,7 @@ function LabDipRow({
                     autoFocus
                     aria-label='reject reason'
                     maxLength={1000}
-                    className='min-h-[22px] border border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize focus:border-textColor focus:outline-none'
+                    className='min-h-5.5 border border-borderColor bg-bgColor px-2 py-1 text-textBaseSize focus:border-textColor focus:outline-none'
                     value={other}
                     onChange={(e) => setOther(e.target.value)}
                     onKeyDown={(e) => {

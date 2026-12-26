@@ -4,9 +4,8 @@
 // ?tab=segments) lands here on the segments tab. Each tab renders the existing
 // full list screen (heading + "new" + cards), so there is no redundant chrome.
 
-import { cn } from 'lib/utility';
 import { useSearchParams } from 'react-router-dom';
-import { Button, Text } from 'ui';
+import { ViewSwitch } from 'ui';
 import { EmailCampaigns } from '.';
 import { EmailSegments } from './segments';
 
@@ -29,26 +28,14 @@ export function EmailManager() {
   };
 
   return (
-    <div className='flex flex-col gap-6'>
-      <div className='flex flex-wrap gap-1.5 border-b border-borderColor pb-3'>
-        {TABS.map((t) => (
-          <Button
-            variant='surface'
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={cn(
-              'border px-3 py-1.5 leading-none transition-colors',
-              tab === t.id
-                ? 'border-textColor bg-textColor text-bgColor'
-                : 'border-borderColor hover:bg-textColor hover:text-bgColor',
-            )}
-          >
-            <Text size='small' variant='uppercase' className={tab === t.id ? '!text-bgColor' : ''}>
-              {t.label}
-            </Text>
-          </Button>
-        ))}
-      </div>
+    <div className='flex flex-col gap-gutter'>
+      <ViewSwitch
+        label='email view'
+        value={tab}
+        options={TABS.map(({ id, label }) => ({ value: id, label }))}
+        onChange={setTab}
+        className='max-w-full flex-wrap self-start'
+      />
 
       {tab === 'campaigns' ? <EmailCampaigns /> : <EmailSegments />}
     </div>

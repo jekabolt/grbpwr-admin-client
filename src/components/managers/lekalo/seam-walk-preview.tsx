@@ -69,7 +69,7 @@ function SeamWalkSlider({ plan, position, onStep, highlightedStop, onHighlight }
           if (!notch) return null;
           const name = notchJumpLabel(stop, count);
           return (
-            <Button variant='surface' key={stop} type='button' className='seam-walk-mark seam-walk-tick'
+            <Button variant='surface' fixedGeometry key={stop} type='button' className='seam-walk-mark seam-walk-tick'
               style={{ left: (progress * 100) + '%' }} data-seam-walk-tick={stop}
               aria-label={name} title={name} aria-current={position === stop || undefined}
               data-walk-highlighted={highlightedStop === stop || undefined}

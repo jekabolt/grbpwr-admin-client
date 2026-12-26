@@ -409,7 +409,7 @@ export function PantonePicker({
         disabled,
         ...({ 'data-pantone-picker': name } as Record<string, string>),
       }}
-      className='w-[420px] max-w-[calc(100vw-1.5rem)]'
+      className='w-105 max-w-[calc(100vw-1.5rem)]'
       openElement={
         tile ? (
           <span className='flex w-full min-w-0 flex-col gap-1 text-left'>
@@ -443,7 +443,7 @@ export function PantonePicker({
           </span>
         ) : (
           <span
-            className={`inline-flex min-h-[22px] items-center gap-1.5 border border-borderColor bg-bgColor px-[7px] py-[3px] text-left ${
+            className={`inline-flex min-h-5.5 items-center gap-1.5 border border-borderColor bg-bgColor px-2 py-1 text-left ${
               fill ? 'w-full min-w-0' : ''
             } ${disabled ? 'text-borderColor' : 'hover:border-textColor'}`}
           >
@@ -476,7 +476,7 @@ export function PantonePicker({
           ⚠ ПОДЧЁРКИВАНИЯ В `calc` — НЕ ОПЕЧАТКА: в произвольном значении Tailwind пробел пишется
           как `_`, а без пробелов вокруг минуса `calc` невалиден и потолок молча не применяется.
           Первый заход именно так и промахнулся: сетка выросла на 5 326px и не листалась вовсе. */}
-      <div className='flex max-h-[calc(var(--popover-body-max)_-_12px)] min-h-0 flex-col gap-2.5'>
+      <div className='flex max-h-[calc(var(--popover-body-max)_-_var(--spacing)*3)] min-h-0 flex-col gap-stack'>
         <Input
           name={`pantone-search-${name}`}
           value={query}
@@ -505,7 +505,7 @@ export function PantonePicker({
           role='group'
           aria-label='shade'
           data-pantone-shades={name}
-          className='flex shrink-0 flex-wrap items-center gap-1.5'
+          className='flex shrink-0 flex-wrap items-center gap-1 [@media(pointer:coarse)]:flex-nowrap [@media(pointer:coarse)]:overflow-x-auto [@media(pointer:coarse)]:p-1'
         >
           <Button
             variant='surface'

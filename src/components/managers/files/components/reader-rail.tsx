@@ -39,7 +39,7 @@ export function ReaderRail({
   return (
     <div
       ref={railRef}
-      className='flex w-[100px] shrink-0 flex-col overflow-y-auto border border-borderColor bg-bgColor'
+      className='flex w-25 shrink-0 flex-col overflow-y-auto border border-borderColor bg-bgColor'
     >
       {Array.from({ length: numPages }, (_, i) => i + 1).map((n) => (
         <Button
@@ -149,7 +149,7 @@ function ReaderThumb({ doc, pageNumber }: { doc: PDFDocumentProxy; pageNumber: n
     //
     // Рамки НЕТ: рельс — уже блок со своей рамкой, а блок в блоке против DESIGN.md. Белый
     // лист миниатюры видно на серой подложке — той самой инверсией, на которой стоит система.
-    <div ref={holderRef} className='min-h-[96px] w-[76px] bg-pageBg'>
+    <div ref={holderRef} className='min-h-24 w-19 bg-pageBg'>
       <canvas ref={canvasRef} className='block w-full' />
     </div>
   );

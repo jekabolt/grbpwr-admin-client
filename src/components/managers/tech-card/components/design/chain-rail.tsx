@@ -66,7 +66,7 @@ import { countThreedResults } from './threed/media';
 /* The floor under which «fabric render» and the `optional` pill stop fitting. Below it the ROW
    scrolls inside the block (`overflow-x-auto` on the wrapper), the page never does. Focus is the
    system's 2px ink outline, drawn inside the cell so it is not clipped by the scrolling wrapper. */
-const CELL = 'flex min-w-[5.5rem] flex-1 flex-col gap-0.5 px-2.5 py-1.5 text-left';
+const CELL = 'flex min-w-[5.5rem] flex-1 flex-col gap-0.5 px-stack py-1.5 text-left';
 
 /**
  * `3 of 5 steps` — the header counter, PLAIN TEXT (owner, item 38: «в THE CHAIN у нас есть 5 OF 5
@@ -169,7 +169,7 @@ function StepCell({
   );
   if (!note || later) return button;
   return (
-    <Tooltip side='bottom' align='start' className='max-w-[320px] normal-case' trigger={button}>
+    <Tooltip side='bottom' align='start' className='max-w-80 normal-case' trigger={button}>
       {note}
     </Tooltip>
   );

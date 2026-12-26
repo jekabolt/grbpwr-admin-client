@@ -5,7 +5,7 @@ import { Close } from './close';
 import { HEADER_TEXT } from './section-header';
 
 const CHIP_PRESS =
-  'select-none press:translate-y-px ' +
+  'ui-hit justify-center select-none press:translate-y-px ' +
   'press:border-textColor ' +
   'press:bg-textColor ' +
   'press:text-bgColor';
@@ -16,7 +16,7 @@ const CHIP_PRESS =
  * `flex flex-wrap gap-1`.
  */
 const chipVariants = cva(
-  'inline-flex items-center gap-1 whitespace-nowrap border px-[7px] py-px text-micro uppercase tracking-pill transition-colors disabled:cursor-not-allowed',
+  'inline-flex items-center gap-1 whitespace-nowrap border px-2 py-px text-micro uppercase tracking-pill transition-colors disabled:cursor-not-allowed',
   {
     variants: {
       selected: {

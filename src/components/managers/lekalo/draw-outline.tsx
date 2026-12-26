@@ -216,7 +216,7 @@ export function useDrawPatternOutline(onSave: (piece: WorkspacePatternPiece) => 
     beginDimension,
     dimensionPanel: dimension && (
       <form aria-label='Pen segment dimensions'
-        className='absolute z-20 flex max-w-[calc(100%-16px)] flex-wrap items-end gap-2 border border-borderColor bg-bgColor p-2 text-micro'
+        className='absolute z-20 flex max-w-[calc(100%-var(--spacing)*4)] flex-wrap items-end gap-2 border border-borderColor bg-bgColor p-2 text-micro'
         style={{ left: `clamp(8px, ${dimension.left + 12}px, max(8px, calc(100% - 280px)))`,
           top: `clamp(8px, ${dimension.top + 16}px, max(8px, calc(100% - 112px)))` }}
         onKeyDown={(event) => {

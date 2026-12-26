@@ -8,9 +8,8 @@
 //                                            otherwise a tokenizer
 // Everything serializes to string[] — the backend parses the strings.
 
-import { cn } from 'lib/utility';
 import { useState } from 'react';
-import { Button, Close, Input, Select, Text } from 'ui';
+import { Button, Close, Input, Select, Text, Chip } from 'ui';
 import { arityForOperator, effectiveValueKind, FieldDef, Operator, ValueKind } from './catalog';
 
 const BOOL_ITEMS = [
@@ -119,7 +118,7 @@ function TokenInput({
   return (
     <div className='flex flex-col gap-1.5'>
       {values.length > 0 && (
-        <div className='flex flex-wrap gap-1.5'>
+        <div className='flex flex-wrap gap-1'>
           {values.map((v, i) => (
             <span
               key={`${v}-${i}`}
@@ -188,29 +187,21 @@ function EnumChips({
   disabled?: boolean;
 }) {
   return (
-    <div className='flex flex-wrap gap-1.5'>
+    <div className='flex flex-wrap gap-1'>
       {(fieldDef.options ?? []).map((opt) => {
         const active = values.includes(opt.value);
         return (
-          <Button
-            variant='surface'
+          <Chip
             key={opt.value}
+            selected={active}
+            pressed={active}
             disabled={disabled}
             onClick={() =>
               onChange(active ? values.filter((v) => v !== opt.value) : [...values, opt.value])
             }
-            className={cn(
-              'border px-2 py-1 leading-none transition-colors',
-              active
-                ? 'border-textColor bg-textColor text-bgColor'
-                : 'border-borderColor hover:bg-textColor hover:text-bgColor',
-              disabled && 'pointer-events-none opacity-60',
-            )}
           >
-            <Text size='small' variant='uppercase' className={active ? '!text-bgColor' : ''}>
-              {opt.label}
-            </Text>
-          </Button>
+            {opt.label}
+          </Chip>
         );
       })}
     </div>

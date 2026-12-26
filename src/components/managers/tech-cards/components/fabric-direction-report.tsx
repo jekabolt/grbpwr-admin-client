@@ -245,9 +245,9 @@ export function FabricDirectionReport() {
   const updatedAt = report.dataUpdatedAt ? new Date(report.dataUpdatedAt) : undefined;
 
   return (
-    <div className='flex flex-col gap-2.5'>
+    <div className='flex flex-col gap-stack'>
       <Toolbar>
-        <div className='min-w-[150px] flex-1'>
+        <div className='min-w-37.5 flex-1'>
           <Input
             name='fabric-direction-search'
             value={query}
@@ -359,7 +359,7 @@ export function FabricDirectionReport() {
 
           {visible.length === 0 ? (
             <div className='flex justify-center py-16'>
-              <Text variant='label' className='max-w-[420px] text-center uppercase'>
+              <Text variant='label' className='max-w-105 text-center uppercase'>
                 {query.trim()
                   ? `nothing in this list matches “${query.trim()}”`
                   : 'every card in this filter is answered — the rest are deferred above'}

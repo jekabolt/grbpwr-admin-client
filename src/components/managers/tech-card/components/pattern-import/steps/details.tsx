@@ -1812,7 +1812,7 @@ export function DetailsStep({
                     key={n?.displayName ?? ''}
                     defaultValue={n?.displayName ?? ''}
                     aria-label={`name of piece ${mark(sd)}`}
-                    className='h-[22px] min-w-0 flex-1'
+                    className='h-5.5 min-w-0 flex-1'
                     onBlur={(e: React.FocusEvent<HTMLInputElement>) => {
                       const v = e.currentTarget.value.trim();
                       if (v !== (n?.displayName ?? '')) setName(sd, { displayName: v });
@@ -2128,7 +2128,7 @@ export function DetailsStep({
                 key={n?.displayName ?? ''}
                 defaultValue={n?.displayName ?? ''}
                 aria-label={`name of piece ${mark(seed)}`}
-                className='h-[22px] w-28'
+                className='h-5.5 w-28'
                 onBlur={(e: React.FocusEvent<HTMLInputElement>) => {
                   const v = e.currentTarget.value.trim();
                   if (v !== (n?.displayName ?? '')) setName(seed, { displayName: v });
@@ -2493,7 +2493,7 @@ export function DetailsStep({
               }
               bodyClassName='p-0 flex flex-col'
             >
-              <div className='min-h-[480px] flex-1'>
+              <div className='min-h-120 flex-1'>
                 <SheetViewport key='review' bbox={reviewBox} focus={null}>
                   {({ unit }) => (
                     <>
@@ -2668,7 +2668,7 @@ export function DetailsStep({
                     {drawing && (
                       <div
                         data-testid='details-canvas-banner'
-                        className='pointer-events-none absolute inset-x-0 top-0 z-10 bg-warning/90 px-3 py-2 text-center text-[18px] leading-tight text-white'
+                        className='pointer-events-none absolute inset-x-0 top-0 z-10 bg-warning/90 px-3 py-2 text-center text-lg leading-tight text-bgColor'
                       >
                         {grainA ? 'now click the other end' : 'click one end of the grain'}
                       </div>
@@ -2723,7 +2723,7 @@ export function DetailsStep({
                         <>
                           <polygon
                             points={ptsAttr(selOuter)}
-                            fill='#f2f2f2'
+                            fill='var(--color-pageBg)'
                             stroke={SHEET_INK.ink}
                             strokeWidth={unit * 1.6}
                           />
@@ -3243,7 +3243,7 @@ function CodeCell({
         aria-invalid={!verdict.ok || undefined}
         aria-label='piece code'
         title={blocks || undefined}
-        className={explicitSave ? 'w-full uppercase' : 'h-[22px] w-20 uppercase'}
+        className={explicitSave ? 'w-full uppercase' : 'h-5.5 w-20 uppercase'}
         onClick={(e: React.MouseEvent) => e.stopPropagation()}
         onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
           setText(e.currentTarget.value.toUpperCase())

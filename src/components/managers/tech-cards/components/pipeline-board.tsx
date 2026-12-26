@@ -159,7 +159,7 @@ export function PipelineBoard() {
                     key={card.id}
                     card={card}
                     compact
-                    className='w-[110px] shrink-0 grow-0'
+                    className='w-27.5 shrink-0 grow-0'
                   />
                 ))}
                 {more > 0 && (

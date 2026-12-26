@@ -449,7 +449,7 @@ function SeamMatch({ review, compact = false }: { review: SeamReview; compact?: 
       className={
         'whitespace-nowrap ' +
         (compact ? '' : 'border border-current px-1.5 py-0.5 ') +
-        (review.matches ? 'text-[#136a37]' : 'text-[#854a10]')
+        (review.matches ? 'text-success' : 'text-labelColor')
       }
     >
       {review.matches ? 'Matches' : 'Check ease'}
@@ -479,7 +479,7 @@ export function CanvasSeamHint({
   return (
     <div
       data-canvas-seam-hint=''
-      className='pointer-events-none absolute z-10 w-56 border border-borderColor bg-bgColor p-2 text-micro shadow-sm'
+      className='pointer-events-none absolute z-10 w-56 border border-borderColor bg-bgColor p-2 text-micro '
       style={{
         left: `clamp(8px, ${anchor.x + 14}px, calc(100% - 14.5rem))`,
         top: `clamp(48px, ${anchor.y + 14}px, calc(100% - 11.5rem))`,
@@ -565,7 +565,7 @@ function AllowancePressSection({ value }: { value: AllowancePress }) {
   return (
     <span
       aria-hidden
-      className='relative block h-7 w-20 shrink-0 text-[9px] leading-none text-labelColor'
+      className='relative block h-7 w-20 shrink-0 text-nano leading-none text-labelColor'
     >
       <span className='absolute top-0 left-1'>A</span>
       <span className='absolute top-0 right-1'>B</span>

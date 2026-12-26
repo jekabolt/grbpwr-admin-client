@@ -81,7 +81,7 @@ function BrowserColumn({
       <GroupLabel flush className='px-1.5'>
         {title}
       </GroupLabel>
-      <div className='max-h-[240px] overflow-y-auto'>
+      <div className='max-h-60 overflow-y-auto'>
         {items.length === 0 ? (
           <Text size='micro' variant='label' className='px-1.5 py-0.5'>
             {empty}
@@ -243,9 +243,9 @@ export function CategoryBrowser() {
         noTail
         contentProps={{ align: 'start' }}
         triggerProps={{ className: 'flex w-full items-center' }}
-        className='w-[460px] max-w-[calc(100vw-1.5rem)]'
+        className='w-115 max-w-[calc(100vw-1.5rem)]'
         openElement={
-          <span className='flex min-h-[22px] w-full items-center gap-2 border border-borderColor bg-bgColor px-[7px] py-[3px] text-left hover:border-textColor'>
+          <span className='flex min-h-5.5 w-full items-center gap-2 border border-borderColor bg-bgColor px-2 py-1 text-left hover:border-textColor'>
             <span className='min-w-0 flex-1 truncate text-textBaseSize'>{triggerLabel}</span>
             <Text size='micro' variant='label' component='span' aria-hidden>
               ▾

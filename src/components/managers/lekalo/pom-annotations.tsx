@@ -409,7 +409,7 @@ function SurfaceEndpointHandle({ endpoint, onMove }: {
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   return (
-    <Button variant='surface'
+    <Button variant='surface' fixedGeometry
       data-pom-surface-endpoint={endpoint.id}
       aria-label={endpoint.label}
       aria-keyshortcuts='ArrowUp ArrowDown ArrowLeft ArrowRight'
@@ -461,7 +461,7 @@ function SurfaceEndpointHandle({ endpoint, onMove }: {
         onMove([left + width / 2 + delta[0] * step, top + height / 2 + delta[1] * step], true);
       }}
     >
-      <span className='pointer-events-none size-3 rounded-full border-2 border-highlightColor bg-white ring-1 ring-white group-hover/endpoint:bg-highlightColor group-active/endpoint:bg-highlightColor' />
+      <span className='pointer-events-none size-3 rounded-full border-2 border-highlightColor bg-bgColor ring-1 ring-bgColor group-hover/endpoint:bg-highlightColor group-active/endpoint:bg-highlightColor' />
     </Button>
   );
 }
@@ -527,20 +527,20 @@ export function SurfacePomMarks<T extends PomSurfaceEndpoint>({
         return (
           <div key={id} data-pom-projected={id} style={{ visibility: 'hidden' }}
             className={`group absolute -translate-x-1/2 -translate-y-1/2 ${active ? 'z-10' : ''}`}>
-            <Button variant='surface' data-pom-in-3d={id}
+            <Button variant='surface' fixedGeometry data-pom-in-3d={id}
               aria-label={`3D · ${pom.code} · ${pom.name}`} aria-pressed={active} title={pom.name}
               className={
-                'pointer-events-auto grid h-7 min-w-7 place-items-center whitespace-nowrap border-2 px-1 text-[12px] leading-none font-bold outline-offset-2 ' +
-                (callout ? 'rounded-[3px] ' : 'rounded-full ') +
-                (active ? 'border-white bg-highlightColor text-white ring-2 ring-highlightColor ' :
-                  'border-highlightColor bg-white text-highlightColor ring-1 ring-white ') +
-                'group-data-[pom-hidden-side]:border-dashed group-data-[pom-hidden-side]:bg-white group-data-[pom-hidden-side]:text-highlightColor'
+                'pointer-events-auto grid h-7 min-w-7 place-items-center whitespace-nowrap border-2 px-1 text-textBaseSize leading-none font-bold outline-offset-2 ' +
+                (callout ? 'rounded-none ' : 'rounded-full ') +
+                (active ? 'border-bgColor bg-highlightColor text-bgColor ring-2 ring-highlightColor ' :
+                  'border-highlightColor bg-bgColor text-highlightColor ring-1 ring-bgColor ') +
+                'group-data-[pom-hidden-side]:border-dashed group-data-[pom-hidden-side]:bg-bgColor group-data-[pom-hidden-side]:text-highlightColor'
               }
               onClick={() => onSelect(id)}>
               {pom.code}
             </Button>
             {active && (
-              <span className='absolute bottom-full left-1/2 mb-1.5 flex w-max max-w-32 -translate-x-1/2 flex-col items-center rounded-sm border border-white bg-textColor px-1.5 py-0.5 text-center text-micro text-bgColor [margin-left:var(--pom-caption-offset,0px)] group-data-[pom-caption-below]:top-full group-data-[pom-caption-below]:bottom-auto group-data-[pom-caption-below]:mt-1.5 group-data-[pom-caption-below]:mb-0'>
+              <span className='absolute bottom-full left-1/2 mb-1.5 flex w-max max-w-32 -translate-x-1/2 flex-col items-center  border border-bgColor bg-textColor px-1.5 py-0.5 text-center text-micro text-bgColor [margin-left:var(--pom-caption-offset,0)] group-data-[pom-caption-below]:top-full group-data-[pom-caption-below]:bottom-auto group-data-[pom-caption-below]:mt-1.5 group-data-[pom-caption-below]:mb-0'>
                 {value && <span>{value}</span>}
                 <span className='hidden group-data-[pom-hidden-side]:inline'>Reverse side</span>
                 {callout && <span className='line-clamp-2 group-data-[pom-hidden-side]:hidden'>{pom.name}</span>}

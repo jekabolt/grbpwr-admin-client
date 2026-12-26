@@ -105,7 +105,8 @@ export function ResidueStrip({
             </Text>
             {/* Кнопка, а не крестик в углу: жест разрушительный и должен называться словом. */}
             <Button
-              variant='surface'
+              variant='underline'
+              size='xs'
               onClick={() => onClear(r.field)}
               className='text-nano uppercase underline underline-offset-2 hover:no-underline'
             >

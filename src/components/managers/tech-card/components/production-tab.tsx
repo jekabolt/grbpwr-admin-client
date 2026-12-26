@@ -116,7 +116,7 @@ export function ProductionTab({
           </label>
           {/* Rows, not a second StatGrid: a StatGrid is its own surface and must not be nested in a
               block (DESIGN.md), and three dates comparing to each other read as a ledger anyway. */}
-          <div className='min-w-[280px] flex-1'>
+          <div className='min-w-70 flex-1'>
             <Row
               label='drop'
               // A past drop date on a shipped style is history, not an alarm — «просрочен» forever

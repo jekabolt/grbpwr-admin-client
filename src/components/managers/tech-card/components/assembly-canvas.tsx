@@ -1966,7 +1966,7 @@ export const AssemblyCanvas = forwardRef<CanvasHandle, AssemblyCanvasProps>(func
                 syncGestureToView(prev);
               }}
               title='reset to 100% (⌘0)'
-              className='min-w-[46px] tabular-nums'
+              className='min-w-11.5 tabular-nums'
             >
               {zoomPct}%
             </HudButton>

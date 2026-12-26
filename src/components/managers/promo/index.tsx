@@ -9,7 +9,7 @@ export const Promo: FC = () => {
   const promos = data?.pages.flatMap((page) => page.promoCodes as common_PromoCode[]) || [];
 
   return (
-    <div className='flex flex-col gap-10'>
+    <div className='flex flex-col gap-gutter'>
       {isLoading ? (
         <div className='flex justify-center py-20'>
           <Text variant='inactive' className='animate-pulse'>

@@ -73,7 +73,7 @@ export function HeroProductPicker({
           </Text>
         )}
         {selected.map((p, i) => (
-          <div key={p.id ?? i} className='relative w-20'>
+          <div key={p.id ?? i} className='relative w-20 [@media(pointer:coarse)]:w-24'>
             <Media
               src={p.display?.thumbnail?.media?.thumbnail?.mediaUrl || ''}
               alt='product'
@@ -89,9 +89,9 @@ export function HeroProductPicker({
               aria-label='remove product'
             />
             {!single && selected.length > 1 && (
-              <div className='absolute bottom-0 left-0 flex w-full justify-between'>
+              <div className='flex w-full justify-between'>
                 <Button
-                  variant='surface'
+                  size='xs'
                   onClick={() => moveAt(i, -1)}
                   disabled={i === 0}
                   className='bg-bgColor px-1 leading-none text-textColor disabled:opacity-30'
@@ -100,7 +100,7 @@ export function HeroProductPicker({
                   ‹
                 </Button>
                 <Button
-                  variant='surface'
+                  size='xs'
                   onClick={() => moveAt(i, 1)}
                   disabled={i === selected.length - 1}
                   className='bg-bgColor px-1 leading-none text-textColor disabled:opacity-30'

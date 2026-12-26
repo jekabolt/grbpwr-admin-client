@@ -38,7 +38,7 @@ export function FieldRow({
         variant='label'
         tracking='label'
         component='span'
-        className='w-[92px] shrink-0 uppercase'
+        className='w-23 shrink-0 uppercase'
       >
         {label}
       </Text>

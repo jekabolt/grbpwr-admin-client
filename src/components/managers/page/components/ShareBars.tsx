@@ -23,7 +23,7 @@ export const ShareBars: FC<{ rows: ShareBarRow[]; note?: ReactNode }> = ({ rows,
       {rows.map((r, i) => (
         <div
           key={i}
-          className='grid grid-cols-[minmax(84px,110px)_1fr_54px] items-center gap-3 py-1'
+          className='grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)_minmax(7ch,auto)] items-center gap-2 [overflow-wrap:anywhere] py-1'
         >
           <Text className='truncate text-textBaseSize font-bold'>{r.label}</Text>
           <div className='h-3 w-full bg-pageBg'>
@@ -38,7 +38,7 @@ export const ShareBars: FC<{ rows: ShareBarRow[]; note?: ReactNode }> = ({ rows,
         </div>
       ))}
       {note && (
-        <Text variant='uppercase' className='text-labelColor mt-1.5 block text-[10px]'>
+        <Text variant='uppercase' className='text-labelColor mt-1.5 block text-micro'>
           {note}
         </Text>
       )}

@@ -643,7 +643,7 @@ export function TechCardAssemblyPrint() {
                   inputMode='decimal'
                   aria-label={side === 'w' ? 'pdf width, mm' : 'pdf height, mm'}
                   title={`type the ${side === 'w' ? 'width' : 'height'} in mm — the other side follows the sheet's proportions, the whole sheet is scaled`}
-                  className='w-[76px] tabular-nums'
+                  className='w-19 tabular-nums'
                   disabled={!doc}
                   value={sideValue(side)}
                   onChange={(e: ChangeEvent<HTMLInputElement>) =>

@@ -638,7 +638,7 @@ function WarehouseList<Item extends { article: FinishMaterial }>({
                   onClick={() => onPick(item)}
                 >
                   <span className='min-w-0 break-words'>{finishMaterialLabel(item.article)}</span>
-                  <span className='shrink-0 text-mutedColor'>
+                  <span className='shrink-0 text-labelColor'>
                     {stock.isSuccess ? (onHand ?? '0') + ' in stock' : ''}
                   </span>
                 </Button>

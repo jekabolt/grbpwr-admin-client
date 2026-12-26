@@ -153,6 +153,7 @@ const RegionDoor = forwardRef<
   return (
     <Button
       variant='surface'
+      fixedGeometry
       ref={ref}
       data-region={r.line}
       data-region-key={r.key}

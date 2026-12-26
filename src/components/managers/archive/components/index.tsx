@@ -326,7 +326,7 @@ export function ArchiveForm({
         </Section>
 
         <div className='flex flex-col gap-gutter lg:flex-row lg:items-start'>
-          <div className='max-h-[50vh] shrink-0 overflow-y-auto lg:max-h-none lg:overflow-visible lg:sticky lg:top-20 lg:w-[240px]'>
+          <div className='max-h-[50vh] shrink-0 overflow-y-auto lg:max-h-none lg:overflow-visible lg:sticky lg:top-20 lg:w-60'>
             <BlockRail
               entityRefs={entityRefs}
               arrayHelpers={{ move }}
