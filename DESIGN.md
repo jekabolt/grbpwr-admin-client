@@ -576,7 +576,8 @@ Use `main` for a filled command and `secondary` for its outlined peer. For a sel
 command paired with an outlined alternative, preserve the selected state with `aria-pressed`
 and a filled treatment. Reserve `simpleReverse` for a flat action on a white surface and
 `underlineReverse` for a text action on a dark background. Use the existing link style in copy.
-A bordered command without a size has a floor of 32 px for a mouse and 44 px for touch.
+A bordered command without a size uses the panel inset and a minimum height of 32 px with a mouse.
+On touch, main and secondary in default, sm and lg have a minimum target of 44 × 44 px.
 Pick an explicit size by role for new commands. Check long text and active states at 320 px.
 
 Every peer in a row shares font, case, line height, vertical padding, border and baseline.
