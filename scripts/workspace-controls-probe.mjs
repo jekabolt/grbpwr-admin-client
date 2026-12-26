@@ -152,8 +152,8 @@ const { outputFiles } = await build({
           {[undefined, 'sm', 'lg'].map(size => (
             <div key={size || 'default'} data-command-pair="" className="flex gap-2">
               <Button variant="secondary" size={size}>cancel</Button>
-              <Button variant="main" size={size}>apply</Button>
-              <Button variant="main" size={size} loading>apply</Button>
+              <Button variant="main" size={size}>ok</Button>
+              <Button variant="main" size={size} loading>ok</Button>
             </div>
           ))}
           <Select name="custom-size" placeholder="custom size" items={[{value:'S',label:'S'}]}/>
@@ -591,6 +591,7 @@ for (const engine of [webkit, chromium]) {
       assert.equal(commands.length, 3);
       for (const [cancel, apply, loading] of commands) {
         assert.equal(cancel[1], apply[1]);
+        if (hasTouch) assert.ok(cancel[0] >= 44 && apply[0] >= 44, JSON.stringify(commands));
         assert.ok(apply[1] >= (hasTouch ? 44 : 32));
         assert.deepEqual(loading, [apply[0], apply[1], true]);
       }

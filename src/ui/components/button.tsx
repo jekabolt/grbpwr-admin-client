@@ -96,7 +96,12 @@ export const buttonVariants = cva('disabled:cursor-not-allowed block press:trans
     {
       variant: ['main', 'secondary'],
       size: 'default',
-      className: 'min-h-8 [@media(pointer:coarse)]:min-h-11',
+      className: 'min-h-8 px-2.5 py-1 [@media(pointer:coarse)]:min-h-11',
+    },
+    {
+      variant: ['main', 'secondary'],
+      size: ['default', 'sm', 'lg'],
+      className: '[@media(pointer:coarse)]:min-w-11',
     },
     {
       variant: 'main',
