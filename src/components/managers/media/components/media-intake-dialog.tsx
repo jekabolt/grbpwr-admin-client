@@ -647,3 +647,8 @@ export function MediaIntakeDialog({
     </ConfirmationModal>
   );
 }
+
+const KINDS = [
+  { value: 'media' as const, label: 'media' },
+  { value: 'file' as const, label: 'file' },
+];
