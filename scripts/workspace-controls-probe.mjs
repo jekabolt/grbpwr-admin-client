@@ -456,6 +456,7 @@ for (const engine of [webkit, chromium]) {
       const linked = p.getByLabel('linked tasks', { exact: true });
       const arrow = p.getByLabel('move attachment 2 earlier');
       await linked.waitFor();
+      assert.ok(await linked.evaluate((e) => e.offsetWidth <= e.firstElementChild.offsetWidth + 2));
       for (const control of [linked, arrow, p.getByRole('button', { name: 'filter' })]) {
         const { width: w, height: h, selection } = await control.evaluate((e) => ({
           width: e.offsetWidth,
@@ -463,8 +464,9 @@ for (const engine of [webkit, chromium]) {
           selection: getComputedStyle(e).userSelect || getComputedStyle(e).webkitUserSelect,
         }));
         assert.equal(selection, 'none');
-        if (hasTouch && (control === linked || control === arrow))
+        if (hasTouch && (control === linked || control === arrow)) {
           assert.ok(w >= 44 && h >= 44, JSON.stringify({ width, w, h }));
+        }
       }
       for (const field of [p.getByText('Copy this description'), p.getByLabel('editable')]) {
         assert.notEqual(await field.evaluate((e) => getComputedStyle(e).userSelect || getComputedStyle(e).webkitUserSelect), 'none');

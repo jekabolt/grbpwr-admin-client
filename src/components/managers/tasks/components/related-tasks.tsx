@@ -82,7 +82,8 @@ export function RelatedTasks({
       className={cn('w-[260px]', className)}
       triggerProps={{
         'aria-label': 'linked tasks',
-        className: 'flex min-h-11 select-none items-center sm:[@media(pointer:fine)]:min-h-0',
+        className:
+          'flex min-h-11 w-fit max-w-full select-none items-center sm:[@media(pointer:fine)]:min-h-0',
       }}
       openElement={
         <Pill tone={tasks.length ? 'ink' : 'mut'} className='hover:bg-textColor hover:text-bgColor'>
