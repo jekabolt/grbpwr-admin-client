@@ -1,4 +1,3 @@
-import * as DialogPrimitives from '@radix-ui/react-dialog';
 import {
   common_Material,
   common_MaterialConversion,
@@ -18,7 +17,18 @@ import {
 import { notify } from 'lib/stores/store';
 import { cn } from 'lib/utility';
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { AddDoor, Arrow, Button, Chip, ChipRow, Close, Input, Select, Text } from 'ui';
+import {
+  AddDoor,
+  Arrow,
+  Button,
+  Chip,
+  ChipRow,
+  Close,
+  ConfirmationModal,
+  Input,
+  Select,
+  Text,
+} from 'ui';
 import { decimalToInput, inputToDecimal, parseDecimalNumber, sanitizeDecimal } from 'utils/decimal';
 import { InvoiceDrop, useInvoiceUpload } from './invoice-drop';
 import { MaterialModal } from './material-modal';
@@ -82,8 +92,6 @@ function failed(target: MovementTarget, text: string, e: unknown, setFail: (v: s
   else notifyFailure(target.materialLabel.toUpperCase(), text, e, sentence);
 }
 
-// Shared raw-dialog shell (not ConfirmationModal, which auto-closes on confirm — a validation
-// error must keep the modal open). Mirrors receive-modal's chrome.
 function MovementDialog({
   open,
   onOpenChange,
@@ -110,38 +118,21 @@ function MovementDialog({
   children: ReactNode;
 }) {
   return (
-    <DialogPrimitives.Root open={open} onOpenChange={onOpenChange}>
-      <DialogPrimitives.Portal>
-        <DialogPrimitives.Overlay className='fixed inset-0 z-[var(--z-modal)] h-screen bg-overlay' />
-        <DialogPrimitives.Content className='fixed inset-x-2.5 top-1/2 z-50 flex max-h-[90vh] w-auto -translate-y-1/2 flex-col overflow-y-auto border border-borderColor bg-bgColor text-textColor lg:inset-x-auto lg:left-1/2 lg:w-[440px] lg:-translate-x-1/2'>
-          <div className='sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-borderColor bg-bgColor px-4 py-3'>
-            <DialogPrimitives.Title className='text-lg'>{title}</DialogPrimitives.Title>
-            <DialogPrimitives.Close asChild>
-              <Close />
-            </DialogPrimitives.Close>
-          </div>
-          <DialogPrimitives.Description className='sr-only'>{title}</DialogPrimitives.Description>
-          <div className='flex flex-col gap-3 p-4'>
-            {children}
-            <FailNote verb={failVerb} text={fail} />
-          </div>
-          <div className='sticky bottom-0 flex justify-end gap-2 border-t border-borderColor bg-bgColor px-4 py-3'>
-            <Button type='button' variant='secondary' size='lg' onClick={() => onOpenChange(false)}>
-              cancel
-            </Button>
-            <Button
-              type='button'
-              variant='main'
-              size='lg'
-              disabled={busy || blocked}
-              onClick={onSubmit}
-            >
-              {busy ? 'saving…' : submitLabel}
-            </Button>
-          </div>
-        </DialogPrimitives.Content>
-      </DialogPrimitives.Portal>
-    </DialogPrimitives.Root>
+    <ConfirmationModal
+      open={open}
+      onOpenChange={onOpenChange}
+      title={title}
+      onConfirm={onSubmit}
+      confirmLoading={busy}
+      confirmDisabled={blocked}
+      confirmLabel={submitLabel}
+      closeOnConfirm={false}
+    >
+      <div className='flex min-w-0 flex-col gap-2.5'>
+        {children}
+        <FailNote verb={failVerb} text={fail} />
+      </div>
+    </ConfirmationModal>
   );
 }
 

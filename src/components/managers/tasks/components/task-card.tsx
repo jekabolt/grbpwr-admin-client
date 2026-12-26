@@ -497,7 +497,7 @@ export function DraggableTask({
         // Keyboard focus (j/k, tab) in the brand blue — owner pick «b», mockup YWbkzzsx61TfiLdMWbp7TC.
         // `outline-solid`, not `outline`: tailwind-merge folds `outline` into the colour class and drops it,
         // and `outline-none` leaves the style at none — the ring never drew.
-        'outline-none',
+        'select-none outline-none',
         disabled ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing',
         held && 'invisible',
         held === 'gone' && '-mb-1.5 h-0 shrink-0 overflow-hidden',

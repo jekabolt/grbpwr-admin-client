@@ -1,11 +1,9 @@
-import * as DialogPrimitives from '@radix-ui/react-dialog';
-
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import useFilter from 'lib/useFilter';
-import { Button, Close, Text } from 'ui';
+import { Button, ConfirmationModal, Text } from 'ui';
 
 import Color from './color';
 import FilterOptionButtons from './filter-buttons';
@@ -58,53 +56,35 @@ export function MobileFilter() {
   };
 
   return (
-    <DialogPrimitives.Root open={open} onOpenChange={setOpen}>
-      <DialogPrimitives.Trigger asChild>
-        <Button className='uppercase'>filter +</Button>
-      </DialogPrimitives.Trigger>
-      <DialogPrimitives.Portal>
-        <DialogPrimitives.Overlay className='fixed inset-0 z-20 h-screen bg-overlay' />
-        <DialogPrimitives.Content className='fixed inset-x-2 bottom-2 top-2 z-50 border border-borderColor bg-bgColor p-2.5 text-textColor lg:hidden'>
-          <DialogPrimitives.Title className='sr-only'>mobile menu</DialogPrimitives.Title>
-          <div className='flex h-full flex-col justify-between'>
-            <DialogPrimitives.Close asChild>
-              <div className='flex items-center justify-between'>
-                <Text variant='uppercase'>filter</Text>
-                <Close />
-              </div>
-            </DialogPrimitives.Close>
-            <div className='h-full space-y-10 overflow-y-scroll pt-10'>
-              <div className='space-y-6'>
-                <Text variant='uppercase'>sort by</Text>
-                <Sort />
-              </div>
-              <PreorderSaleHidden />
-              <ShowLatestLimit />
-              <Gender />
-              <Color />
-              <FromTo />
-              <Collection />
-              <Sizes gender={gender} />
-            </div>
-            <div className='flex items-center justify-end gap-2 bg-bgColor'>
-              <Button
-                className='w-1/2 uppercase'
-                size='lg'
-                variant='simpleReverseWithBorder'
-                onClick={handleClearAll}
-                disabled={!hasActiveFilters}
-              >
-                clear all
-              </Button>
-              <DialogPrimitives.Close asChild>
-                <Button className='w-1/2 uppercase' size='lg' variant='main'>
-                  show
-                </Button>
-              </DialogPrimitives.Close>
-            </div>
-          </div>
-        </DialogPrimitives.Content>
-      </DialogPrimitives.Portal>
-    </DialogPrimitives.Root>
+    <ConfirmationModal
+      open={open}
+      onOpenChange={setOpen}
+      sheet
+      title='filter'
+      trigger={<Button className='min-h-11 uppercase'>filter +</Button>}
+      hideCancel
+      footerActions={
+        <Button size='sm' variant='secondary' onClick={handleClearAll} disabled={!hasActiveFilters}>
+          clear all
+        </Button>
+      }
+      onConfirm={() => setOpen(false)}
+      closeOnConfirm={false}
+      confirmLabel='show'
+    >
+      <div className='space-y-4'>
+        <div className='space-y-2.5'>
+          <Text variant='uppercase'>sort by</Text>
+          <Sort />
+        </div>
+        <PreorderSaleHidden />
+        <ShowLatestLimit />
+        <Gender />
+        <Color />
+        <FromTo />
+        <Collection />
+        <Sizes gender={gender} />
+      </div>
+    </ConfirmationModal>
   );
 }

@@ -1,4 +1,3 @@
-import * as DialogPrimitives from '@radix-ui/react-dialog';
 import {
   common_Material,
   common_ProductionRun,
@@ -10,14 +9,15 @@ import { useDictionary } from 'lib/providers/dictionary-provider';
 import { notify } from 'lib/stores/store';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
-import { Button, Close, DecimalField, EmptyCell, Row, Text } from 'ui';
+import { Button, ConfirmationModal, DecimalField, EmptyCell, Row, Text } from 'ui';
 import { decimalToInput } from 'utils/decimal';
 import { ulid } from 'utils/ulid';
 import { isVariantRun, materialLabel } from './aux-run-plan';
 import { FailNote, isRefusal, notifyFailure } from './feedback';
 import { receiptErrorMessage, usePostRunReceipt } from './useProductionRuns';
 
-const cell = 'w-full border border-borderColor bg-bgColor px-2 py-1.5 text-textBaseSize';
+const cell =
+  'min-h-8 w-full min-w-0 [@media(pointer:coarse)]:min-h-11 border border-borderColor bg-bgColor px-2 py-1.5 text-textBaseSize';
 
 type AuxReceiptDraft = {
   lines: { lineKey: string; outputVariantId: number; good: string; defect: string }[];
@@ -461,303 +461,282 @@ export function ReceiveModal({
   };
 
   return (
-    <DialogPrimitives.Root open={open} onOpenChange={onOpenChange}>
-      <DialogPrimitives.Portal>
-        <DialogPrimitives.Overlay className='fixed inset-0 z-[var(--z-modal)] h-screen bg-overlay' />
-        <DialogPrimitives.Content className='fixed inset-x-2.5 top-1/2 z-50 flex max-h-[90vh] w-auto -translate-y-1/2 flex-col overflow-y-auto border border-borderColor bg-bgColor text-textColor lg:inset-x-auto lg:left-1/2 lg:w-[520px] lg:-translate-x-1/2'>
-          <div className='sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-borderColor bg-bgColor px-4 py-3'>
-            <DialogPrimitives.Title className='text-lg uppercase'>
-              receive PR-{run?.id}
-            </DialogPrimitives.Title>
-            <DialogPrimitives.Close asChild>
-              <Close />
-            </DialogPrimitives.Close>
+    <ConfirmationModal
+      open={open}
+      onOpenChange={onOpenChange}
+      description="Count the GOOD units and the defective ones per line, then post the good ones as stock into each line's product. Defects are NOT written off the materials a second time — the fabric is already in the run's cost; scrap is settled by accounting when the series closes, seconds go into B-stock of the same model."
+      title={'receive PR-' + (run?.id ?? '')}
+      width='lg'
+      confirmLabel={isFinal ? 'receive' : 'receive the delivery'}
+      onConfirm={submit}
+      confirmDisabled={rows.length === 0}
+      confirmLoading={busy}
+      dock={
+        fail && (
+          <div className='max-h-[20dvh] overflow-y-auto px-2.5 pb-2.5'>
+            <FailNote verb='not received' text={fail} className='w-full' />
           </div>
-          <DialogPrimitives.Description className='sr-only'>
-            Count the GOOD units and the defective ones per line, then post the good ones as stock
-            into each line's product. Defects are NOT written off the materials a second time — the
-            fabric is already in the run's cost; scrap is settled by accounting when the series
-            closes, seconds go into B-stock of the same model.
-          </DialogPrimitives.Description>
+        )
+      }
+      closeOnConfirm={false}
+    >
+      <div className='flex flex-col gap-2.5 min-w-0'>
+        {rows.length === 0 ? (
+          <Text variant='inactive' size='small'>
+            no lines planned — plan quantities on the run page first
+          </Text>
+        ) : null}
 
-          <div className='flex flex-col gap-4 p-4'>
-            {rows.length === 0 ? (
-              <Text variant='inactive' size='small'>
-                no lines planned — plan quantities on the run page first
-              </Text>
-            ) : null}
-
-            {/* The two columns mean different things to the server and the old neutral headings
+        {/* The two columns mean different things to the server and the old neutral headings
                 («received» / «defect») invited the reading "received = everything that arrived,
                 of which N are bad". It is not: received_qty is what gets POSTED TO STOCK, and a
                 defect count entered on top of a received count that already included it inflates
                 the warehouse by exactly the defective units. Say so where the numbers are typed. */}
-            {rows.length > 0 ? (
-              <Text variant='inactive' size='small'>
-                “good received” — the units that go to the warehouse and on sale; this is exactly
-                the number posted to stock. “defect (won't go to stock)” — a separate counter, it is
-                NOT part of the good ones: the server computes the defect rate as defect / (good +
-                defect), and the cost of the defects is absorbed into the unit cost of the good
-                units.
-              </Text>
-            ) : null}
+        {rows.length > 0 ? (
+          <Text variant='inactive' size='small'>
+            “good received” — the units that go to the warehouse and on sale; this is exactly the
+            number posted to stock. “defect (won't go to stock)” — a separate counter, it is NOT
+            part of the good ones: the server computes the defect rate as defect / (good + defect),
+            and the cost of the defects is absorbed into the unit cost of the good units.
+          </Text>
+        ) : null}
 
-            {/* 0252: one row per colour. No size column and no disposition select — an aux line has
+        {/* 0252: one row per colour. No size column and no disposition select — an aux line has
                 no size, and its defects are scrap-only (seconds book B-grade stock of a PRODUCT,
                 which a material bucket has none of). Each colour's good units go into that colour's
                 own bucket; the server resolves which from the card's registry. */}
-            {variantMode ? (
-              <div className='flex flex-col gap-1'>
-                <Text size='small'>
-                  → each colour into its own bucket · booked into the material warehouse
-                </Text>
-                <div className='grid grid-cols-[1fr_auto_auto] items-center gap-2'>
-                  <Text variant='uppercase' size='small'>
-                    colour
-                  </Text>
-                  <Text variant='uppercase' size='small'>
-                    good received
-                  </Text>
-                  <Text variant='uppercase' size='small' title="won't go to stock">
-                    defect
-                  </Text>
-                  {variantRows.map(({ r, i }) => {
-                    const v = variantById.get(r.outputVariantId);
-                    const stray = r.outputVariantId === 0;
-                    const code = stray ? '! no colour' : v?.colorCode || `#${r.outputVariantId}`;
-                    return (
-                      <RowInputs
-                        // A keyless colourless row would otherwise key as 0 and collide.
-                        key={r.lineKey || `row-${i}`}
-                        label={code}
-                        swatchHex={stray ? undefined : hexByCode.get(v?.colorCode ?? '')}
-                        sub={
-                          stray
-                            ? 'planned before the colours were registered — re-plan this run per colour'
-                            : [v?.colorName, v?.materialName].filter(Boolean).join(' · ')
-                        }
-                        retired={v ? !v.active : false}
-                        planned={r.plannedQty}
-                        alreadyGood={r.alreadyGood}
-                        alreadyDefect={r.alreadyDefect}
-                        received={r.received}
-                        defect={r.defect}
-                        onReceived={(val) =>
-                          setRows((prev) => {
-                            const next = [...prev];
-                            next[i] = { ...next[i], received: val };
-                            return next;
-                          })
-                        }
-                        onDefect={(val) =>
-                          setRows((prev) => {
-                            const next = [...prev];
-                            next[i] = { ...next[i], defect: val };
-                            return next;
-                          })
-                        }
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-            ) : null}
-
-            {isAux && !variantMode && rows.length > 0 ? (
-              <div className='flex flex-col gap-1'>
-                <Text size='small'>
-                  → {auxDest || 'output material'}
-                  {auxUnit ? ` · ${auxUnit}` : ''} · booked into the material warehouse
-                </Text>
-                <div className='grid grid-cols-[1fr_auto_auto] items-center gap-2'>
-                  <Text variant='uppercase' size='small'>
-                    quantity
-                  </Text>
-                  <Text variant='uppercase' size='small'>
-                    good received
-                  </Text>
-                  <Text variant='uppercase' size='small' title="won't go to stock">
-                    defect
-                  </Text>
+        {variantMode ? (
+          <div className='flex flex-col gap-1'>
+            <Text size='small'>
+              → each colour into its own bucket · booked into the material warehouse
+            </Text>
+            <div className='grid grid-cols-[1fr_auto_auto] items-center gap-2'>
+              <Text variant='uppercase' size='small'>
+                colour
+              </Text>
+              <Text variant='uppercase' size='small'>
+                good received
+              </Text>
+              <Text variant='uppercase' size='small' title="won't go to stock">
+                defect
+              </Text>
+              {variantRows.map(({ r, i }) => {
+                const v = variantById.get(r.outputVariantId);
+                const stray = r.outputVariantId === 0;
+                const code = stray ? '! no colour' : v?.colorCode || `#${r.outputVariantId}`;
+                return (
                   <RowInputs
-                    label={auxUnit || 'units'}
-                    planned={rows[auxIdx]?.plannedQty ?? 0}
-                    received={rows[auxIdx]?.received ?? '0'}
-                    defect={rows[auxIdx]?.defect ?? '0'}
+                    // A keyless colourless row would otherwise key as 0 and collide.
+                    key={r.lineKey || `row-${i}`}
+                    label={code}
+                    swatchHex={stray ? undefined : hexByCode.get(v?.colorCode ?? '')}
+                    sub={
+                      stray
+                        ? 'planned before the colours were registered — re-plan this run per colour'
+                        : [v?.colorName, v?.materialName].filter(Boolean).join(' · ')
+                    }
+                    retired={v ? !v.active : false}
+                    planned={r.plannedQty}
+                    alreadyGood={r.alreadyGood}
+                    alreadyDefect={r.alreadyDefect}
+                    received={r.received}
+                    defect={r.defect}
+                    onReceived={(val) =>
+                      setRows((prev) => {
+                        const next = [...prev];
+                        next[i] = { ...next[i], received: val };
+                        return next;
+                      })
+                    }
+                    onDefect={(val) =>
+                      setRows((prev) => {
+                        const next = [...prev];
+                        next[i] = { ...next[i], defect: val };
+                        return next;
+                      })
+                    }
+                  />
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        {isAux && !variantMode && rows.length > 0 ? (
+          <div className='flex flex-col gap-1'>
+            <Text size='small'>
+              → {auxDest || 'output material'}
+              {auxUnit ? ` · ${auxUnit}` : ''} · booked into the material warehouse
+            </Text>
+            <div className='grid grid-cols-[1fr_auto_auto] items-center gap-2'>
+              <Text variant='uppercase' size='small'>
+                quantity
+              </Text>
+              <Text variant='uppercase' size='small'>
+                good received
+              </Text>
+              <Text variant='uppercase' size='small' title="won't go to stock">
+                defect
+              </Text>
+              <RowInputs
+                label={auxUnit || 'units'}
+                planned={rows[auxIdx]?.plannedQty ?? 0}
+                received={rows[auxIdx]?.received ?? '0'}
+                defect={rows[auxIdx]?.defect ?? '0'}
+                onReceived={(v) =>
+                  setRows((prev) => {
+                    const next = [...prev];
+                    next[auxIdx] = { ...next[auxIdx], received: v };
+                    return next;
+                  })
+                }
+                onDefect={(v) =>
+                  setRows((prev) => {
+                    const next = [...prev];
+                    next[auxIdx] = { ...next[auxIdx], defect: v };
+                    return next;
+                  })
+                }
+              />
+            </div>
+          </div>
+        ) : null}
+
+        {!isAux &&
+          groups.map((g) => (
+            <div key={g.productId} className='flex flex-col gap-1'>
+              <Text size='small'>
+                {g.productId ? `#${g.productId}` : '(unassigned — publish a product to book stock)'}
+              </Text>
+              <div className='grid grid-cols-[1fr_auto_auto_auto] items-center gap-2'>
+                <Text variant='uppercase' size='small'>
+                  size
+                </Text>
+                <Text variant='uppercase' size='small'>
+                  good received
+                </Text>
+                <Text variant='uppercase' size='small' title="won't go into A-stock">
+                  defect
+                </Text>
+                <Text
+                  variant='uppercase'
+                  size='small'
+                  title='scrap — written off by the accounting rule; seconds — B-stock of the same model (marked down, not on sale yet)'
+                >
+                  defect disposition
+                </Text>
+                {g.items.map(({ r, i }) => (
+                  <RowInputs
+                    key={`${r.productId}-${r.sizeId}`}
+                    label={String(findInDictionary(dictionary, r.sizeId, 'size') || r.sizeId)}
+                    planned={r.plannedQty}
+                    alreadyGood={r.alreadyGood}
+                    alreadyDefect={r.alreadyDefect}
+                    received={r.received}
+                    defect={r.defect}
                     onReceived={(v) =>
                       setRows((prev) => {
                         const next = [...prev];
-                        next[auxIdx] = { ...next[auxIdx], received: v };
+                        next[i] = { ...next[i], received: v };
                         return next;
                       })
                     }
                     onDefect={(v) =>
                       setRows((prev) => {
                         const next = [...prev];
-                        next[auxIdx] = { ...next[auxIdx], defect: v };
+                        next[i] = { ...next[i], defect: v };
+                        return next;
+                      })
+                    }
+                    disposition={r.disposition}
+                    canSeconds={!!r.productId && !!r.sizeId}
+                    onDisposition={(v) =>
+                      setRows((prev) => {
+                        const next = [...prev];
+                        next[i] = { ...next[i], disposition: v };
                         return next;
                       })
                     }
                   />
-                </div>
+                ))}
               </div>
-            ) : null}
+            </div>
+          ))}
 
-            {!isAux &&
-              groups.map((g) => (
-                <div key={g.productId} className='flex flex-col gap-1'>
-                  <Text size='small'>
-                    {g.productId
-                      ? `#${g.productId}`
-                      : '(unassigned — publish a product to book stock)'}
-                  </Text>
-                  <div className='grid grid-cols-[1fr_auto_auto_auto] items-center gap-2'>
-                    <Text variant='uppercase' size='small'>
-                      size
-                    </Text>
-                    <Text variant='uppercase' size='small'>
-                      good received
-                    </Text>
-                    <Text variant='uppercase' size='small' title="won't go into A-stock">
-                      defect
-                    </Text>
-                    <Text
-                      variant='uppercase'
-                      size='small'
-                      title='scrap — written off by the accounting rule; seconds — B-stock of the same model (marked down, not on sale yet)'
-                    >
-                      defect disposition
-                    </Text>
-                    {g.items.map(({ r, i }) => (
-                      <RowInputs
-                        key={`${r.productId}-${r.sizeId}`}
-                        label={String(findInDictionary(dictionary, r.sizeId, 'size') || r.sizeId)}
-                        planned={r.plannedQty}
-                        alreadyGood={r.alreadyGood}
-                        alreadyDefect={r.alreadyDefect}
-                        received={r.received}
-                        defect={r.defect}
-                        onReceived={(v) =>
-                          setRows((prev) => {
-                            const next = [...prev];
-                            next[i] = { ...next[i], received: v };
-                            return next;
-                          })
-                        }
-                        onDefect={(v) =>
-                          setRows((prev) => {
-                            const next = [...prev];
-                            next[i] = { ...next[i], defect: v };
-                            return next;
-                          })
-                        }
-                        disposition={r.disposition}
-                        canSeconds={!!r.productId && !!r.sizeId}
-                        onDisposition={(v) =>
-                          setRows((prev) => {
-                            const next = [...prev];
-                            next[i] = { ...next[i], disposition: v };
-                            return next;
-                          })
-                        }
-                      />
-                    ))}
-                  </div>
-                </div>
-              ))}
-
-            {/* Phase 5: partial vs final. Checked (default) = the Phase 4 semantics — this receipt
+        {/* Phase 5: partial vs final. Checked (default) = the Phase 4 semantics — this receipt
                 declares the run complete. Unchecked books this delivery and keeps the run open.
                 NOT offered on an auxiliary run: the server accepts only a final aux receipt
                 (ErrProductionRunAuxPartial), so the question has exactly one legal answer and
                 asking it could only produce a refusal after the counting was done. */}
-            {!isAux ? (
-              <label className='flex items-center gap-2 border-t border-borderColor pt-3'>
-                <input
-                  type='checkbox'
-                  checked={finalReceipt}
-                  onChange={(e) => setFinalReceipt(e.target.checked)}
-                />
-                <Text size='small'>
-                  final receipt — the run is declared fully received
-                  {finalReceipt && remainderAfterThis > 0
-                    ? ` (the remaining ${remainderAfterThis} pcs will be closed as undelivered)`
-                    : ''}
-                </Text>
-              </label>
-            ) : null}
-            {!isFinal ? (
-              <Text variant='inactive' size='small'>
-                partial receipt: this delivery is booked into stock and the run stays open — further
-                deliveries are received with the same button, and a final receipt closes the series.
-              </Text>
-            ) : null}
-
-            {!isAux && canWriteCosting && (
-              <label className='flex items-center gap-2 border-t border-borderColor pt-3'>
-                <input
-                  type='checkbox'
-                  checked={updateCostPrice}
-                  onChange={(e) => setUpdateCostPrice(e.target.checked)}
-                />
-                <Text size='small'>
-                  set each product’s cost_price from this run’s actual unit cost
-                  {run?.plannedUnitCost?.value
-                    ? ` (planned ${decimalToInput(run.plannedUnitCost)} ${run.plannedCurrency || ''})`
-                    : ''}
-                </Text>
-              </label>
-            )}
-
-            {!isAux && (
-              <label className='flex items-center gap-2 border-t border-borderColor pt-3'>
-                <input
-                  type='checkbox'
-                  checked={notifyWaitlist}
-                  onChange={(e) => {
-                    setNotifyWaitlist(e.target.checked);
-                    // The flag is deliberately NOT part of the server's idempotency hash (old
-                    // clients must keep replaying across the deploy), so flipping it must mint a
-                    // NEW key: a same-key resubmission after a successful post would REPLAY the
-                    // original receipt and silently send nothing.
-                    setIdempotencyKey(ulid());
-                  }}
-                />
-                <Text size='small'>notify waitlisted customers</Text>
-              </label>
-            )}
-            {!isAux ? (
-              <Text variant='inactive' size='small'>
-                Back-in-stock emails go to customers waitlisted on any size this receipt takes from
-                0 to in stock. Sent once — a page re-render happens regardless.
-              </Text>
-            ) : null}
-
-            <Text variant='inactive' size='small'>
-              {isAux
-                ? 'Receiving posts the GOOD quantity into the material warehouse (the defect count is recorded, not stocked) in one atomic step.'
-                : "Receiving posts the GOOD quantity of each line into its own product (the defect count is recorded, not stocked) in one atomic step. A final receipt moves the run to received — after that it can't be deleted. If the whole output is defect, the run closes with a defect receipt and stock doesn't change."}
+        {!isAux ? (
+          <label className='flex items-center gap-2 border-t border-borderColor pt-3'>
+            <input
+              type='checkbox'
+              checked={finalReceipt}
+              onChange={(e) => setFinalReceipt(e.target.checked)}
+            />
+            <Text size='small'>
+              final receipt — the run is declared fully received
+              {finalReceipt && remainderAfterThis > 0
+                ? ` (the remaining ${remainderAfterThis} pcs will be closed as undelivered)`
+                : ''}
             </Text>
-          </div>
+          </label>
+        ) : null}
+        {!isFinal ? (
+          <Text variant='inactive' size='small'>
+            partial receipt: this delivery is booked into stock and the run stays open — further
+            deliveries are received with the same button, and a final receipt closes the series.
+          </Text>
+        ) : null}
 
-          <div className='sticky bottom-0 flex flex-wrap justify-end gap-2 border-t border-borderColor bg-bgColor px-4 py-3'>
-            <FailNote verb='not received' text={fail} className='w-full' />
-            <Button type='button' variant='secondary' size='lg' onClick={() => onOpenChange(false)}>
-              cancel
-            </Button>
-            <Button
-              type='button'
-              variant='main'
-              size='lg'
-              disabled={busy || rows.length === 0}
-              onClick={submit}
-            >
-              {busy ? 'receiving…' : isFinal ? 'receive' : 'receive the delivery'}
-            </Button>
-          </div>
-        </DialogPrimitives.Content>
-      </DialogPrimitives.Portal>
-    </DialogPrimitives.Root>
+        {!isAux && canWriteCosting && (
+          <label className='flex items-center gap-2 border-t border-borderColor pt-3'>
+            <input
+              type='checkbox'
+              checked={updateCostPrice}
+              onChange={(e) => setUpdateCostPrice(e.target.checked)}
+            />
+            <Text size='small'>
+              set each product’s cost_price from this run’s actual unit cost
+              {run?.plannedUnitCost?.value
+                ? ` (planned ${decimalToInput(run.plannedUnitCost)} ${run.plannedCurrency || ''})`
+                : ''}
+            </Text>
+          </label>
+        )}
+
+        {!isAux && (
+          <label className='flex items-center gap-2 border-t border-borderColor pt-3'>
+            <input
+              type='checkbox'
+              checked={notifyWaitlist}
+              onChange={(e) => {
+                setNotifyWaitlist(e.target.checked);
+                // The flag is deliberately NOT part of the server's idempotency hash (old
+                // clients must keep replaying across the deploy), so flipping it must mint a
+                // NEW key: a same-key resubmission after a successful post would REPLAY the
+                // original receipt and silently send nothing.
+                setIdempotencyKey(ulid());
+              }}
+            />
+            <Text size='small'>notify waitlisted customers</Text>
+          </label>
+        )}
+        {!isAux ? (
+          <Text variant='inactive' size='small'>
+            Back-in-stock emails go to customers waitlisted on any size this receipt takes from 0 to
+            in stock. Sent once — a page re-render happens regardless.
+          </Text>
+        ) : null}
+
+        <Text variant='inactive' size='small'>
+          {isAux
+            ? 'Receiving posts the GOOD quantity into the material warehouse (the defect count is recorded, not stocked) in one atomic step.'
+            : "Receiving posts the GOOD quantity of each line into its own product (the defect count is recorded, not stocked) in one atomic step. A final receipt moves the run to received — after that it can't be deleted. If the whole output is defect, the run closes with a defect receipt and stock doesn't change."}
+        </Text>
+      </div>
+    </ConfirmationModal>
   );
 }
 

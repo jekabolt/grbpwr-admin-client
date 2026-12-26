@@ -1,4 +1,3 @@
-import * as DialogPrimitives from '@radix-ui/react-dialog';
 import { createFiber } from 'components/managers/dictionaries/dictionary-adapters';
 import { cn } from 'lib/utility';
 import { useDictionary } from 'lib/providers/dictionary-provider';
@@ -8,7 +7,7 @@ import {
   notifyFailure,
 } from 'components/managers/production-runs/components/feedback';
 import { useEffect, useMemo, useState } from 'react';
-import { Button, Text, EmptyCell, Close, useDoneFlash } from 'ui';
+import { Button, Text, EmptyCell, ConfirmationModal, useDoneFlash } from 'ui';
 import { parseDecimalNumber, sanitizeDecimal } from 'utils/decimal';
 
 // #37: one structured fibre share — a dictionary fibre code + a percent (edited as a plain string,
@@ -169,272 +168,225 @@ export function CompositionWizard({
   const over = total > 100.0001;
 
   return (
-    <DialogPrimitives.Root open={open} onOpenChange={onOpenChange}>
-      <DialogPrimitives.Portal container={document.body}>
-        <DialogPrimitives.Overlay className='fixed inset-0 z-[var(--z-modal)] h-screen bg-overlay' />
-        <DialogPrimitives.Content className='fixed inset-x-2.5 top-1/2 z-[var(--z-modal)] flex max-h-[90vh] w-auto -translate-y-1/2 flex-col overflow-y-auto border border-borderColor bg-bgColor text-textColor lg:inset-x-auto lg:left-1/2 lg:w-[480px] lg:-translate-x-1/2'>
-          <div className='sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-borderColor bg-bgColor px-4 py-3'>
-            <DialogPrimitives.Title className='text-lg normal-case'>
-              composition
-            </DialogPrimitives.Title>
-            <DialogPrimitives.Close asChild>
-              <Close />
-            </DialogPrimitives.Close>
-          </div>
-          <DialogPrimitives.Description className='sr-only'>
-            build a material's fibre blend and set each fibre's percentage
-          </DialogPrimitives.Description>
+    <ConfirmationModal
+      open={open}
+      onOpenChange={onOpenChange}
+      hideCancel
+      closeOnConfirm={false}
+      title='composition'
+      description="Build a material's fibre blend and set each fibre's percentage"
+      confirmLabel={step === 'review' ? 'save' : 'next'}
+      confirmDisabled={step === 'review' && !valid}
+      onConfirm={() =>
+        step === 'review'
+          ? finish()
+          : setStep(step === 'fibres' && rows.length ? 'percent' : 'review')
+      }
+      footerActions={
+        step !== 'fibres' && (
+          <Button
+            variant='secondary'
+            size='sm'
+            onClick={() => setStep(step === 'review' && rows.length ? 'percent' : 'fibres')}
+          >
+            back
+          </Button>
+        )
+      }
+    >
+      <div className='flex flex-wrap items-center gap-2 border-b border-borderColor pb-2.5'>
+        {STEPS.map((s, i) => (
+          <span key={s.key} className='contents'>
+            <Text
+              component='span'
+              size='small'
+              variant={i === stepIndex ? 'default' : 'label'}
+              className='normal-case'
+            >
+              {s.label}
+            </Text>
+            {i < STEPS.length - 1 && (
+              <Text component='span' size='small' variant='label'>
+                ·
+              </Text>
+            )}
+          </span>
+        ))}
+      </div>
 
-          <div className='flex items-center gap-2 border-b border-borderColor px-4 py-2'>
-            {STEPS.map((s, i) => (
-              <span key={s.key} className='contents'>
-                <Text
-                  component='span'
-                  size='small'
-                  variant={i === stepIndex ? 'default' : 'label'}
-                  className='normal-case'
-                >
-                  {s.label}
-                </Text>
-                {i < STEPS.length - 1 && (
-                  <Text component='span' size='small' variant='label'>
-                    ·
-                  </Text>
-                )}
-              </span>
-            ))}
-          </div>
-
-          <div className='flex flex-col gap-3 p-4'>
-            {step === 'fibres' && (
-              <>
-                {displayFibers.length === 0 ? (
-                  <Text size='small' variant='inactive' className='normal-case'>
-                    no fibres
-                  </Text>
-                ) : (
-                  <div className='grid grid-cols-1 gap-2 sm:grid-cols-2'>
-                    {displayFibers.map((f) => {
-                      const selected = rows.some((r) => r.fiberCode === f.code);
-                      return (
-                        <button
-                          key={f.code}
-                          type='button'
-                          aria-pressed={selected}
-                          onClick={() => toggle(f.code!)}
-                          className={cn(
-                            'flex items-center justify-between gap-2 border px-3 py-2 text-left transition-colors',
-                            selected
-                              ? 'border-textColor bg-textColor text-bgColor [&_*]:text-bgColor'
-                              : 'border-borderColor hover:border-textColor',
-                          )}
-                        >
-                          <span className='flex min-w-0 flex-col'>
-                            <Text size='small' className='truncate'>
-                              {f.name || f.code}
-                            </Text>
-                            {f.name && (
-                              <Text size='small' variant='inactive' className='truncate'>
-                                {f.code}
-                                {f.archived ? ' · archived' : ''}
-                              </Text>
-                            )}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {!createOpen ? (
-                  <Button
-                    type='button'
-                    variant='default'
-                    className='self-start px-0 text-left normal-case underline'
-                    onClick={() => setCreateOpen(true)}
-                  >
-                    + fibre
-                  </Button>
-                ) : (
-                  <div className='grid grid-cols-2 gap-2'>
-                    <label className='flex min-w-0 flex-col gap-1'>
-                      <Text size='small' variant='inactive' className='normal-case'>
-                        code
-                      </Text>
-                      <input
-                        aria-label='fibre code'
-                        className={cell}
-                        value={newCode}
-                        onChange={(e) => setNewCode(e.target.value)}
-                      />
-                    </label>
-                    <div className='flex min-w-0 flex-col gap-1'>
-                      <input
-                        className={cell}
-                        value={newName}
-                        onChange={(e) => setNewName(e.target.value)}
-                        placeholder='name'
-                        aria-label='name'
-                        title='name'
-                      />
-                    </div>
-                    <Button
+      <div className='flex flex-col gap-2.5 pt-2.5'>
+        {step === 'fibres' && (
+          <>
+            {displayFibers.length === 0 ? (
+              <Text size='small' variant='inactive' className='normal-case'>
+                no fibres
+              </Text>
+            ) : (
+              <div className='grid grid-cols-1 gap-2 sm:grid-cols-2'>
+                {displayFibers.map((f) => {
+                  const selected = rows.some((r) => r.fiberCode === f.code);
+                  return (
+                    <button
+                      key={f.code}
                       type='button'
-                      variant='secondary'
-                      className='col-span-2 normal-case sm:col-span-1'
-                      disabled={creating || !newCode.trim() || !newName.trim()}
-                      done={added.on && 'added'}
-                      onClick={createAndSelect}
+                      aria-pressed={selected}
+                      onClick={() => toggle(f.code!)}
+                      className={cn(
+                        'flex items-center justify-between gap-2 border px-3 py-2 text-left transition-colors',
+                        selected
+                          ? 'border-textColor bg-textColor text-bgColor [&_*]:text-bgColor'
+                          : 'border-borderColor hover:border-textColor',
+                      )}
                     >
-                      {creating ? 'creating…' : 'create'}
-                    </Button>
-                    <div className='col-span-2'>
-                      <FailNote verb='not created' text={fail} />
-                    </div>
-                  </div>
-                )}
-              </>
+                      <span className='flex min-w-0 flex-col'>
+                        <Text size='small' className='truncate'>
+                          {f.name || f.code}
+                        </Text>
+                        {f.name && (
+                          <Text size='small' variant='inactive' className='truncate'>
+                            {f.code}
+                            {f.archived ? ' · archived' : ''}
+                          </Text>
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             )}
 
-            {step === 'percent' && (
-              <>
-                <div className='flex flex-col gap-2'>
-                  {rows.map((r) => (
-                    <div key={r.fiberCode} className='flex items-center gap-2'>
-                      <Text size='small' className='min-w-0 flex-1 truncate'>
-                        {fiberLabel(r.fiberCode)}
-                      </Text>
-                      <div className='flex shrink-0 items-center gap-1'>
-                        <input
-                          className={cn(cell, 'w-24')}
-                          inputMode='decimal'
-                          value={r.percent}
-                          onChange={(e) =>
-                            setPercent(r.fiberCode, sanitizeDecimal(e.target.value, 2))
-                          }
-                        />
-                        <Text size='small'>%</Text>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* running total + meter */}
-                <div className='flex items-center justify-between gap-2'>
-                  <Button
-                    type='button'
-                    variant='secondary'
-                    className='normal-case'
-                    onClick={distributeEvenly}
-                  >
-                    split evenly
-                  </Button>
-                  <Text variant={valid ? 'label' : 'errorLabel'} size='small'>
-                    total {Number(total.toFixed(2))}%{valid ? ' ✓' : ' / 100'}
+            {!createOpen ? (
+              <Button
+                type='button'
+                variant='default'
+                className='self-start px-0 text-left normal-case underline'
+                onClick={() => setCreateOpen(true)}
+              >
+                + fibre
+              </Button>
+            ) : (
+              <div className='grid grid-cols-2 gap-2'>
+                <label className='flex min-w-0 flex-col gap-1'>
+                  <Text size='small' variant='inactive' className='normal-case'>
+                    code
                   </Text>
-                </div>
-                <div className='h-1.5 w-full bg-borderColor/30'>
-                  <div
-                    className={cn('h-full transition-all', over ? 'bg-error' : 'bg-textColor')}
-                    style={{ width: `${Math.min(Math.max(total, 0), 100)}%` }}
+                  <input
+                    aria-label='fibre code'
+                    className={cell}
+                    value={newCode}
+                    onChange={(e) => setNewCode(e.target.value)}
+                  />
+                </label>
+                <div className='flex min-w-0 flex-col gap-1'>
+                  <input
+                    className={cell}
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    placeholder='name'
+                    aria-label='name'
+                    title='name'
                   />
                 </div>
-              </>
-            )}
-
-            {step === 'review' && (
-              <>
-                {rows.length === 0 ? (
-                  <Text size='small' variant='inactive' className='normal-case'>
-                    unset
-                  </Text>
-                ) : (
-                  <div className='border border-borderColor'>
-                    {rows.map((r) => (
-                      <div
-                        key={r.fiberCode}
-                        className='flex items-center justify-between gap-3 border-b border-borderColor/40 px-3 py-1.5'
-                      >
-                        <Text size='small' variant='inactive' className='min-w-0 truncate'>
-                          {fiberLabel(r.fiberCode)}
-                        </Text>
-                        <Text size='small'>{r.percent ? `${r.percent}%` : <EmptyCell />}</Text>
-                      </div>
-                    ))}
-                    <div className='flex items-center justify-between gap-3 px-3 py-1.5'>
-                      <Text size='small'>total</Text>
-                      <Text size='small' variant={valid ? 'label' : 'errorLabel'}>
-                        {Number(total.toFixed(2))}%{valid ? ' ✓' : ' / 100'}
-                      </Text>
-                    </div>
-                  </div>
-                )}
-
-                {!valid && rows.length > 0 && (
-                  <Text variant='errorLabel' size='small'>
-                    {!complete ? 'percent missing' : !unique ? 'duplicate fibre' : `not 100%`}
-                  </Text>
-                )}
-              </>
-            )}
-          </div>
-
-          {/* footer nav */}
-          <div className='sticky bottom-0 flex items-center justify-between gap-2 border-t border-borderColor bg-bgColor px-4 py-3'>
-            <div>
-              {step !== 'fibres' && (
                 <Button
                   type='button'
                   variant='secondary'
-                  size='lg'
-                  className='normal-case'
-                  onClick={() =>
-                    setStep(step === 'review' ? (rows.length > 0 ? 'percent' : 'fibres') : 'fibres')
-                  }
+                  className='col-span-2 normal-case sm:col-span-1'
+                  disabled={creating || !newCode.trim() || !newName.trim()}
+                  done={added.on && 'added'}
+                  onClick={createAndSelect}
                 >
-                  back
+                  {creating ? 'creating…' : 'create'}
                 </Button>
-              )}
+                <div className='col-span-2'>
+                  <FailNote verb='not created' text={fail} />
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {step === 'percent' && (
+          <>
+            <div className='flex flex-col gap-2'>
+              {rows.map((r) => (
+                <div key={r.fiberCode} className='flex items-center gap-2'>
+                  <Text size='small' className='min-w-0 flex-1 truncate'>
+                    {fiberLabel(r.fiberCode)}
+                  </Text>
+                  <div className='flex shrink-0 items-center gap-1'>
+                    <input
+                      className={cn(cell, 'w-24')}
+                      inputMode='decimal'
+                      value={r.percent}
+                      onChange={(e) => setPercent(r.fiberCode, sanitizeDecimal(e.target.value, 2))}
+                    />
+                    <Text size='small'>%</Text>
+                  </div>
+                </div>
+              ))}
             </div>
-            <div className='flex gap-2'>
-              {step === 'fibres' && (
-                <Button
-                  type='button'
-                  variant='main'
-                  size='lg'
-                  className='normal-case'
-                  onClick={() => setStep(rows.length > 0 ? 'percent' : 'review')}
-                >
-                  next
-                </Button>
-              )}
-              {step === 'percent' && (
-                <Button
-                  type='button'
-                  variant='main'
-                  size='lg'
-                  className='normal-case'
-                  onClick={() => setStep('review')}
-                >
-                  next
-                </Button>
-              )}
-              {step === 'review' && (
-                <Button
-                  type='button'
-                  variant='main'
-                  size='lg'
-                  className='normal-case'
-                  disabled={!valid}
-                  onClick={finish}
-                >
-                  save
-                </Button>
-              )}
+
+            {/* running total + meter */}
+            <div className='flex items-center justify-between gap-2'>
+              <Button
+                type='button'
+                variant='secondary'
+                className='normal-case'
+                onClick={distributeEvenly}
+              >
+                split evenly
+              </Button>
+              <Text variant={valid ? 'label' : 'errorLabel'} size='small'>
+                total {Number(total.toFixed(2))}%{valid ? ' ✓' : ' / 100'}
+              </Text>
             </div>
-          </div>
-        </DialogPrimitives.Content>
-      </DialogPrimitives.Portal>
-    </DialogPrimitives.Root>
+            <div className='h-1.5 w-full bg-borderColor/30'>
+              <div
+                className={cn('h-full transition-all', over ? 'bg-error' : 'bg-textColor')}
+                style={{ width: `${Math.min(Math.max(total, 0), 100)}%` }}
+              />
+            </div>
+          </>
+        )}
+
+        {step === 'review' && (
+          <>
+            {rows.length === 0 ? (
+              <Text size='small' variant='inactive' className='normal-case'>
+                unset
+              </Text>
+            ) : (
+              <div className='border border-borderColor'>
+                {rows.map((r) => (
+                  <div
+                    key={r.fiberCode}
+                    className='flex items-center justify-between gap-3 border-b border-borderColor/40 px-3 py-1.5'
+                  >
+                    <Text size='small' variant='inactive' className='min-w-0 truncate'>
+                      {fiberLabel(r.fiberCode)}
+                    </Text>
+                    <Text size='small'>{r.percent ? `${r.percent}%` : <EmptyCell />}</Text>
+                  </div>
+                ))}
+                <div className='flex items-center justify-between gap-3 px-3 py-1.5'>
+                  <Text size='small'>total</Text>
+                  <Text size='small' variant={valid ? 'label' : 'errorLabel'}>
+                    {Number(total.toFixed(2))}%{valid ? ' ✓' : ' / 100'}
+                  </Text>
+                </div>
+              </div>
+            )}
+
+            {!valid && rows.length > 0 && (
+              <Text variant='errorLabel' size='small'>
+                {!complete ? 'percent missing' : !unique ? 'duplicate fibre' : `not 100%`}
+              </Text>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* footer nav */}
+    </ConfirmationModal>
   );
 }

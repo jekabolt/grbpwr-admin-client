@@ -74,6 +74,7 @@ try {
   const slot = page.locator('[data-drop-slot]');
   // Hold near the top edge. Using the card centre instead of the fingertip would land one slot too low.
   const start = await point(card(1));
+  assert.equal(await card(1).evaluate((el) => getComputedStyle(el).userSelect), 'none');
   const regular = await card(1).boundingBox();
   const long = await card(23).boundingBox();
   assert.equal(long.width, regular.width, 'A long word must not stretch a lane');

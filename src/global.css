@@ -768,3 +768,24 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
   color: var(--color-textColor);
   pointer-events: none;
 }
+
+/* Standalone fields in a dialog. Leave grid cells, compact controls and
+   full-screen editors to their own layout and hit areas. */
+[data-modal-body]
+  :is(
+    input:not([type]),
+    input[type='text'],
+    input[type='date'],
+    input[type='email'],
+    input[type='password'],
+    input[type='number'],
+    input[type='search'],
+    input[type='url'],
+    select,
+    button[role='combobox']
+  ):not(table *, [role='grid'] *, [hidden]) {
+  min-height: 32px;
+  @media (pointer: coarse) {
+    min-height: 44px;
+  }
+}

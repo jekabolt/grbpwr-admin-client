@@ -10,7 +10,7 @@ import Text from './text';
  * The one modal shell in the app. Reference grammar:
  *   panel  white, 1px INK border (not borderColor), --shadow-modal
  *   head   pageBg strip, 10px bold uppercase title, ✕ pushed right
- *   body   p-2.5, scrolls, capped at 90vh
+ *   body   p-2.5, scrolls, capped at 90dvh
  *   foot   ruled top, right-aligned actions
  *
  * Also the shell for MaterialModal / SizePickerModal / the media library — those pass
@@ -40,6 +40,8 @@ interface Props {
   onConfirm: () => void;
   onCancel?: () => void;
   title?: string;
+  description?: string;
+  confirmLoading?: boolean;
   confirmLabel?: string;
   cancelLabel?: string;
   confirmDisabled?: boolean;
@@ -47,7 +49,7 @@ interface Props {
   /** Hide the footer entirely — for shells that render their own actions. */
   hideActions?: boolean;
   /**
-   * Подпись у САМИХ КНОПОК, слева в подвале, одной строкой: сочетание клавиш, которое делает то
+   * Подпись у САМИХ КНОПОК, слева в подвале, коротко: сочетание клавиш, которое делает то
    * же, что кнопка рядом, или причина, по которой главная кнопка выключена. В теле формы такая
    * подпись уезжает со скроллом и теряется среди полей, а подвал не скроллится и всегда виден.
    */
@@ -66,8 +68,7 @@ interface Props {
    * Куда уходит фокус на закрытии. ОПЦИОНАЛЬНЫЙ, и не задавать его — штатно: без него шелл ведёт
    * себя ровно так, как вёл до появления пропа.
    *
-   * Дефолт Radix на закрытии — `event.preventDefault(); triggerRef.current?.focus()`. Триггера у
-   * этой модалки нет НИ У ОДНОГО вызывателя: она открывается состоянием, а не `Dialog.Trigger`.
+   * Дефолт Radix на закрытии — `event.preventDefault(); triggerRef.current?.focus()`. При открытии без триггера модалка управляется только состоянием.
    * Значит `triggerRef` пуст, восстановление фокуса подавлено и ничем не заменено — кнопка, на
    * которой стоял фокус, уезжает вместе с диалогом, и браузер отдаёт фокус `<body>`.
    *
@@ -87,6 +88,11 @@ interface Props {
   onOpenAutoFocus?: (event: Event) => void;
   /** Keep a draft open on accidental outside taps. Escape and explicit close still work. */
   preventOutsideDismiss?: boolean;
+  /** A nested step can consume Escape before the whole dialog dismisses. */
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
+  bodyRef?: React.Ref<HTMLDivElement>;
+  trigger?: React.ReactNode;
+  triggerRef?: React.Ref<HTMLButtonElement>;
   /** The cancel button disabled — for a dialog whose cancel is a second answer, not a way out. */
   cancelDisabled?: boolean;
   /** Optional focus target for a guarded dialog whose safest answer must receive initial focus. */
@@ -129,6 +135,8 @@ export function ConfirmationModal({
   onConfirm,
   onCancel,
   title,
+  description,
+  confirmLoading,
   confirmLabel = 'confirm',
   cancelLabel = 'cancel',
   confirmDisabled,
@@ -141,6 +149,10 @@ export function ConfirmationModal({
   onCloseAutoFocus,
   onOpenAutoFocus,
   preventOutsideDismiss,
+  onEscapeKeyDown,
+  bodyRef,
+  trigger,
+  triggerRef,
   cancelDisabled,
   cancelRef,
   headerActions,
@@ -172,13 +184,18 @@ export function ConfirmationModal({
   };
 
   const handleConfirm = () => {
-    if (guardUnmet) return;
+    if (guardUnmet || confirmDisabled || confirmLoading) return;
     onConfirm();
     if (closeOnConfirm) onOpenChange(false);
   };
 
   return (
     <DialogPrimitives.Root open={open} onOpenChange={onOpenChange}>
+      {trigger && (
+        <DialogPrimitives.Trigger asChild ref={triggerRef}>
+          {trigger}
+        </DialogPrimitives.Trigger>
+      )}
       {/* #32: explicit container=document.body (Radix's own default, but pinned so it can never be
           swapped by an ancestor Portal.Provider later) — keeps this outside the layout nav's DOM
           subtree entirely, as a `fixed` sibling of #root rather than nested inside it. */}
@@ -186,24 +203,23 @@ export function ConfirmationModal({
         <DialogPrimitives.Overlay className='fixed inset-0 z-[var(--z-modal)] h-screen bg-overlay' />
         {/* z-[var(--z-modal)] = 50 (not a bare z-20/z-50) so the overlay/content always clear other
             fixed page chrome — notably ui/layout.tsx's top nav bar, itself `fixed` at
-            z-[var(--z-nav)] = 45. max-h-[90vh] keeps a tall form scrollable and its buttons
+            z-[var(--z-nav)] = 45. max-h-[90dvh] keeps a tall form scrollable and its buttons
             reachable on a short viewport; inset-x-2.5 already spans nearly the full width there. */}
         <DialogPrimitives.Content
           onOpenAutoFocus={onOpenAutoFocus}
-          onPointerDownOutside={
-            preventOutsideDismiss ? (event) => event.preventDefault() : undefined
-          }
+          onEscapeKeyDown={onEscapeKeyDown}
+          onInteractOutside={preventOutsideDismiss ? (event) => event.preventDefault() : undefined}
           onCloseAutoFocus={onCloseAutoFocus}
           className={
             fullScreen
               ? 'fixed inset-0 z-[var(--z-modal)] flex max-h-none w-full flex-col overflow-hidden bg-bgColor text-textColor'
               : sheet
-                ? `fixed inset-x-0 bottom-0 z-[var(--z-modal)] flex max-h-[90vh] w-auto flex-col border-t border-textColor bg-bgColor text-textColor shadow-[var(--shadow-modal)] lg:inset-x-auto lg:bottom-auto lg:left-1/2 lg:top-1/2 lg:-translate-x-1/2 lg:-translate-y-1/2 lg:border ${WIDTH[width]}`
-                : `fixed inset-x-2.5 top-1/2 z-[var(--z-modal)] flex max-h-[90vh] w-auto -translate-y-1/2 flex-col border border-textColor bg-bgColor text-textColor shadow-[var(--shadow-modal)] lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 ${WIDTH[width]}`
+                ? `fixed inset-x-0 bottom-0 z-[var(--z-modal)] flex max-h-[90dvh] w-auto flex-col border-t border-textColor bg-bgColor text-textColor shadow-[var(--shadow-modal)] lg:inset-x-auto lg:bottom-auto lg:left-1/2 lg:top-1/2 lg:-translate-x-1/2 lg:-translate-y-1/2 lg:border ${WIDTH[width]}`
+                : `fixed inset-x-2.5 top-1/2 z-[var(--z-modal)] flex max-h-[90dvh] w-auto -translate-y-1/2 flex-col border border-textColor bg-bgColor text-textColor shadow-[var(--shadow-modal)] lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 ${WIDTH[width]}`
           }
         >
           <DialogPrimitives.Description className='sr-only'>
-            Confirmation
+            {description || 'Confirmation'}
           </DialogPrimitives.Description>
           {title && !hideHeader ? (
             <div className='flex shrink-0 items-center gap-2 border-b border-borderColor bg-pageBg px-2.5 py-1.5'>
@@ -213,13 +229,13 @@ export function ConfirmationModal({
                   variant={lowercase ? undefined : 'uppercase'}
                   tracking='group'
                   component='span'
-                  className='min-w-0 font-bold [overflow-wrap:anywhere]'
+                  className='max-h-[20dvh] min-w-0 overflow-y-auto font-bold [overflow-wrap:anywhere]'
                 >
                   {title}
                 </Text>
               </DialogPrimitives.Title>
               {headerActions && (
-                <div className='flex min-w-0 items-center gap-1.5'>{headerActions}</div>
+                <div className='flex min-w-0 flex-wrap items-center gap-1.5'>{headerActions}</div>
               )}
               <DialogPrimitives.Close asChild>
                 <Close className='ml-auto' />
@@ -233,10 +249,12 @@ export function ConfirmationModal({
 
           {(children != null || typeToConfirm) && (
             <div
+              ref={bodyRef}
+              data-modal-body={fullScreen ? undefined : ''}
               className={
                 fullScreen && hideHeader
                   ? 'min-h-0 flex-1 overflow-hidden'
-                  : 'min-h-0 flex-1 overflow-y-auto p-2.5'
+                  : 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-2.5'
               }
             >
               {children}
@@ -268,7 +286,8 @@ export function ConfirmationModal({
           {(!hideActions || footerHint || footerActions) && (
             <div
               className={cn(
-                'flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-borderColor px-2.5 py-1.5 [&>button]:min-h-8 [@media(pointer:coarse)]:[&>button]:min-h-11',
+                'flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-borderColor px-2.5 py-1.5 [&>:is(button,a)]:min-h-8 [&>:is(button,a)]:max-w-full [&>:is(button,a)]:[overflow-wrap:anywhere] [@media(pointer:coarse)]:[&>:is(button,a)]:min-h-11 [@media(pointer:coarse)]:[&>:is(button,a)]:min-w-11',
+                fullScreen && 'max-lg:pb-[max(0.625rem,env(safe-area-inset-bottom))]',
                 sheet && 'max-lg:p-2.5 max-lg:[&>button]:flex-1',
               )}
             >
@@ -277,7 +296,7 @@ export function ConfirmationModal({
                   size='micro'
                   variant='label'
                   component='span'
-                  className='mr-auto min-w-0 truncate'
+                  className='mr-auto max-h-[20dvh] min-w-0 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]'
                 >
                   {footerHint}
                 </Text>
@@ -304,6 +323,7 @@ export function ConfirmationModal({
                   size={lowercase ? 'default' : 'sm'}
                   className={quietButton}
                   disabled={confirmDisabled || guardUnmet}
+                  loading={confirmLoading}
                 >
                   {confirmLabel}
                 </Button>

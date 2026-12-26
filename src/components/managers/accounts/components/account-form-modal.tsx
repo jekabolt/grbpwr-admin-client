@@ -1,8 +1,7 @@
-import * as DialogPrimitives from '@radix-ui/react-dialog';
 import { AdminAccount, AdminPermission, AdminSectionInfo } from 'api/proto-http/admin';
 import { useEffect, useState } from 'react';
 import { errorSentence, isRefusal } from 'components/shared/notify-failure';
-import { Button, CalloutBox, Close, Input, Text, ToggleSwitch } from 'ui';
+import { CalloutBox, ConfirmationModal, Input, Text, ToggleSwitch } from 'ui';
 import { useCreateAccount, useUpdateAccountPermissions } from '../utils/hooks';
 import { PermissionPicker } from './permission-picker';
 
@@ -74,100 +73,76 @@ export function AccountFormModal({
   };
 
   return (
-    <DialogPrimitives.Root open={open} onOpenChange={onOpenChange}>
-      <DialogPrimitives.Portal>
-        <DialogPrimitives.Overlay className='fixed inset-0 z-20 h-screen bg-overlay' />
-        <DialogPrimitives.Content className='fixed inset-x-2.5 top-1/2 z-50 flex max-h-[90vh] w-auto -translate-y-1/2 flex-col overflow-y-auto border border-borderColor bg-bgColor text-textColor lg:inset-x-auto lg:left-1/2 lg:w-[560px] lg:-translate-x-1/2'>
-          <div className='sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-borderColor bg-bgColor px-4 py-3'>
-            <DialogPrimitives.Title className='text-lg uppercase break-all'>
-              {isEdit ? username : 'new account'}
-            </DialogPrimitives.Title>
-            <DialogPrimitives.Close asChild>
-              <Close />
-            </DialogPrimitives.Close>
+    <ConfirmationModal
+      open={open}
+      onOpenChange={onOpenChange}
+      description={isEdit ? 'Edit admin account access' : 'Create a new admin account'}
+      title={isEdit ? username : 'new account'}
+      onConfirm={handleSubmit}
+      confirmLoading={pending}
+      confirmLabel={isEdit ? 'save changes' : 'create account'}
+      closeOnConfirm={false}
+    >
+      <div className='flex flex-col gap-2.5 min-w-0'>
+        {isEdit ? (
+          <Text variant='label' size='small'>
+            Change the password from the account’s “password” action.
+          </Text>
+        ) : (
+          <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
+            <Input
+              name='newUsername'
+              placeholder='username'
+              aria-label='username'
+              title='username'
+              value={username}
+              autoComplete='off'
+              className='h-9'
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setUsername(e.target.value)}
+            />
+            <Input
+              name='newPassword'
+              type='text'
+              placeholder='password'
+              aria-label='password'
+              title='password'
+              value={password}
+              autoComplete='new-password'
+              className='h-9'
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPassword(e.target.value)}
+            />
           </div>
-          <DialogPrimitives.Description className='sr-only'>
-            {isEdit ? 'Edit admin account access' : 'Create a new admin account'}
-          </DialogPrimitives.Description>
+        )}
 
-          <div className='flex flex-col gap-5 p-4'>
-            {isEdit ? (
-              <Text variant='label' size='small'>
-                Change the password from the account’s “password” action.
-              </Text>
-            ) : (
-              <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
-                <Input
-                  name='newUsername'
-                  placeholder='username'
-                  aria-label='username'
-                  title='username'
-                  value={username}
-                  autoComplete='off'
-                  className='h-9'
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setUsername(e.target.value)}
-                />
-                <Input
-                  name='newPassword'
-                  type='text'
-                  placeholder='password'
-                  aria-label='password'
-                  title='password'
-                  value={password}
-                  autoComplete='new-password'
-                  className='h-9'
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPassword(e.target.value)}
-                />
-              </div>
-            )}
-
-            <div className='flex items-start justify-between gap-4 border border-borderColor p-3'>
-              <div className='min-w-0'>
-                <Text size='small' className='uppercase'>
-                  super admin
-                </Text>
-                <Text variant='label' size='small'>
-                  Full access to every section. Per-section grants are ignored.
-                </Text>
-              </div>
-              <ToggleSwitch checked={isSuper} onCheckedChange={setIsSuper} />
-            </div>
-
-            {!isSuper && (
-              <PermissionPicker
-                sections={sections}
-                value={permissions}
-                onChange={setPermissions}
-                loading={sectionsLoading}
-              />
-            )}
-
-            {error && (
-              <CalloutBox tone='error'>
-                <Text size='micro' component='span' role='alert'>
-                  <b>not saved</b> · {error}
-                </Text>
-              </CalloutBox>
-            )}
+        <div className='flex items-start justify-between gap-4 border border-borderColor p-3'>
+          <div className='min-w-0'>
+            <Text size='small' className='uppercase'>
+              super admin
+            </Text>
+            <Text variant='label' size='small'>
+              Full access to every section. Per-section grants are ignored.
+            </Text>
           </div>
+          <ToggleSwitch checked={isSuper} onCheckedChange={setIsSuper} />
+        </div>
 
-          <div className='sticky bottom-0 flex justify-end gap-2 border-t border-borderColor bg-bgColor px-4 py-3'>
-            <Button type='button' onClick={() => onOpenChange(false)} variant='secondary' size='lg'>
-              cancel
-            </Button>
-            <Button
-              type='button'
-              onClick={handleSubmit}
-              variant='main'
-              size='lg'
-              loading={pending}
-              disabled={pending}
-            >
-              {isEdit ? 'save changes' : 'create account'}
-            </Button>
-          </div>
-        </DialogPrimitives.Content>
-      </DialogPrimitives.Portal>
-    </DialogPrimitives.Root>
+        {!isSuper && (
+          <PermissionPicker
+            sections={sections}
+            value={permissions}
+            onChange={setPermissions}
+            loading={sectionsLoading}
+          />
+        )}
+
+        {error && (
+          <CalloutBox tone='error'>
+            <Text size='micro' component='span' role='alert'>
+              <b>not saved</b> · {error}
+            </Text>
+          </CalloutBox>
+        )}
+      </div>
+    </ConfirmationModal>
   );
 }

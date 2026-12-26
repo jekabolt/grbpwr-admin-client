@@ -1,7 +1,6 @@
-import * as DialogPrimitives from '@radix-ui/react-dialog';
 import { useState } from 'react';
 import { errorSentence, isRefusal } from 'components/shared/notify-failure';
-import { Button, CalloutBox, Input, Text } from 'ui';
+import { ConfirmationModal, CalloutBox, Input, Text, Textarea } from 'ui';
 import { useSendMemberEmail } from '../../utils/hooks';
 
 interface SendEmailModalProps {
@@ -43,92 +42,77 @@ export function SendEmailModal({ open, onOpenChange, onSent, userId }: SendEmail
   };
 
   return (
-    <DialogPrimitives.Root open={open} onOpenChange={onOpenChange}>
-      <DialogPrimitives.Portal>
-        <DialogPrimitives.Overlay className='fixed inset-0 z-20 h-screen bg-overlay' />
-        <DialogPrimitives.Content className='fixed inset-x-2.5 top-1/2 z-50 flex h-auto -translate-y-1/2 flex-col gap-3 border border-borderColor bg-bgColor p-4 text-textColor lg:inset-x-auto lg:left-1/2 lg:w-[480px] lg:-translate-x-1/2'>
-          <DialogPrimitives.Title asChild>
-            <Text variant='uppercase' size='large'>
-              Send custom email
-            </Text>
-          </DialogPrimitives.Title>
-          <DialogPrimitives.Description className='sr-only'>
-            Send a custom email to this member
-          </DialogPrimitives.Description>
+    <ConfirmationModal
+      open={open}
+      onOpenChange={onOpenChange}
+      title='send custom email'
+      description='Send a custom email to this member'
+      onConfirm={handleSend}
+      confirmLabel='send'
+      confirmDisabled={!canSend}
+      confirmLoading={sendEmail.isPending}
+      closeOnConfirm={false}
+      preventOutsideDismiss={!!(heading || body || ctaLabel || ctaUrl)}
+    >
+      <div className='flex flex-col gap-2.5'>
+        <div className='flex flex-col gap-1'>
+          <Input
+            name='heading'
+            type='text'
+            value={heading}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setHeading(e.target.value)}
+            placeholder='heading *'
+            aria-label='heading *'
+            title='heading *'
+          />
+        </div>
 
-          <div className='flex flex-col gap-1'>
+        <div className='flex flex-col gap-1'>
+          <Textarea
+            name='body'
+            autoGrow={false}
+            value={body}
+            onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setBody(e.target.value)}
+            rows={5}
+            placeholder='body *'
+            aria-label='body *'
+            title='body *'
+          />
+        </div>
+
+        <div className='grid gap-2.5 sm:grid-cols-2'>
+          <div className='flex flex-col gap-1 flex-1'>
             <Input
-              name='heading'
+              name='ctaLabel'
               type='text'
-              value={heading}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setHeading(e.target.value)}
-              placeholder='heading *'
-              aria-label='heading *'
-              title='heading *'
+              value={ctaLabel}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCtaLabel(e.target.value)}
+              placeholder='cta label'
+              aria-label='cta label'
+              title='cta label'
             />
           </div>
-
-          <div className='flex flex-col gap-1'>
-            <textarea
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              rows={5}
-              className='w-full resize-none border border-borderColor bg-bgColor p-2 text-textBaseSize focus:outline-none'
-              placeholder='body *'
-              aria-label='body *'
-              title='body *'
+          <div className='flex flex-col gap-1 flex-1'>
+            <Input
+              name='ctaUrl'
+              type='text'
+              value={ctaUrl}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCtaUrl(e.target.value)}
+              placeholder='cta url'
+              aria-label='cta url'
+              title='cta url'
             />
           </div>
+        </div>
 
-          <div className='flex gap-3'>
-            <div className='flex flex-col gap-1 flex-1'>
-              <Input
-                name='ctaLabel'
-                type='text'
-                value={ctaLabel}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCtaLabel(e.target.value)}
-                placeholder='cta label'
-                aria-label='cta label'
-                title='cta label'
-              />
-            </div>
-            <div className='flex flex-col gap-1 flex-1'>
-              <Input
-                name='ctaUrl'
-                type='text'
-                value={ctaUrl}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCtaUrl(e.target.value)}
-                placeholder='cta url'
-                aria-label='cta url'
-                title='cta url'
-              />
-            </div>
-          </div>
-
-          {refusal && (
-            <CalloutBox tone='error'>
-              <Text size='micro' component='span' role='alert'>
-                <b>not sent</b> · {refusal}
-              </Text>
-            </CalloutBox>
-          )}
-
-          <div className='mt-2 flex justify-end gap-2'>
-            <Button
-              variant='main'
-              size='lg'
-              onClick={handleSend}
-              disabled={!canSend}
-              loading={sendEmail.isPending}
-            >
-              send
-            </Button>
-            <Button variant='secondary' size='lg' onClick={() => onOpenChange(false)}>
-              cancel
-            </Button>
-          </div>
-        </DialogPrimitives.Content>
-      </DialogPrimitives.Portal>
-    </DialogPrimitives.Root>
+        {refusal && (
+          <CalloutBox tone='error'>
+            <Text size='micro' component='span' role='alert'>
+              <b>not sent</b> · {refusal}
+            </Text>
+          </CalloutBox>
+        )}
+      </div>
+    </ConfirmationModal>
   );
 }

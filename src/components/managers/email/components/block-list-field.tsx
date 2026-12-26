@@ -1,8 +1,7 @@
-import * as DialogPrimitives from '@radix-ui/react-dialog';
 import { emailBlockTypes } from 'constants/email-campaign';
 import { useState } from 'react';
 import { useFieldArray, useFormContext, useWatch } from 'react-hook-form';
-import { AddDoor, Text, Close } from 'ui';
+import { AddDoor, ConfirmationModal, Text, Close } from 'ui';
 import { ProductSelectionApi } from '../../hero/components/useProductSelection';
 import { BlockEditor } from './block-editor';
 import { CampaignSchema } from './schema';
@@ -87,27 +86,21 @@ export function BlockListField({ prefix, side, featuredProducts }: BlockListFiel
 
       <AddDoor onClick={() => setAddOpen(true)}>{side}</AddDoor>
 
-      <DialogPrimitives.Root open={addOpen} onOpenChange={setAddOpen}>
-        <DialogPrimitives.Portal>
-          <DialogPrimitives.Overlay className='fixed inset-0 z-[60] h-screen bg-overlay' />
-          <DialogPrimitives.Content className='fixed inset-x-2 bottom-2 top-2 z-[60] flex flex-col overflow-y-auto border border-borderColor bg-bgColor px-2.5 pb-4 pt-5 text-textColor lg:inset-x-auto lg:bottom-auto lg:left-1/2 lg:top-1/2 lg:h-[80vh] lg:w-[90vw] lg:max-w-[800px] lg:-translate-x-1/2 lg:-translate-y-1/2 lg:p-4'>
-            <DialogPrimitives.Title className='mb-3 shrink-0'>
-              <Text variant='uppercase' size='large'>
-                add to {side} column
-              </Text>
-            </DialogPrimitives.Title>
-            <DialogPrimitives.Description className='sr-only'>
-              pick a block type to append to the {side} column (two-column blocks are not allowed
-              inside a column)
-            </DialogPrimitives.Description>
-            <SelectEmailType
-              append={fa.append}
-              excludeTypes={['EMAIL_BLOCK_TYPE_TWO_COLUMN']}
-              onAdded={() => setAddOpen(false)}
-            />
-          </DialogPrimitives.Content>
-        </DialogPrimitives.Portal>
-      </DialogPrimitives.Root>
+      <ConfirmationModal
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        title={'add to ' + side + ' column'}
+        description='Choose a block for this column. Nested columns are unavailable.'
+        onConfirm={() => setAddOpen(false)}
+        width='lg'
+        hideActions
+      >
+        <SelectEmailType
+          append={fa.append}
+          excludeTypes={['EMAIL_BLOCK_TYPE_TWO_COLUMN']}
+          onAdded={() => setAddOpen(false)}
+        />
+      </ConfirmationModal>
     </div>
   );
 }

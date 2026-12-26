@@ -1,4 +1,3 @@
-import * as DialogPrimitive from '@radix-ui/react-dialog';
 import type { common_MediaFull, LibraryFile } from 'api/proto-http/admin';
 import { filesService } from 'components/managers/files/api/filesService';
 import { uploadLibraryFile } from 'components/managers/tasks/hooks/useTaskAttachmentIntake';
@@ -10,6 +9,7 @@ import {
   Button,
   CheckIcon,
   Close,
+  ConfirmationModal,
   CropIcon,
   DotsHorizontalIcon,
   FlipIcon,
@@ -176,7 +176,10 @@ function tool(
       title={label}
       aria-pressed={opts.pressed}
       disabled={opts.disabled}
-      className={cn('size-8 justify-center p-0', opts.pressed && 'border border-textColor')}
+      className={cn(
+        'flex size-8 items-center justify-center p-0 [@media(pointer:coarse)]:size-11',
+        opts.pressed && 'border border-textColor',
+      )}
       onClick={onClick}
     >
       {icon}
@@ -471,14 +474,8 @@ export function MediaIntakeDialog({
       frame={frameOn && editable}
       ratio={lockAspect ? aspect : undefined}
       onCrop={(crop) => patchEdit(sel.id, (e) => ({ ...e, crop }))}
-      maxHeight={single ? '(90vh - 130px)' : '(90vh - 240px)'}
+      maxHeight={single ? 'max(100px, 90dvh - 205px)' : 'max(100px, 90dvh - 275px)'}
     >
-      {single && (
-        <div className='absolute bottom-2 right-2 flex border border-borderColor bg-bgColor'>
-          {tools}
-          {tool('remove', <TrashIcon />, () => dropAt(0), { disabled: sel.status === 'sending' })}
-        </div>
-      )}
       {statusPill(sel) && <div className='absolute left-2 top-2'>{statusPill(sel)}</div>}
     </Stage>
   );
@@ -495,7 +492,7 @@ export function MediaIntakeDialog({
       noTail
       triggerProps={{ 'aria-label': 'options' }}
       openElement={
-        <span className='flex size-8 items-center justify-center'>
+        <span className='flex size-8 items-center justify-center [@media(pointer:coarse)]:size-11'>
           <DotsHorizontalIcon />
         </span>
       }
@@ -519,7 +516,7 @@ export function MediaIntakeDialog({
             size='sm'
             variant='simple'
             aria-pressed={on}
-            className='justify-between gap-4'
+            className='flex min-h-8 items-center justify-between gap-4 [@media(pointer:coarse)]:min-h-11'
             onClick={act}
           >
             {label}
@@ -533,34 +530,58 @@ export function MediaIntakeDialog({
   );
 
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={handleOpenChange}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className='fixed inset-0 z-[60] bg-overlay' />
-        <DialogPrimitive.Content
-          aria-describedby={undefined}
-          className={cn(
-            'fixed left-1/2 top-1/2 z-[60] flex max-h-[90vh] w-full max-w-4xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden border border-borderColor bg-bgColor',
-            paint && 'h-[90vh]',
-          )}
-          // Промах мимо окна не выбрасывает набранное; уйти можно ×, Esc, «cancel».
-          onInteractOutside={(e) => e.preventDefault()}
-          onEscapeKeyDown={(e) => {
-            if (!paint) return;
-            e.preventDefault();
-            setPaint(null);
-          }}
-        >
-          <div className='grid flex-shrink-0 grid-cols-[2rem_1fr_2rem] items-center border-b border-hairline px-2.5 py-1.5'>
-            <Close onClick={() => handleOpenChange(false)} />
-            <DialogPrimitive.Title className='text-center text-textBaseSize'>
-              {previews.length} {kind === 'file' ? (single ? 'file' : 'files') : 'media'}
-            </DialogPrimitive.Title>
-            {kind === 'media' ? menu : <span />}
-          </div>
-
-          <div className={cn('relative min-h-0 flex-1 overflow-hidden', !single && 'p-2.5')}>
+    <ConfirmationModal
+      open={open}
+      onOpenChange={handleOpenChange}
+      title={previews.length + ' ' + (kind === 'file' ? (single ? 'file' : 'files') : 'media')}
+      width='lg'
+      preventOutsideDismiss
+      onEscapeKeyDown={(e) => {
+        if (paint) {
+          e.preventDefault();
+          setPaint(null);
+        }
+      }}
+      headerActions={kind === 'media' ? menu : undefined}
+      hideActions={!!paint}
+      footerHint={
+        !paint && onFiles ? (
+          <ViewSwitch
+            label='upload as'
+            value={kind}
+            options={KINDS}
+            onChange={setKind}
+            disabled={live || baking}
+          />
+        ) : undefined
+      }
+      cancelDisabled={live || baking}
+      confirmLoading={live || baking}
+      confirmDisabled={kind === 'file' ? !pendingFiles.length : !sendable}
+      confirmLabel={
+        kind === 'media' && tally.error > 0 && !tally.wait
+          ? `retry (${tally.error})`
+          : single || kind === 'file'
+            ? 'upload'
+            : `upload (${sendable})`
+      }
+      onConfirm={() => void (kind === 'file' ? uploadFiles() : uploadMedia())}
+      closeOnConfirm={false}
+    >
+      <div className={cn('relative min-w-0', paint && 'h-[calc(90dvh-82px)]')}>
+        {!paint && (
+          <>
             {stage}
-            {!single && editable && <div className='mt-1.5 flex justify-center gap-1'>{tools}</div>}
+            {(editable || single) && (
+              <div className='mt-1.5 flex flex-wrap justify-center gap-1'>
+                {tools}
+                {single &&
+                  sel &&
+                  tool('remove', <TrashIcon />, () => dropAt(0), {
+                    disabled: sel.status === 'sending',
+                  })}
+              </div>
+            )}
             {note && (
               <Text size='micro' component='p' className='mt-1 text-center text-error'>
                 {note}
@@ -571,7 +592,11 @@ export function MediaIntakeDialog({
                 {previews.map((item, index) => {
                   const v = views[item.id];
                   return (
-                    <div role='listitem' key={item.id} className='relative flex-shrink-0'>
+                    <div
+                      role='listitem'
+                      key={item.id}
+                      className='flex shrink-0 items-center border border-hairline'
+                    >
                       <Button
                         variant='simple'
                         aria-label={item.name}
@@ -591,78 +616,32 @@ export function MediaIntakeDialog({
                         />
                       </Button>
                       <Close
-                        size='sm'
                         aria-label={`remove ${item.name}`}
                         disabled={item.status === 'sending'}
                         onClick={() => dropAt(index)}
-                        className='absolute right-0.5 top-0.5 bg-bgColor'
                       />
                     </div>
                   );
                 })}
               </div>
             )}
-
-            {paint && sel && selEdit && selView && (
-              <IntakePaint
-                key={`${sel.id}-${paint}`}
-                src={selView.url}
-                aspect={selView.aspect}
-                edit={selEdit}
-                mode={paint}
-                onCancel={() => setPaint(null)}
-                onDone={(ink) => {
-                  patchEdit(sel.id, (e) => ({ ...e, ...ink }));
-                  setPaint(null);
-                }}
-              />
-            )}
-          </div>
-
-          {!paint && (
-            <div className='flex flex-shrink-0 flex-wrap items-center gap-2 border-t border-hairline px-2.5 py-2'>
-              {onFiles && (
-                <ViewSwitch
-                  label='upload as'
-                  value={kind}
-                  options={KINDS}
-                  onChange={setKind}
-                  disabled={live}
-                />
-              )}
-              <div className='ml-auto flex items-center gap-2'>
-                <Button
-                  size='lg'
-                  variant='simpleReverse'
-                  className='uppercase'
-                  disabled={live}
-                  onClick={onCancel}
-                >
-                  cancel
-                </Button>
-                <Button
-                  size='lg'
-                  variant='main'
-                  className='uppercase'
-                  disabled={kind === 'file' ? !pendingFiles.length : !sendable || baking}
-                  onClick={() => void (kind === 'file' ? uploadFiles() : uploadMedia())}
-                >
-                  {kind === 'media' && tally.error > 0 && !tally.wait
-                    ? `retry (${tally.error})`
-                    : single || kind === 'file'
-                      ? 'upload'
-                      : `upload (${sendable})`}
-                </Button>
-              </div>
-            </div>
-          )}
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+          </>
+        )}
+        {paint && sel && selEdit && selView && (
+          <IntakePaint
+            key={`${sel.id}-${paint}`}
+            src={selView.url}
+            aspect={selView.aspect}
+            edit={selEdit}
+            mode={paint}
+            onCancel={() => setPaint(null)}
+            onDone={(ink) => {
+              patchEdit(sel.id, (e) => ({ ...e, ...ink }));
+              setPaint(null);
+            }}
+          />
+        )}
+      </div>
+    </ConfirmationModal>
   );
 }
-
-const KINDS = [
-  { value: 'media' as const, label: 'media' },
-  { value: 'file' as const, label: 'file' },
-];

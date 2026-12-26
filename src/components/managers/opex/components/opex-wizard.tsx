@@ -1,10 +1,9 @@
-import * as DialogPrimitives from '@radix-ui/react-dialog';
 import { useEmployees } from 'components/managers/employees/utils/hooks';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { errorText, isRefused, reasonOf } from 'components/managers/accounting/utils/feedback';
 import { notify } from 'lib/stores/store';
 import { useEffect, useMemo, useState } from 'react';
-import { Button, CalloutBox, Close, Text } from 'ui';
+import { Button, CalloutBox, ConfirmationModal, Text } from 'ui';
 import { decimalToInput, normalizeDecimalInput, parseDecimalNumber } from 'utils/decimal';
 import {
   monthToApi,
@@ -276,269 +275,228 @@ export function OpexWizard({
   const stepIndex = steps.findIndex((s) => s.key === step);
 
   return (
-    <DialogPrimitives.Root open={open} onOpenChange={onOpenChange}>
-      <DialogPrimitives.Portal>
-        <DialogPrimitives.Overlay className='fixed inset-0 z-[var(--z-modal)] h-screen bg-overlay' />
-        <DialogPrimitives.Content className='fixed inset-x-2.5 top-1/2 z-[var(--z-modal)] flex max-h-[90vh] w-auto -translate-y-1/2 flex-col overflow-y-auto border border-textColor bg-bgColor text-textColor shadow-[var(--shadow-modal)] lg:inset-x-auto lg:left-1/2 lg:w-[480px] lg:-translate-x-1/2'>
-          <div className='sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-borderColor bg-pageBg px-2.5 py-1.5'>
-            <DialogPrimitives.Title asChild>
-              <Text
-                size='micro'
-                variant='uppercase'
-                tracking='group'
-                component='span'
-                className='font-bold'
+    <ConfirmationModal
+      open={open}
+      onOpenChange={onOpenChange}
+      hideCancel
+      closeOnConfirm={false}
+      title='add opex'
+      description='Create an operating expense or recurring template'
+      hideActions={step === 'type'}
+      confirmLoading={step === 'review' && busy}
+      confirmLabel={step === 'details' ? 'review' : collisionChecking ? 'checking…' : 'create'}
+      confirmDisabled={step === 'details' ? !!detailsError : !!collision || collisionChecking}
+      onConfirm={() => (step === 'details' ? setStep('review') : submit())}
+      footerActions={
+        step !== 'type' && (
+          <Button
+            variant='secondary'
+            size='sm'
+            onClick={() => setStep(step === 'review' ? 'details' : 'type')}
+          >
+            back
+          </Button>
+        )
+      }
+    >
+      {/* step indicator */}
+      <div className='flex items-center gap-1 border-b border-borderColor px-4 py-2'>
+        {steps.map((s, i) => (
+          <div key={s.key} className='flex items-center gap-1'>
+            <span
+              className={`text-micro uppercase tracking-label ${
+                i === stepIndex
+                  ? 'font-bold text-textColor'
+                  : i < stepIndex
+                    ? 'text-labelColor'
+                    : 'text-labelColor'
+              }`}
+            >
+              {i + 1}. {s.label}
+            </span>
+            {i < steps.length - 1 && <span className='text-labelColor'>›</span>}
+          </div>
+        ))}
+      </div>
+
+      <div className='flex flex-col gap-2.5 pt-2.5'>
+        {step === 'type' && (
+          <>
+            <Text size='small' variant='label'>
+              What kind of cost is this?
+            </Text>
+            <KindCard
+              title='one-off'
+              desc='A single expense in one month. Books one line you can edit or delete afterwards.'
+              example='e.g. a legal fee, a hardware purchase, a one-time repair.'
+              onClick={() => chooseKind('oneoff')}
+            />
+            <KindCard
+              title='recurring'
+              desc='A monthly template. A worker books it automatically into every month from its start date until you archive it.'
+              example='e.g. salaries, rent, an Adobe subscription.'
+              onClick={() => chooseKind('recurring')}
+            />
+          </>
+        )}
+
+        {step === 'details' && (
+          <>
+            <Field label='category'>
+              <CategorySelect value={d.category} onChange={(v) => set({ category: v })} />
+            </Field>
+
+            {kind === 'recurring' && (employees.length > 0 || d.employeeId > 0) && (
+              <Field
+                label='employee (optional — salary link)'
+                hint='Links this template to a person and pre-fills their default cost.'
               >
-                add opex
-              </Text>
-            </DialogPrimitives.Title>
-            <DialogPrimitives.Close asChild>
-              <Close className='ml-auto' />
-            </DialogPrimitives.Close>
-          </div>
-          <DialogPrimitives.Description className='sr-only'>
-            create a new operating-expense line or recurring template
-          </DialogPrimitives.Description>
-
-          {/* step indicator */}
-          <div className='flex items-center gap-1 border-b border-borderColor px-4 py-2'>
-            {steps.map((s, i) => (
-              <div key={s.key} className='flex items-center gap-1'>
-                <span
-                  className={`text-micro uppercase tracking-label ${
-                    i === stepIndex
-                      ? 'font-bold text-textColor'
-                      : i < stepIndex
-                        ? 'text-labelColor'
-                        : 'text-labelColor'
-                  }`}
+                <select
+                  className={fieldCls}
+                  value={d.employeeId || 0}
+                  onChange={(e) => applyEmployee(Number(e.target.value) || 0)}
                 >
-                  {i + 1}. {s.label}
-                </span>
-                {i < steps.length - 1 && <span className='text-labelColor'>›</span>}
-              </div>
-            ))}
-          </div>
-
-          <div className='flex flex-col gap-3 p-4'>
-            {step === 'type' && (
-              <>
-                <Text size='small' variant='label'>
-                  What kind of cost is this?
-                </Text>
-                <KindCard
-                  title='one-off'
-                  desc='A single expense in one month. Books one line you can edit or delete afterwards.'
-                  example='e.g. a legal fee, a hardware purchase, a one-time repair.'
-                  onClick={() => chooseKind('oneoff')}
-                />
-                <KindCard
-                  title='recurring'
-                  desc='A monthly template. A worker books it automatically into every month from its start date until you archive it.'
-                  example='e.g. salaries, rent, an Adobe subscription.'
-                  onClick={() => chooseKind('recurring')}
-                />
-              </>
+                  <option value={0}>— none —</option>
+                  {d.employeeId > 0 && !employees.some((e) => e.id === d.employeeId) ? (
+                    <option value={d.employeeId}>employee #{d.employeeId}</option>
+                  ) : null}
+                  {employees.map((e) => (
+                    <option key={e.id} value={e.id ?? 0}>
+                      {e.employee?.fullName || `employee #${e.id}`}
+                      {e.employee?.role ? ` · ${e.employee.role}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </Field>
             )}
 
-            {step === 'details' && (
-              <>
-                <Field label='category'>
-                  <CategorySelect value={d.category} onChange={(v) => set({ category: v })} />
+            <input
+              className={fieldCls}
+              value={d.label}
+              onChange={(e) => set({ label: e.target.value })}
+              placeholder='label'
+              aria-label='label'
+              title='label'
+            />
+
+            <div className='grid grid-cols-[1fr_7rem] gap-2'>
+              <Field label='amount'>
+                <AmountInput value={d.amount} onChange={(v) => set({ amount: v })} />
+              </Field>
+              <Field label='currency'>
+                <CurrencySelect value={d.currency} onChange={(v) => set({ currency: v })} />
+              </Field>
+            </div>
+
+            {kind === 'oneoff' ? (
+              <Field label='month'>
+                <MonthInput value={d.month} onChange={(v) => set({ month: v })} />
+              </Field>
+            ) : (
+              <div className='grid grid-cols-2 gap-2'>
+                <Field label='active from'>
+                  <MonthInput value={d.activeFrom} onChange={(v) => set({ activeFrom: v })} />
                 </Field>
-
-                {kind === 'recurring' && (employees.length > 0 || d.employeeId > 0) && (
-                  <Field
-                    label='employee (optional — salary link)'
-                    hint='Links this template to a person and pre-fills their default cost.'
-                  >
-                    <select
-                      className={fieldCls}
-                      value={d.employeeId || 0}
-                      onChange={(e) => applyEmployee(Number(e.target.value) || 0)}
-                    >
-                      <option value={0}>— none —</option>
-                      {d.employeeId > 0 && !employees.some((e) => e.id === d.employeeId) ? (
-                        <option value={d.employeeId}>employee #{d.employeeId}</option>
-                      ) : null}
-                      {employees.map((e) => (
-                        <option key={e.id} value={e.id ?? 0}>
-                          {e.employee?.fullName || `employee #${e.id}`}
-                          {e.employee?.role ? ` · ${e.employee.role}` : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                )}
-
-                <input
-                  className={fieldCls}
-                  value={d.label}
-                  onChange={(e) => set({ label: e.target.value })}
-                  placeholder='label'
-                  aria-label='label'
-                  title='label'
-                />
-
-                <div className='grid grid-cols-[1fr_7rem] gap-2'>
-                  <Field label='amount'>
-                    <AmountInput value={d.amount} onChange={(v) => set({ amount: v })} />
-                  </Field>
-                  <Field label='currency'>
-                    <CurrencySelect value={d.currency} onChange={(v) => set({ currency: v })} />
-                  </Field>
-                </div>
-
-                {kind === 'oneoff' ? (
-                  <Field label='month'>
-                    <MonthInput value={d.month} onChange={(v) => set({ month: v })} />
-                  </Field>
-                ) : (
-                  <div className='grid grid-cols-2 gap-2'>
-                    <Field label='active from'>
-                      <MonthInput value={d.activeFrom} onChange={(v) => set({ activeFrom: v })} />
-                    </Field>
-                    <Field label='active to (optional)'>
-                      <MonthInput
-                        value={d.activeTo}
-                        min={d.activeFrom}
-                        onChange={(v) => set({ activeTo: v })}
-                      />
-                    </Field>
-                  </div>
-                )}
-
-                <input
-                  className={fieldCls}
-                  value={d.note}
-                  onChange={(e) => set({ note: e.target.value })}
-                  placeholder='note (optional)'
-                  aria-label='note (optional)'
-                  title='note (optional)'
-                />
-
-                {detailsError && (
-                  <Text variant='error' size='small'>
-                    {detailsError}
-                  </Text>
-                )}
-              </>
-            )}
-
-            {step === 'review' && (
-              <div className='flex flex-col gap-3'>
-                <div className='border border-borderColor'>
-                  <ReviewRow label='kind' value={kind === 'oneoff' ? 'one-off' : 'recurring'} />
-                  <ReviewRow label='category' value={opexCategoryLabel(d.category)} />
-                  <ReviewRow label='label' value={d.label.trim() || '—'} />
-                  <ReviewRow label='amount' value={money(amountNum, d.currency)} />
-                  {kind === 'oneoff' ? (
-                    <ReviewRow label='month' value={monthLabelShort(d.month)} />
-                  ) : (
-                    <ReviewRow
-                      label='active'
-                      value={`${monthLabelShort(d.activeFrom)} → ${
-                        d.activeTo ? monthLabelShort(d.activeTo) : 'open'
-                      }`}
-                    />
-                  )}
-                  {d.note.trim() && <ReviewRow label='note' value={d.note.trim()} />}
-                </div>
-
-                {/* base-currency fold preview */}
-                {sameCurrency ? (
-                  <Text size='small' variant='label'>
-                    Booked in the base currency ({base}).
-                  </Text>
-                ) : fxError ? (
-                  <Text size='small' variant='label'>
-                    Couldn’t read the costing FX rates (that read needs the tech-cards section), so
-                    there is no {base} preview here. The server still folds this line on save if a{' '}
-                    {d.currency} rate exists.
-                  </Text>
-                ) : willBeUncosted ? (
-                  <Text variant='error' size='small'>
-                    No costing FX rate for {d.currency} — this will be booked UNCOSTED and left out
-                    of the operating result until a {d.currency} rate is added (tech-cards → FX
-                    rates).
-                  </Text>
-                ) : (
-                  basePreview != null && (
-                    <Text size='small' variant='label'>
-                      ≈ {money(basePreview, base)} (folded on save at the current {d.currency} rate)
-                    </Text>
-                  )
-                )}
-
-                {kind === 'recurring' && (
-                  <Text size='small' variant='label'>
-                    {recurringMonths > 0
-                      ? `Books ${recurringMonths} month(s) now (${monthLabelShort(d.activeFrom)} → ${monthLabelShort(currentMonth())}), then one line each new month.`
-                      : `Starts in the future — books its first line in ${monthLabelShort(d.activeFrom)}.`}
-                  </Text>
-                )}
-
-                {collisionChecking && (
-                  <Text variant='label' size='small'>
-                    Checking for a conflicting line this month…
-                  </Text>
-                )}
-
-                {refusal && <CalloutBox tone='error'>{refusal}</CalloutBox>}
-
-                {collision && (
-                  <Text variant='error' size='small'>
-                    {isRecurringLine(collision)
-                      ? 'A recurring (⟳) line already uses this category + label this month. Change the label or pick another month.'
-                      : 'A line with this category + label already exists this month. Edit that line instead, or change the label.'}
-                  </Text>
-                )}
+                <Field label='active to (optional)'>
+                  <MonthInput
+                    value={d.activeTo}
+                    min={d.activeFrom}
+                    onChange={(v) => set({ activeTo: v })}
+                  />
+                </Field>
               </div>
             )}
-          </div>
 
-          {/* footer nav */}
-          <div className='sticky bottom-0 flex items-center justify-between gap-2 border-t border-borderColor bg-bgColor px-2.5 py-1.5'>
-            <div>
-              {step !== 'type' && (
-                <Button
-                  type='button'
-                  variant='secondary'
-                  size='sm'
-                  onClick={() => setStep(step === 'review' ? 'details' : 'type')}
-                >
-                  back
-                </Button>
+            <input
+              className={fieldCls}
+              value={d.note}
+              onChange={(e) => set({ note: e.target.value })}
+              placeholder='note (optional)'
+              aria-label='note (optional)'
+              title='note (optional)'
+            />
+
+            {detailsError && (
+              <Text variant='error' size='small'>
+                {detailsError}
+              </Text>
+            )}
+          </>
+        )}
+
+        {step === 'review' && (
+          <div className='flex flex-col gap-3'>
+            <div className='border border-borderColor'>
+              <ReviewRow label='kind' value={kind === 'oneoff' ? 'one-off' : 'recurring'} />
+              <ReviewRow label='category' value={opexCategoryLabel(d.category)} />
+              <ReviewRow label='label' value={d.label.trim() || '—'} />
+              <ReviewRow label='amount' value={money(amountNum, d.currency)} />
+              {kind === 'oneoff' ? (
+                <ReviewRow label='month' value={monthLabelShort(d.month)} />
+              ) : (
+                <ReviewRow
+                  label='active'
+                  value={`${monthLabelShort(d.activeFrom)} → ${
+                    d.activeTo ? monthLabelShort(d.activeTo) : 'open'
+                  }`}
+                />
               )}
+              {d.note.trim() && <ReviewRow label='note' value={d.note.trim()} />}
             </div>
-            <div className='flex gap-2'>
-              {step === 'details' && (
-                <Button
-                  type='button'
-                  variant='main'
-                  size='sm'
-                  disabled={!!detailsError}
-                  onClick={() => setStep('review')}
-                >
-                  review
-                </Button>
-              )}
-              {step === 'review' && (
-                <Button
-                  type='button'
-                  variant='main'
-                  size='sm'
-                  disabled={busy || !!collision || collisionChecking}
-                  onClick={submit}
-                >
-                  {busy ? 'saving…' : collisionChecking ? 'checking…' : 'create'}
-                </Button>
-              )}
-            </div>
+
+            {/* base-currency fold preview */}
+            {sameCurrency ? (
+              <Text size='small' variant='label'>
+                Booked in the base currency ({base}).
+              </Text>
+            ) : fxError ? (
+              <Text size='small' variant='label'>
+                Couldn’t read the costing FX rates (that read needs the tech-cards section), so
+                there is no {base} preview here. The server still folds this line on save if a{' '}
+                {d.currency} rate exists.
+              </Text>
+            ) : willBeUncosted ? (
+              <Text variant='error' size='small'>
+                No costing FX rate for {d.currency} — this will be booked UNCOSTED and left out of
+                the operating result until a {d.currency} rate is added (tech-cards → FX rates).
+              </Text>
+            ) : (
+              basePreview != null && (
+                <Text size='small' variant='label'>
+                  ≈ {money(basePreview, base)} (folded on save at the current {d.currency} rate)
+                </Text>
+              )
+            )}
+
+            {kind === 'recurring' && (
+              <Text size='small' variant='label'>
+                {recurringMonths > 0
+                  ? `Books ${recurringMonths} month(s) now (${monthLabelShort(d.activeFrom)} → ${monthLabelShort(currentMonth())}), then one line each new month.`
+                  : `Starts in the future — books its first line in ${monthLabelShort(d.activeFrom)}.`}
+              </Text>
+            )}
+
+            {collisionChecking && (
+              <Text variant='label' size='small'>
+                Checking for a conflicting line this month…
+              </Text>
+            )}
+
+            {refusal && <CalloutBox tone='error'>{refusal}</CalloutBox>}
+
+            {collision && (
+              <Text variant='error' size='small'>
+                {isRecurringLine(collision)
+                  ? 'A recurring (⟳) line already uses this category + label this month. Change the label or pick another month.'
+                  : 'A line with this category + label already exists this month. Edit that line instead, or change the label.'}
+              </Text>
+            )}
           </div>
-        </DialogPrimitives.Content>
-      </DialogPrimitives.Portal>
-    </DialogPrimitives.Root>
+        )}
+      </div>
+
+      {/* footer nav */}
+    </ConfirmationModal>
   );
 }
 

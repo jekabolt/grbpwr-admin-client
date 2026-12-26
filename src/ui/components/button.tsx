@@ -236,7 +236,7 @@ export function Button({
   //
   // При `asChild` подмены не происходит: `Component` выше уже становится настоящей `<button>`,
   // как только `loading` истинно, — значит атрибут всегда садится на элемент, который его знает.
-  const busyProps = loading ? { disabled: true } : {};
+  const busyProps = loading ? { disabled: true, 'aria-busy': true } : {};
 
   // Opt-in only: other buttons keep their plain DOM. Slot needs a single child, so not with asChild.
   const hasDone = done !== undefined && Component === 'button';
@@ -275,7 +275,21 @@ export function Button({
     }
 
     const shouldReverseLoader = variant === 'secondary' || variant === 'main';
-    return <Loader type={loadingType} reverse={shouldReverseLoader} />;
+    const loader = <Loader type={loadingType} reverse={shouldReverseLoader} />;
+    if (typeof children !== 'string' && typeof children !== 'number') return loader;
+
+    // Keep the label's intrinsic width and accessible name through the request.
+    return (
+      <>
+        <span className='opacity-0'>{children}</span>
+        <span
+          aria-hidden
+          className='pointer-events-none absolute inset-0 flex items-center justify-center'
+        >
+          {loader}
+        </span>
+      </>
+    );
   };
 
   return (
