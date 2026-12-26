@@ -443,7 +443,7 @@ export function PantonePicker({
           </span>
         ) : (
           <span
-            className={`inline-flex min-h-5.5 items-center gap-1.5 border border-borderColor bg-bgColor px-2 py-1 text-left ${
+            className={`ui-hit inline-flex min-h-8 items-center gap-1.5 border border-borderColor bg-bgColor px-2 py-1 text-left ${
               fill ? 'w-full min-w-0' : ''
             } ${disabled ? 'text-borderColor' : 'hover:border-textColor'}`}
           >

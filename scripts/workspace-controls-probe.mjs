@@ -43,6 +43,7 @@ const { outputFiles } = await build({
     import {ShirtMannequinSettingsMenu,defaultStageSettings} from 'components/managers/lekalo/stage-settings';
     import {PatternImportDxfPhaseECadWorkbenchSplitShellV1 as Shell} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-split-shell-v1';
     import {DateRangePicker} from 'components/managers/page/components/DateRangePicker';
+    import {PantonePicker} from 'components/managers/tech-card/components/pantone-picker';
     import StatusFilter from 'components/managers/products-catalog/components/status-filter';
     import {Button,SectionHeader,ToggleSwitch,Input,Select,Textarea,CheckboxCommon} from 'ui';
     import {ShirtStageSettingsMenu} from 'components/managers/lekalo/stage-settings';
@@ -142,6 +143,7 @@ const { outputFiles } = await build({
             <Chip onClick={noop}>C</Chip>
           </div>
           <Button aria-label="image point" variant="surface" fixedGeometry className="size-4">D</Button>
+          <PantonePicker name='probe' onPick={noop} />
           <StatusFilter />
           <DateRangePicker period="custom" compareMode="previous" onPeriodChange={noop} onCompareModeChange={noop} />
         </div>:
@@ -318,6 +320,23 @@ for (const engine of [webkit, chromium]) {
         assert.ok(rect.width >= min && rect.height >= min && rect.hit, JSON.stringify(rect));
       }
       assert.equal((await p.getByLabel('image point').boundingBox()).width, 16);
+      const palette = p.locator('[data-pantone-picker=probe]');
+      const target = await palette.boundingBox();
+      assert.ok(target.height >= (hasTouch ? 44 : 32) && target.width >= (hasTouch ? 44 : 24));
+      await activate(palette);
+      const shades = p.locator('[data-pantone-shade]');
+      await shades.first().waitFor();
+      assert.equal(await shades.count(), 13);
+      const minSide = await shades.evaluateAll((items) =>
+        Math.min(...items.map((e) => Math.min(e.offsetHeight, e.offsetWidth))),
+      );
+      assert.ok(minSide >= (hasTouch ? 44 : 24));
+      await activate(shades.last());
+      assert.equal(await shades.last().getAttribute('aria-pressed'), 'true');
+      await activate(shades.first());
+      assert.equal(await shades.first().getAttribute('aria-pressed'), 'true');
+      await p.keyboard.press('Escape');
+      await shades.first().waitFor({ state: 'hidden' });
       const statuses = p.getByRole('radiogroup', { name: 'status' });
       await activate(statuses.getByRole('radio', { name: 'archived' }));
       await statuses.getByRole('radio', { name: 'archived', checked: true }).waitFor();

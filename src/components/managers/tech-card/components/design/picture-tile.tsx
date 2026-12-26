@@ -929,12 +929,7 @@ export function CornerMenu({ menu }: { menu: PictureTileMenu }) {
         'aria-haspopup': 'listbox',
         'aria-busy': busy || undefined,
         ...(menu['data-menu'] ? { 'data-menu': menu['data-menu'] } : {}),
-        className: cn(
-          'ui-hit z-20 py-0.5 leading-none',
-          TILE_CORNER,
-          TILE_QUIET,
-          busy && 'opacity-100',
-        ),
+        className: cn('z-20 py-0.5 leading-none', TILE_CORNER, TILE_QUIET, busy && 'opacity-100'),
       }}
       openElement={busy ? `${menu.label}…` : `${menu.label} ▾`}
       className='w-auto min-w-34 max-w-60'
