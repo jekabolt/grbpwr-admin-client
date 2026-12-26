@@ -111,9 +111,9 @@ export const SelectEmailType: FC<SelectEmailTypeProps> = ({
               addBlock(flatMatches[0]);
             }
           }}
-          placeholder='search block types…'
+          inputMode='search'
+          placeholder='search block types'
           aria-label='search block types'
-          className='border px-2 py-1.5'
         />
         {query.trim() && (
           <Text variant='label' size='small' className='mt-1 block'>

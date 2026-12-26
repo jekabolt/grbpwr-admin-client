@@ -42,7 +42,7 @@ const GEO = {
     row: 'h-7 px-3 [@media(pointer:coarse)]:h-11',
     lead: 'pl-6.5',
     grp: 'h-10 pt-3',
-    search: 'h-7 pl-12.5 pr-3 [@media(pointer:coarse)]:h-11',
+    search: 'h-8 pl-12.5 pr-3 [@media(pointer:coarse)]:h-11',
     av: 16,
   },
   phone: {
@@ -296,6 +296,7 @@ export function FilterWindow({
       <Input
         type='text'
         value={query}
+        inputMode='search'
         placeholder='search'
         aria-label='search people'
         onChange={(e: ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}

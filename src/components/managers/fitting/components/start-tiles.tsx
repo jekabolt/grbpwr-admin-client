@@ -26,7 +26,9 @@ export function TechCardTiles({ onPick }: { onPick: (card: common_TechCardListIt
         name='techCardSearch'
         value={query}
         onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
+        inputMode='search'
         placeholder='search'
+        aria-label='search tech cards'
         className='max-w-xs'
       />
       {cards.length === 0 ? (

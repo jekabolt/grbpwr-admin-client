@@ -261,6 +261,7 @@ export function StockPickerModal({
           <Input
             name='stock-search'
             value={query}
+            inputMode='search'
             placeholder='search'
             aria-label='search'
             className='h-7 min-w-0 flex-1'
@@ -434,7 +435,9 @@ export function AuxCardPickerModal({
         <Toolbar>
           <Input
             name='aux-card-search'
+            inputMode='search'
             placeholder='search style № / name'
+            aria-label='search style № / name'
             value={q}
             autoComplete='off'
             onChange={(e: ChangeEvent<HTMLInputElement>) => setQ(e.target.value)}
@@ -581,7 +584,9 @@ export function AuxCardMultiPickerModal({
         <Toolbar>
           <Input
             name='aux-card-multi-search'
+            inputMode='search'
             placeholder='search style № / name'
+            aria-label='search style № / name'
             value={q}
             autoComplete='off'
             onChange={(e: ChangeEvent<HTMLInputElement>) => setQ(e.target.value)}

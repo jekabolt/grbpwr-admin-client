@@ -480,7 +480,9 @@ export function PantonePicker({
           name={`pantone-search-${name}`}
           value={query}
           autoFocus
-          placeholder='Search Pantone code or colour'
+          inputMode='search'
+          placeholder='search Pantone code or colour'
+          aria-label='search Pantone code or colour'
           data-pantone-search={name}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => search(e.target.value)}
           onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {

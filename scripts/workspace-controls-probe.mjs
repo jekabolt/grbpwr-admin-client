@@ -24,6 +24,11 @@ const { outputFiles } = await build({
     import {EntryPage} from 'components/public-site/entry-page';
     import {useCamera} from 'components/managers/whiteboards/editor/use-camera';
     import {useRef} from 'react';
+    import {TaskSearchField} from 'components/managers/tasks/components/task-search';
+    function TaskSearch(){
+      const [query,setQuery]=useState('');
+      return <TaskSearchField value={query} onChange={setQuery} onClear={()=>setQuery('')}/>;
+    }
     import {RelatedTasks} from 'components/managers/tasks/components/related-tasks';
     import {MediaAttachments} from 'components/managers/tasks/components/media-attachments';
     import {Chip} from 'ui';
@@ -119,6 +124,7 @@ const { outputFiles } = await build({
           <ShirtMannequinSettingsMenu settings={defaultStageSettings} update={noop} showBody onShowBody={noop}/></>}
         /></div>:typeof mode==='number'?<Photos key={mode} count={mode}/>:
         ['csv','block-draft','busy-dialog'].includes(mode)?<DialogCase key={mode} mode={mode}/>:mode==='task-controls'?<div>
+          <TaskSearch/>
           <RelatedTasks techCardId={7}/>
           <MediaAttachments hideSlot value={[101,102,103]} onChange={v=>window.reordered=v}/>
           <Chip onClick={noop}>filter</Chip>
@@ -474,6 +480,22 @@ for (const engine of [webkit, chromium]) {
       const linked = p.getByLabel('linked tasks', { exact: true });
       const arrow = p.getByLabel('move attachment 2 earlier');
       await linked.waitFor();
+      const search = p.getByLabel('search tasks', {exact:true});
+      await search.fill('Ш'.repeat(160));
+      const clearSearch = p.getByRole('button', {name:'clear',exact:true});
+      await clearSearch.waitFor();
+      assert.equal(await search.getAttribute('inputmode'), 'search');
+      const searchRect = await search.boundingBox();
+      const clearRect = await clearSearch.boundingBox();
+      assert.ok(searchRect.height >= (hasTouch ? 44 : 32));
+      assert.equal(searchRect.height, clearRect.height);
+      assert.ok(searchRect.x + searchRect.width <= clearRect.x && clearRect.x + clearRect.width <= width + 1);
+      await search.press('Escape');
+      assert.equal(await search.inputValue(), '');
+      await search.fill('query');
+      await activate(clearSearch);
+      assert.equal(await search.inputValue(), '');
+
       assert.ok(await linked.evaluate((e) => e.offsetWidth <= e.firstElementChild.offsetWidth + 2));
       for (const control of [linked, arrow, p.getByRole('button', { name: 'filter' })]) {
         const { width: w, height: h, selection } = await control.evaluate((e) => ({

@@ -138,7 +138,7 @@ export function BoardActions({
         if (e.key === 'Escape') close();
       }}
     >
-      <div className='flex h-8 shrink-0 items-center gap-2 rounded-(--fj-radius-small) bg-(--fj-hover) px-2'>
+      <div className='flex h-8 shrink-0 items-center gap-2 [@media(pointer:coarse)]:h-11 rounded-(--fj-radius-small) bg-(--fj-hover) px-2'>
         <svg
           aria-hidden
           width='16'
@@ -154,7 +154,8 @@ export function BoardActions({
         <Input
           name='quick-action'
           aria-label='Search actions'
-          placeholder='Search'
+          inputMode='search'
+          placeholder='search'
           autoFocus
           value={query}
           className='h-8 flex-1 border-0 bg-transparent p-0'
@@ -166,10 +167,9 @@ export function BoardActions({
         />
         {query && (
           <Close
-            size='sm'
             aria-label='Clear search'
             onClick={() => search('')}
-            className='rounded-full bg-(--fj-ink-muted) text-(--fj-surface) hover:no-underline'
+            className='text-(--fj-ink-muted)'
           />
         )}
       </div>
@@ -188,7 +188,7 @@ export function BoardActions({
                     onPointerEnter={() => !row.disabled && highlight(enabled.indexOf(row))}
                     onClick={() => run(row)}
                     className={cn(
-                      'flex h-8 w-full items-center gap-2 rounded-(--fj-radius-small) px-2 text-left disabled:text-(--fj-ink-muted) disabled:opacity-60',
+                      'flex h-8 w-full items-center gap-2 [@media(pointer:coarse)]:h-11 rounded-(--fj-radius-small) px-2 text-left disabled:text-(--fj-ink-muted) disabled:opacity-60',
                       row === current && 'bg-(--fj-hover)',
                     )}
                   >

@@ -368,6 +368,7 @@ function PdfStage({
               name='readerQuery'
               aria-label='search in the document'
               value={query}
+              inputMode='search'
               placeholder='search in the document'
               className='max-w-[220px]'
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => {

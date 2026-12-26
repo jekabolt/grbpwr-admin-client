@@ -402,7 +402,9 @@ export function WizardModal({ onClose, onAdvanced, onCreated }: Props) {
               <Input
                 value={query}
                 autoFocus
-                placeholder='search: stripe, rent, influencer, vat…'
+                inputMode='search'
+                placeholder='search by case or keyword'
+                aria-label='search by case or keyword'
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
               />
 

@@ -249,8 +249,10 @@ export const ProductPickerModal: FC<ProductsPickerData> = ({
             type='text'
             value={search}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
-            placeholder='search by name or id…'
-            className='w-full max-w-xs border px-2 py-1.5 lg:w-64'
+            inputMode='search'
+            placeholder='search by name or id'
+            aria-label='search by name or id'
+            className='max-w-xs lg:w-64'
           />
         </div>
         <div className='overflow-auto w-full max-h-[min(70vh,500px)]'>

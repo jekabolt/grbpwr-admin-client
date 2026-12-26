@@ -370,6 +370,7 @@ export function TaskBoardPicker({
             value={query}
             autoComplete='off'
             autoFocus
+            inputMode='search'
             placeholder='search'
             aria-label='search tasks'
             onChange={(event: React.ChangeEvent<HTMLInputElement>) => setQuery(event.target.value)}
@@ -384,7 +385,7 @@ export function TaskBoardPicker({
               event.stopPropagation();
               setQuery('');
             }}
-            className='min-h-11 max-sm:text-reading sm:[@media(pointer:fine)]:min-h-0'
+            className='min-h-11 max-sm:text-reading sm:[@media(pointer:fine)]:min-h-8'
           />
           {onCreate && searching && (
             <Button

@@ -12,18 +12,28 @@ export interface InputProps {
     | 'password'
     | 'range'
     | 'radio';
+  /** Use search for standalone, live-filtered fields. Keep native text editing and one clear action. */
+  inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
   className?: string;
   name?: string;
   [k: string]: any;
 }
 
-function Input({ type = 'text', className, name, ref, ...props }: InputProps) {
+function Input({ type = 'text', inputMode, className, name, ref, ...props }: InputProps) {
+  const search = inputMode === 'search';
   return (
     <input
       id={name}
       // react-hook-form's register() finds the field by event.target.name
       name={name}
       type={type}
+      inputMode={inputMode}
+      {...(search && {
+        autoComplete: 'off',
+        autoCapitalize: 'none',
+        autoCorrect: 'off',
+        spellCheck: false,
+      })}
       ref={ref}
       className={cn(
         // Reference field metrics: a full 1px box, 3px/7px padding, 22px min height.
@@ -37,6 +47,7 @@ function Input({ type = 'text', className, name, ref, ...props }: InputProps) {
         // (which is exactly the one a failed save deep-links to).
         'aria-[invalid=true]:border-error aria-[invalid=true]:focus:border-error',
         'placeholder:text-borderColor disabled:bg-pageBg disabled:text-labelColor',
+        search && 'min-h-8 [@media(pointer:coarse)]:min-h-11',
         className,
       )}
       {...props}

@@ -253,6 +253,7 @@ function AssigneeFilter({
         <Input
           type='text'
           value={query}
+          inputMode='search'
           placeholder='search assignees'
           aria-label='search assignees'
           autoComplete='off'
@@ -265,14 +266,14 @@ function AssigneeFilter({
               choose(shown[0].name);
             }
           }}
-          className='h-11 pr-11 sm:h-8 sm:pr-8'
+          className='h-11 pr-11 sm:[@media(pointer:fine)]:h-8 sm:[@media(pointer:fine)]:pr-8'
         />
         {query && (
           <Close
             type='button'
             aria-label='clear assignee search'
             onClick={() => setQuery('')}
-            className='absolute top-0 right-0 size-11 sm:size-8'
+            className='absolute top-0 right-0 size-11 sm:[@media(pointer:fine)]:size-8'
           />
         )}
       </div>

@@ -565,6 +565,12 @@ These are CSS pixels at the default text size. Preserve the same relationships w
 | Navigation | `Link`, `BackLink`, existing header navigation | One visible route per local task. Retain a unique return path when the header is absent. Reserve inline link styling for links in copy. |
 | Wait and completion | `Button` loading or done, shared loader or skeleton | Preserve the control width. Put feedback where the result will appear. Keep focus and prevent a second submit. |
 
+For a live search use `Input` with `inputMode='search'`. Give the field an accessible name
+that identifies its scope. Start the placeholder with lowercase “search” and omit the trailing
+ellipsis. Add criteria when they help distinguish a code, style number or name. Keep a single
+clear action and reserve its full width. Match adjacent filters and toolbar commands to the
+32 px mouse or 44 px touch row. Preserve each screen’s Enter and Escape behavior.
+
 Every peer in a row shares font, case, line height, vertical padding, border and baseline.
 Use natural widths with the same horizontal padding for different words. Give short equivalent
 commands the same minimum width. Keep icons optically centred. A change of state must not

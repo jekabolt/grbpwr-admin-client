@@ -433,7 +433,9 @@ export function MaterialPicker({
                   autoComplete='off'
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQ(e.target.value)}
                   onKeyDown={onSearchKeyDown}
-                  placeholder='search name / code…'
+                  inputMode='search'
+                  placeholder='search by name or code'
+                  aria-label='search materials'
                   role='combobox'
                   aria-expanded={open}
                   aria-controls={listId}
@@ -820,7 +822,9 @@ function MaterialGridDialog({
                 name='material-grid-q'
                 value={q}
                 autoComplete='off'
+                inputMode='search'
                 placeholder='search'
+                aria-label='search materials'
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQ(e.target.value)}
                 onKeyDown={onSearchKeyDown}
                 className='min-w-0 flex-1'

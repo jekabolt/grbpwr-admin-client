@@ -66,8 +66,10 @@ export function ArchivePicker({ open, onClose, onSave, selectedArchiveId }: Prop
           type='text'
           value={search}
           onChange={(e: ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
-          placeholder='search by heading, tag, or id…'
-          className='w-full max-w-xs border px-2 py-1.5 lg:w-64'
+          inputMode='search'
+          placeholder='search by heading, tag, or id'
+          aria-label='search by heading, tag, or id'
+          className='max-w-xs lg:w-64'
         />
       </div>
       <div className='overflow-auto w-full max-h-[min(70vh,500px)]'>

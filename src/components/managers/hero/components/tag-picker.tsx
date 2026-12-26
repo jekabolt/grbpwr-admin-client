@@ -80,9 +80,9 @@ export function TagPicker({
           <Input
             ref={searchRef}
             value={query}
-            placeholder='search tags, or type a new one…'
+            inputMode='search'
+            placeholder='search tags, or type a new one'
             aria-label='search tags'
-            className='border px-2 py-1.5'
             onChange={(e: ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
             onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
               if (e.key === 'Enter' && query.trim()) {

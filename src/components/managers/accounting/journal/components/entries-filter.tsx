@@ -111,6 +111,7 @@ export function EntriesFilter({ filters, accounts, isLoading, onChange, onAllTim
           name='q'
           value={filters.q ?? ''}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange({ q: e.target.value })}
+          inputMode='search'
           placeholder='search'
           aria-label='search'
           title='search'

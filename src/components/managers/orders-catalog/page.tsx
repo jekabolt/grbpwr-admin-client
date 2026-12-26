@@ -211,7 +211,9 @@ export function OrdersCatalog() {
         <Input
           name='search'
           type='text'
+          inputMode='search'
           placeholder='search order #, email or reference'
+          aria-label='search order #, email or reference'
           value={search}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
           className='w-72 max-w-full [@media(pointer:coarse)]:min-h-11'
