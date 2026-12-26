@@ -543,6 +543,8 @@ export function MediaIntakeDialog({
         }
       }}
       headerActions={kind === 'media' ? menu : undefined}
+      fullScreen={!!paint}
+      hideHeader={!!paint}
       hideActions={!!paint}
       footerHint={
         !paint && onFiles ? (
@@ -568,7 +570,7 @@ export function MediaIntakeDialog({
       onConfirm={() => void (kind === 'file' ? uploadFiles() : uploadMedia())}
       closeOnConfirm={false}
     >
-      <div className={cn('relative min-w-0', paint && 'h-[calc(90dvh-82px)]')}>
+      <div className={cn('relative min-w-0', paint && 'h-full')}>
         {!paint && (
           <>
             {stage}

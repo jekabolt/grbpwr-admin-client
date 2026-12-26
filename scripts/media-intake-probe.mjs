@@ -359,6 +359,11 @@ await page.keyboard.press('Space');
 ck(await cropBtn.getAttribute('aria-pressed')==='true','клавиатура включает рамку');
 await cropBtn.click();
 ck(await cropBtn.getAttribute('aria-pressed')==='false','повторное нажатие выключает рамку');
+await page.getByRole('button',{name:'draw',exact:true}).click();
+await page.getByRole('button',{name:'undo',exact:true}).waitFor();
+await page.keyboard.press('Escape');
+await cropBtn.waitFor();
+ck(await tiles()===1 && await calls()===0, 'Escape из рисования возвращает к файлу без отправки');
 await page.getByRole('button',{name:'remove',exact:true}).click();
 ck(await tiles()===0 && await calls()===0, 'удаление единственного файла без отправки');
 

@@ -171,12 +171,12 @@ export function IntakePaint({
   ];
 
   return (
-    <div className='absolute inset-0 z-10 flex flex-col bg-textColor text-bgColor'>
+    <div className='absolute inset-0 z-10 flex flex-col overflow-y-auto bg-textColor pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-bgColor'>
       <div className='flex flex-shrink-0 items-center justify-between px-2.5 py-2'>
         <Button
           size='sm'
           variant='simple'
-          className='text-bgColor'
+          className='min-h-8 min-w-8 text-bgColor [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11'
           aria-label='undo'
           disabled={!hist.length}
           onClick={undo}
@@ -186,7 +186,7 @@ export function IntakePaint({
         <Button
           size='sm'
           variant='simple'
-          className='text-bgColor'
+          className='min-h-8 min-w-8 text-bgColor [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11'
           disabled={!ink.strokes.length && !ink.texts.length}
           onClick={() => {
             commit({ strokes: [], texts: [] });
@@ -197,7 +197,7 @@ export function IntakePaint({
         </Button>
       </div>
 
-      <div className='relative flex min-h-0 flex-1 items-center gap-2.5 px-2.5'>
+      <div className='relative flex min-h-32 flex-1 items-center gap-2.5 px-2.5'>
         <Input
           type='range'
           min={1}
@@ -205,7 +205,7 @@ export function IntakePaint({
           value={thick}
           aria-label='thickness'
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setThick(Number(e.target.value))}
-          className='h-40 w-4 min-h-0 flex-shrink-0 appearance-auto border-0 bg-transparent p-0 accent-bgColor [direction:rtl] [writing-mode:vertical-lr]'
+          className='h-40 max-h-full w-8 min-h-0 [@media(pointer:coarse)]:w-11 flex-shrink-0 appearance-auto border-0 bg-transparent p-0 accent-bgColor [direction:rtl] [writing-mode:vertical-lr]'
         />
         <div ref={area} className='flex min-w-0 flex-1 items-center justify-center self-stretch'>
           <div
@@ -255,13 +255,16 @@ export function IntakePaint({
               variant='simple'
               aria-label={t.label}
               aria-pressed={tool === t.id}
-              className={cn('text-bgColor', tool === t.id ? 'opacity-100' : 'opacity-50')}
+              className={cn(
+                'flex size-8 items-center justify-center p-0 text-bgColor [@media(pointer:coarse)]:size-11',
+                tool === t.id ? 'opacity-100' : 'opacity-50',
+              )}
               onClick={() => setTool(t.id)}
             >
               {t.icon}
             </Button>
           ))}
-        <div className='flex items-center gap-1.5'>
+        <div className='flex min-w-0 items-center gap-1 overflow-x-auto'>
           {COLORS.map((c) => (
             <Button
               key={c}
@@ -272,20 +275,21 @@ export function IntakePaint({
                 if (tool === 'eraser') setTool('pen');
               }}
               className={cn(
-                'size-4 min-h-0 border p-0',
-                token === c
-                  ? 'border-bgColor outline outline-1 outline-offset-2 outline-bgColor'
-                  : 'border-labelColor',
+                'flex size-8 shrink-0 items-center justify-center border p-0 [@media(pointer:coarse)]:size-11',
+                token === c ? 'border-bgColor' : 'border-transparent',
               )}
-              style={{ background: `var(--color-${c})` }}
             >
+              <span
+                className='size-4 border border-labelColor'
+                style={{ background: `var(--color-${c})` }}
+              />
               <span className='sr-only'>{c}</span>
             </Button>
           ))}
         </div>
       </div>
 
-      <div className='flex flex-shrink-0 items-center gap-2 border-t border-labelColor px-2.5 py-2'>
+      <div className='flex flex-shrink-0 flex-wrap items-center gap-2 border-t border-labelColor px-2.5 py-2'>
         <span className='inline-flex bg-bgColor p-0.5 text-textColor'>
           <ViewSwitch
             label='mode'
@@ -297,12 +301,12 @@ export function IntakePaint({
             }}
           />
         </span>
-        <div className='ml-auto flex items-center gap-2'>
-          <Button size='lg' variant='simple' className='uppercase text-bgColor' onClick={onCancel}>
+        <div className='ml-auto flex items-center gap-2 [&>button]:min-h-8 [@media(pointer:coarse)]:[&>button]:min-h-11'>
+          <Button size='sm' variant='simple' className='uppercase text-bgColor' onClick={onCancel}>
             cancel
           </Button>
           <Button
-            size='lg'
+            size='sm'
             variant='simpleReverse'
             className='uppercase'
             onClick={() =>
