@@ -24,6 +24,8 @@ const { outputFiles } = await build({
     import {EntryPage} from 'components/public-site/entry-page';
     import {useCamera} from 'components/managers/whiteboards/editor/use-camera';
     import {useRef} from 'react';
+    import {LibraryToolbar} from 'components/managers/library/browser/library-toolbar';
+    import {EMPTY_FILTER} from 'components/managers/library/api/types';
     import {TaskSearchField} from 'components/managers/tasks/components/task-search';
     function TaskSearch(){
       const [query,setQuery]=useState('');
@@ -123,7 +125,12 @@ const { outputFiles } = await build({
         workspaceViewAction={<><Button variant="secondary" size="xs">Techpack</Button>
           <ShirtMannequinSettingsMenu settings={defaultStageSettings} update={noop} showBody onShowBody={noop}/></>}
         /></div>:typeof mode==='number'?<Photos key={mode} count={mode}/>:
-        ['csv','block-draft','busy-dialog'].includes(mode)?<DialogCase key={mode} mode={mode}/>:mode==='task-controls'?<div>
+        ['csv','block-draft','busy-dialog'].includes(mode)?<DialogCase key={mode} mode={mode}/>:
+        mode==='library-toolbar'?<div data-library-toolbar>
+          <LibraryToolbar phone={innerWidth<640} filter={EMPTY_FILTER} onChange={noop} search="" onSearch={noop}
+            sort="new" onSort={noop} view="grid" onView={noop} items={[]} onUpload={noop}
+            folder={{onMove:noop,onRename:noop,onDelete:noop}}/>
+        </div>:mode==='task-controls'?<div>
           <TaskSearch/>
           <RelatedTasks techCardId={7}/>
           <MediaAttachments hideSlot value={[101,102,103]} onChange={v=>window.reordered=v}/>
@@ -476,6 +483,18 @@ for (const engine of [webkit, chromium]) {
         );
         assert.deepEqual(await p.evaluate(() => window.media), [90, 91, 92, 93]);
       }
+      await p.evaluate(() => window.show('library-toolbar'));
+      const libraryBar = p.locator('[data-library-toolbar]');
+      await libraryBar.getByRole('button', { name: 'add', exact: true }).waitFor();
+      const peers = await libraryBar.locator('input,button').evaluateAll((els) =>
+        els.map((el) => {
+          const {x,y,width,height} = el.getBoundingClientRect();
+          return {x,y,width,height};
+        }),
+      );
+      assert.equal(peers.length, 5);
+      assert.ok(peers.every((r)=>r.height === (hasTouch ? 44 : 32) && r.y === peers[0].y && r.x+r.width<=width+1),JSON.stringify(peers));
+      assert.ok(peers[0].width >= 60);
       await p.evaluate(() => window.show('task-controls'));
       const linked = p.getByLabel('linked tasks', { exact: true });
       const arrow = p.getByLabel('move attachment 2 earlier');
