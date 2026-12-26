@@ -49,7 +49,7 @@ export function PromoCreateRow({ form, onSubmit, onCancel }: Props) {
             <Button
               type='button'
               size='lg'
-              variant='simple'
+              variant='main'
               className='shrink-0 whitespace-nowrap px-1.5'
               onClick={() =>
                 form.setValue('code', generatePromoCode(), {
@@ -119,7 +119,7 @@ export function PromoCreateRow({ form, onSubmit, onCancel }: Props) {
           <div className='flex justify-center gap-1'>
             <Button
               size='lg'
-              variant='simpleReverseWithBorder'
+              variant='secondary'
               className='w-full'
               onClick={form.handleSubmit(onSubmit)}
             >

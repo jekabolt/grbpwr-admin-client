@@ -110,7 +110,7 @@ export function CadMannequinPatternOffsetControlsV1({
             key={option.label}
             type='button'
             size='xs'
-            variant={axis === option ? 'simpleReverseWithBorder' : 'underline'}
+            variant={axis === option ? 'secondary' : 'underline'}
             aria-label={`${option.label} world offset axis`}
             aria-pressed={axis === option}
             onClick={() => setAxis(option)}

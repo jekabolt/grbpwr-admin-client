@@ -608,7 +608,7 @@ export function ProductionRunDetail() {
                           <Button
                             type='button'
                             size='xs'
-                            variant='simpleReverseWithBorder'
+                            variant='secondary'
                             className='ml-auto'
                             onClick={() => {
                               setReverseReason('');

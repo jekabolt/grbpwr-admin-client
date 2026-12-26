@@ -296,7 +296,7 @@ export function RootSide({ mode }: { mode: 'signup' | 'login' }) {
       </div>
       <div className='lk-auth-actions'>
         <Button
-          variant='simpleReverseWithBorder'
+          variant='secondary'
           size='lg'
           onClick={() => navigate(signingUp ? '/login' : '/signup')}
         >
@@ -417,7 +417,7 @@ export function AccountSide({
               my profile
             </Button>
           )}
-          <Button variant='simpleReverseWithBorder' size='lg' onClick={onLogOut}>
+          <Button variant='secondary' size='lg' onClick={onLogOut}>
             log out
           </Button>
         </div>

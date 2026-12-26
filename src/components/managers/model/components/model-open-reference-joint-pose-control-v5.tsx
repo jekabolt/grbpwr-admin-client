@@ -269,7 +269,7 @@ export function ModelOpenReferenceJointPoseControlV5({
           >
             <Button
               type='button'
-              variant='simpleReverseWithBorder'
+              variant='secondary'
               size='xs'
               className='min-h-11 px-2'
               aria-pressed={mode === 'camera'}
@@ -279,7 +279,7 @@ export function ModelOpenReferenceJointPoseControlV5({
             </Button>
             <Button
               type='button'
-              variant='simpleReverseWithBorder'
+              variant='secondary'
               size='xs'
               className='min-h-11 px-2'
               aria-pressed={mode === 'edit-pose'}

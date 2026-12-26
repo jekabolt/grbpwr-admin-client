@@ -135,11 +135,11 @@ export function Composition({ editMode }: CompositionProps) {
         </div>
         {editMode && (
           <div className='flex gap-2'>
-            <Button variant='simple' size='lg' onClick={handleClearCompositionField}>
+            <Button variant='main' size='lg' onClick={handleClearCompositionField}>
               clear
             </Button>
             <Button
-              variant='simpleReverseWithBorder'
+              variant='secondary'
               size='lg'
               onClick={(e: React.MouseEvent) => handleOpenCompositionModal(e)}
             >

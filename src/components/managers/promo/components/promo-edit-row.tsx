@@ -89,7 +89,7 @@ export function PromoEditRow({ form, onSubmit, onCancel, allowed }: Props) {
           <div className='flex justify-center gap-1'>
             <Button
               size='lg'
-              variant='simpleReverseWithBorder'
+              variant='secondary'
               className='w-full'
               onClick={form.handleSubmit(onSubmit)}
             >

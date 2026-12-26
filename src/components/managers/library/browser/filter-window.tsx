@@ -306,7 +306,7 @@ export function FilterWindow({
       {!q && chip && (
         <div className={cn('flex shrink-0 items-center', geo.row, geo.lead)}>
           <Button
-            variant='simpleReverseWithBorder'
+            variant='secondary'
             onClick={() => pickPerson(chip.id ?? 0)}
             className='flex items-center gap-1.5 py-px pl-px pr-1.5 text-textBaseSize'
           >

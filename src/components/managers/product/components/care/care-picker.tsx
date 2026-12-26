@@ -98,7 +98,7 @@ export function CarePicker({
         {editMode && (
           <div className='flex shrink-0 gap-1'>
             {codes.length > 0 && (
-              <Button type='button' variant='simple' size='xs' onClick={clear}>
+              <Button type='button' variant='main' size='xs' onClick={clear}>
                 clear
               </Button>
             )}

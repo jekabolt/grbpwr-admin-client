@@ -12,12 +12,8 @@ const VARIANTS = [
   'secondary',
   'underline',
   'default',
-  'simple',
   'simpleReverse',
-  'simpleReverseWithBorder',
   'underlineReverse',
-  'underlineWithColors',
-  'strikeThrough',
 ] as const;
 
 function ButtonDemo() {

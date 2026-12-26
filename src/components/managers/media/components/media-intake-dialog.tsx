@@ -171,7 +171,7 @@ function tool(
     <Button
       key={label}
       size='sm'
-      variant='simple'
+      variant='main'
       aria-label={label}
       title={label}
       aria-pressed={opts.pressed}
@@ -514,7 +514,7 @@ export function MediaIntakeDialog({
           <Button
             key={label}
             size='sm'
-            variant='simple'
+            variant='main'
             aria-pressed={on}
             className='flex min-h-8 items-center justify-between gap-4 [@media(pointer:coarse)]:min-h-11'
             onClick={act}
@@ -600,7 +600,7 @@ export function MediaIntakeDialog({
                       className='flex shrink-0 items-center border border-hairline'
                     >
                       <Button
-                        variant='simple'
+                        variant='main'
                         aria-label={item.name}
                         aria-current={item.id === sel?.id}
                         onClick={() => setSelId(item.id)}

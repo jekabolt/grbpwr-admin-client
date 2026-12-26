@@ -32,7 +32,7 @@ export function BoxTrigger({
 }) {
   return (
     <Button
-      variant='simpleReverseWithBorder'
+      variant='secondary'
       size='sm'
       {...rest}
       className={cn(
@@ -81,7 +81,7 @@ function SquareTrigger({
 }) {
   return (
     <Button
-      variant='simpleReverseWithBorder'
+      variant='secondary'
       size='sm'
       aria-label={label}
       {...rest}

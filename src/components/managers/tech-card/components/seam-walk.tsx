@@ -304,7 +304,7 @@ function WalkRail({
           <Button
             key={index}
             ref={selected ? currentRow : undefined}
-            variant={selected ? 'simple' : 'default'}
+            variant={selected ? 'main' : 'default'}
             size='xs'
             aria-current={selected ? 'step' : undefined}
             onClick={() => onPick(index)}

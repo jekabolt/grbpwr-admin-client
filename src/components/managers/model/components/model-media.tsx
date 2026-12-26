@@ -161,7 +161,7 @@ export function ModelMedia({
           {card > 0 && (
             <Button
               type='button'
-              variant='simpleReverseWithBorder'
+              variant='secondary'
               aria-label='white bg'
               title='white bg'
               aria-busy={busy || undefined}

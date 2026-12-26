@@ -132,7 +132,7 @@ export function PatternImportDxfPhaseECadMannequinViewToolbarV1({
           <Button
             key={preset}
             size='xs'
-            variant={selected ? 'simpleReverseWithBorder' : 'underline'}
+            variant={selected ? 'secondary' : 'underline'}
             aria-pressed={selected}
             data-cad-mannequin-view={preset}
             onClick={() => onViewPreset(preset)}
@@ -148,7 +148,7 @@ export function PatternImportDxfPhaseECadMannequinViewToolbarV1({
             <Button
               key={tool}
               size='xs'
-              variant={patternTool === tool ? 'simpleReverseWithBorder' : 'underline'}
+              variant={patternTool === tool ? 'secondary' : 'underline'}
               aria-pressed={patternTool === tool}
               disabled={patternTransformDisabled && tool !== 'select'}
               data-cad-mannequin-pattern-tool={tool}
@@ -180,7 +180,7 @@ export function PatternImportDxfPhaseECadMannequinViewToolbarV1({
         <Button
           type='button'
           size='xs'
-          variant={topstitchVisibility.visible ? 'simpleReverseWithBorder' : 'underline'}
+          variant={topstitchVisibility.visible ? 'secondary' : 'underline'}
           aria-label='Show topstitch in 3D'
           aria-pressed={topstitchVisibility.visible}
           onClick={() => topstitchVisibility.onChange(!topstitchVisibility.visible)}
@@ -1094,7 +1094,7 @@ export function PatternImportDxfPhaseECadMannequinModelPickerViewV1({
           <Button
             type='button'
             size='xs'
-            variant={rotationGroup ? 'simpleReverseWithBorder' : 'secondary'}
+            variant={rotationGroup ? 'main' : 'secondary'}
             aria-pressed={Boolean(rotationGroup)}
             onClick={() => setEnabledRotationTurn(rotationGroup ? null : rotationTurn)}
           >
