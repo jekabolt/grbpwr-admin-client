@@ -1,6 +1,7 @@
+import { GroupLabel, StatGrid, Stat } from 'ui';
 import { AcctFinancialHealthRow, googletype_Decimal } from 'api/proto-http/admin';
 import { useFinancialHealth } from '../../utils/hooks';
-import { GroupHeader, StatGrid, StatTile, Verdict } from '../../components/kit';
+import { Verdict } from '../../components/kit';
 import { CopyTableButton } from './copy-table-button';
 import { CaveatsNote, ReportState } from './report-utils';
 
@@ -123,10 +124,10 @@ export function FinancialHealthTab({ from, to }: Props) {
 
         {grouped.map((g) => (
           <div key={g.title}>
-            <GroupHeader>{g.title}</GroupHeader>
-            <StatGrid>
+            <GroupLabel>{g.title}</GroupLabel>
+            <StatGrid min={130}>
               {g.rows.map((r) => (
-                <StatTile
+                <Stat
                   key={r.name}
                   label={r.name}
                   value={formatHealthValue(r.value, r.unit)}

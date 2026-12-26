@@ -3,9 +3,18 @@ import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { SECTION } from 'constants/routes';
 import { notify } from 'lib/stores/store';
 import { useState } from 'react';
-import { Button, ConfirmationModal, Loader, Text, ToggleSwitch } from 'ui';
+import {
+  Button,
+  ConfirmationModal,
+  Loader,
+  Text,
+  ToggleSwitch,
+  CalloutBox,
+  StatGrid,
+  Stat,
+} from 'ui';
 import { AcctSectionHeader } from '../components/section-header';
-import { Callout, Note, StatGrid, StatTile } from '../components/kit';
+import { Note } from '../components/kit';
 import { ACCT_SECTIONS, AcctSection } from '../utils/constants';
 import { errorText, isTransient, reasonOf } from '../utils/feedback';
 import { useAcctAccounts, useArchiveAccount } from '../utils/hooks';
@@ -102,9 +111,9 @@ export function AcctAccountsPage() {
                 (balances live in reports). Counts follow the show-archived toggle because the
                 list itself does. */}
             <div>
-              <StatGrid>
+              <StatGrid min={130}>
                 {ACCT_SECTIONS.map((s) => (
-                  <StatTile
+                  <Stat
                     key={s}
                     label={s}
                     value={accounts.filter((a) => a.section === s).length}
@@ -114,10 +123,10 @@ export function AcctAccountsPage() {
               </StatGrid>
               <Note>account counts per section — for balances see reports</Note>
             </div>
-            <Callout className='text-small'>
+            <CalloutBox className='text-small'>
               <span className='font-bold text-textColor'>How the codes read:</span> 1xxx own · 2xxx
               owe · 3xxx owner&apos;s stake · 4xxx sales · 5–6xxx costs
-            </Callout>
+            </CalloutBox>
             <AccountsTable
               accounts={accounts}
               canWrite={canWriteAcct}

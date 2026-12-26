@@ -5,8 +5,8 @@ import { addMonths, format, parseISO } from 'date-fns';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { notify } from 'lib/stores/store';
-import { Button, ConfirmationModal, Loader, Text } from 'ui';
-import { Callout, CheckRow, GroupHeader, Note } from '../components/kit';
+import { Button, ConfirmationModal, Loader, Text, CalloutBox, GroupLabel } from 'ui';
+import { CheckRow, Note } from '../components/kit';
 import { AcctSectionHeader } from '../components/section-header';
 import { errorText, isTransient, reasonOf } from '../utils/feedback';
 import { formatBase } from '../utils/format';
@@ -20,9 +20,9 @@ function isDeltaOk(delta?: googletype_Decimal): boolean {
   return Number.isFinite(n) && Math.abs(n) < 0.01;
 }
 
-// The "Checklist" variant's headline block: GroupHeader "CLOSE <MONTH>" over the real pre-close
+// The "Checklist" variant's headline block: GroupLabel "CLOSE <MONTH>" over the real pre-close
 // signals (the same reconciliation traffic light close-period-confirm fetches — pending events,
-// unposted movements, revenue delta — plus the month-over rule), then a Callout that says plainly
+// unposted movements, revenue delta — plus the month-over rule), then a CalloutBox that says plainly
 // whether close is available and carries the real close action. The signals here are advisory;
 // CloseAcctPeriod's own notReady[] response stays the authority inside the confirm modal.
 function CloseChecklist({
@@ -78,7 +78,7 @@ function CloseChecklist({
 
   return (
     <div className='flex flex-col gap-2'>
-      <GroupHeader className='mt-0'>close {label}</GroupHeader>
+      <GroupLabel className='mt-0'>close {label}</GroupLabel>
 
       <div className='flex flex-col'>
         <CheckRow done={past}>
@@ -104,19 +104,19 @@ function CloseChecklist({
       </div>
 
       {!canWrite ? (
-        <Callout>
+        <CalloutBox>
           read-only — closing a period needs the accounting:write permission. Ask an admin to grant
           it.
-        </Callout>
+        </CalloutBox>
       ) : !past ? (
-        <Callout>
+        <CalloutBox>
           <span className='font-bold text-textColor'>not yet.</span> {label} has not ended — the
           close action opens on the 1st of the next month.
-        </Callout>
+        </CalloutBox>
       ) : reconLoading ? (
-        <Callout>checking pre-close signals…</Callout>
+        <CalloutBox>checking pre-close signals…</CalloutBox>
       ) : itemsLeft > 0 ? (
-        <Callout tone='attention'>
+        <CalloutBox tone='error'>
           <div className='flex flex-wrap items-center justify-between gap-3'>
             <span>
               <span className='font-bold text-error'>
@@ -129,9 +129,9 @@ function CloseChecklist({
               close {label}
             </Button>
           </div>
-        </Callout>
+        </CalloutBox>
       ) : (
-        <Callout>
+        <CalloutBox>
           <div className='flex flex-wrap items-center justify-between gap-3'>
             <span>
               <span className='font-bold text-textColor'>ready to close.</span> every pre-close
@@ -143,7 +143,7 @@ function CloseChecklist({
               close {label}
             </Button>
           </div>
-        </Callout>
+        </CalloutBox>
       )}
     </div>
   );
@@ -251,9 +251,9 @@ export function AcctPeriodsPage() {
             )}
             {rest.length > 0 && (
               <div className='flex flex-col gap-1'>
-                <GroupHeader>
+                <GroupLabel>
                   {rest.every((p) => p.status === 'closed') ? 'closed months' : 'other months'}
-                </GroupHeader>
+                </GroupLabel>
                 <PeriodsList
                   periods={rest}
                   canWrite={canWriteAcct}

@@ -1,7 +1,6 @@
 import { AcctAccount } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
-import { Button, Text, Tooltip, EmptyCell } from 'ui';
-import { Pill } from '../../components/kit';
+import { Button, Text, Tooltip, EmptyCell, Pill } from 'ui';
 
 type Props = {
   accounts: AcctAccount[];
@@ -12,7 +11,7 @@ type Props = {
 };
 
 // Picker table header cell — 10px bold uppercase in labelColor over hairline rules.
-const TH = 'px-2 py-2 text-left text-[10px] font-bold uppercase tracking-wide text-labelColor';
+const TH = 'px-2 py-2 text-left text-micro font-bold uppercase tracking-wide text-labelColor';
 
 // Chart of accounts roster (03 §3.1) — a plain <table> like members-table.tsx (no virtualization:
 // the chart is ~34 rows, 08.8), restyled to the picker's hairline look. Rows arrive pre-sorted by
@@ -53,7 +52,7 @@ export function AccountsTable({ accounts, canWrite, isLoading, onRename, onArchi
                 <td className='whitespace-nowrap px-2 tabular-nums'>{a.code}</td>
                 <td className='px-2'>{a.name}</td>
                 <td className='px-2'>
-                  <Pill tone='muted'>{a.section}</Pill>
+                  <Pill tone='mut'>{a.section}</Pill>
                 </td>
                 <td className='px-2 uppercase'>{a.statement}</td>
                 <td className='px-2'>

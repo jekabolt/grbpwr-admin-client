@@ -3,10 +3,10 @@ import { ROUTES } from 'constants/routes';
 import { cn } from 'lib/utility';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, Text, EmptyCell } from 'ui';
+import { Button, Text, EmptyCell, Pill } from 'ui';
 import { AmountCell } from '../components/amount-cell';
 import { InfoHint } from '../components/info-hint';
-import { Note, Pill } from '../components/kit';
+import { Note } from '../components/kit';
 import { AcctSectionHeader } from '../components/section-header';
 import { ReportState } from '../reports/components/report-utils';
 import { formatAcctDate, formatBase } from '../utils/format';
@@ -231,10 +231,10 @@ function OwedOwingSection() {
                               title='open the order to chase the payment'
                               className='inline-flex hover:opacity-70'
                             >
-                              <Pill>chase</Pill>
+                              <Pill tone='ink'>chase</Pill>
                             </Link>
                           ) : (
-                            <Pill tone='muted'>chase</Pill>
+                            <Pill tone='mut'>chase</Pill>
                           )}
                         </td>
                       </tr>
@@ -342,7 +342,7 @@ function SuppliersSection() {
                   </Text>
                 ) : null}
                 <div className='mt-auto flex items-baseline justify-between gap-2 border-t border-borderColor pt-1.5'>
-                  <span className='text-[10px] uppercase tracking-wide text-labelColor'>
+                  <span className='text-micro uppercase tracking-wide text-labelColor'>
                     open balance
                   </span>
                   {balance ? (
@@ -350,7 +350,7 @@ function SuppliersSection() {
                       {formatBase(balance)}
                     </span>
                   ) : (
-                    <span className='text-[10px] uppercase text-labelColor'>none</span>
+                    <span className='text-micro uppercase text-labelColor'>none</span>
                   )}
                 </div>
               </div>

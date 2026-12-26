@@ -1,8 +1,8 @@
 import { AcctCashFlowSection, googletype_Decimal } from 'api/proto-http/admin';
 import { useCashFlow } from '../../utils/hooks';
 import { AmountCell } from '../../components/amount-cell';
-import { CheckStrip, Verdict, Waterfall, WaterfallRow } from '../../components/kit';
-import { Button, Section, Text } from 'ui';
+import { CheckStrip, Verdict, Waterfall } from '../../components/kit';
+import { Button, Section, Text, WaterfallRow } from 'ui';
 import { formatBase } from '../../utils/format';
 import { CopyTableButton } from './copy-table-button';
 import { CaveatsNote, ReportState } from './report-utils';
@@ -83,7 +83,7 @@ function SectionBreakdown({
                   variant='underline'
                   onClick={onOpenPnl}
                   title='the profit story lives in the p&l tab'
-                  className='text-[10px] uppercase tracking-wide text-labelColor hover:text-textColor'
+                  className='text-micro uppercase tracking-wide text-labelColor hover:text-textColor'
                 >
                   p&amp;l →
                 </Button>
@@ -95,7 +95,7 @@ function SectionBreakdown({
                       key={code}
                       onClick={() => onDrill(code)}
                       title={`open the ${code} ledger for this range`}
-                      className='border border-borderColor px-1 text-[10px] uppercase tabular-nums tracking-wide text-labelColor hover:border-textColor hover:text-textColor'
+                      className='border border-borderColor px-1 text-micro uppercase tabular-nums tracking-wide text-labelColor hover:border-textColor hover:text-textColor'
                     >
                       {code}
                     </Button>
@@ -186,12 +186,12 @@ export function CashFlowTab({ from, to, onDrill, onOpenPnl }: Props) {
         <div className='max-w-2xl'>
           <Waterfall>
             <WaterfallRow
-              label='Opening cash'
+              name='Opening cash'
               value={formatBase(data?.openingCash)}
               left={0}
               width={pct(opening)}
               kind='pos'
-              keyRow
+              emphasis
             />
             {(() => {
               let r = opening;
@@ -202,23 +202,22 @@ export function CashFlowTab({ from, to, onDrill, onOpenPnl }: Props) {
                 return (
                   <WaterfallRow
                     key={f.label}
-                    label={f.label}
+                    name={f.label}
                     value={signed(f.amount)}
                     left={pct(Math.min(start, end))}
                     width={pct(Math.abs(f.amount))}
-                    kind={f.amount >= 0 ? 'fin' : 'neg'}
-                    negValue={f.amount < 0}
+                    kind={f.amount >= 0 ? 'final' : 'neg'}
                   />
                 );
               });
             })()}
             <WaterfallRow
-              label='Closing cash'
+              name='Closing cash'
               value={formatBase(data?.closingCash)}
               left={0}
               width={pct(closing)}
               kind='pos'
-              keyRow
+              emphasis
             />
           </Waterfall>
 

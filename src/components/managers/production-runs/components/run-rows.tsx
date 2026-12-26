@@ -1,6 +1,6 @@
 import { common_ProductionRun, common_ProductionRunStatus } from 'api/proto-http/admin';
 import { Link } from 'react-router-dom';
-import { DataTable, Text, EmptyCell } from 'ui';
+import { DataTable, Text, EmptyCell, Pill } from 'ui';
 import { decimalToInput } from 'utils/decimal';
 import { overdueDays, runDate, runDetailPath, runStatusLabel, runStatusTone } from './options';
 
@@ -107,13 +107,7 @@ export function looksAuxiliary(r: common_ProductionRun): boolean {
 
 /** The run's lifecycle status, in the one tone table every screen shares. */
 export function RunStatusBadge({ status }: { status?: common_ProductionRunStatus | string }) {
-  return (
-    <span
-      className={`inline-block border px-1.5 py-0.5 text-textBaseSize uppercase ${runStatusTone(status)}`}
-    >
-      {runStatusLabel(status)}
-    </span>
-  );
+  return <Pill tone={runStatusTone(status)}>{runStatusLabel(status)}</Pill>;
 }
 
 export function RunTable({

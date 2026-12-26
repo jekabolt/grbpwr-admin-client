@@ -3,7 +3,7 @@ import type { GetDesignBandResponse } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
 import { type JSX } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
-import { Button, Section, HeaderCount, Text, Tooltip, TooltipProvider } from 'ui';
+import { Button, Section, HeaderCount, Text, Tooltip, TooltipProvider, Pill } from 'ui';
 
 import type { TechCardFormData } from '../schema';
 import { pictureRepresentation } from './bench-kinds';
@@ -69,29 +69,6 @@ import { countThreedResults } from './threed/media';
 const CELL = 'flex min-w-[5.5rem] flex-1 flex-col gap-0.5 px-2.5 py-1.5 text-left';
 
 /**
- * The state word as a pill — a LOCAL organ because `ui/components/pill` has no dashed («gap») tone
- * and no inverted («on») face, and `core/organs.tsx`' `Counter` paints zero red. Written here with
- * explicit classes rather than as `Pill` + `className`, because the built stylesheet orders
- * `.text-textColor` AFTER `.text-bgColor`: a `Pill tone='ink'` handed `text-bgColor` stays black on
- * the black cell. Просится в core: a `gap` tone on `Pill`, and `Counter` with a dashed zero.
- */
-const PILL_BASE =
-  'inline-flex items-center whitespace-nowrap border px-[7px] py-px text-micro uppercase tracking-pill';
-
-function StatePill({ state, inverted }: { state: StepState; inverted: boolean }) {
-  // A link whose turn has not come says nothing: the dimmed name is its whole state (П6).
-  if (state === 'later') return null;
-  const tone = inverted
-    ? 'border-bgColor text-bgColor'
-    : state === 'done'
-      ? 'border-textColor text-textColor'
-      : state === 'blocked' || state === 'skipped'
-        ? 'border-dashed border-borderColor text-labelColor'
-        : 'border-borderColor text-labelColor';
-  return <span className={cn(PILL_BASE, tone)}>{state}</span>;
-}
-
-/**
  * `3 of 5 steps` — the header counter, PLAIN TEXT (owner, item 38: «в THE CHAIN у нас есть 5 OF 5
  * STEPS в хедере справа … только обычный текст»). It was a pill; a header frames no words.
  */
@@ -142,7 +119,20 @@ function StepCell({
         {step.label}
       </Text>
       <span>
-        <StatePill state={state} inverted={active} />
+        {state !== 'later' && (
+          <Pill
+            tone={
+              active || state === 'done'
+                ? 'ink'
+                : state === 'blocked' || state === 'skipped'
+                  ? 'gap'
+                  : 'mut'
+            }
+            className={active ? 'border-bgColor text-bgColor' : undefined}
+          >
+            {state}
+          </Pill>
+        )}
       </span>
     </>
   );

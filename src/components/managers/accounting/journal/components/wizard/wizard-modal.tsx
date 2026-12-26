@@ -3,9 +3,18 @@ import { CreateSupplierModal } from 'components/managers/accounting/subledgers/c
 import { notify } from 'lib/stores/store';
 import { ReactNode, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, CalloutBox, ConfirmationModal, Input, Selector, Text, ToggleSwitch } from 'ui';
+import {
+  Button,
+  CalloutBox,
+  ConfirmationModal,
+  Input,
+  Selector,
+  Text,
+  ToggleSwitch,
+  GroupLabel,
+} from 'ui';
 import { inputToDecimal, parseDecimalNumber, sanitizeDecimal } from 'utils/decimal';
-import { Callout, CheckRow, CheckStrip, GroupHeader, Verdict } from '../../../components/kit';
+import { CheckRow, CheckStrip, Verdict } from '../../../components/kit';
 import { errorText, isRefused, reasonOf } from '../../../utils/feedback';
 import {
   useAcctPeriods,
@@ -409,7 +418,7 @@ export function WizardModal({ onClose, onAdvanced, onCreated }: Props) {
               />
 
               {routeCase && route ? (
-                <Callout className='text-textColor'>
+                <CalloutBox className='text-textColor'>
                   <Text size='small' className='font-bold'>
                     {routeCase.title} — no journal entry here
                   </Text>
@@ -431,7 +440,7 @@ export function WizardModal({ onClose, onAdvanced, onCreated }: Props) {
                       cancel
                     </Button>
                   </div>
-                </Callout>
+                </CalloutBox>
               ) : null}
 
               {grouped.length === 0 ? (
@@ -441,7 +450,7 @@ export function WizardModal({ onClose, onAdvanced, onCreated }: Props) {
               ) : (
                 grouped.map((g) => (
                   <div key={g.group}>
-                    <GroupHeader className='mt-0'>{g.group}</GroupHeader>
+                    <GroupLabel className='mt-0'>{g.group}</GroupLabel>
                     <div className='flex flex-col gap-2'>
                       {g.items.map((s) => (
                         <Button
@@ -526,7 +535,7 @@ export function WizardModal({ onClose, onAdvanced, onCreated }: Props) {
               </div>
 
               <div className='border border-borderColor'>
-                <div className='grid grid-cols-[56px_1fr_40px_96px] gap-2 border-b border-borderColor bg-pageBg px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-labelColor'>
+                <div className='grid grid-cols-[56px_1fr_40px_96px] gap-2 border-b border-borderColor bg-pageBg px-2.5 py-1 text-micro font-bold uppercase tracking-wide text-labelColor'>
                   <span>code</span>
                   <span>account</span>
                   <span>side</span>
@@ -564,11 +573,11 @@ export function WizardModal({ onClose, onAdvanced, onCreated }: Props) {
               />
 
               {result.caveats.map((c, i) => (
-                <Callout key={i} className='border-warning'>
+                <CalloutBox key={i} className='border-warning'>
                   <Text size='small' className='text-warning'>
                     {c}
                   </Text>
-                </Callout>
+                </CalloutBox>
               ))}
 
               {result.checklist.length > 0 && (

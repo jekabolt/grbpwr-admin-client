@@ -28,7 +28,7 @@ import {
 import { inputToDecimal } from 'utils/decimal';
 import { applyServerFieldErrors } from 'utils/field-errors';
 import CurrencySelect from 'components/shared/currency-select';
-import { Callout, CheckStrip, Verdict } from '../../components/kit';
+import { CheckStrip, Verdict } from '../../components/kit';
 import { errorText, isRefused, reasonOf } from '../../utils/feedback';
 import { MANUAL_ENTRY_PRESETS, ManualEntryPreset } from '../../utils/constants';
 import {
@@ -344,12 +344,12 @@ export function ManualEntryModal({ onClose, onCreated }: Props) {
                   </Button>
                 ))}
               </div>
-              <Callout className='mt-3 text-small'>
+              <CalloutBox className='mt-3 text-small'>
                 <span className='font-bold text-textColor'>
                   Templates only prefill the accounts.
                 </span>{' '}
                 Every field stays editable — date, amounts, lines and notes are yours to change.
-              </Callout>
+              </CalloutBox>
             </div>
 
             <div className='grid grid-cols-1 gap-4 sm:grid-cols-[1fr_2fr]'>

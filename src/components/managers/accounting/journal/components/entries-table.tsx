@@ -2,10 +2,10 @@ import { AcctJournalEntry } from 'api/proto-http/admin';
 import { ROUTES } from 'constants/routes';
 import { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, Text } from 'ui';
+import { Button, Text, Pill } from 'ui';
 import { AmountCell } from '../../components/amount-cell';
-import { CaveatBadge } from '../../components/caveat-badge';
-import { Pill } from '../../components/kit';
+import { InfoHint } from '../../components/info-hint';
+
 import { formatAcctDate, sourceTypeLabel } from '../../utils/format';
 
 type Props = {
@@ -25,7 +25,7 @@ function orderUuid(entry: AcctJournalEntry): string | undefined {
 }
 
 // Picker table header cell — 10px bold uppercase in labelColor over hairline rules.
-const TH = 'px-2 py-2 text-left text-[10px] font-bold uppercase tracking-wide text-labelColor';
+const TH = 'px-2 py-2 text-left text-micro font-bold uppercase tracking-wide text-labelColor';
 
 // Journal list — the approved "Table" variant: date · description · source · total · flags ·
 // (action), hairline rows, uppercase labelColor headers. The source cell leads with an auto/manual
@@ -68,7 +68,7 @@ export function EntriesTable({ entries, isLoading, onSelect, renderRowAction }: 
                 >
                   <td className='whitespace-nowrap px-2 py-1.5 align-top'>
                     <div>{formatAcctDate(entry.occurredAt)}</div>
-                    <div className='text-[10px] uppercase tabular-nums text-labelColor'>
+                    <div className='text-micro uppercase tabular-nums text-labelColor'>
                       #{entry.id}
                     </div>
                   </td>
@@ -78,7 +78,7 @@ export function EntriesTable({ entries, isLoading, onSelect, renderRowAction }: 
                       <Pill tone={manualLike ? 'warn' : 'ok'}>
                         {manualLike ? 'manual' : 'auto'}
                       </Pill>
-                      <span className='text-[10px] uppercase tracking-wide text-labelColor'>
+                      <span className='text-micro uppercase tracking-wide text-labelColor'>
                         {sourceTypeLabel(entry.sourceType)}
                       </span>
                       {uuid ? (
@@ -97,13 +97,17 @@ export function EntriesTable({ entries, isLoading, onSelect, renderRowAction }: 
                   <AmountCell value={entry.total} className='px-2 py-1.5' />
                   <td className='px-2 py-1.5'>
                     <div className='flex items-center gap-2'>
-                      {entry.hasCaveat ? <CaveatBadge text={entry.caveat} /> : null}
+                      {entry.hasCaveat && entry.caveat ? (
+                        <InfoHint caveat label='caveat'>
+                          {entry.caveat}
+                        </InfoHint>
+                      ) : null}
                       {entry.reversedBy ? (
-                        <Pill tone='muted' className='line-through'>
+                        <Pill tone='mut' className='line-through'>
                           reversed
                         </Pill>
                       ) : null}
-                      {entry.reversalOf ? <Pill tone='muted'>reversal</Pill> : null}
+                      {entry.reversalOf ? <Pill tone='mut'>reversal</Pill> : null}
                     </div>
                   </td>
                   <td className='px-2 py-1.5 text-right'>

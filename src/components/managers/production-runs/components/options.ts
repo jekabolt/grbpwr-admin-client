@@ -50,39 +50,26 @@ export const runStatusLabel = (s?: common_ProductionRunStatus | string): string 
   }
 };
 
-// Status → badge tone (Tailwind classes on the app's semantic tokens), shared by the run list
+// Status → Pill tone, shared by the run list
 // card and the detail header so a status reads the same colour everywhere: nothing-yet stays
 // plain, in-flight is the app's "in progress, keep an eye on it" blue, received/closed are the
-// two "done, stock is posted" milestones (green while still open to cost true-up, solid once
+// two "done, stock is posted" milestones (green while still open to cost true-up, ink once
 // closed for good), cancelled is the app's red "dead" tone.
-export const runStatusTone = (s?: common_ProductionRunStatus | string): string => {
+export const runStatusTone = (
+  s?: common_ProductionRunStatus | string,
+): 'attention' | 'ok' | 'ink' | 'warn' | 'mut' => {
   switch (s) {
     case 'PRODUCTION_RUN_STATUS_IN_PROGRESS':
-      return 'border-warning text-warning bg-warning/10';
-    // Between in-flight and done: deliveries are landing but the series is still open — the
-    // "keep an eye on it" tone, not the done-green.
     case 'PRODUCTION_RUN_STATUS_PARTIALLY_RECEIVED':
-      return 'border-warning text-warning bg-warning/10';
+      return 'attention';
     case 'PRODUCTION_RUN_STATUS_RECEIVED':
-      return 'border-success text-success bg-success/10';
+      return 'ok';
     case 'PRODUCTION_RUN_STATUS_CLOSED':
-      return 'border-textColor bg-textColor text-bgColor';
+      return 'ink';
     case 'PRODUCTION_RUN_STATUS_CANCELLED':
-      return 'border-error text-error bg-error/10';
-    // ЧЕРНОВИК — самый тихий бейдж на странице, и это выбор, а не совпадение с default'ом.
-    // Синий в этой системе значит «в полёте, нужен человек», зелёный — «сделано», сплошная плашка
-    // ink — «закрытая запись». Черновик не является ни одним из трёх: он ничего не занял и никому
-    // ничего не обещал, поэтому берёт нейтральный серый — тот же, что у planned. Различает их
-    // СЛОВО («черновик» против «planned»), а не цвет: DESIGN.md прямо запрещает нести состояние
-    // одним лишь цветом, и здесь это правило работает в обе стороны — два соседних некритичных
-    // состояния не обязаны красить страницу в два разных оттенка, чтобы отличаться.
-    case 'PRODUCTION_RUN_STATUS_DRAFT':
-    case 'PRODUCTION_RUN_STATUS_PLANNED':
+      return 'warn';
     default:
-      // labelColor (#666, ~5.7:1), NOT borderColor (#ccc, ~1.6:1): DESIGN.md reserves #ccc for
-      // borders, placeholders and disabled states, and «planned» is the most common state in a run
-      // list — the one badge that must not be the least readable thing on the page.
-      return 'border-borderColor text-labelColor';
+      return 'mut';
   }
 };
 

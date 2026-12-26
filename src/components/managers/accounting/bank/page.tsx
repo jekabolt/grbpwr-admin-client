@@ -1,9 +1,19 @@
 import { AcctBankTxn } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
 import { useState } from 'react';
-import { Input, Button, ConfirmationModal, Text, EmptyCell } from 'ui';
+import {
+  Input,
+  Button,
+  ConfirmationModal,
+  Text,
+  EmptyCell,
+  CalloutBox,
+  GroupLabel,
+  Pill,
+  Row,
+} from 'ui';
 import { EntryDetailModal } from '../components/entry-detail-modal';
-import { Callout, GroupHeader, Note, Pill, RowLine, Verdict } from '../components/kit';
+import { Note, Verdict } from '../components/kit';
 import { AcctSectionHeader } from '../components/section-header';
 import { ReportState } from '../reports/components/report-utils';
 import { formatAcctDate, formatBase, isNegative } from '../utils/format';
@@ -77,11 +87,11 @@ function ToFileCard({
   const out = isNegative(txn.amount);
   const who = txn.counterparty || txn.description || 'no counterparty on the line';
   return (
-    <Callout>
+    <CalloutBox>
       <p className='font-bold text-textColor'>
         {out ? 'money out' : 'money in'} <AmountWithCcy txn={txn} /> {out ? '→' : '←'} {who}
       </p>
-      <div className='mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[11px]'>
+      <div className='mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-control'>
         <span className='uppercase tracking-wide'>
           {txn.bookedAt ? formatAcctDate(txn.bookedAt) : <EmptyCell />}
         </span>
@@ -96,7 +106,7 @@ function ToFileCard({
         ) : null}
       </div>
       <div className='mt-2 flex flex-wrap items-center justify-between gap-2'>
-        <span className='text-[11px] uppercase tracking-wide'>
+        <span className='text-control uppercase tracking-wide'>
           we think this is:{' '}
           {txn.suggestedAccount ? (
             <span className='font-bold tabular-nums text-textColor'>{txn.suggestedAccount}</span>
@@ -127,7 +137,7 @@ function ToFileCard({
           </Button>
         </span>
       </div>
-    </Callout>
+    </CalloutBox>
   );
 }
 
@@ -144,22 +154,22 @@ function HandledRow({
   onPost: () => void;
 }) {
   const ignored = txn.state === 'ignored';
-  const pillTone = txn.state === 'posted' ? 'ok' : ignored ? 'muted' : 'default';
+  const pillTone = txn.state === 'posted' ? 'ok' : ignored ? 'mut' : 'ink';
   const reason = ignored ? ignoreReasonOf(txn) : '';
   return (
-    <RowLine
+    <Row
       className={cn(ignored && 'text-labelColor')}
       label={
         <span className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5'>
           <Pill tone={pillTone}>{txn.state || <EmptyCell />}</Pill>
-          <span className='whitespace-nowrap text-[11px] uppercase tracking-wide text-labelColor'>
+          <span className='whitespace-nowrap text-control uppercase tracking-wide text-labelColor'>
             {txn.bookedAt ? formatAcctDate(txn.bookedAt) : <EmptyCell />}
           </span>
           <span className='break-words'>
             {txn.counterparty || txn.description || <EmptyCell />}
           </span>
           {reason ? (
-            <span className='break-words text-[11px] italic text-labelColor'>“{reason}”</span>
+            <span className='break-words text-control italic text-labelColor'>“{reason}”</span>
           ) : null}
         </span>
       }
@@ -296,7 +306,7 @@ export function AcctBankPage() {
 
             {toFile.length > 0 && (
               <section>
-                <GroupHeader>to file</GroupHeader>
+                <GroupLabel>to file</GroupLabel>
                 <div className='flex flex-col gap-2'>
                   {toFile.map((t) => {
                     const busy = t.id != null && ignore.isPending && ignore.variables?.id === t.id;
@@ -317,7 +327,7 @@ export function AcctBankPage() {
 
             {(handled.length > 0 || ignoredRows.length > 0) && (
               <section>
-                <GroupHeader>already handled</GroupHeader>
+                <GroupLabel>already handled</GroupLabel>
                 <div className='flex flex-col'>
                   {handled.map((t) => (
                     <HandledRow

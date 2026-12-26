@@ -10,67 +10,34 @@
     "design/no-arbitrary-px": 1
   },
   "src/components/managers/accounting/bank/page.tsx": {
-    "design/no-arbitrary-px": 4,
     "design/no-local-primitive": 1
   },
   "src/components/managers/accounting/components/balanced-badge.tsx": {
     "design/no-local-primitive": 1
   },
-  "src/components/managers/accounting/components/caveat-badge.tsx": {
-    "design/no-arbitrary-px": 1,
-    "design/no-local-primitive": 1
-  },
-  "src/components/managers/accounting/components/info-hint.tsx": {
-    "design/no-arbitrary-px": 1
-  },
   "src/components/managers/accounting/components/kit.tsx": {
-    "design/no-arbitrary-px": 20,
-    "design/no-hex-color": 5,
-    "design/no-local-primitive": 1,
-    "design/no-non-token-class": 1
-  },
-  "src/components/managers/accounting/events/page.tsx": {
-    "design/no-arbitrary-px": 1
-  },
-  "src/components/managers/accounting/journal/components/entries-table.tsx": {
-    "design/no-arbitrary-px": 2
+    "design/no-arbitrary-px": 3,
+    "design/no-hex-color": 5
   },
   "src/components/managers/accounting/journal/components/wizard/wizard-modal.tsx": {
-    "design/no-arbitrary-px": 3
-  },
-  "src/components/managers/accounting/periods/components/close-period-confirm.tsx": {
-    "design/no-arbitrary-px": 1
-  },
-  "src/components/managers/accounting/periods/components/periods-table.tsx": {
-    "design/no-arbitrary-px": 1
-  },
-  "src/components/managers/accounting/reports/components/cash-flow.tsx": {
     "design/no-arbitrary-px": 2
   },
   "src/components/managers/accounting/reports/components/copy-table-button.tsx": {
     "design/no-local-primitive": 1
   },
   "src/components/managers/accounting/reports/components/fixed-assets.tsx": {
-    "design/no-arbitrary-px": 3,
     "design/no-local-primitive": 2
   },
   "src/components/managers/accounting/reports/components/ledger.tsx": {
     "design/no-arbitrary-px": 1
   },
-  "src/components/managers/accounting/reports/components/reconciliation.tsx": {
-    "design/no-arbitrary-px": 2
-  },
   "src/components/managers/accounting/reports/components/report-utils.tsx": {
-    "design/no-arbitrary-px": 3
-  },
-  "src/components/managers/accounting/reports/components/vat.tsx": {
     "design/no-arbitrary-px": 3
   },
   "src/components/managers/accounting/reports/components/xml-export-button.tsx": {
     "design/no-local-primitive": 1
   },
   "src/components/managers/accounting/subledgers/page.tsx": {
-    "design/no-arbitrary-px": 2,
     "design/no-local-primitive": 2
   },
   "src/components/managers/accounts/components/specialties-field.tsx": {
@@ -728,8 +695,7 @@
     "design/no-arbitrary-px": 2
   },
   "src/components/managers/tech-card/components/design/chain-rail.tsx": {
-    "design/no-arbitrary-px": 1,
-    "design/no-local-primitive": 1
+    "design/no-arbitrary-px": 1
   },
   "src/components/managers/tech-card/components/design/colorway-picker.tsx": {
     "design/no-arbitrary-px": 1

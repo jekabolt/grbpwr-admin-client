@@ -1,12 +1,12 @@
 import { ROUTES } from 'constants/routes';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, Text } from 'ui';
+import { Button, Text, StatGrid, Stat } from 'ui';
 import { useAccountLedger } from '../../utils/hooks';
 import { ACCT_PAGE_SIZE } from '../../utils/constants';
 import { AmountCell } from '../../components/amount-cell';
 import { EntryDetailModal } from '../../components/entry-detail-modal';
-import { StatGrid, StatTile } from '../../components/kit';
+
 import { formatAcctDate, formatBase, sourceTypeLabel } from '../../utils/format';
 import { CopyTableButton } from './copy-table-button';
 import { ReportState } from './report-utils';
@@ -109,14 +109,14 @@ export function LedgerTab({ code, from, to }: Props) {
             <CopyTableButton headers={HEADERS} rows={copyRows} filename={`ledger-${code}`} />
           </div>
 
-          <StatGrid>
-            <StatTile label='Opening balance' value={formatBase(data?.openingBalance)} />
-            <StatTile
+          <StatGrid min={130}>
+            <Stat label='Opening balance' value={formatBase(data?.openingBalance)} />
+            <Stat
               label='Net change (period)'
               value={netChangeLabel(data?.openingBalance?.value, data?.closingBalance?.value).text}
               tone={netChangeLabel(data?.openingBalance?.value, data?.closingBalance?.value).tone}
             />
-            <StatTile label='Closing balance' value={formatBase(data?.closingBalance)} />
+            <Stat label='Closing balance' value={formatBase(data?.closingBalance)} />
           </StatGrid>
 
           <div className='overflow-x-auto'>

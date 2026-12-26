@@ -1,8 +1,8 @@
 import { AcctEvent } from 'api/proto-http/admin';
 import { ROUTES } from 'constants/routes';
 import { Link } from 'react-router-dom';
-import { Button, Text, EmptyCell } from 'ui';
-import { Callout, Note } from '../components/kit';
+import { Button, Text, EmptyCell, CalloutBox } from 'ui';
+import { Note } from '../components/kit';
 import { AcctSectionHeader } from '../components/section-header';
 import { ReportState } from '../reports/components/report-utils';
 import { formatAcctDate, sourceTypeLabel } from '../utils/format';
@@ -35,7 +35,7 @@ function plainReason(e: AcctEvent): string {
 // terminally disposes outbox events it can't auto-post — a non-EUR or degenerate order needing a
 // manual entry, an orphan refund, a dead-letter — and flags them needs_review; the month can't
 // close until an operator either REPROCESSES (retry after fixing the cause, e.g. a missing
-// vat_rate) or RESOLVES (mark handled after posting a manual journal entry). An attention Callout
+// vat_rate) or RESOLVES (mark handled after posting a manual journal entry). An error CalloutBox
 // leads with the count; each event reads as a plain sentence and ends in the two terminal
 // actions. Toasts + invalidation live in the mutation hooks.
 export function AcctEventsPage() {
@@ -64,7 +64,7 @@ export function AcctEventsPage() {
           isEmpty={events.length === 0}
           emptyHint='no events need review'
         >
-          <Callout tone='attention'>
+          <CalloutBox tone='error'>
             <p className='font-bold text-error'>
               {events.length} transaction{events.length === 1 ? '' : 's'} need
               {events.length === 1 ? 's' : ''} you.
@@ -79,7 +79,7 @@ export function AcctEventsPage() {
             >
               add manual entry →
             </Link>
-          </Callout>
+          </CalloutBox>
 
           <div className='border border-borderColor bg-bgColor'>
             {events.map((e: AcctEvent) => {
@@ -107,7 +107,7 @@ export function AcctEventsPage() {
                         {e.lastError}
                       </Text>
                     ) : null}
-                    <span className='text-[10px] uppercase tracking-wide text-labelColor'>
+                    <span className='text-micro uppercase tracking-wide text-labelColor'>
                       id {id ?? <EmptyCell />} · occurred{' '}
                       {e.occurredAt ? formatAcctDate(e.occurredAt) : <EmptyCell />} ·{' '}
                       {e.attempts ?? 0} attempt{(e.attempts ?? 0) === 1 ? '' : 's'}

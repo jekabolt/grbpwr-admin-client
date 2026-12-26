@@ -1,8 +1,8 @@
 import { adminService } from 'api/api';
 import { googletype_Decimal } from 'api/proto-http/admin';
-import { Section, SectionStack, Text } from 'ui';
+import { Section, SectionStack, Text, GroupLabel, Row } from 'ui';
 import { AmountCell } from '../../components/amount-cell';
-import { CheckStrip, GroupHeader, RowLine } from '../../components/kit';
+import { CheckStrip } from '../../components/kit';
 import { formatBase } from '../../utils/format';
 import { useOssReturn, useUkVatReturn, useVatReturnPL } from '../../utils/hooks';
 import { CopyTableButton } from './copy-table-button';
@@ -95,7 +95,7 @@ function lineLabel(l: VatLine) {
     <>
       {l.label}
       {l.plain ? (
-        <span className='ml-1 text-[11px] font-normal text-labelColor'>({l.plain})</span>
+        <span className='ml-1 text-control font-normal text-labelColor'>({l.plain})</span>
       ) : null}
     </>
   );
@@ -257,16 +257,16 @@ export function VatTab({ from }: Props) {
               <CopyTableButton headers={vatCopyHeaders} rows={vatCopyRows} filename='vat-return' />
             </div>
             {plRows.map((r) => (
-              <RowLine
+              <Row
                 key={r.label}
                 label={lineLabel(r)}
                 value={<AmountCell as='span' value={r.value} />}
-                total={r.total}
+                emphasis={r.total}
               />
             ))}
-            <GroupHeader>Declared for information — settled on other returns</GroupHeader>
+            <GroupLabel>Declared for information — settled on other returns</GroupLabel>
             {plInfoRows.map((r) => (
-              <RowLine
+              <Row
                 key={r.label}
                 label={lineLabel(r)}
                 value={<AmountCell as='span' value={r.value} />}
@@ -331,7 +331,7 @@ export function VatTab({ from }: Props) {
                   <tr>
                     <td className='border-t border-textColor px-2 py-1 font-medium'>
                       total VAT to pay
-                      <span className='ml-1 text-[11px] font-normal text-labelColor'>
+                      <span className='ml-1 text-control font-normal text-labelColor'>
                         (one payment covers every EU country above)
                       </span>
                     </td>
@@ -367,20 +367,20 @@ export function VatTab({ from }: Props) {
               <CopyTableButton headers={ukCopyHeaders} rows={ukCopyRows} filename='uk-vat-return' />
             </div>
             {ukBoxes.map((b) => (
-              <RowLine
+              <Row
                 key={b.box}
                 label={
                   <>
                     <span className='font-normal text-labelColor'>Box {b.box}</span> — {b.label}
                     {b.plain ? (
-                      <span className='ml-1 text-[11px] font-normal text-labelColor'>
+                      <span className='ml-1 text-control font-normal text-labelColor'>
                         ({b.plain})
                       </span>
                     ) : null}
                   </>
                 }
                 value={<AmountCell as='span' value={b.value} />}
-                total={b.total}
+                emphasis={b.total}
               />
             ))}
             <CheckStrip

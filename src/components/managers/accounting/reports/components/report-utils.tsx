@@ -195,7 +195,7 @@ export function ReportState({
 
 // Caveats (P&L always ships pre-tax + shipping-cost notes; BS may add its own). No yellow in the
 // brutalist kit, so this is a bordered muted block, each line flagged with a "!" — the
-// CaveatBadge look (§4.2) without its red tooltip treatment.
+// caveat marker (§4.2) without its red warning treatment.
 export function CaveatsNote({ caveats }: { caveats: string[] }) {
   if (caveats.length === 0) return null;
   return (

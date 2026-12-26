@@ -3,9 +3,9 @@ import { ROUTES } from 'constants/routes';
 import { cn } from 'lib/utility';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, Text } from 'ui';
+import { Button, Text, Pill } from 'ui';
 import { AmountCell } from '../../components/amount-cell';
-import { Note, Pill } from '../../components/kit';
+import { Note } from '../../components/kit';
 import { useReconciliation } from '../../utils/hooks';
 import { ReportState } from './report-utils';
 
@@ -48,7 +48,7 @@ function isMatched(delta?: googletype_Decimal): boolean {
 }
 
 const TH =
-  'whitespace-nowrap px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide text-labelColor';
+  'whitespace-nowrap px-2.5 py-1.5 text-micro font-bold uppercase tracking-wide text-labelColor';
 
 // A recon item's `ref` is an operational identity. Order-bearing blocks carry the order reference
 // (always `ORD-…`; order_refund events suffix it `:seq`) — only those deep-link to the order. Every
@@ -113,7 +113,7 @@ function ReconRow({
             {items.length > 0 && (
               <Button
                 variant='underline'
-                className='w-fit whitespace-nowrap text-[10px] uppercase tracking-wide text-labelColor hover:text-textColor'
+                className='w-fit whitespace-nowrap text-micro uppercase tracking-wide text-labelColor hover:text-textColor'
                 onClick={() => setOpen((o) => !o)}
               >
                 {open ? 'hide details' : `details (${totalCount})`}
@@ -122,7 +122,7 @@ function ReconRow({
             {isPending && (
               <Link
                 to={`${ROUTES.accounting}?new=1`}
-                className='w-fit whitespace-nowrap text-[10px] uppercase tracking-wide underline underline-offset-2 hover:opacity-70'
+                className='w-fit whitespace-nowrap text-micro uppercase tracking-wide underline underline-offset-2 hover:opacity-70'
               >
                 create manual entry
               </Link>
