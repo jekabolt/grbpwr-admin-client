@@ -159,7 +159,7 @@ export function OrderItems({
             // имя → подпись), а строка заказа — карточка ВБОК: фото слева, текст справа.
             className={line.refunded ? 'flex flex-row gap-2 opacity-60' : 'flex flex-row gap-2'}
           >
-            <span className='w-[52px] shrink-0'>
+            <span className='w-13 shrink-0'>
               {line.item.thumbnail ? (
                 <Media src={line.item.thumbnail} alt='' aspectRatio='3/4' fit='cover' />
               ) : (

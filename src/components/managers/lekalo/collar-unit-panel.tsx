@@ -253,7 +253,7 @@ function CollarUnitDrawing({ result }: { result: CollarPreview }) {
           Collar to stand
         </span>
         <span className='inline-flex items-center gap-1'>
-          <i aria-hidden className='size-2 rounded-full border border-highlightColor' />
+          <i aria-hidden className='size-2  border border-highlightColor' />
           Shoulder and center back notches
         </span>
       </figcaption>

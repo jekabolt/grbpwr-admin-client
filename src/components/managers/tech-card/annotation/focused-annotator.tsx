@@ -22,7 +22,6 @@ import { AnnotationToolbar } from './toolbar';
 import { AnnotationZoomDialog } from './zoom-dialog';
 import {
   Button,
-  Chip,
   ChipRow,
   Close,
   Pill,
@@ -890,13 +889,13 @@ export function FocusedAnnotator({
       showVideos
       onSelect={handlePick}
       returnFocusWithoutScroll={revealAdded}
-      sizeClassName={rowMode ? 'w-fit' : 'w-[300px] max-w-[85vw]'}
+      sizeClassName={rowMode ? 'w-fit' : 'w-75 max-w-[85vw]'}
       className='shrink-0 snap-start'
     />
   );
 
   return (
-    <div className='space-y-2.5' {...regionHandlers}>
+    <div className='space-y-stack' {...regionHandlers}>
       {/* ПУСТАЯ ПОЛОСА НЕ РИСУЕТСЯ (M13): на поверхности только для чтения без подсказки и без
           читательских органов в ней нечего держать — рамка с пустотой внутри была бы шумом. */}
       {hasMedia &&
@@ -921,7 +920,7 @@ export function FocusedAnnotator({
             {!kindsFirst && modeToggles}
           </Toolbar>
         ) : (
-          <div className='flex flex-wrap items-center justify-between gap-2.5'>
+          <div className='flex flex-wrap items-center justify-between gap-stack'>
             {hint ? (
               <Text size='micro' variant='label' component='span'>
                 {hint}
@@ -989,6 +988,7 @@ export function FocusedAnnotator({
                 action && !picking ? (
                   <Button
                     variant='surface'
+                    fixedGeometry
                     data-tile-action={v.key}
                     data-armed={armedKey === v.key ? '' : undefined}
                     aria-label={action.ariaLabel}
@@ -1031,7 +1031,7 @@ export function FocusedAnnotator({
                     'group relative shrink-0 space-y-1',
                     // Q26: якорная плитка щёлкает ЦЕНТРОМ — иначе снап откатил бы ленту к её началу.
                     !wrap && (v.mediaId === anchoredMediaId ? 'snap-center' : 'snap-start'),
-                    rowMode ? 'w-fit' : 'w-[300px] max-w-[85vw]',
+                    rowMode ? 'w-fit' : 'w-75 max-w-[85vw]',
                     // 96: the anchored picture keeps full ink, the rest step back.
                     // Q26 (owner, «чуть тоньше», «без белой линии»): the frame sits on the PICTURE
                     // box (`data-annot-frame`), not the taller tile, so no empty band under the
@@ -1153,7 +1153,7 @@ export function FocusedAnnotator({
                   <div
                     className={cn(
                       'pointer-events-none absolute left-0 top-0 z-20 flex flex-col items-start gap-0.5',
-                      readOnly ? 'max-w-full' : 'max-w-[calc(100%-32px)]',
+                      readOnly ? 'max-w-full' : 'max-w-[calc(100%-var(--spacing)*8)]',
                     )}
                   >
                     {(numbered || !!badgeNote) &&
@@ -1230,6 +1230,7 @@ export function FocusedAnnotator({
                       return (
                         <Button
                           variant='surface'
+                          fixedGeometry
                           disabled={taken}
                           aria-label={
                             taken
@@ -1254,7 +1255,7 @@ export function FocusedAnnotator({
                               : 'cursor-pointer outline-dashed outline-2 -outline-offset-2 outline-textColor hover:outline-4',
                           )}
                         >
-                          <span className='border border-textColor bg-bgColor px-[7px] py-px text-micro uppercase tracking-pill text-textColor'>
+                          <span className='border border-textColor bg-bgColor px-2 py-px text-micro uppercase tracking-pill text-textColor'>
                             {taken ? tilePick?.takenLabel ?? 'already taken' : 'pick'}
                           </span>
                         </Button>
@@ -1280,7 +1281,7 @@ export function FocusedAnnotator({
           {emptyLabel}
         </Text>
       ) : (
-        <div className='space-y-2.5'>
+        <div className='space-y-stack'>
           {/* Focused image — annotate in place; a double-click opens the zoomed view for pan + draw */}
           {focused && (
             <div className='mx-auto w-full max-w-[26rem] space-y-2'>

@@ -26,7 +26,10 @@ export const RevenueWaterfall: FC<{ steps: WaterfallStep[] }> = ({ steps }) => {
         const bar =
           s.kind === 'neg' ? 'bg-labelColor' : s.kind === 'final' ? 'bg-success' : 'bg-textColor';
         return (
-          <div key={i} className='grid grid-cols-[minmax(130px,1.2fr)_2fr_auto] items-center gap-3'>
+          <div
+            key={i}
+            className='grid grid-cols-[minmax(0,1.2fr)_minmax(0,2fr)_auto] items-center gap-2 [overflow-wrap:anywhere]'
+          >
             <Text size='small' className={strong ? 'font-bold' : 'text-labelColor'}>
               {s.label}
             </Text>

@@ -223,7 +223,9 @@ export function CropDeck({
           .map((peek, k) => ({ peek, k }))
           .reverse()
           .map(({ peek, k }) => (
-            <Button variant='surface'
+            <Button
+              variant='surface'
+              fixedGeometry
               key={peek.id}
               aria-hidden='true'
               tabIndex={-1}
@@ -285,24 +287,25 @@ export function CropDeck({
           словом и таб-стопом. Веер выше объявленно немой (`aria-hidden`, `tabIndex={-1}`) именно
           потому, что объявленный орган здесь один; без него колода осталась бы мышиной. */}
       {!hostDoor && (
-      <Button variant='surface'
-        onClick={onToggle}
-        aria-expanded={open}
-        data-deck={rootId}
-        title={title}
-        /* ⚠ `relative` НЕСУЩЕЕ, А НЕ УБОРКА, И ЭТО ЗАМЕРЕНО. Позиционированные потомки рисуются
+        <Button
+          variant='surface'
+          onClick={onToggle}
+          aria-expanded={open}
+          data-deck={rootId}
+          title={title}
+          /* ⚠ `relative` НЕСУЩЕЕ, А НЕ УБОРКА, И ЭТО ЗАМЕРЕНО. Позиционированные потомки рисуются
            ПОСЛЕ содержимого в потоке, поэтому лист-край (он `absolute`) ложился поверх этой
            двери: слово пропадало под белой заливкой, а нажатие уходило в край. Дверь тоже обязана
            быть позиционированной и стоять В РАЗМЕТКЕ ПОСЛЕ краёв — тогда порядок рисования и
            порядок попаданий совпадают с тем, что человек видит. */
-        className={
-          'relative mt-1 w-full cursor-pointer text-left text-nano uppercase tracking-label ' +
-          'text-labelColor hover:text-textColor '
-        }
-      >
-        {word}
-        <FoldCaret open={open} />
-      </Button>
+          className={
+            'relative mt-1 w-full cursor-pointer text-left text-nano uppercase tracking-label ' +
+            'text-labelColor hover:text-textColor '
+          }
+        >
+          {word}
+          <FoldCaret open={open} />
+        </Button>
       )}
     </div>
   );

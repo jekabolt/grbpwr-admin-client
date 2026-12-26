@@ -27,11 +27,11 @@ import { LabelSpace, planLabel, type LabelPlan } from 'lib/nesting/render/label-
 import { rotatedBounds } from 'lib/nesting/geom/clearance';
 import { GrainArrow } from '../grain-arrow';
 
-const FILL = '#f2f2f2';
+const FILL = 'var(--color-pageBg)';
 const FILL_SELECTED = '#e4e9f2';
 const STROKE = '#8a8a8a';
 const INK = '#111111';
-const RULE = '#cccccc';
+const RULE = 'var(--color-borderColor)';
 const TARGET = '#c22222';
 const BAD = '#c22222';
 const MINI_FILL = '#d4d4d4';
@@ -50,7 +50,7 @@ const MINIMAP_PX = 28;
 // Одна квадратная кнопка угла холста: 28×28, рамка, глиф 14px. Модалка рисует свою кнопку выгрузки
 // ЭТИМ ЖЕ классом и в ЭТОЙ ЖЕ группе (проп `corner`), чтобы три кнопки не расходились по размеру.
 export const CANVAS_ICON_BTN =
-  'flex size-7 shrink-0 items-center justify-center border border-borderColor bg-white text-labelColor hover:border-textColor hover:text-textColor';
+  'flex size-7 shrink-0 items-center justify-center border border-borderColor bg-bgColor text-labelColor hover:border-textColor hover:text-textColor';
 const ICON_BTN = CANVAS_ICON_BTN;
 
 type View = { x: number; y: number; s: number }; // s — px на см
@@ -701,7 +701,7 @@ export function LayoutEditor({
           {/* Мини-карта: весь маркер, рамка — текущее окно; щелчок/протяжка переводит окно. */}
           <div
             ref={miniRef}
-            className='relative w-full cursor-pointer touch-none border border-borderColor bg-white'
+            className='relative w-full cursor-pointer touch-none border border-borderColor bg-bgColor'
             style={{ height: MINIMAP_PX }}
             onPointerDown={(e) => {
               if (e.button !== 0) return;
@@ -786,7 +786,7 @@ export function LayoutEditor({
 
       <div
         ref={canvasRef}
-        className='relative h-[60vh] min-h-[320px] w-full overflow-hidden border border-borderColor bg-bgColor outline-none'
+        className='relative h-[60vh] min-h-80 w-full overflow-hidden border border-borderColor bg-bgColor outline-none'
         tabIndex={0}
         onKeyDown={(e) => {
           if ((e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К') && editable) {
@@ -833,7 +833,7 @@ export function LayoutEditor({
             y={0}
             width={L}
             height={W}
-            fill='#ffffff'
+            fill='var(--color-bgColor)'
             stroke={RULE}
             strokeWidth={1}
             vectorEffect='non-scaling-stroke'
@@ -933,7 +933,7 @@ export function LayoutEditor({
                 fontSize={10 * px}
                 fill={INK}
                 textAnchor='end'
-                stroke='#ffffff'
+                stroke='var(--color-bgColor)'
                 strokeWidth={3 * px}
                 paintOrder='stroke'
               >

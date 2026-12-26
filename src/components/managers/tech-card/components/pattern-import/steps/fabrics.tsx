@@ -687,7 +687,7 @@ export function FabricsStep({
                           <Pill tone='warn'>not in BOM · no DXF</Pill>
                         ))}
                     </td>
-                    <td data-align='left' className='max-w-[360px] text-labelColor'>
+                    <td data-align='left' className='max-w-90 text-labelColor'>
                       {evidenceLine(p.evidence)}
                     </td>
                     <td>{p.seeds.length}</td>

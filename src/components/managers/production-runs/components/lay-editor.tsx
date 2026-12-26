@@ -370,7 +370,7 @@ export function LayEditor({
       confirmDisabled={busy || problems.length > 0}
       cancelLabel='close'
     >
-      <div className='flex flex-col gap-2.5'>
+      <div className='flex flex-col gap-stack'>
         <GroupLabel flush>what we cut and from what</GroupLabel>
 
         {/* Идентичность настила — пара (колорвей, СЛОТ). У нового выбираются ОБЕ половины, даже
@@ -565,7 +565,7 @@ export function LayEditor({
           ) : null}
         </div>
 
-        <div className='flex flex-wrap items-end gap-2.5'>
+        <div className='flex flex-wrap items-end gap-stack'>
           <div className='flex flex-col gap-1'>
             <Text size='micro' variant='label' tracking='label' className='uppercase'>
               how much actually went
@@ -664,7 +664,7 @@ export function LayEditor({
           />
           <Textarea
             autoGrow={false}
-            className='min-h-[44px] w-full resize-y border border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize focus:border-textColor focus:outline-none'
+            className='min-h-11 w-full resize-y border border-borderColor bg-bgColor px-2 py-1 text-textBaseSize focus:border-textColor focus:outline-none'
             rows={2}
             placeholder='note'
             disabled={busy}

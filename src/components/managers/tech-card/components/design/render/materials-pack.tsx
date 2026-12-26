@@ -83,7 +83,7 @@ export function MaterialsPack({
       ) : (
         <div className='flex flex-wrap items-start gap-2'>
           {cloths.map((c) => (
-            <div key={c.assetId} className='flex w-[72px] shrink-0 flex-col gap-1'>
+            <div key={c.assetId} className='flex w-18 shrink-0 flex-col gap-1'>
               <PictureTile
                 url={assetThumb(c.asset)}
                 alt={assetLabel(c.asset)}
@@ -117,7 +117,7 @@ export function MaterialsPack({
 
 /** The seam between the cloths and the artworks of the pack. */
 function PackSeam(): JSX.Element {
-  return <span aria-hidden className='h-[72px] w-px shrink-0 self-start bg-borderColor' />;
+  return <span aria-hidden className='h-18 w-px shrink-0 self-start bg-borderColor' />;
 }
 
 /** One artwork of the colourway — its picture on the paper, its slot name under it. */
@@ -156,7 +156,7 @@ function ArtworkTile({
   if (!onArm)
     return (
       <div
-        className='flex w-[72px] shrink-0 flex-col gap-1'
+        className='flex w-18 shrink-0 flex-col gap-1'
         data-pack-artwork={art.assetId}
         title={[art.name, art.technique].filter(Boolean).join(' · ')}
       >
@@ -221,7 +221,7 @@ function HardwareTile({
         <span
           aria-hidden
           className={cn(
-            'flex size-[72px] items-center justify-center border border-borderColor bg-bgColor p-2 text-textColor group-hover:border-textColor',
+            'flex size-18 items-center justify-center border border-borderColor bg-bgColor p-2 text-textColor group-hover:border-textColor',
             armed && 'border-2 border-textColor',
           )}
         >
@@ -247,8 +247,7 @@ function HardwareTile({
 /** R9 fix 6 · a palette tile's caption: the full name and its count, on as many lines as the name needs (a clamp hid `· 2` behind «FRONT CLOSURE BUTTON»). */
 const TILE_CAP = 'w-full break-words uppercase';
 
-const TILE_BTN =
-  'group flex w-[72px] shrink-0 flex-col gap-1 text-left disabled:cursor-not-allowed';
+const TILE_BTN = 'group flex w-18 shrink-0 flex-col gap-1 text-left disabled:cursor-not-allowed';
 
 /** MATERIALS as the palette of PARTS: the armed tile wears the ink frame (as a chosen colourway). */
 function PaintPalette({
@@ -302,7 +301,7 @@ function PaintPalette({
                   <span
                     aria-hidden
                     className={cn(
-                      'size-[72px] border border-borderColor group-hover:border-textColor',
+                      'size-18 border border-borderColor group-hover:border-textColor',
                       armed && 'border-2 border-textColor',
                     )}
                     style={{ background: m.colourHex }}
@@ -321,7 +320,7 @@ function PaintPalette({
             );
           })}
         <div
-          className='w-[72px] shrink-0'
+          className='w-18 shrink-0'
           onPointerDownCapture={() => {
             adding.current = '';
           }}
@@ -342,7 +341,7 @@ function PaintPalette({
                   aria-hidden
                   label='+'
                   dashed
-                  className='size-[72px] shrink-0 font-bold text-control group-hover:border-textColor group-hover:text-textColor'
+                  className='size-18 shrink-0 font-bold text-control group-hover:border-textColor group-hover:text-textColor'
                 />
                 <Text
                   size='micro'

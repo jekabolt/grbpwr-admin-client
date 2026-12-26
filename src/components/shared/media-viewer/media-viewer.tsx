@@ -984,7 +984,7 @@ export function MediaViewer({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className='media-viewer-overlay fixed inset-0 z-[var(--z-modal)] bg-black' />
+        <Dialog.Overlay className='media-viewer-overlay fixed inset-0 z-[var(--z-modal)] bg-textColor' />
         <Dialog.Content
           onKeyDown={handleKeyDown}
           // Esc inside a mode is `cancel`, not «close the viewer and lose the picture's place».
@@ -1137,7 +1137,7 @@ export function MediaViewer({
                   inverted set of their states is not worth having. */}
               <div
                 data-probe='viewer-mode-panel'
-                className='flex shrink-0 flex-wrap items-center gap-2 border-t border-borderColor bg-bgColor px-2.5 py-1.5 text-textColor'
+                className='flex shrink-0 flex-wrap items-center gap-2 border-t border-borderColor bg-bgColor px-stack py-1.5 text-textColor'
               >
                 {callouts.tools}
               </div>
@@ -1641,7 +1641,7 @@ function ArrowButton({
       className={cn(
         // z-10 — локальный стек сцены (стрелка над снимком), не слой страницы.
         'absolute top-1/2 z-10 hidden size-9 -translate-y-1/2 items-center justify-center lg:flex',
-        'border border-bgColor/40 bg-black/40 text-bgColor backdrop-blur-sm transition-colors',
+        'border border-bgColor/40 bg-textColor/40 text-bgColor backdrop-blur-sm transition-colors',
         'hover:bg-bgColor hover:text-textColor',
         side === 'left' ? 'left-2 sm:left-4' : 'right-2 sm:right-4',
       )}

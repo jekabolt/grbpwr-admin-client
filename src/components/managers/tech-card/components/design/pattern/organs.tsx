@@ -58,7 +58,7 @@ export function CornerLabel({
     <span
       {...rest}
       className={cn(
-        'pointer-events-none absolute z-20 inline-block max-w-[calc(100%-8px)] px-1 py-0.5',
+        'pointer-events-none absolute z-20 inline-block max-w-[calc(100%-var(--spacing)*2)] px-1 py-0.5',
         place,
         gap
           ? 'border border-dashed border-borderColor bg-bgColor'

@@ -160,7 +160,7 @@ export function QrEditor({
 }) {
   const [draft, setDraft] = useState(template);
   return (
-    <div className='flex max-w-[560px] flex-col gap-3'>
+    <div className='flex max-w-140 flex-col gap-3'>
       <Text className='break-all' data-qr-example=''>
         {example || <EmptyCell />}
       </Text>
@@ -194,7 +194,8 @@ export function QrEditor({
         </Text>
       )}
       <Button
-        variant='surface'
+        variant='underline'
+        size='xs'
         onClick={() => {
           if (preset !== 'storefront') onChange({ qrTemplate: draft.trim() });
           onDone();

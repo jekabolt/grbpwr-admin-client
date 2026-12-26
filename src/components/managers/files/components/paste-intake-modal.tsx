@@ -189,7 +189,7 @@ export function PasteIntakeModal({
       closeOnConfirm={false}
       width='lg'
     >
-      <div className='flex flex-col gap-2.5'>
+      <div className='flex flex-col gap-stack'>
         <CalloutBox tone='warning'>
           <Text size='micro' component='p'>
             the preview is already built by the browser, there has been no upload yet. close it —
@@ -198,11 +198,11 @@ export function PasteIntakeModal({
         </CalloutBox>
 
         {files.map((file, i) => (
-          <div key={`${file.name}-${file.size}-${i}`} className='flex items-start gap-2.5'>
+          <div key={`${file.name}-${file.size}-${i}`} className='flex items-start gap-stack'>
             {/* В буфере бывает не только картинка: скопированный из проводника pdf или zip
                 приходит сюда тем же ⌘V. Тянуть в `img` то, что браузер нарисовать не может,
                 значит показать сломанный кадр — поэтому у остального плашка с расширением. */}
-            <div className='flex aspect-square w-[180px] flex-none items-center justify-center border border-borderColor bg-pageBg'>
+            <div className='flex aspect-square w-45 flex-none items-center justify-center border border-borderColor bg-pageBg'>
               {file.type.startsWith('image/') ? (
                 <img
                   src={urls[i]}
@@ -376,7 +376,7 @@ export function PasteIntakeModal({
                 e.preventDefault();
                 addNewTopic();
               }}
-              className='max-w-[220px]'
+              className='max-w-55'
             />
             <Button size='xs' variant='secondary' disabled={!typed} onClick={addNewTopic}>
               + new

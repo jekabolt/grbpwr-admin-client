@@ -40,7 +40,7 @@ export function ColourwayStrip({
     <div className='flex items-start gap-2 overflow-x-auto pb-1' data-colourway-strip=''>
       {loading
         ? Array.from({ length: 3 }).map((_, index) => (
-            <div key={index} className='flex w-[72px] shrink-0 flex-col gap-1' aria-hidden>
+            <div key={index} className='flex w-18 shrink-0 flex-col gap-1' aria-hidden>
               <span
                 className={cn(TILE, 'border border-borderColor')}
                 style={{ background: HATCH }}
@@ -64,7 +64,7 @@ export function ColourwayStrip({
                 disabled={disabled}
                 onClick={() => onSelect(id)}
                 data-colourway-tile={id}
-                className='group flex w-[72px] shrink-0 flex-col gap-1 text-left disabled:cursor-not-allowed'
+                className='group flex w-18 shrink-0 flex-col gap-1 text-left disabled:cursor-not-allowed'
               >
                 <span
                   aria-hidden
@@ -103,7 +103,7 @@ export function ColourwayStrip({
           data-colourway-create=''
           aria-label='new colourway'
           title={disabled ? 'read-only' : 'new colourway'}
-          className='group flex w-[72px] shrink-0 flex-col gap-1 text-left disabled:cursor-not-allowed'
+          className='group flex w-18 shrink-0 flex-col gap-1 text-left disabled:cursor-not-allowed'
         >
           <Placeholder
             component='span'

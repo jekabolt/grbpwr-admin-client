@@ -3,7 +3,7 @@ import { CSSProperties, ReactNode } from 'react';
 
 // Bold plain-language takeaway line that opens a block (the picker's .verdict).
 export function Verdict({ children, className }: { children: ReactNode; className?: string }) {
-  return <p className={cn('mb-2.5 font-bold text-textColor', className)}>{children}</p>;
+  return <p className={cn('mb-stack font-bold text-textColor', className)}>{children}</p>;
 }
 
 // Muted footnote under a variant (.muted).
@@ -30,7 +30,7 @@ export function CheckStrip({
   return (
     <div
       className={cn(
-        'mt-2 flex items-center justify-between gap-2.5 border p-2.5 font-bold',
+        'mt-2 flex items-center justify-between gap-stack border p-stack font-bold',
         tone === 'ok' ? 'border-success text-success' : 'border-error text-error',
         className,
       )}
@@ -67,7 +67,7 @@ export function TAccount({ children, className }: { children: ReactNode; classNa
 export function TColumn({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
     <div className='border-r border-borderColor last:border-r-0'>
-      <h4 className='border-b border-borderColor bg-pageBg px-2.5 py-1 text-micro font-bold uppercase tracking-wide text-labelColor'>
+      <h4 className='border-b border-borderColor bg-pageBg px-stack py-1 text-micro font-bold uppercase tracking-wide text-labelColor'>
         {title}
       </h4>
       {children}
@@ -87,7 +87,7 @@ export function TLine({
 }) {
   if (sub) {
     return (
-      <div className='border-b border-borderColor bg-pageBg/40 px-2.5 py-1 text-micro uppercase tracking-wide text-labelColor'>
+      <div className='border-b border-borderColor bg-pageBg/40 px-stack py-1 text-micro uppercase tracking-wide text-labelColor'>
         {label}
       </div>
     );
@@ -95,7 +95,7 @@ export function TLine({
   return (
     <div
       className={cn(
-        'flex justify-between gap-2.5 px-2.5 py-1',
+        'flex justify-between gap-stack px-stack py-1',
         total ? 'border-t border-textColor font-bold' : 'border-b border-borderColor',
       )}
     >
@@ -115,7 +115,7 @@ export type StackSegment = { label: string; pct: number; shade: string };
 export function StackedBar({ segments }: { segments: StackSegment[] }) {
   return (
     <>
-      <div className='flex h-[34px] border border-textColor'>
+      <div className='flex h-8.5 border border-textColor'>
         {segments.map((s, i) => (
           <div
             key={i}
@@ -126,7 +126,7 @@ export function StackedBar({ segments }: { segments: StackSegment[] }) {
           </div>
         ))}
       </div>
-      <div className='mt-2 flex flex-wrap gap-2.5 text-control text-labelColor'>
+      <div className='mt-2 flex flex-wrap gap-stack text-control text-labelColor'>
         {segments.map((s, i) => (
           <span key={i}>
             <i

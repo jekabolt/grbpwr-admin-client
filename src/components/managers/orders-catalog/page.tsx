@@ -60,7 +60,7 @@ function StatButton({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        'border-b border-r border-borderColor px-2.5 py-2 text-left transition-colors',
+        'border-b border-r border-borderColor px-stack py-2 text-left transition-colors',
         active ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg',
       )}
     >
@@ -162,7 +162,7 @@ export function OrdersCatalog() {
   };
 
   return (
-    <div className='flex flex-col gap-4 pb-16'>
+    <div className='flex flex-col gap-gutter pb-16'>
       {/* header — identity + the whole-table order count, then the escape hatches */}
       <div className='flex flex-wrap items-center justify-between gap-3'>
         <div className='flex items-baseline gap-2'>

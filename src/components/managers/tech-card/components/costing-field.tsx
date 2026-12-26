@@ -1236,7 +1236,7 @@ export function CostingField({
         {/* ═══ ВЕРДИКТ — the gap as a number, its cause, and the way to close it. */}
         <CalloutBox tone={verdict.tone}>
           <div className='flex flex-wrap items-center gap-x-5 gap-y-2'>
-            <div className='min-w-[110px]'>
+            <div className='min-w-27.5'>
               <Text size='micro' variant='label' tracking='label' className='uppercase'>
                 {verdict.figureLabel}
               </Text>
@@ -1462,7 +1462,8 @@ export function CostingField({
             )}
             {canWriteWorkshop && canWriteCosting && (
               <Button
-                variant='surface'
+                variant='underline'
+                size='xs'
                 data-save-workshop-defaults=''
                 onClick={saveWorkshopDefaults}
                 // aria-disabled, not disabled: the hover line with the stored defaults is the
@@ -1815,7 +1816,7 @@ function MarketPicker({
           aria-haspopup='listbox'
           aria-expanded={open}
           onKeyDown={key(() => setOpen(!open))}
-          className={`flex h-[22px] w-full cursor-pointer items-center justify-between gap-2 border border-borderColor bg-bgColor px-1.5 hover:border-textColor`}
+          className={`flex h-5.5 w-full cursor-pointer items-center justify-between gap-2 border border-borderColor bg-bgColor px-1.5 hover:border-textColor`}
         >
           <span className='min-w-0 truncate'>{current?.label}</span>
           <span aria-hidden className='shrink-0 text-labelColor'>
@@ -1895,7 +1896,7 @@ function StepRow({
     // after it is another step.
     <div
       data-step-row=''
-      className='grid grid-cols-[minmax(110px,170px)_1fr_auto] items-center gap-2 border-b border-hairline py-1 [&:not(:has(+[data-step-row]))]:border-b-0'
+      className='grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)_auto] items-center gap-2 border-b border-hairline py-1 [&:not(:has(+[data-step-row]))]:border-b-0'
     >
       <span className='min-w-0'>
         <span className={`flex items-center gap-1 ${emphasis ? 'font-bold' : ''}`}>
@@ -1917,8 +1918,8 @@ function StepRow({
       {/* div, not span: `lever` is a `<fieldset>` (the per-field write gate), and a fieldset is
           flow content — it cannot legally sit inside phrasing content. */}
       <div className='flex items-center justify-end gap-2'>
-        <span className={`w-[100px] shrink-0 text-right tabular-nums ${valueTone}`}>{value}</span>
-        <div className='w-[96px] shrink-0'>{lever}</div>
+        <span className={`w-25 shrink-0 text-right tabular-nums ${valueTone}`}>{value}</span>
+        <div className='w-24 shrink-0'>{lever}</div>
       </div>
     </div>
   );

@@ -197,7 +197,7 @@ export function ReaderPage({
         ))}
       </div>
       {!size && (
-        <div className='flex h-[520px] w-[380px] items-center justify-center'>
+        <div className='flex h-130 w-95 items-center justify-center'>
           <Text size='micro' variant='label'>
             drawing the page…
           </Text>

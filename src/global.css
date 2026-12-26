@@ -289,10 +289,11 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
   --rdp-accent-color: var(--color-textColor);
   --rdp-accent-background-color: rgba(0, 0, 0, 0.06);
   --rdp-today-color: var(--color-textColor);
-  --rdp-day-width: 2.1rem;
-  --rdp-day-height: 2.1rem;
-  --rdp-day_button-width: 2.1rem;
-  --rdp-day_button-height: 2.1rem;
+  --day-size: min(2.1rem, calc((100vw - 2.5rem) / 7));
+  --rdp-day-width: var(--day-size);
+  --rdp-day-height: var(--day-size);
+  --rdp-day_button-width: var(--day-size);
+  --rdp-day_button-height: var(--day-size);
   --rdp-day_button-border-radius: 0;
   --rdp-selected-border: none;
   --rdp-outside-opacity: 1;
@@ -812,5 +813,28 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
     :where(label:has(> button[role='checkbox']), label:has(> input[type='radio']:not(.sr-only))) {
       min-height: 44px;
     }
+  }
+}
+
+/* Use real layout space. Overlaid hit rectangles intercept neighbouring canvas gestures.
+   Keep the touch floor above local compact utility classes, even in a wide split view. */
+@layer components {
+  .ui-hit {
+    min-height: calc(var(--spacing) * 6);
+    min-width: calc(var(--spacing) * 6);
+  }
+}
+@media (pointer: coarse) {
+  :where(.ui-hit) {
+    min-height: calc(var(--spacing) * 11);
+    min-width: calc(var(--spacing) * 11);
+  }
+}
+
+@media (pointer: coarse) {
+  .rdp-root {
+    --day-size: min(2.75rem, calc((100vw - 2.5rem) / 7));
+    --rdp-nav_button-height: 2.75rem;
+    --rdp-nav_button-width: 2.75rem;
   }
 }

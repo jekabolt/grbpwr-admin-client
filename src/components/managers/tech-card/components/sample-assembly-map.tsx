@@ -246,7 +246,7 @@ export function SampleAssemblyMap({ techCard }: { techCard?: common_TechCard }) 
   const url = sketch?.media?.fullSize?.mediaUrl || sketch?.media?.thumbnail?.mediaUrl || '';
 
   return (
-    <div className='grid grid-cols-1 items-start gap-2.5 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]'>
+    <div className='grid grid-cols-1 items-start gap-2.5 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]'>
       <div>
         {url ? (
           <div className='relative border border-borderColor'>

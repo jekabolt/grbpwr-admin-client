@@ -76,7 +76,7 @@ export function ImportCsvModal({ onClose }: { onClose: () => void }) {
       preventOutsideDismiss={!!csvText.trim()}
       closeOnConfirm={false}
     >
-      <div className='flex flex-col gap-2.5 min-w-0'>
+      <div className='flex flex-col gap-stack min-w-0'>
         <label className='flex flex-col gap-1'>
           <Text variant='inactive' size='small'>
             source
@@ -96,7 +96,7 @@ export function ImportCsvModal({ onClose }: { onClose: () => void }) {
           <Textarea
             name='csv-export'
             autoGrow={false}
-            className='min-h-[220px] font-mono'
+            className='min-h-55 font-mono'
             value={csvText}
             aria-invalid={(refusal !== null && !csvText.trim()) || undefined}
             onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {

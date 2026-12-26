@@ -185,6 +185,7 @@ export function NoteImage({
   return (
     <Button
       variant='surface'
+      fixedGeometry
       onClick={() => openAt(pictureKey)}
       title={label ? `${label} — enlarge` : 'enlarge'}
       className={`${NOTE_PICTURE_FRAME} cursor-zoom-in`}

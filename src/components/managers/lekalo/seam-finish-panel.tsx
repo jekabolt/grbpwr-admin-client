@@ -114,7 +114,7 @@ const overedgeAndFlat: readonly SeamKind[] = [
 function SectionDiagram({ kind }: { kind: SeamKind }) {
   const design = designKinds[kind];
   if (design)
-    return <SeamIcon kind={design} band linework size={61} className='h-8 w-[66px] max-w-full' />;
+    return <SeamIcon kind={design} band linework size={61} className='h-8 w-16.5 max-w-full' />;
   const diagram = diagrams[kind];
   if (!diagram) return null;
   const { cloth, stitches, overedge } = diagram;
@@ -122,7 +122,7 @@ function SectionDiagram({ kind }: { kind: SeamKind }) {
     <svg
       viewBox='0 0 88 34'
       aria-hidden
-      className='h-8 w-[66px] max-w-full'
+      className='h-8 w-16.5 max-w-full'
       fill='none'
       strokeLinecap='round'
       strokeLinejoin='round'

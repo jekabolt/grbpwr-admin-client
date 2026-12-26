@@ -166,14 +166,14 @@ export function ReportState({
 }: ReportStateProps) {
   if (isLoading) {
     return (
-      <div className='flex min-h-[200px] items-center justify-center'>
+      <div className='flex min-h-50 items-center justify-center'>
         <Loader />
       </div>
     );
   }
   if (isError) {
     return (
-      <div className='flex min-h-[200px] flex-col items-center justify-center gap-3 border border-error bg-bgColor p-4 text-center'>
+      <div className='flex min-h-50 flex-col items-center justify-center gap-3 border border-error bg-bgColor p-block text-center'>
         <Text className='text-error'>Failed to load — the request did not complete</Text>
         <Button variant='secondary' size='lg' onClick={onRetry}>
           retry
@@ -183,7 +183,7 @@ export function ReportState({
   }
   if (isEmpty) {
     return (
-      <div className='flex min-h-[200px] items-center justify-center border border-borderColor bg-bgColor p-4 text-center'>
+      <div className='flex min-h-50 items-center justify-center border border-borderColor bg-bgColor p-block text-center'>
         <Text variant='inactive' size='small'>
           {emptyHint}
         </Text>

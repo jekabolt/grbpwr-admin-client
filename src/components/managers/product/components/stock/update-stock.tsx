@@ -44,7 +44,7 @@ export function UpdateStock({
       <Form {...form}>
         <form
           onSubmit={form.handleSubmit(onSubmit)}
-          className='lg:w-[600px] flex flex-col justify-between h-full'
+          className='lg:w-150 flex flex-col justify-between h-full'
         >
           <div className='w-full space-y-5'>
             <div className='space-y-3'>

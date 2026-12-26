@@ -677,7 +677,7 @@ export function DevExpensesField({
         width='md'
         hideCancel
       >
-        <div className='flex flex-col gap-2 lg:min-w-[500px]'>
+        <div className='flex flex-col gap-2 lg:min-w-125'>
           <div className='grid grid-cols-2 gap-2'>
             <Field label='kind'>
               <Select

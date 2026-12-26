@@ -14945,7 +14945,7 @@ function ShirtWorkbench({
         openElement={
           <span className='relative flex items-center justify-center'>
             <span
-              className='grid size-5 place-items-center rounded-full border border-current'
+              className='grid size-5 place-items-center  border border-current'
               aria-hidden
             >
               <PlusIcon width={12} height={12} />

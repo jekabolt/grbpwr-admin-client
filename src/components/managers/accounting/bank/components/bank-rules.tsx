@@ -123,7 +123,7 @@ export function BankRules({
 
           {/* Add-rule row. */}
           <div className='flex flex-wrap items-end gap-2'>
-            <div className='flex min-w-[200px] flex-1 flex-col gap-1'>
+            <div className='flex min-w-50 flex-1 flex-col gap-1'>
               <Input
                 value={pattern}
                 aria-invalid={addError?.field === 'pattern' || undefined}
@@ -136,7 +136,7 @@ export function BankRules({
                 title='description contains'
               />
             </div>
-            <label className='flex min-w-[200px] flex-1 flex-col gap-1'>
+            <label className='flex min-w-50 flex-1 flex-col gap-1'>
               <Text variant='inactive' size='small'>
                 suggest account
               </Text>

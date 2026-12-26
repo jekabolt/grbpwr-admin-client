@@ -1,5 +1,5 @@
 import { LANGUAGES } from 'constants/constants';
-import { cn } from 'lib/utility';
+
 import { useEffect, useRef, useState } from 'react';
 import { useFieldArray, useFormContext, useWatch } from 'react-hook-form';
 import { Button, AddDoor, Text, Close } from 'ui';
@@ -135,7 +135,7 @@ export function SlideListField({
 
               <div className='flex shrink-0 items-center'>
                 <Button
-                  variant='surface'
+                  size='xs'
                   disabled={i === 0}
                   onClick={() => move(i, i - 1)}
                   aria-label={`move ${itemLabel} up`}
@@ -144,7 +144,7 @@ export function SlideListField({
                   ↑
                 </Button>
                 <Button
-                  variant='surface'
+                  size='xs'
                   disabled={i === fields.length - 1}
                   onClick={() => move(i, i + 1)}
                   aria-label={`move ${itemLabel} down`}

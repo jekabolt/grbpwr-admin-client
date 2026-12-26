@@ -72,7 +72,7 @@ export function AcctAccountsPage() {
   };
 
   return (
-    <div className='px-2.5'>
+    <div className='px-stack'>
       <AcctSectionHeader>
         <label className='flex cursor-pointer items-center gap-2'>
           <ToggleSwitch checked={showArchived} onCheckedChange={setShowArchived} />
@@ -92,13 +92,13 @@ export function AcctAccountsPage() {
         )}
       </AcctSectionHeader>
 
-      <div className='flex flex-col gap-4 py-6'>
+      <div className='flex flex-col gap-gutter py-gutter'>
         {isLoading ? (
           <div className='min-h-40'>
             <Loader />
           </div>
         ) : isError ? (
-          <div className='border border-error bg-bgColor p-4 text-center'>
+          <div className='border border-error bg-bgColor p-block text-center'>
             <Text className='mb-3 text-error'>Failed to load accounts</Text>
             <Button variant='secondary' size='lg' onClick={() => refetch()}>
               retry

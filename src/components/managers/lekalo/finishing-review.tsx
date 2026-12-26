@@ -303,7 +303,7 @@ export function FinishCheckIcon({ count }: { count: number }) {
       {count > 0 && (
         <span
           aria-hidden
-          className='absolute -top-2 -right-2 grid min-w-3 place-items-center border border-borderColor bg-bgColor px-0.5 text-[8px] leading-none text-textColor'
+          className='absolute -top-2 -right-2 grid min-w-3 place-items-center border border-borderColor bg-bgColor px-0.5 text-nano leading-none text-textColor'
         >
           {count}
         </span>

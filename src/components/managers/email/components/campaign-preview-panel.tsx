@@ -124,13 +124,13 @@ export function CampaignPreviewPanel({
         </div>
       )}
 
-      <div className='flex justify-center overflow-x-auto border border-borderColor bg-borderColor/10 p-4'>
+      <div className='flex justify-center overflow-x-auto border border-borderColor bg-borderColor/10 p-block'>
         {html ? (
           <iframe
             title='email preview'
             srcDoc={html}
             sandbox='allow-same-origin'
-            className='h-[70vh] shrink-0 border border-borderColor bg-white'
+            className='h-[70vh] shrink-0 border border-borderColor bg-bgColor'
             style={{ width: DEVICE_WIDTH[device] }}
           />
         ) : (

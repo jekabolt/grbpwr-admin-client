@@ -667,8 +667,8 @@ export function ShirtPomTable({
                       >
                         <span
                           className={
-                            'grid min-h-5 min-w-5 shrink-0 place-items-center rounded-full border border-highlightColor px-1 font-bold ' +
-                            (selected ? 'bg-highlightColor text-white' : 'bg-bgColor text-highlightColor')
+                            'grid min-h-5 min-w-5 shrink-0 place-items-center  border border-highlightColor px-1 font-bold ' +
+                            (selected ? 'bg-highlightColor text-bgColor' : 'bg-bgColor text-highlightColor')
                           }
                         >
                           {pom.code}

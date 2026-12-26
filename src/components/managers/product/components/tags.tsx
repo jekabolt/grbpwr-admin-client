@@ -209,10 +209,13 @@ export function Tags({
         {displayedTags.map((tag, index) => (
           <div
             key={index}
-            className={cn('flex justify-center items-center gap-2 p-2 border border-text group', {
-              'border-3': selectedTags.includes(tag || ''),
-              'hover:cursor-pointer': isEditMode || isAddingProduct,
-            })}
+            className={cn(
+              'flex justify-center items-center gap-2 p-2 border border-textColor group',
+              {
+                'border-2': selectedTags.includes(tag || ''),
+                'hover:cursor-pointer': isEditMode || isAddingProduct,
+              },
+            )}
             onClick={() => (isEditMode || isAddingProduct) && handleTagClick(tag || '')}
           >
             <Text>{tag}</Text>

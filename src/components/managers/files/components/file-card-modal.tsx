@@ -922,7 +922,7 @@ export function FileCardModal({
                 setMenuOpen(open);
               }}
               noTail
-              className={phone ? 'w-[min(360px,calc(100vw-16px))]' : 'w-[320px]'}
+              className={phone ? 'w-[min(360px,calc(100vw-16px))]' : 'w-80'}
               triggerProps={{
                 'aria-label': 'more',
                 className: `flex shrink-0 items-center justify-center ${phone ? 'size-11' : 'size-8'}`,
@@ -968,7 +968,7 @@ export function FileCardModal({
           </div>
 
           {failure && (
-            <div className='mx-3 mt-2 shrink-0 border border-error px-2.5 py-2'>
+            <div className='mx-3 mt-2 shrink-0 border border-error px-stack py-2'>
               <Text size='micro'>
                 <FailureText e={failure.e} fallback={failure.fallback} />
               </Text>

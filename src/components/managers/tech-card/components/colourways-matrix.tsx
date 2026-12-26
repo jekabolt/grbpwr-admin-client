@@ -851,7 +851,7 @@ function MaterialCell({
           side='right'
           align='start'
           delayDuration={450}
-          className='w-[260px] p-0'
+          className='w-65 p-0'
           trigger={<div className='w-fit'>{tile}</div>}
         >
           <MaterialHoverCard
@@ -897,7 +897,7 @@ function MaterialCell({
                   onOpenChange={onNormOpenChange}
                   noTail
                   title={`${slotLabel(slot)} · consumption`}
-                  className='w-[320px]'
+                  className='w-80'
                   triggerProps={{
                     disabled: !canEdit,
                     'aria-label': `consumption of ${where}`,

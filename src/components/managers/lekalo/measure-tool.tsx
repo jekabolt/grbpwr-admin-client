@@ -427,7 +427,7 @@ export function useCanvasMeasure(
     </g>
   );
   const popup = active && !pomMode && card && (reading || label) && (
-    <div className='pointer-events-none absolute z-10 rounded-none border border-borderColor bg-bgColor px-2 py-1 text-micro shadow-sm [translate:-50%_0]'
+    <div className='pointer-events-none absolute z-10 rounded-none border border-borderColor bg-bgColor px-2 py-1 text-micro  [translate:-50%_0]'
       style={{ left: `clamp(4.5rem, ${card.tip[0]}px, calc(100% - 4.5rem))`, top: card.tip[1] + 14 }}
       aria-hidden>
       {label && <div data-measure-snap>{label}</div>}

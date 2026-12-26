@@ -115,8 +115,8 @@ function Face({
          на одном ряду. В списке места вдоволь, и там превью крупнее. */
       className={
         tight
-          ? 'h-[18px] w-[14px] shrink-0 border border-borderColor object-cover'
-          : 'h-6 w-[18px] shrink-0 border border-borderColor object-cover'
+          ? 'h-4.5 w-3.5 shrink-0 border border-borderColor object-cover'
+          : 'h-6 w-4.5 shrink-0 border border-borderColor object-cover'
       }
     />
   );

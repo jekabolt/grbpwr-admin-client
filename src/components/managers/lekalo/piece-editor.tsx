@@ -495,7 +495,7 @@ export function ShirtPieceHandles({
         <form ref={lengthFormRef} data-shirt-edge-length='' aria-label='Change length' noValidate
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => event.stopPropagation()}
-          className='absolute z-20 grid w-60 max-w-[calc(100%-16px)] gap-2 border border-borderColor bg-bgColor p-2 text-micro'
+          className='absolute z-20 grid w-60 max-w-[calc(100%-var(--spacing)*4)] gap-2 border border-borderColor bg-bgColor p-2 text-micro'
           onSubmit={(event) => {
             event.preventDefault();
             if (!validLength) { setLengthError('Enter a length from 1 to 2,000 mm.'); return; }

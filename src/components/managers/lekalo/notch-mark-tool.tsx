@@ -346,7 +346,7 @@ export function useNotchMarkTool(fixture: ShirtFixture, marks: readonly PatternM
         : hover?.text ?? 'Click inside a pattern piece.')}
     </Text>
     {mode === 'notch' && distanceMark && length > 0 && value !== '' && !valid && (
-      <span id={distanceWarningId} role='alert' className='basis-full text-errorColor'>
+      <span id={distanceWarningId} role='alert' className='basis-full text-error'>
         Enter a cut distance from 0 to {Number(max.toFixed(2))} mm.
       </span>
     )}

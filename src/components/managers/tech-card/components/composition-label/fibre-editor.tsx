@@ -147,7 +147,7 @@ export function FibreEditor({
       })}
 
       {unused.length > 0 && (
-        <div className='max-w-[240px]'>
+        <div className='max-w-60'>
           <Combobox
             name='fibre-part-add'
             placeholder='+ part'
@@ -184,7 +184,13 @@ export function FibreEditor({
         ) : (
           <span />
         )}
-        <Button variant='surface' className={linkClass} onClick={onDone} data-fibre-done=''>
+        <Button
+          variant='underline'
+          size='xs'
+          className={linkClass}
+          onClick={onDone}
+          data-fibre-done=''
+        >
           done
         </Button>
       </div>

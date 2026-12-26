@@ -96,21 +96,21 @@ const NewReturningSplit: FC<{ split: NewVsReturningSplit | undefined; repeatRate
 
   return (
     <div>
-      <div className='flex h-[30px] border border-textColor'>
+      <div className='flex h-7.5 border border-textColor'>
         <div
-          className='flex items-center justify-center overflow-hidden bg-textColor px-1 text-[10px] whitespace-nowrap text-bgColor'
+          className='flex items-center justify-center overflow-hidden bg-textColor px-1 text-micro whitespace-nowrap text-bgColor'
           style={{ width: `${newShare}%` }}
         >
           {newShare >= 22 ? `New · ${formatCurrency(newRev)} · ${newShare.toFixed(0)}%` : ''}
         </div>
         <div
-          className='flex items-center justify-center overflow-hidden bg-borderColor px-1 text-[10px] whitespace-nowrap'
+          className='flex items-center justify-center overflow-hidden bg-borderColor px-1 text-micro whitespace-nowrap'
           style={{ width: `${retShare}%` }}
         >
           {retShare >= 14 ? `Repeat · ${retShare.toFixed(0)}%` : ''}
         </div>
       </div>
-      <Text variant='uppercase' className='text-labelColor mt-2 block text-[10px]'>
+      <Text variant='uppercase' className='text-labelColor mt-2 block text-micro'>
         {repeatRatePct != null ? `repeat ${repeatRatePct.toFixed(0)}% of customers, ` : ''}
         {retShare.toFixed(0)}% of revenue · growth {newShare >= 50 ? 'new-led' : 'repeat-led'}
       </Text>
@@ -138,7 +138,7 @@ const TopMoverCards: FC<{
         <Text className='mt-1 block font-bold text-lg tabular-nums'>
           {formatCurrency(p.revenue)}
         </Text>
-        <Text className='text-labelColor text-[11px]'>
+        <Text className='text-labelColor text-control'>
           {formatNumber(p.units)} units
           {p.grossMarginPct != null ? ` · ${p.grossMarginPct.toFixed(0)}% margin` : ''}
         </Text>
@@ -146,11 +146,11 @@ const TopMoverCards: FC<{
     ))}
     {source && (
       <div className='border-r border-b border-borderColor p-3'>
-        <Text variant='uppercase' className='text-labelColor block text-[10px]'>
+        <Text variant='uppercase' className='text-labelColor block text-micro'>
           Top source
         </Text>
         <Text className='mt-1 block font-bold break-words'>{source.name}</Text>
-        <Text className='text-labelColor text-[11px]'>
+        <Text className='text-labelColor text-control'>
           {formatNumber(source.sessions)} sessions · excl. direct
         </Text>
       </div>
@@ -300,7 +300,7 @@ export function ThisWeekTab({
         {hasTopMovers ? (
           <TopMoverCards products={top3Products} source={topTrafficSource} />
         ) : (
-          <div className='p-4 text-center'>
+          <div className='p-block text-center'>
             <Text className='text-labelColor text-textBaseSize'>
               No product or traffic data for this period.
             </Text>

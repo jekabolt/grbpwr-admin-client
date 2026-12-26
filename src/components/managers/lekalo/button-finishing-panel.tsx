@@ -143,7 +143,7 @@ function ButtonPairPreview({ value }: { value: ButtonSettings }) {
         aria-label='Button and buttonhole preview on the placket'
         role='img'
         viewBox='0 0 220 86'
-        className='mx-auto block w-full max-w-[220px]'
+        className='mx-auto block w-full max-w-55'
       >
         <path
           d='M7 25l19-12q14 15 38 15h34v47H7Z M213 25l-19-12q-14 15-38 15h-34v47h91Z'

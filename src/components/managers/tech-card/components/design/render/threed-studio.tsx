@@ -421,7 +421,7 @@ export function ThreedStudio({
                   на ней предлагает словарь целиком, иначе поле, помеченное `*`, стало бы
                   невыполнимым требованием, а прогон — недостижимым. */}
               <FieldRow label='garment size *' data-garment-size=''>
-                <div className='w-[200px] shrink-0'>
+                <div className='w-50 shrink-0'>
                   <Select
                     name='design-threed-size'
                     value={draft.garmentSizeId ? String(draft.garmentSizeId) : NO_SIZE}
@@ -441,7 +441,7 @@ export function ThreedStudio({
           {/* FIT — in both presentations: the garment hangs in the air and sits on a figure equally
               cut. The override is a STATED DEVIATION for this run only; the card stays the truth. */}
           <FieldRow label='fit' data-fit=''>
-            <div className='w-[210px] shrink-0'>
+            <div className='w-52.5 shrink-0'>
               <Select
                 name='design-threed-fit'
                 value={draft.fitOverride || CARD_FIT}

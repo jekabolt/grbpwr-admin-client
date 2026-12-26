@@ -84,7 +84,7 @@ export const ChannelSpendForm: FC = () => {
         confirmDisabled={!valid || mutation.isPending}
         closeOnConfirm={false}
       >
-        <div className='flex flex-col gap-3 lg:w-[380px]'>
+        <div className='flex flex-col gap-3 lg:w-95'>
           <Text size='small' variant='inactive'>
             Spend in EUR for a channel on a day. Match source/medium/campaign to your UTMs so it
             feeds ROAS on the campaign table.
@@ -126,7 +126,7 @@ export const ChannelSpendForm: FC = () => {
 
 const Field: FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <label className='flex flex-col gap-1'>
-    <Text variant='uppercase' className='text-borderColor text-[10px]'>
+    <Text variant='uppercase' className='text-borderColor text-micro'>
       {label}
     </Text>
     {children}

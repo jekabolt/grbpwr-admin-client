@@ -31,7 +31,7 @@ export const Sparkline: FC<{
     .join(' ');
   return (
     <div className='border border-borderColor p-2'>
-      <Text variant='uppercase' className='block text-[10px] text-labelColor'>
+      <Text variant='uppercase' className='block text-micro text-labelColor'>
         {label}
         {sub ? ` · ${sub}` : ''}
       </Text>

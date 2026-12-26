@@ -3,7 +3,7 @@ import { ROUTES } from 'constants/routes';
 import { cn } from 'lib/utility';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, Text, EmptyCell, Pill } from 'ui';
+import { Button, Text, EmptyCell, Pill, ViewSwitch } from 'ui';
 import { AmountCell } from '../components/amount-cell';
 import { InfoHint } from '../components/info-hint';
 import { Note } from '../components/kit';
@@ -38,31 +38,17 @@ export function AcctSubledgersPage() {
   const [tab, setTab] = useState<TabId>('owed');
 
   return (
-    <div className='px-2.5'>
+    <div className='px-stack'>
       <AcctSectionHeader />
 
-      <div className='flex flex-col gap-4 py-6'>
-        <div className='flex flex-wrap items-center gap-1'>
-          {TABS.map((t) => {
-            const active = t.id === tab;
-            return (
-              <Button
-                variant='surface'
-                key={t.id}
-                onClick={() => setTab(t.id)}
-                aria-current={active ? 'page' : undefined}
-                className={cn(
-                  'border px-3 py-1.5 text-textBaseSize uppercase transition-colors',
-                  active
-                    ? 'border-textColor text-textColor'
-                    : 'border-borderColor text-borderColor hover:text-textColor',
-                )}
-              >
-                {t.label}
-              </Button>
-            );
-          })}
-        </div>
+      <div className='flex flex-col gap-gutter py-gutter'>
+        <ViewSwitch
+          label='subledger'
+          value={tab}
+          options={TABS.map(({ id, label }) => ({ value: id, label }))}
+          onChange={setTab}
+          className='max-w-full flex-wrap self-start'
+        />
 
         {tab === 'owed' && <OwedOwingSection />}
         {tab === 'suppliers' && <SuppliersSection />}

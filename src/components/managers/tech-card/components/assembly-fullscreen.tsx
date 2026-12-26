@@ -1632,7 +1632,7 @@ export function AssemblyFullscreen({
           // По этому признаку экран находят те, кому надо вернуть ему фокус после своей модалки:
           // порталы у `document.body` до него не дотягиваются ни `closest`, ни ref-ом.
           {...{ [SCREEN_MARK]: '' }}
-          className='fixed inset-0 z-[var(--z-modal)] bg-pageBg p-4 focus:outline-none'
+          className='fixed inset-0 z-[var(--z-modal)] bg-pageBg p-block focus:outline-none'
           onEscapeKeyDown={(e) => {
             // ESC-ЛЕСТНИЦА, каноническая и единая для всех фаз: find → шпаргалка → режим добора →
             // выделение → выход. Каждый Esc гасит верхнюю НЕПУСТУЮ ступень; ступени, чьей фазы ещё
@@ -1905,7 +1905,7 @@ export function AssemblyFullscreen({
                    пока читают другой. Ровно та же геометрия, что у инлайна (520px + остаток),
                    только высоту здесь задаёт трек грида, а не страница. */
                 <div className='flex min-h-0 min-w-0 gap-2'>
-                  <div className='flex min-h-0 w-[520px] shrink-0 flex-col overflow-y-auto'>
+                  <div className='flex min-h-0 w-130 shrink-0 flex-col overflow-y-auto'>
                     {/* ТОТ ЖЕ МОДУЛЬ, ЧТО У ИНЛАЙНА, и те же данные — они приезжают пропами из
                         `OperationsField`. Второго рельса на те же шаги здесь нет и быть не может:
                         два списка одних и тех же операций разъезжаются первой же правкой, и «шаг
@@ -2071,7 +2071,7 @@ export function AssemblyFullscreen({
             >
               <div className='flex shrink-0 items-center gap-2 border-b border-hairline px-2 py-1'>
                 <Button
-                  variant='surface'
+                  size='xs'
                   onClick={closeDock}
                   title='collapse the dock (])'
                   aria-label='collapse the dock'
@@ -2308,7 +2308,7 @@ export function AssemblyFullscreen({
           {/* Оверлей-scrim: перекрывает экран целиком и гасится кликом мимо. */}
           {helpOpen && (
             <div
-              className='absolute inset-0 z-20 flex items-center justify-center bg-overlay p-4'
+              className='absolute inset-0 z-20 flex items-center justify-center bg-overlay p-block'
               onClick={() => setHelpOpen(false)}
             >
               <div
@@ -2793,7 +2793,7 @@ function SketchSticker({
       ref={elRef}
       role='group'
       aria-label='construction sketch'
-      className='absolute z-10 flex max-h-[calc(100%-16px)] flex-col border border-textColor bg-bgColor'
+      className='absolute z-10 flex max-h-[calc(100%-var(--spacing)*4)] flex-col border border-textColor bg-bgColor'
       style={
         pos
           ? { left: pos.x, top: pos.y, width: STICKER_W }
@@ -2812,7 +2812,7 @@ function SketchSticker({
         onPointerDown={onHeadPointerDown}
       >
         <Button
-          variant='surface'
+          size='xs'
           onClick={onFold}
           aria-expanded={!folded}
           aria-label={folded ? 'open the sketch' : 'collapse the sketch to its head'}

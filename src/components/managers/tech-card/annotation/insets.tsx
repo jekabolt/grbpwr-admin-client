@@ -64,7 +64,7 @@ const glassFrame = (g: GlassProps | undefined) =>
     g && !g.interactive && 'pointer-events-none',
   );
 
-const NUMBER_TAG = 'bg-textColor px-[3px] text-nano leading-tight text-bgColor tabular-nums';
+const NUMBER_TAG = 'bg-textColor px-1 text-nano leading-tight text-bgColor tabular-nums';
 
 /**
  * КОРОБКА ВСТАВКИ ДЕТАЛИ в пикселях кадра: размер и центр, уже прижатый внутрь кадра. Одна
@@ -154,11 +154,11 @@ export function DetailInset({
           ))}
       </span>
       {number != null && <span className={cn('absolute left-0 top-0', NUMBER_TAG)}>{number}</span>}
-      <span className='absolute bottom-0 right-0 bg-bgColor px-[3px] text-nano leading-tight'>
+      <span className='absolute bottom-0 right-0 bg-bgColor px-1 text-nano leading-tight'>
         ×{scale}
       </span>
       {text && (
-        <span className='absolute left-0 top-full mt-0.5 block w-full whitespace-pre-wrap break-words bg-bgColor px-[3px] text-nano leading-tight'>
+        <span className='absolute left-0 top-full mt-0.5 block w-full whitespace-pre-wrap break-words bg-bgColor px-1 text-nano leading-tight'>
           {text}
         </span>
       )}
@@ -226,7 +226,7 @@ export function SectionInset({
         {text && <span className='truncate text-labelColor'>{text}</span>}
       </span>
       {layers.map((name, i) => (
-        <span key={i} className='block truncate border-t border-textColor px-1 py-[2px]'>
+        <span key={i} className='block truncate border-t border-textColor px-1 py-0.5'>
           {name}
         </span>
       ))}

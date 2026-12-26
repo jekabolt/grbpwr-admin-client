@@ -457,7 +457,7 @@ function SquareOnPage({
             y={-preview.heightMm}
             width={preview.widthMm}
             height={preview.heightMm}
-            fill='#ffffff'
+            fill='var(--color-bgColor)'
             stroke='#d5d5d5'
             vectorEffect='non-scaling-stroke'
           />
@@ -489,7 +489,7 @@ function SquareOnPage({
             y={ry}
             width={len * k + side * 0.08}
             height={rh}
-            fill='#ffffff'
+            fill='var(--color-bgColor)'
             stroke={SHEET_INK.ink}
             strokeWidth={1}
             vectorEffect='non-scaling-stroke'

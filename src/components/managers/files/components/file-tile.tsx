@@ -302,7 +302,7 @@ export function FileTile({
           //
           // Инверсия на наведении — единственное, чем разделённая плитка объясняет себя на
           // глаз: без неё подвал выглядит подписью, а не второй половиной.
-          className='group/foot flex min-h-[34px] w-full min-w-0 max-w-full flex-col gap-0.5 overflow-hidden border-t border-hairline px-1.5 py-1 text-left hover:bg-textColor'
+          className='group/foot flex min-h-8.5 w-full min-w-0 max-w-full flex-col gap-0.5 overflow-hidden border-t border-hairline px-1.5 py-1 text-left hover:bg-textColor'
         >
           {foot}
         </Button>

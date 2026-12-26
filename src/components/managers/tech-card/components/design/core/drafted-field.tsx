@@ -87,7 +87,7 @@ export function DraftedPill({
         if (scope) requestAnimationFrame(() => focusFieldIn(scope));
       }}
       className={cn(
-        'group/accept inline-flex shrink-0 items-center gap-1 whitespace-nowrap border border-warning px-[7px] py-px text-micro uppercase tracking-pill text-warning transition-colors hover:bg-warning hover:text-bgColor focus-visible:bg-warning focus-visible:text-bgColor',
+        'group/accept inline-flex shrink-0 items-center gap-1 whitespace-nowrap border border-warning px-2 py-px text-micro uppercase tracking-pill text-warning transition-colors hover:bg-warning hover:text-bgColor focus-visible:bg-warning focus-visible:text-bgColor',
         className,
       )}
       {...rest}

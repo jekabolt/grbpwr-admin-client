@@ -261,7 +261,7 @@ export const ProductPickerModal: FC<ProductsPickerData> = ({
             className='max-w-xs lg:w-64'
           />
         </div>
-        <div className='overflow-auto w-full max-h-[min(70vh,500px)]'>
+        <div className='max-h-[min(70dvh,32rem)] w-full overflow-auto overscroll-contain'>
           <table className='w-full border-collapse border border-borderColor min-w-max'>
             <thead className='bg-borderColor h-10'>
               <tr className='border-b border-borderColor'>
@@ -293,7 +293,10 @@ export const ProductPickerModal: FC<ProductsPickerData> = ({
                 </tr>
               ) : (
                 filteredProducts.map((product) => (
-                  <tr key={product.id} className='border-b border-text last:border-b-0 lg:w-24'>
+                  <tr
+                    key={product.id}
+                    className='border-b border-textColor last:border-b-0 lg:w-24'
+                  >
                     {COLUMNS.map((col) => {
                       const isThumbnail = col.label === 'THUMBNAIL';
                       const isSelect = col.label === 'SELECT';
@@ -331,13 +334,7 @@ export const ProductPickerModal: FC<ProductsPickerData> = ({
             </tbody>
           </table>
           <div className='flex justify-center py-2'>
-            <Button
-              type='button'
-              size='lg'
-              variant='main'
-              className='uppercase'
-              onClick={loadMore}
-            >
+            <Button type='button' size='lg' variant='main' className='uppercase' onClick={loadMore}>
               Load more
             </Button>
           </div>

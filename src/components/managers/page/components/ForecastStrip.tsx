@@ -122,7 +122,7 @@ export const ForecastStrip: FC<ForecastStripProps> = ({ forecast }) => {
             style={{ left: `${p(ly)}%` }}
             title={`${lyLabel}: ${formatCurrency(ly)}`}
           >
-            <span className='absolute -top-4 left-1/2 -translate-x-1/2 text-[9px] uppercase text-labelColor'>
+            <span className='absolute -top-4 left-1/2 -translate-x-1/2 text-nano uppercase text-labelColor'>
               LY
             </span>
           </div>

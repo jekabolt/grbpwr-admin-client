@@ -85,7 +85,7 @@ function ZipperInstallationDiagram({ kind }: { kind: ZipperSettings['installatio
     <svg
       viewBox='0 0 100 56'
       data-zipper-installation-diagram={kind}
-      className='h-9 w-[76px] max-w-full'
+      className='h-9 w-19 max-w-full'
       aria-hidden
       fill='none'
       strokeLinecap='round'
@@ -167,7 +167,7 @@ function ZipperDetailPreview({ value }: { value: ZipperSettings }) {
     >
       <svg
         viewBox='0 0 230 82'
-        className='mx-auto block w-full max-w-[270px]'
+        className='mx-auto block w-full max-w-67.5'
         role='img'
         aria-label='Zipper slider and stops preview'
       >
@@ -327,7 +327,7 @@ export function ZipperLibrary({
           error && (
             <p
               role='alert'
-              className='border-t border-hairline px-2.5 py-1.5 text-micro text-error'
+              className='border-t border-hairline px-stack py-1.5 text-micro text-error'
             >
               {error}
             </p>

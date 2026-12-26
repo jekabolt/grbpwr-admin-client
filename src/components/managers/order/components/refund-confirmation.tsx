@@ -168,7 +168,7 @@ export function RefundConfirmation({
       cancelLabel='cancel'
       confirmDisabled={!canConfirm}
     >
-      <div className='flex flex-col gap-4 lg:w-[420px]'>
+      <div className='flex flex-col gap-4 lg:w-105'>
         {/* ordRefund v2 — the amount is the first thing you read */}
         <div className='flex items-baseline justify-between gap-4 border border-textColor px-3 py-2'>
           <Text variant='uppercase' size='micro' component='span' className='tracking-label'>

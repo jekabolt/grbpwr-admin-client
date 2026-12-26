@@ -7372,7 +7372,7 @@ export function VectorModal({
              и рейке выделяла 103 и 302 символа вместо того, чтобы ничего не делать; поля ввода
              возвращают себе выделение явно, потому что Safari отнимает его и у них. */
           style={{ touchAction: 'pan-x pan-y' }}
-          className='fixed inset-0 z-[var(--z-modal)] select-none bg-pageBg p-4 focus:outline-none [&_[contenteditable]]:select-text [&_input]:select-text [&_textarea]:select-text'
+          className='fixed inset-0 z-[var(--z-modal)] select-none bg-pageBg p-block focus:outline-none [&_[contenteditable]]:select-text [&_input]:select-text [&_textarea]:select-text'
           onEscapeKeyDown={(e) => {
             // Esc-ЛЕСТНИЦА: ЖИВАЯ РАМКА → взведённая пипетка → живое перо → выбранный штрих →
             // области лассо → выход (через одну дверь со стражем). Без `preventDefault` Radix
@@ -8325,7 +8325,7 @@ export function VectorModal({
                                 d={d}
                                 fill='currentColor'
                                 fillOpacity={0.04}
-                                stroke='#fff'
+                                stroke='var(--color-bgColor)'
                                 strokeWidth={2.5 / zoomK}
                               />
                               <path
@@ -8503,7 +8503,7 @@ export function VectorModal({
                                           cx={hx}
                                           cy={hy}
                                           r={3 / zoomK}
-                                          fill='#fff'
+                                          fill='var(--color-bgColor)'
                                           stroke='currentColor'
                                           strokeWidth={1 / zoomK}
                                           data-node-handle={`${i}:${side}`}
@@ -8536,7 +8536,7 @@ export function VectorModal({
                               cx={nibHover[0] * PLATE_W}
                               cy={nibHover[1] * plateH}
                               r={Math.max(gauge / 2 + 1.5 / zoomK, 1 / zoomK)}
-                              fill='#fff'
+                              fill='var(--color-bgColor)'
                               opacity={0.85}
                             />
                             <circle
@@ -8554,7 +8554,7 @@ export function VectorModal({
                               cy={nibHover[1] * plateH}
                               r={nib / 2}
                               fill='none'
-                              stroke='#fff'
+                              stroke='var(--color-bgColor)'
                               strokeWidth={2.5 / zoomK}
                             />
                             <circle
@@ -8692,7 +8692,7 @@ export function VectorModal({
                                         cx={hx}
                                         cy={hy}
                                         r={3.5 / zoomK}
-                                        fill='#fff'
+                                        fill='var(--color-bgColor)'
                                         stroke='currentColor'
                                         strokeWidth={1.25 / zoomK}
                                         data-pen-handle={`${i}:${side === 'inH' ? 'in' : 'out'}`}
@@ -8708,7 +8708,7 @@ export function VectorModal({
                                     y={an.a[1] * plateH - 5 / zoomK}
                                     width={10 / zoomK}
                                     height={10 / zoomK}
-                                    fill='#fff'
+                                    fill='var(--color-bgColor)'
                                     stroke='currentColor'
                                     strokeWidth={1.5 / zoomK}
                                     data-pen-anchor={i}
@@ -8787,7 +8787,7 @@ export function VectorModal({
                             plateH,
                           )}
                           fill='none'
-                          stroke='#fff'
+                          stroke='var(--color-bgColor)'
                           strokeWidth={2.5 / zoomK}
                         />
                         <path
@@ -8838,10 +8838,15 @@ export function VectorModal({
                               : { x1: g.at * PLATE_W, y1: 0, x2: g.at * PLATE_W, y2: plateH };
                           return (
                             <g key={`${g.dir}${i}`}>
-                              <line {...p} stroke='#fff' strokeWidth={3 / zoomK} opacity={0.6} />
                               <line
                                 {...p}
-                                stroke='#2323ff'
+                                stroke='var(--color-bgColor)'
+                                strokeWidth={3 / zoomK}
+                                opacity={0.6}
+                              />
+                              <line
+                                {...p}
+                                stroke='var(--color-warning)'
                                 strokeWidth={(held ? 2 : 1) / zoomK}
                                 data-guide={i}
                                 data-guide-dir={g.dir}

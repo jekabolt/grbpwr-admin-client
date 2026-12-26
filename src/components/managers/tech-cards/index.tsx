@@ -3,7 +3,7 @@ import { ROUTES, SECTION } from 'constants/routes';
 import { useWorkspace } from 'lib/workspace/use-workspace';
 import { Suspense, lazy, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Button, Chip, ChipRow, Text, Toolbar, ToolbarSpacer } from 'ui';
+import { Button, ViewSwitch, Text, Toolbar, ToolbarSpacer } from 'ui';
 import { AttentionBadge } from './components/attention-badge';
 import { FabricDirectionReport } from './components/fabric-direction-report';
 import { PipelineBoard } from './components/pipeline-board';
@@ -51,36 +51,27 @@ export function TechCards() {
   const openDirectionLines = openLines(gapCounts.data);
 
   return (
-    <div className='flex flex-col gap-2.5 pb-16'>
+    <div className='flex flex-col gap-gutter pb-16'>
       {/* 6.3 — title, view toggle, the attention counter and the page actions on one bar. */}
       <Toolbar className='[@media(pointer:coarse)]:[&_:is(button,a)]:min-h-11 [@media(pointer:coarse)]:[&_:is(button,a)]:min-w-11'>
         <Text component='h1' variant='uppercase' tracking='section' className='font-bold'>
           tech cards
         </Text>
-        <ChipRow>
-          <Chip
-            selected={view === 'list'}
-            pressed={view === 'list'}
-            onClick={() => setView('list')}
-          >
-            list
-          </Chip>
-          <Chip
-            selected={view === 'board'}
-            pressed={view === 'board'}
-            onClick={() => setView('board')}
-          >
-            board
-          </Chip>
-          <Chip
-            selected={view === 'direction'}
-            pressed={view === 'direction'}
-            onClick={() => setView('direction')}
-            title='campaign D1 — BOM lines still waiting for a fabric direction'
-          >
-            direction{openDirectionLines > 0 ? ` ${openDirectionLines}` : ''}
-          </Chip>
-        </ChipRow>
+        <ViewSwitch<View>
+          label='tech cards view'
+          className='max-w-full flex-wrap'
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'list', label: 'list' },
+            { value: 'board', label: 'board' },
+            {
+              value: 'direction',
+              label: openDirectionLines > 0 ? 'direction ' + openDirectionLines : 'direction',
+              hint: 'campaign D1 — BOM lines still waiting for a fabric direction',
+            },
+          ]}
+        />
         <ToolbarSpacer />
         <AttentionBadge />
         <Button

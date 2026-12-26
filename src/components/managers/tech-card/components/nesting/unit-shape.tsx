@@ -76,7 +76,11 @@ export const UnitShape = memo(function UnitShape({
   const states = [...new Set(picture.shapes.map((s) => s.cloth).filter(hatchable))];
   const idOf = (s: PieceClothState) => hatchId(`unit-${s}`, uid);
 
-  const halo = { stroke: '#fff', strokeWidth: 3 * u, paintOrder: 'stroke' as const };
+  const halo = {
+    stroke: 'var(--color-bgColor)',
+    strokeWidth: 3 * u,
+    paintOrder: 'stroke' as const,
+  };
 
   return (
     <svg
@@ -109,13 +113,13 @@ export const UnitShape = memo(function UnitShape({
             )}
             <polygon
               points={points}
-              style={{ fill: 'none', stroke: '#fff', strokeWidth: 3 }}
+              style={{ fill: 'none', stroke: 'var(--color-bgColor)', strokeWidth: 3 }}
               vectorEffect='non-scaling-stroke'
               strokeLinejoin='round'
             />
             <polygon
               points={points}
-              style={{ fill: 'none', stroke: '#000', strokeWidth: 1, ...dash }}
+              style={{ fill: 'none', stroke: 'var(--color-textColor)', strokeWidth: 1, ...dash }}
               vectorEffect='non-scaling-stroke'
               strokeLinejoin='round'
             />
@@ -128,7 +132,7 @@ export const UnitShape = memo(function UnitShape({
                   <polyline
                     key={i}
                     points={ptsAttr(l)}
-                    style={{ fill: 'none', stroke: '#000', strokeWidth: 0.6 }}
+                    style={{ fill: 'none', stroke: 'var(--color-textColor)', strokeWidth: 0.6 }}
                     vectorEffect='non-scaling-stroke'
                     strokeLinejoin='round'
                   />
@@ -152,7 +156,12 @@ export const UnitShape = memo(function UnitShape({
               x={Math.min(x1, picture.w)}
               y={Math.max(y0, 0) + BADGE_PX * u}
               textAnchor='end'
-              style={{ fontSize: BADGE_PX * u, fontWeight: 700, fill: '#000', ...halo }}
+              style={{
+                fontSize: BADGE_PX * u,
+                fontWeight: 700,
+                fill: 'var(--color-textColor)',
+                ...halo,
+              }}
             >
               ×{s.count}
             </text>,
@@ -165,7 +174,12 @@ export const UnitShape = memo(function UnitShape({
               x={s.mark[0]}
               y={s.mark[1] + 0.35 * MARK_PX * u}
               textAnchor='middle'
-              style={{ fontSize: MARK_PX * u, fontWeight: 700, fill: '#000', ...halo }}
+              style={{
+                fontSize: MARK_PX * u,
+                fontWeight: 700,
+                fill: 'var(--color-textColor)',
+                ...halo,
+              }}
             >
               ~
             </text>,

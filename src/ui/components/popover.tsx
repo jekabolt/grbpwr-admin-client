@@ -59,7 +59,14 @@ export default function GenericPopover({
   };
 
   const trigger = (
-    <Popover.Trigger ref={triggerRef} className='flex items-center' {...triggerProps}>
+    <Popover.Trigger
+      ref={triggerRef}
+      {...triggerProps}
+      className={cn(
+        triggerProps?.className ?? 'flex items-center',
+        !triggerProps?.asChild && 'ui-hit select-none',
+      )}
+    >
       {typeof openElement === 'function' ? openElement(isOpen) : openElement}
     </Popover.Trigger>
   );
@@ -131,10 +138,8 @@ export function PopoverContent({
   className,
   noTail,
   ...contentProps
-}: {
+}: Popover.PopoverContentProps & {
   children: React.ReactNode;
-  title?: string;
-  className?: string;
   noTail?: boolean;
 }) {
   const bindScroller = useScrollableInsideLock();

@@ -345,10 +345,10 @@ export function ApplyStep({
     </Panel>
   );
 
-  if (!result) return <div className='mx-auto h-full min-h-0 max-w-[880px]'>{consequences}</div>;
+  if (!result) return <div className='mx-auto h-full min-h-0 max-w-220'>{consequences}</div>;
 
   return (
-    <div className='grid h-full min-h-0 grid-cols-[minmax(0,1fr)_380px] gap-2 [&>*]:min-h-0 [&>*]:min-w-0'>
+    <div className='grid h-full min-h-0 grid-rows-2 md:grid-cols-[minmax(0,1fr)_min(45%,24rem)] md:grid-rows-1 gap-2 [&>*]:min-h-0 [&>*]:min-w-0'>
       {consequences}
       <Panel title='result'>
         {done?.ok && (
@@ -554,7 +554,7 @@ function DownloadOnly({ api, onClose }: { api: ImportSessionApi; onClose: () => 
       : { label: `download .dxf (${draft.downloads.length})`, onClick: download },
   );
   return (
-    <div className='mx-auto h-full min-h-0 max-w-[880px]'>
+    <div className='mx-auto h-full min-h-0 max-w-220'>
       <Panel title='what you download'>
         <Row label='pieces' value={pieces} />
         {draft.scopes.map((s) => (

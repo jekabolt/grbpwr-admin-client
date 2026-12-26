@@ -497,7 +497,7 @@ export function AiEnhance({
       ref={rootRef}
       className={cn(
         'absolute bottom-1.5 right-1.5 flex items-center gap-1.5',
-        resizable && 'right-[22px]',
+        resizable && 'right-5.5',
         className,
       )}
       data-ai-enhance

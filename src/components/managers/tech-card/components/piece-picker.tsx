@@ -60,7 +60,7 @@ export function useFormAssemblyPieces(): PieceRef[] {
 // Phase-02 field metrics — the picker's search box and its trigger must be indistinguishable from
 // any other control on the card (1px box, 3px/7px padding, 22px min height).
 const searchCls =
-  'block min-h-[22px] w-full appearance-none border border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize placeholder:text-borderColor focus:border-textColor focus:outline-none';
+  'block min-h-5.5 w-full appearance-none border border-borderColor bg-bgColor px-2 py-1 text-textBaseSize placeholder:text-borderColor focus:border-textColor focus:outline-none';
 
 // The picker body: search + the card's pieces as a selectable list. Shared by the single and multi
 // variants so выбор детали ведёт себя одинаково везде. Width and chrome belong to the popover
@@ -130,7 +130,7 @@ export function PieceList({
         className={cn(
           'overflow-y-auto',
           visual
-            ? 'grid max-h-72 grid-cols-[repeat(auto-fill,minmax(78px,1fr))] gap-1'
+            ? 'grid max-h-72 grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-1'
             : 'flex max-h-56 flex-col',
         )}
       >
@@ -314,7 +314,7 @@ export function PieceAddChip({
       className='w-64'
       triggerProps={{
         className:
-          'inline-flex items-center gap-1 whitespace-nowrap border border-dashed border-borderColor bg-bgColor px-[7px] py-px text-micro uppercase tracking-pill text-labelColor transition-colors hover:text-textColor focus:border-textColor focus:outline-none',
+          'inline-flex items-center gap-1 whitespace-nowrap border border-dashed border-borderColor bg-bgColor px-2 py-px text-micro uppercase tracking-pill text-labelColor transition-colors hover:text-textColor focus:border-textColor focus:outline-none',
       }}
       openElement={<span>{label}</span>}
     >
@@ -372,7 +372,7 @@ export function PieceSinglePicker({
       triggerProps={{
         disabled,
         className: cn(
-          'flex min-h-[22px] w-full items-center justify-between gap-2 border border-borderColor bg-bgColor px-[7px] py-[3px] text-left text-textBaseSize uppercase transition-colors focus:border-textColor focus:outline-none',
+          'flex min-h-5.5 w-full items-center justify-between gap-2 border border-borderColor bg-bgColor px-2 py-1 text-left text-textBaseSize uppercase transition-colors focus:border-textColor focus:outline-none',
           current ? 'text-textColor' : 'text-labelColor',
           disabled && 'bg-pageBg text-labelColor',
           !current && !!value && 'border-error text-error',

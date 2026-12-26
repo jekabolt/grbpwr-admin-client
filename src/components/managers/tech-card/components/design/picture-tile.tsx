@@ -849,7 +849,6 @@ function Corner({
   if (label === '✕' && !action.pending) {
     return (
       <Close
-        size='sm'
         aria-label={action.ariaLabel}
         title={action.title}
         disabled={action.disabled}
@@ -933,7 +932,7 @@ export function CornerMenu({ menu }: { menu: PictureTileMenu }) {
         className: cn('z-20 py-0.5 leading-none', TILE_CORNER, TILE_QUIET, busy && 'opacity-100'),
       }}
       openElement={busy ? `${menu.label}…` : `${menu.label} ▾`}
-      className='w-auto min-w-[136px] max-w-[240px]'
+      className='w-auto min-w-34 max-w-60'
       contentProps={{
         side: 'top',
         align: 'end',
@@ -1418,6 +1417,7 @@ export function PictureTile({
           return (
             <Button
               variant='surface'
+              fixedGeometry
               data-tile-surface=''
               tabIndex={zoomSurface ? undefined : -1}
               aria-hidden={zoomSurface ? undefined : 'true'}
@@ -1442,6 +1442,7 @@ export function PictureTile({
       {clip && zoomable && (
         <Button
           variant='surface'
+          fixedGeometry
           data-open-large=''
           className='sr-only'
           aria-label={`open ${alt} large`}
@@ -1458,13 +1459,14 @@ export function PictureTile({
         <div
           className={cn(
             'pointer-events-none absolute left-1 top-1 z-20 flex gap-0.5',
-            /* В СТРОКУ (п. 44): ряд держит место только под ✕ (17px + зазор) — у плиты рендера
-               `open 3d` нет, а 64px резерва столбика оставляли флагу «in» вместо «in front». Ярлык
-               и пилюля тянутся на одну высоту; уступает ИМЯ (многоточием, полное — в `title`
-               ячейки), а не слово состояния: обрубок «in» ничего не говорит. */
-            flagInline
-              ? 'max-w-[calc(100%-27px)] flex-row items-stretch'
-              : 'max-w-[calc(100%-64px)] flex-col items-start',
+            flagInline ? 'flex-row items-stretch' : 'flex-col items-start',
+            surfaceToModel && onRemove
+              ? 'right-28'
+              : surfaceToModel
+                ? 'right-16'
+                : onRemove
+                  ? 'right-10 [@media(pointer:coarse)]:right-13'
+                  : 'right-1',
           )}
         >
           {badge && (
@@ -1531,24 +1533,13 @@ export function PictureTile({
         </div>
       )}
 
-      {/* НИЗ СЛЕВА — КЛАСТЕР, А НЕ ОДИН ОРГАН, по той же причине, по которой верх справа стал рядом:
-          «сплит» и «кроп» режут одну картинку, стоят рядом и не наезжают. Единственный орган
-          рисуется ровно там, где рисовался всегда (первый в ряду, отступ 4px от края), поэтому
-          плитка с одним лишь `split` выглядит побайтово как прежде. */}
-      {(onSplit || onCrop || onMask) && (
-        <div className='absolute bottom-1 left-1 z-20 flex items-end gap-1'>
+      {/* Both sets of commands share a single scroll area on narrow tiles. */}
+      {(onSplit || onCrop || onMask || menu || onSelect || onUndo || onRedo || onEdit) && (
+        <div className='absolute inset-x-1 bottom-1 z-20 flex items-end gap-1 overflow-x-auto overscroll-x-contain pointer-events-none [&>*]:pointer-events-auto [&>*]:shrink-0'>
           {onSplit && <Corner action={onSplit} label={splitLabel} className='' />}
           {onCrop && <Corner action={onCrop} label={cropLabel} className='' />}
           {onMask && <Corner action={onMask} label='mask' className='' />}
-        </div>
-      )}
-      {/* НИЗ СПРАВА — ТОЖЕ КЛАСТЕР (E-25), и по той же причине, что низ слева: у плитки выходов
-          3D рядом с правкой встала пометка, а два органа в одном углу — это либо наезд, либо
-          кнопка под кнопкой. Ряд прижат к правому краю, поэтому `edit` остаётся ПОСЛЕДНИМ и стоит
-          ровно там, где стоял всегда: плитка без пометки не сдвигается ни на пиксель. */}
-      {/* `menu` — ПЕРВЫМ (T17): выбор «куда» встаёт левее, и `edit` по-прежнему последний. */}
-      {(menu || onSelect || onUndo || onRedo || onEdit) && (
-        <div className='absolute bottom-1 right-1 z-20 flex items-end gap-1'>
+          <span aria-hidden className='ml-auto !pointer-events-none' />
           {menu && <CornerMenu menu={menu} />}
           {onSelect && <Corner action={onSelect} label={selectLabel} className='' />}
           {onUndo && <Corner action={onUndo} label='undo' className='' />}

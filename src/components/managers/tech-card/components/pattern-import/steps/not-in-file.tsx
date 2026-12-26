@@ -142,7 +142,8 @@ export function NotInFile({ api, className }: { api: ImportSessionApi; className
   const busy = !!api.session.busy;
   const door = (key: string, text: string, to: WizardStep) => (
     <Button
-      variant='surface'
+      variant='underline'
+      size='xs'
       key={key}
       disabled={busy}
       title={`back to ${STEP_WORD[to] ?? to}`}

@@ -1108,7 +1108,7 @@ export function BomField({
               side='right'
               align='start'
               delayDuration={450}
-              className='w-[260px] p-0'
+              className='w-65 p-0'
               trigger={<div className='w-fit'>{tile}</div>}
             >
               <MaterialHoverCard
@@ -1314,7 +1314,8 @@ export function BomField({
             </Text>
             {removeUsers.map((u) => (
               <Button
-                variant='surface'
+                variant='underline'
+                size='xs'
                 key={u.colorwayId}
                 onClick={() => {
                   setConfirmRemove(null);

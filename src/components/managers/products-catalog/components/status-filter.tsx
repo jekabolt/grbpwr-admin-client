@@ -1,6 +1,5 @@
-import { cn } from 'lib/utility';
 import { useSearchParams } from 'react-router-dom';
-import { Button, Text } from 'ui';
+import { Text, ViewSwitch } from 'ui';
 
 const OPTIONS: { value: string; label: string }[] = [
   { value: '', label: 'all' },
@@ -37,28 +36,13 @@ export default function StatusFilter() {
   return (
     <div className='space-y-2'>
       <Text variant='uppercase'>status</Text>
-      <div className='flex w-full border border-textColor'>
-        {OPTIONS.map((opt, idx) => {
-          const active = current === opt.value;
-          return (
-            <Button
-              variant='surface'
-              key={opt.value || 'all'}
-              aria-pressed={active}
-              onClick={() => select(opt.value)}
-              className={cn(
-                'flex-1 px-2 py-1.5 text-small uppercase transition-colors cursor-pointer',
-                idx > 0 && 'border-l border-textColor',
-                active
-                  ? 'bg-textColor text-bgColor'
-                  : 'bg-bgColor text-textColor hover:bg-textColor hover:text-bgColor',
-              )}
-            >
-              {opt.label}
-            </Button>
-          );
-        })}
-      </div>
+      <ViewSwitch
+        label='status'
+        value={current}
+        options={OPTIONS}
+        onChange={select}
+        className='max-w-full flex-wrap self-start'
+      />
     </div>
   );
 }

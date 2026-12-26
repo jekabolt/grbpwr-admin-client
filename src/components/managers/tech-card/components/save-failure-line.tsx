@@ -115,7 +115,7 @@ export function SaveFailureLine({
       role='status'
       aria-live='polite'
       aria-atomic='true'
-      className='mt-2.5 min-h-[1lh] text-micro'
+      className='mt-stack min-h-[1lh] text-micro'
       data-save-failure-slot=''
     >
       {failure && (
@@ -128,7 +128,8 @@ export function SaveFailureLine({
           </Text>
           {failure.kind === 'invalid' && firstError && (
             <Button
-              variant='surface'
+              variant='underline'
+              size='xs'
               className={DOOR}
               aria-label={`go to ${firstError.path}`}
               onClick={() => onRevealError(firstError.path)}
@@ -144,7 +145,7 @@ export function SaveFailureLine({
             </Button>
           )}
           {failure.kind === 'conflict' && (
-            <Button variant='surface' className={DOOR} onClick={onOpenConflict}>
+            <Button variant='underline' size='xs' className={DOOR} onClick={onOpenConflict}>
               <Text size='micro' variant='label' component='span'>
                 → decide
               </Text>

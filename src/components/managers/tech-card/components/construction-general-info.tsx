@@ -386,7 +386,7 @@ function StyleFacts({
               type='button'
               variant='underline'
               size='xs'
-              className='absolute top-0 right-0 flex h-[19px] items-center px-0 text-labelColor hover:text-textColor'
+              className='absolute top-0 right-0 flex h-5 items-center px-0 text-labelColor hover:text-textColor'
               aria-label='done editing'
               title='saved as you go'
               data-c19-facts-edit='done'

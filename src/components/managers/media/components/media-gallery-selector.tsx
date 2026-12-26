@@ -247,6 +247,7 @@ export function MediaGallerySelector({
                     не слой страницы: слои живут в семантической шкале var(--z-*). */}
                 <Button
                   variant='surface'
+                  fixedGeometry
                   aria-label={`open frame ${i + 1} of ${media.length}`}
                   onClick={() => viewer.openAt(i)}
                   className='absolute inset-0 z-10 cursor-zoom-in'

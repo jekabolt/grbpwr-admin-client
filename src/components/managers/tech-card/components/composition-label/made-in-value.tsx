@@ -56,7 +56,7 @@ export function MadeInValue({
   const picked = pickedCode ? countries.find((c) => c.code === pickedCode) : undefined;
   return (
     <div className='flex flex-col gap-3'>
-      <div className='max-w-[280px]'>
+      <div className='max-w-70'>
         <Combobox
           name='made-in-country'
           placeholder='set country of origin'

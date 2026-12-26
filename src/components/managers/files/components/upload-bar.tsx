@@ -102,11 +102,11 @@ function QueueRowView({
   return (
     <div
       role='listitem'
-      className='flex flex-wrap items-center gap-2 border-b border-hairline px-2.5 py-1 last:border-b-0'
+      className='flex flex-wrap items-center gap-2 border-b border-hairline px-stack py-1 last:border-b-0'
     >
       <RowMini row={row} />
 
-      <span className='flex min-w-[180px] flex-1 flex-col'>
+      <span className='flex min-w-45 flex-1 flex-col'>
         <Text component='span' className='truncate leading-tight' title={row.name}>
           {row.name}
         </Text>
@@ -127,11 +127,11 @@ function QueueRowView({
       {/* Полоска — та же величина, что уже сказана словами в пилюле рядом, поэтому для
           скринридера она молчит: безымянный progressbar иначе читается как «60 процентов»
           посреди строки, без ответа на вопрос «чего именно». */}
-      <span className='w-[110px] flex-none' aria-hidden>
+      <span className='w-27.5 flex-none' aria-hidden>
         <Progress value={barFraction(row) * 100} />
       </span>
 
-      <span className='w-[140px] flex-none'>
+      <span className='w-35 flex-none'>
         <Pill tone={PILL_TONE[statusTone(row)]}>{statusLabel(row)}</Pill>
       </span>
 
@@ -377,7 +377,7 @@ export function FilesUploadBar({
       // блока, а не кант мебели, и лишний вес здесь читается как заголовок страницы.
       className='fixed inset-x-0 bottom-0 z-[var(--z-dock)] border-t border-borderColor bg-bgColor'
     >
-      <div className='mx-auto w-full max-w-[1400px] px-2.5'>
+      <div className='mx-auto w-full max-w-350 px-stack'>
         <div
           className={cn(
             'flex flex-wrap items-center gap-2 py-1.5',

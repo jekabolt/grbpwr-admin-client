@@ -1,6 +1,6 @@
 import type { common_OrderStripeDetails, googletype_Decimal } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
-import { Text } from 'ui';
+import { Text, Pill } from 'ui';
 
 // Shared rendering for the admin-only Stripe settlement metadata (common.OrderStripeDetails)
 // plus the payment-identity fields on the order. Used by the order detail Payment section and
@@ -93,13 +93,10 @@ export function hasSettlement(sd: common_OrderStripeDetails | undefined): boolea
 export function RiskChip({ riskLevel }: { riskLevel: string | undefined }) {
   const tone = riskTone(riskLevel);
   if (!tone) return null;
-  const cls = tone === 'highest' ? 'bg-error text-bgColor' : 'bg-warning text-bgColor';
   return (
-    <span className={cn('px-1.5 py-0.5', cls)} title='Stripe Radar risk assessment'>
-      <Text component='span' variant='uppercase'>
-        {tone} risk
-      </Text>
-    </span>
+    <Pill tone={tone === 'highest' ? 'warn' : 'attention'} title='Stripe Radar risk assessment'>
+      {tone} risk
+    </Pill>
   );
 }
 

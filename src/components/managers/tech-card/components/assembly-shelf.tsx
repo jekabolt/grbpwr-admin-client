@@ -730,7 +730,7 @@ function Head({ children, title }: { children: React.ReactNode; title: string })
   return (
     <div
       title={title}
-      className='flex max-w-[280px] items-center gap-1 border-b border-hairline pb-0.5 text-micro tracking-label text-labelColor'
+      className='flex max-w-70 items-center gap-1 border-b border-hairline pb-0.5 text-micro tracking-label text-labelColor'
     >
       {children}
     </div>

@@ -101,10 +101,10 @@ function ProviderRow({
 
   return (
     <div data-provider={key} className='py-1'>
-      <div className='flex items-start justify-between gap-2.5'>
+      <div className='flex items-start justify-between gap-stack'>
         <div className='min-w-0'>
           <Button
-            variant='surface'
+            size='xs'
             aria-expanded={open}
             aria-controls={panelId}
             onClick={() => onOpenChange(!open)}
@@ -165,7 +165,7 @@ function ProviderRow({
       <WriteError text={toggle.failure?.text} id='switch' className='ml-auto text-right' />
 
       {open && (
-        <div id={panelId} className='mt-1 mb-1.5 flex flex-col gap-2.5 pl-3.5'>
+        <div id={panelId} className='mt-1 mb-1.5 flex flex-col gap-stack pl-3.5'>
           <KeySlot provider={p} kind='api' line={keyLine(p)} locked={keysLocked} />
           {p.adminKeySupported && (
             <KeySlot provider={p} kind='admin' line={adminKeyLine(p)} locked={keysLocked} />

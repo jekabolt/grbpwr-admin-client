@@ -506,7 +506,7 @@ function DraftInspector({ sheet, point, onUpdate, onSelectSheet, onSelectPoint, 
   const positionKey = local && `${local.x}:${local.y}`;
   if (point && local) {
     return (
-      <form aria-label='Draft point dimensions' className='absolute right-2 bottom-44 z-20 md:bottom-12 flex max-w-[calc(100%-16px)] flex-wrap items-end gap-2 border border-borderColor bg-bgColor p-2 text-micro'
+      <form aria-label='Draft point dimensions' className='absolute right-2 bottom-44 z-20 md:bottom-12 flex max-w-[calc(100%-var(--spacing)*4)] flex-wrap items-end gap-2 border border-borderColor bg-bgColor p-2 text-micro'
         key={`${point.name}:${positionKey}`}
         onSubmit={(event) => {
           event.preventDefault();
@@ -538,7 +538,7 @@ function DraftInspector({ sheet, point, onUpdate, onSelectSheet, onSelectPoint, 
     );
   }
   return (
-    <form aria-label='Draft sheet settings' className='absolute right-2 bottom-44 z-20 md:bottom-12 flex max-w-[calc(100%-16px)] flex-wrap items-end gap-2 border border-borderColor bg-bgColor p-2 text-micro'
+    <form aria-label='Draft sheet settings' className='absolute right-2 bottom-44 z-20 md:bottom-12 flex max-w-[calc(100%-var(--spacing)*4)] flex-wrap items-end gap-2 border border-borderColor bg-bgColor p-2 text-micro'
       key={`${sheet.name}:${sheet.width}:${sheet.height}:${sheet.grain}`}
       onSubmit={(event) => {
         event.preventDefault();
@@ -598,7 +598,7 @@ function DraftRuleForm({ sheet, point, type, defaultKind, defaultDirection, onCa
   const withTarget = type === 'connect' || direction === 'toward' || direction === 'square';
   return (
     <form aria-label={type === 'offset' ? 'Point from here' : 'Connect draft points'}
-      className='absolute right-2 bottom-44 z-20 md:bottom-12 grid w-80 max-w-[calc(100%-16px)] gap-2 border border-borderColor bg-bgColor p-2 text-micro'
+      className='absolute right-2 bottom-44 z-20 md:bottom-12 grid w-80 max-w-[calc(100%-var(--spacing)*4)] gap-2 border border-borderColor bg-bgColor p-2 text-micro'
       onKeyDown={(event) => {
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onCancel(); }
       }}

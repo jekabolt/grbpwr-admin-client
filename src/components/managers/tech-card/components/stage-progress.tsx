@@ -381,13 +381,13 @@ export function StageProgress({
 
   return (
     <div
-      className='flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-hairline px-2.5 py-2'
+      className='flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-hairline px-stack py-2'
       data-stage-progress
     >
       {/* THE BAR. Six segments of one height; below `sm` they fold to squares and only the current
           stage keeps its word, beside them. An ordered list, so a screen reader hears «6 items»
           and the current one as the step. */}
-      <div className='flex min-w-0 items-center gap-2 sm:max-w-[640px] sm:flex-[1_1_480px]'>
+      <div className='flex min-w-0 items-center gap-2 sm:max-w-160 sm:grow sm:shrink sm:basis-120'>
         <ol aria-label='stage' className='flex min-w-0 flex-1 items-center gap-0.5'>
           {stages.map((s, i) => {
             const state =

@@ -239,7 +239,7 @@ export function OrderDetails() {
               </SectionStack>
 
               {/* Right — customer / shipping / payment / tracking */}
-              <SectionStack className='w-full lg:w-[360px]'>
+              <SectionStack className='w-full lg:w-90'>
                 <Section title='customer'>
                   <Buyer
                     buyer={orderDetails?.buyer?.buyerInsert}

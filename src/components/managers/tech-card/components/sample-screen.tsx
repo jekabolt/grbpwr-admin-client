@@ -453,7 +453,7 @@ export function SampleScreen({
   return (
     <SectionStack>
       <Section>
-        <div className='mb-2.5 flex flex-wrap items-baseline gap-x-2 gap-y-1 border-b-2 border-textColor pb-1'>
+        <div className='mb-stack flex flex-wrap items-baseline gap-x-2 gap-y-1 border-b-2 border-textColor pb-1'>
           <div className='flex min-w-0 max-w-full items-baseline gap-2'>
             <BackLink onClick={onClose} className='shrink-0 no-underline hover:underline'>
               samples
@@ -470,7 +470,7 @@ export function SampleScreen({
               {d.purpose} · {d.sizeId ? sizeName(d.sizeId) : <EmptyCell />} · {colourwayName}
             </Text>
           </div>
-          <div className='ml-auto flex flex-wrap items-baseline gap-2.5'>
+          <div className='ml-auto flex flex-wrap items-baseline gap-stack'>
             <HeaderNote>
               round {d.roundNumber || <EmptyCell />}
               {started ? ` · started ${started}` : ''}
@@ -481,7 +481,7 @@ export function SampleScreen({
         </div>
 
         <div className='flex flex-col gap-4 sm:flex-row sm:items-start'>
-          <div className='group relative w-[96px] shrink-0 sm:w-[120px]'>
+          <div className='group relative w-24 shrink-0 sm:w-30'>
             {canEdit ? (
               <MediaSelector
                 label='+ photo'
@@ -955,7 +955,8 @@ function MaterialsBlock({
           {canReadCosting && totalCost > 0 && <HeaderNote>{money(totalCost)}</HeaderNote>}
           {issued.count > 0 && (
             <Button
-              variant='surface'
+              variant='underline'
+              size='xs'
               onClick={() => setShowMovements((v) => !v)}
               className={cn(HEADER_TEXT, 'text-labelColor underline hover:text-textColor')}
             >
@@ -1008,7 +1009,7 @@ function MaterialsBlock({
                       setAddQty('');
                     }
                   }}
-                  className='mt-1 block min-h-[22px] w-full border border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize focus:border-textColor focus:outline-none'
+                  className='mt-1 block min-h-5.5 w-full border border-borderColor bg-bgColor px-2 py-1 text-textBaseSize focus:border-textColor focus:outline-none'
                 />
               </Tile>
             ) : (
@@ -1190,7 +1191,8 @@ function RndBlock({
             </Text>
             {canWriteCosting && confirmId === e.id ? (
               <Button
-                variant='surface'
+                variant='underline'
+                size='xs'
                 aria-label='confirm delete'
                 onClick={() => {
                   setConfirmId(0);
@@ -1268,7 +1270,7 @@ function RndBlock({
               // Date boxes put their text at the top (Safari especially): no native look, flex-centred,
               // and the value's own line box as tall as the field.
               className={cell(
-                'flex appearance-none items-center leading-[28px] tabular-nums [&::-webkit-date-and-time-value]:text-left [&::-webkit-date-and-time-value]:leading-[28px] [&::-webkit-datetime-edit]:p-0',
+                'flex appearance-none items-center leading-7 tabular-nums [&::-webkit-date-and-time-value]:text-left [&::-webkit-date-and-time-value]:leading-7 [&::-webkit-datetime-edit]:p-0',
               )}
             />
             <Input

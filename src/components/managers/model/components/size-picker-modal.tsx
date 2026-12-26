@@ -56,13 +56,13 @@ export function SizePickerModal({
   return (
     <GenericPopover
       title={title}
-      className='w-[270px] max-w-[calc(100vw-1.5rem)]'
+      className='w-67.5 max-w-[calc(100vw-1.5rem)]'
       triggerProps={{ disabled, asChild: !!renderTrigger }}
       openElement={
         renderTrigger ?? (
           <span
             className={cn(
-              'inline-flex items-center gap-1 border border-borderColor bg-bgColor px-2.5 py-1',
+              'inline-flex items-center gap-1 border border-borderColor bg-bgColor px-stack py-1',
               'text-micro uppercase tracking-label',
               disabled ? 'text-borderColor' : 'text-textColor hover:border-textColor',
               triggerClassName,

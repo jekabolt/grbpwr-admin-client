@@ -287,7 +287,8 @@ function GroupLine({
           </Button>
         )}
         <Button
-          variant='surface'
+          variant='underline'
+          size='xs'
           aria-expanded={raw}
           onClick={() => setRaw((v) => !v)}
           className={`${QUIET_LINK} text-labelColor`}
@@ -347,7 +348,7 @@ export function AutopilotPill({
     <GenericPopover
       open={open}
       onOpenChange={setOpen}
-      className='w-[320px]'
+      className='w-80'
       triggerProps={{
         title: 'the importer answered some questions itself — open to see what',
         className:
@@ -398,7 +399,7 @@ export function GuessesPill({
     <GenericPopover
       open={open}
       onOpenChange={setOpen}
-      className='w-[320px]'
+      className='w-80'
       triggerProps={{
         title: 'skip answered these questions for you — open to see what',
         className:

@@ -74,7 +74,7 @@ export function OptionRow<T extends string>({
             placeholder={label}
             value={value}
             disabled={disabled}
-            className='min-w-[140px]'
+            className='min-w-35'
             items={options.map((o) => ({ value: o.value, label: o.label, disabled: o.disabled }))}
             onValueChange={(next: string) => {
               const hit = options.find((o) => o.value === next);

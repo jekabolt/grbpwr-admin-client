@@ -323,7 +323,7 @@ export function SheetStep({ api }: { api: ImportSessionApi; card?: CardContext }
                           y={vy(y + h)}
                           width={w}
                           height={h}
-                          fill={on ? SHEET_INK.pick : '#ffffff'}
+                          fill={on ? SHEET_INK.pick : 'var(--color-bgColor)'}
                           fillOpacity={on ? 0.7 : 0}
                           // owner, 15 Dec: the page grid is not drawn at rest — a page shows
                           // its frame under the pointer, when picked, or blue when it sits badly
@@ -442,7 +442,7 @@ export function SheetStep({ api }: { api: ImportSessionApi; card?: CardContext }
                           y={by}
                           width={bw}
                           height={bh}
-                          fill='#ffffff'
+                          fill='var(--color-bgColor)'
                           stroke={SHEET_INK.ink}
                           strokeWidth={1}
                           vectorEffect='non-scaling-stroke'
@@ -975,12 +975,7 @@ function CellMap({
         return (
           <div key={g.key} className='flex flex-col gap-1'>
             {name && (
-              <Text
-                size='micro'
-                variant='label'
-                component='span'
-                className='max-w-[300px] truncate'
-              >
+              <Text size='micro' variant='label' component='span' className='max-w-75 truncate'>
                 {name}
               </Text>
             )}
@@ -1066,38 +1061,40 @@ function LayoutPick({
   const C = Math.max(cols + 2, 8);
   const shown = at ?? { r: rows, c: cols };
   return (
-    <div className='flex flex-col gap-1'>
-      <div
-        className='grid w-max gap-[2px]'
-        style={{ gridTemplateColumns: `repeat(${C}, 12px)` }}
-        onPointerLeave={() => setAt(null)}
-        role='grid'
-        aria-label='rows and columns of the printed layout'
-      >
-        {Array.from({ length: R * C }, (_, i) => {
-          const r = Math.floor(i / C) + 1;
-          const c = (i % C) + 1;
-          const inBlock = r <= shown.r && c <= shown.c;
-          const isDetected = r === rows && c === cols;
-          return (
-            <Button
-              variant='surface'
-              key={i}
-              type='button'
-              disabled={disabled}
-              onPointerEnter={() => setAt({ r, c })}
-              onFocus={() => setAt({ r, c })}
-              onClick={() => onPick(r, c)}
-              aria-label={`${r} rows × ${c} columns`}
-              {...(isDetected ? ask('sheet-grid', askOn, GRID_HINT) : {})}
-              className={cn(
-                'size-3 border disabled:cursor-not-allowed',
-                inBlock ? 'border-textColor bg-textColor' : 'border-borderColor bg-bgColor',
-                !at && isDetected && 'border-warning bg-warning',
-              )}
-            />
-          );
-        })}
+    <div className='flex min-w-0 max-w-full flex-col gap-1'>
+      <div className='max-h-[42dvh] max-w-full overflow-auto overscroll-contain'>
+        <div
+          className='grid w-max gap-0.5'
+          style={{ gridTemplateColumns: `repeat(${C}, max-content)` }}
+          onPointerLeave={() => setAt(null)}
+          role='grid'
+          aria-label='rows and columns of the printed layout'
+        >
+          {Array.from({ length: R * C }, (_, i) => {
+            const r = Math.floor(i / C) + 1;
+            const c = (i % C) + 1;
+            const inBlock = r <= shown.r && c <= shown.c;
+            const isDetected = r === rows && c === cols;
+            return (
+              <Button
+                variant='surface'
+                key={i}
+                type='button'
+                disabled={disabled}
+                onPointerEnter={() => setAt({ r, c })}
+                onFocus={() => setAt({ r, c })}
+                onClick={() => onPick(r, c)}
+                aria-label={`${r} rows × ${c} columns`}
+                {...(isDetected ? ask('sheet-grid', askOn, GRID_HINT) : {})}
+                className={cn(
+                  'size-6 border disabled:cursor-not-allowed',
+                  inBlock ? 'border-textColor bg-textColor' : 'border-borderColor bg-bgColor',
+                  !at && isDetected && 'border-warning bg-warning',
+                )}
+              />
+            );
+          })}
+        </div>
       </div>
       <Text size='micro' variant='label' component='p' className='tabular-nums'>
         {shown.r} × {shown.c} pages · {at ? 'click to apply' : 'as found — click a size to apply'}

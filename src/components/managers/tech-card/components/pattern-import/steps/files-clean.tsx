@@ -359,7 +359,7 @@ function PageToggle({
         'cursor-pointer hover:border-textColor',
         'disabled:cursor-wait',
         unsure ? 'border-warning' : 'border-borderColor',
-        small ? 'w-[88px]' : 'w-[120px]',
+        small ? 'w-22' : 'w-30',
       )}
     >
       <svg
@@ -369,7 +369,7 @@ function PageToggle({
         preserveAspectRatio='xMidYMid meet'
         aria-hidden
       >
-        <rect x={0} y={-H} width={W} height={H} fill='#ffffff' />
+        <rect x={0} y={-H} width={W} height={H} fill='var(--color-bgColor)' />
         <path
           d={live}
           fill='none'
@@ -437,15 +437,15 @@ function CleanPage({ p, hover }: { p: CleanPreview; hover: BackgroundKind | null
   const H = p.heightMm;
   const lit = (m: (typeof layers)[number]) => hover === m.kind;
   return (
-    <div className='flex min-h-[360px] justify-center border border-borderColor bg-bgColor p-2'>
+    <div className='flex min-h-90 justify-center border border-borderColor bg-bgColor p-2'>
       <svg
         viewBox={`0 ${-H} ${W} ${H}`}
         preserveAspectRatio='xMidYMid meet'
-        className='block h-auto max-h-[75vh] min-h-[360px] w-full'
+        className='block h-auto max-h-[75vh] min-h-90 w-full'
         role='img'
         aria-label={`page ${p.page + 1}: ink = kept, grey dashed = removed`}
       >
-        <rect x={0} y={-H} width={W} height={H} fill='#ffffff' />
+        <rect x={0} y={-H} width={W} height={H} fill='var(--color-bgColor)' />
         <path
           d={live}
           fill='none'
@@ -683,7 +683,8 @@ export function CleanBlock({
               <span className='flex items-baseline gap-3 tabular-nums'>
                 {pages.length > 1 && (
                   <Button
-                    variant='surface'
+                    variant='secondary'
+                    size='sm'
                     aria-label='previous page'
                     onClick={() => step(-1)}
                     className='px-1 hover:text-textColor'
@@ -698,7 +699,8 @@ export function CleanBlock({
                 </span>
                 {pages.length > 1 && (
                   <Button
-                    variant='surface'
+                    variant='secondary'
+                    size='sm'
                     aria-label='next page'
                     onClick={() => step(1)}
                     className='px-1 hover:text-textColor'
@@ -916,7 +918,8 @@ export function PageRoles({
       {more.length > 0 && (
         <div className='flex flex-col gap-3'>
           <Button
-            variant='surface'
+            variant='underline'
+            size='xs'
             aria-expanded={moreOpen}
             onClick={() => setMoreOpen(!moreOpen)}
             className='self-start text-left text-labelColor hover:text-textColor'

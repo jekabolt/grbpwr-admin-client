@@ -231,7 +231,7 @@ export function NativeSelect({
       aria-invalid={invalid || undefined}
       onChange={(e) => onChange(e.target.value)}
       className={cn(
-        'block h-[22px] min-w-0 appearance-none rounded-none border border-borderColor bg-bgColor px-[7px] text-textBaseSize focus:border-textColor focus:outline-none',
+        'block h-5.5 min-w-0 appearance-none rounded-none border border-borderColor bg-bgColor px-2 text-textBaseSize focus:border-textColor focus:outline-none',
         'aria-[invalid=true]:border-error',
         'pr-5',
         className,
@@ -271,7 +271,7 @@ export function NumberField({
       defaultValue={value ?? ''}
       step={step}
       min={min}
-      className={cn('h-[22px] tabular-nums', className)}
+      className={cn('h-5.5 tabular-nums', className)}
       onBlur={(e: React.FocusEvent<HTMLInputElement>) => {
         const v = e.currentTarget.value.trim();
         const n = v === '' ? null : Number(v);
@@ -890,7 +890,8 @@ export function Fold({
   return (
     <div className={cn('mt-2 flex flex-col gap-1', className)} data-fold={open ? 'open' : 'folded'}>
       <Button
-        variant='surface'
+        variant='underline'
+        size='xs'
         type='button'
         aria-expanded={open}
         onClick={toggle}

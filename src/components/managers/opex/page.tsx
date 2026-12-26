@@ -191,7 +191,7 @@ export function OpexPage() {
 
   if (denied) {
     return (
-      <div className='flex flex-col gap-3 pb-16'>
+      <div className='flex flex-col gap-gutter pb-16'>
         {header}
         <CalloutBox tone='note' className='flex flex-col items-start gap-2'>
           <Text
@@ -214,7 +214,7 @@ export function OpexPage() {
   }
 
   return (
-    <div className='flex flex-col gap-3 pb-16'>
+    <div className='flex flex-col gap-gutter pb-16'>
       {header}
 
       <SideRailLayout rail={rail}>

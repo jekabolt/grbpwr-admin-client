@@ -383,13 +383,11 @@ onSessionReplaced(() => queryClient.clear());
 const ErrorFallback = ({ error, resetErrorBoundary }: FallbackProps) => {
   const stale = isStaleChunkError(error);
   return (
-    <div style={{ padding: '2rem', textAlign: 'center' }}>
-      {/* Explicit size: this screen is inline-styled on purpose (it must render when everything
-          else is broken), and the body is 12px — an unsized heading would come out as body copy. */}
-      <h2 style={{ fontSize: '18px' }}>
+    <div className='p-gutter text-center'>
+      <h2 className='text-lg'>
         {stale ? 'This tab is running an old version' : 'Something went wrong'}
       </h2>
-      <pre style={{ color: 'var(--color-error)', marginTop: '1rem' }}>
+      <pre className='mt-block overflow-auto text-error'>
         {stale
           ? 'The app was updated while this tab was open. Reload to get the current version.'
           : error instanceof Error
@@ -410,9 +408,7 @@ const ErrorFallback = ({ error, resetErrorBoundary }: FallbackProps) => {
 
 // Loading fallback
 const LoadingFallback = () => (
-  <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>
-    Loading...
-  </div>
+  <div className='flex min-h-dvh items-center justify-center'>Loading...</div>
 );
 
 // The /main landing is analytics. Scoped accounts without analytics access are
@@ -426,7 +422,7 @@ const AnalyticsHome = () => {
   if (canRead(SECTION.analytics)) return <Analitic />;
   if (homeRoute && homeRoute !== ROUTES.main) return <Navigate to={homeRoute} replace />;
   return (
-    <div style={{ padding: '2rem', textAlign: 'center' }}>
+    <div className='p-gutter text-center'>
       No sections are available for your account. Ask a super admin to grant access.
     </div>
   );

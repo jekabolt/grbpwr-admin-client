@@ -287,11 +287,11 @@ export function TechCardList() {
   }
 
   return (
-    <div className='flex flex-col gap-2.5'>
+    <div className='flex flex-col gap-stack'>
       {/* 6.4 — one chip bar. Every filter is a chip; what is narrowing the list is literally
           readable, and an active one is removable in a single click. */}
       <Toolbar>
-        <div className='min-w-[150px] flex-1'>
+        <div className='min-w-37.5 flex-1'>
           <Input
             name='name'
             value={name}

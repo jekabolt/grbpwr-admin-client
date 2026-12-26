@@ -1875,7 +1875,7 @@ export function ConstructionDraft({
       }
       /* ЗАЗОР «ШАПКА БЛОКА → СОДЕРЖИМОЕ» — ТЕМ ЖЕ ТОКЕНОМ, ЧТО У CARD DETAILS (r3 п.3/15/34/38).
          Владелец: «больший отступ от хединга вниз к содержимому, как в CARD DETAILS». ЗАМЕРЕНО, а
-         не выведено: без него шов здесь был 10px против 20px эталона — `mb-2.5` шапки и `mt` от
+         не выведено: без него шов здесь был 10px против 20px эталона — `mb-stack` шапки и `mt` от
          `space-y-stack` СХЛОПЫВАЮТСЯ (соседние маржины в обычном потоке), и десять из десяти
          оставалось десятью. `GROUP_SEAM` снимает `mb` у шапки и ставит `mt-5` следующему ребёнку,
          поэтому схлопываться больше нечему. Своего размера здесь нет ни одного. */
@@ -2151,7 +2151,7 @@ export function ConstructionDraft({
                     {/* С ВОЛНЫ 25.09 (D-09) ДЕТАЛИ ЗАВОДЯТСЯ САМИ, сразу после прогона; чип здесь
                         стоит только у того, чего на верстаке НЕТ — не завелось (отмечено, кнопка
                         живая) или было снесено. Подпись говорит ровно это. */}
-                    <Text size='micro' variant='label' component='p' className='mb-2.5'>
+                    <Text size='micro' variant='label' component='p' className='mb-stack'>
                       details the draft says need a drawing of their own, not yet on FLAT SLOTS ·
                       each becomes an empty named slot under DETAILS
                     </Text>
@@ -2185,7 +2185,7 @@ export function ConstructionDraft({
                         </Chip>
                       ))}
                     </ChipRow>
-                    <div className='mb-3 mt-2.5 flex justify-end'>
+                    <div className='mb-3 mt-stack flex justify-end'>
                       <Button
                         type='button'
                         variant='underline'
@@ -2279,7 +2279,7 @@ export function ConstructionDraft({
               </Text>
             </ConfirmationModal>
             <Button
-              variant='surface'
+              size='xs'
               aria-expanded={logOpen}
               aria-controls='mb-draft-log'
               onClick={() => setLogOpen((v) => !v)}
@@ -2499,7 +2499,7 @@ function DecideRow({
           variant='label'
           tracking='label'
           component='span'
-          className='w-[84px] shrink-0 truncate uppercase'
+          className='w-21 shrink-0 truncate uppercase'
         >
           {row.label}
         </Text>
@@ -2515,7 +2515,7 @@ function DecideRow({
           /* ИМЯ ВЫБОРА — «section for <строка>» (раунд 3, m3). Примитив кладёт подсказку в
              `aria-label` триггера, и прежнее «pick a section» оставалось именем выбора навсегда —
              и после выбора, и одинаковым у каждой такой строки. Длинное имя режется многоточием. */
-          <div className='w-[160px] shrink-0' data-c19-draft-section={row.id}>
+          <div className='w-40 shrink-0' data-c19-draft-section={row.id}>
             <Select
               name={`draft-section-${row.id}`}
               items={techCardBomSectionOptions}
@@ -2724,11 +2724,11 @@ function WrittenRow({
         variant='label'
         tracking='label'
         component='span'
-        className='w-[88px] shrink-0 truncate uppercase'
+        className='w-22 shrink-0 truncate uppercase'
       >
         {fill.label}
       </Text>
-      <Text size='micro' component='span' className='min-w-0 flex-[1_1_220px] break-words'>
+      <Text size='micro' component='span' className='min-w-0 grow shrink basis-55 break-words'>
         {cutTo(fill.after, 92)}
         <Text
           size='nano'
@@ -2806,11 +2806,11 @@ function RestoreRow({
         variant='label'
         tracking='label'
         component='span'
-        className='w-[88px] shrink-0 truncate uppercase'
+        className='w-22 shrink-0 truncate uppercase'
       >
         {fill.label}
       </Text>
-      <Text size='micro' component='span' className='min-w-0 flex-[1_1_220px] break-words'>
+      <Text size='micro' component='span' className='min-w-0 grow shrink basis-55 break-words'>
         <Text size='nano' variant='label' component='span' className='mr-2'>
           before the draft:
         </Text>
@@ -2874,7 +2874,7 @@ function KeptRow({
         variant='label'
         tracking='label'
         component='span'
-        className='w-[88px] shrink-0 truncate uppercase'
+        className='w-22 shrink-0 truncate uppercase'
       >
         {entry.label}
       </Text>
@@ -2882,7 +2882,7 @@ function KeptRow({
         size='micro'
         variant='label'
         component='span'
-        className='min-w-0 flex-[1_1_220px] truncate'
+        className='min-w-0 grow shrink basis-55 truncate'
       >
         {entry.says}
       </Text>

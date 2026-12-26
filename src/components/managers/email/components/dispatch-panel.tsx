@@ -75,7 +75,9 @@ export function DispatchPanel({
   const statusQuery = useDispatchStatus(id, id > 0);
   // Live dispatch status is the source of truth for which transition is valid next;
   // fall back to the loaded campaign's status until the first status fetch resolves.
-  const status = (statusQuery.data?.status || campaign?.status || DRAFT) as common_EmailCampaignStatus;
+  const status = (statusQuery.data?.status ||
+    campaign?.status ||
+    DRAFT) as common_EmailCampaignStatus;
 
   const sendNow = useSendCampaignNow();
   const schedule = useScheduleCampaign();
@@ -201,8 +203,8 @@ export function DispatchPanel({
           {canSchedule && (
             <div className='flex flex-col gap-2'>
               <Text variant='label' size='small'>
-                schedule for later (rejected if in the past; requires a default-language
-                subject &amp; a configured unsubscribe)
+                schedule for later (rejected if in the past; requires a default-language subject
+                &amp; a configured unsubscribe)
               </Text>
               <div className='flex flex-wrap items-end gap-2'>
                 <Input
@@ -243,11 +245,7 @@ export function DispatchPanel({
         />
         <StatTile label='recipients' value={fmtInt(ds?.recipientCount)} />
         <StatTile label='pending' value={fmtInt(ds?.pending)} tone='muted' />
-        <StatTile
-          label='accepted'
-          value={fmtInt(ds?.accepted)}
-          sub='handed to provider'
-        />
+        <StatTile label='accepted' value={fmtInt(ds?.accepted)} sub='handed to provider' />
         <StatTile
           label='failed'
           value={fmtInt(ds?.failed)}
@@ -390,7 +388,7 @@ function RecipientsTable({ id }: { id: number }) {
         </Text>
       ) : (
         <div className='overflow-x-auto'>
-          <table className='w-full min-w-[720px] border-collapse text-left'>
+          <table className='w-full min-w-180 border-collapse text-left'>
             <thead>
               <tr className='border-b border-borderColor'>
                 {[
@@ -422,7 +420,11 @@ function RecipientsTable({ id }: { id: number }) {
                       </Text>
                     </td>
                     <td className='py-2 pr-3'>
-                      <Text size='small' variant={failed ? 'error' : 'default'} className='uppercase'>
+                      <Text
+                        size='small'
+                        variant={failed ? 'error' : 'default'}
+                        className='uppercase'
+                      >
                         {RECIPIENT_STATUS_LABELS[r.status || ''] ?? r.status ?? <EmptyCell />}
                       </Text>
                     </td>

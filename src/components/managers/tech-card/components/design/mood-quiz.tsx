@@ -858,7 +858,7 @@ export function MoodQuiz({
                   <StaleChanges
                     changes={changes}
                     data-quiz-stale=''
-                    className='col-start-1 pb-1 pl-[88px]'
+                    className='col-start-1 pb-1 pl-22'
                   />
                 )}
               </li>
@@ -1168,10 +1168,7 @@ function QuestionView({
               data-quiz-back=''
               disabled={busy}
               onClick={onBack}
-              className={cn(
-                headDoor,
-                'absolute top-1/2 -left-5 size-6 -translate-y-1/2 text-textBaseSize leading-none',
-              )}
+              className={cn(headDoor, 'mr-1 size-6 shrink-0 text-textBaseSize leading-none')}
             >
               ‹
             </Button>
@@ -1235,7 +1232,7 @@ function QuestionView({
                       <span
                         aria-hidden
                         data-swatch={closeup.kind}
-                        className='size-[10px] shrink-0 rounded-full border border-borderColor'
+                        className='size-2.5 shrink-0  border border-borderColor'
                         style={{ background: closeup.kind }}
                       />
                     )

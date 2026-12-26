@@ -282,7 +282,8 @@ export function RunRefusal({
           )}
         </Text>
         <Button
-          variant='surface'
+          variant='underline'
+          size='xs'
           onClick={onDismiss}
           className='shrink-0 uppercase text-labelColor hover:text-textColor'
         >

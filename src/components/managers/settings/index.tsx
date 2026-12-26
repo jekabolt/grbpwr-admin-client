@@ -108,9 +108,9 @@ export function Settings() {
     <Form {...form}>
       <form
         onSubmit={form.handleSubmit(handleSave, onInvalid)}
-        className='flex flex-col gap-6 px-2 pt-2 pb-24 lg:px-6'
+        className='flex flex-col gap-gutter px-stack pt-stack pb-24'
       >
-        <div className='flex flex-wrap items-center justify-between gap-3 border-b border-borderColor pb-3'>
+        <div className='flex flex-wrap items-center justify-between gap-2 border-b border-borderColor pb-stack'>
           <Text variant='uppercase' size='large'>
             settings
           </Text>

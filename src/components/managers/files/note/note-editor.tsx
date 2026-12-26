@@ -246,7 +246,7 @@ export function NoteEditor({
               value={name}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => onNameChange(e.target.value)}
               placeholder={namePlaceholder}
-              className='w-[280px] [@media(pointer:coarse)]:min-h-11'
+              className='w-70 [@media(pointer:coarse)]:min-h-11'
             />
           </label>
 
@@ -304,7 +304,7 @@ export function NoteEditor({
                 }
               : undefined
           }
-          className='min-h-[60vh] px-3 py-2.5 text-reading md:text-textBaseSize'
+          className='min-h-[60vh] px-3 py-stack text-reading md:text-textBaseSize'
         />
       </div>
     </>

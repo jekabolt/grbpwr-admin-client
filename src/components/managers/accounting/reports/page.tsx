@@ -1,5 +1,5 @@
-import { Button } from 'ui';
-import { cn } from 'lib/utility';
+import { ViewSwitch } from 'ui';
+
 import { useSearchParams } from 'react-router-dom';
 import { AcctSectionHeader } from '../components/section-header';
 import { BalanceSheetTab } from './components/balance-sheet';
@@ -14,8 +14,7 @@ import { defaultAsOf, defaultRange } from './components/report-utils';
 import { TrialBalanceTab } from './components/trial-balance';
 import { VatTab } from './components/vat';
 
-// Reports screen (04): one page, five tabs in ?tab (opex pattern — plain buttons + useSearchParams,
-// not Radix Tabs). The whole selection — tab, from/to, asOf, account code — lives in searchParams,
+// The report selection — tab, from/to, asOf, account code — lives in searchParams,
 // so every view is a shareable link and the TB/BS/P&L drill-downs, recon and dashboard alerts can
 // deep-link into an exact report state (§8.2). searchParams contract:
 // ?tab=tb|pl|bs|cf|ledger|recon|vat|frs105|health & from & to & asOf & code.
@@ -79,33 +78,17 @@ export function AcctReportsPage() {
 
   const mode: ControlsMode = tab === 'bs' ? 'asOf' : tab === 'ledger' ? 'ledger' : 'range';
 
-  const tabBtn = 'border px-3 py-1.5 text-textBaseSize uppercase transition-colors';
-
   return (
-    <div className='flex flex-col gap-4 px-2.5 pb-16'>
+    <div className='flex flex-col gap-gutter px-stack pb-16'>
       <AcctSectionHeader />
 
-      <div className='flex flex-wrap items-center gap-1'>
-        {TABS.map((t) => {
-          const active = t.id === tab;
-          return (
-            <Button
-              variant='surface'
-              key={t.id}
-              onClick={() => patch({ tab: t.id })}
-              aria-current={active ? 'page' : undefined}
-              className={cn(
-                tabBtn,
-                active
-                  ? 'border-textColor text-textColor'
-                  : 'border-borderColor text-borderColor hover:text-textColor',
-              )}
-            >
-              {t.label}
-            </Button>
-          );
-        })}
-      </div>
+      <ViewSwitch
+        label='report'
+        value={tab}
+        options={TABS.map(({ id, label }) => ({ value: id, label }))}
+        onChange={(tab) => patch({ tab })}
+        className='max-w-full flex-wrap self-start'
+      />
 
       <RangeControls
         mode={mode}

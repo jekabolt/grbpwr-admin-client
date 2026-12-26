@@ -330,7 +330,7 @@ function PltPreview({
     [sheet, sw],
   );
   return (
-    <div className='border border-borderColor bg-white'>
+    <div className='border border-borderColor bg-bgColor'>
       <svg
         viewBox={`${x0} ${y0} ${W} ${H}`}
         className='block max-h-[60vh] w-full'

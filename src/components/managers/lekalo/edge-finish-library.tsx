@@ -203,14 +203,14 @@ const views: Record<
 function EdgeDiagram({ kind }: { kind: EdgeKind }) {
   const design = designKinds[kind];
   if (design)
-    return <SeamIcon kind={design} band linework size={61} className='h-8 w-[66px] max-w-full' />;
+    return <SeamIcon kind={design} band linework size={61} className='h-8 w-16.5 max-w-full' />;
   const geometry = swatchGeometry.get(kind);
   const { fold, detail, stitches } = views[kind];
   return (
     <svg
       viewBox='0 0 70 34'
       aria-hidden
-      className='h-8 w-[66px] max-w-full'
+      className='h-8 w-16.5 max-w-full'
       fill='none'
       strokeLinecap='round'
       strokeLinejoin='round'
@@ -280,13 +280,7 @@ const edgeOptions = [
     name: kind,
     label: kind,
     diagram: (
-      <SeamIcon
-        kind={bandIcons[kind]}
-        band
-        linework
-        size={61}
-        className='h-8 w-[66px] max-w-full'
-      />
+      <SeamIcon kind={bandIcons[kind]} band linework size={61} className='h-8 w-16.5 max-w-full' />
     ),
   })),
 ];

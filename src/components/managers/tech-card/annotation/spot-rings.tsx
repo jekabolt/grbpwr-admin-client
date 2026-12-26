@@ -113,7 +113,7 @@ export function SpotRings({
           onPointerEnter={enter(r.n)}
           onPointerLeave={leave}
           className={cn(
-            'pointer-events-auto absolute block min-w-3 border border-textColor px-[2px] py-px text-center text-micro leading-none tabular-nums',
+            'pointer-events-auto absolute block min-w-3 border border-textColor px-0.5 py-px text-center text-micro leading-none tabular-nums',
             hot === r.n ? 'bg-textColor text-bgColor' : 'bg-bgColor text-textColor',
           )}
           style={{

@@ -561,7 +561,7 @@ function SlotStateOverlay({ state }: { state: SlotState | null }) {
         state.fading && 'opacity-0',
       )}
     >
-      <Pill tone={state.tone} className='min-h-[22px] bg-bgColor py-0.5 text-nano'>
+      <Pill tone={state.tone} className='min-h-5.5 bg-bgColor py-0.5 text-nano'>
         {state.label}
       </Pill>
     </span>
@@ -5036,7 +5036,7 @@ export function PatternsField({
         <PatternDropZone
           interactive={active && canUpload && !busy}
           disabled={!canUpload || busy}
-          className={cn('h-[84px]', canUpload && !busy && 'group-hover/slot:border-textColor')}
+          className={cn('h-21', canUpload && !busy && 'group-hover/slot:border-textColor')}
           onClick={() => openPicker(key)}
         >
           {emptyContents}
@@ -5048,7 +5048,7 @@ export function PatternsField({
       dxfIndex && blocks > 0 ? (
         <div
           className={cn(
-            'relative flex h-[84px] w-full items-center justify-center border border-borderColor bg-pageBg p-1 pt-5',
+            'relative flex h-21 w-full items-center justify-center border border-borderColor bg-pageBg p-1 pt-5',
             hasDxf && canUpload && !busy && 'hover:border-textColor',
           )}
         >
@@ -5067,7 +5067,7 @@ export function PatternsField({
                   ? 'no shapes found'
                   : 'parsing…'
             }
-            className='h-[84px] w-full'
+            className='h-21 w-full'
           />
           <SlotStateOverlay state={slotState} />
           {flight && <Progress value={62} className='absolute inset-x-0 bottom-0 h-0.5' />}
@@ -5223,7 +5223,7 @@ export function PatternsField({
     const removeOverlay =
       canEdit && confirmScopeKey === key && fileCount > 0 ? (
         <div
-          className='absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 bg-bgColor text-micro uppercase tracking-label'
+          className='absolute inset-0 z-20 flex flex-col items-center justify-center gap-stack bg-bgColor text-micro uppercase tracking-label'
           onClick={(event) => event.stopPropagation()}
         >
           <span>
@@ -5291,7 +5291,7 @@ export function PatternsField({
                 aria-label={namedLines.length === 1 ? 'name' : `name ${lineIndex + 1}`}
                 autoComplete='off'
                 readOnly={!canEdit || isSubmitting}
-                className='h-[22px] py-0 text-micro'
+                className='h-5.5 py-0 text-micro'
               />
             ))}
           </div>
@@ -5381,7 +5381,7 @@ export function PatternsField({
           <Placeholder
             dashed
             label={`${list.length} ${plural(list.length, 'file')}`}
-            className='h-[84px] w-full'
+            className='h-21 w-full'
           />
         }
         name={name}
@@ -5920,7 +5920,7 @@ export function PatternsField({
     return (
       <>
         {headerPortal}
-        <Placeholder dashed label='add fabric lines in the BOM first' className='h-[84px] w-full' />
+        <Placeholder dashed label='add fabric lines in the BOM first' className='h-21 w-full' />
       </>
     );
   }
@@ -5931,7 +5931,7 @@ export function PatternsField({
   const occupiedNextRevision = occupiedCurrentRevision == null ? null : occupiedCurrentRevision + 1;
 
   return (
-    <div className='space-y-2.5'>
+    <div className='space-y-stack'>
       {headerPortal}
       {!headerEl && <div className='flex flex-wrap items-center gap-1.5'>{header}</div>}
 
@@ -6068,7 +6068,7 @@ export function PatternsField({
           )}
           <Row
             label={
-              <span className='flex min-w-0 items-baseline gap-2.5'>
+              <span className='flex min-w-0 items-baseline gap-stack'>
                 <Text component='span' variant='label' className='shrink-0 tabular-nums'>
                   {occupiedCurrentRevision == null ? 'current' : `v${occupiedCurrentRevision}`}
                 </Text>
@@ -6080,7 +6080,7 @@ export function PatternsField({
           />
           <Row
             label={
-              <span className='flex min-w-0 items-baseline gap-2.5'>
+              <span className='flex min-w-0 items-baseline gap-stack'>
                 <Text component='span' variant='label' className='shrink-0 tabular-nums'>
                   {occupiedNextRevision == null ? 'new' : `v${occupiedNextRevision}`}
                 </Text>

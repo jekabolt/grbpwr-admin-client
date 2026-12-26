@@ -243,6 +243,7 @@ export function FileRefImage({
     <>
       <Button
         variant='surface'
+        fixedGeometry
         onClick={onZoom ?? (() => setViewing(true))}
         title={onZoom ? `${name} — enlarge` : name}
         className={`${NOTE_PICTURE_FRAME} cursor-zoom-in`}

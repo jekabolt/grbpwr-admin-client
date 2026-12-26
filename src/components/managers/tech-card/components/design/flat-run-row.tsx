@@ -990,7 +990,7 @@ export function FlatRunRow({
                   value={target}
                   disabled={choiceOff}
                   onValueChange={(v: string) => setDraft({ ...draft, target: v })}
-                  className='!min-h-0 h-[26px] min-w-[9rem] !py-0 text-micro uppercase tracking-label'
+                  className='!min-h-0 h-6.5 min-w-[9rem] !py-0 text-micro uppercase tracking-label'
                   itemClassName='text-micro uppercase tracking-label'
                 />
               </span>

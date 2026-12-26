@@ -97,7 +97,7 @@ export function MembersTable({ members, isLoading }: MembersTableProps) {
             members.map((m) => (
               <tr
                 key={m.userId}
-                className='group border-b border-text last:border-b-0 h-10 hover:bg-highlightColor/20 cursor-pointer transition-colors'
+                className='group border-b border-textColor last:border-b-0 h-10 hover:bg-highlightColor/20 cursor-pointer transition-colors'
                 onClick={() => navigate(`/members/${m.userId}`)}
               >
                 {COLUMNS.map((col) => (

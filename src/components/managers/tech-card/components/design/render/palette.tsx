@@ -333,7 +333,7 @@ function ClothIntake({
  */
 function RoleLabel({ children }: { children: React.ReactNode }): JSX.Element {
   return (
-    <span className='pointer-events-none absolute bottom-1 left-1 z-20 inline-block max-w-[calc(100%-8px)] bg-textColor px-1.5 py-0.5'>
+    <span className='pointer-events-none absolute bottom-1 left-1 z-20 inline-block max-w-[calc(100%-var(--spacing)*2)] bg-textColor px-1.5 py-0.5'>
       <Text size='nano' variant='uppercase' component='span' className='!text-bgColor'>
         {children}
       </Text>

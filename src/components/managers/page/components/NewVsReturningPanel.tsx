@@ -115,8 +115,8 @@ export const NewVsReturningPanel: FC<NewVsReturningPanelProps> = ({ split }) => 
       {/* Split bar: new (blue) vs returning (ink), labels inside the segments. */}
       <div className='flex h-6 w-full overflow-hidden'>
         <div
-          className='flex items-center overflow-hidden whitespace-nowrap px-2 text-textBaseSize'
-          style={{ width: `${newShare}%`, backgroundColor: NEW_COLOR, color: '#fff' }}
+          className='flex items-center overflow-hidden whitespace-nowrap px-2 text-textBaseSize text-bgColor'
+          style={{ width: `${newShare}%`, backgroundColor: NEW_COLOR }}
         >
           {newShare >= 12 ? `new ${newShare.toFixed(0)}%` : ''}
         </div>

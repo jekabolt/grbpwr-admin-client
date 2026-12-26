@@ -162,7 +162,7 @@ export async function steerText(req: Omit<EnhanceRequest, 'mode'>): Promise<stri
   }
 }
 
-const MENU_ROW = 'w-full px-2.5 py-2 text-left text-textBaseSize hover:bg-pageBg';
+const MENU_ROW = 'w-full px-stack py-2 text-left text-textBaseSize hover:bg-pageBg';
 
 export function PromptField({
   value,
@@ -402,17 +402,17 @@ export function PromptField({
         }
         // The box draws the edge; the text area inside it draws none. More air than a form input:
         // this is the one place on the tab where a person writes sentences.
-        className='border-0 px-2.5 pb-1 pt-2'
+        className='border-0 px-stack pb-1 pt-2'
       />
 
-      <div className='flex flex-wrap items-center gap-2 px-2.5 pb-2 pt-1'>
+      <div className='flex flex-wrap items-center gap-2 px-stack pb-2 pt-1'>
         {ideas.length > 0 && (
           <GenericPopover
             open={ideasOpen}
             onOpenChange={openIdeas}
             title='ideas'
             noTail
-            className='w-[300px]'
+            className='w-75'
             contentProps={{ align: 'start', side: 'bottom', sideOffset: 4, onCloseAutoFocus }}
             triggerProps={triggerProps('ideas')}
             openElement={
@@ -468,7 +468,7 @@ export function PromptField({
             onOpenChange={(o) => !disabled && setRecentOpen(o)}
             title='recently used'
             noTail
-            className='w-[320px]'
+            className='w-80'
             contentProps={{ align: 'end', side: 'bottom', sideOffset: 4, onCloseAutoFocus }}
             triggerProps={triggerProps('recently used')}
             openElement={
@@ -491,7 +491,7 @@ export function PromptField({
  */
 export function MenuGroupLabel({ children }: { children: string }): JSX.Element {
   return (
-    <p aria-hidden className='px-2.5 pb-0.5 pt-1.5 text-micro text-labelColor'>
+    <p aria-hidden className='px-stack pb-0.5 pt-1.5 text-micro text-labelColor'>
       {children}
     </p>
   );
@@ -522,7 +522,7 @@ export function IdeasMenuBody({
           <MenuGroupLabel>{server.label}</MenuGroupLabel>
           {server.thinking ? (
             // A row that says the answer is coming — not a spinner, not a control.
-            <p role='status' className='px-2.5 py-2 text-textBaseSize text-labelColor'>
+            <p role='status' className='px-stack py-2 text-textBaseSize text-labelColor'>
               thinking…
             </p>
           ) : (
@@ -573,7 +573,7 @@ export function RecentMenuBody({
   const { card, browser } = menu;
   if (card.length === 0 && browser.length === 0)
     return (
-      <p className='px-2.5 py-2 text-micro text-labelColor' data-recent-menu=''>
+      <p className='px-stack py-2 text-micro text-labelColor' data-recent-menu=''>
         Nothing yet. Texts you generate with appear here.
       </p>
     );

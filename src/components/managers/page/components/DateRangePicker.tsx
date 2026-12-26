@@ -4,7 +4,7 @@ import { format } from 'date-fns';
 import { FC, useState } from 'react';
 import { DateRange, DayPicker } from 'react-day-picker';
 import 'react-day-picker/style.css';
-import { Button, Select, Text } from 'ui';
+import { Button, Select, Text, PopoverContent } from 'ui';
 import type { MetricsPeriod } from '../useMetricsQuery';
 import { PERIOD_OPTIONS } from '../useMetricsQuery';
 import { compareModeHintLine } from '../utils';
@@ -107,17 +107,18 @@ export const DateRangePicker: FC<MetricsPeriodPickerProps> = ({
     : compareModeHintLine(compareMode, period, customFrom, customTo);
 
   return (
-    <div className='flex flex-wrap items-start gap-4'>
-      <div className='flex flex-col gap-1'>
+    <div className='flex min-w-0 flex-wrap items-start gap-stack'>
+      <div className='flex min-w-0 max-w-full flex-col gap-1'>
         <Text variant='uppercase' className='text-labelColor'>
           period
         </Text>
-        <div className='flex gap-2'>
+        <div className='flex flex-wrap gap-2'>
           <Select
             native
             value={period}
             onChange={(e) => onPeriodChange(e.target.value as MetricsPeriod)}
-            className='h-9 w-32 uppercase'
+            aria-label='period'
+            className='w-32 uppercase'
           >
             {PERIOD_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -129,14 +130,16 @@ export const DateRangePicker: FC<MetricsPeriodPickerProps> = ({
             <Popover.Root open={open} onOpenChange={handleOpenChange}>
               <Popover.Trigger asChild>
                 <Button
-                  variant='surface'
-                  className='h-9 px-3 flex items-center gap-2 border border-borderColor bg-bgColor text-textBaseSize text-left min-w-[200px] transition-colors'
+                  variant='secondary'
+                  size='sm'
+                  className='flex max-w-full items-center gap-2 text-left'
                 >
                   {formatDateRange(customFrom, customTo)}
                 </Button>
               </Popover.Trigger>
-              <Popover.Content
-                className='z-50 bg-bgColor p-4 rounded-none border border-borderColor shadow-lg'
+              <PopoverContent
+                noTail
+                className='w-max max-w-[calc(100vw-1rem)]'
                 align='start'
                 onOpenAutoFocus={(e) => e.preventDefault()}
                 onInteractOutside={(e) => {
@@ -155,21 +158,22 @@ export const DateRangePicker: FC<MetricsPeriodPickerProps> = ({
                   numberOfMonths={2}
                   defaultMonth={customFrom ?? new Date()}
                 />
-              </Popover.Content>
+              </PopoverContent>
             </Popover.Root>
           )}
         </div>
       </div>
-      <div className='flex flex-col gap-1 max-w-md'>
+      <div className='flex min-w-0 flex-col gap-1 max-w-md'>
         <Text variant='uppercase' className='text-labelColor'>
           compare
         </Text>
-        <div className='flex gap-2'>
+        <div className='flex flex-wrap gap-2'>
           <Select
             native
             value={compareChoice}
             onChange={(e) => handleCompareChoice(e.target.value as CompareChoice)}
-            className='h-9 min-w-[180px] uppercase'
+            aria-label='compare'
+            className='w-45 uppercase'
           >
             {COMPARE_CHOICES.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -181,14 +185,16 @@ export const DateRangePicker: FC<MetricsPeriodPickerProps> = ({
             <Popover.Root open={compareOpen} onOpenChange={handleCompareOpenChange}>
               <Popover.Trigger asChild>
                 <Button
-                  variant='surface'
-                  className='h-9 flex items-center border border-borderColor bg-bgColor px-3 text-textBaseSize text-left min-w-[200px] transition-colors'
+                  variant='secondary'
+                  size='sm'
+                  className='flex max-w-full items-center gap-2 text-left'
                 >
                   {hasBaseline ? formatDateRange(compareFrom, compareTo) : 'Select baseline'}
                 </Button>
               </Popover.Trigger>
-              <Popover.Content
-                className='z-50 bg-bgColor p-4 rounded-none border border-borderColor shadow-lg'
+              <PopoverContent
+                noTail
+                className='w-max max-w-[calc(100vw-1rem)]'
                 align='start'
                 onOpenAutoFocus={(e) => e.preventDefault()}
                 onInteractOutside={(e) => {
@@ -207,12 +213,12 @@ export const DateRangePicker: FC<MetricsPeriodPickerProps> = ({
                   numberOfMonths={2}
                   defaultMonth={compareFrom ?? new Date()}
                 />
-              </Popover.Content>
+              </PopoverContent>
             </Popover.Root>
           )}
         </div>
         {compareHint && (
-          <Text className='text-[10px] text-labelColor leading-snug mt-0.5'>{compareHint}</Text>
+          <Text className='text-micro text-labelColor leading-snug mt-0.5'>{compareHint}</Text>
         )}
       </div>
     </div>

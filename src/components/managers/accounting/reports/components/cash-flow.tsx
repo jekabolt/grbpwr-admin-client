@@ -91,7 +91,8 @@ function SectionBreakdown({
               {onDrill
                 ? codes.map((code) => (
                     <Button
-                      variant='surface'
+                      variant='secondary'
+                      size='sm'
                       key={code}
                       onClick={() => onDrill(code)}
                       title={`open the ${code} ledger for this range`}

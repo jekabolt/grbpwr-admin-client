@@ -118,7 +118,7 @@ export function FulfillmentCardDetail() {
 
   if (isLoading) {
     return (
-      <div className='flex flex-col gap-4 pb-16'>
+      <div className='flex flex-col gap-gutter pb-16'>
         <SkeletonBlocks count={1} height={48} />
         <div className='grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]'>
           <SkeletonBlocks count={3} height={64} />
@@ -157,7 +157,7 @@ export function FulfillmentCardDetail() {
   }
 
   return (
-    <div className='flex flex-col gap-4 pb-16'>
+    <div className='flex flex-col gap-gutter pb-16'>
       {/* Header */}
       <div className='flex flex-col gap-2 border-b-2 border-textColor pb-2'>
         <BackLink to={ROUTES.fulfillment}>board</BackLink>

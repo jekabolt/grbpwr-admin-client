@@ -167,7 +167,7 @@ export function OutlineQuestion({
                 disabled={busy}
                 autoFocus
                 aria-label='allowance to add around a seam line, mm'
-                className='h-[22px] w-12 tabular-nums'
+                className='h-5.5 w-12 tabular-nums'
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                   setDraft(e.currentTarget.value)
                 }
@@ -259,7 +259,7 @@ function OutlinePicture({ outer, kind }: { outer: readonly PtMm[]; kind: 'cut' |
           <polygon
             points={pts}
             fill='none'
-            stroke='#ffffff'
+            stroke='var(--color-bgColor)'
             strokeWidth={px * 11}
             strokeLinejoin='round'
           />
@@ -280,7 +280,7 @@ function OutlinePicture({ outer, kind }: { outer: readonly PtMm[]; kind: 'cut' |
           textAnchor='middle'
           dominantBaseline='central'
           fill={SHEET_INK.ink}
-          stroke='#ffffff'
+          stroke='var(--color-bgColor)'
           strokeWidth={px * 3}
           paintOrder='stroke'
         >

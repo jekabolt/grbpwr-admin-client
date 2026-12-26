@@ -36,13 +36,14 @@ function PercentBar({ value }: { value: number }) {
   const pct = Math.min(100, Math.max(0, value));
   const filled = Math.round((pct / 100) * 10);
   return (
-    <div className='flex items-center gap-2 min-w-[110px]'>
+    <div className='flex items-center gap-2 min-w-27.5'>
       <div className='flex gap-0.5 w-20'>
         {Array.from({ length: 10 }).map((_, i) => (
           <div
             key={i}
-            className='h-2 flex-1 min-w-[3px] rounded-none'
-            style={{ backgroundColor: i < filled ? chartColors.ink : '#e5e5e5' }}
+            className={
+              i < filled ? 'h-2 min-w-1 flex-1 bg-textColor' : 'h-2 min-w-1 flex-1 bg-hairline'
+            }
           />
         ))}
       </div>
@@ -267,7 +268,7 @@ export const SizeAnalyticsTable: FC<SizeAnalyticsTableProps> = ({ sizeAnalytics 
                   Revenue
                 </Text>
               </th>
-              <th className='text-left p-2 min-w-[120px]'>
+              <th className='text-left p-2 min-w-30'>
                 <Text variant='uppercase' className='text-textBaseSize'>
                   % of Product
                 </Text>

@@ -334,7 +334,7 @@ function ActorTable({
               <tr data-spend-actor={g.actor}>
                 <td>
                   <Button
-                    variant='surface'
+                    size='xs'
                     aria-expanded={isOpen}
                     onClick={() => flip(g.actor)}
                     className='flex cursor-pointer items-baseline gap-1.5 text-left hover:underline'

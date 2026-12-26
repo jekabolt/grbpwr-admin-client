@@ -61,7 +61,8 @@ export function EditorStrip({
           </Text>
           {overridden && onReset ? (
             <Button
-              variant='surface'
+              variant='underline'
+              size='xs'
               data-reset={line}
               onClick={onReset}
               title={resetTitle ? `back to ${resetTitle}` : 'back to the derived value'}

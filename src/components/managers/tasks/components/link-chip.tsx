@@ -6,6 +6,7 @@ import { formatFittingDate, statusLabel } from 'components/managers/fittings/com
 import { runStatusLabel } from 'components/managers/production-runs/components/options';
 import { samplePurposeLabel } from 'components/managers/tech-card/components/sample-options';
 import { Link } from 'react-router-dom';
+import { Pill } from 'ui';
 import { orderName } from '../utils/entity-configs';
 import { TaskLink } from '../utils/links';
 import { techCardName } from '../utils/tech-card-name';
@@ -132,16 +133,12 @@ export function LinkChip({ link, onNavigate }: { link: TaskLink; onNavigate?: ()
       to={data?.to ?? link.to}
       onClick={onNavigate}
       title={text}
-      className='inline-flex min-h-11 max-w-full items-center truncate border border-borderColor px-2 py-px text-micro uppercase tracking-pill text-labelColor transition-colors hover:bg-textColor hover:text-bgColor sm:[@media(pointer:fine)]:min-h-0'
+      className='max-w-full select-none'
     >
-      {loading ? (
-        <>
-          {prefix}:
-          <span aria-hidden className='ml-1 inline-block h-[0.8em] w-12 bg-hairline' />
-        </>
-      ) : (
-        text
-      )}
+      <Pill className='ui-hit max-w-full hover:bg-textColor hover:text-bgColor'>
+        <span className='truncate'>{loading ? prefix + ':' : text}</span>
+        {loading && <span aria-hidden className='ml-1 inline-block h-3 w-12 bg-hairline' />}
+      </Pill>
     </Link>
   );
 }

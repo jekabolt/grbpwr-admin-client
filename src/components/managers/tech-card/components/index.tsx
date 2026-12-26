@@ -4125,7 +4125,7 @@ export function TechCardForm({
           signal, so the old separate progress bar is gone. Below lg the rail becomes a
           horizontal scroll strip — the sidebar is a desktop affordance and the
           fitting-room phone use is real. */}
-      <div className='grid gap-2.5 pt-3 lg:grid-cols-[150px_1fr]'>
+      <div className='grid gap-stack pt-3 lg:grid-cols-[9rem_minmax(0,1fr)]'>
         {/* `min-w-0` IS WHAT LETS THE STRIP BELOW `lg` ACTUALLY SCROLL. The rail is a grid item,
             and a grid item's automatic minimum size is its MIN-CONTENT, not zero — so without this
             the track was forced to the full width of all 14 section entries laid end to end (942px

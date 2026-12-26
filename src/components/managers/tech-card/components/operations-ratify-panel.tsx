@@ -506,7 +506,7 @@ function RatifyPanelBody({ frozen, onClose, catalog, blanks, onOpenStep }: Ratif
             // «панель Escape не перехватывает» было записано в коде, а не в чьей-то памяти.
           }}
         >
-          <div className='flex shrink-0 items-center gap-2 border-b border-borderColor bg-pageBg px-2.5 py-1.5'>
+          <div className='flex shrink-0 items-center gap-2 border-b border-borderColor bg-pageBg px-stack py-1.5'>
             <Dialog.Title asChild>
               <Text
                 size='micro'
@@ -535,7 +535,7 @@ function RatifyPanelBody({ frozen, onClose, catalog, blanks, onOpenStep }: Ratif
             every step of the card with the name it prints today and what the record says about it
           </Dialog.Description>
 
-          <div className='min-h-0 flex-1 overflow-y-auto p-2.5'>
+          <div className='min-h-0 flex-1 overflow-y-auto p-stack'>
             {/* ДЕГРАДАЦИЯ КАТАЛОГА НАЗЫВАЕТСЯ ВСЛУХ — тем же словом, что и под пикером шага.
                 Молчаливый фолбэк здесь хуже, чем где-либо: человек видит кнопки, собранные из
                 снимка бандла, и не знает, что список работ мог отстать от сервера. */}
@@ -573,7 +573,7 @@ function RatifyPanelBody({ frozen, onClose, catalog, blanks, onOpenStep }: Ratif
             </div>
           </div>
 
-          <div className='flex shrink-0 items-center gap-2 border-t border-borderColor px-2.5 py-1.5'>
+          <div className='flex shrink-0 items-center gap-2 border-t border-borderColor px-stack py-1.5'>
             <Text size='micro' variant='label' component='span' data-ratify-hint='1'>
               enter: take the first suggestion
             </Text>
@@ -685,7 +685,7 @@ function RatifyLine({
         </Button>
       ))}
 
-      <div className='w-[190px] shrink-0'>
+      <div className='w-47.5 shrink-0'>
         <Combobox
           name={`ratifyWork-${row.index}`}
           placeholder='pick any kind'

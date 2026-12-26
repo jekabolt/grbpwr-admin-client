@@ -11907,7 +11907,7 @@ export function OperationsField({
   }
 
   return (
-    <div className='space-y-2.5' data-history-owner='construction' onKeyDown={routeHistoryKey}>
+    <div className='space-y-stack' data-history-owner='construction' onKeyDown={routeHistoryKey}>
       <SectionHeader
         title='operations'
         question='assembly order'
@@ -12040,7 +12040,7 @@ export function OperationsField({
           </div>
         </div>
       ) : (
-        // ОБЁРТКА, А НЕ ФРАГМЕНТ. Родитель — `space-y-2.5`, то есть 10px между СВОИМИ детьми;
+        // ОБЁРТКА, А НЕ ФРАГМЕНТ. Родитель — `space-y-stack`, то есть 10px между СВОИМИ детьми;
         // фрагмент своих детей в него и высыпает, и заголовок отъезжал от размеченного им
         // содержимого на 4px (`mb-1`) + 10px вместо положенных 4px. Подпись группы обязана
         // сидеть вплотную к тому, что подписывает, — иначе линейка читается как разделитель
@@ -12060,13 +12060,13 @@ export function OperationsField({
               Подсказка «⠿ drag» отсюда убрана. Она повторяла вводный абзац секции слово в слово
               («drag ⠿ to change the order») и вдобавок висела над схемой, где никакого ⠿ нет. */}
           {/* Отбивка снизу шире дефолтных 4px и равна 10px — шагу `stack`, на котором стоит вся
-              секция (`space-y-2.5` у родителя). Дефолт рассчитан на заголовок из ОДНОГО текста;
+              секция (`space-y-stack` у родителя). Дефолт рассчитан на заголовок из ОДНОГО текста;
               этот держит ещё и орган, стал вдвое выше, и линейка под ним прижималась к первой
               строке содержимого. Правка местная: у прочих заголовков в приложении в слоте ничего
               не стоит, и трогать их ритм не за что. */}
           <GroupLabel
             flush
-            className='mb-2.5'
+            className='mb-stack'
             lead={
               <div className='flex items-center gap-2'>
                 <SequenceViewSwitch mode={effectiveMode} onMode={pickMode} />
@@ -12122,7 +12122,7 @@ export function OperationsField({
             <div
               className={cn(
                 'w-full',
-                effectiveMode === 'list' && 'lg:sticky lg:top-36 lg:w-[520px] lg:shrink-0',
+                effectiveMode === 'list' && 'lg:sticky lg:top-36 lg:w-130 lg:shrink-0',
               )}
             >
               {effectiveMode === 'schematic' ? (
@@ -12204,7 +12204,7 @@ export function OperationsField({
                 ref={editorRef}
                 data-step-editor='1'
                 // K-12 · ВТОРАЯ КОЛОНКА ОБЯЗАНА УМЕТЬ СЖИМАТЬСЯ. Коробка стояла БЕЗ ЕДИНОГО
-                // класса рядом с рельсом `lg:w-[520px] lg:shrink-0`, то есть её flex-минимум
+                // класса рядом с рельсом `lg:w-130 lg:shrink-0`, то есть её flex-минимум
                 // разрешался в `min-width: auto` = min-content ВСЕГО редактора шага. Пока
                 // min-content уже колонки, это незаметно (замерено: на окне 1280 редактор 768px
                 // при доступных 768, на 1024 — 512 при 512, переполнения нет), но защиты не было

@@ -433,7 +433,7 @@ export function MaterialSlots({
            * дайджест MATERIALS, и запись туда как побочный эффект набора совещательного числа
            * протухила бы подпись — ту самую, которую эта колонка обязана не трогать.
            */
-          /* ⚠ `py-2.5` ВМЕСТО ШТАТНЫХ `py-1` — ПРОСЬБА ВЛАДЕЛЬЦА (п. 14: «между рядами сделай
+          /* ⚠ `py-stack` ВМЕСТО ШТАТНЫХ `py-1` — ПРОСЬБА ВЛАДЕЛЬЦА (п. 14: «между рядами сделай
              больше гэп»), и она не про вкус: в строке теперь три составных органа (имя+пилюля,
              состав, число+единица), и на четырёх пикселях они читались одной кашей. Волосяная
              линия остаётся — разделяет по-прежнему она, воздух её только даёт разглядеть. */
@@ -444,17 +444,17 @@ export function MaterialSlots({
              («mesh / second layer»), остальное режется многоточием с полным текстом в `title`.
              `min-w` включается с `sm`; на телефоне вторичные composition / estimate / cut / from
              сняты, и четыре рабочих колонки помещаются без горизонтальной прокрутки. */
-          <DataTable className='min-w-0 table-fixed [&_td]:py-2.5 sm:min-w-[1174px]'>
+          <DataTable className='min-w-0 table-fixed [&_td]:py-stack sm:min-w-293.5'>
             <colgroup>
               <col />
-              <col className='w-20 sm:w-[200px]' />
+              <col className='w-20 sm:w-50' />
               <col className='hidden sm:table-column sm:w-[18%]' />
-              <col className='hidden sm:table-column sm:w-[150px]' />
+              <col className='hidden sm:table-column sm:w-37.5' />
               {auxMode !== 'bought' && <col className='w-20 sm:w-16' />}
               {auxMode !== 'bought' && <col className='hidden sm:table-column sm:w-16' />}
               <col className='hidden sm:table-column sm:w-36' />
-              <col className='hidden sm:table-column sm:w-[90px]' />
-              <col className='w-16 sm:w-[110px]' />
+              <col className='hidden sm:table-column sm:w-22.5' />
+              <col className='w-16 sm:w-27.5' />
             </colgroup>
             <thead>
               <tr>
@@ -529,7 +529,7 @@ export function MaterialSlots({
             чего. Строкой таблицы дверь больше не стоит: это не запись, а место, где запись
             появится, и её левый край — край рядов, а не поле ячейки (O-49). */}
         {addPlaceholder && (
-          <div data-b16-add-row='' className={lines.length > 0 ? 'mt-4' : 'mt-2.5'}>
+          <div data-b16-add-row='' className={lines.length > 0 ? 'mt-4' : 'mt-stack'}>
             {addPlaceholder}
           </div>
         )}
@@ -790,7 +790,7 @@ function SlotRow({
           <Pill
             tone={family === 'cloth' ? 'ink' : 'mut'}
             data-b16-kind={family}
-            className='hidden w-[76px] shrink-0 justify-center self-stretch sm:flex'
+            className='hidden w-19 shrink-0 justify-center self-stretch sm:flex'
           >
             {FAMILY_TITLE[family]}
           </Pill>
@@ -927,7 +927,7 @@ function SlotRow({
         ) : readOnly || linked ? (
           <Text
             component='p'
-            className='truncate leading-[24px] lg:leading-[24px]'
+            className='truncate leading-6 lg:leading-6'
             data-b16-fiber={index}
             data-b16-fiber-locked={linked ? '' : undefined}
           >
@@ -964,7 +964,7 @@ function SlotRow({
              лишний пиксель против связанной строки, где единица — простой текст. */
           <div
             data-b16-est-box={index}
-            className='flex h-[26px] items-stretch border border-borderColor bg-bgColor focus-within:border-textColor'
+            className='flex h-6.5 items-stretch border border-borderColor bg-bgColor focus-within:border-textColor'
           >
             <div className='min-w-0 flex-1'>
               <DecimalField
@@ -972,10 +972,10 @@ function SlotRow({
                 label='est usage'
                 srLabel
                 data-b16-est={index}
-                className='min-h-[24px] border-none bg-transparent text-right focus:border-none'
+                className='min-h-6 border-none bg-transparent text-right focus:border-none'
               />
             </div>
-            <div className='w-[52px] shrink-0 border-l border-hairline' data-b16-unit={index}>
+            <div className='w-13 shrink-0 border-l border-hairline' data-b16-unit={index}>
               {unitLocked ? (
                 /* ЕДИНИЦА ПРИВЯЗАННОЙ СТРОКИ — СНИМОК СЛОТА, ровно как её состав слева:
                    `materialLineFields` кладёт сюда единицу строки (для THREAD — `m`) при привязке, и вкладка BOM
@@ -985,7 +985,7 @@ function SlotRow({
                 <Text
                   component='span'
                   data-b16-unit-locked=''
-                  className='flex min-h-[24px] items-center px-[7px]'
+                  className='flex min-h-6 items-center px-2'
                 >
                   {unit || <EmptyCell>{unitHint}</EmptyCell>}
                 </Text>
@@ -996,7 +996,7 @@ function SlotRow({
                   srLabel
                   options={unitOptions}
                   placeholder={unitHint}
-                  className='min-h-[24px] border-none bg-transparent text-labelColor focus:border-none'
+                  className='min-h-6 border-none bg-transparent text-labelColor focus:border-none'
                 />
               )}
             </div>
@@ -1227,13 +1227,13 @@ function FibreField({ index, raw, readable }: { index: number; raw: string; read
     <>
       <div
         data-b16-fiber-box={index}
-        className='flex min-h-[26px] items-stretch border border-borderColor bg-bgColor focus-within:border-textColor'
+        className='flex min-h-6.5 items-stretch border border-borderColor bg-bgColor focus-within:border-textColor'
       >
         <Text
           component='span'
           data-b16-fiber={index}
           className={cn(
-            'flex min-w-0 flex-1 items-center truncate px-[7px] py-[3px]',
+            'flex min-w-0 flex-1 items-center truncate px-2 py-1',
             !readable && !raw && 'text-borderColor',
           )}
         >
@@ -1252,7 +1252,7 @@ function FibreField({ index, raw, readable }: { index: number; raw: string; read
           variant='surface'
           data-b16-fiber-door={index}
           onClick={() => setOpen(true)}
-          className='flex shrink-0 items-center border-l border-hairline px-[7px] text-textBaseSize hover:bg-textColor hover:text-bgColor'
+          className='flex shrink-0 items-center border-l border-hairline px-2 text-textBaseSize hover:bg-textColor hover:text-bgColor'
         >
           select ▸
         </Button>

@@ -523,10 +523,7 @@ export function CalloutsPanel({
         {...data('')}
         data-collapsed={collapsed || undefined}
         style={{ '--cw': `${panelW}px` } as React.CSSProperties}
-        className={cn(
-          'min-w-0 lg:shrink-0',
-          collapsed ? 'lg:w-[28px] lg:self-stretch' : openClassName,
-        )}
+        className={cn('min-w-0 lg:shrink-0', collapsed ? 'lg:w-7 lg:self-stretch' : openClassName)}
       >
         {collapsed && (
           /* СВЁРНУТАЯ ПАНЕЛЬ — ОДНА ДВЕРЬ ЦЕЛИКОМ, как свёрнутый блок `Section`: имя, число и
@@ -557,7 +554,7 @@ export function CalloutsPanel({
             aria-label={`expand the ${label} panel${count != null ? ` · ${count} ${where}` : ''}`}
             {...data('-strip')}
             className={cn(
-              'group flex w-full cursor-pointer items-center justify-between gap-2 border border-borderColor bg-bgColor px-block py-2.5 text-left lg:relative lg:h-full lg:flex-col lg:justify-center lg:px-0 lg:py-8',
+              'group flex w-full cursor-pointer items-center justify-between gap-2 border border-borderColor bg-bgColor px-block py-stack text-left lg:relative lg:h-full lg:flex-col lg:justify-center lg:px-0 lg:py-8',
               resizable && 'lg:cursor-col-resize lg:touch-none',
             )}
           >

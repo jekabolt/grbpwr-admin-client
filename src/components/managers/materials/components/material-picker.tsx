@@ -358,7 +358,7 @@ export function MaterialPicker({
         aria-expanded={open}
         className={cn(
           // Same box as <Input> / <Select> — a picker must read as a field, not as an underline.
-          'flex min-h-[22px] w-full items-center gap-2 border border-borderColor bg-bgColor px-[7px] py-[3px] text-left text-textBaseSize transition-colors',
+          'flex min-h-5.5 w-full items-center gap-2 border border-borderColor bg-bgColor px-2 py-1 text-left text-textBaseSize transition-colors',
           'disabled:cursor-not-allowed disabled:bg-pageBg disabled:text-labelColor',
         )}
       >
@@ -459,7 +459,7 @@ export function MaterialPicker({
                 ) : null}
 
                 {filtered.length === 0 ? (
-                  <div className='px-2 py-2.5'>
+                  <div className='px-2 py-stack'>
                     <Text variant='label' size='micro'>
                       {q.trim() ? 'no matches' : 'no materials'}
                     </Text>
@@ -815,7 +815,7 @@ function MaterialGridDialog({
             </SideRail>
           }
         >
-          <div className='flex flex-col gap-2.5'>
+          <div className='flex flex-col gap-stack'>
             <Toolbar className='flex-nowrap'>
               <Input
                 ref={searchRef}
@@ -902,11 +902,7 @@ function MaterialGridDialog({
                     ))}
                     {create ? (
                       <div data-mp-tile>
-                        <AddDoor
-                          shape='tile'
-                          onClick={create}
-                          className='h-full min-h-[118px] w-full'
-                        >
+                        <AddDoor shape='tile' onClick={create} className='h-full min-h-29.5 w-full'>
                           create
                         </AddDoor>
                       </div>
@@ -989,7 +985,7 @@ function ArticleTile({
     <Tooltip
       side='right'
       align='start'
-      className='w-[260px] p-0'
+      className='w-65 p-0'
       trigger={
         <div data-mp-tile>
           <Tile
@@ -1083,7 +1079,7 @@ export function MaterialHoverCard({
   return (
     <div className='flex flex-col'>
       {url ? (
-        <div className='h-[140px] w-full overflow-hidden border-b border-borderColor'>
+        <div className='h-35 w-full overflow-hidden border-b border-borderColor'>
           <Media
             src={url}
             alt={m.name || 'material'}

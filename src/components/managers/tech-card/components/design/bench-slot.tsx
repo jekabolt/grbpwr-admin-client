@@ -1557,7 +1557,8 @@ export function DetailSlotDoor({
           </Text>
           <span className='inline-flex items-center gap-2'>
             <Button
-              variant='surface'
+              variant='underline'
+              size='xs'
               data-detail-door-confirm=''
               aria-label={`remove ${label}`}
               title={filled ? 'the picture leaves the slot and stays in the history' : undefined}
@@ -1567,7 +1568,8 @@ export function DetailSlotDoor({
               yes
             </Button>
             <Button
-              variant='surface'
+              variant='underline'
+              size='xs'
               ref={noRef}
               data-detail-door-cancel=''
               aria-label={`keep ${label}`}
@@ -1581,16 +1583,18 @@ export function DetailSlotDoor({
       ) : proposed ? (
         <>
           <Button
-            variant='surface'
+            variant='underline'
+            size='xs'
             data-detail-door-keep=''
             aria-label={`keep proposed detail ${label}`}
-            className='inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap border border-warning px-[7px] py-px text-micro uppercase leading-none tracking-pill text-warning transition-colors hover:bg-warning hover:text-bgColor focus-visible:bg-warning focus-visible:text-bgColor motion-reduce:transition-none'
+            className='inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap border border-warning px-2 py-px text-micro uppercase leading-none tracking-pill text-warning transition-colors hover:bg-warning hover:text-bgColor focus-visible:bg-warning focus-visible:text-bgColor motion-reduce:transition-none'
             onClick={onKeep}
           >
             keep
           </Button>
           <Button
-            variant='surface'
+            variant='underline'
+            size='xs'
             data-detail-door-dismiss=''
             aria-label={`dismiss proposed detail ${label}`}
             disabled={busy}
@@ -1602,7 +1606,8 @@ export function DetailSlotDoor({
         </>
       ) : (
         <Button
-          variant='surface'
+          variant='underline'
+          size='xs'
           ref={removeRef}
           data-detail-door-remove=''
           aria-label={`remove detail slot ${label}`}
@@ -1638,7 +1643,8 @@ export function StaleDetailDoor({
       </span>
       {!disabled && door.onKeep && (
         <Button
-          variant='surface'
+          variant='underline'
+          size='xs'
           data-detail-stale-keep=''
           aria-label={`keep stale detail ${label}`}
           title='it still agrees with the views — keep it'
@@ -1650,7 +1656,8 @@ export function StaleDetailDoor({
       )}
       {!disabled && (
         <Button
-          variant='surface'
+          variant='underline'
+          size='xs'
           data-detail-stale-discard=''
           aria-label={`discard stale detail ${label}`}
           title='empty the slot — the picture stays in the history, the detail can be drawn again'

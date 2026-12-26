@@ -534,8 +534,8 @@ export function WizardModal({ onClose, onAdvanced, onCreated }: Props) {
                 </Text>
               </div>
 
-              <div className='border border-borderColor'>
-                <div className='grid grid-cols-[56px_1fr_40px_96px] gap-2 border-b border-borderColor bg-pageBg px-2.5 py-1 text-micro font-bold uppercase tracking-wide text-labelColor'>
+              <div className='min-w-0 overflow-x-auto overscroll-x-contain border border-borderColor'>
+                <div className='grid grid-cols-[7ch_minmax(0,1fr)_5ch_7rem] min-w-100 [overflow-wrap:anywhere] gap-2 border-b border-borderColor bg-pageBg px-2.5 py-1 text-micro font-bold uppercase tracking-wide text-labelColor'>
                   <span>code</span>
                   <span>account</span>
                   <span>side</span>
@@ -544,7 +544,7 @@ export function WizardModal({ onClose, onAdvanced, onCreated }: Props) {
                 {result.lines.map((l, i) => (
                   <div
                     key={i}
-                    className='grid grid-cols-[56px_1fr_40px_96px] items-baseline gap-2 border-b border-borderColor px-2.5 py-1 last:border-b-0'
+                    className='grid grid-cols-[7ch_minmax(0,1fr)_5ch_7rem] min-w-100 [overflow-wrap:anywhere] items-baseline gap-2 border-b border-borderColor px-2.5 py-1 last:border-b-0'
                   >
                     <span className='tabular-nums'>{l.accountCode}</span>
                     <span>

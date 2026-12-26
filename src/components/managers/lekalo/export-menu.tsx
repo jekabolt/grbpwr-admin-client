@@ -418,7 +418,7 @@ export function ShirtExportMenu({
           className='space-y-2 border-t border-hairline px-2 py-2 text-micro' key={selected.id}>
           <div className='flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1'>
             <h2 className='font-semibold'>{selected.label} · {selected.format}</h2>
-            <span role='status' className={required.length ? 'text-errorColor' : 'text-labelColor'}>
+            <span role='status' className={required.length ? 'text-error' : 'text-labelColor'}>
               {checking ? 'Checking project images…' : required.length ? `${required.length} required`
                 : review.length ? `Ready · ${review.length} to review` : 'Ready to export'}
             </span>
@@ -439,7 +439,7 @@ export function ShirtExportMenu({
               {review.map(({ id, label, target }) => (
                 <li key={id}>
                   {target && onInspect
-                    ? <Button variant='surface' className='w-full px-2 py-1 text-left underline hover:bg-pageBg'
+                    ? <Button variant='underline' size='xs' className='w-full px-2 py-1 text-left underline hover:bg-pageBg'
                         onClick={() => inspect(target)} disabled={busy !== undefined}>{label}</Button>
                     : <p className='px-2 py-1'>{label}</p>}
                 </li>

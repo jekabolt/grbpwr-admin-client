@@ -45,12 +45,21 @@ import { TechCardFormData } from './schema';
  * screen is not a key.
  */
 const FABRIC_KEYS = [
-  { fill: '#000', text: '#fff' },
-  { fill: 'repeating-linear-gradient(45deg,#fff,#fff 2px,#000 2px,#000 4px)', text: '#000' },
-  { fill: '#8a8a8a', text: '#fff' },
-  { fill: 'repeating-linear-gradient(-45deg,#fff,#fff 3px,#000 3px,#000 4px)', text: '#000' },
-  { fill: 'repeating-linear-gradient(0deg,#fff,#fff 2px,#000 2px,#000 3px)', text: '#000' },
-  { fill: '#d0d0d0', text: '#000' },
+  { fill: 'var(--color-textColor)', text: 'var(--color-bgColor)' },
+  {
+    fill: 'repeating-linear-gradient(45deg,var(--color-bgColor),var(--color-bgColor) 2px,var(--color-textColor) 2px,var(--color-textColor) 4px)',
+    text: 'var(--color-textColor)',
+  },
+  { fill: '#8a8a8a', text: 'var(--color-bgColor)' },
+  {
+    fill: 'repeating-linear-gradient(-45deg,var(--color-bgColor),var(--color-bgColor) 3px,var(--color-textColor) 3px,var(--color-textColor) 4px)',
+    text: 'var(--color-textColor)',
+  },
+  {
+    fill: 'repeating-linear-gradient(0deg,var(--color-bgColor),var(--color-bgColor) 2px,var(--color-textColor) 2px,var(--color-textColor) 3px)',
+    text: 'var(--color-textColor)',
+  },
+  { fill: '#d0d0d0', text: 'var(--color-textColor)' },
 ] as const;
 
 const keyStyle = (i: number) => {
@@ -344,7 +353,7 @@ export function SampleCutPieces({
           return (
             <div
               key={p.key}
-              className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 border p-1.5 ${
+              className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-stack border p-1.5 ${
                 fabric ? 'border-borderColor' : 'border-dashed border-borderColor'
               }`}
             >
@@ -445,8 +454,8 @@ export function SampleCutTicket({
 
   return (
     <div className='flex flex-col gap-2'>
-      <div className='border border-textColor p-2.5' data-print-region='cut-ticket'>
-        <div className='grid grid-cols-2 gap-2.5 border-b border-textColor pb-2 sm:grid-cols-4'>
+      <div className='border border-textColor p-stack' data-print-region='cut-ticket'>
+        <div className='grid grid-cols-2 gap-stack border-b border-textColor pb-2 sm:grid-cols-4'>
           <TicketFact
             label='tech card'
             value={[styleNumber, styleName].filter(Boolean).join(' · ')}
@@ -456,7 +465,7 @@ export function SampleCutTicket({
           <TicketFact label='pieces to cut' value={`${view.totalCut}`} />
         </div>
 
-        <div className='mt-2 flex flex-col gap-2.5'>
+        <div className='mt-2 flex flex-col gap-stack'>
           {view.fabrics.map((f, fi) => (
             <div key={f.key}>
               <div className='flex items-center gap-1.5 border-b border-textColor pb-0.5'>
@@ -545,7 +554,7 @@ export function SampleCutTicket({
 
         {/* The return leg. The norm on the left is what the recipe says; the blank on the right is
             what the cutter writes down, and it is the number the write-off sheet then asks for. */}
-        <div className='mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2'>
+        <div className='mt-stack grid grid-cols-1 gap-stack sm:grid-cols-2'>
           <div>
             <GroupLabel>cloth to lay — from the recipe</GroupLabel>
             {view.fabrics.map((f, fi) => (
@@ -579,9 +588,10 @@ export function SampleCutTicket({
 
       <div className='flex items-center gap-2'>
         <Button
-          variant='surface'
+          variant='secondary'
+          size='sm'
           onClick={() => window.print()}
-          className='cursor-pointer border border-borderColor px-2.5 py-1 text-micro uppercase leading-none tracking-label hover:bg-textColor hover:text-bgColor'
+          className='cursor-pointer border border-borderColor px-stack py-1 text-micro uppercase leading-none tracking-label hover:bg-textColor hover:text-bgColor'
         >
           print
         </Button>
@@ -688,7 +698,7 @@ export function SampleFabricMap({
   const unplaced = view.pieces.filter((p) => !placed.some((m) => m.p.key === p.key));
 
   return (
-    <div className='grid grid-cols-1 items-start gap-2.5 lg:grid-cols-[minmax(0,300px)_minmax(0,1fr)]'>
+    <div className='grid grid-cols-1 items-start gap-stack lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]'>
       <div>
         {url ? (
           <div className='relative border border-borderColor'>
@@ -715,7 +725,7 @@ export function SampleFabricMap({
                     top: `${y * 100}%`,
                     ...(p.fabricIndex >= 0
                       ? keyStyle(p.fabricIndex)
-                      : { background: '#fff', color: '#000' }),
+                      : { background: 'var(--color-bgColor)', color: 'var(--color-textColor)' }),
                   }}
                   className='absolute -translate-x-1/2 -translate-y-1/2 border border-textColor px-1 py-px text-nano uppercase leading-none'
                 >
@@ -739,7 +749,7 @@ export function SampleFabricMap({
         {view.fabrics.map((f, fi) => (
           <div
             key={f.key}
-            className={`flex items-start justify-between gap-2.5 py-1${
+            className={`flex items-start justify-between gap-stack py-1${
               fi < view.fabrics.length - 1 ? ' border-b border-hairline' : ''
             }`}
           >

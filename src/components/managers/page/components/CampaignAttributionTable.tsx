@@ -121,7 +121,7 @@ export const CampaignAttributionTable: FC<CampaignAttributionTableProps> = ({
                     <Text>{row.utmMedium || <EmptyCell />}</Text>
                   </td>
                   <td className='p-2'>
-                    <Text className='truncate max-w-[100px]' title={row.utmCampaign || ''}>
+                    <Text className='truncate max-w-25' title={row.utmCampaign || ''}>
                       {row.utmCampaign || <EmptyCell />}
                     </Text>
                   </td>

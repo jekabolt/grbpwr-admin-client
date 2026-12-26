@@ -156,21 +156,21 @@ export function GrowthTab({ metricsResponse, channelRoas }: GrowthTabProps) {
           </StatGrid>
           {split && (
             <div className='mt-3 space-y-2'>
-              <div className='flex h-[30px] border border-textColor'>
+              <div className='flex h-7.5 border border-textColor'>
                 <div
-                  className='flex items-center justify-center overflow-hidden bg-textColor px-1 text-[10px] whitespace-nowrap text-bgColor'
+                  className='flex items-center justify-center overflow-hidden bg-textColor px-1 text-micro whitespace-nowrap text-bgColor'
                   style={{ width: `${splitNewShare}%` }}
                 >
                   {splitNewShare >= 20 ? `New revenue ${splitNewShare.toFixed(0)}%` : ''}
                 </div>
                 <div
-                  className='flex items-center justify-center overflow-hidden bg-borderColor px-1 text-[10px] whitespace-nowrap'
+                  className='flex items-center justify-center overflow-hidden bg-borderColor px-1 text-micro whitespace-nowrap'
                   style={{ width: `${splitRetShare}%` }}
                 >
                   {splitRetShare >= 14 ? `Repeat ${splitRetShare.toFixed(0)}%` : ''}
                 </div>
               </div>
-              <Text variant='uppercase' className='text-labelColor block text-[10px]'>
+              <Text variant='uppercase' className='text-labelColor block text-micro'>
                 growth {splitNewShare >= 50 ? 'new-led' : 'repeat-led'} — a rising repeat rate is
                 the flywheel to watch
               </Text>
@@ -200,7 +200,7 @@ export function GrowthTab({ metricsResponse, channelRoas }: GrowthTabProps) {
           </Text>
           <div className='flex flex-wrap gap-2'>
             {topPairs.map((p, i) => (
-              <span key={i} className='border border-borderColor px-2.5 py-1.5 text-textBaseSize'>
+              <span key={i} className='border border-borderColor px-stack py-1.5 text-textBaseSize'>
                 <span className='font-bold'>{p.productAName}</span> +{' '}
                 <span className='font-bold'>{p.productBName}</span>
                 {p.lift != null && (
@@ -240,7 +240,10 @@ export function GrowthTab({ metricsResponse, channelRoas }: GrowthTabProps) {
           {roasBars.length > 0 && (
             <div className='mt-3 space-y-1'>
               {roasBars.map((b, i) => (
-                <div key={i} className='grid grid-cols-[130px_1fr_52px] items-center gap-2'>
+                <div
+                  key={i}
+                  className='grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_7ch] [overflow-wrap:anywhere] items-center gap-2'
+                >
                   <span className='truncate font-bold'>{b.label}</span>
                   <span className='h-3 bg-pageBg'>
                     <span
@@ -251,7 +254,7 @@ export function GrowthTab({ metricsResponse, channelRoas }: GrowthTabProps) {
                   <span className='text-right font-bold tabular-nums'>{b.roas.toFixed(1)}×</span>
                 </div>
               ))}
-              <Text variant='uppercase' className='text-labelColor mt-1 block text-[10px]'>
+              <Text variant='uppercase' className='text-labelColor mt-1 block text-micro'>
                 settled ROAS by channel · green ≥ {BREAK_EVEN_ROAS}× break-even
               </Text>
             </div>

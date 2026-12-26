@@ -66,10 +66,10 @@ export function InfoTip({ label, children }: { label: string; children: string }
     <Tooltip
       side='top'
       align='start'
-      className='max-w-[260px] normal-case'
+      className='max-w-65 normal-case'
       trigger={
         <Button
-          variant='surface'
+          size='xs'
           aria-label={`about ${label}`}
           className='inline-flex cursor-help items-center text-labelColor hover:text-textColor'
         >

@@ -81,7 +81,7 @@ export function clothPatternDefs(id: string, state: PieceClothState, u: number):
   if (g.kind === 'dot') {
     return (
       <pattern id={id} className='hx0' patternUnits='userSpaceOnUse' width={t} height={t}>
-        <circle cx={t / 2} cy={t / 2} r={g.r * u} fill='#000' />
+        <circle cx={t / 2} cy={t / 2} r={g.r * u} fill='var(--color-textColor)' />
       </pattern>
     );
   }
@@ -96,8 +96,22 @@ export function clothPatternDefs(id: string, state: PieceClothState, u: number):
         height={t}
         patternTransform={`rotate(${g.rot})`}
       >
-        <line x1={0} y1={t / 2} x2={t} y2={t / 2} stroke='#000' strokeWidth={HATCH_STROKE * u} />
-        <line x1={t / 2} y1={0} x2={t / 2} y2={t} stroke='#000' strokeWidth={HATCH_STROKE * u} />
+        <line
+          x1={0}
+          y1={t / 2}
+          x2={t}
+          y2={t / 2}
+          stroke='var(--color-textColor)'
+          strokeWidth={HATCH_STROKE * u}
+        />
+        <line
+          x1={t / 2}
+          y1={0}
+          x2={t / 2}
+          y2={t}
+          stroke='var(--color-textColor)'
+          strokeWidth={HATCH_STROKE * u}
+        />
       </pattern>
     );
   }
@@ -116,7 +130,7 @@ export function clothPatternDefs(id: string, state: PieceClothState, u: number):
         y1={t / 2}
         x2={t}
         y2={t / 2}
-        stroke='#000'
+        stroke='var(--color-textColor)'
         strokeWidth={HATCH_STROKE * u}
         strokeDasharray={g.dash ? `${g.dash[0] * u} ${g.dash[1] * u}` : undefined}
       />

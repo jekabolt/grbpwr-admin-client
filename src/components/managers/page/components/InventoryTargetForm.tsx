@@ -96,7 +96,7 @@ export const InventoryTargetForm: FC = () => {
         confirmDisabled={!valid || mutation.isPending}
         closeOnConfirm={false}
       >
-        <div className='flex flex-col gap-3 lg:w-[380px]'>
+        <div className='flex flex-col gap-3 lg:w-95'>
           <Text size='small' variant='inactive'>
             Set a reorder point (units) and/or target days of cover for a SKU. The backend then
             flags it on the Reorder-now list when stock drops to it. For continuity SKUs, not
@@ -166,7 +166,7 @@ export const InventoryTargetForm: FC = () => {
 
 const Field: FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <label className='flex flex-col gap-1'>
-    <Text variant='uppercase' className='text-borderColor text-[10px]'>
+    <Text variant='uppercase' className='text-borderColor text-micro'>
       {label}
     </Text>
     {children}

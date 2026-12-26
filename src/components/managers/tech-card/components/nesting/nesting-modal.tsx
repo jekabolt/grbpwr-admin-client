@@ -3231,7 +3231,7 @@ export function NestingModal({
     effective && !running ? (
       <GenericPopover
         noTail
-        className='w-[190px]'
+        className='w-47.5'
         contentProps={{ align: 'end', side: 'top', sideOffset: 4 }}
         triggerProps={{
           'aria-label': 'download',
@@ -3591,7 +3591,7 @@ export function NestingModal({
     <GenericPopover
       open={piecesOpen}
       onOpenChange={setPiecesOpen}
-      className='w-[320px]'
+      className='w-80'
       contentProps={{ align: 'end' }}
       triggerProps={{
         className: FACT_TRIGGER,
@@ -3797,7 +3797,7 @@ export function NestingModal({
             {running && liveSvg ? (
               <div
                 // Потоковое превью: ширина ткани = высота холста, длина — горизонтальный скролл.
-                className='h-[60vh] min-h-[320px] w-full overflow-x-auto overflow-y-hidden border border-borderColor bg-bgColor [&_svg]:h-full [&_svg]:w-auto [&_svg]:max-w-none'
+                className='h-[60vh] min-h-80 w-full overflow-x-auto overflow-y-hidden border border-borderColor bg-bgColor [&_svg]:h-full [&_svg]:w-auto [&_svg]:max-w-none'
                 dangerouslySetInnerHTML={{ __html: liveSvg }}
               />
             ) : effective && !running ? (

@@ -114,7 +114,7 @@ export function AttentionBadge() {
   return (
     <GenericPopover
       title='needs attention'
-      className='w-[270px]'
+      className='w-67.5'
       triggerProps={{ 'aria-label': `${total} things need attention` }}
       openElement={<Chip tone='error'>⚠ {total}</Chip>}
     >

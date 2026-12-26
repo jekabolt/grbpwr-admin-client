@@ -177,7 +177,7 @@ export function ShirtCalloutTable({
                       className='flex min-h-7 min-w-0 flex-1 scroll-mt-24 items-start gap-1.5 py-1 text-left text-textColor hover:underline'
                       onClick={() => onSelect(entry.id)}
                     >
-                      <span className={`grid min-h-5 min-w-5 shrink-0 place-items-center border border-highlightColor px-1 font-bold ${entry.id === active ? 'bg-highlightColor text-white' : 'bg-bgColor text-highlightColor'}`}>
+                      <span className={`grid min-h-5 min-w-5 shrink-0 place-items-center border border-highlightColor px-1 font-bold ${entry.id === active ? 'bg-highlightColor text-bgColor' : 'bg-bgColor text-highlightColor'}`}>
                         {index + 1}
                       </span>
                       <span className='min-w-0'>

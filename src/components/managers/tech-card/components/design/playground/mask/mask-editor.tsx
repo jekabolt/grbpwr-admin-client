@@ -510,10 +510,10 @@ export function MaskEditor({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className='fixed inset-0 z-[var(--z-modal)] bg-black/90' />
+        <Dialog.Overlay className='fixed inset-0 z-[var(--z-modal)] bg-textColor/90' />
         <Dialog.Content
           aria-label={`mask ${label}`}
-          className='fixed inset-0 z-[var(--z-modal)] flex flex-col bg-black/90 focus:outline-none'
+          className='fixed inset-0 z-[var(--z-modal)] flex flex-col bg-textColor/90 focus:outline-none'
           data-mask-editor={media.id ?? 0}
           onCloseAutoFocus={onCloseAutoFocus}
           onEscapeKeyDown={(e) => {
@@ -640,7 +640,7 @@ export function MaskEditor({
                     variant='label'
                     component='p'
                     aria-hidden
-                    className='pointer-events-none absolute bottom-2 left-1/2 w-max max-w-[calc(100%-16px)] -translate-x-1/2 bg-textColor px-2 py-1 text-center normal-case !text-bgColor'
+                    className='pointer-events-none absolute bottom-2 left-1/2 w-max max-w-[calc(100%-var(--spacing)*4)] -translate-x-1/2 bg-textColor px-2 py-1 text-center normal-case !text-bgColor'
                   >
                     arrows move · space {penDown ? 'lifts' : 'paints'} · shift+arrows go further ·
                     enter generates
@@ -654,7 +654,7 @@ export function MaskEditor({
 
             {/* THE PANEL — two sections headed like the tile forms (the zone; the words), then the
                 press. The honest line stands under the brush, where the zone is made. */}
-            <div className='flex shrink-0 flex-col gap-8 bg-bgColor p-4 lg:w-[380px] lg:overflow-y-auto'>
+            <div className='flex shrink-0 flex-col gap-8 bg-bgColor p-block lg:w-95 lg:overflow-y-auto'>
               <FoldSection title='Zone' glyph='image' collapsible={false} anchor='mask.zone'>
                 <div className='flex flex-col gap-3'>
                   <OptionRow<BrushSize>

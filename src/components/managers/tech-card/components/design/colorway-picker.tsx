@@ -556,7 +556,7 @@ export function ColorwaySelect({
       <Text size='micro' variant='label' tracking='label' component='span' className='uppercase'>
         {label}
       </Text>
-      <span className='w-[190px]' title={nothing ? emptyNote : archivedNote}>
+      <span className='w-47.5' title={nothing ? emptyNote : archivedNote}>
         <Select
           name={probe}
           value={unpicked ? PICK_ITEM : String(colorwayId)}

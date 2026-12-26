@@ -92,7 +92,7 @@ function PieceInput({
       title={refusal || 'Enter keeps it · Esc leaves it'}
       data-paint-piece-input=''
       // A chip's box and type, so the row keeps one height while a name is typed.
-      className='border border-textColor bg-bgColor px-[7px] py-px text-micro uppercase tracking-pill text-textColor outline-none aria-[invalid=true]:border-error'
+      className='border border-textColor bg-bgColor px-2 py-px text-micro uppercase tracking-pill text-textColor outline-none aria-[invalid=true]:border-error'
     />
   );
 }

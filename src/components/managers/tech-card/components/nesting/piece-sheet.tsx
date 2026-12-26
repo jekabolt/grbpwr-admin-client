@@ -25,7 +25,7 @@ export type PieceMark = 'open' | 'staged' | 'mapped' | 'dropped' | 'unnamed';
 
 // Вид листа (владелец, patterns-lite r3): синяя заливка 12 % и синяя обводка 1px — деталь
 // «есть и связана»; остальные состояния отличаются от неё обводкой/пунктиром, как раньше.
-const BLUE = '#2323ff';
+const BLUE = 'var(--color-warning)';
 // «связь снимается» — один красный на весь лист: заливка состояния, линия шва, засечки, рамка фокуса.
 const DROP_RED = '#c22222';
 type PieceStyle = {
@@ -37,21 +37,39 @@ type PieceStyle = {
 };
 const STYLE: Record<PieceMark, PieceStyle> = {
   // не сопоставлена — пустая, пунктиром: это то, что ещё просит ответа
-  open: { fill: '#ffffff', fillOpacity: 1, stroke: '#8a8a8a', strokeOpacity: 1, dash: true },
+  open: {
+    fill: 'var(--color-bgColor)',
+    fillOpacity: 1,
+    stroke: '#8a8a8a',
+    strokeOpacity: 1,
+    dash: true,
+  },
   // выбор сделан в этой сессии, но карточка не сохранена
   staged: { fill: BLUE, fillOpacity: 0.12, stroke: BLUE, strokeOpacity: 0.8, dash: true },
   // связь уже лежит на сервере
   mapped: { fill: BLUE, fillOpacity: 0.12, stroke: BLUE, strokeOpacity: 0.8, dash: false },
   // помечена «снять» — связь уйдёт при сохранении
-  dropped: { fill: '#ffffff', fillOpacity: 1, stroke: DROP_RED, strokeOpacity: 1, dash: true },
+  dropped: {
+    fill: 'var(--color-bgColor)',
+    fillOpacity: 1,
+    stroke: DROP_RED,
+    strokeOpacity: 1,
+    dash: true,
+  },
   // в файле у контура нет имени блока, привязать не к чему (приглушена)
-  unnamed: { fill: '#f2f2f2', fillOpacity: 1, stroke: '#d5d5d5', strokeOpacity: 1, dash: false },
+  unnamed: {
+    fill: 'var(--color-pageBg)',
+    fillOpacity: 1,
+    stroke: '#d5d5d5',
+    strokeOpacity: 1,
+    dash: false,
+  },
 };
 
 const GRID_STROKE = '#e6e6f0';
 // Один шаг сетки, в см листа: сетка масштабируется вместе с деталями, шаг от зума не зависит.
 const GRID_STEP = 10;
-const SIZE_INK = '#311eee';
+const SIZE_INK = 'var(--color-highlightColor)';
 
 // Линии сетки на видимый кадр: шаг в см, только видимые, одним путём.
 function gridPath(b: Box, step: number): string {
@@ -73,7 +91,7 @@ const VIEW_TOGGLES: [keyof SheetViewPrefs, string][] = [
 ];
 
 const ICON_BTN =
-  'flex size-7 items-center justify-center border border-borderColor bg-white text-labelColor hover:border-textColor hover:text-textColor [@media(pointer:coarse)]:size-11';
+  'flex size-7 items-center justify-center border border-borderColor bg-bgColor text-labelColor hover:border-textColor hover:text-textColor [@media(pointer:coarse)]:size-11';
 
 // A segmented row in a canvas corner, on the corner button's metrics (28px box, edge outline,
 // white fill); the chosen segment is ink-filled. Adjacent segments share one border.
@@ -101,7 +119,7 @@ export function CanvasSegments({
             className={`flex h-7 min-w-7 items-center justify-center border px-2 text-micro uppercase tracking-pill ${i > 0 ? 'border-l-0' : ''} ${
               on
                 ? 'border-textColor bg-textColor text-bgColor'
-                : 'border-borderColor bg-white text-labelColor hover:text-textColor'
+                : 'border-borderColor bg-bgColor text-labelColor hover:text-textColor'
             }`}
           >
             {o.label}
@@ -803,7 +821,7 @@ export function PieceSheet({
           )}
           <GenericPopover
             noTail
-            className='w-[168px]'
+            className='w-42'
             contentProps={{ side: 'top', align: 'end', sideOffset: 4 }}
             triggerProps={{
               'aria-label': 'view settings',

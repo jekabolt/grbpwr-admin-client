@@ -177,7 +177,7 @@ export function SpecialtiesField({
               value={typed}
               autoFocus
               placeholder='your own specialty'
-              className='h-[22px] w-[170px]'
+              className='h-5.5 w-42.5'
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTyped(e.target.value)}
               onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
                 if (e.key === 'Escape') {

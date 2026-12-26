@@ -64,7 +64,7 @@ export function ArchiveItem({ archive }: ArchiveItemProps) {
     // colour in this design carries state, never decoration.
     <div
       onClick={handleArchiveClick}
-      className='group relative flex cursor-pointer flex-col overflow-hidden border border-borderColor bg-bgColor hover:-translate-y-px hover:shadow-[2px_2px_0_0_var(--color-textColor)]'
+      className='group relative flex cursor-pointer flex-col overflow-hidden border border-borderColor bg-bgColor hover:-translate-y-px hover:border-textColor'
     >
       <div className='aspect-[4/5] w-full overflow-hidden border-b border-borderColor bg-bgColor'>
         {archive.thumbnail?.media?.fullSize?.mediaUrl && (

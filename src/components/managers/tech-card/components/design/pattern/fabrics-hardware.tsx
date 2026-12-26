@@ -1501,7 +1501,14 @@ function MaterialBench({
             void place(target.slot, first);
           }}
           trigger={
-            <Button variant='surface' ref={replaceTrigger} hidden aria-hidden tabIndex={-1} />
+            <Button
+              variant='surface'
+              fixedGeometry
+              ref={replaceTrigger}
+              hidden
+              aria-hidden
+              tabIndex={-1}
+            />
           }
         />
       </Section>
@@ -1740,7 +1747,7 @@ function SpecPanel({
 
   return (
     <div className='flex flex-col gap-2 pt-1.5' data-fh-inputs=''>
-      <div className='flex flex-wrap items-start gap-2.5'>
+      <div className='flex flex-wrap items-start gap-stack'>
         <div className={INPUT_CELL} data-fh-colour={colour?.code || colour?.hex || 'none'}>
           <PantonePicker
             name={`fh-colour-${colorwayId}-${slot.bomItemId}`}
@@ -1822,7 +1829,7 @@ function SpecPanel({
       </div>
 
       {fields && (
-        <div className='flex flex-wrap items-end gap-2.5' data-fh-fields=''>
+        <div className='flex flex-wrap items-end gap-stack' data-fh-fields=''>
           {fields}
         </div>
       )}
@@ -2058,7 +2065,8 @@ function SlotCell({
           {undo ?? null}
           {rename && (
             <Button
-              variant='surface'
+              variant='underline'
+              size='xs'
               title={`rename ${slot.name}`}
               aria-label={`rename ${slot.name}`}
               onClick={(e) => {

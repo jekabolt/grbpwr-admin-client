@@ -128,6 +128,7 @@ export function ArchivePreview({
           style={{ width: logicalWidth * scale, height: logicalHeight * scale }}
         >
           <iframe
+            className='border-0'
             key={src}
             ref={iframeRef}
             title='archive preview'
@@ -137,11 +138,10 @@ export function ArchivePreview({
               height: logicalHeight,
               transform: `scale(${scale})`,
               transformOrigin: 'top left',
-              border: 0,
             }}
           />
           {(!archive.items || archive.items.length === 0) && (
-            <div className='absolute inset-0 z-10 flex items-center justify-center bg-bgColor/85 p-4 text-center'>
+            <div className='absolute inset-0 z-10 flex items-center justify-center bg-bgColor/85 p-block text-center'>
               <Text variant='label' size='small'>
                 no blocks yet — add one with “+ add block” to preview it here.
               </Text>

@@ -1180,7 +1180,7 @@ export function MoodBoard({
                   3 OF 12 PICTURES и "— the mood, not the prompt"». Потолок `MOOD_MAX` по-прежнему
                   держит дверь добавления: тринадцатая картинка получает отказ словами. */}
               <Button
-                variant='surface'
+                size='xs'
                 onClick={() => setOpen(!open)}
                 aria-expanded={open}
                 aria-controls={bodyId}
@@ -1610,14 +1610,14 @@ export function MoodBoard({
               />
               {/* T48: ссылка живёт В ПЛЕЙСХОЛДЕРЕ пустого поля (вариант владельца). Родной
                   placeholder ссылку не держит, поэтому рисуем слой поверх: тот же бокс, что у
-                  textarea (рамка 1px прозрачная, px-[7px] py-[3px], тот же кегль и интерлиньяж) —
+                  textarea (рамка 1px прозрачная, px-2 py-1, тот же кегль и интерлиньяж) —
                   строка ложится ровно туда, где стоял бы плейсхолдер. Слой прозрачен для мыши,
                   кроме самой ссылки: клик мимо неё фокусирует поле. */}
               {canDescribe && (
                 <div
                   data-mb-describe-placeholder=''
                   className={cn(
-                    'pointer-events-none absolute inset-0 select-none border border-transparent px-[7px] py-[3px] text-textBaseSize text-borderColor',
+                    'pointer-events-none absolute inset-0 select-none border border-transparent px-2 py-1 text-textBaseSize text-borderColor',
                     conceptDrafted && 'border-0',
                   )}
                 >

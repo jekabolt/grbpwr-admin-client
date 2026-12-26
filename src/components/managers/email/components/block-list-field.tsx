@@ -51,7 +51,7 @@ export function BlockListField({ prefix, side, featuredProducts }: BlockListFiel
               </Text>
               <div className='flex items-center gap-1'>
                 <Button
-                  variant='surface'
+                  size='xs'
                   aria-label='move up'
                   disabled={i === 0}
                   onClick={() => fa.move(i, i - 1)}
@@ -60,7 +60,7 @@ export function BlockListField({ prefix, side, featuredProducts }: BlockListFiel
                   ↑
                 </Button>
                 <Button
-                  variant='surface'
+                  size='xs'
                   aria-label='move down'
                   disabled={i === items.length - 1}
                   onClick={() => fa.move(i, i + 1)}
