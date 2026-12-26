@@ -401,7 +401,7 @@ export function LabelsField({
             <Chip
               key={l}
               dashed
-              className='min-h-11 md:min-h-0'
+              className='min-h-11 md:[@media(pointer:fine)]:min-h-0'
               onClick={() => onChange([...value, l])}
             >
               {l}
@@ -416,7 +416,7 @@ export function LabelsField({
 // ── links & files ───────────────────────────────────────────────────────────────────────────
 
 const ROW =
-  'flex min-h-11 items-center gap-2.5 border-b border-hairline px-3 last:border-b-0 md:min-h-8';
+  'flex min-h-11 items-center gap-2.5 border-b border-hairline px-3 last:border-b-0 md:[@media(pointer:fine)]:min-h-8';
 const KIND = 'w-20 shrink-0 uppercase';
 
 function LinkRow({
@@ -444,7 +444,7 @@ function LinkRow({
       </Text>
       <Close
         aria-label={`remove ${type.label}`}
-        className='min-h-11 min-w-11 md:min-h-0 md:min-w-0'
+        className='min-h-11 min-w-11 md:[@media(pointer:fine)]:min-h-0 md:[@media(pointer:fine)]:min-w-0'
         onClick={onRemove}
       />
     </div>
@@ -546,7 +546,7 @@ export function AttachField({
               </Text>
               <Close
                 aria-label='remove library file'
-                className='min-h-11 min-w-11 md:min-h-0 md:min-w-0'
+                className='min-h-11 min-w-11 md:[@media(pointer:fine)]:min-h-0 md:[@media(pointer:fine)]:min-w-0'
                 onClick={() => setFileIds(fileIds.filter((x) => x !== id))}
               />
             </div>
@@ -575,7 +575,7 @@ export function AttachField({
         onOpenChange={openAdd}
         title={step ? step.label : 'add'}
         trigger={
-          <AddDoor shape='tile' className='min-h-11 w-full md:min-h-8'>
+          <AddDoor shape='tile' className='min-h-11 w-full md:[@media(pointer:fine)]:min-h-8'>
             add
           </AddDoor>
         }
@@ -595,7 +595,7 @@ export function AttachField({
               type='button'
               variant='underline'
               size='xs'
-              className='min-h-11 self-start md:min-h-0'
+              className='min-h-11 self-start md:[@media(pointer:fine)]:min-h-0'
               onClick={() => setStep(null)}
             >
               other type

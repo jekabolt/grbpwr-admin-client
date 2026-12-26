@@ -90,7 +90,7 @@ export function DescriptionHistory({
               aria-current={i === index || undefined}
               title={stamp(v.at)}
               className={cn(
-                'flex min-h-11 w-full min-w-0 items-center justify-between gap-2 border-l-2 px-2 text-left sm:min-h-8',
+                'flex min-h-11 w-full min-w-0 items-center justify-between gap-2 border-l-2 px-2 text-left sm:[@media(pointer:fine)]:min-h-8',
                 i === index
                   ? 'border-textColor text-textColor'
                   : 'border-transparent text-labelColor hover:text-textColor',
@@ -116,7 +116,7 @@ export function DescriptionHistory({
               type='button'
               variant='underline'
               size='xs'
-              className='min-h-11 sm:min-h-0'
+              className='min-h-11 sm:[@media(pointer:fine)]:min-h-0'
               disabled={restoring}
               onClick={restore}
             >

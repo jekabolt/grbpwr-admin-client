@@ -106,7 +106,7 @@ const NO_ANNOTATIONS: TaskMediaAnnotations[] = [];
 
 /** The «⋯» menu's rows: one footprint, a hairline between, the last one bare. */
 const MENU_ITEM =
-  'flex min-h-11 w-full items-center border-b border-hairline px-1 text-left text-control uppercase tracking-label hover:bg-bgSecondary sm:min-h-8';
+  'flex min-h-11 w-full items-center border-b border-hairline px-1 text-left text-control uppercase tracking-label hover:bg-bgSecondary sm:[@media(pointer:fine)]:min-h-8';
 /** The chips under the title: every property, one size and one type (11px caps), Select or not. */
 const CHIP =
   'min-h-11 w-auto gap-3 px-2.5 text-control uppercase leading-none tracking-label sm:[@media(pointer:fine)]:min-h-8';
@@ -476,7 +476,10 @@ export function TaskDetail() {
         <Text size='micro' variant='label'>
           It may have been deleted, or the link is wrong.
         </Text>
-        <BackLink className='inline-flex min-h-11 items-center sm:min-h-0' to={ROUTES.tasks}>
+        <BackLink
+          className='inline-flex min-h-11 items-center sm:[@media(pointer:fine)]:min-h-0'
+          to={ROUTES.tasks}
+        >
           board
         </BackLink>
       </Centered>
@@ -624,7 +627,7 @@ export function TaskDetail() {
         className={
           chip
             ? cn(CHIP_BOX, 'shrink-0 text-labelColor hover:text-textColor')
-            : 'min-h-11 shrink-0 self-center text-labelColor hover:text-textColor sm:min-h-0'
+            : 'min-h-11 shrink-0 self-center text-labelColor hover:text-textColor sm:[@media(pointer:fine)]:min-h-0'
         }
       >
         + me
@@ -656,7 +659,10 @@ export function TaskDetail() {
       {/* ── 1. Верхняя полоса: дорога назад и меню действий ─────────────────────────────── */}
       <div className='flex items-center justify-between gap-3 border-b border-borderColor'>
         <span className='flex min-w-0 items-center gap-3'>
-          <BackLink className='inline-flex min-h-11 items-center sm:min-h-8' to={ROUTES.tasks}>
+          <BackLink
+            className='inline-flex min-h-11 items-center sm:[@media(pointer:fine)]:min-h-8'
+            to={ROUTES.tasks}
+          >
             {boardNameOf(boards, task.boardId) || 'tasks'}
           </BackLink>
           {task.ticker && (
@@ -680,7 +686,7 @@ export function TaskDetail() {
             triggerProps={{
               'aria-label': 'task actions',
               className:
-                'flex min-h-11 min-w-11 items-center justify-center text-stat font-bold sm:min-h-8 sm:min-w-8',
+                'flex min-h-11 min-w-11 items-center justify-center text-stat font-bold sm:[@media(pointer:fine)]:min-h-8 sm:[@media(pointer:fine)]:min-w-8',
             }}
             openElement={<span aria-hidden>⋯</span>}
           >
@@ -928,7 +934,7 @@ export function TaskDetail() {
                       // Шрифт, кегль и регистр одни во всех состояниях (владелец 18.12): вариант `default`
                       // приносил свой кегль и раздувал слово — открытая история снимает только черту.
                       className={cn(
-                        'min-h-11 sm:min-h-0',
+                        'min-h-11 sm:[@media(pointer:fine)]:min-h-0',
                         descriptionMode === 'history' && 'no-underline!',
                       )}
                       aria-pressed={descriptionMode === 'history'}
@@ -945,7 +951,7 @@ export function TaskDetail() {
                       type='button'
                       variant='underline'
                       size='xs'
-                      className='min-h-11 sm:min-h-0'
+                      className='min-h-11 sm:[@media(pointer:fine)]:min-h-0'
                       aria-label='edit description'
                       onClick={() => {
                         setDescriptionMode('text');

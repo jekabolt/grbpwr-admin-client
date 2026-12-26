@@ -89,7 +89,7 @@ function TaskRow({
         <Link
           to={to ?? `/tasks/${id}`}
           className={cn(
-            'inline-flex min-h-11 min-w-0 items-center underline underline-offset-2 sm:min-h-0 sm:truncate',
+            'inline-flex min-h-11 min-w-0 items-center underline underline-offset-2 sm:[@media(pointer:fine)]:min-h-0 sm:truncate',
             done && 'text-labelColor',
           )}
           title={title}
@@ -215,7 +215,7 @@ export function ParentPicker({ task, onDone }: { task: Task; onDone: () => void 
         type='button'
         variant='underline'
         size='xs'
-        className='min-h-11 sm:min-h-0'
+        className='min-h-11 sm:[@media(pointer:fine)]:min-h-0'
         onClick={onDone}
       >
         cancel

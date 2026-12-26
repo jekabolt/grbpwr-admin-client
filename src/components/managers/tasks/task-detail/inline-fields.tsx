@@ -448,7 +448,7 @@ export function DueField({
   return (
     <div
       className={cn(
-        'flex min-h-11 items-center gap-2 border border-borderColor bg-bgColor px-2.5 text-control uppercase leading-none tracking-label sm:min-h-8',
+        'flex min-h-11 items-center gap-2 border border-borderColor bg-bgColor px-2.5 text-control uppercase leading-none tracking-label sm:[@media(pointer:fine)]:min-h-8',
         overdue && 'border-error text-error',
       )}
     >

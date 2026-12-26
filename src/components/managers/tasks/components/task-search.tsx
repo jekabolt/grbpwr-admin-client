@@ -130,7 +130,7 @@ function ResultRow({
       onClick={() => onOpen(task)}
       className={cn(
         'flex w-full flex-wrap items-start gap-x-2.5 gap-y-1 border-b border-hairline bg-bgColor px-4 py-2.5 text-left last:border-b-0 hover:bg-pageBg sm:flex-nowrap sm:px-2.5 sm:py-2',
-        'min-h-11 sm:min-h-0',
+        'min-h-11 sm:[@media(pointer:fine)]:min-h-0',
       )}
     >
       <Text

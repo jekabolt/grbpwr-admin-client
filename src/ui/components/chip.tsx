@@ -5,7 +5,7 @@ import { Close } from './close';
 import { HEADER_TEXT } from './section-header';
 
 const CHIP_PRESS =
-  'press:translate-y-px ' +
+  'select-none press:translate-y-px ' +
   'press:border-textColor ' +
   'press:bg-textColor ' +
   'press:text-bgColor';

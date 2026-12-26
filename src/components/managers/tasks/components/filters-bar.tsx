@@ -41,8 +41,8 @@ import { isBlocked } from '../utils/relations';
  * по зажжённому.
  */
 
-/** Phone tap target: 44px tall below sm, desktop density from sm. */
-export const TAP = 'min-h-11 shrink-0 sm:min-h-0';
+/** Keep 44px targets on touch screens, including landscape tablets. */
+export const TAP = 'min-h-11 shrink-0 sm:[@media(pointer:fine)]:min-h-0';
 const filterTap = 'min-h-11 shrink-0 sm:[@media(pointer:fine)]:min-h-8';
 
 export interface TaskFilters {
@@ -227,7 +227,7 @@ export function assigneePiles(
   return [...withUnassigned, { name: keep, count: 0 }];
 }
 
-const filterChip = 'min-h-11 justify-center px-1 sm:min-h-8';
+const filterChip = 'min-h-11 justify-center px-1 sm:[@media(pointer:fine)]:min-h-8';
 const filterLabel = 'mb-2 border-0 pb-0';
 
 function AssigneeFilter({
@@ -293,7 +293,7 @@ function AssigneeFilter({
             aria-label={`${tag} ${count}`}
             onClick={() => choose(name)}
             className={cn(
-              'flex min-h-11 w-full min-w-0 items-center gap-2.5 px-2 py-1 text-left sm:min-h-8',
+              'flex min-h-11 w-full min-w-0 items-center gap-2.5 px-2 py-1 text-left sm:[@media(pointer:fine)]:min-h-8',
               active ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg focus-visible:bg-pageBg',
             )}
           >
