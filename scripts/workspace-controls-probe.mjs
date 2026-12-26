@@ -58,7 +58,11 @@ const { outputFiles } = await build({
       if(mode==='block-draft')return <BlockEditorDialog editingUid="1" index={0} block={{type:'text',translations:[{body:'draft'}]}} typeLabel="text" isNew open onOpenChange={setOpen}>draft</BlockEditorDialog>;
       return <ConfirmationModal title={'X'.repeat(300)} footerHint={'Keep this reason visible. '.repeat(5)} open onOpenChange={setOpen}
         confirmLabel="save changes" confirmLoading={busy} closeOnConfirm={false} onConfirm={()=>{window.saves=(window.saves||0)+1;setBusy(true)}}>
-        <div style={{height:1600}}>scroll this form</div>
+        <div style={{height:1600}}>
+          <select aria-label="native select"><option>tech card</option></select>
+          <select aria-label="list box" size={5}><option>tech card</option></select>
+          scroll this form
+        </div>
       </ConfirmationModal>;
     }
     const noop=()=>{};
@@ -196,7 +200,7 @@ for (const engine of [webkit, chromium]) {
       [320, true],
       [1280, false],
     ]) {
-      const p = await browser.newPage({ viewport: { width, height: 900 }, hasTouch });
+      const p = await browser.newPage({ viewport: { width, height: 900 }, hasTouch, isMobile: hasTouch });
       const errors = [];
       p.on('pageerror', (err) => {
         errors.push(err.message);
@@ -571,6 +575,9 @@ for (const engine of [webkit, chromium]) {
       await p.evaluate(() => window.show('busy-dialog'));
       const save = modal.getByRole('button',{name:/^save changes$/i});
       await save.waitFor();
+      const selectHeight = (await modal.getByLabel('native select').boundingBox()).height;
+      assert.equal(selectHeight, hasTouch ? 44 : 32);
+      assert.ok((await modal.getByLabel('list box').boundingBox()).height > selectHeight);
       const rect = await save.boundingBox();
       const outside = await modal.evaluate(e=>e.scrollWidth>e.clientWidth+1 || e.getBoundingClientRect().bottom>innerHeight+1);
       assert.ok(!outside);

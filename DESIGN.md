@@ -446,8 +446,9 @@ right edge.
   6 px vertical padding. Stack fields with a 10 px gap and labels with a 4 px gap.
   Use 8 px between adjacent commands. Let the body scroll inside 90dvh.
 - Keep footer buttons at least 32 px tall for a mouse and 44 px for touch. Apply the same
-  minimum to standalone fields. Preserve the layout of tables and editing grids. Place an
-  explanation for a disabled action in the footer where it can wrap.
+  minimum to standalone fields. The shell sets an explicit height on native single-line
+  selects for WebKit. Preserve the natural height of multi-row lists and the layout of
+  tables and editing grids. Place an explanation for a disabled action in the footer where it can wrap.
 - Pass `confirmLoading` during submission. Use `closeOnConfirm={false}` for validation or
   asynchronous saves and dismiss on success. Use `hideActions` for read-only content.
   Preserve focus with the original trigger. Guard uncommitted drafts on outside taps.
