@@ -87,7 +87,7 @@ export function UiKitPage() {
   const empty = tokens.length === 0 && groups.length === 0;
 
   return (
-    <div className='min-h-screen bg-pageBg p-gutter'>
+    <div className='min-h-screen bg-pageBg p-2.5 sm:p-gutter'>
       <SectionStack>
         <div className='flex flex-wrap items-center justify-between gap-block'>
           <Text component='h1' size='large' variant='uppercase' tracking='section'>
@@ -96,6 +96,7 @@ export function UiKitPage() {
           <div className='flex flex-wrap items-center gap-2'>
             <Input
               name='ui-kit-find'
+              inputMode='search'
               value={query}
               placeholder='find'
               aria-label='find'
@@ -112,7 +113,10 @@ export function UiKitPage() {
 
         <SideRailLayout
           rail={
-            <SideRail width={200} className='sticky top-0 max-h-screen overflow-y-auto'>
+            <SideRail
+              width={200}
+              className='max-h-44 w-full overflow-y-auto overscroll-contain lg:sticky lg:top-0 lg:max-h-dvh lg:w-auto [@media(pointer:coarse)]:[&_button]:min-h-11'
+            >
               {tokens.length > 0 && (
                 <>
                   <SideRailGroup flush>tokens</SideRailGroup>
