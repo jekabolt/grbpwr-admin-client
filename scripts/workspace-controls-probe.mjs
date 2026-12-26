@@ -27,6 +27,22 @@ const { outputFiles } = await build({
     import {LibraryToolbar} from 'components/managers/library/browser/library-toolbar';
     import {EMPTY_FILTER} from 'components/managers/library/api/types';
     import {TaskSearchField} from 'components/managers/tasks/components/task-search';
+    import {ToolDock} from 'components/managers/whiteboards/editor/tool-dock';
+    import {InsertMenu} from 'components/managers/whiteboards/editor/insert-menu';
+    import {BoardMenu} from 'components/managers/whiteboards/editor/board-menu';
+    function BoardControls(){
+      const [tool,choose]=useState('select');
+      const [menu,open]=useState(false);
+      const [style,update]=useState({marker:{stroke:'#000',strokeWidth:3},highlighter:{stroke:'#fff',strokeWidth:4},tape:'Grid',sticky:'Blue',shape:'Rectangle',shapeFill:'#fff',stamp:'👍'});
+      return <div className='figjam relative h-dvh'>
+        <Button size="sm" onClick={()=>open(true)}>Open board menu</Button>
+        {menu&&<BoardMenu label="Board" at={{x:innerWidth-24,y:innerHeight-32}} close={()=>open(false)}
+          items={[{label:'View',items:[{label:'Fit board',run:noop}]}]}/>}
+        <ToolDock tool={tool} writable onTool={choose} style={style} setStyle={patch=>update({...style,...patch})} author="Editor" onActions={noop} onEmoji={noop}>
+          <InsertMenu writable mindmap={noop} code={noop} timer={noop} media={noop} library={noop} link={noop}/>
+        </ToolDock>
+      </div>
+    }
     function TaskSearch(){
       const [query,setQuery]=useState('');
       return <TaskSearchField value={query} onChange={setQuery} onClear={()=>setQuery('')}/>;
@@ -136,6 +152,7 @@ const { outputFiles } = await build({
           <ShirtMannequinSettingsMenu settings={defaultStageSettings} update={noop} showBody onShowBody={noop}/></>}
         /></div>:typeof mode==='number'?<Photos key={mode} count={mode}/>:
         ['csv','block-draft','busy-dialog'].includes(mode)?<DialogCase key={mode} mode={mode}/>:
+        mode==='whiteboard'?<BoardControls/>:
         mode==='command-sizes'?<div className="p-stack">
           <div className="flex flex-wrap gap-1" data-compact="">
             {['main','secondary','underline','default'].map(v=><Button variant={v} size="xs" key={v}>A</Button>)}
@@ -301,6 +318,46 @@ for (const engine of [webkit, chromium]) {
       await activate(group.getByText('Mannequin', { exact: true }));
       await p.getByText('Edit pose', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
+      if (hasTouch) {
+        await p.addStyleTag({ path: 'src/components/managers/whiteboards/figjam.css' });
+        await p.evaluate(() => window.show('whiteboard'));
+        const tools = p.getByRole('toolbar', { name: 'Tools', exact: true });
+        await tools.waitFor();
+        const checkButtons = async (container) => {
+          const misses = await container.locator('button:visible').evaluateAll((nodes) =>
+            nodes.flatMap((node) => {
+              const b = node.getBoundingClientRect();
+              const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+              return b.width >= 44 &&
+                b.height >= 44 &&
+                b.left >= 0 &&
+                b.right <= innerWidth + 1 &&
+                node.contains(top)
+                ? []
+                : [[node.getAttribute('aria-label'), b.width, b.height, b.x, b.y]];
+            }),
+          );
+          assert.deepEqual(misses, []);
+        };
+        await checkButtons(tools);
+        for (const target of ['Marker', 'Sticky note', 'Shapes and connectors']) {
+          await activate(tools.getByRole('button', { name: target, exact: true }));
+          await tools.locator('[role=toolbar]').waitFor();
+          await checkButtons(tools);
+        }
+        await activate(tools.getByRole('button', { name: 'Select', exact: true }));
+        await activate(tools.getByRole('button', { name: 'More', exact: true }));
+        const more = p.getByRole('dialog', { name: 'More' });
+        await more.waitFor();
+        await checkButtons(more);
+        await activate(tools.getByRole('button', { name: 'More', exact: true }));
+        await activate(p.getByText('Open board menu'));
+        await activate(p.getByRole('menuitem', { name: 'View' }));
+        await checkButtons(p.getByRole('menu'));
+        await activate(p.getByRole('menuitem', { name: 'Back' }));
+        await p.getByRole('menuitem', { name: 'View' }).waitFor();
+        await p.keyboard.press('Escape');
+      }
       await p.evaluate(() => window.show('command-sizes'));
       const compact = p.locator('[data-compact] button');
       await compact.first().waitFor();

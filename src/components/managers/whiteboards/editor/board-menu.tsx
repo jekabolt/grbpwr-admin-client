@@ -4,7 +4,7 @@ import { Button } from 'ui';
 import { cn } from 'lib/utility';
 import type { Point } from '../model/camera';
 
-// FigJam's dark menus (right-click and the main menu): 1E1E1E, radius 13, rows 24 high with the
+// FigJam's dark menus (right-click and the main menu): 1E1E1E, radius 13, compact rows with the
 // key in grey on the right, groups split by a hairline, a › row opens its submenu beside it.
 // Rendered into <body> so a menu opened from inside the board's foreignObject is not scaled or
 // clipped with it.
@@ -19,7 +19,7 @@ export type MenuItem = {
 export type MenuEntry = MenuItem | 'divider';
 
 const ROW =
-  'flex h-6 w-full items-center gap-2 rounded-(--fj-radius-small) px-2 text-left text-(--fj-surface) hover:bg-(--fj-select) focus-visible:bg-(--fj-select) focus-visible:outline-0 press:translate-y-0 press:bg-(--fj-select) press:text-(--fj-surface) disabled:opacity-40 disabled:hover:bg-transparent';
+  'ui-hit flex min-h-6 w-full items-center gap-2 rounded-(--fj-radius-small) px-2 text-left text-(--fj-surface) hover:bg-(--fj-select) focus-visible:bg-(--fj-select) focus-visible:outline-0 press:translate-y-0 press:bg-(--fj-select) press:text-(--fj-surface) disabled:opacity-40 disabled:hover:bg-transparent';
 const LIST =
   'figjam grid min-w-56 rounded-(--fj-radius) bg-(--fj-dark) p-2 text-small text-(--fj-surface) shadow-(--fj-elevation-dark)';
 
@@ -29,6 +29,7 @@ function MenuList({
   label,
   close,
   back,
+  drill,
   className,
 }: {
   items: MenuEntry[];
@@ -36,6 +37,7 @@ function MenuList({
   close: () => void;
   /** Closes this level only: ← in a submenu returns to its row. */
   back?: () => void;
+  drill?: (item: MenuItem) => void;
   className?: string;
 }) {
   const list = useRef<HTMLDivElement>(null);
@@ -49,6 +51,7 @@ function MenuList({
       list.current?.querySelectorAll<HTMLButtonElement>(':scope > div > button') ?? [],
     ).filter((b) => !b.disabled);
   function openSub(entry: MenuItem, row: HTMLElement) {
+    if (drill) return drill(entry);
     // A submenu that would run off the right edge opens to the left instead.
     setLeftward(row.getBoundingClientRect().right + 240 > window.innerWidth);
     setOpen(entry.label);
@@ -81,6 +84,13 @@ function MenuList({
       onKeyDown={key}
       onContextMenu={(e) => e.preventDefault()}
     >
+      {drill && back && (
+        <div>
+          <Button role='menuitem' onClick={back} className={ROW}>
+            <span aria-hidden>‹</span> Back
+          </Button>
+        </div>
+      )}
       {rows.map((entry, i) =>
         entry === 'divider' ? (
           <span key={i} aria-hidden className='my-1.5 h-px bg-(--fj-dark-line)' />
@@ -88,8 +98,11 @@ function MenuList({
           <div
             key={entry.label}
             className='relative'
-            onPointerEnter={(e) =>
-              entry.items && !entry.disabled ? openSub(entry, e.currentTarget) : setOpen(null)
+            onPointerEnter={
+              drill
+                ? undefined
+                : (e) =>
+                    entry.items && !entry.disabled ? openSub(entry, e.currentTarget) : setOpen(null)
             }
           >
             <Button
@@ -150,16 +163,29 @@ export function BoardMenu({
 }) {
   const menu = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState(at);
+  // A second floating panel can fall off a narrow screen. Touch users also need a way
+  // back from a submenu without hovering a different row.
+  const [path, setPath] = useState<string[]>([]);
+  const compact = window.matchMedia('(pointer: coarse), (max-width: 48rem)').matches;
+  const level = path.reduce<MenuEntry[]>((entries, name) => {
+    const next = entries.find((entry) => entry !== 'divider' && entry.label === name);
+    return next && next !== 'divider' && next.items ? next.items : entries;
+  }, items);
   // Keep the whole menu on screen: flip left or up when it would run past an edge.
   useLayoutEffect(() => {
-    const box = menu.current?.getBoundingClientRect();
-    if (!box) return;
-    setPlace({
-      x: Math.min(at.x, window.innerWidth - box.width - 8),
-      y: at.y + box.height > window.innerHeight - 8 ? Math.max(8, at.y - box.height) : at.y,
-    });
+    const position = () => {
+      const box = menu.current?.getBoundingClientRect();
+      if (!box) return;
+      setPlace({
+        x: Math.max(8, Math.min(at.x, window.innerWidth - box.width - 8)),
+        y: at.y + box.height > window.innerHeight - 8 ? Math.max(8, at.y - box.height) : at.y,
+      });
+    };
+    position();
+    window.addEventListener('resize', position);
     menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
-  }, [at]);
+    return () => window.removeEventListener('resize', position);
+  }, [at, path]);
   useEffect(() => {
     const away = (e: PointerEvent) => {
       if (!menu.current?.contains(e.target as Node)) close();
@@ -169,7 +195,19 @@ export function BoardMenu({
   }, [close]);
   return createPortal(
     <div ref={menu} className='fixed z-50' style={{ left: place.x, top: place.y }}>
-      <MenuList items={items} label={label} close={close} />
+      <MenuList
+        key={path.join('/')}
+        items={level}
+        label={path.at(-1) ?? label}
+        close={close}
+        className={
+          compact
+            ? 'max-h-[calc(100dvh-1rem)] max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain'
+            : undefined
+        }
+        drill={compact ? (entry) => setPath((prev) => [...prev, entry.label]) : undefined}
+        back={path.length ? () => setPath((prev) => prev.slice(0, -1)) : undefined}
+      />
     </div>,
     document.body,
   );
