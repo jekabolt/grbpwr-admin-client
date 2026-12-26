@@ -2278,8 +2278,8 @@ export function ConstructionDraft({
                   : 'no bom slot is removed'}
               </Text>
             </ConfirmationModal>
-            <button
-              type='button'
+            <Button
+              variant='surface'
               aria-expanded={logOpen}
               aria-controls='mb-draft-log'
               onClick={() => setLogOpen((v) => !v)}
@@ -2296,7 +2296,7 @@ export function ConstructionDraft({
                 written {writtenCount} · dismissed {dismissed.length} · hints {missing.length}
               </Text>
               <FoldCaret open={logOpen} className='ml-0 text-labelColor' />
-            </button>
+            </Button>
             {logOpen && (
               <div id='mb-draft-log'>
                 <GroupLabel className={GROUP_GAP}>written</GroupLabel>

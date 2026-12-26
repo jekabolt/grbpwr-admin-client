@@ -470,8 +470,8 @@ function FactValue({
     );
   }
   return (
-    <button
-      type='button'
+    <Button
+      variant='underline'
       aria-label={label}
       title={label}
       data-c19-facts-edit='edit'
@@ -480,12 +480,12 @@ function FactValue({
         if (e.detail > 1) return;
         onEdit();
       }}
-      className='block w-fit max-w-full cursor-pointer text-left underline decoration-borderColor decoration-dotted underline-offset-4 outline-none hover:decoration-textColor'
+      className='block w-fit max-w-full text-left decoration-borderColor decoration-dotted underline-offset-4 outline-none hover:decoration-textColor'
     >
       <Text component='span' className={cn('block', className)} data-c19-fact={fact}>
         {children}
       </Text>
-    </button>
+    </Button>
   );
 }
 

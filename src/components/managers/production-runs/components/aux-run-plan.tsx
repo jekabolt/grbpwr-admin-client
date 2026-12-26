@@ -9,7 +9,7 @@ import { ROUTES } from 'constants/routes';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, Pill, Text, useDoneFlash } from 'ui';
+import { Input, Button, Pill, Text, useDoneFlash } from 'ui';
 import { ulid } from 'utils/ulid';
 import { FailNote, isRefusal, notifyFailure } from './feedback';
 import { updateRunErrorMessage, useUpdateRunSection } from './useProductionRuns';
@@ -343,7 +343,7 @@ function VariantRunPlan({
                   {r.defectQty ? ` · defect ${r.defectQty}` : ''}
                 </Text>
               ) : null}
-              <input
+              <Input
                 className={input}
                 inputMode='numeric'
                 aria-label={`planned quantity ${r.colorCode || r.variantId}`}
@@ -512,7 +512,7 @@ function SingleOutputRunPlan({
       <div className='flex flex-wrap items-end gap-3'>
         <label className='flex flex-col gap-1'>
           <Text size='small'>planned quantity{unit ? ` (${unit})` : ''}</Text>
-          <input
+          <Input
             className={input}
             inputMode='numeric'
             value={qty}

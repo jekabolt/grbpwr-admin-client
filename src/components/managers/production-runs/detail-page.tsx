@@ -19,6 +19,7 @@ import { adminService } from 'api/api';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
+  Textarea,
   BackLink,
   Button,
   CalloutBox,
@@ -1054,8 +1055,8 @@ export function ProductionRunDetail() {
             will roll back to the tech card's estimate. issued materials are NOT returned
             automatically.
           </Text>
-          <textarea
-            className='w-full border border-borderColor bg-bgColor p-2 text-textBaseSize outline-none'
+          <Textarea
+            autoGrow={false}
             rows={3}
             placeholder='reason for the reversal (required)'
             value={reverseReason}

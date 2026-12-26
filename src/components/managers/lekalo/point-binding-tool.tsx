@@ -6,7 +6,7 @@ import {
   type ChangeEvent,
   type PointerEvent,
 } from 'react';
-import { Button, Input } from 'ui';
+import { Select, Button, Input } from 'ui';
 import { pathOf, project } from 'lib/grade-map/geom';
 import { assertInternalGeometry } from './internal-drawing';
 import { hitTestAddPoint, pointOnAddPointSpan, type CanvasBoundary } from './add-point-tool';
@@ -409,8 +409,7 @@ export function usePointBindingTool({
     }
   }
 
-  const field =
-    'min-h-8 min-w-0 max-w-full border border-borderColor bg-bgColor px-1 focus-visible:[outline:2px_solid_var(--color-highlightColor)]!';
+  const field = 'max-w-full focus-visible:[outline:2px_solid_var(--color-highlightColor)]!';
   const originalPoint = mark && patternMarkControls(fixture, mark).points[draft?.index ?? 0];
   const controls = draft && (
     <form
@@ -436,7 +435,8 @@ export function usePointBindingTool({
         <div className='grid grid-cols-2 gap-1.5'>
           <label className='grid gap-0.5'>
             Pattern piece
-            <select
+            <Select
+              native
               ref={pieceInput}
               className={field}
               value={draft.pieceId}
@@ -451,11 +451,12 @@ export function usePointBindingTool({
                   {pieceLabels.get(pieceId) ?? pieceId}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className='grid gap-0.5'>
             Target
-            <select
+            <Select
+              native
               className={field}
               value={draft.markId ?? ''}
               onChange={(event) =>
@@ -471,14 +472,15 @@ export function usePointBindingTool({
                   {labelForMark(target, index)}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         </div>
         {mark && mark.points.length > 1 && (
           <div className='grid grid-cols-2 gap-1.5'>
             <label className='grid gap-0.5'>
               Control point
-              <select
+              <Select
+                native
                 className={field}
                 value={draft.index}
                 onChange={(event) => {
@@ -496,25 +498,27 @@ export function usePointBindingTool({
                     Point {index + 1}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label className='grid gap-0.5'>
               Move
-              <select
+              <Select
+                native
                 className={field}
                 value={draft.translate ? 'shape' : 'point'}
                 onChange={(event) => change({ translate: event.currentTarget.value === 'shape' })}
               >
                 <option value='point'>This point</option>
                 <option value='shape'>Whole shape</option>
-              </select>
+              </Select>
             </label>
           </div>
         )}
         <div className='grid gap-1'>
           <label className='grid gap-0.5'>
             Reference line
-            <select
+            <Select
+              native
               className={field}
               value={knownReference ?? ''}
               onChange={(event) =>
@@ -534,7 +538,7 @@ export function usePointBindingTool({
                   {label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <Button
             type='button'
@@ -553,7 +557,8 @@ export function usePointBindingTool({
         <div className='grid grid-cols-2 gap-1.5'>
           <label className='grid gap-0.5'>
             Along reference
-            <select
+            <Select
+              native
               className={field}
               value={draft.stationUnit}
               onChange={(event) => {
@@ -578,7 +583,7 @@ export function usePointBindingTool({
             >
               <option value='ratio'>Along line (%)</option>
               <option value='mm'>From start (mm)</option>
-            </select>
+            </Select>
           </label>
           <label className='grid gap-0.5'>
             {draft.stationUnit === 'ratio' ? 'Position (%)' : 'Distance (mm)'}

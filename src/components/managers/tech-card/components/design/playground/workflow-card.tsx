@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Text } from 'ui';
+import { Button, Text } from 'ui';
 
 import type { WorkflowDef } from './registry/types';
 import { WorkflowGlyph } from './workflow-glyph';
@@ -52,8 +52,8 @@ export function WorkflowCard({
             {def.blurb}
           </Text>
         </span>
-        <button
-          type='button'
+        <Button
+          variant='surface'
           onClick={onBack}
           disabled={backDisabled}
           aria-label={backWords}
@@ -74,7 +74,7 @@ export function WorkflowCard({
           >
             <path d='M2.5 2.5v11M6 8h7.5M10.5 5l3 3-3 3' />
           </svg>
-        </button>
+        </Button>
       </div>
     </div>
   );

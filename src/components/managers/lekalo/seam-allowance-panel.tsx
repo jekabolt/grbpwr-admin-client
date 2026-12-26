@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CornerFoldReview } from './corner-fold-review';
-import { Button, Close, Text } from 'ui';
+import { Input, Select, Button, Close, Text } from 'ui';
 import { CanvasBottomPanel, canvasPanelBodyClass, canvasPanelHeaderClass } from './canvas-bottom-panel';
 import { FitPatternIcon } from './finishing-review';
 import type { ShirtPoint } from './fixture';
@@ -30,7 +30,7 @@ function WidthField({ label, mm, onWidth }: { label: string; mm: number; onWidth
   return (
     <label className='grid min-w-0 gap-1 text-micro'>
       {label} (mm)
-      <input className={controlClass + ' tabular-nums'} type='number' min={0} max={100} step='any' required
+      <Input className={controlClass + ' tabular-nums'} type='number' min={0} max={100} step='any' required
         value={text ?? mm}
         onBlur={(event) => {
           if (event.currentTarget.validity.valid) setText(undefined);
@@ -130,12 +130,12 @@ export function ShirtSeamAllowancePanel({
             <div className='flex shrink-0 items-end gap-2 px-4 pt-2'>
               <label className='grid min-w-0 flex-1 gap-1 text-micro'>
                 Pattern piece
-                <select className={controlClass} value={pieceId} disabled={dirty}
+                <Select native className={controlClass} value={pieceId} disabled={dirty}
                   title={dirty ? 'Apply or cancel changes before choosing another piece' : undefined}
                   onChange={(event) => onPiece(event.currentTarget.value)}>
                   <option value=''>Select a piece</option>
                   {pieces.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-                </select>
+                </Select>
               </label>
               <Button type='button' size='xs' variant='secondary' aria-label='Fit piece' title='Fit piece'
                 className='grid! size-7 shrink-0 place-items-center p-0!' onClick={onFit}><FitPatternIcon /></Button>

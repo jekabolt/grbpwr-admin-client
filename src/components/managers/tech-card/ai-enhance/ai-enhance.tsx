@@ -568,9 +568,9 @@ export function AiEnhance({
             className='flex flex-col'
           >
             {ENHANCE_MODES.map((m) => (
-              <button
+              <Button
+                variant='surface'
                 key={m.mode}
-                type='button'
                 onClick={() => run(m.mode)}
                 className='flex w-full items-baseline gap-2 px-2 py-1.5 text-left hover:bg-pageBg'
               >
@@ -578,7 +578,7 @@ export function AiEnhance({
                   {m.label}
                 </span>
                 <span className='text-micro text-labelColor'>· {m.hint}</span>
-              </button>
+              </Button>
             ))}
           </div>
         </GenericPopover>

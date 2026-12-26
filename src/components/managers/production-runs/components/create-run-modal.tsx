@@ -16,7 +16,18 @@ import { findInDictionary } from 'lib/features/findInDictionary';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Button, CalloutBox, ConfirmationModal, GroupLabel, Pill, Text } from 'ui';
+import {
+  CheckboxCommon,
+  Input,
+  Select,
+  Textarea,
+  Button,
+  CalloutBox,
+  ConfirmationModal,
+  GroupLabel,
+  Pill,
+  Text,
+} from 'ui';
 import { extractFieldViolations } from 'utils/field-errors';
 import { decimalToInput, inputToDecimal, sanitizeDecimal } from 'utils/decimal';
 import { ulid } from 'utils/ulid';
@@ -49,8 +60,6 @@ import { useRunReadiness, useSaveProductionRun } from './useProductionRuns';
 // значит пересъёмку нормы между открытием модалки и отправкой клиент обнаружить не может в принципе.
 // Поэтому отказ create разбирается здесь как ПЕРВОКЛАССНЫЙ результат, а не как «неожиданная ошибка».
 
-const cell =
-  'min-h-8 w-full min-w-0 [@media(pointer:coarse)]:min-h-11 border border-borderColor bg-bgColor px-2 py-1.5 text-textBaseSize';
 const dateToIso = (d: string) => (d ? new Date(`${d}T00:00:00Z`).toISOString() : undefined);
 
 type Draft = {
@@ -417,8 +426,8 @@ export function CreateRunModal({
         <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
           <label className='flex flex-col gap-1'>
             <Text size='small'>tech card *</Text>
-            <select
-              className={cell}
+            <Select
+              native
               value={d.techCardId || 0}
               onChange={(e) => {
                 set({ techCardId: Number(e.target.value) || 0, releaseId: 0 });
@@ -434,13 +443,13 @@ export function CreateRunModal({
                   TC-{t.id} · {t.styleNumber || t.name || 'untitled'}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <div className='flex flex-col gap-1'>
             <label className='flex flex-col gap-1'>
               <Text size='small'>release (optional — the plan comes from the snapshot)</Text>
-              <select
-                className={cell}
+              <Select
+                native
                 value={d.releaseId || 0}
                 onChange={(e) => set({ releaseId: Number(e.target.value) || 0 })}
               >
@@ -453,7 +462,7 @@ export function CreateRunModal({
                       : ''}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             {/* Строка гейта про релиз — ЗДЕСЬ, у контрола, который её гасит. «Последняя версия
                     карточки» остаётся законным выбором: релиз создаётся побочным эффектом перевода
@@ -513,8 +522,7 @@ export function CreateRunModal({
                   return (
                     <div key={c.id} className='border-b border-hairline py-1'>
                       <label className='flex flex-wrap items-center gap-2'>
-                        <input
-                          type='checkbox'
+                        <CheckboxCommon
                           checked={isSelected}
                           disabled={lockedOut}
                           aria-disabled={lockedOut}
@@ -596,7 +604,7 @@ export function CreateRunModal({
                           <td className='border border-hairline px-2 py-1'>{colorwayLabel(cw)}</td>
                           {sizeIds.map((s) => (
                             <td key={s} className='border border-hairline px-2 py-1 text-right'>
-                              <input
+                              <Input
                                 className='w-14 border border-borderColor bg-bgColor px-1 text-right text-textBaseSize'
                                 inputMode='numeric'
                                 value={qty[runGridKey(cw, s)] ?? ''}
@@ -717,8 +725,8 @@ export function CreateRunModal({
         <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
           <label className='flex flex-col gap-1'>
             <Text size='small'>status</Text>
-            <select
-              className={cell}
+            <Select
+              native
               value={d.status}
               onChange={(e) => set({ status: e.target.value as common_ProductionRunStatus })}
             >
@@ -730,12 +738,11 @@ export function CreateRunModal({
                   {o.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className='flex flex-col gap-1'>
             <Text size='small'>planned start</Text>
-            <input
-              className={cell}
+            <Input
               type='date'
               value={d.plannedStartAt}
               onChange={(e) => set({ plannedStartAt: e.target.value })}
@@ -743,8 +750,7 @@ export function CreateRunModal({
           </label>
           <label className='flex flex-col gap-1'>
             <Text size='small'>promised</Text>
-            <input
-              className={cell}
+            <Input
               type='date'
               value={d.promisedAt}
               onChange={(e) => set({ promisedAt: e.target.value })}
@@ -752,8 +758,7 @@ export function CreateRunModal({
           </label>
           <label className='flex flex-col gap-1'>
             <Text size='small'>started</Text>
-            <input
-              className={cell}
+            <Input
               type='date'
               value={d.startedAt}
               onChange={(e) => set({ startedAt: e.target.value })}
@@ -764,8 +769,7 @@ export function CreateRunModal({
           </label>
           <label className='flex flex-col gap-1'>
             <Text size='small'>actual cutting %</Text>
-            <input
-              className={cell}
+            <Input
               inputMode='decimal'
               placeholder='e.g. 12.5'
               value={d.actualWastagePercent}
@@ -776,8 +780,8 @@ export function CreateRunModal({
             </Text>
           </label>
           <div className='flex flex-col gap-1 sm:col-span-2'>
-            <textarea
-              className={cell}
+            <Textarea
+              autoGrow={false}
               rows={2}
               value={d.notes}
               onChange={(e) => set({ notes: e.target.value })}

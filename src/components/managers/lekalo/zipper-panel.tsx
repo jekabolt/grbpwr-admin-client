@@ -1,8 +1,7 @@
 import { FinishMaterialField } from './catalog-picker';
 import { memo, useEffect, useMemo, useRef, useId, useState } from 'react';
 import { zipperHardwareParts, type ZipperHardware } from 'components/managers/lekalo/vendor/lib/cloth/material/zipper-hardware-v1';
-import { ChevronDownIcon, Input, Select, Text } from 'ui';
-import { ConfirmationModal } from 'components/managers/lekalo/vendor/ui/components/confirmation-modal';
+import { ConfirmationModal, ChevronDownIcon, Input, Select, Text } from 'ui';
 import { ptsAttr } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
 import type { ShirtFixture, ShirtSeam } from './fixture';
 import {

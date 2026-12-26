@@ -3,7 +3,7 @@
 // run may well be right to leave a region out (a label box, a page number), but it must be seen.
 import { createContext, useContext } from 'react';
 import type { SeedId, WizardStep } from 'lib/pattern-import/types';
-import { CalloutBox, Text } from 'ui';
+import { Button, CalloutBox, Text } from 'ui';
 import type { HeaderWarning } from 'ui';
 import type { ImportSessionApi } from '../use-import-session';
 
@@ -141,16 +141,16 @@ export function NotInFile({ api, className }: { api: ImportSessionApi; className
   if (!pieces.length && !sizes.length) return null;
   const busy = !!api.session.busy;
   const door = (key: string, text: string, to: WizardStep) => (
-    <button
+    <Button
+      variant='surface'
       key={key}
-      type='button'
       disabled={busy}
       title={`back to ${STEP_WORD[to] ?? to}`}
       onClick={() => void api.dispatch({ type: 'back', to })}
       className='text-left underline-offset-2 hover:underline focus-visible:underline disabled:no-underline'
     >
       {text}
-    </button>
+    </Button>
   );
   return (
     <CalloutBox tone='warning' className={className}>

@@ -1,3 +1,4 @@
+import { Button } from 'ui';
 import type { ReactNode } from 'react';
 
 type ToolOption<T extends string> = { value: T; label: string; keycap: string; icon: ReactNode };
@@ -23,9 +24,9 @@ export function FinishToolPicker<T extends string>({
       data-tool-picker-columns={columns}
     >
       {options.map((option) => (
-        <button
+        <Button
+          variant='surface'
           key={option.value}
-          type='button'
           data-finish-tool-option=''
           aria-pressed={option.value === value}
           aria-keyshortcuts={option.keycap}
@@ -48,7 +49,7 @@ export function FinishToolPicker<T extends string>({
           >
             {option.keycap}
           </kbd>
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -66,14 +67,14 @@ export function FinishToolMenuAction({
   onClick: () => void;
 }) {
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       onClick={onClick}
       className='flex min-h-8 w-full items-center border-t border-hairline bg-bgColor px-2
         text-left text-micro underline underline-offset-2 hover:bg-pageBg
         '
     >
       {children}
-    </button>
+    </Button>
   );
 }

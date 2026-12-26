@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button } from 'ui';
+import { CheckboxCommon, Button } from 'ui';
 import { FinishCategoryTabs } from './finish-category-tabs';
 import { canvasLength, type CanvasUnits } from './canvas-display';
 import { lacingRoutes } from './hardware';
@@ -169,8 +169,8 @@ export function FinishReview({
                 >
                   {issues.map((issue) => (
                     <div key={issue.id} role='listitem'>
-                      <button
-                        type='button'
+                      <Button
+                        variant='surface'
                         aria-pressed={issue.id === picked}
                         ref={issue.id === picked ? pickedRow : undefined}
                         className='grid min-h-9 w-full gap-0.5 px-2 py-1.5 text-left text-micro
@@ -182,7 +182,7 @@ export function FinishReview({
                       >
                         <span className='font-bold'>{issue.title}</span>
                         <span className='text-labelColor'>{issue.action}</span>
-                      </button>
+                      </Button>
                     </div>
                   ))}
                 </div>
@@ -216,12 +216,11 @@ export function FinishReview({
             ) : (
               groups.map(({ label, differenceMm, seams }) => (
                 <label key={label} className='flex min-h-8 items-center gap-2 text-micro'>
-                  <input
-                    type='checkbox'
+                  <CheckboxCommon
                     checked={!seams.length || checked.includes(label)}
                     disabled={!seams.length}
-                    onChange={(event) => {
-                      const next = event.target.checked;
+                    onChange={(nextChecked) => {
+                      const next = nextChecked;
                       setChecked((previous) =>
                         next ? [...previous, label] : previous.filter((item) => item !== label),
                       );

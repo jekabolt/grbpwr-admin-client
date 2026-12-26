@@ -18,6 +18,7 @@ import { notify } from 'lib/stores/store';
 import { cn } from 'lib/utility';
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CheckboxCommon,
   AddDoor,
   Arrow,
   Button,
@@ -375,8 +376,8 @@ export function ReceiveStockModal({
       <InvoiceDrop invoice={invoice} />
       {suppliers.length > 0 ? (
         <Field label='supplier'>
-          <select
-            className={cell}
+          <Select
+            native
             value={supplierId || 0}
             onChange={(e) => setSupplierId(Number(e.target.value) || 0)}
           >
@@ -386,12 +387,11 @@ export function ReceiveStockModal({
                 {s.name || `supplier #${s.id}`}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
       ) : null}
 
-      <input
-        className={cell}
+      <Input
         value={supplierDoc}
         onChange={(e) => setSupplierDoc(e.target.value)}
         placeholder='supplier doc'
@@ -429,7 +429,7 @@ export function ReceiveStockModal({
                   !canWriteCosting && 'col-span-2 sm:col-span-1',
                 )}
               >
-                <input
+                <Input
                   className='w-full min-w-0 bg-transparent outline-none'
                   inputMode='decimal'
                   placeholder='qty'
@@ -440,8 +440,7 @@ export function ReceiveStockModal({
                 <span className='text-labelColor'>{l.unit}</span>
               </label>
               {canWriteCosting ? (
-                <input
-                  className={cell}
+                <Input
                   inputMode='decimal'
                   placeholder='net / u'
                   aria-label={`net per unit · ${l.label}`}
@@ -451,8 +450,7 @@ export function ReceiveStockModal({
               ) : null}
             </div>
             {l.showLot ? (
-              <input
-                className={cell}
+              <Input
                 placeholder='lot / roll'
                 aria-label={`lot · ${l.label}`}
                 value={l.lot}
@@ -479,39 +477,33 @@ export function ReceiveStockModal({
         <>
           <div className='grid grid-cols-[1fr_auto] gap-2'>
             <Field label='delivery (net)'>
-              <input
-                className={cell}
+              <Input
                 inputMode='decimal'
                 value={delivery}
                 onChange={(e) => setDelivery(sanitizeDecimal(e.target.value))}
               />
             </Field>
             <Field label='currency'>
-              <select
-                className={cell}
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value)}
-              >
+              <Select native value={currency} onChange={(e) => setCurrency(e.target.value)}>
                 {EXPENSE_CURRENCIES.map((c) => (
                   <option key={c.value} value={c.value}>
                     {c.value}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Field>
           </div>
           <div className='grid grid-cols-[1fr_auto] gap-2'>
             <Field label='vat (eur)'>
-              <input
-                className={cell}
+              <Input
                 inputMode='decimal'
                 value={inputVat}
                 onChange={(e) => setInputVat(sanitizeDecimal(e.target.value))}
               />
             </Field>
             <Field label='vat regime'>
-              <select
-                className={cell}
+              <Select
+                native
                 value={inputVatRegime}
                 onChange={(e) => setInputVatRegime(e.target.value)}
               >
@@ -521,7 +513,7 @@ export function ReceiveStockModal({
                     {o.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Field>
           </div>
           {totals ? (
@@ -537,24 +529,13 @@ export function ReceiveStockModal({
         </>
       ) : null}
       <Field label='date'>
-        <input
-          className={cell}
-          type='date'
-          value={occurredAt}
-          onChange={(e) => setOccurredAt(e.target.value)}
-        />
+        <Input type='date' value={occurredAt} onChange={(e) => setOccurredAt(e.target.value)} />
       </Field>
       <Field label='expected'>
-        <input
-          className={cell}
-          type='date'
-          value={expectedAt}
-          onChange={(e) => setExpectedAt(e.target.value)}
-        />
+        <Input type='date' value={expectedAt} onChange={(e) => setExpectedAt(e.target.value)} />
       </Field>
 
-      <input
-        className={cell}
+      <Input
         value={comment}
         onChange={(e) => setComment(e.target.value)}
         placeholder='comment'
@@ -1419,8 +1400,7 @@ export function IssueStockModal({
         </Text>
       ) : null}
       <Field label={`quantity (${target.unit || 'unit'})`}>
-        <input
-          className={cell}
+        <Input
           inputMode='decimal'
           value={quantity}
           onChange={(e) => setQuantity(sanitizeDecimal(e.target.value))}
@@ -1438,7 +1418,7 @@ export function IssueStockModal({
         <div className='flex flex-col gap-2'>
           <div className='flex gap-3'>
             <label className='flex items-center gap-1'>
-              <input
+              <Input
                 type='radio'
                 checked={targetKind === 'run'}
                 onChange={() => setTargetKind('run')}
@@ -1446,7 +1426,7 @@ export function IssueStockModal({
               <Text size='small'>production run</Text>
             </label>
             <label className='flex items-center gap-1'>
-              <input
+              <Input
                 type='radio'
                 checked={targetKind === 'sample'}
                 onChange={() => setTargetKind('sample')}
@@ -1470,8 +1450,8 @@ export function IssueStockModal({
 
       {targetKind === 'run' && colorways && colorways.length > 0 ? (
         <Field label='colourway'>
-          <select
-            className={cell}
+          <Select
+            native
             value={productId || 0}
             onChange={(e) => setProductId(Number(e.target.value) || 0)}
           >
@@ -1481,27 +1461,22 @@ export function IssueStockModal({
                 {c.label}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
       ) : null}
 
       <label className='flex items-center gap-2'>
-        <input type='checkbox' checked={isReturn} onChange={(e) => setIsReturn(e.target.checked)} />
+        <CheckboxCommon checked={isReturn} onChange={(nextChecked) => setIsReturn(nextChecked)} />
         <Text size='small'>return</Text>
       </label>
       <Field label='date'>
-        <input
-          className={cell}
-          type='date'
-          value={occurredAt}
-          onChange={(e) => setOccurredAt(e.target.value)}
-        />
+        <Input type='date' value={occurredAt} onChange={(e) => setOccurredAt(e.target.value)} />
       </Field>
       {lots.length > 0 ? (
         <div className='flex flex-col gap-1'>
           <Field label='lot'>
-            <select
-              className={cell}
+            <Select
+              native
               value={lotId || 0}
               onChange={(e) => setLotId(Number(e.target.value) || 0)}
             >
@@ -1513,13 +1488,12 @@ export function IssueStockModal({
                   {target.unit ? ` ${target.unit}` : ''}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
         </div>
       ) : null}
 
-      <input
-        className={cell}
+      <Input
         value={comment}
         onChange={(e) => setComment(e.target.value)}
         placeholder='comment'
@@ -1638,8 +1612,8 @@ export function AdjustStockModal({
         </Text>
       ) : null}
       <Field label='mode'>
-        <select
-          className={cell}
+        <Select
+          native
           value={mode}
           onChange={(e) => {
             setMode(e.target.value as 'set' | 'adjust' | 'writeoff');
@@ -1651,7 +1625,7 @@ export function AdjustStockModal({
               {o.label}
             </option>
           ))}
-        </select>
+        </Select>
       </Field>
       <Field
         label={
@@ -1662,28 +1636,22 @@ export function AdjustStockModal({
               : `delta ± (${target.unit || 'unit'})`
         }
       >
-        <input
-          className={cell}
-          inputMode='decimal'
-          value={quantity}
-          onChange={(e) => onQtyChange(e.target.value)}
-        />
+        <Input inputMode='decimal' value={quantity} onChange={(e) => onQtyChange(e.target.value)} />
       </Field>
       {overStock ? (
         <Text size='small'>! exceeds stock by {(removed - onHandNum).toFixed(2)}</Text>
       ) : null}
       <Field label='reason'>
-        <select className={cell} value={reason} onChange={(e) => setReason(e.target.value)}>
+        <Select native value={reason} onChange={(e) => setReason(e.target.value)}>
           {adjustReasonOptions.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
             </option>
           ))}
-        </select>
+        </Select>
       </Field>
 
-      <input
-        className={cell}
+      <Input
         value={comment}
         onChange={(e) => setComment(e.target.value)}
         placeholder='comment'

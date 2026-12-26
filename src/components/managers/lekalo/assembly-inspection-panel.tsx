@@ -1,4 +1,4 @@
-import { Button } from 'ui';
+import { Select, Button } from 'ui';
 import type { AssemblyInspection } from './assembly-inspection';
 
 export function AssemblyInspectionPanel({
@@ -43,8 +43,9 @@ export function AssemblyInspectionPanel({
       </div>
       <label className='flex items-center gap-2'>
         Assembly
-        <select
-          className='min-h-7 min-w-0 flex-1 border border-borderColor bg-bgColor px-1'
+        <Select
+          native
+          className='flex-1'
           value={target.id}
           onChange={(event) => onTarget(event.target.value)}
         >
@@ -53,7 +54,7 @@ export function AssemblyInspectionPanel({
               {label}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <div role='group' aria-label='View direction' className='flex gap-1'>
         <Button
@@ -95,8 +96,8 @@ export function AssemblyInspectionPanel({
                   className='size-2.5 shrink-0 border border-borderColor'
                   style={{ backgroundColor: '#' + color.toString(16).padStart(6, '0') }}
                 />
-                <button
-                  type='button'
+                <Button
+                  variant='underline'
                   className='min-w-0 flex-1 text-left aria-pressed:underline'
                   aria-label={(solo === pieceId ? 'Show all layers, ' : 'Show only ') + label}
                   aria-pressed={solo === pieceId}
@@ -104,7 +105,7 @@ export function AssemblyInspectionPanel({
                 >
                   {index >= 0 ? index + 1 + '. ' : ''}
                   {label}
-                </button>
+                </Button>
               </li>
             );
           })}

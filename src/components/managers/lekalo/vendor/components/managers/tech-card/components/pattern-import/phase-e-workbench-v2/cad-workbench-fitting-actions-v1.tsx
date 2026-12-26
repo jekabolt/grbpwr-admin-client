@@ -1,8 +1,7 @@
 import { type ReactNode, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ROUTES } from 'constants/routes';
-import { Button, Text } from 'ui';
-import GenericPopover from 'components/managers/lekalo/vendor/ui/components/popover';
+import { GenericPopover, Button, Text } from 'ui';
 
 type Action = Readonly<{ label: string; run: () => void; disabled?: boolean }>;
 

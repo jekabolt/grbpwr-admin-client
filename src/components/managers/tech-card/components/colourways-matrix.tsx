@@ -20,6 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { useSearchParams } from 'react-router-dom';
 import {
+  Input,
   AddDoor,
   PLACEHOLDER_SURFACE,
   placeholderClass,
@@ -98,10 +99,6 @@ import { COMMIT_ORDER, useTechCardStaging } from './useTechCardStaging';
 // копией последнего (use-colourway-auto.ts).
 
 const TILE = 140;
-
-// Phase-02 field metrics: a full 1px box, 3px/7px padding, 22px min height — identical to <Input>.
-const cell =
-  'block min-h-[22px] w-full appearance-none border border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize focus:border-textColor focus:outline-none disabled:bg-pageBg disabled:text-labelColor';
 
 // Inside a DataTable cell the BORDER is the cell's, not the input's.
 const gridInput =
@@ -545,7 +542,7 @@ function UsagePerSizeLocal({
           <tr>
             {!perSize ? (
               <td className='p-0'>
-                <input
+                <Input
                   className={gridInput}
                   inputMode='decimal'
                   disabled={!canEdit}
@@ -561,7 +558,7 @@ function UsagePerSizeLocal({
               colSizes.map((id) => (
                 <td key={id} className='p-0'>
                   {canEdit ? (
-                    <input
+                    <Input
                       className={gridInput}
                       inputMode='decimal'
                       placeholder='0.000'
@@ -660,8 +657,7 @@ function ConsumptionEditor({
       ) : (
         <label className='flex flex-col gap-1'>
           <span className={LABEL}>per unit{unit ? `, ${unit}` : ''}</span>
-          <input
-            className={cell}
+          <Input
             inputMode='decimal'
             disabled={!canEdit}
             value={draft.quantity}
@@ -814,8 +810,8 @@ function MaterialCell({
   );
 
   const tile = (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       disabled={!canEdit}
       onClick={onOpenPicker}
       aria-label={empty ? `pick a material for ${where}` : `change the material of ${where}`}
@@ -842,7 +838,7 @@ function MaterialCell({
       ) : url ? (
         <img src={url} alt={name} className='size-full object-cover' />
       ) : null}
-    </button>
+    </Button>
   );
 
   return (
@@ -887,14 +883,14 @@ function MaterialCell({
                 {colour || ' '}
               </span>
               {amount.missing ? (
-                <button
-                  type='button'
+                <Button
+                  variant='surface'
                   aria-label={`norm of ${where}: open the marker`}
                   className={amountClass}
                   onClick={onNoNorm}
                 >
                   {amount.text}
-                </button>
+                </Button>
               ) : (
                 <GenericPopover
                   open={normOpen}

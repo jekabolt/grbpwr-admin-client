@@ -2,7 +2,7 @@
 // переопределение). И заданная, и пустая страна правятся здесь же выбором из словаря; выбранное ставится в одно сохранение карточки (made-in.ts) и до него видно как
 // «saves with the card». Одна галочка — «also the other N without a country», второй кнопки нет.
 import { useMemo, useState } from 'react';
-import { CheckboxCommon, Combobox, type ComboboxGroup, Text } from 'ui';
+import { Button, CheckboxCommon, Combobox, type ComboboxGroup, Text } from 'ui';
 
 export type Country = { code: string; name: string };
 
@@ -78,13 +78,13 @@ export function MadeInValue({
           className='flex flex-wrap items-baseline gap-x-3 gap-y-1'
           data-made-in-suggested={suggested.code}
         >
-          <button
-            type='button'
+          <Button
+            variant='underline'
             onClick={() => onPick(suggested.code, alsoOthers)}
-            className='cursor-pointer whitespace-nowrap text-micro uppercase tracking-label text-textColor underline underline-offset-2'
+            className='whitespace-nowrap text-micro uppercase tracking-label text-textColor'
           >
             use {suggested.name}
-          </button>
+          </Button>
           <Text size='micro' variant='label' component='span' className='uppercase tracking-label'>
             workshop · not printed until confirmed
           </Text>

@@ -1,6 +1,6 @@
 import type { SlowMoverRow } from 'api/proto-http/admin';
 import { FC, useMemo, useState } from 'react';
-import { GroupLabel, Text, EmptyCell } from 'ui';
+import { Button, GroupLabel, Text, EmptyCell } from 'ui';
 import { formatCurrency, formatNumber, parseDecimal } from '../utils';
 import { ProductNameLink } from './ProductNameLink';
 
@@ -36,15 +36,15 @@ export const SlowMoversTable: FC<SlowMoversTableProps> = ({ slowMovers }) => {
         flush
         action={
           hiddenGhostCount > 0 ? (
-            <button
-              type='button'
+            <Button
+              variant='underline'
               onClick={() => setShowNoSalesProducts((v) => !v)}
-              className='text-textBaseSize underline underline-offset-2 text-labelColor hover:text-textColor'
+              className='text-labelColor hover:text-textColor'
             >
               {showNoSalesProducts
                 ? 'Hide products with no sales'
                 : `Show products with no sales (${hiddenGhostCount})`}
-            </button>
+            </Button>
           ) : undefined
         }
       >

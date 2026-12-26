@@ -1,7 +1,7 @@
 import { AcctBankTxn } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
 import { useState } from 'react';
-import { Button, ConfirmationModal, Text, EmptyCell } from 'ui';
+import { Input, Button, ConfirmationModal, Text, EmptyCell } from 'ui';
 import { EntryDetailModal } from '../components/entry-detail-modal';
 import { Callout, GroupHeader, Note, Pill, RowLine, Verdict } from '../components/kit';
 import { AcctSectionHeader } from '../components/section-header';
@@ -103,14 +103,13 @@ function ToFileCard({
           ) : (
             <>
               no suggestion —{' '}
-              <button
-                type='button'
+              <Button
+                variant='underline'
                 onClick={onTeachRule}
-                className='underline underline-offset-2 hover:opacity-70'
                 title='suggestions come from the matching rules (description substring → account), applied when a CSV imports'
               >
                 teach a rule ↓
-              </button>
+              </Button>
             </>
           )}
         </span>
@@ -168,13 +167,13 @@ function HandledRow({
         <span className='flex items-center gap-3'>
           <AmountWithCcy txn={txn} />
           {hasEntry(txn) ? (
-            <button
-              type='button'
-              className='whitespace-nowrap text-textBaseSize uppercase underline underline-offset-2 hover:opacity-70'
+            <Button
+              variant='underline'
+              className='whitespace-nowrap uppercase'
               onClick={onViewEntry}
             >
               view entry
-            </button>
+            </Button>
           ) : ignored ? (
             <Button variant='secondary' size='sm' disabled={txn.id == null} onClick={onPost}>
               post
@@ -259,9 +258,9 @@ export function AcctBankPage() {
           {STATES.map((s) => {
             const active = s.value === state;
             return (
-              <button
+              <Button
+                variant='surface'
                 key={s.value || 'all'}
-                type='button'
                 onClick={() => setState(s.value)}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
@@ -272,7 +271,7 @@ export function AcctBankPage() {
                 )}
               >
                 {s.label}
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -378,8 +377,7 @@ export function AcctBankPage() {
             the other. The line stays under the “ignored” filter and can still be posted later.
           </Text>
           <div className='flex flex-col gap-1'>
-            <input
-              className='w-full border border-borderColor bg-bgColor px-2 py-1.5 text-textBaseSize'
+            <Input
               value={ignoreReason}
               maxLength={255}
               onChange={(e) => setIgnoreReason(e.target.value)}

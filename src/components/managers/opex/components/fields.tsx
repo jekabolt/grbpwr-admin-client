@@ -1,14 +1,9 @@
 import { ReactNode } from 'react';
-import { Text } from 'ui';
+import { Input, Select, Text } from 'ui';
 import { opexCategorySelectOptions, opexCurrencyOptions } from '../utils/options';
 
 // Shared OPEX form primitives, used by both the creation wizard and the edit modals so the two
 // creation/edit paths can never drift (same category set, same currency list, same styling).
-
-// Square control on the page canvas — same box grammar as ui/Input (1px borderColor, focus goes
-// ink). Tokens only: no borderColor.
-export const fieldCls =
-  'block min-h-[22px] w-full appearance-none border border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize text-textColor transition-colors focus:border-textColor focus:outline-none';
 
 export function Field({
   label,
@@ -52,13 +47,13 @@ export function CategorySelect({
   id?: string;
 }) {
   return (
-    <select id={id} className={fieldCls} value={value} onChange={(e) => onChange(e.target.value)}>
+    <Select native id={id} value={value} onChange={(e) => onChange(e.target.value)}>
       {opexCategorySelectOptions.map((c) => (
         <option key={c.value} value={c.value}>
           {c.label}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 
@@ -72,13 +67,13 @@ export function CurrencySelect({
   id?: string;
 }) {
   return (
-    <select id={id} className={fieldCls} value={value} onChange={(e) => onChange(e.target.value)}>
+    <Select native id={id} value={value} onChange={(e) => onChange(e.target.value)}>
       {opexCurrencyOptions.map((c) => (
         <option key={c.value} value={c.value}>
           {c.value}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 
@@ -96,9 +91,8 @@ export function AmountInput({
   invalid?: boolean;
 }) {
   return (
-    <input
+    <Input
       id={id}
-      className={fieldCls}
       type='number'
       step='0.01'
       min='0'
@@ -126,9 +120,8 @@ export function MonthInput({
   invalid?: boolean;
 }) {
   return (
-    <input
+    <Input
       id={id}
-      className={fieldCls}
       type='month'
       value={value}
       min={min}

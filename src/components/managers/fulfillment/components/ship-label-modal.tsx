@@ -518,8 +518,8 @@ function OptionRow({
   meta?: string;
 }) {
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       onClick={onSelect}
       aria-pressed={selected}
       className={
@@ -537,6 +537,6 @@ function OptionRow({
           {meta}
         </Text>
       )}
-    </button>
+    </Button>
   );
 }

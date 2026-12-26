@@ -2,6 +2,7 @@ import type { common_DesignRun } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
 import { useSyncExternalStore } from 'react';
 import {
+  Button,
   Pill,
   PLACEHOLDER_SURFACE,
   placeholderClass,
@@ -132,8 +133,8 @@ export function RunCancelCorner({
         </span>
       )}
       {canCancel && (
-        <button
-          type='button'
+        <Button
+          variant='surface'
           data-run-cancel={runId}
           aria-label={`cancel ${handle}`}
           title={
@@ -155,7 +156,7 @@ export function RunCancelCorner({
           )}
         >
           {pending ? 'cancel…' : 'cancel'}
-        </button>
+        </Button>
       )}
     </>
   );

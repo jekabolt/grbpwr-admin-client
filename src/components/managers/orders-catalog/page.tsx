@@ -55,8 +55,8 @@ function StatButton({
   onClick: () => void;
 }) {
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       aria-pressed={active}
       onClick={onClick}
       className={cn(
@@ -69,7 +69,7 @@ function StatButton({
       <span className={cn('block text-micro uppercase', active ? 'opacity-70' : 'text-labelColor')}>
         {stat.sub}
       </span>
-    </button>
+    </Button>
   );
 }
 

@@ -325,9 +325,14 @@ export function ViewerAction({
   className?: string;
 } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
-    <button type='button' {...props} className={viewerActionClass(selected, className)}>
+    <Button
+      variant='surface'
+      type='button'
+      {...props}
+      className={viewerActionClass(selected, className)}
+    >
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -1629,8 +1634,8 @@ function ArrowButton({
 }) {
   const Icon = side === 'left' ? ChevronLeftIcon : ChevronRightIcon;
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       aria-label={side === 'left' ? 'Previous' : 'Next'}
       onClick={onClick}
       className={cn(
@@ -1642,7 +1647,7 @@ function ArrowButton({
       )}
     >
       <Icon className='size-5' />
-    </button>
+    </Button>
   );
 }
 

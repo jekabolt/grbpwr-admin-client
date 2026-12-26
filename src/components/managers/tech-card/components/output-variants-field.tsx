@@ -8,11 +8,11 @@ import { techCardKeys } from 'components/managers/tech-cards/components/useTechC
 import { techCardErrorMessage } from 'components/managers/tech-cards/components/utils';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { notify } from 'lib/stores/store';
-import { cn } from 'lib/utility';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ROUTES } from 'constants/routes';
 import {
+  CheckboxCommon,
   AddDoor,
   Button,
   CalloutBox,
@@ -63,8 +63,6 @@ function notifyColourFailure(
 
 // The field-level metrics used by the locally-managed controls in this panel — identical to <Input>,
 // so a control here is indistinguishable from an RHF-bound one elsewhere (see colorway-recipe).
-const cell =
-  'block min-h-[22px] w-full appearance-none border border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize focus:border-textColor focus:outline-none disabled:bg-pageBg disabled:text-labelColor';
 
 // A pale dye vanishes into the page without the outline, so the swatch keeps its 1px ink box.
 function Swatch({ hex, title }: { hex?: string; title?: string }) {
@@ -296,9 +294,9 @@ function AddColourDialog({
               </Text>
               <span className='flex items-center gap-2'>
                 <Swatch hex={picked?.hex} title={picked?.name ?? undefined} />
-                <select
+                <Select
+                  native
                   aria-invalid={refusal === 'pick a colour' || undefined}
-                  className={cn(cell, 'w-full')}
                   value={colorCode}
                   disabled={upsert.isPending}
                   onChange={(e) => setColorCode(e.target.value)}
@@ -310,7 +308,7 @@ function AddColourDialog({
                       {usedCodes.has(c.code ?? '') ? ' (already on this card)' : ''}
                     </option>
                   ))}
-                </select>
+                </Select>
               </span>
             </label>
 
@@ -319,11 +317,10 @@ function AddColourDialog({
                 stock bucket
               </Text>
               <label className='flex items-center gap-1.5'>
-                <input
-                  type='checkbox'
+                <CheckboxCommon
                   checked={mode === 'auto'}
                   disabled={upsert.isPending}
-                  onChange={(e) => setMode(e.target.checked ? 'auto' : 'existing')}
+                  onChange={(nextChecked) => setMode(nextChecked ? 'auto' : 'existing')}
                 />
                 <Text size='micro' variant='label' component='span'>
                   create automatically («card — colour»)

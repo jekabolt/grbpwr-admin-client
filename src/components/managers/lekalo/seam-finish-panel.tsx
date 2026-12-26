@@ -1,7 +1,6 @@
 import { FinishMaterialField } from './catalog-picker';
 import { useId, useState } from 'react';
-import { LINE, LINE_HAIRLINE, Select, Text } from 'ui';
-import { ConfirmationModal } from 'components/managers/lekalo/vendor/ui/components/confirmation-modal';
+import { ConfirmationModal, LINE, LINE_HAIRLINE, Select, Text } from 'ui';
 import { seamFinishKind, seamFinishPresets, type SeamFinish } from './seam-finish';
 import { FinishOptionGrid } from './finish-option-grid';
 import { FinishCategoryTabs } from './finish-category-tabs';

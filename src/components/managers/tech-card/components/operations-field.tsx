@@ -1515,13 +1515,14 @@ function ZeroConnectPostSaveAction({
               'The exact connection could not be persisted durably.'}
           </Text>
           {isPatternImportDxfPhaseEZeroConnectDurableRetryableV1(durablePersistence) ? (
-            <button
-              type='button'
-              className='h-7 border border-textColor bg-textColor px-2 text-micro font-bold text-bgColor'
+            <Button
+              size='sm'
+              variant='main'
+              className='font-bold'
               onClick={onRetryDurablePersistence}
             >
               Retry durable save
-            </button>
+            </Button>
           ) : null}
         </div>
       );
@@ -1549,16 +1550,11 @@ function ZeroConnectPostSaveAction({
         CAD connection
       </Text>
       {(['same', 'reversed'] as const).map((value) => (
-        <button
+        <Chip
           key={value}
-          type='button'
-          className={cn(
-            'h-7 border px-2 text-micro',
-            direction === value
-              ? 'border-textColor bg-textColor text-bgColor'
-              : 'border-borderColor bg-bgColor text-textColor',
-          )}
-          aria-pressed={direction === value}
+          selected={direction === value}
+          pressed={direction === value}
+          className='min-h-8 [@media(pointer:coarse)]:min-h-11'
           disabled={linking}
           onClick={() => {
             setDirection(value);
@@ -1566,16 +1562,17 @@ function ZeroConnectPostSaveAction({
           }}
         >
           {value === 'same' ? 'Same direction' : 'Reversed'}
-        </button>
+        </Chip>
       ))}
-      <button
-        type='button'
-        className='h-7 border border-textColor bg-textColor px-2 text-micro font-bold text-bgColor disabled:cursor-not-allowed disabled:opacity-40'
+      <Button
+        size='sm'
+        variant='main'
+        className='font-bold disabled:cursor-not-allowed disabled:opacity-40'
         disabled={linking || !direction || operationNumber <= 0 || owner.status !== 'available'}
         onClick={() => void link()}
       >
         {linking ? 'Linking…' : 'Link seam'}
-      </button>
+      </Button>
       <Text component='span' size='micro' variant='label' className='basis-full'>
         {result?.blocker
           ? result.blocker.detail
@@ -2467,7 +2464,8 @@ function TrayChip({
   // вокруг рамки — то самое box-in-box, которое DESIGN.md запрещает первым пунктом.
   if (tiled) {
     return (
-      <button
+      <Button
+        variant='surface'
         type='button'
         onClick={onAdd}
         title={hint}
@@ -2491,7 +2489,7 @@ function TrayChip({
         ) : (
           <PieceTile found={shape} name={piece.name} cloth={cloth} />
         )}
-      </button>
+      </Button>
     );
   }
 

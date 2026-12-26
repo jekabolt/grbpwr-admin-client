@@ -2,7 +2,7 @@ import { AcctJournalEntry } from 'api/proto-http/admin';
 import { ROUTES } from 'constants/routes';
 import { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Text } from 'ui';
+import { Button, Text } from 'ui';
 import { AmountCell } from '../../components/amount-cell';
 import { CaveatBadge } from '../../components/caveat-badge';
 import { Pill } from '../../components/kit';
@@ -112,13 +112,9 @@ export function EntriesTable({ entries, isLoading, onSelect, renderRowAction }: 
                       onClick={(e) => e.stopPropagation()}
                     >
                       {renderRowAction?.(entry)}
-                      <button
-                        type='button'
-                        onClick={() => onSelect(entry)}
-                        className='underline underline-offset-2 hover:opacity-70'
-                      >
+                      <Button variant='underline' onClick={() => onSelect(entry)}>
                         <Text size='small'>view</Text>
-                      </button>
+                      </Button>
                     </div>
                   </td>
                 </tr>

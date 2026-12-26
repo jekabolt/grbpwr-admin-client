@@ -126,6 +126,8 @@ interface Props {
    * actions split the row at the bottom. From `lg` up it is the centred panel as usual.
    */
   sheet?: boolean;
+  /** Keep a sheet's header stationary when switching between forms of different heights. */
+  anchorSheetTop?: boolean;
 }
 
 export function ConfirmationModal({
@@ -162,6 +164,7 @@ export function ConfirmationModal({
   dock,
   lowercase,
   sheet,
+  anchorSheetTop,
 }: Props) {
   const [typed, setTyped] = useState('');
   // Never carry a satisfied guard across openings — reopening must re-arm it.
@@ -214,7 +217,7 @@ export function ConfirmationModal({
             fullScreen
               ? 'fixed inset-0 z-[var(--z-modal)] flex max-h-none w-full flex-col overflow-hidden bg-bgColor text-textColor'
               : sheet
-                ? `fixed inset-x-0 bottom-0 z-[var(--z-modal)] flex max-h-[90dvh] w-auto flex-col border-t border-textColor bg-bgColor text-textColor shadow-[var(--shadow-modal)] lg:inset-x-auto lg:bottom-auto lg:left-1/2 lg:top-1/2 lg:-translate-x-1/2 lg:-translate-y-1/2 lg:border ${WIDTH[width]}`
+                ? `fixed inset-x-0 bottom-0 z-[var(--z-modal)] flex max-h-[90dvh] w-auto flex-col border-t border-textColor bg-bgColor text-textColor shadow-[var(--shadow-modal)] lg:inset-x-auto lg:bottom-auto lg:left-1/2 lg:-translate-x-1/2 lg:border ${anchorSheetTop ? 'lg:top-[5dvh]' : 'lg:top-1/2 lg:-translate-y-1/2'} ${WIDTH[width]}`
                 : `fixed inset-x-2.5 top-1/2 z-[var(--z-modal)] flex max-h-[90dvh] w-auto -translate-y-1/2 flex-col border border-textColor bg-bgColor text-textColor shadow-[var(--shadow-modal)] lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 ${WIDTH[width]}`
           }
         >

@@ -10,6 +10,7 @@ import { MediaSelector } from 'components/managers/media/components/media-select
 import { useMediaIntake } from 'components/managers/media/utils/useMediaIntake';
 import { PantonePicker } from 'components/managers/tech-card/components/pantone-picker';
 import {
+  Input,
   Button,
   GroupLabel,
   Section,
@@ -1385,8 +1386,8 @@ function MaterialBench({
                     onClear={() => clear(slot)}
                     undo={
                       canUndo ? (
-                        <button
-                          type='button'
+                        <Button
+                          variant='underline'
                           disabled={saving.has(key)}
                           title='restore the previous picture'
                           onClick={(e) => {
@@ -1394,10 +1395,10 @@ function MaterialBench({
                             undo(slot);
                           }}
                           data-fh-undo={slot.bomItemId}
-                          className='ml-auto shrink-0 cursor-pointer text-nano uppercase tracking-label text-labelColor underline hover:text-textColor disabled:cursor-wait'
+                          className='ml-auto shrink-0 text-nano uppercase tracking-label text-labelColor hover:text-textColor disabled:cursor-wait'
                         >
                           undo
-                        </button>
+                        </Button>
                       ) : null
                     }
                   />
@@ -1499,7 +1500,9 @@ function MaterialBench({
             }
             void place(target.slot, first);
           }}
-          trigger={<button ref={replaceTrigger} type='button' hidden aria-hidden tabIndex={-1} />}
+          trigger={
+            <Button variant='surface' ref={replaceTrigger} hidden aria-hidden tabIndex={-1} />
+          }
         />
       </Section>
 
@@ -2054,8 +2057,8 @@ function SlotCell({
         <>
           {undo ?? null}
           {rename && (
-            <button
-              type='button'
+            <Button
+              variant='surface'
               title={`rename ${slot.name}`}
               aria-label={`rename ${slot.name}`}
               onClick={(e) => {
@@ -2070,7 +2073,7 @@ function SlotCell({
               )}
             >
               ✎
-            </button>
+            </Button>
           )}
           {/* T61 · ✦ = the app's generate glyph (`ai ✦`). On the chosen cell it says «GENERATE
               makes this»; on any other it surfaces on hover/focus as the promise of the click. */}
@@ -2195,7 +2198,7 @@ function CapRename({ slot, kit }: { slot: MaterialSlot; kit: RenameKit }): JSX.E
   };
   return (
     <div className='flex min-w-0 items-center border-t border-textColor bg-bgColor px-1 py-0.5'>
-      <input
+      <Input
         autoFocus
         value={draft}
         aria-label={`name of ${slot.name}`}
@@ -2428,8 +2431,8 @@ function NewArtworkTile({ gate, onAdd }: { gate: Gate; onAdd: () => void }): JSX
   // picture area, the word INSIDE the cap — no caption hanging under the box.
   return (
     <div style={FLAT_CELL_STYLE} className='flex min-w-0 flex-col items-start gap-1'>
-      <button
-        type='button'
+      <Button
+        variant='surface'
         disabled={off}
         onClick={onAdd}
         title={off ? gate.reason : 'a new artwork — a DECORATION line of the BOM'}
@@ -2450,7 +2453,7 @@ function NewArtworkTile({ gate, onAdd }: { gate: Gate; onAdd: () => void }): JSX
           )}
         />
         <SlotCap label='+ artwork' quiet />
-      </button>
+      </Button>
     </div>
   );
 }

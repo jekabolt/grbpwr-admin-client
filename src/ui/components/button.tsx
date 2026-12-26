@@ -5,9 +5,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, type To } from 'react-router-dom';
 import { Loader } from './loader';
 
+const SURFACE = 'select-none disabled:cursor-not-allowed [-webkit-touch-callout:none]';
 export const buttonVariants = cva('disabled:cursor-not-allowed block press:translate-y-px', {
   variants: {
     variant: {
+      // Clickable tiles, drag handles and canvas markers own their geometry.
+      surface: SURFACE,
       default: [
         'text-textBaseSize',
         'disabled:opacity-50',
@@ -116,7 +119,15 @@ export const buttonVariants = cva('disabled:cursor-not-allowed block press:trans
       // Inside a table row or a dense list.
       xs: ['px-1.5', 'py-px', 'text-micro', 'uppercase', 'tracking-label'],
       // Inside a panel — the default for everything that is not a page action.
-      sm: ['px-2.5', 'py-1', 'text-micro', 'uppercase', 'tracking-label'],
+      sm: [
+        'min-h-8',
+        '[@media(pointer:coarse)]:min-h-11',
+        'px-2.5',
+        'py-1',
+        'text-micro',
+        'uppercase',
+        'tracking-label',
+      ],
       default: ['text-textBaseSize'],
       // Page-level actions only: Save, Release, Create.
       lg: ['py-2.5', 'px-4', 'text-textBaseSize'],
@@ -142,9 +153,11 @@ export const buttonVariants = cva('disabled:cursor-not-allowed block press:trans
   },
 });
 
-interface Props extends VariantProps<typeof buttonVariants> {
+interface Props
+  extends VariantProps<typeof buttonVariants>,
+    Omit<React.DOMAttributes<HTMLButtonElement>, 'children'> {
   asChild?: boolean;
-  children: React.ReactNode;
+  children?: React.ReactNode;
   loading?: boolean;
   loadingType?: 'default' | 'order-processing' | 'overlay';
   loadingReverse?: boolean;
@@ -299,20 +312,22 @@ export function Button({
       {...busyProps}
       // twMerge only for done: its skin must beat the variant's bg, text and edge.
       className={
-        hasDone
-          ? cn(
-              buttonVariants({ variant, isLoading: loading, size }),
-              !asChild && 'select-none',
-              'transition-colors duration-150 ease-out motion-reduce:transition-none',
-              isDone && DONE_CLASS[variant ?? 'default'],
-              className,
-            )
-          : buttonVariants({
-              variant,
-              isLoading: loading,
-              size,
-              className: [!asChild && 'select-none', className],
-            })
+        variant === 'surface' && !loading && !hasDone
+          ? cn(SURFACE, className)
+          : hasDone
+            ? cn(
+                buttonVariants({ variant, isLoading: loading, size }),
+                !asChild && 'select-none',
+                'transition-colors duration-150 ease-out motion-reduce:transition-none',
+                isDone && DONE_CLASS[variant ?? 'default'],
+                className,
+              )
+            : buttonVariants({
+                variant,
+                isLoading: loading,
+                size,
+                className: [!asChild && 'select-none', className],
+              })
       }
       data-done={isDone || undefined}
     >

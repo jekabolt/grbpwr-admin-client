@@ -1,4 +1,4 @@
-import { Text } from 'ui';
+import { Button, Text } from 'ui';
 
 // ПОЛОСА ОСТАТКОВ — ГДЕ ЖИВЁТ ЗАПОЛНЕННОЕ, КОТОРОГО НОСИТЕЛЬ НЕ НЕСЁТ.
 //
@@ -104,13 +104,13 @@ export function ResidueStrip({
               {r.value}
             </Text>
             {/* Кнопка, а не крестик в углу: жест разрушительный и должен называться словом. */}
-            <button
-              type='button'
+            <Button
+              variant='surface'
               onClick={() => onClear(r.field)}
               className='text-nano uppercase underline underline-offset-2 hover:no-underline'
             >
               clear
-            </button>
+            </Button>
             {r.error && (
               <Text size='micro' component='span' className='text-error'>
                 {r.error}

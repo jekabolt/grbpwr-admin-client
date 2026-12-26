@@ -12,7 +12,7 @@ import {
   STATUS_LABELS,
 } from 'constants/email-campaign';
 import { useMemo, useState } from 'react';
-import { Button, ConfirmationModal, GroupLabel, Section, Select, Text, EmptyCell } from 'ui';
+import { Input, Button, ConfirmationModal, GroupLabel, Section, Select, Text, EmptyCell } from 'ui';
 import { fmtInt, StatTile, StatTone } from './stat-tile';
 import {
   useCancelCampaign,
@@ -205,7 +205,7 @@ export function DispatchPanel({
                 subject &amp; a configured unsubscribe)
               </Text>
               <div className='flex flex-wrap items-end gap-2'>
-                <input
+                <Input
                   type='datetime-local'
                   name='schedule-at'
                   value={scheduleLocal}

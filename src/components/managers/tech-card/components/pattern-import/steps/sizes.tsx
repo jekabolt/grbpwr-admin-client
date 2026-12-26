@@ -24,6 +24,7 @@ import type {
   SizeMapEntry,
 } from 'lib/pattern-import/types';
 import {
+  Button,
   Chip,
   DataTable,
   HeaderWarnings,
@@ -901,8 +902,8 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
                   const note = rowNote(c);
                   // the warning is the door to its fix: the size's lines open on the sheet
                   return note && lines ? (
-                    <button
-                      type='button'
+                    <Button
+                      variant='surface'
                       title={`${note.title}. click to show the lines`}
                       disabled={!!session.busy}
                       onClick={() => openFix(c)}
@@ -911,7 +912,7 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
                       )}
                     >
                       {note.text}
-                    </button>
+                    </Button>
                   ) : note ? (
                     <span className='min-w-0 truncate text-warning' title={note.title}>
                       {note.text}
@@ -1227,9 +1228,9 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
                     !suggested &&
                     picks.length > 0 &&
                     sizeChips.map((c) => (
-                      <button
+                      <Button
+                        variant='surface'
                         key={c.id}
-                        type='button'
                         disabled={!!session.busy}
                         title={`the picked lines are size ${c.sizeLabel}`}
                         onClick={() =>
@@ -1247,7 +1248,7 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
                           fallbackDash={motifOf(c.id)}
                         />
                         <span>{c.sizeLabel || '(no name)'}</span>
-                      </button>
+                      </Button>
                     ))}
                   {picks.length > 0 && (
                     <Act
@@ -1278,8 +1279,8 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
                 </span>
                 <span className='flex flex-wrap items-center gap-3 text-labelColor'>
                   {lf.hist.length > 0 && (
-                    <button
-                      type='button'
+                    <Button
+                      variant='surface'
                       className={cn('hover:text-textColor')}
                       onClick={() => {
                         lf.sel = lf.hist.at(-1) ?? [];
@@ -1288,20 +1289,24 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
                       }}
                     >
                       undo
-                    </button>
+                    </Button>
                   )}
                   {picks.length > 0 && (
-                    <button
-                      type='button'
+                    <Button
+                      variant='surface'
                       className={cn('hover:text-textColor')}
                       onClick={() => setSel([])}
                     >
                       clear
-                    </button>
+                    </Button>
                   )}
-                  <button type='button' className={cn('hover:text-textColor')} onClick={closeLines}>
+                  <Button
+                    variant='surface'
+                    className={cn('hover:text-textColor')}
+                    onClick={closeLines}
+                  >
                     close
-                  </button>
+                  </Button>
                 </span>
               </div>
             )}
@@ -1555,7 +1560,8 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
                     const d = span >= 0 ? drawn[i] : null;
                     const cls = d?.source.classId ?? null;
                     return (
-                      <button
+                      <Button
+                        variant='surface'
                         key={i}
                         type='button'
                         disabled={!!session.busy}
@@ -1576,7 +1582,7 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
                           />
                         )}
                         <span>{d ? drawnName(d) : cards[i].name}</span>
-                      </button>
+                      </Button>
                     );
                   })}
                 </span>
@@ -2156,7 +2162,8 @@ function Act({
   [k: `data-${string}`]: string | undefined;
 }) {
   return (
-    <button
+    <Button
+      variant='surface'
       type='button'
       {...rest}
       className={cn(
@@ -2169,7 +2176,7 @@ function Act({
       )}
     >
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -2218,9 +2225,9 @@ function LineQuiz({
       {chips && chips.length > 0 && (
         <span className='flex flex-wrap items-center gap-2'>
           {chips.map((c) => (
-            <button
+            <Button
+              variant='surface'
               key={c.key}
-              type='button'
               disabled={busy}
               title={c.title}
               onClick={c.onClick}
@@ -2231,7 +2238,7 @@ function LineQuiz({
             >
               {c.swatch}
               <span>{c.label}</span>
-            </button>
+            </Button>
           ))}
         </span>
       )}
@@ -2394,7 +2401,8 @@ function MapRow({
         <span className='min-w-0'>{right}</span>
         <span className='flex justify-end'>
           {q && (
-            <button
+            <Button
+              variant='surface'
               type='button'
               aria-expanded={!!open}
               aria-label={q.text}
@@ -2409,7 +2417,7 @@ function MapRow({
               )}
             >
               ?
-            </button>
+            </Button>
           )}
         </span>
       </div>
@@ -2468,8 +2476,8 @@ function MenuItem({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       role='menuitemradio'
       aria-checked={!!checked}
       onClick={onSelect}
@@ -2478,7 +2486,7 @@ function MenuItem({
       <span className='w-3 shrink-0'>{checked ? '✓' : ''}</span>
       <span className='min-w-0 flex-1 truncate'>{children}</span>
       {aside && <span className='shrink-0 text-labelColor'>{aside}</span>}
-    </button>
+    </Button>
   );
 }
 

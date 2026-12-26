@@ -1,6 +1,6 @@
 import { cn } from 'lib/utility';
 import { FC, useEffect, useRef, useState } from 'react';
-import { Input, Text } from 'ui';
+import { Button, Input, Text } from 'ui';
 import { ARCHIVE_ITEM_TYPES, ArchiveItemValue } from './item-types';
 
 interface SelectItemTypeProps {
@@ -137,9 +137,9 @@ export const SelectItemType: FC<SelectItemTypeProps> = ({ onAdd }) => {
     const t = ITEM_BY_VALUE[value];
     if (!t) return null;
     return (
-      <button
+      <Button
+        variant='surface'
         key={value}
-        type='button'
         onClick={() => onAdd(value)}
         aria-label={`add ${t.label} block`}
         className={cn(
@@ -161,7 +161,7 @@ export const SelectItemType: FC<SelectItemTypeProps> = ({ onAdd }) => {
             {t.description}
           </Text>
         </div>
-      </button>
+      </Button>
     );
   };
 

@@ -2,7 +2,7 @@ import { common_Sample } from 'api/proto-http/admin';
 import { findInDictionary } from 'lib/features/findInDictionary';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { useState } from 'react';
-import { Media, Placeholder, GenericPopover, Text, Tile, Tiles } from 'ui';
+import { Button, Media, Placeholder, GenericPopover, Text, Tile, Tiles } from 'ui';
 import { samplePurposeLabel, sampleRoundLabel, sampleThumbMedia } from './sample-options';
 import { useSamples } from './useSamples';
 
@@ -104,8 +104,8 @@ export function SamplePicker({
       }
     >
       <div className='flex flex-col gap-1'>
-        <button
-          type='button'
+        <Button
+          variant='surface'
           aria-pressed={value === 0}
           className={`flex justify-between gap-2.5 border-b border-hairline px-1 py-1 text-left ${value === 0 ? 'bg-textColor text-bgColor [&_*]:text-bgColor' : ''}`}
           onClick={() => pick(0)}
@@ -113,7 +113,7 @@ export function SamplePicker({
           <Text size='micro' variant='label' component='span'>
             — no sample —
           </Text>
-        </button>
+        </Button>
         {samples.length === 0 ? (
           <Text size='micro' variant='label' className='py-1'>
             {isLoading ? 'loading…' : 'no samples on this card yet'}

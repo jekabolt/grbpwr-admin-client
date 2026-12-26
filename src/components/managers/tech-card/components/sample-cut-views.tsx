@@ -2,6 +2,7 @@ import { common_MediaFull, common_TechCard } from 'api/proto-http/admin';
 import { useMemo } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import {
+  Button,
   CalloutBox,
   EmptyCell,
   GroupLabel,
@@ -577,13 +578,13 @@ export function SampleCutTicket({
       </div>
 
       <div className='flex items-center gap-2'>
-        <button
-          type='button'
+        <Button
+          variant='surface'
           onClick={() => window.print()}
           className='cursor-pointer border border-borderColor px-2.5 py-1 text-micro uppercase leading-none tracking-label hover:bg-textColor hover:text-bgColor'
         >
           print
-        </button>
+        </Button>
         <Text size='nano' variant='label' component='span' className='uppercase'>
           norms are per garment, from this colourway’s recipe
         </Text>

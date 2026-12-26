@@ -232,7 +232,8 @@ export function MediaSlot({
         saveSelectedMedia={onSelect}
         returnFocusWithoutScroll={returnFocusWithoutScroll}
         trigger={
-          <button
+          <Button
+            variant='surface'
             {...(doorStrip ? {} : intake.regionHandlers)}
             type='button'
             aria-label={label}
@@ -279,7 +280,7 @@ export function MediaSlot({
                 </span>
               )}
             </span>
-          </button>
+          </Button>
         }
       />
     );
@@ -351,8 +352,8 @@ export function MediaSlot({
       />
 
       {onOpenViewer && (
-        <button
-          type='button'
+        <Button
+          variant='surface'
           aria-label={`view ${alt}`}
           onClick={onOpenViewer}
           className='absolute inset-0 cursor-zoom-in'

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState, type JSX } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { AiEnhance } from 'components/managers/tech-card/ai-enhance/ai-enhance';
 import {
+  Select,
   AddDoor,
   Button,
   Chip,
@@ -387,7 +388,8 @@ export function DetailsEditor({
             <div data-c19-aspect-picker='' className={afterRows || undefined}>
               <Toolbar>
                 {remainingStandard.length > 0 && (
-                  <select
+                  <Select
+                    native
                     aria-label='aspect kind'
                     value={newStandard}
                     onChange={(e) => setNewStandard(e.target.value)}
@@ -399,7 +401,7 @@ export function DetailsEditor({
                         {a.label}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 )}
                 <Input
                   name='new-aspect'
@@ -626,8 +628,8 @@ function AspectRow({
           return (
             <div key={id} className='min-w-[100px]' data-c19-aspect-pic={id}>
               <div className='relative size-[100px] border border-borderColor bg-pageBg'>
-                <button
-                  type='button'
+                <Button
+                  variant='surface'
                   onClick={() => url && onOpenViewer(imgIndex, ids)}
                   disabled={!url}
                   aria-label='view the image'
@@ -647,7 +649,7 @@ function AspectRow({
                       #{id}
                     </span>
                   )}
-                </button>
+                </Button>
                 <Close
                   size='sm'
                   aria-label='remove image'

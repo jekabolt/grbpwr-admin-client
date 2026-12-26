@@ -1,6 +1,6 @@
 import { cn } from 'lib/utility';
 import type { JSX } from 'react';
-import { Pill } from 'ui';
+import { Button, Pill } from 'ui';
 
 /**
  * ═══ ОДНА ОБЁРТКА ПОДСВЕТКИ «DRAFTED» НА ВСЮ СТУДИЮ ════════════════════════════════════════════
@@ -66,7 +66,8 @@ export function DraftedPill({
     );
   }
   return (
-    <button
+    <Button
+      variant='surface'
       type='button'
       aria-label='accept drafted value'
       title='accept — the value is already saved; this marks it reviewed'
@@ -98,7 +99,7 @@ export function DraftedPill({
       >
         ✓
       </span>
-    </button>
+    </Button>
   );
 }
 

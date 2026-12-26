@@ -14,7 +14,7 @@ import {
 import { cn } from 'lib/utility';
 import { ChangeEvent, ReactNode, useEffect, useMemo, useState } from 'react';
 import { useFormContext } from 'react-hook-form';
-import { Button, Input, Media, Select, Text } from 'ui';
+import { Button, Chip, ChipRow, Input, Media, Select, Text } from 'ui';
 import { useInfiniteArchives } from '../../archives/components/useArchiveQuery';
 import { ProductPickerModal } from './productPickerModal';
 import { TagPicker } from './tag-picker';
@@ -99,27 +99,19 @@ export function LinkField({ name, label, optional }: LinkFieldProps) {
         {optional ? ' (optional)' : ''}
       </Text>
 
-      <div className='flex flex-wrap gap-1'>
-        {TYPE_TABS.map((t) => {
-          const active = link.type === t.value;
-          return (
-            <button
-              key={t.value}
-              type='button'
-              onClick={() => changeType(t.value)}
-              aria-pressed={active}
-              className={cn(
-                'border px-2 py-1 text-small uppercase leading-none cursor-pointer',
-                active
-                  ? 'border-textColor bg-textColor text-bgColor'
-                  : 'border-borderColor text-textColor',
-              )}
-            >
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
+      <ChipRow>
+        {TYPE_TABS.map((t) => (
+          <Chip
+            key={t.value}
+            selected={link.type === t.value}
+            pressed={link.type === t.value}
+            onClick={() => changeType(t.value)}
+            className='min-h-8 [@media(pointer:coarse)]:min-h-11'
+          >
+            {t.label}
+          </Chip>
+        ))}
+      </ChipRow>
 
       {link.type === 'external' && (
         <Input
@@ -128,7 +120,6 @@ export function LinkField({ name, label, optional }: LinkFieldProps) {
             update({ type: 'external', url: e.target.value })
           }
           placeholder='https://…'
-          className='border px-2 py-1.5'
         />
       )}
 
@@ -221,7 +212,6 @@ function ArchiveBody({
         type='text'
         value={search}
         onChange={(e: ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
-        className='border px-2 py-1.5'
         placeholder='archive'
         aria-label='archive'
         title='archive'
@@ -241,9 +231,9 @@ function ArchiveBody({
             const heading = a.translations?.find((t) => t.heading)?.heading || a.tag || slug;
             const selected = link.slug === slug;
             return (
-              <button
+              <Button
+                variant='surface'
                 key={slug}
-                type='button'
                 onClick={() => onChange({ type: 'archive', slug })}
                 aria-pressed={selected}
                 className={cn(
@@ -264,7 +254,7 @@ function ArchiveBody({
                 <Text size='small' className='truncate'>
                   {heading}
                 </Text>
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -410,8 +400,8 @@ function CatalogBody({
         </Labeled>
       )}
 
-      <button
-        type='button'
+      <Button
+        variant='surface'
         onClick={() => set({ onSale: !link.onSale })}
         aria-pressed={!!link.onSale}
         className={cn(
@@ -428,7 +418,7 @@ function CatalogBody({
         <Text size='small' variant='uppercase'>
           on sale only
         </Text>
-      </button>
+      </Button>
     </div>
   );
 }

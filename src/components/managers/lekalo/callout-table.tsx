@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, DataTable, Text } from 'ui';
+import { CheckboxCommon, Textarea, Button, DataTable, Text } from 'ui';
 import type { ShirtCallout } from './callouts';
 import { TechPackDeleteButton } from './tech-pack-delete-button';
 
@@ -149,8 +149,7 @@ export function ShirtCalloutTable({
               >
                 <th scope='row' data-align='left' className='normal-case!'>
                   <div className='flex items-start gap-1'>
-                    <button
-                      type='button'
+                    <Button variant='surface'
                       draggable={rows.length > 1}
                       aria-label={`Reorder callout ${index + 1} with Up or Down`}
                       title='Drag to reorder or press Up / Down'
@@ -170,9 +169,8 @@ export function ShirtCalloutTable({
                       }}
                     >
                       ⠿
-                    </button>
-                    <button
-                      type='button'
+                    </Button>
+                    <Button variant='surface'
                       data-callout-row={entry.id}
                       aria-pressed={entry.id === active}
                       aria-label={`Show callout ${index + 1} in workspace`}
@@ -196,7 +194,7 @@ export function ShirtCalloutTable({
                           {entry.excluded && ' · Excluded'}
                         </span>
                       </span>
-                    </button>
+                    </Button>
                   </div>
                   {!!entry.references?.length && (
                     <div className='flex flex-wrap gap-2 pl-5 text-micro'>
@@ -342,13 +340,13 @@ function CalloutEditor({
       </Text>
       <label className='grid gap-1'>
         Construction note
-        <textarea
+        <Textarea autoGrow={false}
           name='text'
           maxLength={500}
           required
           rows={3}
           defaultValue={entry.text}
-          className='w-full resize-y border border-borderColor bg-bgColor p-2 text-textBaseSize'
+          className='resize-y'
         />
       </label>
       <details open={entry.references?.length ? true : undefined}>
@@ -357,17 +355,17 @@ function CalloutEditor({
         </summary>
         <label className='mt-1 grid gap-1'>
           Up to three links, one per line
-          <textarea
+          <Textarea autoGrow={false}
             name='refs'
             maxLength={2402}
             rows={2}
             defaultValue={entry.references?.join('\n')}
-            className='w-full resize-y border border-borderColor bg-bgColor p-2 text-textBaseSize'
+            className='resize-y'
           />
         </label>
       </details>
       <label className='flex items-center gap-1 [@media(pointer:coarse)]:min-h-11'>
-        <input type='checkbox' name='excluded' defaultChecked={entry.excluded} />
+        <CheckboxCommon name='excluded' defaultChecked={entry.excluded} />
         Exclude from Tech Pack
       </label>
       {!canPick3D && (

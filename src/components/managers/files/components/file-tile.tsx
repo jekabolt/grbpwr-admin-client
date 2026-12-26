@@ -3,7 +3,7 @@ import { usePeopleDirectory } from 'components/people/directory';
 import { PersonAvatar } from 'components/people/person';
 import type { ReactNode } from 'react';
 import { cn } from 'lib/utility';
-import { Pill, Text } from 'ui';
+import { Button, Pill, Text } from 'ui';
 import { ACCESS_LEVEL_BADGE, asAccessLevel } from '../api/accessService';
 import { isMarkdownNote } from '../utils/reader-find';
 import { FileName } from './file-name';
@@ -211,8 +211,8 @@ export function FileTile({
       )}
 
       {selectable && (
-        <button
-          type='button'
+        <Button
+          variant='surface'
           aria-pressed={!!selected}
           aria-label={selected ? `remove ${name} from the selection` : `select ${name}`}
           onClick={(e) => {
@@ -229,11 +229,11 @@ export function FileTile({
           )}
         >
           {selected && <span className='text-nano leading-none'>✓</span>}
-        </button>
+        </Button>
       )}
 
-      <button
-        type='button'
+      <Button
+        variant='surface'
         onClick={viewable ? onView : onDetails}
         // Имя загрузившего дописано к подсказке и к имени самой плитки, а не повешено на
         // инициалы: у инициалов `pointer-events-none` (иначе прозрачный кружок съедал бы клик
@@ -290,11 +290,11 @@ export function FileTile({
             {frameWord}
           </span>
         )}
-      </button>
+      </Button>
 
       {split ? (
-        <button
-          type='button'
+        <Button
+          variant='surface'
           onClick={onDetails}
           aria-label={`details of ${name}`}
           // Мишень под палец: 34px — не украшение, а нижняя граница, на которой большой палец
@@ -305,7 +305,7 @@ export function FileTile({
           className='group/foot flex min-h-[34px] w-full min-w-0 max-w-full flex-col gap-0.5 overflow-hidden border-t border-hairline px-1.5 py-1 text-left hover:bg-textColor'
         >
           {foot}
-        </button>
+        </Button>
       ) : (
         <div className='flex min-w-0 flex-col gap-0.5 border-t border-hairline px-1.5 py-1'>
           {foot}

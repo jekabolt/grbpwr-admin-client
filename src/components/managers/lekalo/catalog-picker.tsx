@@ -7,8 +7,7 @@ import { materialSpec } from 'components/managers/materials/components/material-
 import { MaterialThumb } from 'components/managers/materials/components/material-thumb';
 import { useMaterials } from 'components/managers/materials/components/useMaterials';
 import { decimalToInput } from 'utils/decimal';
-import { Button, Input, Select, Text } from 'ui';
-import GenericPopover from 'components/managers/lekalo/vendor/ui/components/popover';
+import { GenericPopover, Button, Input, Select, Text } from 'ui';
 import { z } from 'zod';
 import { LABEL_BOM_SECTION } from 'components/managers/tech-card/components/label-bom';
 import { labelKindOfMaterial } from 'components/managers/tech-card/components/label-material-kind';
@@ -632,9 +631,9 @@ function WarehouseList<Item extends { article: FinishMaterial }>({
           ) : (
             <div className='divide-y divide-hairline'>
               {matches.slice(0, limit).map(({ item, onHand }) => (
-                <button
+                <Button
+                  variant='surface'
                   key={item.article.id}
-                  type='button'
                   className='flex w-full items-center justify-between gap-2 px-1 py-2 text-left text-micro hover:bg-pageBg'
                   onClick={() => onPick(item)}
                 >
@@ -642,7 +641,7 @@ function WarehouseList<Item extends { article: FinishMaterial }>({
                   <span className='shrink-0 text-mutedColor'>
                     {stock.isSuccess ? (onHand ?? '0') + ' in stock' : ''}
                   </span>
-                </button>
+                </Button>
               ))}
             </div>
           )}

@@ -21,7 +21,7 @@ import { unitDisplayName } from 'lib/assembly-unit-name';
 import { cn } from 'lib/utility';
 import { Fragment, useState } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
-import { Text } from 'ui';
+import { Button, Text } from 'ui';
 import { parseDecimalNumber } from 'utils/decimal';
 import { SortableEntity } from '../../hero/components/sortable-entity';
 import type { AssemblyBlock } from './assembly-blocks';
@@ -288,14 +288,15 @@ function RailStep({
             over && 'bg-pageBg',
           )}
         >
-          <button
+          <Button
+            variant='surface'
             type='button'
             aria-label={`reorder step ${opNumber}`}
             {...dragHandleProps}
             className='col-start-1 row-start-1 shrink-0 cursor-grab touch-none select-none [@media(pointer:coarse)]:size-11 px-1.5 py-1 leading-none text-labelColor hover:text-textColor active:cursor-grabbing'
           >
             ⠿
-          </button>
+          </Button>
           {/* НЕ `<button>`: открыть шаг — ЧТЕНИЕ, а нативная кнопка внутри `<fieldset disabled>`
               выпущенной карточки клика не получает. Получалось, что на подписанной карточке
               открывался только первый шаг (он выбран по умолчанию), а остальные двенадцать

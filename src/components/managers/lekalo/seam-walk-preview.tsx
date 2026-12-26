@@ -61,7 +61,7 @@ function SeamWalkSlider({ plan, position, onStep, highlightedStop, onHighlight }
   const marked = plan.stops.some(({ notch }) => notch);
   return (
     <div className='seam-walk-slider' data-has-notches={marked || undefined}>
-      <input type='range' min={0} max={1} step='any' value={progress} aria-label='Walk position'
+      <Input type='range' min={0} max={1} step='any' value={progress} aria-label='Walk position'
         aria-valuetext={Number.isInteger(position) ? stopName(position, count) : 'Between ' + stopName(index, count) + ' and ' + stopName(index + 1, count)}
         onChange={(event) => onStep(seamWalkSliderPosition(plan, event.currentTarget.valueAsNumber))} />
       {marked && <div className='seam-walk-ticks'>
@@ -69,13 +69,13 @@ function SeamWalkSlider({ plan, position, onStep, highlightedStop, onHighlight }
           if (!notch) return null;
           const name = notchJumpLabel(stop, count);
           return (
-            <button key={stop} type='button' className='seam-walk-mark seam-walk-tick'
+            <Button variant='surface' key={stop} type='button' className='seam-walk-mark seam-walk-tick'
               style={{ left: (progress * 100) + '%' }} data-seam-walk-tick={stop}
               aria-label={name} title={name} aria-current={position === stop || undefined}
               data-walk-highlighted={highlightedStop === stop || undefined}
               {...markHighlightEvents(stop, onHighlight)} onClick={() => onStep(stop)}>
               <span aria-hidden='true'>{notchNumber(stop, count)}</span>
-            </button>
+            </Button>
           );
         })}
       </div>}

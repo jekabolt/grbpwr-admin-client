@@ -5,7 +5,7 @@ import { useDictionary } from 'lib/providers/dictionary-provider';
 import { cn } from 'lib/utility';
 import { FC, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, Input, Media, Text } from 'ui';
+import { Button, CheckboxCommon, Input, Media, Text } from 'ui';
 import { HeroModal } from './hero-modal';
 
 const HIDDEN_ON_MOBILE_STYLE = 'hidden lg:table-cell';
@@ -157,14 +157,20 @@ export const ProductPickerModal: FC<ProductsPickerData> = ({
         label: 'SELECT',
         accessor: (product: common_Colorway) => {
           const isSelected = selectedProducts.some((p) => p.id === product.id);
-          return (
-            <input
-              type={single ? 'radio' : 'checkbox'}
-              name={single ? 'product-pick' : undefined}
-              checked={isSelected}
-              onChange={() => handleSelectionChange(product)}
-              className='cursor-pointer'
-            />
+          const label = `select product ${product.id}`;
+          const toggle = () => handleSelectionChange(product);
+          return single ? (
+            <label className='flex min-h-11 cursor-pointer items-center justify-center'>
+              <Input
+                type='radio'
+                name='product-pick'
+                aria-label={label}
+                checked={isSelected}
+                onChange={toggle}
+              />
+            </label>
+          ) : (
+            <CheckboxCommon cell aria-label={label} checked={isSelected} onChange={toggle} />
           );
         },
       },

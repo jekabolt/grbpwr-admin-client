@@ -214,9 +214,9 @@ function LinkProjectDialog({
               const id = Number(t.id);
               const already = linkedIds.has(id);
               return (
-                <button
+                <Button
+                  variant='surface'
                   key={id}
-                  type='button'
                   disabled={already}
                   onClick={() => setPicked(id)}
                   className={`flex w-full flex-wrap items-baseline gap-x-2 border-b border-hairline px-1 py-1 text-left last:border-b-0 ${
@@ -234,7 +234,7 @@ function LinkProjectDialog({
                     {projectMeta(t)}
                     {already ? ' · already linked' : ''}
                   </Text>
-                </button>
+                </Button>
               );
             })}
           </div>

@@ -281,15 +281,15 @@ export function RunRefusal({
             </>
           )}
         </Text>
-        <button
-          type='button'
+        <Button
+          variant='surface'
           onClick={onDismiss}
           className='shrink-0 uppercase text-labelColor hover:text-textColor'
         >
           <Text size='nano' variant='uppercase' tracking='label' component='span'>
             dismiss
           </Text>
-        </button>
+        </Button>
       </div>
     </CalloutBox>
   );

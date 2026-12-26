@@ -492,14 +492,14 @@ export function SheetStep({ api }: { api: ImportSessionApi; card?: CardContext }
                 className='flex items-baseline gap-2'
               >
                 {pageWord(r)} removed ·
-                <button
-                  type='button'
+                <Button
+                  variant='underline'
                   disabled={busy}
                   onClick={() => restore(r)}
-                  className='underline hover:text-textColor disabled:opacity-50'
+                  className='hover:text-textColor'
                 >
                   undo
-                </button>
+                </Button>
               </Text>
             ))}
 
@@ -600,14 +600,14 @@ export function SheetStep({ api }: { api: ImportSessionApi; card?: CardContext }
                 >
                   {blankSheets.length > 1 ? `sheet ${k + 1}: ` : ''}
                   {bs.length} blank {bs.length === 1 ? 'page' : 'pages'} ·
-                  <button
-                    type='button'
+                  <Button
+                    variant='underline'
                     disabled={busy}
                     onClick={() => takeBackBlanks(k)}
-                    className='underline hover:text-textColor disabled:opacity-50'
+                    className='hover:text-textColor'
                   >
                     undo
-                  </button>
+                  </Button>
                 </Text>
               );
             })}
@@ -1080,7 +1080,8 @@ function LayoutPick({
           const inBlock = r <= shown.r && c <= shown.c;
           const isDetected = r === rows && c === cols;
           return (
-            <button
+            <Button
+              variant='surface'
               key={i}
               type='button'
               disabled={disabled}

@@ -42,7 +42,7 @@ const { outputFiles } = await build({
     import {FittingWorkspaceContext} from 'components/managers/fitting/components/workspace';
     import {ShirtMannequinSettingsMenu,defaultStageSettings} from 'components/managers/lekalo/stage-settings';
     import {PatternImportDxfPhaseECadWorkbenchSplitShellV1 as Shell} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-split-shell-v1';
-    import {Button,SectionHeader,ToggleSwitch} from 'ui';
+    import {Button,SectionHeader,ToggleSwitch,Input,Select,Textarea,CheckboxCommon} from 'ui';
     import {ShirtStageSettingsMenu} from 'components/managers/lekalo/stage-settings';
     import {CadWorkbenchFittingToolbarV1 as FittingBar} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-fitting-toolbar-v1';
     import {SheetForm,SheetRow,SheetInput,SheetFoot,SheetSubmit,SheetLink,AgreeRow} from 'components/auth/sheet';
@@ -59,8 +59,10 @@ const { outputFiles } = await build({
       return <ConfirmationModal title={'X'.repeat(300)} footerHint={'Keep this reason visible. '.repeat(5)} open onOpenChange={setOpen}
         confirmLabel="save changes" confirmLoading={busy} closeOnConfirm={false} onConfirm={()=>{window.saves=(window.saves||0)+1;setBusy(true)}}>
         <div style={{height:1600}}>
-          <select aria-label="native select"><option>tech card</option></select>
-          <select aria-label="list box" size={5}><option>tech card</option></select>
+          <Select native aria-label="native select" defaultValue="one" onChange={e=>window.nativeOption=e.target.value}>
+            <option value="one">tech card</option><option value="">clear</option>
+          </Select>
+          <Select native aria-label="list box" size={5}><option>tech card</option></Select>
           scroll this form
         </div>
       </ConfirmationModal>;
@@ -140,7 +142,12 @@ const { outputFiles } = await build({
           <MediaAttachments hideSlot value={[101,102,103]} onChange={v=>window.reordered=v}/>
           <Chip onClick={noop}>filter</Chip>
           <p>Copy this description</p>
-          <input aria-label="editable" defaultValue="editable"/>
+          <Input aria-label="editable" defaultValue="editable"/>
+          <Textarea aria-label="comment" rows={3} autoGrow={false} defaultValue="Copy this comment"/>
+          <label>Apply to size<CheckboxCommon onChange={next=>window.changed=next}/></label>
+          <Button variant="surface" className="absolute left-0 top-[700px] size-11" aria-label="place marker">+</Button>
+          <Select native aria-label="native size"><option>S</option><option>M</option></Select>
+          <Select name="custom-size" placeholder="custom size" items={[{value:'S',label:'S'}]}/>
         </div>:
         mode==='attachments'?<FilePicker selected={Array.from({length:65},(_,i)=>i+1)}
           fileName={id=>'Ш'.repeat(100)+'-'+id+'.dxf'} mediaIds={[90,91,92,93]}
@@ -222,7 +229,7 @@ for (const engine of [webkit, chromium]) {
       await p.addScriptTag({ content: outputFiles[0].text });
       const group = p.locator('[aria-label="Workspace view"]');
       await group.waitFor();
-      const sizes = await group.locator(':scope > *').evaluateAll((nodes) =>
+      const sizes = await group.locator(':scope > div > *').evaluateAll((nodes) =>
         nodes.map((e) => {
           const { height, width, x, right, y } = e.getBoundingClientRect(),
             s = getComputedStyle(e);
@@ -241,6 +248,11 @@ for (const engine of [webkit, chromium]) {
       assert.equal(new Set(sizes.map((s) => s.style)).size, 1, JSON.stringify(sizes));
       assert.equal(new Set(sizes.map((s) => s.height)).size, 1);
       if (width >= 375) assert.equal(new Set(sizes.map((s) => s.y)).size, 1);
+      if (width === 320) {
+        assert.equal(sizes[0].y, sizes[2].y);
+        assert.equal(sizes[3].y, sizes[4].y);
+        assert.ok(sizes[3].y > sizes[2].y);
+      }
       for (const s of sizes) {
         assert.ok(s.x >= 0 && s.right <= width && s.height >= (hasTouch ? 44 : 24));
         if (hasTouch) assert.ok(s.width >= 44);
@@ -534,6 +546,27 @@ for (const engine of [webkit, chromium]) {
       for (const field of [p.getByText('Copy this description'), p.getByLabel('editable')]) {
         assert.notEqual(await field.evaluate((e) => getComputedStyle(e).userSelect || getComputedStyle(e).webkitUserSelect), 'none');
       }
+      for (const [label, expected] of [['editable','editable'], ['comment','Copy this comment']]) {
+        const input = p.getByLabel(label, { exact: true });
+        await input.selectText();
+        assert.equal(await input.evaluate(e => e.value.slice(e.selectionStart,e.selectionEnd)), expected);
+      }
+      const fields = p.locator('[aria-label="editable"],[aria-label="native size"],button[aria-label="custom size"]');
+      const frames = await fields.evaluateAll(nodes => nodes.map(e => {
+        const c = getComputedStyle(e);
+        return [e.offsetHeight,c.borderTopWidth,c.paddingInlineStart,c.fontSize];
+      }));
+      assert.equal(frames.length,3);
+      assert.equal(new Set(frames.map(f => JSON.stringify(f))).size,1,JSON.stringify(frames));
+      assert.equal(frames[0][0],hasTouch?44:32);
+      const flag = p.getByRole('checkbox', {name:'Apply to size'});
+      await activate(flag);
+      assert.equal(await p.evaluate(()=>window.changed), true);
+      await activate(flag);
+      assert.equal(await p.evaluate(()=>window.changed), false);
+      const marker=p.getByRole('button',{name:'place marker'});
+      assert.deepEqual(await marker.evaluate(e=>[e.offsetLeft,e.offsetTop,e.offsetHeight,e.offsetWidth]),[0,700,44,44]);
+      for(const ctrl of [flag,marker]) assert.equal(await ctrl.evaluate(e=>getComputedStyle(e).userSelect || getComputedStyle(e).webkitUserSelect),'none');
       await activate(arrow);
       assert.deepEqual(await p.evaluate(() => window.reordered), [102, 101, 103]);
       await activate(linked);
@@ -575,6 +608,8 @@ for (const engine of [webkit, chromium]) {
       await p.evaluate(() => window.show('busy-dialog'));
       const save = modal.getByRole('button',{name:/^save changes$/i});
       await save.waitFor();
+      await modal.getByLabel('native select').selectOption({value:''});
+      assert.equal(await p.evaluate(()=>window.nativeOption),'');
       const selectHeight = (await modal.getByLabel('native select').boundingBox()).height;
       assert.equal(selectHeight, hasTouch ? 44 : 32);
       assert.ok((await modal.getByLabel('list box').boundingBox()).height > selectHeight);

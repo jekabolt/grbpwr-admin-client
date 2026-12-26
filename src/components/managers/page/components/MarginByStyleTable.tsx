@@ -2,7 +2,7 @@ import type { MarginByStyleRow } from 'api/proto-http/admin';
 import { ROUTES } from 'constants/routes';
 import { FC, useState } from 'react';
 import { generatePath, Link } from 'react-router-dom';
-import { GroupLabel, Text, EmptyCell } from 'ui';
+import { Button, GroupLabel, Text, EmptyCell } from 'ui';
 import { formatCurrency, formatNumber, parseDecimal } from '../utils';
 import { StyleEconomicsModal } from './StyleEconomicsModal';
 
@@ -77,13 +77,13 @@ export const MarginByStyleTable: FC<MarginByStyleTableProps> = ({ marginByStyle 
                 </td>
                 <td className='p-2 text-right'>
                   {r.techCardId ? (
-                    <button
-                      type='button'
-                      className='text-textBaseSize underline underline-offset-2 text-labelColor hover:text-textColor'
+                    <Button
+                      variant='underline'
+                      className='text-labelColor hover:text-textColor'
                       onClick={() => setDetailOf(r.techCardId)}
                     >
                       economics
-                    </button>
+                    </Button>
                   ) : null}
                 </td>
               </tr>

@@ -5,7 +5,7 @@ import { useDictionary } from 'lib/providers/dictionary-provider';
 import { notify } from 'lib/stores/store';
 import { useMemo, useState } from 'react';
 import { useWatch } from 'react-hook-form';
-import { Button, CalloutBox, ConfirmationModal, Text } from 'ui';
+import { Select, Button, CalloutBox, ConfirmationModal, Text } from 'ui';
 import { permittedSizeSystems, sizeInSystems } from 'utils/size-systems';
 import { formatSizeName } from '../utility/sizes';
 
@@ -234,11 +234,11 @@ export function VariantsPanel({
       )}
 
       <div className='flex items-center gap-2'>
-        <select
+        <Select
+          native
           value={sizeToAdd}
           onChange={(e) => setSizeToAdd(e.target.value)}
           disabled={busy || availableSizes.length === 0}
-          className='border border-borderColor bg-bgColor px-2 py-1 text-textBaseSize'
         >
           <option value=''>
             {availableSizes.length === 0 ? 'no sizes available' : 'add size…'}
@@ -248,7 +248,7 @@ export function VariantsPanel({
               {formatSizeName(s.name) || s.name}
             </option>
           ))}
-        </select>
+        </Select>
         <Button
           type='button'
           size='sm'

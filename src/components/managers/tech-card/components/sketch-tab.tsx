@@ -7,7 +7,7 @@ import { AnnotationEditor } from 'components/managers/tech-card/annotation/edito
 import { type EditHistory } from 'components/managers/tech-card/annotation/history';
 import { type AnnotationCapsKey } from 'components/managers/tech-card/annotation/kinds';
 import { rememberPen, type PenStyle, type SurfaceCallout } from 'components/managers/tech-card/annotation/surface';
-import {
+import { Input,
   Button,
   GroupLabel,
   ViewSwitch,
@@ -602,14 +602,14 @@ export function TechCardGallery({
                 <Text size='micro' variant='label' component='span' className='shrink-0 uppercase'>
                   dimensions{unitLabel ? ` (${unitLabel})` : ''}:
                 </Text>
-                <input
+                <Input
                   value={c.dimensions ?? ''}
                   onChange={(e) =>
                     setValue(`callouts.${i}.dimensions`, e.target.value, { shouldDirty: true })
                   }
                   placeholder='e.g. 14 × 16'
                   maxLength={255}
-                  className='min-w-0 flex-1 border border-borderColor bg-bgColor px-1 py-px text-micro focus:border-textColor focus:outline-none'
+                  className='flex-1 py-px text-micro'
                 />
               </div>
             }

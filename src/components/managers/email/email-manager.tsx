@@ -6,7 +6,7 @@
 
 import { cn } from 'lib/utility';
 import { useSearchParams } from 'react-router-dom';
-import { Text } from 'ui';
+import { Button, Text } from 'ui';
 import { EmailCampaigns } from '.';
 import { EmailSegments } from './segments';
 
@@ -32,9 +32,9 @@ export function EmailManager() {
     <div className='flex flex-col gap-6'>
       <div className='flex flex-wrap gap-1.5 border-b border-borderColor pb-3'>
         {TABS.map((t) => (
-          <button
+          <Button
+            variant='surface'
             key={t.id}
-            type='button'
             onClick={() => setTab(t.id)}
             className={cn(
               'border px-3 py-1.5 leading-none transition-colors',
@@ -46,7 +46,7 @@ export function EmailManager() {
             <Text size='small' variant='uppercase' className={tab === t.id ? '!text-bgColor' : ''}>
               {t.label}
             </Text>
-          </button>
+          </Button>
         ))}
       </div>
 

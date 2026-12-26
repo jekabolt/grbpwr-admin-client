@@ -1,6 +1,6 @@
 import { cn } from 'lib/utility';
 import { ReactNode } from 'react';
-import { Tooltip } from 'ui';
+import { Button, Tooltip } from 'ui';
 
 type Props = {
   // The explanation. Keep it to one or two plain sentences — longer copy belongs in a screen intro,
@@ -22,8 +22,8 @@ export function InfoHint({ children, label, side = 'top', className }: Props) {
     <Tooltip
       side={side}
       trigger={
-        <button
-          type='button'
+        <Button
+          variant='surface'
           aria-label={label ? `what is ${label}?` : 'explanation'}
           className={cn(
             'inline-flex size-4 shrink-0 cursor-help items-center justify-center border border-borderColor align-middle text-[10px] font-bold leading-none text-borderColor hover:border-textColor hover:text-textColor',
@@ -31,7 +31,7 @@ export function InfoHint({ children, label, side = 'top', className }: Props) {
           )}
         >
           ?
-        </button>
+        </Button>
       }
     >
       <span className='block max-w-72 text-textBaseSize'>{children}</span>

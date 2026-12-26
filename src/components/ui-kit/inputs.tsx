@@ -102,6 +102,34 @@ function SelectDemo() {
             />,
           ],
         },
+        {
+          label: 'Select · native',
+          cells: [
+            <Select key='empty' native aria-label='size' defaultValue=''>
+              <option value=''>size</option>
+              <option>M</option>
+            </Select>,
+            <Select
+              key='value'
+              native
+              aria-label='size'
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+            >
+              {SIZES.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </Select>,
+            <Select key='invalid' native aria-label='size' aria-invalid>
+              <option>size</option>
+            </Select>,
+            <Select key='disabled' native aria-label='size' disabled>
+              <option>M</option>
+            </Select>,
+          ],
+        },
       ]}
     />
   );

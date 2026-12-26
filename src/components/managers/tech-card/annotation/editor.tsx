@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { Button, Chip, ChipRow, Text } from 'ui';
+import { Textarea, Button, Chip, ChipRow, Text } from 'ui';
 
 import {
   effectiveCaps,
@@ -294,7 +294,8 @@ export function AnnotationEditor({
 
       {/* СЕРЕДИНА — единственное, что прокручивается. */}
       <div className='flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto'>
-        <textarea
+        <Textarea
+          autoGrow={false}
           ref={ref}
           rows={1}
           value={text}
@@ -315,7 +316,7 @@ export function AnnotationEditor({
               : 'what to do here'
           }
           maxLength={maxLength}
-          className='w-full shrink-0 resize-none border border-borderColor bg-bgColor px-1 py-px text-micro leading-snug text-textColor focus:border-textColor focus:outline-none'
+          className='shrink-0 resize-none py-px text-micro leading-snug'
         />
 
         {/* ДЕТАЛИ КРОЯ, О КОТОРЫХ УКАЗАНИЕ — СПИСОК, а не одна. Узел законно собирает несколько

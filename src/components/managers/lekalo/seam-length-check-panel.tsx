@@ -616,8 +616,8 @@ export function SeamLengthCheckPanel({
                       : 'Check notch match';
                     return (
                       <li key={seam.id} className='border-b border-hairline'>
-                        <button
-                          type='button'
+                        <Button
+                          variant='surface'
                           aria-current={active?.seam.id === seam.id || undefined}
                           className='flex w-full items-center gap-2 px-2 py-2 text-left hover:bg-pageBg aria-current:bg-pageBg!'
                           onClick={(event) => {
@@ -678,7 +678,7 @@ export function SeamLengthCheckPanel({
                           <span aria-hidden className='text-labelColor'>
                             ›
                           </span>
-                        </button>
+                        </Button>
                       </li>
                     );
                   })}
@@ -1326,7 +1326,7 @@ function SeamLengthRepairActions({
           <legend className='font-semibold'>Stitch line · {stitch.label}</legend>
           {stitch.choices.map(({ label }, option) => (
             <label key={label} className='flex min-h-7 cursor-pointer items-start gap-2 px-1 py-1'>
-              <input
+              <Input
                 type='radio'
                 name='seam-length-stitch-line'
                 checked={preview.option === option}

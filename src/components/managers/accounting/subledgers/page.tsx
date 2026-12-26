@@ -46,9 +46,9 @@ export function AcctSubledgersPage() {
           {TABS.map((t) => {
             const active = t.id === tab;
             return (
-              <button
+              <Button
+                variant='surface'
                 key={t.id}
-                type='button'
                 onClick={() => setTab(t.id)}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
@@ -59,7 +59,7 @@ export function AcctSubledgersPage() {
                 )}
               >
                 {t.label}
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -356,13 +356,13 @@ function SuppliersSection() {
               </div>
             );
           })}
-          <button
-            type='button'
+          <Button
+            variant='surface'
             onClick={() => setCreateOpen(true)}
             className='flex min-h-24 items-center justify-center border border-borderColor bg-bgColor p-3 text-textBaseSize uppercase text-labelColor transition-colors hover:text-textColor'
           >
             + new supplier
-          </button>
+          </Button>
         </div>
       </ReportState>
 

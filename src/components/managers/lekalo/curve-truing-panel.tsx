@@ -1,5 +1,5 @@
 import type { ChangeEvent } from 'react';
-import { Button, Input } from 'ui';
+import { Select, Button, Input } from 'ui';
 import {
   trueCurveAngleTolerance,
   type TrueCurveSide,
@@ -166,7 +166,7 @@ export function TrueCurvePanel({
   onApply: () => void;
   onCancel: () => void;
 }) {
-  const select = 'min-h-8 max-w-full border border-borderColor bg-bgColor px-1';
+  const select = 'max-w-full';
   const smooth = preview && preview.gapDegrees < trueCurveAngleTolerance;
   return (
     <form
@@ -186,7 +186,8 @@ export function TrueCurvePanel({
       <strong>True at seam</strong>
       <label className='grid gap-0.5'>
         Stitching seam
-        <select
+        <Select
+          native
           className={select}
           value={draft.seamId}
           onChange={(event) => onChange({ seamId: event.currentTarget.value })}
@@ -196,19 +197,20 @@ export function TrueCurvePanel({
               {label}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <div className='grid grid-cols-2 gap-1.5'>
         <label className='grid gap-0.5'>
           Seam end
-          <select
+          <Select
+            native
             className={select}
             value={draft.end}
             onChange={(event) => onChange({ end: event.currentTarget.value as TrueSeamEnd })}
           >
             <option value='start'>{endLabels?.start ?? 'Start of seam'}</option>
             <option value='end'>{endLabels?.end ?? 'End of seam'}</option>
-          </select>
+          </Select>
         </label>
         <label className='grid gap-0.5'>
           Blend length (mm)
@@ -227,7 +229,8 @@ export function TrueCurvePanel({
       </div>
       <label className='grid gap-0.5'>
         Tangent
-        <select
+        <Select
+          native
           className={select}
           value={draft.tangent}
           onChange={(event) => onChange({ tangent: event.currentTarget.value as TrueTangentMode })}
@@ -235,7 +238,7 @@ export function TrueCurvePanel({
           <option value='blend'>Blend both sides</option>
           <option value='keep-a'>Keep side A</option>
           <option value='keep-b'>Keep side B</option>
-        </select>
+        </Select>
       </label>
       {preview && (
         <JoinedCurves

@@ -10,7 +10,7 @@ import { useProductionRuns } from 'components/managers/production-runs/component
 import { ROUTES, SECTION } from 'constants/routes';
 import { Controller, useFormContext } from 'react-hook-form';
 import { Link } from 'react-router-dom';
-import { Button, Row, Section, SectionStack, Stat, StatGrid, Text, EmptyCell } from 'ui';
+import { Input, Button, Row, Section, SectionStack, Stat, StatGrid, Text, EmptyCell } from 'ui';
 import { TechCardFormData } from './schema';
 
 // The style's production side, in the tech card rather than only in the separate /production-runs
@@ -102,9 +102,8 @@ export function ProductionTab({
               control={form.control}
               name='targetDropDate'
               render={({ field }) => (
-                <input
+                <Input
                   type='date'
-                  className='border border-borderColor bg-bgColor px-2 py-1 text-textBaseSize'
                   // Frozen is checked here rather than by the disabled fieldset the spec tabs sit
                   // in: this tab must stay usable on a released card (that is exactly when batches
                   // get planned), so the freeze is applied to the one control it actually governs.

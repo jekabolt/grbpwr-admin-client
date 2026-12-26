@@ -1,5 +1,5 @@
 import { FC } from 'react';
-import { GroupLabel, Media, Text, Tile, Tiles } from 'ui';
+import { Button, GroupLabel, Media, Text, Tile, Tiles } from 'ui';
 import { cn } from 'lib/utility';
 import { CARE_ARTWORK } from './care-artwork';
 import { CareGroup, CareSymbolView } from './care-codes';
@@ -50,8 +50,8 @@ export function CareSymbol({ code, onRemove }: { code: string; onRemove?: () => 
     );
   }
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       title={`${label} — click to remove`}
       onClick={onRemove}
       className={cn(
@@ -64,7 +64,7 @@ export function CareSymbol({ code, onRemove }: { code: string; onRemove?: () => 
       )}
     >
       {symbol}
-    </button>
+    </Button>
   );
 }
 

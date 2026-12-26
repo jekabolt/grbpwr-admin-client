@@ -3,7 +3,7 @@
 // оно берётся; у переопределённого значения там же — ЕДИНСТВЕННЫЙ его сброс «↺ use derived».
 import { isBlocking, type Hole } from '../../care-labels/holes';
 import { cn } from 'lib/utility';
-import { Pill, Text } from 'ui';
+import { Button, Pill, Text } from 'ui';
 import { SWAP } from './editable';
 import type { LineKey } from './label-lines';
 
@@ -60,15 +60,15 @@ export function EditorStrip({
             {overridden ? 'edited' : source}
           </Text>
           {overridden && onReset ? (
-            <button
-              type='button'
+            <Button
+              variant='surface'
               data-reset={line}
               onClick={onReset}
               title={resetTitle ? `back to ${resetTitle}` : 'back to the derived value'}
               className='cursor-pointer whitespace-nowrap text-micro uppercase tracking-label text-textColor underline-offset-2 hover:underline'
             >
               ↺ use derived
-            </button>
+            </Button>
           ) : null}
         </span>
       </div>

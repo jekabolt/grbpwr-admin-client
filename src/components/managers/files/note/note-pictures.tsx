@@ -1,3 +1,4 @@
+import { Button } from 'ui';
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -182,13 +183,13 @@ export function NoteImage({
   // снимок с клавиш было нельзя вовсе.
   if (!zoomable) return <span className={NOTE_PICTURE_FRAME}>{picture}</span>;
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       onClick={() => openAt(pictureKey)}
       title={label ? `${label} — enlarge` : 'enlarge'}
       className={`${NOTE_PICTURE_FRAME} cursor-zoom-in`}
     >
       {picture}
-    </button>
+    </Button>
   );
 }

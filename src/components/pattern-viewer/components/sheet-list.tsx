@@ -80,8 +80,8 @@ export function SheetList({
         return (
           <div key={key} className='border-b border-hairline last:border-b-0'>
             <div className='flex items-center gap-2'>
-              <button
-                type='button'
+              <Button
+                variant='surface'
                 onClick={() => setOpenKey(open ? null : key)}
                 aria-expanded={open}
                 className='min-h-11 min-w-0 flex-1 cursor-pointer py-2 text-left'
@@ -100,7 +100,7 @@ export function SheetList({
                     .filter(Boolean)
                     .join(' · ')}
                 </Text>
-              </button>
+              </Button>
               {download && (
                 <Button
                   asChild

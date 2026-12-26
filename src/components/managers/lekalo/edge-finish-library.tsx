@@ -1,8 +1,7 @@
 import { FinishMaterialField } from './catalog-picker';
 import type { FinishMaterial } from './finish-material';
 import { useId, useState } from 'react';
-import { Button, LINE, LINE_HAIRLINE, Text, ToggleSwitch } from 'ui';
-import { ConfirmationModal } from 'components/managers/lekalo/vendor/ui/components/confirmation-modal';
+import { ConfirmationModal, Button, LINE, LINE_HAIRLINE, Text, ToggleSwitch } from 'ui';
 import { edgeFinishCatalog, edgeFinishKind, type ShirtEdgeFinish } from './edge-finishing';
 import { projectEdgeTreatments } from './edge-treatment-geometry';
 import { FinishOptionGrid } from './finish-option-grid';

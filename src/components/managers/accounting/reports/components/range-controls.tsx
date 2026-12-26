@@ -1,5 +1,5 @@
 import { cn } from 'lib/utility';
-import { Input, Select, Text } from 'ui';
+import { Button, Input, Select, Text } from 'ui';
 import { useAcctAccounts, useAcctPeriods } from '../../utils/hooks';
 import {
   monthsForAsOf,
@@ -42,9 +42,6 @@ export function RangeControls({ mode, from, to, asOf, code, onChange }: Props) {
 
   const months = mode === 'asOf' ? monthsForAsOf(asOf) : monthsInRange(from, to);
   const status = rangePeriodStatus(months, periods);
-
-  const presetBtn =
-    'border border-borderColor px-2 py-1 text-textBaseSize uppercase hover:bg-textColor hover:text-bgColor transition-colors';
 
   return (
     <div className='flex flex-wrap items-end justify-between gap-4 border-b border-borderColor pb-3'>
@@ -98,16 +95,16 @@ export function RangeControls({ mode, from, to, asOf, code, onChange }: Props) {
         )}
 
         {showPresets && (
-          <div className='flex items-center gap-2 pb-0.5'>
-            <button type='button' className={presetBtn} onClick={() => onChange(presetThisMonth())}>
+          <div className='flex flex-wrap items-center gap-2'>
+            <Button size='sm' variant='secondary' onClick={() => onChange(presetThisMonth())}>
               this month
-            </button>
-            <button type='button' className={presetBtn} onClick={() => onChange(presetLastMonth())}>
+            </Button>
+            <Button size='sm' variant='secondary' onClick={() => onChange(presetLastMonth())}>
               last month
-            </button>
-            <button type='button' className={presetBtn} onClick={() => onChange(presetYTD())}>
+            </Button>
+            <Button size='sm' variant='secondary' onClick={() => onChange(presetYTD())}>
               YTD
-            </button>
+            </Button>
           </div>
         )}
 

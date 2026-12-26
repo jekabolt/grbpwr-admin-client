@@ -6,7 +6,7 @@ import { findInDictionary } from 'lib/features/findInDictionary';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, Text, EmptyCell, Close, useDoneFlash } from 'ui';
+import { Input, Select, Button, Text, EmptyCell, Close, useDoneFlash } from 'ui';
 import { ulid } from 'utils/ulid';
 import { FailNote, isRefusal, notifyFailure } from './feedback';
 import { runDate } from './options';
@@ -451,7 +451,7 @@ export function LinesGrid({
                   {columns.map((s) => (
                     <td key={s} className={`${cell} text-right`}>
                       {editable ? (
-                        <input
+                        <Input
                           className='w-14 border border-borderColor bg-bgColor px-1 text-right text-textBaseSize'
                           inputMode='numeric'
                           value={qty[key(r.productId, s)] ?? ''}
@@ -491,7 +491,8 @@ export function LinesGrid({
 
       {editable && addable.length > 0 ? (
         <div className='flex items-center gap-2'>
-          <select
+          <Select
+            native
             className={cell}
             value=''
             onChange={(e) => {
@@ -507,7 +508,7 @@ export function LinesGrid({
                 </option>
               ) : null,
             )}
-          </select>
+          </Select>
         </div>
       ) : null}
     </div>

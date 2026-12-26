@@ -17,6 +17,7 @@ import { useController, useFormContext, useWatch } from 'react-hook-form';
 import { AiEnhance } from 'components/managers/tech-card/ai-enhance/ai-enhance';
 import { noteArrowsOf } from 'components/managers/tech-card/annotation/surface';
 import {
+  Button,
   CalloutBox,
   Chip,
   ChipRow,
@@ -1178,8 +1179,8 @@ export function MoodBoard({
               {/* СЧЁТА В ШАПКЕ НЕТ (item 35, 04.10): «в мудборд не должно быть текста в хедере
                   3 OF 12 PICTURES и "— the mood, not the prompt"». Потолок `MOOD_MAX` по-прежнему
                   держит дверь добавления: тринадцатая картинка получает отказ словами. */}
-              <button
-                type='button'
+              <Button
+                variant='surface'
                 onClick={() => setOpen(!open)}
                 aria-expanded={open}
                 aria-controls={bodyId}
@@ -1194,7 +1195,7 @@ export function MoodBoard({
                   open={open}
                   className='ml-0 text-labelColor group-hover:text-textColor'
                 />
-              </button>
+              </Button>
             </>
           }
         >
@@ -1299,8 +1300,8 @@ export function MoodBoard({
                   ? {
                       left: !readOnly && (
                         <>
-                          <button
-                            type='button'
+                          <Button
+                            variant='surface'
                             data-mood-crop={view.mediaId}
                             aria-label={`crop moodboard picture ${i + 1}`}
                             onClick={() =>
@@ -1315,7 +1316,7 @@ export function MoodBoard({
                             className={cn(TILE_CORNER, TILE_QUIET, 'py-0.5 leading-none')}
                           >
                             crop
-                          </button>
+                          </Button>
                           {/* M17: `remove bg` — right next to crop, the same quiet verb. */}
                           {cutout.can(view.full) && (
                             <CutoutCorner
@@ -1347,8 +1348,8 @@ export function MoodBoard({
                             </span>
                           )}
                           {canEdit && (
-                            <button
-                              type='button'
+                            <Button
+                              variant='surface'
                               data-mood-edit={view.mediaId}
                               aria-label={`edit moodboard picture ${i + 1}`}
                               title='edit — open the picture editor on this picture; the result joins the board right after it'
@@ -1362,7 +1363,7 @@ export function MoodBoard({
                               className={cn(TILE_CORNER, TILE_QUIET, 'py-0.5 leading-none')}
                             >
                               edit
-                            </button>
+                            </Button>
                           )}
                         </>
                       ),
@@ -1621,15 +1622,15 @@ export function MoodBoard({
                   )}
                 >
                   describe the thing — or{' '}
-                  <button
-                    type='button'
+                  <Button
+                    variant='underline'
                     disabled={describing}
                     onClick={describeFromBoard}
                     data-mb-describe-from-board=''
-                    className='pointer-events-auto underline decoration-1 underline-offset-2 hover:text-textColor focus-visible:text-textColor focus-visible:outline-none disabled:cursor-default disabled:hover:text-borderColor'
+                    className='pointer-events-auto decoration-1 hover:text-textColor focus-visible:text-textColor focus-visible:outline-none disabled:cursor-default disabled:hover:text-borderColor'
                   >
                     {describing ? 'writing…' : 'write from the board ✦'}
-                  </button>
+                  </Button>
                 </div>
               )}
               <AiEnhance

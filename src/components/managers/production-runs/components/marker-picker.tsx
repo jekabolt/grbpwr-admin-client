@@ -133,9 +133,9 @@ export function MarkerPicker({
             const fit = markerFitness(m, bomLineKey, colorwayId);
             const current = (m.id ?? 0) === value;
             return (
-              <button
+              <Button
+                variant='surface'
                 key={m.id}
-                type='button'
                 role='option'
                 aria-selected={current}
                 disabled={!fit.eligible}
@@ -174,7 +174,7 @@ export function MarkerPicker({
                     ✓
                   </Text>
                 ) : null}
-              </button>
+              </Button>
             );
           })
         )}

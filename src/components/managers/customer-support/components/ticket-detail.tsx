@@ -6,7 +6,7 @@ import {
 import { ROUTES } from 'constants/routes';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, GroupLabel, Row, Section, Selector, Text, EmptyCell } from 'ui';
+import { Input, Textarea, Button, GroupLabel, Row, Section, Selector, Text, EmptyCell } from 'ui';
 import { formatDateShort } from '../../orders-catalog/components/utility';
 import {
   formatPriorityLabel,
@@ -169,7 +169,7 @@ export function TicketDetail({ ticket, onClose }: TicketDetailProps) {
           </div>
 
           <div className='flex flex-col gap-1'>
-            <input
+            <Input
               type='text'
               value={category}
               onChange={(e) => setCategory(e.target.value)}
@@ -181,11 +181,12 @@ export function TicketDetail({ ticket, onClose }: TicketDetailProps) {
           </div>
 
           <div className='flex flex-col gap-1'>
-            <textarea
+            <Textarea
+              autoGrow={false}
               value={internalNotes}
               onChange={(e) => setInternalNotes(e.target.value)}
               rows={4}
-              className='w-full resize-none border border-borderColor bg-bgColor p-2 text-textBaseSize focus:outline-none'
+              className='resize-none'
               placeholder='internal notes'
               aria-label='internal notes'
               title='internal notes'

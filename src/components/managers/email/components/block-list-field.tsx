@@ -1,7 +1,7 @@
 import { emailBlockTypes } from 'constants/email-campaign';
 import { useState } from 'react';
 import { useFieldArray, useFormContext, useWatch } from 'react-hook-form';
-import { AddDoor, ConfirmationModal, Text, Close } from 'ui';
+import { Button, AddDoor, ConfirmationModal, Text, Close } from 'ui';
 import { ProductSelectionApi } from '../../hero/components/useProductSelection';
 import { BlockEditor } from './block-editor';
 import { CampaignSchema } from './schema';
@@ -50,24 +50,24 @@ export function BlockListField({ prefix, side, featuredProducts }: BlockListFiel
                 #{i + 1} {typeLabel(child?.type)}
               </Text>
               <div className='flex items-center gap-1'>
-                <button
-                  type='button'
+                <Button
+                  variant='surface'
                   aria-label='move up'
                   disabled={i === 0}
                   onClick={() => fa.move(i, i - 1)}
                   className='px-1.5 leading-none text-borderColor hover:text-textColor disabled:opacity-30'
                 >
                   ↑
-                </button>
-                <button
-                  type='button'
+                </Button>
+                <Button
+                  variant='surface'
                   aria-label='move down'
                   disabled={i === items.length - 1}
                   onClick={() => fa.move(i, i + 1)}
                   className='px-1.5 leading-none text-borderColor hover:text-textColor disabled:opacity-30'
                 >
                   ↓
-                </button>
+                </Button>
                 <Close size='sm' aria-label='delete block' onClick={() => fa.remove(i)} />
               </div>
             </div>

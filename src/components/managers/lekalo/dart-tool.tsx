@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent, type ChangeEvent, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { Button, CheckIcon, Close, DotsHorizontalIcon, InfoCircledIcon, Input, Text, TrashIcon } from 'ui';
-import GenericPopover from 'components/managers/lekalo/vendor/ui/components/popover';
+import { GenericPopover, Select, Button, CheckIcon, Close, DotsHorizontalIcon, InfoCircledIcon, Input, Text, TrashIcon } from 'ui';
 import { hitTestAddPoint, localAddPoint, pointOnAddPointSpan } from './add-point-tool';
 import { dartEdge, dartEdgePath, dartMix, dartPaths, projectDart, type DartStyle, type ProjectedDart, type ShirtDart } from './darts';
 import type { ShirtFixture, ShirtPoint } from './fixture';
@@ -711,7 +710,7 @@ export function useDartTool(
     <div className='space-y-2 px-3 py-2'>
       <div className='grid grid-cols-2 gap-2 @min-[34rem]/dart:grid-cols-4'>
         <label className='grid min-w-0 content-start gap-1 text-labelColor'>Destination
-          <select ref={rotationPicker} className='h-8 min-w-0 w-full border border-borderColor bg-bgColor px-1.5 text-control text-textColor'
+          <Select native ref={rotationPicker} className='text-control'
             value={typeof rotating.destination === 'string' ? rotating.destination : pickedEdge ? String(pickedEdge.index) : ''}
             onChange={(event) => {
               const value = event.currentTarget.value;
@@ -721,7 +720,7 @@ export function useDartTool(
             <option value=''>Choose destination</option>
             {targetEdges.map(({ index }) => <option key={index} value={index}>Edge {index + 1}</option>)}
             {targetDarts.map(({ dart }, index) => <option key={dart.id} value={dart.id}>Dart {index + 1} · {fmt(dart.widthMm)} mm</option>)}
-          </select>
+          </Select>
         </label>
         {pickedEdge && <label className='grid min-w-0 content-start gap-1 text-labelColor'>Along edge (%)
           <Input type='number' min={0} max={100} step='any' required aria-label='Along edge (%)'

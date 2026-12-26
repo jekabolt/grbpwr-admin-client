@@ -40,10 +40,11 @@ export function KitEntry({
   let node = (
     <Section
       id={id}
+      headerClassName='[overflow-wrap:anywhere]'
       title={title ?? id}
       question={question ?? `import { ${names.join(', ')} } from 'ui'`}
     >
-      {children}
+      <div className='min-w-0 overflow-x-auto'>{children}</div>
     </Section>
   );
   for (const extra of rest) {
@@ -77,7 +78,7 @@ export function KitMatrix({
   return (
     <div
       className='grid items-center gap-2.5'
-      style={{ gridTemplateColumns: `${labelWidth}px repeat(${cols.length}, minmax(0, 1fr))` }}
+      style={{ gridTemplateColumns: `${labelWidth}px repeat(${cols.length}, minmax(7rem, 1fr))` }}
     >
       <span />
       {cols.map((c) => (

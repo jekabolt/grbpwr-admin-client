@@ -1,6 +1,6 @@
 import { AcctAccount } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
-import { Text, Tooltip, EmptyCell } from 'ui';
+import { Button, Text, Tooltip, EmptyCell } from 'ui';
 import { Pill } from '../../components/kit';
 
 type Props = {
@@ -66,9 +66,9 @@ export function AccountsTable({ accounts, canWrite, isLoading, onRename, onArchi
                   {a.isSystem ? (
                     <Tooltip
                       trigger={
-                        <button type='button' className='cursor-help text-borderColor'>
+                        <Button variant='surface' className='cursor-help text-borderColor'>
                           <Text variant='inactive'>managed</Text>
-                        </button>
+                        </Button>
                       }
                     >
                       <span className='block max-w-56 text-textBaseSize'>
@@ -77,20 +77,12 @@ export function AccountsTable({ accounts, canWrite, isLoading, onRename, onArchi
                     </Tooltip>
                   ) : canWrite ? (
                     <div className='flex items-center justify-end gap-3'>
-                      <button
-                        type='button'
-                        onClick={() => onRename(a)}
-                        className='underline underline-offset-2 hover:opacity-70'
-                      >
+                      <Button variant='underline' onClick={() => onRename(a)}>
                         <Text>rename</Text>
-                      </button>
-                      <button
-                        type='button'
-                        onClick={() => onArchiveToggle(a)}
-                        className='underline underline-offset-2 hover:opacity-70'
-                      >
+                      </Button>
+                      <Button variant='underline' onClick={() => onArchiveToggle(a)}>
                         <Text>{a.archived ? 'unarchive' : 'archive'}</Text>
-                      </button>
+                      </Button>
                     </div>
                   ) : (
                     <EmptyCell />

@@ -192,9 +192,9 @@ function EnumChips({
       {(fieldDef.options ?? []).map((opt) => {
         const active = values.includes(opt.value);
         return (
-          <button
+          <Button
+            variant='surface'
             key={opt.value}
-            type='button'
             disabled={disabled}
             onClick={() =>
               onChange(active ? values.filter((v) => v !== opt.value) : [...values, opt.value])
@@ -210,7 +210,7 @@ function EnumChips({
             <Text size='small' variant='uppercase' className={active ? '!text-bgColor' : ''}>
               {opt.label}
             </Text>
-          </button>
+          </Button>
         );
       })}
     </div>

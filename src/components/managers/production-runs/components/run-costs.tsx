@@ -5,13 +5,12 @@ import {
 } from 'api/proto-http/admin';
 import { EXPENSE_CURRENCIES } from 'constants/constants';
 import { useEffect, useState } from 'react';
-import { Button, Close, Text, useDoneFlash } from 'ui';
+import { Input, Select, Button, Close, Text, useDoneFlash } from 'ui';
 import { decimalToInput, inputToDecimal, sanitizeDecimal } from 'utils/decimal';
 import { FailNote, isRefusal, notifyFailure } from './feedback';
 import { runCostKindOptions } from './options';
 import { updateRunErrorMessage, useUpdateRunSection } from './useProductionRuns';
 
-const cell = 'w-full border border-borderColor bg-bgColor px-2 py-1.5 text-textBaseSize';
 const isoToDate = (ts?: string) => (ts ? ts.slice(0, 10) : '');
 const dateToIso = (d: string) => (d ? new Date(`${d}T00:00:00Z`).toISOString() : undefined);
 
@@ -201,8 +200,8 @@ export function RunCosts({
       ) : (
         costs.map((c, i) => (
           <div key={i} className='grid grid-cols-2 gap-2 sm:grid-cols-8'>
-            <select
-              className={cell}
+            <Select
+              native
               disabled={!canEditCosts}
               value={c.kind}
               onChange={(e) => patchCost(i, { kind: e.target.value })}
@@ -212,24 +211,23 @@ export function RunCosts({
                   {o.label}
                 </option>
               ))}
-            </select>
-            <input
-              className={`${cell} sm:col-span-2`}
+            </Select>
+            <Input
+              className='sm:col-span-2'
               placeholder='description'
               disabled={!canEditCosts}
               value={c.description}
               onChange={(e) => patchCost(i, { description: e.target.value })}
             />
-            <input
-              className={cell}
+            <Input
               inputMode='decimal'
               placeholder='amount'
               disabled={!canEditCosts}
               value={c.amount}
               onChange={(e) => patchCost(i, { amount: sanitizeDecimal(e.target.value) })}
             />
-            <select
-              className={cell}
+            <Select
+              native
               disabled={!canEditCosts}
               value={c.currency}
               onChange={(e) => patchCost(i, { currency: e.target.value })}
@@ -239,17 +237,16 @@ export function RunCosts({
                   {cur.value}
                 </option>
               ))}
-            </select>
-            <input
-              className={cell}
+            </Select>
+            <Input
               placeholder='invoice / document no.'
               disabled={!canEditCosts}
               value={c.documentRef}
               onChange={(e) => patchCost(i, { documentRef: e.target.value })}
               title='the supplier document behind this cost article — the step from “accrued” to “paid”'
             />
-            <select
-              className={cell}
+            <Select
+              native
               disabled={!canEditCosts}
               value={c.apStatus}
               onChange={(e) => patchCost(i, { apStatus: e.target.value })}
@@ -258,10 +255,9 @@ export function RunCosts({
               <option value=''>accrued</option>
               <option value='invoiced'>invoice received</option>
               <option value='paid'>paid</option>
-            </select>
+            </Select>
             <div className='flex items-center gap-1'>
-              <input
-                className={cell}
+              <Input
                 type='date'
                 disabled={!canEditCosts}
                 value={c.incurredAt}

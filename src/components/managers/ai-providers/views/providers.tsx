@@ -103,8 +103,8 @@ function ProviderRow({
     <div data-provider={key} className='py-1'>
       <div className='flex items-start justify-between gap-2.5'>
         <div className='min-w-0'>
-          <button
-            type='button'
+          <Button
+            variant='surface'
             aria-expanded={open}
             aria-controls={panelId}
             onClick={() => onOpenChange(!open)}
@@ -114,7 +114,7 @@ function ProviderRow({
               {open ? '−' : '+'}
             </span>
             <span className='break-words'>{name}</span>
-          </button>
+          </Button>
           {p.note && (
             <Text size='micro' variant='label' className='pl-3.5'>
               {p.note}
@@ -191,10 +191,6 @@ function ProviderRow({
 // into a one-line question in its place — yes / no, no modal — and yes sends the same write with an
 // empty value. Nothing is probed after a clear, so no answer line is drawn.
 
-// A text action inside a micro line: it inherits the line's size and says it is clickable by its
-// underline, like a link, because it does one small thing in place.
-const LINE_ACTION =
-  'cursor-pointer underline underline-offset-2 hover:opacity-70 disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50';
 function KeySlot({
   provider: p,
   kind,
@@ -305,20 +301,19 @@ function KeySlot({
           }}
         >
           {question} ·{' '}
-          <button type='button' onClick={clear} disabled={save.isPending} className={LINE_ACTION}>
+          <Button variant='underline' onClick={clear} disabled={save.isPending}>
             yes
-          </button>{' '}
+          </Button>{' '}
           /{' '}
-          <button
-            type='button'
+          <Button
+            variant='underline'
             // The safe answer holds the focus: Enter on an unread question keeps the key.
             autoFocus
             onClick={dismiss}
             disabled={save.isPending}
-            className={LINE_ACTION}
           >
             no
-          </button>
+          </Button>
         </Text>
       ) : (
         <Text size='micro' variant={line.broken ? 'errorLabel' : 'label'} data-key-line={kind}>
@@ -327,16 +322,15 @@ function KeySlot({
           {line.stored && (
             <>
               {' · '}
-              <button
+              <Button
+                variant='underline'
                 ref={clearDoor}
-                type='button'
                 onClick={() => setConfirming(true)}
                 disabled={save.isPending}
                 aria-label={kind === 'admin' ? 'clear the reconciliation key' : 'clear the key'}
-                className={LINE_ACTION}
               >
                 clear
-              </button>
+              </Button>
             </>
           )}
         </Text>

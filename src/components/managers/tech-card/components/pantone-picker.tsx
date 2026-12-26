@@ -207,7 +207,8 @@ function SwatchOption({
   anchor: Record<string, string>;
 }) {
   return (
-    <button
+    <Button
+      variant='surface'
       type='button'
       role='option'
       aria-selected={on}
@@ -241,7 +242,7 @@ function SwatchOption({
           {note}
         </span>
       )}
-    </button>
+    </Button>
   );
 }
 
@@ -506,8 +507,8 @@ export function PantonePicker({
           data-pantone-shades={name}
           className='flex shrink-0 flex-wrap items-center gap-1.5'
         >
-          <button
-            type='button'
+          <Button
+            variant='surface'
             aria-pressed={!shade}
             data-pantone-shade='all'
             onClick={() => pickShade(undefined)}
@@ -516,13 +517,13 @@ export function PantonePicker({
             }`}
           >
             all
-          </button>
+          </Button>
           {PANTONE_SHADES.map((s) => {
             const on = shade === s.id;
             return (
-              <button
+              <Button
+                variant='surface'
                 key={s.id}
-                type='button'
                 aria-pressed={on}
                 aria-label={s.label}
                 title={s.label}
@@ -540,8 +541,8 @@ export function PantonePicker({
         </div>
 
         {typedCode && (
-          <button
-            type='button'
+          <Button
+            variant='surface'
             data-pantone-typed={name}
             onClick={() => choose(typedCode)}
             className='flex w-full shrink-0 items-center gap-2 border border-borderColor bg-bgColor px-1.5 py-1 text-left hover:border-textColor'
@@ -550,11 +551,11 @@ export function PantonePicker({
             <Text component='span' size='micro' className='uppercase'>
               use “{typedCode}” as typed
             </Text>
-          </button>
+          </Button>
         )}
         {typedLabel && (
-          <button
-            type='button'
+          <Button
+            variant='surface'
             data-pantone-label={name}
             onClick={() => choose(typedLabel, false)}
             className='flex w-full shrink-0 items-center gap-2 border border-borderColor bg-bgColor px-1.5 py-1 text-left hover:border-textColor'
@@ -563,7 +564,7 @@ export function PantonePicker({
             <Text component='span' size='micro' className='uppercase'>
               use “{typedLabel}” as a label
             </Text>
-          </button>
+          </Button>
         )}
 
         {/* ⚠ СКРОЛЛЕР — НЕ LISTBOX, И ЭТО ПРАВКА ЭТОГО КРУГА. Раньше `role='listbox'` стоял здесь,
@@ -703,18 +704,19 @@ export function PantonePicker({
                   ))}
                 </div>
                 {left > 0 && (
-                  <button
-                    type='button'
+                  <Button
+                    size='sm'
+                    variant='secondary'
                     data-pantone-more={group.family}
                     onClick={() =>
                       setPage((p) => ({ ...p, [group.family]: p[group.family] + PAGE }))
                     }
-                    className='mt-1.5 w-full border border-borderColor bg-bgColor px-1.5 py-1 text-center hover:border-textColor'
+                    className='mt-1.5 text-center hover:border-textColor'
                   >
                     <Text component='span' size='nano' variant='uppercase' tracking='label'>
                       show more · {left.toLocaleString('en-US')} left
                     </Text>
-                  </button>
+                  </Button>
                 )}
               </div>
             );

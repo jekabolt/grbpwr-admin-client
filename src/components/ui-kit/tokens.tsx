@@ -77,9 +77,13 @@ function TypeBody({ names }: { names: string[] }) {
       {TEXT.filter((t) => names.includes(t.name)).map((t) => (
         <Row
           key={t.name}
+          className='max-sm:flex-col max-sm:gap-1'
           label={
-            <span className='whitespace-nowrap' style={{ fontSize: `var(--text-${t.name})` }}>
-              Aa {t.name}
+            <span
+              className='block max-w-full overflow-x-auto whitespace-nowrap'
+              style={{ fontSize: `var(--text-${t.name})` }}
+            >
+              Aa
             </span>
           }
           value={`text-${t.name} · ${t.value}`}
@@ -88,6 +92,7 @@ function TypeBody({ names }: { names: string[] }) {
       {TRACKING.filter((t) => names.includes(t.name)).map((t) => (
         <Row
           key={t.name}
+          className='max-sm:flex-col max-sm:gap-1'
           label={
             <span
               className='text-micro uppercase'
@@ -197,10 +202,13 @@ export function TokenEntry({ block, names }: { block: TokenBlock; names: string[
   return (
     <Section
       id={block.id}
+      headerClassName='[overflow-wrap:anywhere]'
       title={block.id}
       question={block.id === 'rules' ? 'DESIGN.md' : '@theme · src/global.css'}
     >
-      <Body names={names} />
+      <div className='min-w-0 overflow-x-auto'>
+        <Body names={names} />
+      </div>
     </Section>
   );
 }

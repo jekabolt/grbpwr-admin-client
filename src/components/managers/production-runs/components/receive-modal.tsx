@@ -9,15 +9,22 @@ import { useDictionary } from 'lib/providers/dictionary-provider';
 import { notify } from 'lib/stores/store';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
-import { Button, ConfirmationModal, DecimalField, EmptyCell, Row, Text } from 'ui';
+import {
+  CheckboxCommon,
+  Input,
+  Select,
+  Button,
+  ConfirmationModal,
+  DecimalField,
+  EmptyCell,
+  Row,
+  Text,
+} from 'ui';
 import { decimalToInput } from 'utils/decimal';
 import { ulid } from 'utils/ulid';
 import { isVariantRun, materialLabel } from './aux-run-plan';
 import { FailNote, isRefusal, notifyFailure } from './feedback';
 import { receiptErrorMessage, usePostRunReceipt } from './useProductionRuns';
-
-const cell =
-  'min-h-8 w-full min-w-0 [@media(pointer:coarse)]:min-h-11 border border-borderColor bg-bgColor px-2 py-1.5 text-textBaseSize';
 
 type AuxReceiptDraft = {
   lines: { lineKey: string; outputVariantId: number; good: string; defect: string }[];
@@ -670,10 +677,9 @@ export function ReceiveModal({
                 asking it could only produce a refusal after the counting was done. */}
         {!isAux ? (
           <label className='flex items-center gap-2 border-t border-borderColor pt-3'>
-            <input
-              type='checkbox'
+            <CheckboxCommon
               checked={finalReceipt}
-              onChange={(e) => setFinalReceipt(e.target.checked)}
+              onChange={(nextChecked) => setFinalReceipt(nextChecked)}
             />
             <Text size='small'>
               final receipt — the run is declared fully received
@@ -692,10 +698,9 @@ export function ReceiveModal({
 
         {!isAux && canWriteCosting && (
           <label className='flex items-center gap-2 border-t border-borderColor pt-3'>
-            <input
-              type='checkbox'
+            <CheckboxCommon
               checked={updateCostPrice}
-              onChange={(e) => setUpdateCostPrice(e.target.checked)}
+              onChange={(nextChecked) => setUpdateCostPrice(nextChecked)}
             />
             <Text size='small'>
               set each product’s cost_price from this run’s actual unit cost
@@ -708,11 +713,10 @@ export function ReceiveModal({
 
         {!isAux && (
           <label className='flex items-center gap-2 border-t border-borderColor pt-3'>
-            <input
-              type='checkbox'
+            <CheckboxCommon
               checked={notifyWaitlist}
-              onChange={(e) => {
-                setNotifyWaitlist(e.target.checked);
+              onChange={(nextChecked) => {
+                setNotifyWaitlist(nextChecked);
                 // The flag is deliberately NOT part of the server's idempotency hash (old
                 // clients must keep replaying across the deploy), so flipping it must mint a
                 // NEW key: a same-key resubmission after a successful post would REPLAY the
@@ -798,15 +802,15 @@ function RowInputs({
           otherwise pass the >= 0 guard and 400 on the integer proto field mid-flow. */}
       {/* The column headings sit far from the inputs in a long grid, so each input names its own
           row and column — without it every field reads as an unlabelled box to a screen reader. */}
-      <input
-        className={`${cell} w-20`}
+      <Input
+        className='w-20'
         inputMode='numeric'
         aria-label={`${label} good received`}
         value={received}
         onChange={(e) => onReceived(e.target.value.replace(/[^0-9]/g, ''))}
       />
-      <input
-        className={`${cell} w-20`}
+      <Input
+        className='w-20'
         inputMode='numeric'
         aria-label={`${label} defect`}
         value={defect}
@@ -816,8 +820,9 @@ function RowInputs({
         // Enabled only when defects are counted; scrap is the default and the only choice the
         // ledger resolves on its own (seconds need a published product+size — the server refuses
         // otherwise with an actionable message).
-        <select
-          className={`${cell} w-28`}
+        <Select
+          native
+          className='w-28'
           value={disposition || 'scrap'}
           disabled={(Number(defect) || 0) === 0}
           onChange={(e) => onDisposition(e.target.value)}
@@ -826,7 +831,7 @@ function RowInputs({
           {/* seconds books B-grade stock — impossible on a product-less planning line; hiding the
               option beats the server's opaque refusal (final-review) */}
           {canSeconds ? <option value='seconds'>seconds → B</option> : null}
-        </select>
+        </Select>
       ) : null}
     </>
   );

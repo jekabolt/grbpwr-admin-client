@@ -6,6 +6,8 @@ import { SECTION } from 'constants/routes';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
+  Input,
+  Select,
   Button,
   ConfirmationModal,
   Row,
@@ -29,8 +31,6 @@ import {
   useDeleteProductionRun,
   useProductionRuns,
 } from './components/useProductionRuns';
-
-const cell = 'border border-borderColor bg-bgColor px-2 py-1 text-textBaseSize';
 
 const statusFilterOptions = [
   { value: '', label: 'all' },
@@ -333,8 +333,8 @@ export function ProductionRuns() {
       </StatGrid>
 
       <Toolbar className='[@media(pointer:coarse)]:[&>select]:min-h-11 [@media(pointer:coarse)]:[&>input]:min-h-11 [@media(pointer:coarse)]:[&>button]:min-h-11'>
-        <select
-          className={cell}
+        <Select
+          native
           value={status}
           aria-label='run status'
           onChange={(e) => patchFilters({ status: e.target.value })}
@@ -344,9 +344,8 @@ export function ProductionRuns() {
               {o.label}
             </option>
           ))}
-        </select>
-        <input
-          className={cell}
+        </Select>
+        <Input
           type='number'
           min='0'
           placeholder='tech card id'

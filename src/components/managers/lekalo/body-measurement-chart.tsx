@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, DataTable, Input, Text } from 'ui';
+import { Button, DataTable, Input, Text, EmptyCell } from 'ui';
 import {
   formatPatternImportDxfPhaseEMeasurementValueV1 as formatLength,
   patternImportDxfPhaseEMillimetresPerUnitV1 as mmPerUnit,
@@ -90,7 +90,7 @@ export function BodyMeasurementChart({
                 {sizes.map((size) => (
                   <td className='whitespace-nowrap' key={size} {...sizeColumn(size)}>
                     {row.valuesMm[size] === undefined
-                      ? '—'
+                      ? <EmptyCell />
                       : formatLength(row.valuesMm[size], unit).formatted}
                   </td>
                 ))}

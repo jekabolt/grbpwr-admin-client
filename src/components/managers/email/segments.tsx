@@ -43,8 +43,8 @@ function SegmentCard({
 
   return (
     <div className='flex flex-col justify-between gap-3 border border-borderColor bg-bgColor p-4 transition-colors hover:border-textColor'>
-      <button
-        type='button'
+      <Button
+        variant='surface'
         onClick={() => navigate(`${ROUTES.emailSegments}/${segment.id}`)}
         className='flex flex-col items-start gap-2 text-left'
       >
@@ -60,7 +60,7 @@ function SegmentCard({
             no description
           </Text>
         )}
-      </button>
+      </Button>
 
       <div className='flex items-center justify-between gap-2 border-t border-hairline pt-2'>
         <Text size='small' variant='inactive'>

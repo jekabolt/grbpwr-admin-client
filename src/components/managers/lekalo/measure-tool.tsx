@@ -1,6 +1,6 @@
 import { formatPatternImportDxfPhaseEMeasurementValueV1 as formatLength, type PatternImportDxfPhaseEMeasurementUnitV1 as MeasurementUnit } from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/measurement-units-v1';
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type PointerEvent } from 'react';
-import { Button, Input, Text } from 'ui';
+import { CheckboxCommon, Select, Button, Input, Text } from 'ui';
 import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 import { edgeSnapLabel, hitTestAddPoint, pointOnAddPointSpan, type CanvasBoundary } from './add-point-tool';
 import type { ShirtFixture, ShirtPoint } from './fixture';
@@ -462,7 +462,7 @@ export function useCanvasMeasure(
       pomMode === 'pin' ? (pin ? 'Point placed' : 'Click a point on a piece.') :
       points.length === 0 ? 'Click the start on a piece.' : points.length === 1 ? 'Click the end on the same piece.' : 'Drag a point to adjust the line.'}</Text>}
     <label className='flex items-center gap-1'>Method
-      <select ref={pomMethod} className='min-h-6 border border-borderColor bg-bgColor text-textColor'
+      <Select native ref={pomMethod}
         value={pomMode} onChange={(event) => {
           const method = event.currentTarget.value as PomMode | 'pin';
           if (method === 'pin' || pomMode === 'pin') reset();
@@ -471,7 +471,7 @@ export function useCanvasMeasure(
         }}>
         {!acrossPieces && <option value='pin'>Point marker</option>}
         {Object.entries(pomModeLabels).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
-      </select>
+      </Select>
     </label>
     {acrossPieces && sectionCount > 0 && !sectionOpen && (
       <Button type='button' size='xs' variant={readyForSave ? 'secondary' : 'main'} aria-pressed={appendNext}
@@ -486,8 +486,8 @@ export function useCanvasMeasure(
         <Input ref={pomName} required maxLength={90} aria-label='Name of measure'
           value={name} onChange={(event: ChangeEvent<HTMLInputElement>) => setName(event.currentTarget.value)} className='w-36' />
       </label>
-      {pomMode !== 'pin' && <>{!acrossPieces && <label className='flex items-center gap-1'><input type='checkbox' checked={fullRound}
-        onChange={(event) => setFullRound(event.currentTarget.checked)} />Full round ×2</label>}
+      {pomMode !== 'pin' && <>{!acrossPieces && <label className='flex items-center gap-1'><CheckboxCommon checked={fullRound}
+        onChange={(nextChecked) => setFullRound(nextChecked)} />Full round ×2</label>}
       {pomMode === 'along' && pomParts?.some(({ a }) => a.kind === 'outline' ||
         (a.kind === 'internal' && fixture.authoredPatternMarks?.some(({ id, mode }) => id === a.markId &&
           ['polygon', 'rectangle', 'ellipse'].includes(mode)))) && <Button type='button' size='xs' variant='secondary' onClick={reverseOutline}>Other way round</Button>}
@@ -502,18 +502,18 @@ export function useCanvasMeasure(
       <summary className='cursor-pointer'>Enter points by position</summary>
       <div className='flex flex-wrap items-end gap-2 pt-1'>
         <label className='grid gap-1'>Piece
-          <select className='min-h-6 border border-borderColor bg-bgColor text-textColor' value={chosenPiece?.pieceId ?? ''}
+          <Select native value={chosenPiece?.pieceId ?? ''}
             onChange={(event) => { setEntryPiece(event.currentTarget.value); setEntryLine('cut'); }}>
             {fixture.pieces.map(({ pieceId }) => <option key={pieceId} value={pieceId}>{fixture.pieceDisplayNames.get(pieceId) ?? pieceId}</option>)}
-          </select>
+          </Select>
         </label>
         <label className='grid gap-1'>Line
-          <select className='min-h-6 border border-borderColor bg-bgColor text-textColor' value={entryLine}
+          <Select native value={entryLine}
             onChange={(event) => setEntryLine(event.currentTarget.value)}>
             <option value='cut'>Cut outline</option>
             {chosenPiece && pomOutlinePoints(fixture, chosenPiece, 'sewing') && <option value='sewing'>Sewing outline</option>}
             {chosenMarks.map(({ id }, index) => <option key={id} value={id}>Internal line {index + 1}</option>)}
-          </select>
+          </Select>
         </label>
         <label className='grid gap-1'>Position (%)
           <Input type='number' className='w-20' min={0} max={100} step='any' value={stationInput}

@@ -3,7 +3,7 @@ import { ROUTES } from 'constants/routes';
 import { cn } from 'lib/utility';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Text } from 'ui';
+import { Button, Text } from 'ui';
 import { AmountCell } from '../../components/amount-cell';
 import { Note, Pill } from '../../components/kit';
 import { useReconciliation } from '../../utils/hooks';
@@ -111,13 +111,13 @@ function ReconRow({
           <div className='flex flex-col gap-1'>
             <span className='whitespace-nowrap font-medium uppercase'>{block?.name || label}</span>
             {items.length > 0 && (
-              <button
-                type='button'
-                className='w-fit whitespace-nowrap text-[10px] uppercase tracking-wide text-labelColor underline underline-offset-2 hover:text-textColor'
+              <Button
+                variant='underline'
+                className='w-fit whitespace-nowrap text-[10px] uppercase tracking-wide text-labelColor hover:text-textColor'
                 onClick={() => setOpen((o) => !o)}
               >
                 {open ? 'hide details' : `details (${totalCount})`}
-              </button>
+              </Button>
             )}
             {isPending && (
               <Link

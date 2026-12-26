@@ -1,3 +1,4 @@
+import { Input } from 'ui';
 import type { ReactNode } from 'react';
 
 export function FinishOptionGrid<Kind extends string>({
@@ -29,7 +30,7 @@ export function FinishOptionGrid<Kind extends string>({
         const selected = value === kind;
         return (
           <label key={kind} className='min-w-0 cursor-pointer'>
-            <input
+            <Input
               type='radio'
               name={name}
               value={kind}

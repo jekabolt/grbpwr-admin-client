@@ -12,7 +12,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Chip, Text } from 'ui';
+import { Button, Chip, Text } from 'ui';
 
 import type { AssemblyBlock } from './assembly-blocks';
 import type { AssemblyResult, AssemblyStep } from './assembly-frontier';
@@ -2127,8 +2127,8 @@ function HudButton({
   className?: string;
 }) {
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       onClick={onClick}
       disabled={disabled}
       title={title}
@@ -2143,6 +2143,6 @@ function HudButton({
       )}
     >
       {children}
-    </button>
+    </Button>
   );
 }

@@ -2,6 +2,7 @@ import { common_TechCardOperationType } from 'api/proto-http/admin';
 import { unitDisplayName } from 'lib/assembly-unit-name';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Button,
   Chip,
   ChipRow,
   Combobox,
@@ -602,8 +603,8 @@ export function AssemblyCreateDialog({
             still says where the step lands and what it makes. A broken promise of the gesture (the
             step no longer lands in the unit it was dropped into) stays visible outside the fold. */}
         <div>
-          <button
-            type='button'
+          <Button
+            variant='surface'
             onClick={() => setMoreOpen((v) => !v)}
             aria-expanded={moreOpen}
             className='inline-flex items-center text-micro uppercase tracking-label text-labelColor hover:text-textColor'
@@ -617,7 +618,7 @@ export function AssemblyCreateDialog({
                   : 'processing',
             ].join(' · ')}
             <FoldCaret open={moreOpen} />
-          </button>
+          </Button>
           {belongProblem && <Text size='micro'>{belongProblem}</Text>}
         </div>
         {moreOpen && (

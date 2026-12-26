@@ -2,7 +2,7 @@ import { AcctCashFlowSection, googletype_Decimal } from 'api/proto-http/admin';
 import { useCashFlow } from '../../utils/hooks';
 import { AmountCell } from '../../components/amount-cell';
 import { CheckStrip, Verdict, Waterfall, WaterfallRow } from '../../components/kit';
-import { Section, Text } from 'ui';
+import { Button, Section, Text } from 'ui';
 import { formatBase } from '../../utils/format';
 import { CopyTableButton } from './copy-table-button';
 import { CaveatsNote, ReportState } from './report-utils';
@@ -79,26 +79,26 @@ function SectionBreakdown({
                 {label}
               </Text>
               {isNetProfit && onOpenPnl ? (
-                <button
-                  type='button'
+                <Button
+                  variant='underline'
                   onClick={onOpenPnl}
                   title='the profit story lives in the p&l tab'
-                  className='text-[10px] uppercase tracking-wide text-labelColor underline underline-offset-2 hover:text-textColor'
+                  className='text-[10px] uppercase tracking-wide text-labelColor hover:text-textColor'
                 >
                   p&amp;l →
-                </button>
+                </Button>
               ) : null}
               {onDrill
                 ? codes.map((code) => (
-                    <button
+                    <Button
+                      variant='surface'
                       key={code}
-                      type='button'
                       onClick={() => onDrill(code)}
                       title={`open the ${code} ledger for this range`}
                       className='border border-borderColor px-1 text-[10px] uppercase tabular-nums tracking-wide text-labelColor hover:border-textColor hover:text-textColor'
                     >
                       {code}
-                    </button>
+                    </Button>
                   ))
                 : null}
             </span>

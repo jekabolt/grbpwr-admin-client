@@ -2,7 +2,7 @@ import { cn } from 'lib/utility';
 import type { CSSProperties, ReactNode } from 'react';
 
 import { cutPiecesWord } from './composite';
-import { FoldCaret } from 'ui';
+import { Button, FoldCaret } from 'ui';
 
 /**
  * ═══ THE CROP DECK — A SHEET WITH ITS CUT PIECES FANNED OUT BEHIND IT (H-10, J-2) ═════════════
@@ -223,9 +223,8 @@ export function CropDeck({
           .map((peek, k) => ({ peek, k }))
           .reverse()
           .map(({ peek, k }) => (
-            <button
+            <Button variant='surface'
               key={peek.id}
-              type='button'
               aria-hidden='true'
               tabIndex={-1}
               onClick={onToggle}
@@ -248,7 +247,7 @@ export function CropDeck({
                   className='h-full w-full object-contain'
                 />
               ) : null}
-            </button>
+            </Button>
           ))}
 
       {/* THE SHEET. Collapsed, it is held to ONE card's width inside a box that is two cards wide —
@@ -286,8 +285,7 @@ export function CropDeck({
           словом и таб-стопом. Веер выше объявленно немой (`aria-hidden`, `tabIndex={-1}`) именно
           потому, что объявленный орган здесь один; без него колода осталась бы мышиной. */}
       {!hostDoor && (
-      <button
-        type='button'
+      <Button variant='surface'
         onClick={onToggle}
         aria-expanded={open}
         data-deck={rootId}
@@ -304,7 +302,7 @@ export function CropDeck({
       >
         {word}
         <FoldCaret open={open} />
-      </button>
+      </Button>
       )}
     </div>
   );

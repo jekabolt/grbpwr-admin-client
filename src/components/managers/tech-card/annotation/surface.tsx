@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from 'lib/utility';
-import { Chip, ChipRow, Placeholder, Text } from 'ui';
+import { Button, Chip, ChipRow, Placeholder, Text } from 'ui';
 import {
   Fragment,
   useCallback,
@@ -2249,8 +2249,8 @@ export function AnnotationSurface({
               рисуется рамкой самого кадра (`has-[…]` ниже): новой видимой кнопки на кадре нет.
               Стоит ПЕРВОЙ в кадре, до выносок, — их органы живут своей жизнью после неё. */}
           {onOpenLarge && (
-            <button
-              type='button'
+            <Button
+              variant='surface'
               data-open-large=''
               className='sr-only'
               aria-label={`zoom ${alt || 'picture'}`}

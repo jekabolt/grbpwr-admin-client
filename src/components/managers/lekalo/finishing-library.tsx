@@ -2,8 +2,7 @@ import { FinishValidationNotice, useFinishFieldValidation } from './finish-numbe
 import { FinishMaterialField } from './catalog-picker';
 import type { FinishMaterial } from './finish-material';
 import { useId, useRef, useState } from 'react';
-import { Input, Select } from 'ui';
-import { ConfirmationModal } from 'components/managers/lekalo/vendor/ui/components/confirmation-modal';
+import { ConfirmationModal, Input, Select } from 'ui';
 import { ButtonFinishFields } from './button-finishing-panel';
 import type { ButtonSettings } from './button-finishing';
 import { EdgeFinishFields, type EdgeFinishChoice } from './edge-finish-library';
@@ -296,7 +295,7 @@ export function FinishingLibrary({
       title='Finishing library'
       open
       sheet
-      contentClassName='lg:top-[5dvh] lg:translate-y-0'
+      anchorSheetTop
       lowercase
       confirmLabel={actions[category]}
       confirmDisabled={invalid}

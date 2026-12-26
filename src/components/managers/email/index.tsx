@@ -40,9 +40,9 @@ function FilterRow<T extends string | undefined>({
   return (
     <div className='flex flex-wrap gap-1.5'>
       {values.map((v) => (
-        <button
+        <Button
+          variant='surface'
           key={v ?? 'all'}
-          type='button'
           onClick={() => onChange(v)}
           className={cn(
             'border px-2 py-1 leading-none transition-colors',
@@ -54,7 +54,7 @@ function FilterRow<T extends string | undefined>({
           <Text size='small' variant='uppercase' className={active === v ? '!text-bgColor' : ''}>
             {label(v)}
           </Text>
-        </button>
+        </Button>
       ))}
     </div>
   );

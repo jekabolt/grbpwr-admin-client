@@ -1,8 +1,6 @@
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { useEffect, useState } from 'react';
-import { ConfirmationModal, Text } from 'ui';
-
-const inputClass = 'w-full border border-borderColor bg-bgColor px-2 py-1 text-textBaseSize';
+import { Input, ConfirmationModal, Text } from 'ui';
 
 // Record the real carrier invoice so contribution margin uses actual logistics instead
 // of the quoted rate. Prefilled from the order's current actualCost/returnShippingCost
@@ -59,8 +57,7 @@ export function ShipmentCostModal({
         </Text>
         <label className='flex flex-col gap-1'>
           <Text size='small'>actual shipping cost ({base})</Text>
-          <input
-            className={inputClass}
+          <Input
             type='number'
             step='0.01'
             min='0'
@@ -71,8 +68,7 @@ export function ShipmentCostModal({
         </label>
         <label className='flex flex-col gap-1'>
           <Text size='small'>return shipping cost ({base}) · optional</Text>
-          <input
-            className={inputClass}
+          <Input
             type='number'
             step='0.01'
             min='0'

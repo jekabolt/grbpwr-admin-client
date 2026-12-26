@@ -1,6 +1,6 @@
 import { cn } from 'lib/utility';
 import { useSearchParams } from 'react-router-dom';
-import { Text } from 'ui';
+import { Button, Text } from 'ui';
 
 const OPTIONS: { value: string; label: string }[] = [
   { value: '', label: 'all' },
@@ -41,9 +41,9 @@ export default function StatusFilter() {
         {OPTIONS.map((opt, idx) => {
           const active = current === opt.value;
           return (
-            <button
+            <Button
+              variant='surface'
               key={opt.value || 'all'}
-              type='button'
               aria-pressed={active}
               onClick={() => select(opt.value)}
               className={cn(
@@ -55,7 +55,7 @@ export default function StatusFilter() {
               )}
             >
               {opt.label}
-            </button>
+            </Button>
           );
         })}
       </div>

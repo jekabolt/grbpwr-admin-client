@@ -4,7 +4,7 @@
 // still is the door into the fullscreen view; the map's 3D chip opens it too.
 
 import { lazy, Suspense, useEffect } from 'react';
-import { Chip, Text } from 'ui';
+import { Button, Chip, Text } from 'ui';
 
 import {
   closeDoll,
@@ -84,8 +84,8 @@ export function DollColumn({ variant = 'column', selection = null }: DollColumnP
       data-selected-piece={selection?.pieceId ?? undefined}
       data-selected-seam={selection?.seamId ?? undefined}
     >
-      <button
-        type='button'
+      <Button
+        variant='surface'
         onClick={openDoll}
         className={`group block w-full border border-borderColor bg-bgColor ${workbench ? 'min-h-0 flex-1' : ''}`}
         aria-label={`open the paper doll, size ${card.sizeLabel(card.baseSize)}${
@@ -116,7 +116,7 @@ export function DollColumn({ variant = 'column', selection = null }: DollColumnP
             </Text>
           </div>
         )}
-      </button>
+      </Button>
       <div className='flex items-baseline gap-2'>
         <Text
           size='micro'

@@ -1,6 +1,6 @@
 import { notify } from 'lib/stores/store';
 import { useMemo, useState } from 'react';
-import { Button, CalloutBox, Close, Text } from 'ui';
+import { Input, Select, Button, CalloutBox, Close, Text } from 'ui';
 import { errorText, isRefused, isTransient, reasonOf } from '../../utils/feedback';
 import {
   useAcctAccounts,
@@ -8,8 +8,6 @@ import {
   useCreateBankRule,
   useDeleteBankRule,
 } from '../../utils/hooks';
-
-const cell = 'w-full border border-borderColor bg-bgColor px-2 py-1.5 text-textBaseSize';
 
 // Import-time matching rules (4.1): a case-insensitive substring of a statement line's description
 // → the counter-account to pre-suggest when that line imports. Purely advisory — a rule only
@@ -106,13 +104,13 @@ export function BankRules({
 
   return (
     <div id='bank-rules' className='flex flex-col gap-3 border border-borderColor bg-bgColor p-3'>
-      <button
-        type='button'
-        className='flex w-fit items-center gap-2 text-textBaseSize uppercase underline underline-offset-4 hover:opacity-70'
+      <Button
+        variant='underline'
+        className='flex w-fit items-center gap-2 uppercase underline-offset-4'
         onClick={() => setOpen((o) => !o)}
       >
         matching rules ({rules.length})<span aria-hidden>{open ? '−' : '+'}</span>
-      </button>
+      </Button>
 
       {open && (
         <div className='flex flex-col gap-4'>
@@ -126,8 +124,7 @@ export function BankRules({
           {/* Add-rule row. */}
           <div className='flex flex-wrap items-end gap-2'>
             <div className='flex min-w-[200px] flex-1 flex-col gap-1'>
-              <input
-                className={cell}
+              <Input
                 value={pattern}
                 aria-invalid={addError?.field === 'pattern' || undefined}
                 onChange={(e) => {
@@ -143,8 +140,8 @@ export function BankRules({
               <Text variant='inactive' size='small'>
                 suggest account
               </Text>
-              <select
-                className={cell}
+              <Select
+                native
                 value={accountCode}
                 aria-invalid={addError?.field === 'account' || undefined}
                 onChange={(e) => {
@@ -158,7 +155,7 @@ export function BankRules({
                     {a.code} — {a.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <Button
               type='button'

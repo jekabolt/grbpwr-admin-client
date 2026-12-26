@@ -430,13 +430,9 @@ export function ManualEntryModal({ onClose, onCreated }: Props) {
                     }}
                     compact
                   />
-                  <button
-                    type='button'
-                    onClick={() => setSupplierModalOpen(true)}
-                    className='underline underline-offset-2 hover:opacity-70'
-                  >
+                  <Button variant='underline' onClick={() => setSupplierModalOpen(true)}>
                     <Text size='small'>+ new supplier</Text>
-                  </button>
+                  </Button>
                 </div>
                 {supplierError ? (
                   <Text size='small' className='text-error'>
@@ -555,13 +551,9 @@ function LineRow({
           line {index + 1}
         </Text>
         <div className='flex items-center gap-3'>
-          <button
-            type='button'
-            onClick={onDuplicate}
-            className='underline underline-offset-2 hover:opacity-70'
-          >
+          <Button variant='underline' onClick={onDuplicate}>
             <Text size='small'>duplicate</Text>
-          </button>
+          </Button>
           <Close
             size='sm'
             aria-label='remove journal line'

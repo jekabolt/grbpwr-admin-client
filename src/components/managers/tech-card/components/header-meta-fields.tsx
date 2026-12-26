@@ -8,6 +8,7 @@ import { cn, getCategoriesByParentId } from 'lib/utility';
 import { useCallback, useMemo, useState } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import {
+  Button,
   ConfirmationModal,
   GroupLabel,
   GenericPopover,
@@ -38,8 +39,8 @@ function BrowserRow({
   onClick: () => void;
 }) {
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       onClick={onClick}
       aria-pressed={selected}
       className={cn(
@@ -54,7 +55,7 @@ function BrowserRow({
           ›
         </span>
       )}
-    </button>
+    </Button>
   );
 }
 

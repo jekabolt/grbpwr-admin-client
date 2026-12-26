@@ -444,9 +444,9 @@ export function WizardModal({ onClose, onAdvanced, onCreated }: Props) {
                     <GroupHeader className='mt-0'>{g.group}</GroupHeader>
                     <div className='flex flex-col gap-2'>
                       {g.items.map((s) => (
-                        <button
+                        <Button
+                          variant='surface'
                           key={s.id}
-                          type='button'
                           onClick={() => pickScenario(s)}
                           className='flex w-full flex-col gap-0.5 border border-borderColor p-2.5 text-left hover:border-textColor'
                         >
@@ -464,7 +464,7 @@ export function WizardModal({ onClose, onAdvanced, onCreated }: Props) {
                           <Text component='span' size='small' variant='label'>
                             {s.what}
                           </Text>
-                        </button>
+                        </Button>
                       ))}
                     </div>
                   </div>
@@ -688,13 +688,9 @@ function WizardFieldControl({
             onChange={(v: string) => onChange(v)}
             compact
           />
-          <button
-            type='button'
-            onClick={onNewSupplier}
-            className='underline underline-offset-2 hover:opacity-70'
-          >
+          <Button variant='underline' onClick={onNewSupplier}>
             <Text size='small'>+ new supplier</Text>
-          </button>
+          </Button>
         </div>
         {error && (
           <Text size='small' className='text-error'>

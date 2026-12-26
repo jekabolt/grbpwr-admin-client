@@ -2,7 +2,7 @@ import { markToastBeingRead, useSnackBarStore } from 'lib/stores/store';
 import { NotifySev, Toast } from 'lib/stores/store-types';
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Close } from 'ui';
+import { Button, Close } from 'ui';
 
 const TOAST_MS: Record<NotifySev, number | null> = { ok: 3000, warn: 8000, error: 8000, job: null };
 const TOAST_MS_WITH_ACTION = 12000;
@@ -102,8 +102,8 @@ export function SnackBar() {
         />
       ))}
       {n > 1 ? (
-        <button
-          type='button'
+        <Button
+          variant='surface'
           data-toast-clear=''
           onClick={(e) => {
             /* It can appear under a resting cursor: only an aimed mouse click or a key clears. */
@@ -113,7 +113,7 @@ export function SnackBar() {
           className='flex w-full shrink-0 items-center border-t border-bgColor/20 px-3 py-1 text-micro uppercase tracking-label text-bgColor transition-colors hover:bg-bgColor hover:text-textColor max-md:hidden'
         >
           dismiss all
-        </button>
+        </Button>
       ) : null}
     </aside>
   );
@@ -288,18 +288,18 @@ function ToastRow({
           className='text-bgColor hover:no-underline hover:opacity-70'
         />
         {action ? (
-          <button
-            type='button'
+          <Button
+            variant='underline'
             data-toast-action=''
             onClick={(e) => {
               e.stopPropagation();
               action.onClick();
               dismiss(id);
             }}
-            className='relative shrink-0 px-0.5 text-micro font-bold uppercase tracking-label underline underline-offset-2 transition-opacity hover:opacity-70'
+            className='relative shrink-0 px-0.5 text-micro font-bold uppercase tracking-label transition-opacity'
           >
             {action.label}
-          </button>
+          </Button>
         ) : null}
       </div>
     </div>

@@ -1516,14 +1516,14 @@ export function PartsCanvas({
       {save === 'saving' || save === 'pending' ? (
         <Pill tone='mut'>saving</Pill>
       ) : save === 'unsaved' || save === 'error' ? (
-        <button
-          type='button'
+        <Button
+          variant='surface'
           onClick={() => session.retry()}
           title={session.saveError}
           data-paint-retry=''
         >
           <Pill tone={save === 'unsaved' ? 'attention' : 'warn'}>unsaved · retry</Pill>
-        </button>
+        </Button>
       ) : null}
       {/* ONE place for the model's naming: `naming…` while asked (QW5), `parts · retry` when
           refused, `rename parts` once the card has its pieces list (M6 — opens the list the parts
@@ -1534,19 +1534,19 @@ export function PartsCanvas({
           <Pill tone='mut'>naming…</Pill>
         </span>
       ) : session.partsFailed ? (
-        <button
-          type='button'
+        <Button
+          variant='surface'
           onClick={() => session.retryParts()}
           title={session.partsFailed}
           data-paint-parts-retry=''
         >
           <Pill tone='warn'>parts · retry</Pill>
-        </button>
+        </Button>
       ) : null}
       {/* Beside naming / retry, never instead of it: a failed naming is fixed by the names. */}
       {pieces && (
-        <button
-          type='button'
+        <Button
+          variant='surface'
           onClick={() => setPiecesOpen((o) => !o)}
           disabled={disabled}
           aria-expanded={showPieces}
@@ -1560,7 +1560,7 @@ export function PartsCanvas({
                 ? 'rename parts · unsaved'
                 : 'rename parts'}
           </Pill>
-        </button>
+        </Button>
       )}
       {TOOLS.map((t) => (
         <Chip

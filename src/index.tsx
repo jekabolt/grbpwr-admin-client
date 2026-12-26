@@ -24,7 +24,7 @@ import { lazy, StrictMode, Suspense, type ComponentType, type ReactNode } from '
 import { createRoot } from 'react-dom/client';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
-import { TooltipProvider } from 'ui';
+import { Button, TooltipProvider } from 'ui';
 import { FileDropLayer } from 'components/managers/files/components/drop-overlay';
 import { Layout } from 'components/shell/layout';
 import { currentRouting, titleForHost } from 'lib/host';
@@ -396,12 +396,14 @@ const ErrorFallback = ({ error, resetErrorBoundary }: FallbackProps) => {
             ? error.message
             : String(error)}
       </pre>
-      <button
+      <Button
+        size='sm'
+        variant='secondary'
+        className='mt-4'
         onClick={stale ? () => window.location.reload() : resetErrorBoundary}
-        style={{ marginTop: '1rem', padding: '0.5rem 1rem' }}
       >
         {stale ? 'Reload' : 'Try again'}
-      </button>
+      </Button>
     </div>
   );
 };

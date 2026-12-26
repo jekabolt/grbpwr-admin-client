@@ -705,32 +705,36 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
     };
   }, [compactFittingLayout, workspaceControlsAtBottom, fixedWorkspaceControls]);
 
+  // Wrap by purpose so the mannequin action stays beside Techpack on narrow screens.
+  const viewRow = 'flex max-w-full flex-wrap items-stretch justify-center gap-1 [&>*]:min-h-6 [@media(pointer:coarse)]:[&>*]:min-h-11 [@media(pointer:coarse)]:[&>*]:min-w-11';
   const workspaceViewControls = (
     <div
       role='group'
       aria-label='Workspace view'
-      className='flex flex-wrap items-stretch justify-center gap-1 [&>*]:min-h-6 [@media(pointer:coarse)]:[&>*]:min-h-11 [@media(pointer:coarse)]:[&>*]:min-w-11'
+      className='flex flex-wrap items-stretch justify-center gap-1'
     >
-      {FITTING_VIEWS.map(({ mode, label, title }) => (
-        <WorkbenchLayoutControl
-          key={mode}
-          editingLocked={editingLocked}
-          variant={!fullscreenOverlay && viewMode === mode ? 'main' : 'secondary'}
-          size='xs'
-          aria-pressed={!fullscreenOverlay && viewMode === mode}
-          aria-label={workspaceControlsAtBottom ? label : undefined}
-          disabled={mode === 'split' && !canSplit}
-          title={mode === 'split' && !canSplit ? 'Both views need a wider workspace' : title}
-          onClick={() => setViewMode(mode)}
-        >
-          {workspaceControlsAtBottom && mode === 'desktop-only'
-            ? '2D'
-            : workspaceControlsAtBottom && mode === 'mannequin-only'
-              ? '3D'
-              : label}
-        </WorkbenchLayoutControl>
-      ))}
-      {workspaceViewAction}
+      <div className={viewRow}>
+        {FITTING_VIEWS.map(({ mode, label, title }) => (
+          <WorkbenchLayoutControl
+            key={mode}
+            editingLocked={editingLocked}
+            variant={!fullscreenOverlay && viewMode === mode ? 'main' : 'secondary'}
+            size='xs'
+            aria-pressed={!fullscreenOverlay && viewMode === mode}
+            aria-label={workspaceControlsAtBottom ? label : undefined}
+            disabled={mode === 'split' && !canSplit}
+            title={mode === 'split' && !canSplit ? 'Both views need a wider workspace' : title}
+            onClick={() => setViewMode(mode)}
+          >
+            {workspaceControlsAtBottom && mode === 'desktop-only'
+              ? '2D'
+              : workspaceControlsAtBottom && mode === 'mannequin-only'
+                ? '3D'
+                : label}
+          </WorkbenchLayoutControl>
+        ))}
+      </div>
+      {workspaceViewAction && <div className={viewRow}>{workspaceViewAction}</div>}
     </div>
   );
 

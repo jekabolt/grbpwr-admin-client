@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Button, ChevronRightIcon, DownloadIcon, EnterFullScreenIcon, GroupLabel, Row, Text, ViewSwitch } from 'ui';
+import { Button, ChevronRightIcon, DownloadIcon, EnterFullScreenIcon, GroupLabel, Row, Text, ViewSwitch, EmptyCell } from 'ui';
 import { downloadFile } from 'lib/pattern-export/download';
 import { usePatternImportDxfPhaseECadWorkbenchMeasurementUnitV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-split-shell-v1';
 
@@ -193,8 +193,8 @@ export function ShirtTechPackSheet({
         )}
         {sheet === 'materials' && (
           <>
-            <Row label='Main fabric' value={data.fabricName ?? '—'} />
-            <Row label='Color' value={data.color ?? '—'} />
+            <Row label='Main fabric' value={data.fabricName ?? <EmptyCell />} />
+            <Row label='Color' value={data.color ?? <EmptyCell />} />
             {data.fabricWeightGsm && (
               <Row label='Fabric weight' value={`${data.fabricWeightGsm} g/m²`} />
             )}

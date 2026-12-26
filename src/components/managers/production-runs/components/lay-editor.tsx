@@ -9,6 +9,7 @@ import {
 import { useMaterialLots } from 'components/managers/materials/components/useWarehouse';
 import { useState } from 'react';
 import {
+  Textarea,
   Button,
   CalloutBox,
   Chip,
@@ -661,7 +662,8 @@ export function LayEditor({
             disabled={busy}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
           />
-          <textarea
+          <Textarea
+            autoGrow={false}
             className='min-h-[44px] w-full resize-y border border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize focus:border-textColor focus:outline-none'
             rows={2}
             placeholder='note'

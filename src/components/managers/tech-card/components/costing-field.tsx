@@ -1448,21 +1448,21 @@ export function CostingField({
         {((canWriteWorkshop && canWriteCosting) || workshop.suggestionCount > 0) && (
           <div className='flex flex-wrap justify-end gap-x-4 gap-y-1'>
             {workshop.suggestionCount > 0 && (
-              <button
-                type='button'
+              <Button
+                variant='underline'
                 data-use-workshop-defaults=''
                 onClick={workshop.apply}
                 title={`fills the empty ${(Object.keys(workshop.suggestions) as string[])
                   .map((k) => SUGGESTION_NAME[k] ?? k)
                   .join(', ')} · saves with the card`}
-                className='cursor-pointer whitespace-nowrap text-micro uppercase tracking-label text-textColor underline underline-offset-2'
+                className='whitespace-nowrap text-micro uppercase tracking-label text-textColor'
               >
                 {`use workshop defaults (${workshop.suggestionCount})`}
-              </button>
+              </Button>
             )}
             {canWriteWorkshop && canWriteCosting && (
-              <button
-                type='button'
+              <Button
+                variant='surface'
                 data-save-workshop-defaults=''
                 onClick={saveWorkshopDefaults}
                 // aria-disabled, not disabled: the hover line with the stored defaults is the
@@ -1480,7 +1480,7 @@ export function CostingField({
                   : workshopSaved.on
                     ? 'saved ✓'
                     : 'save as workshop default'}
-              </button>
+              </Button>
             )}
           </div>
         )}

@@ -347,8 +347,8 @@ function PageToggle({
   const W = p?.widthMm ?? 210;
   const H = p?.heightMm ?? 297;
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       aria-pressed={used}
       aria-label={`${label}${unsure ? ', unsure' : ''} — ${used ? 'used as a pattern page' : 'set aside'}`}
       title={title}
@@ -387,7 +387,7 @@ function PageToggle({
       {!used && (
         <span className='absolute right-1 top-1 bg-bgColor px-0.5 leading-none'>{'✕'}</span>
       )}
-    </button>
+    </Button>
   );
 }
 
@@ -509,7 +509,8 @@ function KindToggle({
 } & Record<`data-${string}`, string | undefined>) {
   const n = r.applied + r.suggested + r.kept;
   return (
-    <button
+    <Button
+      variant='surface'
       type='button'
       aria-pressed={on}
       disabled={disabled}
@@ -527,7 +528,7 @@ function KindToggle({
     >
       {on ? '✕ ' : ''}
       {KIND_SHORT[r.kind]} {n.toLocaleString('en-US').replace(/,/g, ' ')}
-    </button>
+    </Button>
   );
 }
 
@@ -606,14 +607,14 @@ export function CleanBlock({
       <div className='flex flex-wrap items-baseline gap-x-2 gap-y-1 text-labelColor'>
         <span>{line}</span>
         <span aria-hidden>·</span>
-        <button
-          type='button'
+        <Button
+          variant='underline'
           aria-expanded={isOpen}
           onClick={() => setOpen(!isOpen)}
-          className='underline hover:text-textColor'
+          className='hover:text-textColor'
         >
           {isOpen ? 'hide' : 'show'}
-        </button>
+        </Button>
       </div>
 
       {waiting.length > 0 && (
@@ -681,14 +682,14 @@ export function CleanBlock({
             {shown && (
               <span className='flex items-baseline gap-3 tabular-nums'>
                 {pages.length > 1 && (
-                  <button
-                    type='button'
+                  <Button
+                    variant='surface'
                     aria-label='previous page'
                     onClick={() => step(-1)}
                     className='px-1 hover:text-textColor'
                   >
                     ←
-                  </button>
+                  </Button>
                 )}
                 <span className='text-textColor'>
                   page {shown.page + 1}
@@ -696,14 +697,14 @@ export function CleanBlock({
                   {pages.length > 1 ? ` · ${idx + 1}/${pages.length}` : ''}
                 </span>
                 {pages.length > 1 && (
-                  <button
-                    type='button'
+                  <Button
+                    variant='surface'
                     aria-label='next page'
                     onClick={() => step(1)}
                     className='px-1 hover:text-textColor'
                   >
                     →
-                  </button>
+                  </Button>
                 )}
               </span>
             )}
@@ -914,8 +915,8 @@ export function PageRoles({
 
       {more.length > 0 && (
         <div className='flex flex-col gap-3'>
-          <button
-            type='button'
+          <Button
+            variant='surface'
             aria-expanded={moreOpen}
             onClick={() => setMoreOpen(!moreOpen)}
             className='self-start text-left text-labelColor hover:text-textColor'
@@ -923,7 +924,7 @@ export function PageRoles({
             {more.length} {main.length ? 'more ' : ''}
             {more.length === 1 ? 'page' : 'pages'} used ✓ ·{' '}
             <span className='underline'>{moreOpen ? 'hide' : 'show'}</span>
-          </button>
+          </Button>
           {moreOpen && (
             <div className={cn(grid, 'grid-cols-[repeat(auto-fill,88px)]')}>
               {more.map((it) => tile(it, true))}

@@ -1,12 +1,42 @@
+import { FIELD_FRAME, FIELD_HEIGHT } from './input';
 import * as Select from '@radix-ui/react-select';
 import React, { useState } from 'react';
 
 import { cn } from 'lib/utility';
 import Text from './text';
-import { Arrow } from '../icons/arrow';
+import { Arrow, ARROW_PATH } from '../icons/arrow';
 import { SIZE_SM } from './combobox';
 
-export default function SelectComponent({
+const nativeArrow = `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none"><path transform="rotate(180 8 8)" d="${ARROW_PATH}" stroke="currentColor" stroke-width="1.33333" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+)}")`;
+
+// Keep native option values, form submission and the system wheel on touch devices.
+type NativeProps = React.ComponentPropsWithRef<'select'> & { native: true };
+type PickerProps = React.ComponentProps<typeof SelectComponent> & { native?: false };
+
+export default function FieldSelect(props: NativeProps | PickerProps) {
+  if (!props.native) return <SelectComponent {...props} />;
+  const { native: _native, className, style, ...attrs } = props;
+  const single = !attrs.multiple && (attrs.size ?? 1) <= 1;
+  const showArrow = single && !className?.split(/\s+/).includes('appearance-none');
+  return (
+    <select
+      {...attrs}
+      style={showArrow ? { backgroundImage: nativeArrow, ...style } : style}
+      className={cn(
+        FIELD_FRAME,
+        'block select-none',
+        single && 'h-8 appearance-none [@media(pointer:coarse)]:h-11',
+        showArrow &&
+          'bg-no-repeat bg-[right_7px_center] pr-8 rtl:bg-[left_7px_center] rtl:pr-[7px] rtl:pl-8 forced-colors:appearance-auto forced-colors:bg-none!',
+        className,
+      )}
+    />
+  );
+}
+
+function SelectComponent({
   name,
   items,
   className,
@@ -198,7 +228,7 @@ export function SelectItem({ children, className, ref, ...props }: any) {
   return (
     <Select.Item
       className={cn(
-        'relative flex min-h-6 select-none items-center px-2.5 leading-none data-[disabled]:pointer-events-none data-[highlighted]:bg-[rgba(0,0,0,0.08)] data-[highlighted]:text-textColor data-[disabled]:opacity-30 data-[highlighted]:outline-none',
+        'relative flex min-h-6 [@media(pointer:coarse)]:min-h-11 select-none items-center px-2.5 leading-none data-[disabled]:pointer-events-none data-[highlighted]:bg-[rgba(0,0,0,0.08)] data-[highlighted]:text-textColor data-[disabled]:opacity-30 data-[highlighted]:outline-none',
         className,
       )}
       {...props}
@@ -253,12 +283,10 @@ export function SelectTrigger({
   return (
     <Select.Trigger
       className={cn(
-        // Same box as <Input> — a select must be indistinguishable from a text field
-        // until you click it. Was an underline; see tmp/ui-redesign/02-primitives-inline.md.
-        'flex min-h-[22px] w-full items-center justify-between gap-2 border border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize transition-colors focus:border-textColor focus:outline-none focus:ring-0',
+        FIELD_FRAME,
+        FIELD_HEIGHT,
+        'flex select-none items-center justify-between gap-2 text-left',
         readOnly && 'pointer-events-none cursor-default opacity-90',
-        // Same red box as a blocking <Input>, so a required select reads identically.
-        'aria-[invalid=true]:border-error aria-[invalid=true]:focus:border-error',
         size === 'sm' && SIZE_SM,
         className,
       )}

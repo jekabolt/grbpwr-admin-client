@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type PointerEvent, type ReactNode } from 'react';
-import { Button, Close, DotsHorizontalIcon, Select } from 'ui';
-import GenericPopover from 'components/managers/lekalo/vendor/ui/components/popover';
+import { GenericPopover, Button, Close, DotsHorizontalIcon, Select } from 'ui';
 import {
   cadTablePieceRigidTransformV1,
   type PatternImportDxfPhaseECadTablePieceLayoutV1,

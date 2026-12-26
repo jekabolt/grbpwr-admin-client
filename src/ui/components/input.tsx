@@ -1,6 +1,15 @@
 import { cn } from 'lib/utility';
 
-export interface InputProps {
+// The input, both select triggers and the textarea share one field frame.
+export const FIELD_FRAME =
+  'min-w-0 w-full rounded-none border border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize transition-colors focus:border-textColor focus:outline-none aria-[invalid=true]:border-error aria-[invalid=true]:focus:border-error disabled:bg-pageBg disabled:text-labelColor';
+export const FIELD_HEIGHT = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
+
+export interface InputProps
+  extends Pick<
+    React.InputHTMLAttributes<HTMLInputElement>,
+    'onChange' | 'onBlur' | 'onFocus' | 'onKeyDown' | 'onDoubleClick'
+  > {
   type?:
     | 'email'
     | 'number'
@@ -9,6 +18,8 @@ export interface InputProps {
     | 'file'
     | 'color'
     | 'date'
+    | 'month'
+    | 'datetime-local'
     | 'password'
     | 'range'
     | 'radio';
@@ -21,9 +32,10 @@ export interface InputProps {
 
 function Input({ type = 'text', inputMode, className, name, ref, ...props }: InputProps) {
   const search = inputMode === 'search';
+  const native = type === 'range' || type === 'color' || type === 'radio' || type === 'file';
   return (
     <input
-      id={name}
+      id={type === 'radio' ? undefined : name}
       // react-hook-form's register() finds the field by event.target.name
       name={name}
       type={type}
@@ -36,18 +48,13 @@ function Input({ type = 'text', inputMode, className, name, ref, ...props }: Inp
       })}
       ref={ref}
       className={cn(
-        // Reference field metrics: a full 1px box, 3px/7px padding, 22px min height.
-        // Not an underline — every control in the app is a box on the page canvas.
-        'block min-h-[22px] w-full appearance-none rounded-none border border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize transition-colors focus:border-textColor focus:outline-none',
-        // A field that is blocking the save underlines RED. FormControl already puts aria-invalid on
-        // every control it wraps, so styling it here lights up EVERY input in the admin at once —
-        // never field-by-field at the call site, which is the version of this that rots.
-        // The `focus:` pair is not redundant: plain `aria-[invalid=true]:` and `focus:` have equal
-        // specificity, so the compound variant is what guarantees red survives on the focused field
-        // (which is exactly the one a failed save deep-links to).
-        'aria-[invalid=true]:border-error aria-[invalid=true]:focus:border-error',
-        'placeholder:text-borderColor disabled:bg-pageBg disabled:text-labelColor',
-        search && 'min-h-8 [@media(pointer:coarse)]:min-h-11',
+        !native && [
+          FIELD_FRAME,
+          FIELD_HEIGHT,
+          'block appearance-none select-text placeholder:text-borderColor',
+        ],
+        type === 'radio' && 'accent-textColor',
+        type === 'range' && 'accent-textColor [@media(pointer:coarse)]:min-h-11',
         className,
       )}
       {...props}

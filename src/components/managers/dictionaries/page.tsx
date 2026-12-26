@@ -18,6 +18,7 @@ import {
   Section,
   Text,
   EmptyCell,
+  Pill,
 } from 'ui';
 import {
   archiveCollection,
@@ -56,8 +57,6 @@ const TABS: { key: TabKey; label: string }[] = [
 
 const th = 'border border-borderColor bg-pageBg px-2 py-1 text-left uppercase';
 const td = 'border border-borderColor px-2 py-1';
-const inputCls =
-  'w-full border border-borderColor bg-bgColor px-2 py-1 text-textBaseSize disabled:opacity-50';
 
 // Сколько языков ленты у волокна заполнено: считаются только языки закрытого списка с непустым
 // именем — пустая строка или язык вне списка дыру не закрывают.
@@ -533,7 +532,12 @@ export const Dictionaries: FC = () => {
                 <Text variant='uppercase'>{f.code}</Text>,
                 <Text>{f.name}</Text>,
                 <span className='flex items-center gap-2'>
-                  <LabelNamesBadge code={f.code ?? ''} count={countLabelNames(labelNamesOf(f))} />
+                  <Pill
+                    data-fiber-label-badge={f.code ?? ''}
+                    tone={countLabelNames(labelNamesOf(f)) < LABEL_LANGS.length ? 'warn' : 'ok'}
+                  >
+                    {countLabelNames(labelNamesOf(f))}/{LABEL_LANGS.length}
+                  </Pill>
                   {f.animalNonTextile && (
                     <Text variant='inactive' size='small'>
                       animal (non-textile)
@@ -621,8 +625,7 @@ export const Dictionaries: FC = () => {
           {tab === 'colors' && (
             <>
               <Field label='code'>
-                <input
-                  className={inputCls}
+                <Input
                   maxLength={16}
                   placeholder='BLK'
                   disabled={busy}
@@ -631,8 +634,7 @@ export const Dictionaries: FC = () => {
                 />
               </Field>
 
-              <input
-                className={inputCls}
+              <Input
                 disabled={busy}
                 value={colorForm.name}
                 onChange={(e) => setColorForm((f) => ({ ...f, name: e.target.value }))}
@@ -643,15 +645,14 @@ export const Dictionaries: FC = () => {
 
               <Field label='hex'>
                 <div className='flex items-center gap-2'>
-                  <input
+                  <Input
                     type='color'
                     className='h-8 w-10 shrink-0 cursor-pointer border border-borderColor bg-bgColor disabled:opacity-50'
                     disabled={busy}
                     value={/^#[0-9a-fA-F]{6}$/.test(colorForm.hex) ? colorForm.hex : '#000000'}
                     onChange={(e) => setColorForm((f) => ({ ...f, hex: e.target.value }))}
                   />
-                  <input
-                    className={inputCls}
+                  <Input
                     placeholder='#000000'
                     disabled={busy}
                     value={colorForm.hex}
@@ -662,8 +663,7 @@ export const Dictionaries: FC = () => {
             </>
           )}
           {tab === 'collections' && (
-            <input
-              className={inputCls}
+            <Input
               disabled={busy}
               value={collectionForm.name}
               onChange={(e) => setCollectionForm({ name: e.target.value })}
@@ -673,8 +673,7 @@ export const Dictionaries: FC = () => {
             />
           )}
           {tab === 'tags' && (
-            <input
-              className={inputCls}
+            <Input
               disabled={busy}
               value={tagForm.name}
               onChange={(e) => setTagForm({ name: e.target.value })}
@@ -686,8 +685,7 @@ export const Dictionaries: FC = () => {
           {tab === 'fibers' && (
             <>
               <Field label='code'>
-                <input
-                  className={inputCls}
+                <Input
                   maxLength={16}
                   placeholder='COT'
                   disabled={busy}
@@ -696,8 +694,7 @@ export const Dictionaries: FC = () => {
                 />
               </Field>
 
-              <input
-                className={inputCls}
+              <Input
                 disabled={busy}
                 value={fiberForm.name}
                 onChange={(e) => setFiberForm((f) => ({ ...f, name: e.target.value }))}
@@ -735,11 +732,10 @@ export const Dictionaries: FC = () => {
           {editState?.tab === 'colors' && (
             <>
               <Field label='code'>
-                <input className={inputCls} disabled value={editState.code} />
+                <Input disabled value={editState.code} />
               </Field>
 
-              <input
-                className={inputCls}
+              <Input
                 disabled={busy}
                 value={editState.name}
                 onChange={(e) => setEditState({ ...editState, name: e.target.value })}
@@ -750,15 +746,14 @@ export const Dictionaries: FC = () => {
 
               <Field label='hex'>
                 <div className='flex items-center gap-2'>
-                  <input
+                  <Input
                     type='color'
                     className='h-8 w-10 shrink-0 cursor-pointer border border-borderColor bg-bgColor disabled:opacity-50'
                     disabled={busy}
                     value={/^#[0-9a-fA-F]{6}$/.test(editState.hex) ? editState.hex : '#000000'}
                     onChange={(e) => setEditState({ ...editState, hex: e.target.value })}
                   />
-                  <input
-                    className={inputCls}
+                  <Input
                     placeholder='#000000'
                     disabled={busy}
                     value={editState.hex}
@@ -769,8 +764,7 @@ export const Dictionaries: FC = () => {
             </>
           )}
           {editState?.tab === 'collections' && (
-            <input
-              className={inputCls}
+            <Input
               disabled={busy}
               value={editState.name}
               onChange={(e) => setEditState({ ...editState, name: e.target.value })}
@@ -780,8 +774,7 @@ export const Dictionaries: FC = () => {
             />
           )}
           {editState?.tab === 'tags' && (
-            <input
-              className={inputCls}
+            <Input
               disabled={busy}
               value={editState.name}
               onChange={(e) => setEditState({ ...editState, name: e.target.value })}
@@ -817,12 +810,16 @@ export const Dictionaries: FC = () => {
           <div className='flex min-w-[min(90vw,28rem)] flex-col gap-3' data-fiber-label-editor>
             <div className='flex items-center justify-between gap-2'>
               <Text variant='uppercase'>{labelEdit.label}</Text>
-              <LabelNamesBadge code={labelEdit.code} count={countLabelNames(labelEdit.names)} />
+              <Pill
+                data-fiber-label-badge={labelEdit.code}
+                tone={countLabelNames(labelEdit.names) < LABEL_LANGS.length ? 'warn' : 'ok'}
+              >
+                {countLabelNames(labelEdit.names)}/{LABEL_LANGS.length}
+              </Pill>
             </div>
             <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
               {LABEL_LANGS.map((lang) => (
-                <input
-                  className={inputCls}
+                <Input
                   maxLength={64}
                   disabled={busy}
                   data-label-lang={lang}
@@ -947,21 +944,6 @@ function Table({
 }
 
 // N/10 — how many label languages have a name; red until every language is covered.
-function LabelNamesBadge({ code, count }: { code: string; count: number }) {
-  const total = LABEL_LANGS.length;
-  return (
-    <span className='border border-borderColor px-1.5 py-0.5' data-fiber-label-badge={code}>
-      <Text
-        variant='inactive'
-        size='small'
-        className={count < total ? '!text-error' : '!text-success'}
-      >
-        {count}/{total}
-      </Text>
-    </span>
-  );
-}
-
 function StatusCell({ archived, active }: { archived?: boolean; active?: boolean }) {
   if (active !== undefined) {
     return (

@@ -405,14 +405,14 @@ function ExpandedDetails({
               </Text>
             </span>
           ) : canEdit && fullMaterial ? (
-            <button
-              type='button'
+            <Button
+              variant='surface'
               aria-label={`edit min ${material?.name ?? ''}`}
               className='relative text-micro hover:underline max-md:before:absolute max-md:before:-inset-x-1 max-md:before:-inset-y-3.5'
               onClick={onStartMin}
             >
               min {minValue ? quantity(row.minStock) : <EmptyCell />} {unit}
-            </button>
+            </Button>
           ) : (
             <Text component='span' size='micro' variant='label'>
               min {minValue ? quantity(row.minStock) : <EmptyCell />} {unit}
@@ -729,8 +729,8 @@ export function StockTab() {
                               onCancel={() => setMinEdit(null)}
                             />
                           ) : canEdit && fullMaterial ? (
-                            <button
-                              type='button'
+                            <Button
+                              variant='surface'
                               className='w-full cursor-text text-right'
                               aria-label={`edit min ${material?.name ?? ''}`}
                               data-testid={`min-cell-${id}`}
@@ -741,7 +741,7 @@ export function StockTab() {
                               ) : (
                                 <EmptyCell />
                               )}
-                            </button>
+                            </Button>
                           ) : decimalToInput(row.minStock) ? (
                             quantity(row.minStock)
                           ) : (

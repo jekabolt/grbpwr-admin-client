@@ -3,11 +3,10 @@ import { adminService } from 'api/api';
 import { common_TechCardListItem } from 'api/proto-http/admin';
 import { useMemo, useState } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
-import { Text, FormLabel } from 'ui';
+import { Input, Select, Text, FormLabel } from 'ui';
 
 // StylePicker (Q9d/S5): attach a colourway to its parent style by SEARCHING (style number / name /
 // brand) instead of hand-typing a numeric style id. Bound to the form's `styleId` string field.
-const cell = 'w-full border border-borderColor bg-bgColor px-2 py-1.5 text-textBaseSize';
 
 const styleLabel = (s: common_TechCardListItem) =>
   `${s.styleNumber ? `${s.styleNumber} · ` : ''}${s.name || `#${s.id}`}${
@@ -59,8 +58,7 @@ export function StylePicker({ name = 'styleId', disabled }: { name?: string; dis
 
   return (
     <div className='flex flex-col gap-1'>
-      <input
-        className={cell}
+      <Input
         value={q}
         disabled={disabled}
         onChange={(e) => setQ(e.target.value)}
@@ -68,8 +66,8 @@ export function StylePicker({ name = 'styleId', disabled }: { name?: string; dis
         aria-label='attach to style'
         title='attach to style'
       />
-      <select
-        className={cell}
+      <Select
+        native
         value={selectedId || 0}
         disabled={disabled || isLoading}
         onChange={(e) =>
@@ -85,7 +83,7 @@ export function StylePicker({ name = 'styleId', disabled }: { name?: string; dis
             {styleLabel(s)}
           </option>
         ))}
-      </select>
+      </Select>
       <Text variant='inactive' size='small'>
         A colourway belongs to a style. Search by style number or name (copy prefills the source’s
         style). Variants, size chart and publishing come after creating the draft.

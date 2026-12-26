@@ -1,5 +1,5 @@
 import { AcctAccount } from 'api/proto-http/admin';
-import { Input, Selector, Text } from 'ui';
+import { Button, Input, Selector, Text } from 'ui';
 import { ACCT_SOURCE_TYPES } from '../../utils/constants';
 
 export type JournalFilterState = {
@@ -69,14 +69,9 @@ export function EntriesFilter({ filters, accounts, isLoading, onChange, onAllTim
         />
       </div>
 
-      <button
-        type='button'
-        onClick={onAllTime}
-        disabled={isLoading}
-        className='pb-1 underline underline-offset-2 hover:opacity-70 disabled:opacity-50'
-      >
+      <Button variant='underline' onClick={onAllTime} disabled={isLoading} className='pb-1'>
         <Text variant='inactive'>all time</Text>
-      </button>
+      </Button>
 
       <div className='flex flex-col gap-1'>
         <Text variant='inactive' size='small'>
@@ -118,17 +113,17 @@ export function EntriesFilter({ filters, accounts, isLoading, onChange, onAllTim
         />
       </div>
 
-      <button
-        type='button'
+      <Button
+        variant='underline'
         onClick={() => onChange({ order: filters.order === 'desc' ? 'asc' : 'desc' })}
         disabled={isLoading}
-        className='pb-1 underline underline-offset-2 hover:opacity-70 disabled:opacity-50'
+        className='pb-1'
         title='flip between newest-first and oldest-first'
       >
         <Text variant='inactive'>
           {filters.order === 'desc' ? 'newest first ↓' : 'oldest first ↑'}
         </Text>
-      </button>
+      </Button>
     </div>
   );
 }

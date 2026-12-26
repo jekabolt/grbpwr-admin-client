@@ -2,6 +2,7 @@ import type { DesignSplitFrame, common_DesignPicture } from 'api/proto-http/admi
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  Button,
   CalloutBox,
   Close,
   ConfirmationModal,
@@ -469,13 +470,13 @@ export function SplitQuietActions({ cut, children }: { cut: SplitCut; children?:
   return (
     <span className='flex items-baseline gap-3'>
       {cut.mode === 'split' && (
-        <button type='button' className={SPLIT_QUIET} onClick={cut.addSide}>
+        <Button variant='surface' className={SPLIT_QUIET} onClick={cut.addSide}>
           + side
-        </button>
+        </Button>
       )}
-      <button type='button' className={SPLIT_QUIET} onClick={cut.reset}>
+      <Button variant='surface' className={SPLIT_QUIET} onClick={cut.reset}>
         reset
-      </button>
+      </Button>
       {children}
     </span>
   );
@@ -583,7 +584,8 @@ export function SplitStage({
                   )}
                 >
                   <span data-split-word=''>{word}</span>
-                  <select
+                  <Select
+                    native
                     aria-label={`view of side ${i + 1}`}
                     data-split-view={i}
                     value={frame.viewKey}
@@ -596,7 +598,7 @@ export function SplitStage({
                         {viewLabel(key)}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </span>
               ) : (
                 <span

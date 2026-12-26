@@ -2,7 +2,7 @@ import { FinishNumberSetting, type FinishFieldValidation } from './finish-number
 import { FinishMaterialField } from './catalog-picker';
 import { useId, type ChangeEvent } from 'react';
 import { FinishOptionGrid } from './finish-option-grid';
-import { Button, Input, Select, Text, ViewSwitch } from 'ui';
+import { Button, Input, Select, Text, ViewSwitch, EmptyCell } from 'ui';
 import { waistbandLogoColor } from './waistband-logo';
 import {
   exposedWaistband,
@@ -266,7 +266,7 @@ export function WaistbandFields({
           </dl>
           <label className='grid gap-1 text-micro'>
             Puckers · {value.puckers ?? 50}%
-            <input
+            <Input
               type='range'
               aria-label='Puckers'
               className='w-full accent-textColor'
@@ -331,7 +331,7 @@ export function WaistbandFields({
           </div>
           <div
             aria-hidden
-            className='grid grid-cols-3 gap-3 overflow-hidden rounded-sm px-2 py-1 text-center'
+            className='grid grid-cols-3 gap-3 overflow-hidden px-2 py-1 text-center'
             style={{
               backgroundColor: value.fabricColor ?? garmentColor,
               color: waistbandLogoColor(value, value.fabricColor ?? garmentColor),
@@ -342,7 +342,7 @@ export function WaistbandFields({
                 key={repeat}
                 className='truncate border-y border-current py-0.5 text-micro font-bold'
               >
-                {value.logo?.text.trim() || '—'}
+                {value.logo?.text.trim() || <EmptyCell />}
               </span>
             ))}
           </div>

@@ -18,7 +18,7 @@ import { useDictionary } from 'lib/providers/dictionary-provider';
 import { FC, useCallback, useEffect, useState } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
-import { Close, Media, Text } from 'ui';
+import { Button, Close, Media, Text } from 'ui';
 import { COLORWAY_STATUS_LABEL } from './productPickerModal';
 import { HeroSchema } from './schema';
 import { SortableEntity } from './sortable-entity';
@@ -117,23 +117,25 @@ export const HeroProductTable: FC<
     <>
       {isFeaturedProducts && (
         <td className='border border-text p-2'>
-          <button
+          <Button
+            variant='surface'
             type='button'
             className='flex w-full cursor-grab items-center justify-center touch-none select-none leading-none text-borderColor hover:text-textColor active:cursor-grabbing'
             aria-label='drag to reorder product'
             {...(dragHandleProps || {})}
           >
             ⠿
-          </button>
+          </Button>
         </td>
       )}
       <td className='border border-text p-2'>
-        <button
+        <Button
+          variant='underline'
           onClick={() => navigate(`/products/${product.id}`)}
-          className='text-warning underline hover:text-warning cursor-pointer'
+          className='text-warning hover:text-warning'
         >
           {product.id}
-        </button>
+        </Button>
       </td>
       <td className='border border-text lg:w-16'>
         {product.display?.thumbnail?.media?.thumbnail?.mediaUrl && (

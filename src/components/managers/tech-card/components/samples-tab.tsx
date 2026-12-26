@@ -6,6 +6,7 @@ import { useDictionary } from 'lib/providers/dictionary-provider';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
+  Button,
   Close,
   Media,
   Pill,
@@ -265,8 +266,8 @@ function SampleCard({
       {onDelete &&
         !deleting &&
         (armed ? (
-          <button
-            type='button'
+          <Button
+            variant='surface'
             aria-label={`delete sample #${sample.number ?? ''}`}
             disabled={locked}
             onClick={(e) => {
@@ -278,7 +279,7 @@ function SampleCard({
             className='absolute right-2 top-2 z-10 border border-borderColor bg-bgColor px-1 text-micro uppercase leading-none text-error'
           >
             delete
-          </button>
+          </Button>
         ) : (
           <Close
             size='sm'

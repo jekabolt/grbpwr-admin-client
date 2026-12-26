@@ -4,7 +4,7 @@
 // тоже — правка не теряется молча.
 import { cn } from 'lib/utility';
 import { useEffect, useRef, useState } from 'react';
-import { Text } from 'ui';
+import { Input, Textarea, Text } from 'ui';
 
 /** Появление полосы правки: 150 мс прозрачности; при reduced-motion — сразу (global.css). */
 export const SWAP = 'composition-line-in';
@@ -61,7 +61,7 @@ export function DraftInput({
 }) {
   const d = useDraft(value, onCommit);
   return (
-    <input
+    <Input
       autoFocus
       aria-label={ariaLabel}
       value={d.draft}
@@ -107,7 +107,8 @@ export function DraftLines({
   const d = useDraft(lines.join('\n'), onCommit);
   return (
     <div className='flex flex-col gap-1.5'>
-      <textarea
+      <Textarea
+        autoGrow={false}
         autoFocus
         aria-label={ariaLabel}
         value={d.draft}

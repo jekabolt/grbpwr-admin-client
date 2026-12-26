@@ -246,7 +246,8 @@ export function ScaleStep({ api }: { api: ImportSessionApi }) {
                     {unique.map(({ c, index, all }) => {
                       const on = all.includes(inputs.scaleIndex);
                       return (
-                        <button
+                        <Button
+                          variant='surface'
                           key={index}
                           type='button'
                           role='radio'
@@ -301,7 +302,7 @@ export function ScaleStep({ api }: { api: ImportSessionApi }) {
                               {c.confidence > 0 ? 'check' : <EmptyCell />}
                             </Pill>
                           )}
-                        </button>
+                        </Button>
                       );
                     })}
                   </div>

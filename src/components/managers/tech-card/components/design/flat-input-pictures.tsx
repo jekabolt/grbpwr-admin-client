@@ -19,7 +19,7 @@ import {
   type FocusedView,
 } from 'components/managers/tech-card/annotation/focused-annotator';
 import type { PictureBusyKind } from 'components/managers/tech-card/annotation/picture-busy';
-import { Text } from 'ui';
+import { Button, Text } from 'ui';
 
 import type { TechCardFormData } from '../schema';
 import { useTechCardAutosave } from './autosave-contract';
@@ -910,8 +910,8 @@ function PressGroup({
         {/* ✕ У ИМЕНИ ДЕТАЛИ МОДЕЛИ (109 §3): «не деталь» — все её фото снимаются из промпта, слот
             уходит сам (Q3). Тихий: на ховер группы и на фокус. */}
         {notADetail > 0 && canWrite && refs.length > 0 && (
-          <button
-            type='button'
+          <Button
+            variant='surface'
             data-not-a-detail={groupKey}
             aria-label={`${label} is not a detail — take its photos out of the prompt`}
             title='not a detail — its photos leave the prompt, the detail goes'
@@ -936,7 +936,7 @@ function PressGroup({
             )}
           >
             ✕ not a detail
-          </button>
+          </Button>
         )}
       </div>
       {!answered ? (
@@ -1011,15 +1011,15 @@ function UndoRow({
         {word ? `${word} · ` : ''}
         {removedNow.length} removed from the prompt ·
       </Text>
-      <button
-        type='button'
+      <Button
+        variant='surface'
         data-flat-removed-undo={group}
         disabled={!canWrite}
         onClick={() => onUndo({ ...removal, mediaIds: removedNow })}
         className='text-nano uppercase leading-none tracking-label text-textColor underline underline-offset-2 hover:no-underline disabled:text-labelColor'
       >
         undo
-      </button>
+      </Button>
     </p>
   );
 }

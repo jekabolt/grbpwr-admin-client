@@ -1001,8 +1001,8 @@ function WizardBody({
                     done: i < stageAt,
                     current: i === stageAt,
                     label: door ? (
-                      <button
-                        type='button'
+                      <Button
+                        variant='surface'
                         aria-label={`${stageLabel(st)}: ${says} — open`}
                         className={cn(
                           'uppercase underline decoration-borderColor underline-offset-2 hover:decoration-textColor',
@@ -1016,7 +1016,7 @@ function WizardBody({
                         }
                       >
                         {word}
-                      </button>
+                      </Button>
                     ) : (
                       <span aria-label={says ? `${stageLabel(st)}: ${says}` : undefined}>
                         {word}
@@ -1154,16 +1154,16 @@ function WizardBody({
                     title={session.error ?? undefined}
                   >
                     stopped ·{' '}
-                    <button
-                      type='button'
-                      className='cursor-pointer underline decoration-current/40 underline-offset-2 hover:text-textColor hover:decoration-current'
+                    <Button
+                      variant='underline'
+                      className='decoration-current/40 hover:text-textColor hover:decoration-current'
                       title={
                         api.stopped && api.lastMove ? `repeats: ${api.lastMove}` : primary.title
                       }
                       onClick={() => void api.runAgain(primary.onClick)}
                     >
                       run again
-                    </button>
+                    </Button>
                   </Text>
                 ) : footerError ? (
                   <StageMessage
@@ -1187,9 +1187,9 @@ function WizardBody({
                     {...(askShown !== askText ? { 'data-ask-text': askText } : {})}
                     {...(autopilotStop ? { 'data-autopilot-stop': '' } : {})}
                   >
-                    <button
-                      type='button'
-                      className='cursor-pointer text-left underline decoration-current/40 underline-offset-2 hover:decoration-current'
+                    <Button
+                      variant='underline'
+                      className='text-left decoration-current/40 hover:decoration-current'
                       title={
                         offWizard(askText) && !firstAsk(mainRef.current)
                           ? 'close the import and fix it on the card'
@@ -1200,7 +1200,7 @@ function WizardBody({
                       onClick={fixOrCoach}
                     >
                       {askKind === 'offer' ? askShown : `! ${askShown}`}
-                    </button>
+                    </Button>
                   </Text>
                 ) : null}
               </div>

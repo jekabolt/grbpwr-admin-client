@@ -265,15 +265,15 @@ function EmptyBox({
   const style = { ...PLACEHOLDER_SURFACE, height: heightPx };
   if (onOpen) {
     return (
-      <button
-        type='button'
+      <Button
+        variant='surface'
         title={title}
         onClick={onOpen}
         style={style}
         className={cn(box, 'cursor-pointer hover:border-textColor')}
       >
         {body}
-      </button>
+      </Button>
     );
   }
   return (
@@ -1073,9 +1073,9 @@ export function SidesSection({
                  смотреть. Погасить его значило бы запереть читателя на одном цвете и оставить ему
                  подчёркивание, которое ничего не выбирает. Поповер рождения колорвея — запись, и
                  поэтому он гаснет. */
-              <button
+              <Button
+                variant='surface'
                 key={col.colorwayId}
-                type='button'
                 data-side-column={col.colorwayId}
                 data-side-column-target={target ? '' : undefined}
                 onClick={() => onPickColorway(col.colorwayId)}
@@ -1114,7 +1114,7 @@ export function SidesSection({
                   {col.label}
                   {col.archived ? ' (archived)' : ''}
                 </Text>
-              </button>
+              </Button>
             );
           })}
           {/* ЧЕТВЁРТАЯ ДВЕРЬ ОДНОЙ КОМНАТЫ (G2-4): пунктирный заголовок открывает тот же поповер,

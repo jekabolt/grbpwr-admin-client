@@ -2,7 +2,7 @@ import type { common_MediaFull, GetDesignBandResponse } from 'api/proto-http/adm
 import { notify } from 'lib/stores/store';
 import { cn } from 'lib/utility';
 import { type JSX, useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
-import { TILE_CORNER, TILE_QUIET } from 'ui';
+import { Button, TILE_CORNER, TILE_QUIET } from 'ui';
 
 import { isRunLive, runStatus } from './generation/run-state';
 import { useRunPolling } from './generation/use-generation';
@@ -251,8 +251,8 @@ export function CutoutCorner({
   const busy = isCutBusy(cut);
   const failed = cut?.state === 'failed';
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       data-mood-cutout={mediaId}
       data-state={busy ? 'busy' : failed ? 'failed' : undefined}
       aria-label={`remove the background of moodboard picture ${n}`}
@@ -276,6 +276,6 @@ export function CutoutCorner({
       )}
     >
       {busy ? '…' : failed ? 'failed' : 'remove bg'}
-    </button>
+    </Button>
   );
 }

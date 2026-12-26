@@ -1,7 +1,6 @@
 import { useDictionary } from 'lib/providers/dictionary-provider';
-import { cn } from 'lib/utility';
 import { ChangeEvent, KeyboardEvent, useEffect, useRef, useState } from 'react';
-import { Close, Input, Text } from 'ui';
+import { Button, Chip, ChipRow, Close, Input, Text } from 'ui';
 import { HeroSectionModal } from './hero-section-modal';
 
 interface TagPickerProps {
@@ -55,8 +54,8 @@ export function TagPicker({
       )}
 
       <div className='flex items-center gap-2'>
-        <button
-          type='button'
+        <Button
+          variant='surface'
           onClick={() => setOpen(true)}
           className='flex flex-1 items-center justify-between border border-borderColor px-2 py-1.5 text-left cursor-pointer'
         >
@@ -64,7 +63,7 @@ export function TagPicker({
             {value || placeholder}
           </Text>
           <span className='text-labelColor'>▾</span>
-        </button>
+        </Button>
         {value && <Close onClick={() => onChange('')} aria-label='clear tag' />}
       </div>
 
@@ -93,13 +92,14 @@ export function TagPicker({
           />
 
           {q && !isExisting && (
-            <button
-              type='button'
+            <Button
+              variant='secondary'
+              size='sm'
               onClick={() => pick(query.trim())}
-              className='w-full border border-borderColor px-2 py-2 text-left cursor-pointer hover:bg-textColor hover:text-bgColor'
+              className='w-full text-left [overflow-wrap:anywhere]'
             >
               <Text size='small'>use “{query.trim()}” as a custom tag</Text>
-            </button>
+            </Button>
           )}
 
           {filtered.length === 0 && !q ? (
@@ -111,29 +111,19 @@ export function TagPicker({
               no tags match “{query.trim()}”.
             </Text>
           ) : (
-            <div className='flex flex-wrap gap-2'>
-              {filtered.map((t) => {
-                const selected = value === t;
-                return (
-                  <button
-                    key={t}
-                    type='button'
-                    onClick={() => pick(t)}
-                    aria-pressed={selected}
-                    className={cn(
-                      'border px-2 py-1 cursor-pointer',
-                      selected
-                        ? 'border-textColor bg-textColor text-bgColor'
-                        : 'border-borderColor',
-                    )}
-                  >
-                    <Text size='small' className={selected ? '!text-bgColor' : ''}>
-                      {t}
-                    </Text>
-                  </button>
-                );
-              })}
-            </div>
+            <ChipRow>
+              {filtered.map((t) => (
+                <Chip
+                  key={t}
+                  selected={value === t}
+                  pressed={value === t}
+                  onClick={() => pick(t)}
+                  className='min-h-8 max-w-full whitespace-normal [overflow-wrap:anywhere] [@media(pointer:coarse)]:min-h-11'
+                >
+                  {t}
+                </Chip>
+              ))}
+            </ChipRow>
           )}
         </div>
       </HeroSectionModal>

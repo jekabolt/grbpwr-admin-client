@@ -14,7 +14,15 @@ import { useResolvedMediaQuery } from 'components/managers/media/utils/useMediaQ
 import { techCardKeys } from 'components/managers/tech-cards/components/useTechCardQuery';
 import { cn } from 'lib/utility';
 import { useEffect, useMemo, useState } from 'react';
-import { Button, Chip, HeaderWarnings, PLACEHOLDER_SURFACE, placeholderClass, Section } from 'ui';
+import {
+  Input,
+  Button,
+  Chip,
+  HeaderWarnings,
+  PLACEHOLDER_SURFACE,
+  placeholderClass,
+  Section,
+} from 'ui';
 import { readColorwayVersion } from './colorway-version';
 import { colorwayTitle, colourwayName, colourwaySwatchHex } from './colourways-matrix';
 import { COMMIT_ORDER, useTechCardStaging } from './useTechCardStaging';
@@ -484,14 +492,14 @@ function LabDipRow({
   const historyLine = earlier.map((r) => `round ${r.round} ${roundWord(r)}`).join(' / ');
 
   const link = (label: string, onClick: () => void) => (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       disabled={!canEdit}
       onClick={onClick}
       className='cursor-pointer text-micro uppercase tracking-label text-labelColor underline-offset-2 hover:text-textColor hover:underline focus-visible:underline disabled:cursor-default disabled:no-underline disabled:opacity-50'
     >
       {label}
-    </button>
+    </Button>
   );
   const targetTitle = [colorway.pantone?.trim(), hex].filter(Boolean).join(' · ') || undefined;
 
@@ -533,13 +541,13 @@ function LabDipRow({
             lab.setSwatch(m.id);
           }}
           trigger={
-            <button
-              type='button'
+            <Button
+              variant='surface'
               aria-label='swatch photo'
               className='group block cursor-pointer focus-visible:outline-none'
             >
               {swatch}
-            </button>
+            </Button>
           }
         />
       ) : (
@@ -606,7 +614,7 @@ function LabDipRow({
                     other…
                   </Chip>
                 ) : (
-                  <input
+                  <Input
                     autoFocus
                     aria-label='reject reason'
                     maxLength={1000}

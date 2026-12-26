@@ -598,8 +598,8 @@ function ProductCreateQuiz({
         <div className='min-w-0 space-y-2'>
           <div className='relative flex items-baseline'>
             {back && (
-              <button
-                type='button'
+              <Button
+                variant='surface'
                 aria-label='back'
                 title='back'
                 onClick={back}
@@ -609,7 +609,7 @@ function ProductCreateQuiz({
                 )}
               >
                 ‹
-              </button>
+              </Button>
             )}
             <Text size='micro' variant='label' tracking='label' component='p' className='uppercase'>
               {q.head} · {stepAt + 1} / {steps.length}
@@ -657,8 +657,8 @@ function ProductCreateQuiz({
         <div className='min-w-0 space-y-3'>
           <div className='relative'>
             {back && (
-              <button
-                type='button'
+              <Button
+                variant='surface'
                 aria-label='back'
                 title='back'
                 onClick={back}
@@ -668,12 +668,12 @@ function ProductCreateQuiz({
                 )}
               >
                 ‹
-              </button>
+              </Button>
             )}
             {summaryRows.map((r) => (
-              <button
+              <Button
+                variant='surface'
                 key={r.step}
-                type='button'
                 onClick={() => setAt(r.step)}
                 className='block w-full border-b border-hairline text-left last:border-b-0 hover:bg-pageBg'
                 aria-label={`change ${r.label}`}
@@ -692,7 +692,7 @@ function ProductCreateQuiz({
                     </span>
                   }
                 />
-              </button>
+              </Button>
             ))}
           </div>
           <div className='grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-2'>

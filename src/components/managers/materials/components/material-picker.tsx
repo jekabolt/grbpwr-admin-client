@@ -343,9 +343,9 @@ export function MaterialPicker({
 
   return (
     <div className='flex flex-col gap-1'>
-      <button
+      <Button
+        variant='surface'
         ref={triggerRef}
-        type='button'
         disabled={disabled}
         onClick={() => (open ? closeMenu(false) : openMenu())}
         onKeyDown={(e) => {
@@ -377,7 +377,7 @@ export function MaterialPicker({
         <span aria-hidden className={cn('shrink-0 rotate-180 text-textColor', open && 'rotate-0')}>
           <Arrow />
         </span>
-      </button>
+      </Button>
 
       {!isLoading && materials.length === 0 ? (
         <Text variant='label' size='micro'>
@@ -472,10 +472,10 @@ export function MaterialPicker({
                       .filter(Boolean)
                       .join(' · ');
                     return (
-                      <button
+                      <Button
+                        variant='surface'
                         key={m.id}
                         id={optId(idx)}
-                        type='button'
                         role='option'
                         aria-selected={current}
                         onMouseMove={() => setActiveIndex(idx)}
@@ -498,7 +498,7 @@ export function MaterialPicker({
                             {meta || <EmptyCell />}
                           </Text>
                         </span>
-                      </button>
+                      </Button>
                     );
                   })
                 )}

@@ -3043,7 +3043,8 @@ export function PieceMatchModal({
 
     const thisIs = (
       <PanelField label='this is'>
-        <select
+        <Select
+          native
           className={BOX}
           aria-label={`what block ${focus.block} is`}
           value={value}
@@ -3064,7 +3065,7 @@ export function PieceMatchModal({
               {pieceName(p.lineKey) || p.name}
             </option>
           ))}
-        </select>
+        </Select>
       </PanelField>
     );
 
@@ -3178,13 +3179,13 @@ export function PieceMatchModal({
             linked &&
             !readOnly &&
             focus.known && (
-              <button
-                type='button'
-                className='text-micro text-labelColor underline underline-offset-2 hover:text-textColor'
+              <Button
+                variant='underline'
+                className='text-micro text-labelColor hover:text-textColor'
                 onClick={() => setRelinkOf(ci)}
               >
                 relink
-              </button>
+              </Button>
             )
           }
         >
@@ -3417,15 +3418,15 @@ export function PieceMatchModal({
               {editor}
               {/* A piece is open: the open question stays one click away instead of vanishing. */}
               {focus && deleteCandidates.length > 0 && (
-                <button
-                  type='button'
-                  className='text-micro text-labelColor underline underline-offset-2 hover:text-textColor'
+                <Button
+                  variant='underline'
+                  className='text-micro text-labelColor hover:text-textColor'
                   onClick={() => setSelected(null)}
                 >
                   {deleteCandidates.length === 1
                     ? '1 card piece not in this file'
                     : `${deleteCandidates.length} card pieces not in this file`}
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -3441,7 +3442,8 @@ export function PieceMatchModal({
                 <Text size='micro' component='span' className='min-w-0 flex-1 truncate'>
                   {c.block}
                 </Text>
-                <select
+                <Select
+                  native
                   className={`${selectCls} w-56`}
                   aria-label={`piece for ${c.block}`}
                   disabled={readOnly}
@@ -3454,7 +3456,7 @@ export function PieceMatchModal({
                       {pieceName(k) || k}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             ))}
           </div>

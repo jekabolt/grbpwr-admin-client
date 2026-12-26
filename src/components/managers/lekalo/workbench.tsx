@@ -18,6 +18,8 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  GenericPopover,
+  ConfirmationModal,
   Button,
   buttonVariants,
   CheckIcon,
@@ -38,8 +40,6 @@ import {
   TooltipProvider,
 } from 'ui';
 import { BezierCurveIcon } from 'components/managers/lekalo/vendor/ui/icons/bezier-curve';
-import { ConfirmationModal } from 'components/managers/lekalo/vendor/ui/components/confirmation-modal';
-import GenericPopover from 'components/managers/lekalo/vendor/ui/components/popover';
 
 import type {
   common_BodyMeasurementName,
@@ -16511,9 +16511,8 @@ function ShirtWorkbench({
             : activeZipField && `${zipperFieldLabel(activeZipField)} · Both tapes`}
         </span>
         {uniqueNotchPeers > 1 && (
-          <select
+          <Select native
             aria-label='Notch seam'
-            className='min-h-7 border border-borderColor'
             value={notchLinkId ?? ''}
             onChange={(event) => setNotchLinkId(event.currentTarget.value)}
           >
@@ -16530,7 +16529,7 @@ function ShirtWorkbench({
                 </option>
               );
             })}
-          </select>
+          </Select>
         )}
         {!finishing && selectedNotch && selectedPatternMark?.mode === 'notch' && (
           <Button
@@ -22669,8 +22668,7 @@ function ShirtWorkbench({
                       <div className='grid min-w-52 gap-2'>
                         <label className='grid gap-1 text-micro'>
                           Piece
-                          <select
-                            className='min-h-7 min-w-0 border border-borderColor bg-bgColor px-1.5'
+                          <Select native
                             value={freezeSelection}
                             onChange={(event) => selectPiece(event.currentTarget.value)}
                           >
@@ -22687,7 +22685,7 @@ function ShirtWorkbench({
                                   {frozenPieces?.has(pieceId) ? ' · Frozen' : ''}
                                 </option>
                               ))}
-                          </select>
+                          </Select>
                         </label>
                         <Button
                           type='button'
@@ -22824,8 +22822,7 @@ function ShirtWorkbench({
                   >
                     <label className='grid gap-1'>
                       Method
-                      <select
-                        className='min-h-6 border border-borderColor bg-bgColor'
+                      <Select native
                         value={surfaceMethod}
                         onChange={(event) => {
                           setSurfaceMethod(event.currentTarget.value as typeof surfaceMethod);
@@ -22839,7 +22836,7 @@ function ShirtWorkbench({
                         <option value='distance'>3D distance</option>
                         <option value='line'>Pattern line from 3D</option>
                         <option value='torso'>Around torso</option>
-                      </select>
+                      </Select>
                     </label>
                     <Text component='span' size='micro' role='status'>
                       {surfaceMethod === 'torso'

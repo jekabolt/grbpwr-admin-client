@@ -5083,8 +5083,8 @@ export function PatternsField({
       <div>
         <div className='relative'>
           {hasDxf ? (
-            <button
-              type='button'
+            <Button
+              variant='surface'
               aria-label='pieces'
               disabled={busy}
               className='block w-full cursor-pointer text-left disabled:cursor-default'
@@ -5096,7 +5096,7 @@ export function PatternsField({
               }}
             >
               {drawing}
-            </button>
+            </Button>
           ) : (
             drawing
           )}
@@ -5107,8 +5107,8 @@ export function PatternsField({
           )}
         </div>
         {hasDxf && canUpload && (active || dragging || busy) && (
-          <button
-            type='button'
+          <Button
+            variant='surface'
             disabled={busy}
             onClick={openVersion}
             className={cn(
@@ -5121,7 +5121,7 @@ export function PatternsField({
             )}
           >
             {dragging && primaryDxf ? `drop · v${nextRevision(primaryDxf.row)}` : '+ new version'}
-          </button>
+          </Button>
         )}
         {hasDxf && canEdit && (
           <Button

@@ -8,6 +8,7 @@ import { useDictionary } from 'lib/providers/dictionary-provider';
 import { cn } from 'lib/utility';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  CheckboxCommon,
   Button,
   CalloutBox,
   Close,
@@ -278,11 +279,10 @@ function AssemblyTile({
       </Field>
       <div className='flex flex-wrap items-center gap-2'>
         <label className='flex items-center gap-1.5'>
-          <input
-            type='checkbox'
+          <CheckboxCommon
             checked={row.active}
             disabled={!canEdit}
-            onChange={(e) => onPatch({ active: e.target.checked })}
+            onChange={(nextChecked) => onPatch({ active: nextChecked })}
           />
           <Text size='micro' variant='label' component='span' className='uppercase'>
             active

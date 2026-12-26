@@ -122,13 +122,9 @@ export function TierAudit() {
             className='w-36'
           />
         </div>
-        <button
-          type='button'
-          onClick={() => setFilters({})}
-          className='underline underline-offset-2 hover:opacity-70 pb-1'
-        >
+        <Button variant='underline' onClick={() => setFilters({})} className='pb-1'>
           <Text variant='inactive'>reset</Text>
-        </button>
+        </Button>
       </div>
 
       {/* Table */}

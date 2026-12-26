@@ -353,21 +353,22 @@ export function TechCardList() {
                       <Text size='micro' variant='label'>
                         {`names come from the ${techCards.length} of ${total} rows loaded — a collection that appears only further down the list is not offered yet`}
                       </Text>
-                      <button
-                        type='button'
+                      <Button
+                        size='sm'
+                        variant='secondary'
                         disabled={completingPool}
                         onClick={() => {
                           poolAttempts.current = 0;
                           setCompletingPool(true);
                         }}
-                        className='mt-1 w-full border border-textColor py-0.5 disabled:opacity-50'
+                        className='mt-1 py-0.5'
                       >
                         <Text size='control' component='span' className='uppercase'>
                           {completingPool
                             ? 'loading…'
                             : `load the remaining ${Math.max(total - techCards.length, 0)}`}
                         </Text>
-                      </button>
+                      </Button>
                     </>
                   ) : (
                     <Text size='micro' variant='label'>
@@ -606,9 +607,9 @@ function PickerChip({
     >
       <div className='flex flex-col'>
         {options.map((o) => (
-          <button
+          <Button
+            variant='surface'
             key={o.value}
-            type='button'
             onClick={() => {
               onSelect(o.value);
               setOpen(false);
@@ -620,7 +621,7 @@ function PickerChip({
             <Text size='control' component='span' className='uppercase'>
               {o.label}
             </Text>
-          </button>
+          </Button>
         ))}
         {footer && <div className='mt-1.5 border-t border-hairline pt-1.5'>{footer}</div>}
       </div>

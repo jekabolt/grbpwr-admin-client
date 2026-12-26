@@ -654,7 +654,7 @@ function InkPicker({
       )}
     >
       <PaletteIcon />
-      <input
+      <Input
         ref={ref}
         type='color'
         value={live}
@@ -967,7 +967,7 @@ function Ramp({
     return Math.round(Math.round(v / q) * q * 100) / 100;
   };
   return (
-    <input
+    <Input
       type='range'
       min={0}
       max={RAMP_STOPS}
@@ -1135,7 +1135,8 @@ function Swatch({
   onPick: (hex: string) => void;
 }) {
   return (
-    <button
+    <Button
+      variant='surface'
       type='button'
       disabled={disabled}
       aria-pressed={on}
@@ -1149,7 +1150,7 @@ function Swatch({
       )}
     >
       <span className='block h-full w-full' style={{ background: hex }} />
-    </button>
+    </Button>
   );
 }
 
@@ -1170,8 +1171,8 @@ function LayerRow({
       data-rail-row=''
       data-layer-row={name}
     >
-      <button
-        type='button'
+      <Button
+        variant='surface'
         onClick={onToggle}
         aria-pressed={on}
         className='flex min-w-0 shrink-0 cursor-pointer items-center gap-1.5'
@@ -1189,7 +1190,7 @@ function LayerRow({
         <Text size='micro' variant='uppercase' tracking='label' component='span'>
           {name}
         </Text>
-      </button>
+      </Button>
       <Text size='nano' variant='label' component='span' className='ml-auto min-w-0 truncate'>
         {sub}
       </Text>
@@ -1798,8 +1799,8 @@ export function VectorBrushRail(p: RailProps) {
               клик по холсту, а не красит сейчас, поэтому у неё есть нажатое состояние, и оно
               нарисовано заливкой — тем же способом, что у выбранной плашки рядом. Имя для читалки
               осталось словом «eyedropper»: значок без имени невыразим ни голосом, ни пробой. */}
-          <button
-            type='button'
+          <Button
+            variant='surface'
             disabled={p.frozen}
             aria-pressed={p.picking}
             aria-label='eyedropper'
@@ -1815,7 +1816,7 @@ export function VectorBrushRail(p: RailProps) {
             )}
           >
             <EyedropperIcon />
-          </button>
+          </Button>
           <Input
             type='text'
             value={curInk}
@@ -2315,7 +2316,7 @@ export function VectorBrushRail(p: RailProps) {
             <Text size='nano' variant='label' component='span' className='uppercase'>
               margin
             </Text>
-            <input
+            <Input
               type='color'
               value={p.cropFill ?? '#ffffff'}
               disabled={p.frozen || p.cropFill === null}

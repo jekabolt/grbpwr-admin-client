@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSnackBarStore } from 'lib/stores/store';
-import { ConfirmationModal, Input, Text } from 'ui';
+import { Textarea, ConfirmationModal, Input, Text } from 'ui';
 import { failureText } from '../api/rpc-error';
 import { topicsService } from '../api/topicsService';
 import { invalidateFileViews } from '../hooks/useFiles';
@@ -118,11 +118,12 @@ export function NewProjectModal({
           />
         </div>
         <div className='flex flex-col gap-1'>
-          <textarea
+          <Textarea
+            autoGrow={false}
             rows={5}
             value={description}
             onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setDescription(e.target.value)}
-            className='w-full border border-borderColor bg-bgColor px-2 py-1.5 text-micro'
+            className='text-micro'
             placeholder='description'
             aria-label='description'
             title='description'

@@ -1,5 +1,5 @@
 import { useFormContext, useWatch } from 'react-hook-form';
-import { FormLabel } from 'ui';
+import { Select, FormLabel } from 'ui';
 import { sectionShort } from './bom-purpose-labels';
 import { TechCardFormData } from './schema';
 
@@ -12,8 +12,6 @@ export { sectionShort } from './bom-purpose-labels';
 
 // Same box metrics as <Input>/<Select> so a BOM-line reference is indistinguishable from any
 // other field on the card.
-const cell =
-  'block min-h-[22px] w-full appearance-none border border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize focus:border-textColor focus:outline-none disabled:bg-pageBg disabled:text-labelColor';
 
 type BomLineLite = {
   lineKey?: string;
@@ -60,8 +58,9 @@ export function BomLineSelect({
   const currentShown = !value || options.some(({ b }) => b.lineKey === value);
 
   return (
-    <select
-      className={className ?? cell}
+    <Select
+      native
+      className={className}
       value={value || ''}
       disabled={disabled}
       onChange={(e) => onChange(e.target.value)}
@@ -75,7 +74,7 @@ export function BomLineSelect({
       {!currentShown && currentIndex >= 0 && (
         <option value={value}>{bomLineLabel(bomItems[currentIndex], currentIndex)}</option>
       )}
-    </select>
+    </Select>
   );
 }
 

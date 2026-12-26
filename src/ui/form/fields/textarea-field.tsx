@@ -8,6 +8,8 @@ import { cn } from 'lib/utility';
 import { FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from '..';
 
 type Props = TextareaProps & {
+  name: string;
+  onUpsert?: (value: string) => void;
   description?: string;
   loading?: boolean;
   label?: string;
@@ -59,10 +61,7 @@ export default function TextareaField({
         <FormItem>
           {label && !inside && <FormLabel className={srLabel ? 'sr-only' : ''}>{label}</FormLabel>}
           <FormControl>
-            {/* FormControl's aria-invalid lands on this wrapper (it owns the visible border, so the
-                red outline belongs here); the textarea gets its own so screen readers hear it on
-                the control the user is actually in, not just on a decorative div. */}
-            <div className='relative border border-borderColor aria-[invalid=true]:border-error'>
+            <div className='relative'>
               <Textarea
                 disabled={loading}
                 aria-invalid={!!fieldState.error || undefined}

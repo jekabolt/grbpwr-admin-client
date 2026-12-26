@@ -138,8 +138,8 @@ export function ProductItem({
 
       {/* Selection checkbox â explicit affordance, never the card click. */}
       {selectionMode && (
-        <button
-          type='button'
+        <Button
+          variant='surface'
           aria-pressed={selected}
           aria-label={selected ? 'deselect product' : 'select product'}
           onClick={handleToggleSelect}
@@ -153,7 +153,7 @@ export function ProductItem({
           >
             {selected && <CheckIcon />}
           </span>
-        </button>
+        </Button>
       )}
 
       {/* Per-card actions are hidden in selection mode to avoid competing affordances. */}

@@ -987,8 +987,8 @@ export function FocusedAnnotator({
                  ровно по снимку; ярлык плитки (z-20) — номер и плашка — остаётся над затемнением. */
               const actionEl =
                 action && !picking ? (
-                  <button
-                    type='button'
+                  <Button
+                    variant='surface'
                     data-tile-action={v.key}
                     data-armed={armedKey === v.key ? '' : undefined}
                     aria-label={action.ariaLabel}
@@ -1010,7 +1010,7 @@ export function FocusedAnnotator({
                     <span className='text-center text-nano uppercase leading-tight tracking-label text-bgColor'>
                       {action.label}
                     </span>
-                  </button>
+                  </Button>
                 ) : null;
               return (
                 <div
@@ -1170,8 +1170,8 @@ export function FocusedAnnotator({
                           badge?.tone === 'guess' ? 'bg-labelColor' : 'bg-textColor',
                         );
                         return badge?.onPress ? (
-                          <button
-                            type='button'
+                          <Button
+                            variant='surface'
                             data-tile-badge=''
                             data-tone={badge.tone ?? 'ink'}
                             aria-label={badge.pressLabel ?? badgeNote}
@@ -1184,7 +1184,7 @@ export function FocusedAnnotator({
                             )}
                           >
                             {text}
-                          </button>
+                          </Button>
                         ) : (
                           <span
                             className={tone}
@@ -1228,8 +1228,8 @@ export function FocusedAnnotator({
                     (() => {
                       const taken = !!tilePick?.taken?.(v.mediaId);
                       return (
-                        <button
-                          type='button'
+                        <Button
+                          variant='surface'
                           disabled={taken}
                           aria-label={
                             taken
@@ -1257,7 +1257,7 @@ export function FocusedAnnotator({
                           <span className='border border-textColor bg-bgColor px-[7px] py-px text-micro uppercase tracking-pill text-textColor'>
                             {taken ? tilePick?.takenLabel ?? 'already taken' : 'pick'}
                           </span>
-                        </button>
+                        </Button>
                       );
                     })()}
                 </div>
@@ -1334,8 +1334,8 @@ export function FocusedAnnotator({
               const video = isVideo(mediaUrl(v.full)) || isVideo(url);
               return (
                 <div key={v.key} className='relative shrink-0 snap-start'>
-                  <button
-                    type='button'
+                  <Button
+                    variant='surface'
                     aria-current={active ? 'true' : undefined}
                     aria-label={`focus image ${i + 1}`}
                     onClick={() => setFocusedId(v.mediaId)}
@@ -1360,7 +1360,7 @@ export function FocusedAnnotator({
                     ) : (
                       <img src={url} alt='' draggable={false} className='size-full object-cover' />
                     )}
-                  </button>
+                  </Button>
                   <span className='pointer-events-none absolute left-0 top-0 bg-textColor px-1 py-px text-nano leading-none tabular-nums text-bgColor'>
                     {i + 1}
                   </span>

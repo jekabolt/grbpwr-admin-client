@@ -13,7 +13,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Close, Media, GenericPopover, Pill, Text, TILE_CORNER, TILE_QUIET } from 'ui';
+import { Button, Close, Media, GenericPopover, Pill, Text, TILE_CORNER, TILE_QUIET } from 'ui';
 import {
   FILE_MISSING_TITLE,
   FILE_MISSING_WORDS,
@@ -859,8 +859,8 @@ function Corner({
     );
   }
   return (
-    <button
-      type='button'
+    <Button
+      variant='surface'
       aria-label={action.ariaLabel}
       title={action.title}
       aria-busy={action.pending || undefined}
@@ -875,7 +875,7 @@ function Corner({
       )}
     >
       {action.pending ? pendingLabel ?? `${label}…` : label}
-    </button>
+    </Button>
   );
 }
 
@@ -956,9 +956,9 @@ export function CornerMenu({ menu }: { menu: PictureTileMenu }) {
         onKeyDown={onKeyDown}
       >
         {menu.items.map((item) => (
-          <button
+          <Button
+            variant='surface'
             key={item.value}
-            type='button'
             role='option'
             aria-selected={!!item.current}
             data-menu-item={item.value}
@@ -991,7 +991,7 @@ export function CornerMenu({ menu }: { menu: PictureTileMenu }) {
                 ●
               </span>
             ) : null}
-          </button>
+          </Button>
         ))}
       </div>
     </GenericPopover>
@@ -1416,8 +1416,8 @@ export function PictureTile({
         (() => {
           const zoomSurface = !onOpen && !surfaceToModel;
           return (
-            <button
-              type='button'
+            <Button
+              variant='surface'
               data-tile-surface=''
               tabIndex={zoomSurface ? undefined : -1}
               aria-hidden={zoomSurface ? undefined : 'true'}
@@ -1440,8 +1440,8 @@ export function PictureTile({
           viewer by a double click on the picture, the keyboard by this `sr-only` action, and its
           focus is drawn as the frame's own ring (`has-[…]` on the host), not as a new button. */}
       {clip && zoomable && (
-        <button
-          type='button'
+        <Button
+          variant='surface'
           data-open-large=''
           className='sr-only'
           aria-label={`open ${alt} large`}
