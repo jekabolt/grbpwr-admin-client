@@ -111,14 +111,17 @@ const STAMP_NAMES: Record<string, string> = {
 
 const BAR =
   'flex items-center gap-1 rounded-(--fj-radius) bg-(--fj-surface) shadow-(--fj-elevation-200)';
-const TRAY = cn(BAR, 'absolute bottom-full left-1/2 mb-2 h-12 -translate-x-1/2 px-2');
+const TRAY = cn(
+  BAR,
+  'absolute bottom-full left-1/2 mb-2 min-h-12 w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 flex-wrap justify-center px-2 py-1',
+);
 const ICON_BUTTON =
-  'flex size-8 md:[@media(pointer:coarse)]:min-h-11 md:[@media(pointer:coarse)]:min-w-11 items-center justify-center rounded-(--fj-radius-small) text-(--fj-ink) hover:bg-(--fj-hover) press:bg-(--fj-line) press:text-(--fj-ink) disabled:opacity-40';
+  'ui-hit flex size-8 items-center justify-center rounded-(--fj-radius-small) text-(--fj-ink) hover:bg-(--fj-hover) press:bg-(--fj-line) press:text-(--fj-ink) disabled:opacity-40';
 const ON =
   'bg-(--fj-accent) text-(--fj-surface) hover:bg-(--fj-accent) press:bg-(--fj-accent-pressed) press:text-(--fj-surface)';
 const TRAY_ON = 'bg-(--fj-accent-soft) hover:bg-(--fj-accent-soft)';
 const SWATCH =
-  'flex size-7 items-center justify-center rounded-full outline-offset-1 aria-pressed:outline-2 aria-pressed:outline-(--fj-accent) disabled:opacity-40';
+  'ui-hit flex size-7 items-center justify-center rounded-full outline-offset-1 aria-pressed:outline-2 aria-pressed:outline-(--fj-accent) disabled:opacity-40';
 const RAINBOW =
   'conic-gradient(#f24822, #ffc943, #66d575, #5ad8cc, #3dadff, #874fff, #f849c1, #f24822)';
 
@@ -281,7 +284,7 @@ function Slot({
         disabled={disabled}
         onClick={onClick}
         className={cn(
-          'group/slot relative flex h-10 items-start justify-center overflow-hidden rounded-(--fj-radius-small) hover:bg-(--fj-hover) press:bg-(--fj-hover) disabled:opacity-40',
+          'ui-hit group/slot relative flex h-10 items-start justify-center overflow-hidden rounded-(--fj-radius-small) hover:bg-(--fj-hover) press:bg-(--fj-hover) disabled:opacity-40',
           width,
           on && 'bg-(--fj-hover)',
         )}
@@ -307,7 +310,7 @@ function HexField({ value, save }: { value: string; save: (hex: string) => void 
       aria-label='Custom color HEX'
       placeholder='#RRGGBB'
       defaultValue={value}
-      className='w-24'
+      className='ui-hit w-24'
       onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
         e.stopPropagation();
         const hex = e.currentTarget.value.trim().replace(/^#?/, '#').toLowerCase();
@@ -627,7 +630,7 @@ export function ToolDock({
         aria-label='Tools'
         className={cn(
           BAR,
-          'absolute bottom-3 left-1/2 h-12 -translate-x-1/2 px-2 max-sm:h-auto max-sm:w-[calc(100%-1rem)] max-sm:flex-wrap max-sm:justify-center max-sm:py-1',
+          'absolute bottom-3 left-1/2 h-12 -translate-x-1/2 px-2 max-md:h-auto max-md:w-[calc(100%-1rem)] max-md:flex-wrap max-md:justify-center max-md:py-1',
         )}
         // The dock is chrome, not canvas: a press here must not start a pan underneath.
         onPointerDown={(e) => e.stopPropagation()}
@@ -642,7 +645,7 @@ export function ToolDock({
                   aria-pressed={p === pen}
                   onClick={() => choosePen(p)}
                   className={cn(
-                    'flex h-9 w-8 items-start justify-center overflow-hidden rounded-(--fj-radius-small) hover:bg-(--fj-hover)',
+                    'ui-hit flex h-9 w-8 items-start justify-center overflow-hidden rounded-(--fj-radius-small) hover:bg-(--fj-hover)',
                     p === pen && TRAY_ON,
                   )}
                 >
@@ -741,7 +744,7 @@ export function ToolDock({
         )}
         {shapeTool && writable && (
           <div role='toolbar' aria-label='Shapes and connectors' className={TRAY}>
-            <span className='relative flex'>
+            <span className='flex'>
               <Tip label='Color'>
                 <Button
                   aria-label='Color'
@@ -757,8 +760,8 @@ export function ToolDock({
                 </Button>
               </Tip>
               {fillOpen && (
-                <span className='absolute bottom-full left-0 mb-3 grid w-max gap-2 rounded-(--fj-radius) bg-(--fj-dark) p-2 shadow-(--fj-elevation-dark)'>
-                  <span className='grid grid-cols-11 gap-1.5'>
+                <span className='absolute bottom-full left-1/2 mb-3 grid max-h-[45dvh] w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 gap-2 overflow-auto overscroll-contain rounded-(--fj-radius) bg-(--fj-dark) p-2 shadow-(--fj-elevation-dark)'>
+                  <span className='grid grid-cols-11 gap-1 [@media(pointer:coarse)]:max-md:grid-cols-5'>
                     {Object.entries(boardPaints).map(([name, hex]) => (
                       <Button
                         key={name}
@@ -768,7 +771,7 @@ export function ToolDock({
                           setStyle({ shapeFill: hex });
                           setFillOpen(false);
                         }}
-                        className='size-6 rounded-full border border-(--fj-dark-line) outline-offset-2 aria-pressed:outline-2 aria-pressed:outline-(--fj-accent)'
+                        className='ui-hit size-6 rounded-full border border-(--fj-dark-line) outline-offset-2 aria-pressed:outline-2 aria-pressed:outline-(--fj-accent)'
                         style={{ backgroundColor: hex }}
                       >
                         <span className='sr-only'>{name}</span>
@@ -819,7 +822,7 @@ export function ToolDock({
             <Button
               aria-expanded={library}
               onClick={() => setLibrary(!library)}
-              className='h-8 whitespace-nowrap rounded-(--fj-radius-small) px-2 text-small text-(--fj-ink) hover:bg-(--fj-hover) press:bg-(--fj-line) press:text-(--fj-ink)'
+              className='ui-hit h-8 whitespace-nowrap rounded-(--fj-radius-small) px-2 text-small text-(--fj-ink) hover:bg-(--fj-hover) press:bg-(--fj-line) press:text-(--fj-ink)'
             >
               More shapes
             </Button>

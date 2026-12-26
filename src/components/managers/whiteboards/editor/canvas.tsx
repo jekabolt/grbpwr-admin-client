@@ -1193,10 +1193,14 @@ export function Canvas({
         }
       : undefined;
   const toolbarAt = frame && {
-    x: Math.min(
-      Math.max(worldToScreen(camera, { x: frame.x + frame.width / 2, y: 0 }).x, 240),
-      cam.size.width - 240,
-    ),
+    // On compact canvases the two edge margins cannot fit side by side.
+    x:
+      cam.size.width < 768
+        ? cam.size.width / 2
+        : Math.min(
+            Math.max(worldToScreen(camera, { x: frame.x + frame.width / 2, y: 0 }).x, 360),
+            cam.size.width - 360,
+          ),
     ...(worldToScreen(camera, frame).y < 136
       ? { y: worldToScreen(camera, { x: 0, y: frame.y + frame.height }).y + 40, below: true }
       : { y: worldToScreen(camera, frame).y - 40, below: false }),
@@ -1872,7 +1876,7 @@ export function Canvas({
             );
           }}
           className={cn(
-            'flex h-8 items-center gap-1 rounded-(--fj-radius-small) px-1.5 text-(--fj-ink) hover:bg-(--fj-hover) press:translate-y-0',
+            'ui-hit flex h-8 items-center gap-1 rounded-(--fj-radius-small) px-1.5 text-(--fj-ink) hover:bg-(--fj-hover) press:translate-y-0',
             boardMenu?.kind === 'main' && 'bg-(--fj-accent-soft)',
           )}
         >
@@ -1922,7 +1926,10 @@ export function Canvas({
       {writable && selection.length > 0 && toolbarAt && (
         <div
           key={selected.join()}
-          className={cn('absolute -translate-x-1/2', !toolbarAt.below && '-translate-y-full')}
+          className={cn(
+            'absolute w-max max-w-[calc(100%-1rem)] -translate-x-1/2',
+            !toolbarAt.below && '-translate-y-full',
+          )}
           style={{ left: toolbarAt.x, top: toolbarAt.y }}
           onPointerDown={(e) => e.stopPropagation()}
         >
