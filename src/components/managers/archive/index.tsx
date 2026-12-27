@@ -1,7 +1,7 @@
 import { useArchiveDetails } from 'components/managers/archives/components/useArchiveQuery';
 import { ROUTES } from 'constants/routes';
 import { useParams } from 'react-router-dom';
-import { BackLink, Button, Text } from 'ui';
+import { BackLink, Button, Text, Loader } from 'ui';
 import { ArchiveForm } from './components';
 
 export function Archive() {
@@ -14,13 +14,7 @@ export function Archive() {
   const { data, isLoading, isError, refetch } = useArchiveDetails(tail);
 
   if (isEditMode && isLoading) {
-    return (
-      <div className='flex justify-center py-20'>
-        <Text variant='inactive' className='animate-pulse'>
-          loading timeline entry…
-        </Text>
-      </div>
-    );
+    return <Loader label='loading timeline entry…' />;
   }
 
   if (isEditMode && (isError || !data)) {

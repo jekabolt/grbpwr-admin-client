@@ -1,6 +1,6 @@
 import { AccessLevel, AdminPermission, AdminSectionInfo } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
-import { Button, CalloutBox, Text, ViewSwitch } from 'ui';
+import { Button, CalloutBox, Text, ViewSwitch, SkeletonLine } from 'ui';
 import { ACCESS } from '../utils/hooks';
 
 const LEVELS: { label: string; value: AccessLevel }[] = [
@@ -41,13 +41,7 @@ export function PermissionPicker({ sections, value, onChange, disabled, loading 
     return (
       <div className='border border-borderColor'>
         {[0, 1, 2, 3].map((i) => (
-          <div
-            key={i}
-            className={cn(
-              'h-12 animate-pulse bg-borderColor/40',
-              i > 0 && 'border-t border-hairline',
-            )}
-          />
+          <SkeletonLine key={i} className={cn('h-12', i > 0 && 'border-t border-hairline')} />
         ))}
       </div>
     );

@@ -19,7 +19,16 @@ import {
 import { ROUTES } from 'constants/routes';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { BackLink, Button, Pill, Select, Text, ViewSwitch, type ViewSwitchOption } from 'ui';
+import {
+  BackLink,
+  Button,
+  Pill,
+  Select,
+  Text,
+  ViewSwitch,
+  type ViewSwitchOption,
+  Loader,
+} from 'ui';
 import { TechPackDocument } from './components/tech-pack-document';
 import { useStyleAssembly } from './components/useAssemblyPacking';
 import { useDesignBand } from './components/design/use-design-band';
@@ -327,11 +336,7 @@ export function TechCardPrint() {
       </div>
 
       {isLoading ? (
-        <div className='flex justify-center py-20'>
-          <Text variant='inactive' className='animate-pulse'>
-            loading tech card…
-          </Text>
-        </div>
+        <Loader label='loading tech card…' />
       ) : isError || !techCard || !printCard ? (
         <div className='flex flex-col items-center gap-4 py-20'>
           <Text variant='inactive' className='uppercase'>

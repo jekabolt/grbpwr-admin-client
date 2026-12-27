@@ -1,7 +1,7 @@
 import { useFitting } from 'components/managers/fittings/components/useFittingQuery';
 import { ROUTES } from 'constants/routes';
 import { useParams } from 'react-router-dom';
-import { BackLink, Text } from 'ui';
+import { BackLink, Text, Loader } from 'ui';
 import { FittingForm } from './components';
 
 export function Fitting() {
@@ -11,13 +11,7 @@ export function Fitting() {
   const { data, isLoading, isError } = useFitting(numId);
 
   if (isEditMode && isLoading) {
-    return (
-      <div className='flex justify-center py-20'>
-        <Text variant='inactive' className='animate-pulse'>
-          loading fitting…
-        </Text>
-      </div>
-    );
+    return <Loader label='loading fitting…' />;
   }
 
   if (isEditMode && (isError || !data)) {

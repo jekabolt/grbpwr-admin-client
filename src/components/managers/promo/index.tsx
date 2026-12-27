@@ -1,6 +1,6 @@
 import { common_PromoCode } from 'api/proto-http/admin';
 import { FC } from 'react';
-import { Button, Text } from 'ui';
+import { Button, Loader } from 'ui';
 import { PromoTable } from './components/promo-table';
 import { useInfinitePromo } from './components/usePromoQuery';
 
@@ -11,11 +11,7 @@ export const Promo: FC = () => {
   return (
     <div className='flex flex-col gap-gutter'>
       {isLoading ? (
-        <div className='flex justify-center py-20'>
-          <Text variant='inactive' className='animate-pulse'>
-            loading promo codes…
-          </Text>
-        </div>
+        <Loader label='loading promo codes…' />
       ) : (
         <>
           <PromoTable promos={promos} />
@@ -30,9 +26,9 @@ export const Promo: FC = () => {
                 variant='main'
                 className='uppercase'
                 onClick={() => fetchNextPage()}
-                disabled={isFetchingNextPage}
+                loading={isFetchingNextPage}
               >
-                {isFetchingNextPage ? 'loading…' : 'load more'}
+                load more
               </Button>
             </div>
           )}

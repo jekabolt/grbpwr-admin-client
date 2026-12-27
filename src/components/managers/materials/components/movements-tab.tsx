@@ -377,10 +377,10 @@ export function MovementsList({
             type='button'
             variant='underline'
             size='xs'
-            disabled={q.isFetchingNextPage}
+            loading={q.isFetchingNextPage}
             onClick={() => q.fetchNextPage()}
           >
-            {q.isFetchingNextPage ? 'loading…' : 'more'}
+            more
           </Button>
         </div>
       ) : null}

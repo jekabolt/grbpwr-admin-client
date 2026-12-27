@@ -784,7 +784,10 @@ shows a lifecycle as words and `›`, not as a percentage.
 - Use `Loader` for an unknown wait, including pagination below an existing list. Use `Progress`
   for work in a tile, an upload, or a job. Pass `value` only for measured percentages, and omit it
   for indeterminate work. Both share the same 2px compact track and respect reduced motion.
-  Use the 4px default for a standalone percentage. Label the operation when its context is unclear.
+  Use the 4px default for a standalone percentage. Pass the operation as `Loader label` when the context is unclear.
+  The caption and its 2 px track are 4 px apart with an 8 px inset. Do not wrap the loader
+  in an extra spacer. For a known row or card shape, keep its dimensions with `SkeletonLine`,
+  `SkeletonRows` or `SkeletonBlocks`. Keep empty prompts still.
 - Use `Button loading` while a command runs. Keep its label and icon mounted to reserve the width.
   For a receipt, pass `done` in all states so the widest of the action and receipt sets the size.
 - `Placeholder` marks empty space with the hatch; its `label` lands on the plate by itself. A

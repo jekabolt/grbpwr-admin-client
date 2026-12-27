@@ -275,11 +275,11 @@ export function AddFilesToProjectModal({
         {filesQuery.hasNextPage && (
           <Button
             variant='underline'
-            disabled={filesQuery.isFetchingNextPage}
+            loading={filesQuery.isFetchingNextPage}
             onClick={() => filesQuery.fetchNextPage()}
             className='self-start text-micro uppercase tracking-label text-labelColor hover:text-textColor'
           >
-            {filesQuery.isFetchingNextPage ? 'loading…' : 'show more'}
+            show more
           </Button>
         )}
       </div>

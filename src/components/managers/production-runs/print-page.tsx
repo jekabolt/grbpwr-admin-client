@@ -5,7 +5,7 @@ import { parsePrintQuery } from 'components/managers/print/scope';
 import { ROUTES } from 'constants/routes';
 import { useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { BackLink, Button, Text } from 'ui';
+import { BackLink, Button, Text, Loader } from 'ui';
 import { RunPackDocument } from './components/run-pack-document';
 import { runDetailPath } from './components/options';
 import { useProductionRun, useRunCutPlan } from './components/useProductionRuns';
@@ -93,11 +93,7 @@ export function RunPackPrint() {
       </div>
 
       {isLoading ? (
-        <div className='flex justify-center py-20'>
-          <Text variant='inactive' className='animate-pulse'>
-            loading production run…
-          </Text>
-        </div>
+        <Loader label='loading production run…' />
       ) : isError || !run ? (
         <div className='flex flex-col items-center gap-4 py-20'>
           <Text variant='inactive' className='uppercase'>

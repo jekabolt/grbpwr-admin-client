@@ -2,7 +2,7 @@ import { useModel } from 'components/managers/models/components/useModelQuery';
 import { ROUTES } from 'constants/routes';
 import { useMemo } from 'react';
 import { useParams } from 'react-router-dom';
-import { BackLink, Text } from 'ui';
+import { BackLink, Text, Loader } from 'ui';
 import { ModelForm } from './components';
 import { createModelMannequinPoseDraftOwnerV1 } from './components/model-mannequin-pose-draft-owner-v1';
 import { MODEL_OPEN_REFERENCE_DIRECT_NEUTRAL_POSE_V9 } from './components/model-open-reference-direct-pose-v9';
@@ -33,13 +33,7 @@ export function Model() {
   });
 
   if (isEditMode && isLoading) {
-    return (
-      <div className='flex justify-center py-20'>
-        <Text variant='inactive' className='animate-pulse'>
-          loading model…
-        </Text>
-      </div>
-    );
+    return <Loader label='loading model…' />;
   }
 
   if (isEditMode && (isError || !data)) {

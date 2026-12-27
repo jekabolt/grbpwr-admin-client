@@ -1,7 +1,7 @@
 import { LANGUAGES } from 'constants/constants';
 import { useEffect, useMemo, useState } from 'react';
 import { Control, useWatch } from 'react-hook-form';
-import { Button, Text } from 'ui';
+import { Button, Text, Loader } from 'ui';
 import { LanguageButtons } from 'components/shared/translation/language-buttons';
 import { mapFormToCampaignInsert } from './map-schema-to-campaign';
 import { CampaignSchema } from './schema';
@@ -132,9 +132,11 @@ export function CampaignPreviewPanel({
           />
         ) : (
           <div className='flex h-[40vh] items-center justify-center'>
-            <Text variant='inactive' className='animate-pulse'>
-              {render.isPending ? 'rendering preview…' : 'add blocks to see a preview'}
-            </Text>
+            {render.isPending ? (
+              <Loader label='rendering preview…' />
+            ) : (
+              <Text variant='inactive'>add blocks to see a preview</Text>
+            )}
           </div>
         )}
       </div>

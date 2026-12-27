@@ -3,7 +3,7 @@ import { useTechCard } from 'components/managers/tech-cards/components/useTechCa
 import { ROUTES } from 'constants/routes';
 import { useRef } from 'react';
 import { useParams } from 'react-router-dom';
-import { BackLink, Button, Text } from 'ui';
+import { BackLink, Button, Text, Loader } from 'ui';
 import { TechCardForm } from './components';
 import { TechCardStagingProvider } from './components/useTechCardStaging';
 
@@ -43,13 +43,7 @@ export function TechCard() {
   }
 
   if (isEditMode && isLoading) {
-    return (
-      <div className='flex justify-center py-20'>
-        <Text variant='inactive' className='animate-pulse'>
-          loading tech card…
-        </Text>
-      </div>
-    );
+    return <Loader label='loading tech card…' />;
   }
 
   // A gateway timeout, expired upstream or offline backend is not a missing card. Keep the real

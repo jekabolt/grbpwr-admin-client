@@ -28,6 +28,7 @@ import {
   Text,
   Tooltip,
   TooltipProvider,
+  Loader,
 } from 'ui';
 import { TaskMediaAnnotations, TaskPriority, TaskStatus, TaskStatusChange } from '../api/types';
 import { personTag, usePeopleDirectory } from 'components/people/directory';
@@ -463,9 +464,7 @@ export function TaskDetail() {
   if (isLoading) {
     return (
       <Centered>
-        <Text variant='inactive' className='animate-pulse uppercase'>
-          loading task…
-        </Text>
+        <Loader label='loading task…' />
       </Centered>
     );
   }

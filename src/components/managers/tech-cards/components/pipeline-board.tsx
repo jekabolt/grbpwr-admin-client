@@ -2,7 +2,7 @@ import { wsLocal } from 'lib/workspace/storage';
 import { common_TechCardListItem, common_TechCardStage } from 'api/proto-http/admin';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Accordion, Pill, Text } from 'ui';
+import { Accordion, Pill, Text, Loader } from 'ui';
 import { TechCardTile } from './tech-card-tile';
 import { ZERO_TIMESTAMP } from './utils';
 import { useStylePipeline } from './useTechCardQuery';
@@ -69,13 +69,7 @@ export function PipelineBoard() {
   };
 
   if (isLoading) {
-    return (
-      <div className='flex justify-center py-20'>
-        <Text variant='label' className='animate-pulse uppercase'>
-          loading pipeline…
-        </Text>
-      </div>
-    );
+    return <Loader label='loading pipeline…' />;
   }
 
   if (isError) {

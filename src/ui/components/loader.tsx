@@ -1,14 +1,16 @@
 'use client';
 
+import Text from './text';
 import { Progress } from './progress';
 
 interface LoaderProps {
   type?: 'default' | 'order-processing' | 'overlay';
   reverse?: boolean;
   children?: React.ReactNode;
+  label?: string;
 }
 
-export function Loader({ type = 'default', reverse = false, children }: LoaderProps) {
+export function Loader({ type = 'default', reverse = false, children, label }: LoaderProps) {
   if (type === 'overlay') {
     return (
       <span className='relative block w-full'>
@@ -21,8 +23,19 @@ export function Loader({ type = 'default', reverse = false, children }: LoaderPr
   }
 
   return (
-    <div className='flex w-full justify-center p-2'>
-      <Progress reverse={reverse} className='h-0.5 max-w-44' />
+    <div className='flex w-full min-w-0 flex-col items-center justify-center gap-1 p-2'>
+      {label && (
+        <Text
+          component='span'
+          variant='label'
+          size='micro'
+          className='text-center [overflow-wrap:anywhere]'
+          aria-hidden
+        >
+          {label}
+        </Text>
+      )}
+      <Progress label={label} reverse={reverse} className='h-0.5 max-w-44' />
     </div>
   );
 }

@@ -4,7 +4,17 @@ import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
 import { useEffect, useRef, useState } from 'react';
 import { errorSentence, isRefusal } from 'components/shared/notify-failure';
-import { BackLink, Button, CalloutBox, Input, Section, SectionStack, Text, useDoneFlash } from 'ui';
+import {
+  BackLink,
+  Button,
+  CalloutBox,
+  Input,
+  Section,
+  SectionStack,
+  Text,
+  useDoneFlash,
+  Loader,
+} from 'ui';
 import { useTierConfig, useUpdateTierConfig } from '../utils/hooks';
 import { formatTierLabel } from '../utils/tier-utils';
 
@@ -52,11 +62,7 @@ export function TierConfig() {
         config audit log.
       </Text>
 
-      {isLoading && (
-        <Text variant='inactive' className='animate-pulse'>
-          loading…
-        </Text>
-      )}
+      {isLoading && <Loader label='loading tier…' />}
       {isError && (
         <Text variant='error'>{error instanceof Error ? error.message : 'Failed to load'}</Text>
       )}

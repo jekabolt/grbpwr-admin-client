@@ -9,7 +9,16 @@ import { notify } from 'lib/stores/store';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { v4 as uuidv4 } from 'uuid';
-import { Button, CalloutBox, ConfirmationModal, SectionStack, Text, Form, useDoneFlash } from 'ui';
+import {
+  Button,
+  CalloutBox,
+  ConfirmationModal,
+  SectionStack,
+  Text,
+  Form,
+  useDoneFlash,
+  Loader,
+} from 'ui';
 import { BlockEditorModal } from './block-editor-modal';
 import { BlockRail } from './block-rail';
 import { HeroPreviewPanel } from './hero-preview-panel';
@@ -453,11 +462,7 @@ export function Hero() {
         )}
 
         {isLoading ? (
-          <div className='flex justify-center py-20'>
-            <Text variant='inactive' className='animate-pulse'>
-              loading hero…
-            </Text>
-          </div>
+          <Loader label='loading hero…' />
         ) : isError ? (
           <div className='flex flex-col items-center gap-3 py-20'>
             <Text variant='error'>couldn&apos;t load the hero.</Text>

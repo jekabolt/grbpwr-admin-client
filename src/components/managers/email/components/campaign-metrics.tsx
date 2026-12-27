@@ -3,7 +3,7 @@ import {
   common_CampaignVariantMetrics,
   common_EmailCampaignStatus,
 } from 'api/proto-http/admin';
-import { Button, GroupLabel, Section, Text } from 'ui';
+import { Button, GroupLabel, Section, Text, Loader } from 'ui';
 import { fmtInt, fmtRate, StatTile, toNumber } from './stat-tile';
 import { useCampaignMetrics, useDispatchStatus } from './useCampaign';
 
@@ -144,16 +144,7 @@ export function CampaignMetrics({
   const variants = metrics?.variants ?? [];
 
   return (
-    <Section
-      title='metrics'
-      action={
-        isLoading && (
-          <Text variant='inactive' size='small' className='animate-pulse'>
-            loading…
-          </Text>
-        )
-      }
-    >
+    <Section title='metrics' action={isLoading && <Loader label='loading metrics…' />}>
       {isError ? (
         <div className='flex items-center gap-2'>
           <Text variant='error' size='small'>

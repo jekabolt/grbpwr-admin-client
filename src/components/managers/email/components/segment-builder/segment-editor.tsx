@@ -20,6 +20,7 @@ import {
   Textarea,
   Text,
   useDoneFlash,
+  Loader,
 } from 'ui';
 import { useDeleteSegment, useSegment, useUpsertSegment } from '../useCampaign';
 import { PredicateBuilder } from './predicate-builder';
@@ -120,13 +121,7 @@ export function SegmentEditor() {
   };
 
   if (routeId > 0 && isLoading) {
-    return (
-      <div className='flex justify-center py-20'>
-        <Text variant='inactive' className='animate-pulse'>
-          loading segment…
-        </Text>
-      </div>
-    );
+    return <Loader label='loading segment…' />;
   }
 
   if (routeId > 0 && isError) {

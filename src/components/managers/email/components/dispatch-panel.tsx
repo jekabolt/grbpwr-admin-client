@@ -12,7 +12,17 @@ import {
   STATUS_LABELS,
 } from 'constants/email-campaign';
 import { useMemo, useState } from 'react';
-import { Input, Button, ConfirmationModal, GroupLabel, Section, Select, Text, EmptyCell } from 'ui';
+import {
+  Input,
+  Button,
+  ConfirmationModal,
+  GroupLabel,
+  Section,
+  Select,
+  Text,
+  EmptyCell,
+  Loader,
+} from 'ui';
 import { fmtInt, StatTile, StatTone } from './stat-tile';
 import {
   useCancelCampaign,
@@ -365,9 +375,7 @@ function RecipientsTable({ id }: { id: number }) {
       </Text>
 
       {query.isLoading ? (
-        <Text variant='inactive' size='small' className='animate-pulse'>
-          loading recipients…
-        </Text>
+        <Loader label='loading recipients…' />
       ) : query.isError ? (
         <div className='flex items-center gap-2'>
           <Text variant='error' size='small'>
