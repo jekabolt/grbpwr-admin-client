@@ -725,7 +725,7 @@ export function CadWorkbenchStudioRailsV1({
   const writeActions: CadWorkbenchStudioRailsActionsV1 = workspace.editingLocked ? {} : actions;
 
   const railToggles = (
-    <div className='flex items-center gap-1'>
+    <div className='flex items-center gap-1 @max-[42rem]/studio:mr-auto @max-[42rem]/studio:max-w-[calc(100%-5.5rem)]'>
       <Button
         ref={toolsTriggerRef}
         variant={toolsOpen ? 'main' : 'secondary'}
@@ -777,7 +777,7 @@ export function CadWorkbenchStudioRailsV1({
       ref={rootRef}
       className={cn(
         'relative isolate flex h-[calc(100dvh-6rem)] min-h-0 w-full overflow-hidden',
-        workspaceHeader && 'flex-col',
+        workspaceHeader && '@container/studio flex-col',
         className,
       )}
       data-cad-studio-rails={docked ? 'docked' : 'compact'}
@@ -786,11 +786,13 @@ export function CadWorkbenchStudioRailsV1({
         <header
           ref={globalHeaderRef}
           aria-label='Workbench document'
-          className='relative z-20 grid min-h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-borderColor bg-bgColor px-2 py-1'
+          className='relative z-20 grid min-h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_auto] grid-flow-row-dense items-center gap-1 border-b border-borderColor bg-bgColor px-2 py-1 @min-[42rem]/studio:grid-cols-[1fr_auto_1fr] @min-[42rem]/studio:gap-2'
         >
-          <div className='flex min-w-0 flex-wrap items-center gap-2'>{workspaceHeader.left}</div>
+          <div className='contents min-w-0 flex-wrap items-center gap-2 @min-[42rem]/studio:flex'>
+            {workspaceHeader.left}
+          </div>
           {workspaceHeader.center}
-          <div className='flex min-w-0 flex-wrap items-center justify-end gap-2 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11'>
+          <div className='col-span-full flex min-w-0 flex-wrap items-center justify-end gap-1 @min-[42rem]/studio:col-auto @min-[42rem]/studio:gap-2 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11'>
             {railToggles}
             {workspaceHeader.right}
           </div>

@@ -1,3 +1,4 @@
+import type { ViewBox } from 'components/managers/tech-card/components/pattern-import/sheet-viewport';
 import { Button } from 'ui';
 import { useEffect, useRef } from 'react';
 import { isCalloutKey } from './callouts';
@@ -51,6 +52,7 @@ export function layoutPatternPomMarks<T extends { pom: ShirtPom; points: readonl
   entries: readonly T[],
   unit: number,
   selected?: string,
+  bounds?: ViewBox,
 ) {
   const size = targetSize();
   const occupied: MarkBox[] = [];
@@ -66,17 +68,68 @@ export function layoutPatternPomMarks<T extends { pom: ShirtPom; points: readonl
       const halfWidth = markerWidth(entry.pom.code, size) / 2;
       const halfHeight = size / 2;
       const box = { x: base.x / unit, y: base.y / unit, halfWidth, halfHeight };
-      let offset = { x: 0, y: 0 };
-      for (const candidate of offsets(halfWidth * 2 + 4, size + 4)) {
-        if (isCalloutKey(entry.pom.id) && !candidate.x && !candidate.y) continue;
-        const at = { ...box, x: box.x + candidate.x, y: box.y + candidate.y };
-        if (!fits(at, occupied)) continue;
-        offset = candidate;
-        break;
+      const callout = isCalloutKey(entry.pom.id);
+      let fallback: ShirtPoint | undefined;
+      let offset: ShirtPoint | undefined;
+      // The final label in a dense view can fit between rows even if all
+      // whole-row offsets land outside the visible part of the sheet.
+      for (const step of bounds ? [1, 0.5] : [1]) {
+        for (const candidate of offsets((halfWidth * 2 + 4) * step, (size + 4) * step)) {
+          if (callout && !candidate.x && !candidate.y) continue;
+          const at = { ...box, x: box.x + candidate.x, y: box.y + candidate.y };
+          if (!fits(at, occupied)) continue;
+          fallback ??= candidate;
+          if (bounds && (
+            (at.x - halfWidth) * unit < bounds.x || (at.x + halfWidth) * unit > bounds.x + bounds.w ||
+            (at.y - halfHeight) * unit < bounds.y || (at.y + halfHeight) * unit > bounds.y + bounds.h
+          )) continue;
+          offset = candidate;
+          break;
+        }
+        if (offset) break;
       }
+      offset ??= fallback ?? { x: 0, y: 0 };
       occupied.push({ ...box, x: box.x + offset.x, y: box.y + offset.y });
       return { ...entry, offset };
     }).reverse();
+}
+
+type PieceMarks<T> = {
+  pieceId: string;
+  transform: { toDisplay: (point: ShirtPoint) => ShirtPoint; toSource: (point: ShirtPoint) => ShirtPoint };
+  entries: readonly T[];
+};
+
+// Labels on neighbouring pieces can occupy the same pixels. Lay them out on
+// the whole sheet, then express each displacement in its piece's local axes.
+// Both SVG layers share the result for this render and viewport scale.
+export function createSheetPomLayout<T extends { pom: ShirtPom; points: readonly ShirtPoint[] }>(
+  pieces: readonly PieceMarks<T>[],
+  selected?: string,
+) {
+  let scale: number | undefined;
+  let lastBounds: ViewBox | undefined;
+  const byPiece = new Map<string, (T & { offset: ShirtPoint })[]>();
+  return (pieceId: string, unit: number, bounds?: ViewBox) => {
+    if (scale !== unit || lastBounds !== bounds) {
+      lastBounds = bounds;
+      scale = unit;
+      byPiece.clear();
+      const labels = pieces.flatMap(({ pieceId, transform, entries }) =>
+        entries.map((entry) => ({
+          pieceId, transform, entry, pom: entry.pom, points: entry.points.map(transform.toDisplay),
+        })),
+      );
+      for (const { pieceId, transform, entry, offset } of layoutPatternPomMarks(labels, unit, selected, bounds)) {
+        const origin = transform.toSource({ x: 0, y: 0 });
+        const moved = transform.toSource({ x: offset.x, y: -offset.y });
+        const group = byPiece.get(pieceId) ?? [];
+        group.push({ ...entry, offset: { x: moved.x - origin.x, y: origin.y - moved.y } });
+        byPiece.set(pieceId, group);
+      }
+    }
+    return byPiece.get(pieceId) ?? [];
+  };
 }
 
 export function PatternPomMark({

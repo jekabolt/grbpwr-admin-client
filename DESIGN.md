@@ -816,6 +816,16 @@ with a 4 px gap and 32 px square targets on desktop, 44 px on touch. Keep the
 group together as the toolbar wraps. Put the optional percent between them.
 Keep fit and reset view beside the group. Use ViewerAction on the dark stage.
 
+### Pattern workspace
+
+When the workbench is narrower than 42 rem, keep the document name, File and history together.
+Give the two editing modes equal space on the next row. Keep the studio controls and export
+together below them. Use a single horizontally scrollable row for the drawing tools in a narrow
+canvas. Keep touch targets at 44 px when sheets are narrow. Allow the same room in Finishing.
+Place measurement labels in the visible area between the toolbar and the dock in the fitted view.
+Check collisions across all pieces. Keep labels attached to the piece when zooming or panning.
+On compact screens, place colour and size in the dock so they do not cover the quality controls.
+
 ### Library colour menu
 
 Use square swatches in the shared item menu for files, folders and bulk selections.

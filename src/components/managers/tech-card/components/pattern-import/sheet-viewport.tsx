@@ -187,8 +187,8 @@ export function SheetViewport({
   reveal?: BoxMm | null;
   /** Reset to the complete fitted sheet whenever this caller-owned request changes. */
   fitRequest?: number;
-  fitClearance?: (svg: SVGSVGElement) => { top: number; bottom: number };
-  children: (v: { box: ViewBox; unit: number; zoom: number }) => ReactNode;
+  fitClearance?: (svg: SVGSVGElement) => { top: number; bottom: number; labelBottom?: number };
+  children: (v: { box: ViewBox; unit: number; zoom: number; labelBox?: ViewBox }) => ReactNode;
 }) {
   const rawFit = boxOf(bbox, 0.03);
   const [view, setView] = useState<ViewBox | null>(null);
@@ -197,6 +197,7 @@ export function SheetViewport({
     height: number;
     top: number;
     bottom: number;
+    labelBottom: number;
   }> | null>(null);
   const fit = fitSheetWithClearance(
     rawFit,
@@ -254,12 +255,12 @@ export function SheetViewport({
     const measure = () => {
       const rect = svg.getBoundingClientRect();
       if (!(rect.width > 0) || !(rect.height > 0)) return;
-      const { top = 0, bottom = 0 } = fitClearance?.(svg) ?? {};
+      const { top = 0, bottom = 0, labelBottom = bottom } = fitClearance?.(svg) ?? {};
       setViewportSize((current) =>
         current?.width === rect.width && current.height === rect.height &&
-        current.top === top && current.bottom === bottom
+        current.top === top && current.bottom === bottom && current.labelBottom === labelBottom
           ? current
-          : Object.freeze({ width: rect.width, height: rect.height, top, bottom }),
+          : Object.freeze({ width: rect.width, height: rect.height, top, bottom, labelBottom }),
       );
     };
     measure();
@@ -454,6 +455,14 @@ export function SheetViewport({
   }
 
   const unit = resolveSheetViewportUnit(box.w, viewportSize?.width ?? FALLBACK_VIEWPORT_WIDTH_PX);
+  // Keep the fitted overview clear of fixed controls. During zoom and pan
+  // annotations must travel with their pieces, even beyond the viewport.
+  const labelBox = !view && viewportSize && fitClearance ? {
+    x: box.x,
+    y: box.y + viewportSize.top * unit,
+    w: box.w,
+    h: box.h - (viewportSize.top + viewportSize.labelBottom) * unit,
+  } : undefined;
   const selectsRegion = tool === 'lasso' || tool === 'marquee';
   const cursor =
     selectsRegion || tool === 'box'
@@ -608,7 +617,7 @@ export function SheetViewport({
         height={box.h}
         fill='var(--color-bgColor)'
       />
-      {children({ box, unit, zoom: fit.w / box.w })}
+      {children({ box, unit, labelBox, zoom: fit.w / box.w })}
       <polygon
         ref={selectionPolygon}
         data-sheet-selection-preview=''

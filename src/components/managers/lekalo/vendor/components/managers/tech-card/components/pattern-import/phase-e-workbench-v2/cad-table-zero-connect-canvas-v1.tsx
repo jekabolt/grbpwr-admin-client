@@ -134,7 +134,7 @@ export type PatternImportDxfPhaseECadTableZeroConnectCanvasPropsV1 = Readonly<{
   keyboardView?: SheetKeyboardView;
   backdrop?: ReactNode;
   foreground?: ReactNode;
-  pieceForeground?: (pieceId: string, unit: number, layer: 'paths' | 'labels') => ReactNode;
+  pieceForeground?: (pieceId: string, unit: number, layer: 'paths' | 'labels', labelBox?: ViewBox) => ReactNode;
   viewOverlay?: (view: { box: ViewBox; unit: number }) => ReactNode;
   pieceSeamHighlights?: (pieceId: string) => readonly Readonly<{
     seamId: string;
@@ -381,7 +381,10 @@ export function activatePatternImportDxfPhaseECadTableZeroCanvasPieceV1(
 function patternFitClearance(svg: SVGSVGElement) {
   const dock = parseFloat(getComputedStyle(svg).getPropertyValue('--cad-dock')) || 0;
   const touch = window.matchMedia('(pointer: coarse)').matches;
-  return { top: touch ? 56 : 40, bottom: dock + (touch ? 108 : 72) };
+  const toolbar = svg.closest('[data-cad-zero-connect-canvas-v1]')?.parentElement
+    ?.querySelector(':scope > [data-lekalo-canvas-tools] [role="toolbar"]');
+  const covered = toolbar ? toolbar.getBoundingClientRect().bottom - svg.getBoundingClientRect().top : 0;
+  return { top: Math.max(touch ? 56 : 40, covered + 8), bottom: dock + (touch ? 108 : 72), labelBottom: dock };
 }
 
 /** A rendered cloth hit may select only the same exact saved row/size in the open table. */
@@ -892,7 +895,7 @@ function CadTableZeroCanvas({
             );
           }}
         >
-          {({ box, unit, zoom }) => (
+          {({ box, unit, zoom, labelBox }) => (
             <>
               <PatternImportDxfPhaseEDraftCadGridRulersV1 box={box} unit={unit} layer='grid' />
               {backdrop}
@@ -1278,7 +1281,7 @@ function CadTableZeroCanvas({
                   })
                 : null}
               {pieceForeground && (['paths', 'labels'] as const).flatMap((layer) => layout.pieces.map((placed) => {
-                const content = pieceForeground(placed.identity.pieceId, unit, layer);
+                const content = pieceForeground(placed.identity.pieceId, unit, layer, labelBox);
                 return content && <g key={`${placed.identity.key}:${layer}`}
                   data-key={placed.identity.key} data-cad-zero-connect-piece-foreground={layer}
                   transform={cadTablePieceSvgTransformV1(placed, 'inverted')}>{content}</g>;

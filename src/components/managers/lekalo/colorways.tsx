@@ -70,14 +70,19 @@ export function ShirtColorwayMenu({
       noTail
       triggerProps={{
         className:
-          'min-h-7 border border-borderColor bg-bgColor px-2 [@media(pointer:coarse)]:min-h-11',
+          'flex min-h-8 max-w-full items-center gap-1 border border-borderColor bg-bgColor px-2 [@media(pointer:coarse)]:min-h-11',
         disabled,
       }}
       contentProps={{ side: 'top', align: 'start', sideOffset: 6 }}
       openElement={
-        <Text component='span' size='micro'>
-          {active.name} · Size {size}
-        </Text>
+        <>
+          <Text component='span' size='micro' className='min-w-0 max-w-36 truncate' title={active.name}>
+            {active.name}
+          </Text>
+          <Text component='span' size='micro' className='shrink-0 whitespace-nowrap'>
+            · Size {size}
+          </Text>
+        </>
       }
     >
       <div className='w-56 space-y-2'>

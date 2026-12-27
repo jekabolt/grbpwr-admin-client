@@ -1,5 +1,5 @@
 import { common_Colorway, common_ColorwayLifecycleStatus } from 'api/proto-http/admin';
-import { Text, ArchiveIcon, EyeNoneIcon, Pencil1Icon } from 'ui';
+import { Pill, ArchiveIcon, EyeNoneIcon, Pencil1Icon } from 'ui';
 
 // Catalog-scoped lifecycle presentation.
 //
@@ -28,7 +28,7 @@ const STATE_UI: Record<
   DRAFT: {
     label: 'draft',
     Icon: Pencil1Icon,
-    badgeClass: 'border border-textColor bg-bgColor text-textColor',
+    badgeClass: 'bg-bgColor',
     mediaClass: 'opacity-75',
   },
   HIDDEN: {
@@ -40,7 +40,7 @@ const STATE_UI: Record<
   ARCHIVED: {
     label: 'archived',
     Icon: ArchiveIcon,
-    badgeClass: 'bg-labelColor text-bgColor',
+    badgeClass: 'border-labelColor bg-labelColor text-bgColor',
     mediaClass: 'opacity-40 grayscale',
   },
 };
@@ -70,12 +70,10 @@ export function CatalogStateBadge({ status }: { status?: common_ColorwayLifecycl
   if (!key) return null;
   const { label, Icon, badgeClass } = STATE_UI[key];
   return (
-    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 leading-none ${badgeClass}`}>
-      <Icon className='h-3 w-3 shrink-0' aria-hidden />
-      <Text size='small' variant='uppercase' component='span'>
-        {label}
-      </Text>
-    </span>
+    <Pill tone='ink' className={`gap-1 ${badgeClass}`}>
+      <Icon className='size-3 shrink-0' aria-hidden />
+      {label}
+    </Pill>
   );
 }
 
@@ -102,11 +100,9 @@ export function CatalogCommerceTags({ product }: { product: common_Colorway }) {
   return (
     <>
       {tags.map((tag) => (
-        <span key={tag} className='border border-borderColor bg-bgColor px-1 py-0.5 leading-none'>
-          <Text size='small' variant='label' component='span'>
-            {tag}
-          </Text>
-        </span>
+        <Pill key={tag} lowercase className='bg-bgColor'>
+          {tag}
+        </Pill>
       ))}
     </>
   );
