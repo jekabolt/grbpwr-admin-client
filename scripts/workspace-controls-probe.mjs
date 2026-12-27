@@ -102,6 +102,12 @@ const { outputFiles } = await build({
     }
     import {ViewerZoom} from 'components/shared/media-viewer/media-viewer-panels';
     import {CatalogStateBadge,CatalogCommerceTags} from 'components/managers/products-catalog/components/state-treatment';
+    import {DartMenu} from 'components/managers/lekalo/dart-tool';
+    import {ElasticMenu} from 'components/managers/lekalo/elastic-tool';
+    import {FullnessMenu} from 'components/managers/lekalo/fullness-tool';
+    import {SewMenu} from 'components/managers/lekalo/canvas-sewing';
+    import {CutMenu} from 'components/managers/lekalo/cut-tool';
+    import {DraftPointMenu} from 'components/managers/lekalo/draft-point-tool';
     import {ShirtColorwayMenu} from 'components/managers/lekalo/colorways';
     import {CadWorkbenchStudioRailsV1} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-studio-rails-v1';
     import {useCanvasSpecs} from 'components/managers/lekalo/canvas-specs';
@@ -524,6 +530,14 @@ const { outputFiles } = await build({
         mode==='broken-preview'?<BrokenPreviewTest/>:
         mode==='translation'?<TranslationTest/>:
         mode==='grain'?<GrainTest/>:
+        mode==='tool-help'?<div data-tool-help className="grid w-64 gap-2 p-2">
+          <DartMenu mode="edge" width={10} profile="straight" style="straight" onMode={noop} onStyle={noop} onWidth={noop} onProfile={noop}/>
+          <SewMenu onMode={noop}/>
+          <ElasticMenu onMode={noop}/>
+          <FullnessMenu shortcuts slashes="draw" onMode={noop} onSlashes={noop} onOpening={noop}/>
+          <CutMenu onMode={noop}/>
+          <DraftPointMenu onSheet={noop} onKind={noop} onGuidelines={noop}/>
+        </div>:
         mode==='return-actions'?<div className="flex flex-col items-start">
           <BackLink to="/whiteboards">whiteboards</BackLink>
           <BackLink onClick={()=>window.backActivated=true}>back</BackLink>
@@ -619,14 +633,19 @@ const { outputFiles } = await build({
             <Button variant="surface" className="absolute left-0 top-[700px] size-11" aria-label="place marker">+</Button>
           </div>
         </div>:
+        mode==='attachments-save'?<FilePicker key={mode} selected={[1,2]} mediaIds={[90]}
+          onDone={(next,base)=>new Promise(resolve=>{
+            window.commits.push([next.fileIds, next.mediaIds, base.fileIds, base.mediaIds]);
+            window.savePicker=resolve;
+          })} onClose={()=>window.show('stack')}/>:
         mode.startsWith('attachments-mixed')?<FilePicker key={mode} selected={Array.from({length:64},(_,i)=>i+1)}
           fileName={id=>'Ш'.repeat(100)+'-'+id+'.dxf'} mediaIds={[90,91,92,93]}
           mediaName={id=>'Image-'+id} folderIds={[330]}
-          onDone={ids=>window.files=ids} onDoneMedia={ids=>window.media=ids}
-          onDoneFolders={ids=>window.folders=ids} onClose={()=>window.show('stack')}/>:
+          onDone={async ({fileIds,mediaIds})=>{window.files=fileIds;window.media=mediaIds;return true}}
+          onDoneFolders={async ids=>{window.folders=ids;return true}} onClose={()=>window.show('stack')}/>:
         mode==='attachments'?<FilePicker selected={Array.from({length:65},(_,i)=>i+1)}
           fileName={id=>'Ш'.repeat(100)+'-'+id+'.dxf'} mediaIds={[90,91,92,93]}
-          onDone={ids=>window.files=ids} onDoneMedia={ids=>window.media=ids} onClose={noop}/>:
+          onDone={async ({fileIds,mediaIds})=>{window.files=fileIds;window.media=mediaIds;return true}} onClose={noop}/>:
         mode==='blocked-collar'?<div style={{height:730}}>
           <CollarUnitPanel neckline={[{mm:200}]} linked={false} blocker='Stand (marks)' onClear={noop} onPreview={noop} onApply={noop} onClose={noop}/>
         </div>:
@@ -954,6 +973,26 @@ for (const engine of [webkit, chromium]) {
         await grain.click({ position: { x: 160, y: 100 }, modifiers: ['Shift'] });
         const saved = JSON.parse(await p.locator('output').getAttribute('data-saved'));
         assert.equal(saved[1].y, saved[0].y);
+      }
+      {
+        await p.evaluate(() => window.show('tool-help'));
+        const help = p.locator('[data-tool-help] button[aria-label^="Help for "]');
+        await help.first().waitFor();
+        const layout = await help.evaluateAll(nodes => nodes.map(n => {
+          const box = n.getBoundingClientRect();
+          const key = n.parentElement.querySelector('kbd')?.getBoundingClientRect();
+          const row = n.parentElement.parentElement;
+          return [n.ariaLabel, box.width, box.height, key ? key.left - box.right : null, row.scrollWidth - row.clientWidth];
+        }));
+        assert.ok(layout.length >= 9);
+        for (const [, w, h, gap, overflow] of layout) {
+          assert.ok(w === checkSize && h === checkSize && (gap === null || gap === 4) && overflow <= 1, JSON.stringify(layout));
+        }
+        const dart = p.getByRole('button', { name: 'Help for Fish-eye dart', exact: true });
+        await activate(dart);
+        assert.equal(await dart.getAttribute('aria-expanded'), 'true');
+        await activate(dart);
+        assert.equal(await dart.getAttribute('aria-expanded'), 'false');
       }
       await p.evaluate(() => window.show('pom-marks'));
       await p.waitForSelector('[data-pom-in-3d]');
@@ -1940,9 +1979,11 @@ for (const engine of [webkit, chromium]) {
       assert.deepEqual(await switchButton.locator(':scope > span').evaluate(n=>[n.offsetWidth,n.offsetHeight]), [24,12]);
       if (hasTouch) await switchButton.tap({position:{x:3,y:3}});
       else await switchButton.click({position:{x:3,y:3}});
+      await p.waitForFunction(() => window.switchCount === 1);
       await activate(p.getByText('Show on canvas',{exact:true}));
+      await p.waitForFunction(() => window.switchCount === 2);
       await switchButton.press('Space');
-      assert.equal(await p.evaluate(()=>window.switchCount), 3);
+      await p.waitForFunction(() => window.switchCount === 3);
       await p.evaluate(() => window.show('camera'));
       const camera = p.locator('#camera');
       await camera.waitFor();
@@ -2391,6 +2432,23 @@ for (const engine of [webkit, chromium]) {
           await p.evaluate(() => [window.files.length, window.media.length, window.folders]),
           [64, 4, undefined],
         );
+        await p.evaluate(() => { window.commits=[];window.show('attachments-save'); });
+        await activate(p.getByRole('button', { name: 'review selected (3)', exact: true }));
+        await activate(remove.last());
+        const update = p.getByRole('button', {name:'update 2',exact:true});
+        await activate(update);
+        await dialog.locator('[aria-busy="true"]:disabled').first().waitFor();
+        await p.keyboard.press('Escape');
+        assert.ok(await dialog.isVisible());
+        await p.evaluate(() => window.savePicker(false));
+        await update.waitFor();
+        assert.equal(await remove.count(), 2);
+        await activate(update);
+        await p.waitForFunction(() => window.commits.length === 2);
+        const snapshot = [[1], [90], [1,2], [90]];
+        assert.deepEqual(await p.evaluate(() => window.commits), [snapshot, snapshot]);
+        await p.evaluate(() => window.savePicker(true));
+        await dialog.waitFor({state:'hidden'});
         await p.evaluate(() => window.show('attachments-mixed-reopen'));
         await activate(review);
         await activate(clearSelected);

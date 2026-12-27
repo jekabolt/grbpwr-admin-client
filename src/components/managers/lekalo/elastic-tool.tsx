@@ -1,5 +1,6 @@
+import { ToolHelp } from './finish-tool-picker';
 import { useState, type ChangeEvent, type PointerEvent } from 'react';
-import { Button, InfoCircledIcon, Input, Text } from 'ui';
+import { Button, Input, Text } from 'ui';
 import { hitTestAddPoint, type AddedPointHit } from './add-point-tool';
 import { dartEdge } from './darts';
 import { projectElastic, type Elastic, type ElasticPaths } from './elastic';
@@ -27,11 +28,7 @@ export function ElasticMenu({ active, onMode }: { active: ElasticMode; onMode: (
             aria-pressed={active === mode} onClick={() => onMode(mode)}>
             <span className='flex items-center gap-2'><ElasticIcon mode={mode} />{label[mode]}</span>
           </Button>
-          <Button type='button' size='xs' variant='default' aria-label={`Help for ${label[mode]}`} aria-expanded={help === mode}
-            className='grid! size-7 place-items-center p-0' onClick={() => setHelp(help === mode ? undefined : mode)}>
-            <InfoCircledIcon width={15} height={15} aria-hidden />
-          </Button>
-          {mode === 'elastic' && <kbd className='border border-borderColor px-1 text-micro'>E</kbd>}
+          <ToolHelp label={label[mode]} shortcut={mode === 'elastic' ? 'E' : undefined} expanded={help === mode} onToggle={() => setHelp(help === mode ? undefined : mode)} />
         </div>
         {help === mode && <Text component='p' size='micro' className='px-1 pt-1'>
           {mode === 'elastic' ? 'Click a free edge for a casing, or an internal line for sewn elastic.' :

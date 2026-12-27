@@ -14,6 +14,7 @@ export type LibraryPickerProps = Pick<
   | 'headerActions'
   | 'dock'
   | 'hideCancel'
+  | 'confirmLoading'
   | 'preventOutsideDismiss'
 > & {
   targetRatios?: number[];

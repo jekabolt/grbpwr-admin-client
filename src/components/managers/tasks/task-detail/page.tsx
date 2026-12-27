@@ -225,8 +225,6 @@ export function TaskDetail() {
   const [moreOpen, setMoreOpen] = useState(false);
   const phone = useMediaQuery(PHONE_QUERY);
   const [libraryOpen, setLibraryOpen] = useState(false);
-  // The window hands files and media back in two calls; both go out as one write.
-  const pickedFileIds = useRef<number[] | null>(null);
   const taskRef = useRef(task);
   const navigate = useNavigate();
   // Any other spelling of the address (record id, lower case, a board key from before a rename,
@@ -360,14 +358,15 @@ export function TaskDetail() {
     folderIdsRef.current = (taskFolders ?? []).map((f) => f.id ?? 0).filter((id) => id > 0);
   }, [taskFolders]);
   const writeFolders = (next: number[]) => {
-    if (!task) return Promise.resolve();
+    if (!task) return Promise.resolve(false);
     const before = folderIdsRef.current;
     folderIdsRef.current = next;
     // A refusal is shown by the mutation; the list goes back to what the server still holds.
     return setTaskFolders.mutateAsync({ id: task.id, folderIds: next }).then(
-      () => undefined,
+      () => true,
       () => {
         folderIdsRef.current = before;
+        return false;
       },
     );
   };
@@ -1128,17 +1127,11 @@ export function TaskDetail() {
           }
           mediaIds={t.mediaIds ?? []}
           folderIds={folderIdsRef.current}
-          onDoneFolders={(ids) => void writeFolders(ids)}
+          onDoneFolders={writeFolders}
           onDiskFolders={uploadFolders}
           onClose={() => setLibraryOpen(false)}
-          onDone={(ids) => {
-            pickedFileIds.current = ids;
-          }}
-          onDoneMedia={(ids, picked) => {
-            const seenMedia = t.mediaIds ?? [];
-            const seenFiles = t.fileIds;
-            const nextFiles = pickedFileIds.current ?? seenFiles;
-            pickedFileIds.current = null;
+          onDone={async ({ fileIds: nextFiles, mediaIds: ids, media: picked }, base) => {
+            const { fileIds: seenFiles, mediaIds: seenMedia } = base;
             const nextMedia = mergePickedMedia(
               seenMedia.filter((id) => ids.includes(id)),
               picked.filter((m) => m.id != null && ids.includes(m.id)),
@@ -1153,7 +1146,7 @@ export function TaskDetail() {
               patch.mediaIds = nextMedia;
               seen.mediaIds = seenMedia;
             }
-            if (Object.keys(patch).length) patchInline(patch, seen);
+            return !Object.keys(patch).length || patchInline(patch, seen);
           }}
         />
       )}

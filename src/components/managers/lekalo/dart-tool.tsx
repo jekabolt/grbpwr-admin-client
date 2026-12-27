@@ -1,3 +1,4 @@
+import { ToolHelp } from './finish-tool-picker';
 import { useEffect, useRef, useState, type PointerEvent, type ChangeEvent, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { GenericPopover, Select, Button, CheckIcon, Close, DotsHorizontalIcon, InfoCircledIcon, Input, Text, TrashIcon } from 'ui';
 import { hitTestAddPoint, localAddPoint, pointOnAddPointSpan } from './add-point-tool';
@@ -86,17 +87,12 @@ export function DartMenu({ mode, style, width, profile, onMode, onStyle, onWidth
         ['fish-eye', 'Fish-eye dart', 'Y', 'Click the top point and the bottom point inside the piece. Drag sideways from the second point to set the width.'],
       ] as const).map(([kind, label, key, instructions]) => (
         <div key={kind}>
-          <div className='grid grid-cols-[minmax(0,1fr)_1.75rem_1.25rem] items-center gap-1'>
+          <div className='grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1'>
             <Button type='button' size='xs' variant={mode === kind ? 'main' : 'secondary'}
               className='min-h-8 normal-case! text-left!' aria-label={label} aria-keyshortcuts={key} onClick={() => onMode(kind)}>
               <span className='flex items-center gap-2 whitespace-nowrap'><DartIcon kind={kind} />{label}</span>
             </Button>
-            <Button type='button' size='xs' variant='default' aria-label={`Help for ${label}`}
-              aria-expanded={help === kind} className='grid! size-7 place-items-center p-0'
-              onClick={() => setHelp(help === kind ? undefined : kind)}>
-              <InfoCircledIcon width={15} height={15} aria-hidden />
-            </Button>
-            <kbd className='justify-self-center border border-borderColor px-1 text-micro' aria-hidden>{key}</kbd>
+            <ToolHelp label={label} shortcut={key} expanded={help === kind} onToggle={() => setHelp(help === kind ? undefined : kind)} />
           </div>
           {help === kind && <p className='px-1.5 py-1.5 text-micro'>{instructions}</p>}
         </div>

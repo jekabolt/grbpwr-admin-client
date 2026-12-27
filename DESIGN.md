@@ -831,6 +831,10 @@ Place measurement labels in the visible area between the toolbar and the dock in
 Check collisions across all pieces. Keep labels attached to the piece when zooming or panning.
 On compact screens, place colour and size in the dock so they do not cover the quality controls.
 
+Use the shared ToolHelp for inline explanations. Put the command, help action and shortcut
+in that order, with a 4 px gap. Size the column from the actual control. Leave 32 px for
+a mouse or 44 px on touch, then show the 20 px keycap. Preserve the command name.
+
 ### Library colour menu
 
 Use square swatches in the shared item menu for files, folders and bulk selections.

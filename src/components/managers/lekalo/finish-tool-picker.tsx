@@ -1,7 +1,52 @@
-import { Button } from 'ui';
+import { Button, InfoCircledIcon } from 'ui';
 import type { ReactNode } from 'react';
 
 type ToolOption<T extends string> = { value: T; label: string; keycap: string; icon: ReactNode };
+
+function ToolShortcut({ compact, children }: { compact?: boolean; children: string }) {
+  return (
+    <kbd
+      aria-hidden
+      className={
+        compact
+          ? 'text-micro text-labelColor'
+          : 'grid size-5 shrink-0 place-items-center justify-self-end border border-hairline text-micro text-labelColor'
+      }
+    >
+      {children}
+    </kbd>
+  );
+}
+
+/** Let each help control take its actual hit area before placing the shortcut. */
+export function ToolHelp({
+  label,
+  expanded,
+  onToggle,
+  shortcut,
+}: {
+  label: string;
+  expanded: boolean;
+  onToggle: () => void;
+  shortcut?: string;
+}) {
+  return (
+    <div className='ml-auto flex shrink-0 items-center gap-1'>
+      <Button
+        type='button'
+        size='xs'
+        variant='default'
+        aria-label={`Help for ${label}`}
+        aria-expanded={expanded}
+        className='grid! size-8 place-items-center p-0'
+        onClick={onToggle}
+      >
+        <InfoCircledIcon width={15} height={15} aria-hidden />
+      </Button>
+      {shortcut && <ToolShortcut>{shortcut}</ToolShortcut>}
+    </div>
+  );
+}
 
 export function FinishToolPicker<T extends string>({
   label,
@@ -39,16 +84,7 @@ export function FinishToolPicker<T extends string>({
         >
           {option.icon}
           <span>{option.label}</span>
-          <kbd
-            aria-hidden
-            className={
-              columns === 2
-                ? 'text-micro text-labelColor'
-                : 'grid size-5 place-items-center justify-self-end border border-hairline text-micro text-labelColor'
-            }
-          >
-            {option.keycap}
-          </kbd>
+          <ToolShortcut compact={columns === 2}>{option.keycap}</ToolShortcut>
         </Button>
       ))}
     </div>

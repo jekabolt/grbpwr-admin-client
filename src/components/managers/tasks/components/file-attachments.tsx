@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import type { common_MediaFull, LibraryFile } from 'api/proto-http/admin';
+import { useMemo, useRef, useState } from 'react';
+import type { LibraryFile } from 'api/proto-http/admin';
 import {
   type LibraryItem,
   type LibraryRef,
@@ -26,17 +26,15 @@ type AttachmentPickerProps = {
   selected: number[];
   fileName?: (id: number) => string | undefined;
   mediaName?: (id: number) => string | undefined;
-  onDone: (ids: number[]) => void;
-  /** Media already on the task: shown selected beside the files. */
-  mediaIds?: number[];
-  /**
-   * With it the window offers media too: the media part of the selection comes back here, every
-   * media id in the order of selection plus the rows of the ones the window loaded.
-   */
-  onDoneMedia?: (ids: number[], picked: common_MediaFull[]) => void;
+  mediaIds: number[];
+  /** Save the mixed selection against the exact ids seen when the picker opened. */
+  onDone: (
+    next: ReturnType<typeof splitRefs>,
+    seen: { fileIds: number[]; mediaIds: number[] },
+  ) => Promise<boolean>;
   /** Library folders already on the task; with `onDoneFolders` the window picks folders too. */
   folderIds?: number[];
-  onDoneFolders?: (ids: number[]) => void;
+  onDoneFolders?: (ids: number[]) => Promise<boolean>;
   /** «+ upload folder» / a dropped folder: the window closes and the host uploads it. */
   onDiskFolders?: (folders: DiskFolder[]) => void;
   onClose: () => void;
@@ -58,7 +56,6 @@ type NotePickerProps = {
   selected?: never;
   onDone?: never;
   mediaIds?: never;
-  onDoneMedia?: never;
   folderIds?: never;
   onDoneFolders?: never;
   onDiskFolders?: never;
@@ -72,25 +69,18 @@ type FilePickerProps = AttachmentPickerProps | NotePickerProps;
  * Выбор сначала живёт ЗДЕСЬ черновиком: закрытие, Escape и ← не должны менять уже сохранённый
  * набор формы. Наружу он уходит целиком только через нижнюю кнопку.
  *
- * Task mode shows media and files together; media refs come in through `mediaIds` and go out
- * through `onDoneMedia`, files keep `selected` / `onDone`. Note mode offers files only, because a
- * note link is `/files/{id}`.
+ * Task mode saves files and media together. Notes insert only library file links.
  */
 export function FilePicker(props: FilePickerProps) {
   const notePicker = 'onPick' in props;
   const insert = notePicker ? props.insert ?? 'link' : undefined;
   const { onClose } = props;
   const asTable = notePicker ? props.onPickTable : undefined;
-  const takesMedia = !notePicker && !!props.onDoneMedia;
+  const saving = useRef(false);
+  const saved = useRef({ fileIds: props.selected ?? [], mediaIds: props.mediaIds ?? [] });
 
   const initial = useMemo<LibraryRef[]>(
-    () =>
-      notePicker
-        ? []
-        : [
-            ...(takesMedia ? (props.mediaIds ?? []).map(mediaRef) : []),
-            ...props.selected.map(fileRef),
-          ],
+    () => (notePicker ? [] : [...props.mediaIds.map(mediaRef), ...props.selected.map(fileRef)]),
     // The draft is seeded once, when the window opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -159,15 +149,24 @@ export function FilePicker(props: FilePickerProps) {
     setChosen(picked.flatMap((i) => (i.file ? [i.file] : [])));
   };
 
-  const commit = () => {
-    if (notePicker) return;
-    const { mediaIds, fileIds, media } = splitRefs(draft, items);
-    props.onDone(fileIds);
-    if (takesMedia) props.onDoneMedia?.(mediaIds, media);
-    if (takesFolders && folderDraft.join() !== initialFolders.join()) {
-      props.onDoneFolders?.(folderDraft);
+  const commit = async () => {
+    if (notePicker || saving.current) return;
+    saving.current = true;
+    setAttaching(true);
+    try {
+      const next = splitRefs(draft, items);
+      if (!(await props.onDone(next, saved.current))) return;
+      // Folders are a separate write. A retry must not repeat a successful
+      // content update or compare it against the previous selection.
+      saved.current = { fileIds: next.fileIds, mediaIds: next.mediaIds };
+      if (props.onDoneFolders && folderDraft.join() !== initialFolders.join()) {
+        if (!(await props.onDoneFolders(folderDraft))) return;
+      }
+      onClose();
+    } finally {
+      saving.current = false;
+      setAttaching(false);
     }
-    onClose();
   };
 
   const oneTable = !!asTable && chosen.length === 1 && isTableFileName(chosen[0].fileName ?? '');
@@ -256,6 +255,10 @@ export function FilePicker(props: FilePickerProps) {
   return (
     <LibraryPicker
       onEscapeKeyDown={(event) => {
+        if (saving.current) {
+          event.preventDefault();
+          return;
+        }
         if (!review) return;
         event.preventDefault();
         if (query) setQuery('');
@@ -267,11 +270,13 @@ export function FilePicker(props: FilePickerProps) {
       }}
       title={notePicker ? (insert === 'preview' ? 'insert preview' : 'insert file') : 'attachments'}
       accept='any'
-      sources={notePicker ? ['file'] : takesMedia ? undefined : ['file']}
+      sources={notePicker ? ['file'] : undefined}
       multiple
       selected={draft}
       onSelectionChange={onSelectionChange}
       onDone={notePicker ? undefined : commit}
+      closeOnConfirm={false}
+      confirmLoading={!notePicker && attaching}
       doneLabel={commitLabel}
       doneDisabled={count === 0 && unchanged}
       hint={
@@ -281,6 +286,7 @@ export function FilePicker(props: FilePickerProps) {
             size='xs'
             variant='underline'
             className='min-h-11'
+            disabled={attaching}
             aria-pressed={review}
             onClick={switchReview}
           >
@@ -291,7 +297,7 @@ export function FilePicker(props: FilePickerProps) {
       review={
         !notePicker &&
         review && (
-          <div className='flex min-h-[60vh] min-w-0 flex-col gap-1'>
+          <div inert={attaching} className='flex min-h-[60vh] min-w-0 flex-col gap-1'>
             {(count > 1 || query || cleared) && (
               <div className='sticky top-0 z-10 flex min-w-0 flex-wrap items-center gap-2 bg-bgColor'>
                 {(count > 10 || query) && (
@@ -363,7 +369,7 @@ export function FilePicker(props: FilePickerProps) {
       pasteSelects={!notePicker}
       pickFolders={
         takesFolders
-          ? { selected: folderDraft, onChange: setFolderDraft }
+          ? { selected: folderDraft, onChange: attaching ? () => undefined : setFolderDraft }
           : pickFolder
             ? {
                 selected: [],
@@ -377,7 +383,7 @@ export function FilePicker(props: FilePickerProps) {
             : undefined
       }
       onDiskFolders={
-        !notePicker && props.onDiskFolders
+        !notePicker && !attaching && props.onDiskFolders
           ? (folders) => {
               props.onDiskFolders?.(folders);
               onClose();

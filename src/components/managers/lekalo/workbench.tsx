@@ -4,7 +4,7 @@ import {
   FinishSettingsDialog,
   useFinishFieldValidation,
 } from './finish-number-setting';
-import { FinishToolPicker, FinishToolMenuAction, FinishToolHint } from './finish-tool-picker';
+import { ToolHelp, FinishToolPicker, FinishToolMenuAction, FinishToolHint } from './finish-tool-picker';
 import { finishMaterialLabel, type FinishMaterial } from './finish-material';
 import {
   useCallback,
@@ -30,7 +30,6 @@ import {
   DotsHorizontalIcon,
   EnterFullScreenIcon,
   Input,
-  InfoCircledIcon,
   Pencil1Icon,
   Row,
   Select,
@@ -2709,7 +2708,7 @@ function ShirtWorkbench({
     source: 'precision',
     focusPending: false,
   });
-  const [compactPrecision, setCompactPrecision] = useState(
+  const [narrowViewport, setNarrowViewport] = useState(
     () => matchMedia('(max-width: 639px)').matches,
   );
   const [compactTruing, setCompactTruing] = useState(
@@ -2718,7 +2717,7 @@ function ShirtWorkbench({
   useEffect(() => {
     const precisionScreen = matchMedia('(max-width: 639px)');
     const truingScreen = matchMedia('(max-width: 1279px)');
-    const updatePrecision = () => setCompactPrecision(precisionScreen.matches);
+    const updatePrecision = () => setNarrowViewport(precisionScreen.matches);
     const updateTruing = () => setCompactTruing(truingScreen.matches);
     precisionScreen.addEventListener('change', updatePrecision);
     truingScreen.addEventListener('change', updateTruing);
@@ -14518,7 +14517,7 @@ function ShirtWorkbench({
     previousTruingContext.current = undefined;
     setTrueCurveDraft(undefined);
     setTrueCurveError('');
-    if (previous?.view === 'split' && !compactPrecision) setViewMode(previous.view);
+    if (previous?.view === 'split' && !narrowViewport) setViewMode(previous.view);
     const seam = previous?.seamId
       ? fixture.seams.findIndex(({ id }) => id === previous.seamId)
       : -1;
@@ -14859,7 +14858,7 @@ function ShirtWorkbench({
           if (!open) setShapeHelp(undefined);
         }}
         noTail
-        className='w-48'
+        className='w-56'
         triggerTooltip={shapeMenuOpen ? undefined : 'Shape'}
         openElement={
           <span className='relative flex items-center justify-center'>
@@ -14912,7 +14911,7 @@ function ShirtWorkbench({
             ] as const
           ).map(([shape, label, key, help]) => (
             <div key={shape}>
-              <div className='grid grid-cols-[minmax(0,1fr)_1.75rem_1.25rem] items-center gap-1'>
+              <div className='grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1'>
                 <Button
                   type='button'
                   size='xs'
@@ -14931,23 +14930,7 @@ function ShirtWorkbench({
                     {label}
                   </span>
                 </Button>
-                <Button
-                  type='button'
-                  size='xs'
-                  variant='default'
-                  aria-label={`Help for ${label}`}
-                  aria-expanded={shapeHelp === shape}
-                  className='grid! size-7 place-items-center p-0'
-                  onClick={() => setShapeHelp(shapeHelp === shape ? undefined : shape)}
-                >
-                  <InfoCircledIcon width={15} height={15} aria-hidden />
-                </Button>
-                <kbd
-                  className='justify-self-center border border-borderColor px-1 text-micro'
-                  aria-hidden
-                >
-                  {key}
-                </kbd>
+                <ToolHelp label={label} shortcut={key} expanded={shapeHelp === shape} onToggle={() => setShapeHelp(shapeHelp === shape ? undefined : shape)} />
               </div>
               {shapeHelp === shape && <p className='px-1.5 py-1.5 text-micro'>{help}</p>}
             </div>
@@ -14996,18 +14979,7 @@ function ShirtWorkbench({
         <div className='space-y-2' aria-label='Add point options'>
           <div className='flex items-center justify-between text-micro font-bold'>
             <span>Add point</span>
-            <Button
-              type='button'
-              size='xs'
-              variant='default'
-              aria-label='Help for Add point'
-              aria-expanded={pointHelp}
-              className='mr-auto ml-1 grid! size-6 place-items-center p-0'
-              onClick={() => setPointHelp((visible) => !visible)}
-            >
-              <InfoCircledIcon width={15} height={15} aria-hidden />
-            </Button>
-            <kbd aria-hidden>A</kbd>
+            <ToolHelp label='Add point' shortcut='A' expanded={pointHelp} onToggle={() => setPointHelp((visible) => !visible)} />
           </div>
           {pointHelp && (
             <Text component='p' size='micro'>
@@ -15254,7 +15226,7 @@ function ShirtWorkbench({
             ] as const
           ).map(([mode, label, key, help]) => (
             <div key={mode}>
-              <div className='grid grid-cols-[minmax(0,1fr)_1.75rem_1.25rem] items-center gap-1'>
+              <div className='grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1'>
                 <Button
                   type='button'
                   size='xs'
@@ -15275,23 +15247,7 @@ function ShirtWorkbench({
                     {label}
                   </span>
                 </Button>
-                <Button
-                  type='button'
-                  size='xs'
-                  variant='default'
-                  aria-label={`Help for ${label}`}
-                  aria-expanded={curveHelp === mode}
-                  className='grid! size-7 place-items-center p-0'
-                  onClick={() => setCurveHelp(curveHelp === mode ? undefined : mode)}
-                >
-                  <InfoCircledIcon width={15} height={15} aria-hidden />
-                </Button>
-                <kbd
-                  className='justify-self-center border border-borderColor px-1 text-micro'
-                  aria-hidden
-                >
-                  {key}
-                </kbd>
+                <ToolHelp label={label} shortcut={key} expanded={curveHelp === mode} onToggle={() => setCurveHelp(curveHelp === mode ? undefined : mode)} />
               </div>
               {curveHelp === mode && <p className='px-1.5 py-1.5 text-micro'>{help}</p>}
             </div>
@@ -15924,6 +15880,7 @@ function ShirtWorkbench({
             value={display}
             onChange={changeCanvasDisplay}
             checkingLengths={seamLengthCheckOpen || gradeLengthsOpen}
+            zoomForDetails={narrowViewport}
             seamPairs={{
               visible: showAllSeams,
               onChange: (visible) => setSeamMode(visible ? 'all' : 'none'),
@@ -18947,7 +18904,7 @@ function ShirtWorkbench({
             gradeLengthsOpen ||
             seamLengthCheckOpen ||
             allowanceOpen ||
-            (compactPrecision && precision.mode) ||
+            (narrowViewport && precision.mode) ||
             (compactTruing && trueCurveDraft) ||
             bindingTool.active ||
             facingTool.active ||
@@ -19759,7 +19716,7 @@ function ShirtWorkbench({
                         markTool.mode !== 'notch' &&
                         (!compactTruing || !curveTruingPanel) &&
                         canvasTools}
-                      {!compactPrecision && precision.controls}
+                      {!narrowViewport && precision.controls}
                       {selectedBindings && !finishing && !precision.mode && !trueCurveDraft && (
                         <div className='pointer-events-auto flex flex-wrap items-center gap-1 border border-borderColor bg-bgColor py-0.5 pl-1'>
                           <Button
@@ -20983,7 +20940,8 @@ function ShirtWorkbench({
                         !sizeRangeOpen &&
                         !collarUnitOpen &&
                         markTool.mode !== 'notch' &&
-                        (!finishing || (!focusedSeam && zoom >= finishingSeamDetailZoom));
+                        (!finishing || !focusedSeam) &&
+                        ((!narrowViewport && !finishing) || zoom >= finishingSeamDetailZoom);
                       const seamSpans =
                         !capTrace &&
                         (finishing || seamLengthCheckOpen) &&
@@ -22347,7 +22305,7 @@ function ShirtWorkbench({
                     {facingTool.active ? facingTool.controls : bindingTool.controls}
                   </div>
                 )}
-                {compactPrecision && precision.mode && (
+                {narrowViewport && precision.mode && (
                   <div className='mb-[var(--cad-dock,3rem)] max-h-[min(44%,16rem)] shrink-0 overflow-y-auto overscroll-contain border-t border-borderColor bg-bgColor [&>form]:w-full [&>form]:border-0'>
                     {precision.controls}
                   </div>
