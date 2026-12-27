@@ -8,7 +8,6 @@ import {
   Text,
   Tooltip,
   TooltipProvider,
-  TrashIcon,
 } from 'ui';
 import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import { isPatternSlotKey, shirtPatternSlots, type PatternSlotKey } from './pattern-slots';
@@ -131,42 +130,6 @@ export function PieceToolbar({
   );
 }
 
-export function DeletePieceButton({
-  disabled,
-  deleteReason,
-  onDelete,
-}: {
-  disabled?: boolean;
-  deleteReason?: string;
-  onDelete: () => void;
-}) {
-  return (
-    <Tooltip
-      trigger={
-        <span
-          className='ml-auto shrink-0'
-          tabIndex={deleteReason ? 0 : undefined}
-          aria-label={deleteReason || undefined}
-        >
-          <Button
-            type='button'
-            size='xs'
-            variant='default'
-            className='flex size-8 items-center justify-center p-0 text-error hover:bg-pageBg'
-            aria-label='Delete piece'
-            disabled={disabled || Boolean(deleteReason)}
-            onClick={onDelete}
-          >
-            <TrashIcon width={16} height={16} aria-hidden />
-          </Button>
-        </span>
-      }
-    >
-      {deleteReason || 'Delete piece'}
-    </Tooltip>
-  );
-}
-
 export function ShirtPieceInspector({
   name,
   canvasLabel,
@@ -176,7 +139,7 @@ export function ShirtPieceInspector({
   hidden,
   locked,
   disabled,
-  deleteReason,
+  deleteButton,
   canCreateLining,
   allowance,
   canEditAllowance,
@@ -198,7 +161,6 @@ export function ShirtPieceInspector({
   onToggleVisibility,
   onToggleLock,
   onFit,
-  onDelete,
   onAllowance,
   mirror,
   onLining,
@@ -221,7 +183,7 @@ export function ShirtPieceInspector({
   hidden?: boolean;
   locked?: boolean;
   disabled: boolean;
-  deleteReason?: string;
+  deleteButton: ReactNode;
   canCreateLining: boolean;
   allowance?: number | string;
   canEditAllowance: boolean;
@@ -236,7 +198,6 @@ export function ShirtPieceInspector({
   onToggleVisibility: () => void;
   onToggleLock: () => void;
   onFit: () => void;
-  onDelete: () => void;
   onAllowance: (mm: number) => void;
   mirror?: ReactNode;
   onLining: () => void;
@@ -344,7 +305,7 @@ export function ShirtPieceInspector({
               {label}
             </Tooltip>
           ))}
-          <DeletePieceButton disabled={disabled} deleteReason={deleteReason} onDelete={onDelete} />
+          {deleteButton}
         </div>
         <div
           role='group'

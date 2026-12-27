@@ -39,6 +39,7 @@ import {
   ToggleSwitch,
   Tooltip,
   TooltipProvider,
+  TrashIcon,
 } from 'ui';
 import { BezierCurveIcon } from 'components/managers/lekalo/vendor/ui/icons/bezier-curve';
 
@@ -220,7 +221,7 @@ import {
 import { allowancePressSchema, updateSectionEase, type AllowancePress } from './seam-pressing';
 import { dividePrecisionMark, samplePrecisionMark } from './precision-pattern-curves';
 import { assertEdgeLengthHoles, edgeLengthSpan } from './edge-length';
-import { DeletePieceButton, PieceToolbar, ShirtPieceInspector } from './piece-inspector';
+import { PieceToolbar, ShirtPieceInspector } from './piece-inspector';
 import { ShirtSymmetryPanel } from './symmetry-panel';
 import { linkedPartner, syncSymmetryEdits, syncSymmetrySeams } from './symmetry';
 import { shirtPatternSlots } from './pattern-slots';
@@ -14810,7 +14811,7 @@ function ShirtWorkbench({
   // The display menu stays reachable while the tools scroll on narrow sheets.
   const toolsClass =
     'flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain overscroll-y-none touch-pan-x touch-pinch-zoom [&>*]:shrink-0 [&_button]:translate-y-0';
-  const pieceCommandClass = 'shrink-0 whitespace-nowrap normal-case! hover:bg-pageBg';
+  const pieceCommandClass = 'shrink-0 whitespace-nowrap px-1.5 normal-case! hover:bg-pageBg';
   const displayMenu = (
     <ShirtCanvasToolMenu
       label={finishing ? 'View options' : 'Show'}
@@ -16608,6 +16609,32 @@ function ShirtWorkbench({
       </Button>
     </>
   );
+  const deleteReason = focusedPiece && pieceDeleteReason(focusedPiece.pieceId);
+  const deleteAction = focusedPiece && (
+    <Tooltip
+      trigger={
+        <span
+          className='ml-auto shrink-0'
+          tabIndex={deleteReason ? 0 : undefined}
+          aria-label={deleteReason || undefined}
+        >
+          <Button
+            type='button'
+            size='xs'
+            variant='default'
+            className='flex size-8 items-center justify-center p-0 text-error hover:bg-pageBg'
+            aria-label='Delete piece'
+            disabled={toolUnavailable || Boolean(deleteReason)}
+            onClick={() => setPiecePendingDelete(focusedPiece.pieceId)}
+          >
+            <TrashIcon width={16} height={16} aria-hidden />
+          </Button>
+        </span>
+      }
+    >
+      {deleteReason || 'Delete piece'}
+    </Tooltip>
+  );
   const pieceActions = !finishing &&
     !allowanceOpen &&
     !gradeLengthsOpen &&
@@ -16669,18 +16696,12 @@ function ShirtWorkbench({
           )}
         </>
       }
-      deleteButton={
-        <DeletePieceButton
-          disabled={toolUnavailable}
-          deleteReason={pieceDeleteReason(focusedPiece.pieceId)}
-          onDelete={() => setPiecePendingDelete(focusedPiece.pieceId)}
-        />
-      }
+      deleteButton={deleteAction}
     >
       <Button
         type='button'
         size='sm'
-        className={pieceCommandClass}
+        className={editingCurve ? 'shrink-0 whitespace-nowrap px-1.5 normal-case!' : pieceCommandClass}
         variant={editingCurve ? 'main' : 'default'}
         disabled={running || importing}
         aria-pressed={editingCurve}
@@ -18374,7 +18395,7 @@ function ShirtWorkbench({
                     hidden={focusedEdit.hiddenIn3d}
                     locked={focusedEdit.lockMovement}
                     disabled={toolUnavailable}
-                    deleteReason={pieceDeleteReason(focusedPiece.pieceId)}
+                    deleteButton={deleteAction}
                     canCreateLining={!hasLinkedLining && !liningSourceId}
                     allowance={
                       canEditFocusedAllowance
@@ -18410,7 +18431,6 @@ function ShirtWorkbench({
                       changeFocusedPiece({ lockMovement: !focusedEdit.lockMovement })
                     }
                     onFit={() => focusPattern(false)}
-                    onDelete={() => setPiecePendingDelete(focusedPiece.pieceId)}
                     onAllowance={(allowanceMm) => {
                       if (allowanceMm !== (focusedEdit.allowanceMm ?? 0))
                         changeFocusedPiece({ allowanceMm });
