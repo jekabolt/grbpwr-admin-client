@@ -347,7 +347,6 @@ export function WorkspacePeople({
                   spellCheck={false}
                   aria-label='invite email'
                   aria-invalid={err ? true : undefined}
-                  className='h-[1.625rem] max-md:h-10 [@media(pointer:coarse)]:min-h-11'
                   value={email}
                   onChange={(e: ChangeEvent<HTMLInputElement>) => {
                     setEmail(e.target.value);
@@ -355,12 +354,7 @@ export function WorkspacePeople({
                   }}
                 />
               </div>
-              <Button
-                variant='main'
-                type='submit'
-                className='h-[1.625rem] whitespace-nowrap px-3 max-md:h-10 [@media(pointer:coarse)]:min-h-11'
-                disabled={act.invite.isPending}
-              >
+              <Button variant='main' type='submit' loading={act.invite.isPending}>
                 invite
               </Button>
               {link.square}

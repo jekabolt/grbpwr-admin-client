@@ -10,7 +10,7 @@ import { avatarName } from './model';
 
 /** The right column of every line of the block: the dots, the request cross, the link square. */
 export const END_CELL =
-  'flex w-[1.625rem] flex-none items-center justify-center max-md:w-11 [@media(pointer:coarse)]:w-11';
+  'flex w-8 flex-none items-center justify-center max-md:w-11 [@media(pointer:coarse)]:w-11';
 
 /** photo · name and quiet @username (the email when the server sends neither) · `you` · `creator`. */
 export function PersonIdentity({ member }: { member: TeamMember }) {
@@ -198,8 +198,7 @@ export function DotsMenu({
         noTail
         triggerProps={{
           'aria-label': 'more',
-          className:
-            'flex size-[1.625rem] items-center justify-center [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11',
+          className: 'flex size-8 items-center justify-center [@media(pointer:coarse)]:size-11',
           onPointerDown: () => (byPointer.current = true),
           onKeyDown: () => (byPointer.current = false),
         }}

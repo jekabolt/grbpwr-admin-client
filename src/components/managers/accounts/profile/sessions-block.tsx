@@ -95,7 +95,7 @@ export function ProfileSessions({ onSignedOut }: { onSignedOut: () => void }) {
               <div className='-mr-3 flex shrink-0 items-center md:mr-0'>
                 {(s.thisDevice || (!current && i === 0)) && menu}
                 {!s.thisDevice && (
-                  <span className='flex size-11 items-center justify-center md:size-[1.625rem]'>
+                  <span className='flex size-11 items-center justify-center md:size-8 [@media(pointer:coarse)]:size-11'>
                     <Close
                       size='sm'
                       className='text-textBaseSize hover:no-underline'
@@ -120,7 +120,10 @@ export function ProfileSessions({ onSignedOut }: { onSignedOut: () => void }) {
               onClick={() => setAll(true)}
             >
               show all{' '}
-              <span aria-hidden className='-mr-3 w-11 text-center md:mr-0 md:w-[1.625rem]'>
+              <span
+                aria-hidden
+                className='-mr-3 w-11 text-center md:mr-0 md:w-8 [@media(pointer:coarse)]:w-11'
+              >
                 ↓
               </span>
             </Button>

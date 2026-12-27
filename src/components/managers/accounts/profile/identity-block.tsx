@@ -284,21 +284,16 @@ export function ProfileIdentity({
         {door.window}
         {selected !== undefined && (
           <div className='grid grid-cols-2 gap-2'>
-            <Button
-              variant='secondary'
-              className='h-11 md:h-9'
-              disabled={pending || door.busy}
-              onClick={() => pick()}
-            >
+            <Button variant='secondary' disabled={pending || door.busy} onClick={() => pick()}>
               cancel
             </Button>
             <Button
               variant='main'
-              className='h-11 md:h-9'
-              disabled={pending || door.busy}
+              disabled={door.busy}
+              loading={pending}
               onClick={() => void saveMonster()}
             >
-              {pending ? 'saving…' : 'save avatar'}
+              save avatar
             </Button>
           </div>
         )}

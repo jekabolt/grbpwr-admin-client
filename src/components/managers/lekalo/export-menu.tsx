@@ -434,7 +434,7 @@ export function ShirtExportMenu({
             ))}
           </ul>}
           {review.length > 0 && <details open={review.length <= 4}>
-            <summary className='min-h-7 cursor-pointer py-1'>Review before sending</summary>
+            <summary className='cursor-pointer py-1'>Review before sending</summary>
             <ul aria-label='Review items' className='grid max-h-40 gap-1 overflow-y-auto'>
               {review.map(({ id, label, target }) => (
                 <li key={id}>
@@ -447,7 +447,7 @@ export function ShirtExportMenu({
             </ul>
           </details>}
           {passed.length > 0 && <details>
-            <summary className='min-h-7 cursor-pointer py-1 text-labelColor'>{passed.length} {passed.length === 1 ? 'check' : 'checks'} passed</summary>
+            <summary className='cursor-pointer py-1 text-labelColor'>{passed.length} {passed.length === 1 ? 'check' : 'checks'} passed</summary>
             <ul className='grid gap-1 px-2 pb-1'>{passed.map(({ id, label }) => <li key={id}>{label}</li>)}</ul>
           </details>}
           <Button type='button' size='xs' variant='main' className='min-h-8 w-full normal-case!'

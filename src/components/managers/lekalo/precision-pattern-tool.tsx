@@ -147,7 +147,7 @@ function PrecisionChangeSummary({ preview }: { preview: PrecisionPreview }) {
       </dl>
       {preview.seams.length ? (
         <details>
-          <summary className='min-h-6 cursor-pointer py-1'>
+          <summary className='cursor-pointer py-1'>
             {preview.seams.length} {preview.seams.length === 1 ? 'affected seam' : 'affected seams'}
             <span
               aria-hidden

@@ -456,6 +456,11 @@ right edge.
   horizontal row. Each remove action has its own 44 px square. Keep the browser and the
   primary action reachable with 0, 1 or 69 selected items.
 
+Use native `details` and `summary` for a disclosure within a section. Keep the title
+at least 32 px tall with a mouse and 44 px tall on touch. Align the label vertically
+and let longer titles wrap. The common stylesheet handles sizing and selection.
+Keep text inside the expanded content selectable.
+
 ### Z-index
 
 Use semantic variables across page layers:

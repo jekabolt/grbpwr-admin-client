@@ -67,7 +67,7 @@ function DomainRows({
             {!live && !d.redirectTo && editor && (
               <Button
                 variant='secondary'
-                className='px-2.5 py-0.5 text-micro'
+                size='sm'
                 disabled={check.isPending}
                 loading={check.isPending}
                 onClick={() => check.mutate(host)}
@@ -88,6 +88,7 @@ function DomainRows({
           k={
             <Button
               type='button'
+              variant='surface'
               className='inline-flex items-center gap-1.5 text-labelColor'
               aria-expanded={open}
               onClick={() => setOpen((o) => !o)}
@@ -154,12 +155,12 @@ export function ShopDomains({ shop, editor }: { shop: Shop; editor: boolean }) {
               setHost(e.target.value);
               setRefused('');
             }}
-            className='h-[1.625rem] max-w-80'
+            className='max-w-80'
           />
           <Button
             type='submit'
             variant='secondary'
-            className='px-2.5 py-0.5 text-micro'
+            size='sm'
             disabled={!cleanHost(host) || attach.isPending}
             loading={attach.isPending}
           >

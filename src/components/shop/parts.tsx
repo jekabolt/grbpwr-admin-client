@@ -69,7 +69,7 @@ export const OpenLink = ({ href, children }: { href: string; children: ReactNode
     href={href}
     target='_blank'
     rel='noreferrer'
-    className='underline underline-offset-2 hover:opacity-70'
+    className='ui-hit inline-flex min-h-8 items-center underline underline-offset-2 hover:opacity-70'
   >
     {children}
   </a>

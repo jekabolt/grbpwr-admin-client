@@ -63,7 +63,15 @@ const { outputFiles } = await build({
     }
     import {TaskComments} from 'components/managers/tasks/components/task-comments';
     import {TaskSearchField} from 'components/managers/tasks/components/task-search';
-    import {ViewSwitch} from 'ui';
+    import {CopyToClipboard,ViewSwitch} from 'ui';
+    function DisclosureCheck(){
+      return <div style={{maxWidth:'280px'}}>
+        <details><summary>Choose a line from the list</summary><p>Selectable instructions</p><input aria-label="sample"/></details>
+        <details><summary className="flex items-center">Long label that should wrap to another line on small touch screens</summary>Information</details>
+        <CopyToClipboard text={'Q'.repeat(90)}/>
+        <CopyToClipboard text="single" iconOnly/>
+      </div>
+    }
     function SwitchTest() {
       const [value,setValue] = useState('a');
       const [count,increment] = useState(0);
@@ -301,6 +309,7 @@ const { outputFiles } = await build({
           <div><Button variant="main" size="sm" loading loadingType="overlay">Apply</Button></div>
           <div style={{width:175}}><Tiles min={220}><Tile name="Board"/></Tiles></div>
         </div>:
+        mode==='disclosure'?<DisclosureCheck/>:
         mode==='moving-panel'?<SwitchTest/>:
         mode==='crop'?<CropTest/>:
         mode==='whiteboard'?<BoardControls/>:
@@ -502,6 +511,41 @@ for (const engine of [webkit, chromium]) {
       await activate(group.getByText('Mannequin', { exact: true }));
       await p.getByText('Edit pose', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
+      await p.evaluate(() => window.show('disclosure'));
+      const disclosure = p.locator('summary').first();
+      await disclosure.waitFor();
+      const checkSize = hasTouch ? 44 : 32;
+      for (const field of await p.locator('summary,button[aria-label="Copy to clipboard"]').all()) {
+        const r = await field.boundingBox();
+        assert.ok(r.width >= checkSize && r.height >= checkSize, JSON.stringify(r));
+      }
+      assert.equal(await p.getByRole('button', { name: 'Copy to clipboard' }).count(), 2);
+      assert.equal(
+        await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        true,
+      );
+      assert.equal(
+        await disclosure.evaluate(
+          (el) => getComputedStyle(el).userSelect || getComputedStyle(el).webkitUserSelect,
+        ),
+        'none',
+      );
+      await activate(disclosure);
+      const paragraph = p.getByText('Selectable instructions');
+      await paragraph.waitFor();
+      assert.notEqual(
+        await paragraph.evaluate(
+          (el) => getComputedStyle(el).userSelect || getComputedStyle(el).webkitUserSelect,
+        ),
+        'none',
+      );
+      await p.getByLabel('sample').fill('keep this');
+      await disclosure.focus();
+      await p.keyboard.press('Enter');
+      await paragraph.waitFor({ state: 'hidden' });
+      await p.keyboard.press('Space');
+      await paragraph.waitFor();
+      assert.equal(await p.getByLabel('sample').inputValue(), 'keep this');
       await p.evaluate(() => window.show('moving-panel'));
       const callouts = p.getByRole('radio', { name: 'Callouts' });
       const panelChanges = p.locator('[data-switch]');

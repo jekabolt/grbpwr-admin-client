@@ -259,7 +259,7 @@ export function TrueCurvePanel({
           </p>
           {!!preview.relatedSeams?.length && (
             <details>
-              <summary className='min-h-6 cursor-pointer py-1'>
+              <summary className='cursor-pointer py-1'>
                 {preview.relatedSeams.length} related{' '}
                 {preview.relatedSeams.length === 1 ? 'seam' : 'seams'}
               </summary>

@@ -801,7 +801,7 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
 /* Limit selection suppression to controls. Links, comments and editable content
    retain the browser's selection, context menu and copy behavior. */
 @layer base {
-  :where(button, [role='tab'], [role='switch'], [role='checkbox'], [role='radio'], [data-task-card]):not([contenteditable]) {
+  :where(button, details > summary, [role='tab'], [role='switch'], [role='checkbox'], [role='radio'], [data-task-card]):not([contenteditable]) {
     user-select: none;
     -webkit-touch-callout: none;
   }
@@ -854,6 +854,14 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
   --range-track: transparent;
 }
 
+/* Keep the browser's marker and disclosure keyboard behavior. Set only
+   the hit area, leaving long titles and expanded content free to wrap. */
+:where(details > summary) {
+  min-height: calc(var(--spacing) * 8);
+  align-content: center;
+  cursor: pointer;
+}
+
 /* Use real layout space. Overlaid hit rectangles intercept neighbouring canvas gestures.
    Keep the touch floor above local compact utility classes, even in a wide split view. */
 @layer components {
@@ -863,7 +871,7 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
   }
 }
 @media (pointer: coarse) {
-  :where(.ui-hit) {
+  :where(.ui-hit, details > summary) {
     min-height: calc(var(--spacing) * 11);
     min-width: calc(var(--spacing) * 11);
   }
