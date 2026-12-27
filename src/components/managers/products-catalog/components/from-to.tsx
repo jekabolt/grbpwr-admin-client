@@ -16,7 +16,7 @@ export default function FromTo() {
     useFilter('currency');
 
   return (
-    <div className='flex'>
+    <div className='grid min-w-0 gap-2'>
       <Select
         name='currency'
         placeholder='currency'
@@ -24,9 +24,10 @@ export default function FromTo() {
         value={currency || ''}
         onValueChange={(value: string) => handleCurrencyChange(value)}
       />
-      <div className='flex gap-3 w-full'>
+      <div className='grid grid-cols-2 gap-2'>
         <Input
           type='number'
+          aria-label='price from'
           placeholder='price from'
           name='from'
           value={from || ''}
@@ -34,6 +35,7 @@ export default function FromTo() {
         />
         <Input
           type='number'
+          aria-label='price to'
           placeholder='price to'
           name='to'
           value={to || ''}

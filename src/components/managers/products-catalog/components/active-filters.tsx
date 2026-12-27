@@ -1,5 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
 import { Button, Chip, Text } from 'ui';
+import { filterValues } from './utility';
 
 const GENDER_LABELS: Record<string, string> = {
   GENDER_ENUM_FEMALE: 'women',
@@ -14,6 +15,10 @@ const GENDER_LABELS: Record<string, string> = {
 const CHIP_PARAM_KEYS = [
   'gender',
   'color',
+  'collection[]',
+  'collection',
+  'collections',
+  'currency',
   'sizes',
   'size',
   'sale',
@@ -59,12 +64,20 @@ export function ActiveFilters() {
     chips.push({ key: 'color', label: `color: ${color}`, remove: () => removeKeys(['color']) });
   }
 
-  const sizes = get('sizes') || get('size');
-  if (sizes) {
-    const n = sizes.split(',').filter(Boolean).length;
+  const collections = filterValues(searchParams, 'collection');
+  if (collections.length) {
+    chips.push({
+      key: 'collection',
+      label: `collections (${collections.length})`,
+      remove: () => removeKeys(['collection[]', 'collection', 'collections']),
+    });
+  }
+
+  const sizes = filterValues(searchParams, 'size');
+  if (sizes.length) {
     chips.push({
       key: 'sizes',
-      label: `sizes (${n})`,
+      label: `sizes (${sizes.length})`,
       remove: () => removeKeys(['sizes', 'size']),
     });
   }
@@ -121,7 +134,12 @@ export function ActiveFilters() {
         filters:
       </Text>
       {chips.map((chip) => (
-        <Chip key={chip.key} onClick={chip.remove} onRemove={chip.remove}>
+        <Chip
+          className='max-w-full whitespace-normal [overflow-wrap:anywhere]'
+          key={chip.key}
+          onClick={chip.remove}
+          onRemove={chip.remove}
+        >
           {chip.label}
         </Chip>
       ))}

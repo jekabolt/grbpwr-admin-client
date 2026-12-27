@@ -9,8 +9,7 @@ import {
   SortFactorConfig,
 } from 'constants/constants';
 
-import { cn } from 'lib/utility';
-import { Button } from 'ui';
+import { Chip, ChipRow } from 'ui';
 
 import useFilter from 'lib/useFilter';
 
@@ -34,7 +33,7 @@ export default function Sort() {
   const { defaultValue: saleValue } = useFilter('sale');
 
   return (
-    <div className='mr-16 space-y-2'>
+    <ChipRow>
       {Object.entries(SORT_MAP).flatMap(([sortKey, sortData]) =>
         sortData.orderFactors.map((orderFactor, id) => {
           const isSortValuesMatch =
@@ -44,7 +43,9 @@ export default function Sort() {
           const isSaleValuesMatch = orderFactor.sale ? saleValue === 'true' : !saleValue;
           const isSelected = isSortValuesMatch && isOrderValuesMatch && isSaleValuesMatch;
           return (
-            <Button
+            <Chip
+              selected={isSelected}
+              pressed={isSelected}
               key={`${sortKey}-${id}`}
               onClick={() => {
                 if (isSelected) {
@@ -59,15 +60,13 @@ export default function Sort() {
                   });
                 }
               }}
-              className={cn('block', {
-                underline: isSelected,
-              })}
+              className='min-h-8 max-w-full whitespace-normal [overflow-wrap:anywhere]'
             >
               {getButtonText(sortData, orderFactor)}
-            </Button>
+            </Chip>
           );
         }),
       )}
-    </div>
+    </ChipRow>
   );
 }

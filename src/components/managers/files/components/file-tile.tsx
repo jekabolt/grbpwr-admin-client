@@ -6,6 +6,7 @@ import { cn } from 'lib/utility';
 import { Button, Pill, Text } from 'ui';
 import { ACCESS_LEVEL_BADGE, asAccessLevel } from '../api/accessService';
 import { isMarkdownNote } from '../utils/reader-find';
+import { useFilePreview } from '../hooks/useFilePreview';
 import { FileName } from './file-name';
 import { NoteSnapshotView, noteSnapshotOf } from './note-snapshot-view';
 import { extensionOf, formatBytes, kindWord, previewExpected } from '../utils/format';
@@ -110,7 +111,9 @@ export function FileTile({
   // «Не вышло» против «не бывает». У картинки и pdf превью строит браузер, значит пустое
   // превью у такого типа — сбой отрисовки; у .zip первой страницы не существует, и подпись
   // «не вышло» на нём была бы обещанием, которое никто не сможет выполнить.
-  const failed = !file.previewUrl && previewExpected(file.contentType ?? undefined, name);
+  const preview = useFilePreview(file.previewUrl, onPreviewError);
+  const failed =
+    !preview.src && (!!file.previewUrl || previewExpected(file.contentType ?? undefined, name));
   /** Access is visible because restricted files never reach an unauthorized grid. */
   const level = asAccessLevel(file.accessLevel ?? undefined);
   const badge = level ? ACCESS_LEVEL_BADGE[level] : undefined;
@@ -246,12 +249,14 @@ export function FileTile({
         // внутри неё при этом молчит — обрезать нечего, разъехалась сама коробка.
         className='group/frame relative block w-full min-w-0 max-w-full cursor-pointer overflow-hidden bg-pageBg'
       >
-        {file.previewUrl ? (
+        {preview.src ? (
           <img
-            src={file.previewUrl}
+            key={preview.src}
+            src={preview.src}
             alt=''
             loading='lazy'
-            onError={() => onPreviewError?.(file.previewUrl ?? '')}
+            onLoad={preview.onLoad}
+            onError={preview.onError}
             className='aspect-square w-full object-contain'
           />
         ) : note ? (
@@ -261,7 +266,7 @@ export function FileTile({
           // ЗАКОНЧЕННОЕ СОСТОЯНИЕ, А НЕ ЗАГРУЗКА. У .zip и .step первой страницы не
           // существует — спиннера здесь не будет никогда, иначе плитка вечно выглядит
           // недогруженной.
-          <span className='flex aspect-square w-full flex-col items-center justify-center gap-0.5'>
+          <span className='flex aspect-square w-full flex-col items-center justify-center gap-1 px-2 [overflow-wrap:anywhere]'>
             {/* 12px жирным, а не `size='stat'`: stat — кегль стат-ячейки (16px), и вне её он
                 пробивает 12px-потолок DESIGN.md. Это было единственное такое место раздела. */}
             <Text component='span' className='font-bold uppercase'>
@@ -271,7 +276,12 @@ export function FileTile({
                 где оно что-то говорит. */}
             {(failed || kind !== 'file') && (
               <Text size='micro' variant='label' component='span' className='uppercase'>
-                {failed ? 'preview failed' : kind}
+                {failed ? 'preview unavailable' : kind}
+              </Text>
+            )}
+            {failed && !split && (
+              <Text component='span' size='micro' className='underline underline-offset-2'>
+                open
               </Text>
             )}
           </span>

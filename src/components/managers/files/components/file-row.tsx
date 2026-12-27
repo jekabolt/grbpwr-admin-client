@@ -2,6 +2,7 @@ import { cn } from 'lib/utility';
 import { usePeopleDirectory } from 'components/people/directory';
 import { PersonAvatar } from 'components/people/person';
 import { Button, CheckboxCommon, Text } from 'ui';
+import { useFilePreview } from '../hooks/useFilePreview';
 import { isProjectTopic } from '../hooks/useFiles';
 import { extensionOf, formatBytes, formatDay, stemOf } from '../utils/format';
 import { hasViewPath, type FileTile } from './file-tile';
@@ -103,12 +104,15 @@ export function FileRow({
     : `details of ${name}`;
   const previewLabel = viewable ? `view ${name}` : `details of ${name}`;
 
-  const thumbnail = file.previewUrl ? (
+  const preview = useFilePreview(file.previewUrl, onPreviewError);
+  const thumbnail = preview.src ? (
     <img
-      src={file.previewUrl}
+      key={preview.src}
+      src={preview.src}
       alt=''
       loading='lazy'
-      onError={() => onPreviewError?.(file.previewUrl ?? '')}
+      onLoad={preview.onLoad}
+      onError={preview.onError}
       className='size-full object-contain'
     />
   ) : (

@@ -16,7 +16,8 @@ export function CategoryButton({
     <Button
       asChild={!disabled}
       variant={variant}
-      className='whitespace-nowrap uppercase hover:underline'
+      size='sm'
+      className='inline-flex min-w-8 shrink-0 items-center justify-center whitespace-nowrap hover:underline'
       disabled={disabled}
     >
       {disabled ? <>{children}</> : <Link to={href}>{children}</Link>}

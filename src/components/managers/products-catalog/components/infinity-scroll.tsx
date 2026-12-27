@@ -1,7 +1,6 @@
 import { adminService } from 'api/api';
 import { common_Colorway } from 'api/proto-http/admin';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
-import { DEFAULT_PRODUCT_LIMIT } from 'constants/filter';
 import { SECTION } from 'constants/routes';
 import { notify } from 'lib/stores/store';
 import { useEffect, useRef, useState } from 'react';
@@ -11,10 +10,11 @@ import { Loader, Tiles, Text } from 'ui';
 import { BatchActionBar } from './batch-action-bar';
 import { ProductGrid } from './product-grid';
 import { SelectionToolbar } from './selection-toolbar';
-import { getProductPagedParans } from './utility';
+import type { catalogQuery } from './utility';
 import { useCatalogSelection } from './useCatalogSelection';
 
 interface Props {
+  query: ReturnType<typeof catalogQuery>;
   firstItems: common_Colorway[];
   initialLoading?: boolean;
   /** The first page failed. Shown instead of the empty state — a 500 is not an empty catalogue. */
@@ -23,6 +23,7 @@ interface Props {
 }
 
 export function InfinityScroll({
+  query,
   firstItems,
   initialLoading = false,
   error,
@@ -42,38 +43,31 @@ export function InfinityScroll({
   const { exitSelection } = selection;
 
   useEffect(() => {
-    setItems(firstItems);
-    const noLoadMore = searchParams.has('limit');
+    setItems(initialLoading ? [] : firstItems);
+    const noLoadMore = searchParams.has('limit') || firstItems.length < query.limit;
     hasMoreRef.current = !noLoadMore;
     setHasMore(!noLoadMore);
     pageRef.current = 2;
     setIsLoading(false);
     // A new filter/search result invalidates any in-progress selection.
     exitSelection();
-  }, [firstItems, searchParams, exitSelection]);
+  }, [firstItems, query, searchParams, initialLoading, exitSelection]);
 
-  const params = Object.fromEntries(searchParams.entries());
-  const limit = params.limit
-    ? Math.max(1, parseInt(params.limit, 10) || DEFAULT_PRODUCT_LIMIT)
-    : DEFAULT_PRODUCT_LIMIT;
+  const { limit } = query;
+  const activeQuery = useRef(query);
+  activeQuery.current = query;
   // When user selected a limit (in URL), show only that many — no "load more"
   const limitFixedByUser = searchParams.has('limit');
 
   const loadMoreData = async () => {
-    if (!hasMoreRef.current || isLoading) {
-      console.log('Skipping load:', { hasMore: hasMoreRef.current, isLoading });
-      return;
-    }
+    if (initialLoading || activeQuery.current !== query || !hasMoreRef.current || isLoading) return;
     setIsLoading(true);
 
     try {
       const offset = (pageRef.current - 1) * limit;
 
-      const response = await adminService.GetColorwaysPaged({
-        limit,
-        offset,
-        ...getProductPagedParans(params),
-      });
+      const response = await adminService.GetColorwaysPaged({ ...query, offset });
+      if (activeQuery.current !== query) return;
 
       const newProducts = response.colorways || [];
 
@@ -85,6 +79,7 @@ export function InfinityScroll({
       pageRef.current += 1;
       setItems((prevItems) => [...prevItems, ...newProducts]);
     } catch (error) {
+      if (activeQuery.current !== query) return;
       const msg = error instanceof Error ? error.message : 'Failed to fetch more products';
       notify({
         sev: 'error',
@@ -94,11 +89,15 @@ export function InfinityScroll({
         action: { label: 'retry', onClick: () => void loadMoreData() },
       });
     } finally {
-      setIsLoading(false);
+      if (activeQuery.current === query) setIsLoading(false);
     }
   };
 
   useEffect(() => {
+    if (initialLoading) {
+      prevInViewRef.current = false;
+      return;
+    }
     if (limitFixedByUser) return; // fixed limit = no load more
     const justEnteredView = inView && !prevInViewRef.current;
     prevInViewRef.current = inView;
@@ -106,7 +105,7 @@ export function InfinityScroll({
     if (justEnteredView && hasMoreRef.current && !isLoading) {
       loadMoreData();
     }
-  }, [inView, searchParams, firstItems.length, limitFixedByUser]);
+  }, [inView, searchParams, firstItems.length, limitFixedByUser, initialLoading]);
 
   function refreshAfterDeletetion(id: number | undefined) {
     if (!id) return;

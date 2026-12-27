@@ -3,6 +3,7 @@ import {
   NoteSnapshotView,
   noteSnapshotOf,
 } from 'components/managers/files/components/note-snapshot-view';
+import { useFilePreview } from 'components/managers/files/hooks/useFilePreview';
 import { FileName } from 'components/managers/files/components/file-name';
 import { extensionOf, formatBytes } from 'components/managers/files/utils/format';
 import { isVideo } from 'lib/features/filterContentType';
@@ -29,6 +30,7 @@ export function ItemPicture({
 }) {
   // A turned photo on its way up: its baked bytes until the server answers.
   const pending = usePendingPicture(item.media?.id);
+  const preview = useFilePreview(item.file?.previewUrl);
   if (pending) {
     return (
       <Media
@@ -62,11 +64,12 @@ export function ItemPicture({
       />
     );
   }
-  const preview = item.file?.previewUrl ?? '';
-  if (preview) {
+  if (preview.src) {
     return (
       <Media
-        src={preview}
+        src={preview.src}
+        onImageLoad={preview.onLoad}
+        onImageError={preview.onError}
         type='image'
         alt={item.name ?? ''}
         load={load}
