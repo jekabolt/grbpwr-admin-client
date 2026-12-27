@@ -179,7 +179,7 @@ function edgeMidpoint(points: readonly ShirtPoint[], distance: number) {
   return { point: points.at(-1)!, tangent: { x: 1, y: 0 } };
 }
 
-export function PatternEdgeLengths({ piece, unit, units = 'cm' }: {
+export function patternEdgeLabels({ piece, unit, units = 'cm' }: {
   piece: ShirtFixture['pieces'][number]; unit: number; units?: CanvasUnits;
 }) {
   const ring = piece.contours[0].vertices.map(({ pointMm }) => pointMm);
@@ -188,16 +188,17 @@ export function PatternEdgeLengths({ piece, unit, units = 'cm' }: {
     const center = ring.reduce((sum, { x, y }) => ({
       x: sum.x + x / ring.length, y: sum.y + y / ring.length,
     }), { x: 0, y: 0 });
-    return <CanvasLabel at={{ ...center, y: center.y - 20 * unit }} unit={unit} tag='edge'>
-      {canvasLength(pathLength([...ring, ring[0]!]), units)}
-    </CanvasLabel>;
+    return [{
+      at: { ...center, y: center.y - 20 * unit },
+      label: canvasLength(pathLength([...ring, ring[0]!]), units),
+    }];
   }
   const winding = Math.sign(signedArea(ring));
-  return corners.map((start, i) => {
+  return corners.flatMap((start, i) => {
     const end = corners[i + 1] ?? corners[0]! + ring.length;
     const points = Array.from({ length: end - start + 1 }, (_, step) => ring[(start + step) % ring.length]!);
     const total = pathLength(points);
-    if (total < unit * 34) return null;
+    if (total < unit * 34) return [];
     const { point, tangent } = edgeMidpoint(points, total / 2);
     const normal = { x: winding * tangent.y, y: -winding * tangent.x };
     const label = canvasLength(total, units);
@@ -205,7 +206,7 @@ export function PatternEdgeLengths({ piece, unit, units = 'cm' }: {
     const halfHeight = 5.5;
     const clearance = unit * (4 + Math.abs(normal.x) * halfWidth + Math.abs(normal.y) * halfHeight);
     const at = { x: point.x + normal.x * clearance, y: point.y + normal.y * clearance };
-    return <CanvasLabel key={start} at={at} unit={unit} tag='edge'>{label}</CanvasLabel>;
+    return [{ at, label }];
   });
 }
 

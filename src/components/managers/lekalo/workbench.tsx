@@ -430,10 +430,11 @@ import {
   CanvasLabel,
   closedDartPreview,
   ClosedDartLines,
-  PatternEdgeLengths,
+  patternEdgeLabels,
   seamDifferences,
   useCanvasViewOptions,
 } from './canvas-display';
+import { labelAnchor } from 'lib/nesting/render/label-fit';
 import { notchNear, NotchMarkIcon, useNotchMarkTool, type NotchMarkMode } from './notch-mark-tool';
 import { draftMWorkspaceSha256 } from './shirt-m-notch-data';
 import { useWalkPatternTool, WalkPatternIcon } from './walk-pattern-tool';
@@ -14854,10 +14855,28 @@ function ShirtWorkbench({
       )}
     </ShirtCanvasToolMenu>
   );
+  // The text and annotation layers share the positions for this render and zoom.
+  const edgeLabels = new Map<string, { unit: number; labels: ReturnType<typeof patternEdgeLabels> }>();
+  function lengthsOnPiece(pieceId: string, unit: number) {
+    const cached = edgeLabels.get(pieceId);
+    if (cached?.unit === unit) return cached.labels;
+    const piece = fixture.pieces.find((p) => p.pieceId === pieceId);
+    const labels = piece ? patternEdgeLabels({ piece, unit, units: canvasUnits }) : [];
+    edgeLabels.set(pieceId, { unit, labels });
+    return labels;
+  }
   const sheetMarks = createSheetPomLayout(
     pieceRows.map((piece) => ({
       pieceId: piece.identity.pieceId,
       transform: cadTablePieceRigidTransformV1(piece),
+      rotationDegrees: piece.rotationDegrees,
+      text: (unit) => {
+        const id = piece.identity.pieceId;
+        const labels = display.lengths && !dockedTechPack ? lengthsOnPiece(id, unit) : [];
+        const name = display.text && displayedPieceFeatures.get(piece.identity.key)?.pieceLabel;
+        const ring = cuttingOutlines.get(id) ?? piece.sourceMaterialRings[0];
+        return name && ring?.length ? [...labels, { label: name, at: labelAnchor(ring) }] : labels;
+      },
       entries: visiblePomPaths.get(piece.identity.pieceId)?.filter(({ pom }) => showsAnnotation(pom.id)) ?? [],
     })),
     activeAnnotation,
@@ -21389,13 +21408,10 @@ function ShirtWorkbench({
                             {showMeasurements &&
                               display.lengths &&
                               !measure.active &&
-                              patternPiece && (
-                                <PatternEdgeLengths
-                                  piece={patternPiece}
-                                  unit={unit}
-                                  units={canvasUnits}
-                                />
-                              )}
+                              patternPiece &&
+                              lengthsOnPiece(pieceId, unit).map(({ at, label }, i) => (
+                                <CanvasLabel key={i} at={at} unit={unit} tag='edge'>{label}</CanvasLabel>
+                              ))}
                             {standPreview && (
                               <g
                                 pointerEvents='none'

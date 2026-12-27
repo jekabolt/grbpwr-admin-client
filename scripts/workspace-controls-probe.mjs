@@ -138,6 +138,12 @@ const { outputFiles } = await build({
           toSource:p=>({x:p.y-30,y:100-p.x}),
         },entries:[{pom:{id:'back',code:'B'},points:[{x:10,y:20}]}]},
       ]);
+      const labelledSheet = createSheetPomLayout([
+        {pieceId:'front',transform:{toDisplay:p=>p,toSource:p=>p},
+          entries:[{pom:{id:'front',code:'F'},points:[{x:80,y:40}]}],
+          text:()=>[{at:{x:80,y:40},label:'FP_L'}]},
+      ]);
+      window.labelOffset = labelledSheet('front',1)[0].offset;
       window.sheetGap=[1,2,1].map(unit=>{
         const front=sheet('front',unit)[0].offset,back=sheet('back',unit)[0].offset;
         return Math.hypot(back.y-front.x,-back.x-front.y);
@@ -1212,6 +1218,8 @@ for (const engine of [webkit, chromium]) {
       );
       assert.ok(badges.length > 4 && badges.every(([height, hit, fits]) =>
         height >= 19 && height <= 20 && hit >= checkSize && fits), JSON.stringify(badges));
+      const {x, y} = await p.evaluate(() => window.labelOffset);
+      assert.ok(Math.abs(x) >= 25 || Math.abs(y) >= 18, 'Badge covers the piece name');
       const separation = await p.evaluate(() => window.sheetGap);
       const [belowTools, aboveDock, withoutBounds] = await p.evaluate(() => window.sheetEdges);
       assert.ok(belowTools >= checkSize / 2 + 5 && aboveDock <= -checkSize / 2 - 5 && withoutBounds === 0);
