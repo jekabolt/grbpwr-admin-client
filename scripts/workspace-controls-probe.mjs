@@ -30,12 +30,17 @@ const { outputFiles } = await build({
     import {ToolDock} from 'components/managers/whiteboards/editor/tool-dock';
     import {InsertMenu} from 'components/managers/whiteboards/editor/insert-menu';
     import {BoardMenu} from 'components/managers/whiteboards/editor/board-menu';
+    import {ContextToolbar} from 'components/managers/whiteboards/editor/context-toolbar';
     function BoardControls(){
+      const image={kind:'image',id:'dxf',dxfSource:{name:'front-panel-with-a-very-long-production-filename.dxf',rul:{name:'front-panel-with-a-very-long-production-filename.rul'}}};
       const [tool,choose]=useState('select');
       const [menu,open]=useState(false);
       const [style,update]=useState({marker:{stroke:'#000',strokeWidth:3},highlighter:{stroke:'#fff',strokeWidth:4},tape:'Grid',sticky:'Blue',shape:'Rectangle',shapeFill:'#fff',stamp:'👍'});
       return <div className='relative h-dvh'>
         <Button size="sm" onClick={()=>open(true)}>Open board menu</Button>
+        <div className='mx-2 flex justify-center'>
+          <ContextToolbar items={[image]} single={image} layoutCount={1} openDxf={noop} openGraded={noop} replaceImage={noop} crop={noop}/>
+        </div>
         {menu&&<BoardMenu label="Board" at={{x:innerWidth-24,y:innerHeight-32}} close={()=>open(false)}
           items={[{label:'View',items:[{label:'Fit board',run:noop}]}]}/>}
         <ToolDock tool={tool} writable onTool={choose} style={style} setStyle={patch=>update({...style,...patch})} author="Editor" onActions={noop} onEmoji={noop}>
@@ -348,6 +353,28 @@ for (const engine of [webkit, chromium]) {
           );
           assert.deepEqual(misses, []);
         };
+        const properties = p.getByRole('toolbar', { name: 'Object properties' });
+        await properties.waitFor();
+        await checkButtons(properties);
+        assert.equal(await properties.locator('button').count(), 6);
+        assert.ok(
+          await properties.evaluate((el) => {
+            const panel = el.getBoundingClientRect();
+            return (
+              el.scrollWidth <= el.clientWidth &&
+              [...el.querySelectorAll('button')].every((button) => {
+                const b = button.getBoundingClientRect();
+                return (
+                  b.left >= panel.left &&
+                  b.right <= panel.right &&
+                  b.top >= panel.top &&
+                  b.bottom <= panel.bottom
+                );
+              })
+            );
+          }),
+          'DXF and RUL commands must stay inside the properties bar',
+        );
         await checkButtons(tools);
         const overlapping = await tools.locator('button').evaluateAll((nodes) => {
           const boxes = nodes.map((node) => node.getBoundingClientRect());
