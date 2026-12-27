@@ -854,10 +854,12 @@ Keep fit and reset view beside the group. Use ViewerAction on the dark stage.
 Leave 8 px between the site navigation and the editor on all screens. The canvas
 uses the rest of the viewport down to the dock. Keep the document bar in one row.
 Use compact controls in windows narrower than
-960 px or shorter than 480 px. In wider and taller windows put the document menu, Undo and Redo
-together on the left, followed by the two editing modes. Right-align the panel toggles
-and the export menu. Use the same trailing chevron for menus. Allow one flexible space
-between modes and panels. Keep 4 px within groups, 12 px on each side of a divider,
+960 px or shorter than 480 px. On desktop keep the document menu and the mirrored
+Undo and Redo glyphs together on the left. Center the two editing modes at 1200 px
+and above when space permits. Below that, place them after history. Underline the
+active mode and use pageBg for open panels. Keep panel toggles and export on the
+right. Use control text in sentence case and trailing chevrons for menus. Keep
+4 px within groups, 12 px on each side of a divider,
 8 px at the outer edges and 4 px above and below the controls. Use 32 px commands
 with a mouse and 44 px on touch. Only the title truncates.
 

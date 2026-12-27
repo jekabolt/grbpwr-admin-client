@@ -229,12 +229,12 @@ const { outputFiles } = await build({
       const compact=innerWidth<768;
       return <CadWorkbenchStudioRailsV1 reviewOperations={<span/>} workspaceHeader={{
           compact,mode:'Pattern',
-          document:<PlacementActions part="file" fileTitle={'Shirt'.repeat(60)+' · M'}
+          document:<PlacementActions desktop={!compact} part="file" fileTitle={'Shirt'.repeat(60)+' · M'}
             file={[{label:'Open',run:()=>window.fileAction='open'}]}/>,
           modes:<div className="flex shrink-0 gap-1" role="group">
             <Button variant="main" size="xs">Pattern Making</Button><Button variant="secondary" size="xs">Finishing</Button>
           </div>,
-          history:<PlacementActions part="history" undo={noop} redo={noop} file={[]}/>,
+          history:<PlacementActions desktop={!compact} part="history" undo={noop} redo={noop} file={[]}/>,
           actions:<Button size="xs" variant="secondary">Export</Button>,
         }}
         hideMannequinControls reviewOnly shellProps={{desktop:null,mannequin:null,operationsPanel:null,workspaceControlsAtBottom:true,fixedWorkspaceControls:true,rulerInCanvasTools:true}}
@@ -962,7 +962,7 @@ for (const engine of [webkit, chromium]) {
           const row = await studioHeader.locator('button').evaluateAll((buttons) =>
             buttons.map((button) => {
               const { x, right, y, height } = button.getBoundingClientRect();
-              return [x, right, y, height, button.textContent];
+              return [x, right, y, height, button.textContent || button.ariaLabel];
             }),
           );
           assert.deepEqual(row.map((r) => r[4]), [
@@ -971,7 +971,14 @@ for (const engine of [webkit, chromium]) {
           assert.ok(row.every((r) => r[2] === row[0][2] && r[3] === (hasTouch ? 44 : 32)), JSON.stringify(row));
           assert.ok(Math.abs(row[1][0] - row[0][1] - 4) < 0.1);
           assert.ok(Math.abs(row[2][0] - row[1][1] - 4) < 0.1);
-          for (const i of [3, 8]) assert.ok(Math.abs(row[i][0] - row[i - 1][1] - 25) < 0.1);
+          assert.ok(Math.abs(row[8][0] - row[7][1] - 25) < 0.1);
+          assert.ok(row[3][0] >= row[2][1] + 11 && row[5][0] >= row[4][1] + 11);
+          if (width >= 1200) assert.ok(Math.abs((row[3][0] + row[4][1]) / 2 - width / 2) < 1);
+          for (const name of ['Undo', 'Redo']) {
+            const control = studioHeader.getByRole('button', { name, exact: true });
+            assert.equal(await control.locator('[data-glyph=' + name.toLowerCase() + ']').count(), 1);
+            assert.equal(await control.innerText(), '');
+          }
           assert.equal((await studioHeader.boundingBox()).height, row[0][3] + 9);
         }
         assert.equal(await file.textContent(), title);

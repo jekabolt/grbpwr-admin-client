@@ -16622,6 +16622,9 @@ function ShirtWorkbench({
   const documentTitle = techCardEntry
     ? `${techCardEntry.cardName} · ${techCardEntry.slotLabel}`
     : `${designName} · ${fixture.projection.sizeToken}`;
+  const modeClass = compactCommands
+    ? undefined
+    : 'border-b-2 border-transparent px-2 hover:bg-pageBg aria-pressed:border-textColor aria-pressed:font-bold disabled:opacity-40';
   const documentStatus = (
     <>
       {serverState === 'saved' && (
@@ -17955,9 +17958,10 @@ function ShirtWorkbench({
               <Button
                 type='button'
                 size='xs'
-                variant={!finishing ? 'main' : 'secondary'}
+                variant={!compactCommands ? 'simpleReverse' : !finishing ? 'main' : 'secondary'}
                 aria-pressed={!finishing}
                 disabled={toolUnavailable}
+                className={modeClass}
                 aria-label='Pattern Making'
                 onClick={() => setWorkspace(false)}
               >
@@ -17966,9 +17970,10 @@ function ShirtWorkbench({
               <Button
                 type='button'
                 size='xs'
-                variant={finishing ? 'main' : 'secondary'}
+                variant={!compactCommands ? 'simpleReverse' : finishing ? 'main' : 'secondary'}
                 aria-pressed={finishing}
                 disabled={toolUnavailable}
+                className={modeClass}
                 aria-label='Finishing'
                 onClick={() => setWorkspace(true)}
               >
@@ -17980,6 +17985,7 @@ function ShirtWorkbench({
             <>
               <CadWorkbenchFittingActionsV1
                 part='file'
+                desktop={!compactCommands}
                 fileTitle={documentTitle}
                 fileAction={compactCommands && (
                   <>
@@ -18090,6 +18096,7 @@ function ShirtWorkbench({
           history: (
             <CadWorkbenchFittingActionsV1
               part='history'
+              desktop={!compactCommands}
               file={[]}
               undo={canStep(-1) ? () => stepHistory(-1) : undefined}
               redo={canStep(1) ? () => stepHistory(1) : undefined}
