@@ -269,7 +269,7 @@ export function WaistbandFields({
             <Input
               type='range'
               aria-label='Puckers'
-              className='w-full accent-textColor'
+              className='w-full'
               min={0}
               max={100}
               value={value.puckers ?? 50}

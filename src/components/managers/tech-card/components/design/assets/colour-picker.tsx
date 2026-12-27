@@ -313,7 +313,7 @@ export function ColourPicker({
             value={Math.round(hsv.h)}
             disabled={disabled}
             data-colour-hue
-            className='h-3.5 w-full cursor-pointer appearance-none border border-textColor'
+            className='w-full border border-textColor'
             style={{
               background: 'linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)',
             }}

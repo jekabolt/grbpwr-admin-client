@@ -980,7 +980,7 @@ function Ramp({
       onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
         onChange(valueAt(Number(e.target.value)))
       }
-      className='h-3.5 min-w-0 flex-1 cursor-pointer accent-textColor disabled:cursor-default'
+      className='min-w-0 flex-1'
     />
   );
 }

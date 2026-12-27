@@ -199,6 +199,14 @@ const { outputFiles } = await build({
         /></div>:typeof mode==='number'?<Photos key={mode} count={mode}/>:
         ['csv','block-draft','busy-dialog'].includes(mode)?<DialogCase key={mode} mode={mode}/>:
         mode==='note'?<NoteCase/>:
+        mode==='ranges'?<div className='grid gap-1 p-stack' data-ranges="">
+          <Input type="range" min={0} max={100} defaultValue={50} aria-label="Width" className='w-full'/>
+          <div className="bg-textColor p-stack">
+            <Input type="range" min={0} max={100} defaultValue={50} aria-label="Exposure" className='w-full text-bgColor'/>
+            <Input type="range" min={0} max={100} defaultValue={50} aria-label="Brush" className='h-40 w-8 [@media(pointer:coarse)]:w-11 text-bgColor [direction:rtl] [writing-mode:vertical-lr]'/>
+          </div>
+          <Input type="range" disabled aria-label="Disabled"/>
+        </div>:
         mode==='busy'?<div>
           <div data-loading=""><Loader/></div>
           <Progress value={52}/>
@@ -462,6 +470,33 @@ for (const engine of [webkit, chromium]) {
         await rows.nth(1).waitFor();
         assert.equal(await rows.first().locator('th').count(), 2);
         assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
+        await p.evaluate(() => window.show('ranges'));
+        const range = p.getByRole('slider', { name: 'Width' });
+        await range.waitFor();
+        const rangeSizes = await p.getByRole('slider').evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const style = getComputedStyle(node);
+            return [node.offsetWidth, node.offsetHeight, style.appearance, style.color];
+          }),
+        );
+        assert.equal(rangeSizes.length, 4);
+        for (const [w, h, appearance] of rangeSizes) {
+          assert.equal(appearance, 'none');
+          assert.ok(Math.min(w, h) >= (hasTouch ? 44 : 32));
+        }
+        assert.notEqual(rangeSizes[0][3], rangeSizes[1][3]);
+        await range.focus();
+        await p.keyboard.press('ArrowRight');
+        assert.equal(await range.inputValue(), '51');
+        const brush = p.getByRole('slider', { name: 'Brush' });
+        for (const control of [range, brush]) {
+          const box = await control.boundingBox();
+          const x = box.x + box.width * (control === range ? 0.8 : 0.5);
+          const y = box.y + box.height * (control === range ? 0.5 : 0.2);
+          if (hasTouch) await p.touchscreen.tap(x, y);
+          else await p.mouse.click(x, y);
+          assert.ok(Number(await control.inputValue()) > 65, control.toString());
+        }
         await p.evaluate(() => window.show('busy'));
         const region = p.locator('[data-loading]');
         await region.waitFor();

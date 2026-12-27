@@ -816,6 +816,44 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
   }
 }
 
+/* Keep native range interaction. Separate the browser selectors because an
+   unknown pseudo-element invalidates a combined selector. */
+:root {
+  --range-thumb-size: calc(var(--spacing) * 3.5);
+}
+.ui-range::-webkit-slider-runnable-track {
+  block-size: 2px;
+  background: var(--range-track, currentColor);
+}
+.ui-range::-moz-range-track {
+  block-size: 2px;
+  background: var(--range-track, currentColor);
+}
+.ui-range::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--range-thumb-size);
+  height: var(--range-thumb-size);
+  margin-block-start: calc((2px - var(--range-thumb-size)) / 2);
+  border: 1px solid currentColor;
+  border-radius: 0;
+  background: var(--range-thumb, currentColor);
+}
+.ui-range::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--range-thumb-size);
+  height: var(--range-thumb-size);
+  border: 1px solid currentColor;
+  border-radius: 0;
+  background: var(--range-thumb, currentColor);
+}
+.ui-range:disabled,
+.ui-range[data-colour-hue] {
+  --range-thumb: var(--color-bgColor);
+}
+.ui-range[data-colour-hue] {
+  --range-track: transparent;
+}
+
 /* Use real layout space. Overlaid hit rectangles intercept neighbouring canvas gestures.
    Keep the touch floor above local compact utility classes, even in a wide split view. */
 @layer components {

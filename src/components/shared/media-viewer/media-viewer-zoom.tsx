@@ -926,8 +926,8 @@ export function AdjustRange({
       onChange={(e) => onChange(Number(e.target.value))}
       onDoubleClick={() => onChange(0)}
       className={cn(
-        'min-w-0 flex-1 cursor-pointer accent-bgColor',
-        big ? 'h-11' : 'h-6',
+        'min-w-0 flex-1 text-bgColor',
+        big ? 'h-11' : 'h-8',
         'disabled:cursor-default disabled:opacity-40',
       )}
     />

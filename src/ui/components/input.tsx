@@ -54,7 +54,10 @@ function Input({ type = 'text', inputMode, className, name, ref, ...props }: Inp
           'block appearance-none select-text placeholder:text-borderColor',
         ],
         type === 'radio' && 'accent-textColor',
-        type === 'range' && 'accent-textColor [@media(pointer:coarse)]:min-h-11',
+        type === 'range' && [
+          FIELD_HEIGHT,
+          'ui-range block cursor-pointer appearance-none border-0 bg-transparent p-0 text-textColor disabled:cursor-not-allowed disabled:text-borderColor',
+        ],
         className,
       )}
       {...props}

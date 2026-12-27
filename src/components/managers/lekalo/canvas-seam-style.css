@@ -127,7 +127,6 @@
 }
 
 .seam-walk-slider {
-  --walk-thumb-size: 14px;
   position: relative;
   flex: 1;
   min-width: 7rem;
@@ -138,46 +137,14 @@
 }
 
 .seam-walk-slider input {
-  display: block;
+  --range-track: var(--color-labelColor);
   width: 100%;
-  height: 18px;
-  margin: 0;
-  appearance: none;
-  background: transparent;
-  cursor: pointer;
-}
-
-.seam-walk-slider input::-webkit-slider-runnable-track {
-  height: 2px;
-  background: var(--color-labelColor);
-}
-
-.seam-walk-slider input::-moz-range-track {
-  height: 2px;
-  background: var(--color-labelColor);
-}
-
-.seam-walk-slider input::-webkit-slider-thumb {
-  appearance: none;
-  width: var(--walk-thumb-size);
-  height: var(--walk-thumb-size);
-  margin-top: -6px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--color-textColor);
-}
-
-.seam-walk-slider input::-moz-range-thumb {
-  width: var(--walk-thumb-size);
-  height: var(--walk-thumb-size);
-  border: 0;
-  border-radius: 50%;
-  background: var(--color-textColor);
 }
 
 .seam-walk-ticks {
   position: absolute;
-  inset: 13px calc(var(--walk-thumb-size) / 2) 0;
+  inset: auto calc(var(--range-thumb-size) / 2) 0;
+  height: 25px;
   pointer-events: none;
 }
 
