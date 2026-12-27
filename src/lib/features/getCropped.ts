@@ -1,7 +1,7 @@
 import { Area } from 'react-easy-crop';
 import { blockedRequest } from 'api/session';
 
-import { encodeWithinLimit } from './encode-within-limit';
+import { canvasHasAlpha, encodeWithinLimit } from './encode-within-limit';
 import { mediaProxyHeaders, mediaProxyUrl } from './media-proxy';
 
 /** Where to fetch the pixels from, and whether that is the proxy (which may want auth headers). */
@@ -335,18 +335,4 @@ export default async function getCroppedImg(
     () => canvasHasAlpha(canvas),
     MAX_UPLOAD_IMAGE_BYTES,
   );
-}
-
-/** Any see-through pixel, judged on a small copy: a full read of a 27 Mpx canvas costs 100+ MB. */
-function canvasHasAlpha(canvas: HTMLCanvasElement): boolean {
-  const k = Math.min(1, 256 / Math.max(canvas.width, canvas.height));
-  const probe = document.createElement('canvas');
-  probe.width = Math.max(1, Math.round(canvas.width * k));
-  probe.height = Math.max(1, Math.round(canvas.height * k));
-  const ctx = probe.getContext('2d');
-  if (!ctx) return true;
-  ctx.drawImage(canvas, 0, 0, probe.width, probe.height);
-  const data = ctx.getImageData(0, 0, probe.width, probe.height).data;
-  for (let i = 3; i < data.length; i += 4) if (data[i] < 255) return true;
-  return false;
 }

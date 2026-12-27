@@ -38,6 +38,17 @@ const { outputFiles } = await build({
     }
     import {WorkspaceMenu} from 'components/shell/workspace-menu';
     function TestWorkspaceMenu(){return <WorkspaceMenu onLogOut={()=>{}} onSearch={()=>{}}/>}
+    function TestChips(){
+      const hit=k=>()=>window.chipHits=(window.chipHits||'')+k;
+      return <form data-chips className="flex flex-col items-start gap-1" onClick={hit('p')} onSubmit={e=>{e.preventDefault();hit('s')()}}>
+        <Chip onRemove={hit('a')}>Azure</Chip>
+        <Chip onClick={hit('b')} onRemove={hit('c')} selected pressed>Blue</Chip>
+        <Chip onRemove={hit('d')} disabled>Disabled</Chip>
+        <fieldset disabled><Chip onClick={hit('e')} onRemove={hit('f')}>Frozen</Chip></fieldset>
+        <Chip onRemove={hit('g')}><span>{'Ш'.repeat(140)}</span></Chip>
+        <Chip nonForm onClick={hit('h')}>View</Chip>
+      </form>;
+    }
     import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
     import {FormProvider,useForm} from 'react-hook-form';
     import {EntryPage} from 'components/public-site/entry-page';
@@ -524,6 +535,7 @@ const { outputFiles } = await build({
         mode==='entity'?<TestEntity/>:
         mode==='task-tiles'?<TestTiles/>:
         mode==='small-nav'?<TestWorkspaceMenu/>:
+        mode==='removable'?<TestChips/>:
         mode==='date-fields'?<div data-date-fields className="flex flex-col items-start gap-2">
           <DueField label="due" canWrite onChange={noop}/>
           <DueField label="start" row canWrite onChange={noop}/>
@@ -2716,6 +2728,28 @@ for (const engine of [webkit, chromium]) {
       assert.equal(await p.evaluate(() => window.saves), 1);
       await activate(close);
       await modal.waitFor({ state: 'hidden' });
+      {
+        await p.evaluate(()=>{window.chipHits='';window.show('removable')});
+        const chipForm = p.locator('[data-chips]');
+        await chipForm.waitFor();
+        const removes = chipForm.locator('[aria-label="remove"]');
+        const hitReport = await chipForm.evaluate(el=>[document.documentElement.scrollWidth-innerWidth,el.querySelectorAll('button [role=button],button button').length,...Array.from(el.querySelectorAll('[aria-label=remove]'),n=>[n.tagName,n.offsetWidth,n.offsetHeight,n.tabIndex,n.matches(':disabled')])]);
+        console.log('removals',JSON.stringify(hitReport));
+        assert.ok(hitReport[0]<=0);assert.equal(hitReport[1],0);
+        assert.equal(await removes.count(),5);
+        for (const [i,row] of hitReport.slice(2).entries()){
+          assert.deepEqual(row,['BUTTON',hasTouch?44:32,hasTouch?44:32,0,i===2||i===3]);
+        }
+        await removes.nth(0).focus();await p.keyboard.press('Enter');
+        await p.keyboard.press(engine===webkit?'Alt+Tab':'Tab');assert.equal(await chipForm.getByRole('button',{name:'Blue'}).evaluate(el=>document.activeElement===el),true);
+        await p.keyboard.press(engine===webkit?'Alt+Tab':'Tab');assert.equal(await removes.nth(1).evaluate(el=>document.activeElement===el),true);
+        await p.keyboard.press('Space');await p.waitForTimeout(120);
+        assert.equal(await p.evaluate(()=>window.chipHits),'ac');
+        await activate(removes.nth(0));await activate(removes.nth(1));assert.equal(await p.evaluate(()=>window.chipHits),'acac');
+        await activate(chipForm.getByText('Blue'));assert.equal(await p.evaluate(()=>window.chipHits),'acacbp');
+        await activate(removes.last());assert.equal(await p.evaluate(()=>window.chipHits),'acacbpg');
+        await chipForm.getByText('View').press('Enter');assert.equal(await p.evaluate(()=>window.chipHits),'acacbpgh');
+      }
       if (width === 320) {
         await p.addStyleTag({path:'src/components/shell/workspace-menu.css'});
         await p.evaluate(()=>window.show('small-nav'));

@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { cva, VariantProps } from 'class-variance-authority';
 
 import { cn } from 'lib/utility';
@@ -85,7 +86,7 @@ export function Chip({
   quiet,
   ...props
 }: Props) {
-  const interactive = !!onClick || !!onRemove;
+  const interactive = !!onClick;
   const asSpan = !interactive || nonForm;
   const Component = asSpan ? 'span' : 'button';
   // `nonForm` управляет ролью, фокусом и клавиатурой сам — эти четыре пропа он у вызывающего
@@ -112,50 +113,70 @@ export function Chip({
           className: disabled ? 'cursor-not-allowed' : 'cursor-pointer',
         }
       : {};
+  const skin = quiet
+    ? cn(
+        'inline-flex items-center gap-1 px-1.5 py-px transition-colors',
+        HEADER_TEXT,
+        selected ? 'text-textColor' : 'text-labelColor underline hover:text-textColor',
+        tone === 'error' && 'text-error',
+        tone === 'attention' && 'text-warning',
+        'disabled:cursor-not-allowed disabled:text-borderColor',
+        nonForm && disabled && 'text-borderColor',
+      )
+    : chipVariants({ selected, tone, dashed });
+  const action = cn(
+    spanRole.className,
+    interactive && CHIP_PRESS,
+    interactive && tone === 'error' && 'press:border-error press:bg-error',
+    interactive && tone === 'attention' && 'press:border-warning press:bg-warning',
+  );
+  const target = interactive && !nonForm ? { type: 'button' as const, disabled, onClick } : {};
+  const labelId = useId();
+  if (onRemove) {
+    // Separate focus stops. A label with no action stays plain text, and removing
+    // must never press the adjacent action or submit the surrounding form.
+    return (
+      <span
+        title={props.title ?? (typeof children === 'string' ? children : undefined)}
+        className={cn(skin, className, 'max-w-full min-w-0 gap-0 select-none p-0')}
+      >
+        <Component
+          {...props}
+          {...spanRole}
+          {...target}
+          aria-pressed={pressed}
+          className={cn(
+            'inline-flex flex-1 items-center px-2 text-left',
+            interactive ? action : 'min-w-0',
+            !quiet && '-my-px',
+          )}
+        >
+          <span id={labelId} className='min-w-0 overflow-hidden text-ellipsis'>
+            {children}
+          </span>
+        </Component>
+        <Close
+          aria-label='remove'
+          aria-describedby={labelId}
+          disabled={disabled}
+          onClick={(event) => {
+            event.stopPropagation();
+            onRemove();
+          }}
+          className={cn(!quiet && '-my-px', selected && !quiet && 'text-bgColor')}
+        />
+      </span>
+    );
+  }
   return (
     <Component
       {...props}
       {...spanRole}
-      {...(interactive && !nonForm ? { type: 'button' as const, disabled, onClick } : {})}
+      {...target}
       aria-pressed={pressed}
-      /* twMerge over the WHOLE string: a tone's colour must beat the `selected` branch's
-         (`text-labelColor` → `text-warning`), and the compiled CSS order is not a contract. */
-      className={cn(
-        quiet
-          ? cn(
-              'inline-flex items-center gap-1 px-1.5 py-px transition-colors',
-              HEADER_TEXT,
-              selected ? 'text-textColor' : 'text-labelColor underline hover:text-textColor',
-              tone === 'error' && 'text-error',
-              tone === 'attention' && 'text-warning',
-              'disabled:cursor-not-allowed disabled:text-borderColor',
-              nonForm && disabled && 'text-borderColor',
-            )
-          : chipVariants({ selected, tone, dashed }),
-        spanRole.className,
-        interactive && CHIP_PRESS,
-        interactive && tone === 'error' && 'press:border-error press:bg-error',
-        interactive && tone === 'attention' && 'press:border-warning press:bg-warning',
-        className,
-      )}
+      className={cn(skin, action, className)}
     >
       {children}
-      {/* Задизейбленный чип не удаляется. Настоящей `<button disabled>` это давал браузер; в
-          span-варианте гейт приходится ставить руками, иначе ✕ остаётся живым на выключенном
-          чипе. */}
-      {onRemove && !(nonForm && disabled) && (
-        <Close
-          asChild
-          size='sm'
-          tabIndex={-1}
-          aria-label='remove'
-          onClick={(e: React.MouseEvent) => {
-            e.stopPropagation();
-            onRemove();
-          }}
-          className={cn('cursor-pointer', selected && !quiet && 'text-bgColor')}
-        />
-      )}
     </Component>
   );
 }
