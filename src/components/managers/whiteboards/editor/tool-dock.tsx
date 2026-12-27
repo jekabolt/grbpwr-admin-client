@@ -131,6 +131,9 @@ const STAMP_NAMES: Record<string, string> = {
 const BAR = 'flex items-center gap-1 border border-borderColor bg-bgColor p-1';
 const TRAY = cn(
   BAR,
+  // At phone landscape heights both toolbars can leave less than one button
+  // above the tray. Let the menu cover this tray, keeping the main dock free.
+  'max-sm:[@media(max-height:26rem)]:[&>[data-toolbar-anchor]]:top-full',
   'absolute bottom-full left-1/2 mb-2 w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 flex-wrap justify-center',
 );
 const ICON_BUTTON = 'flex size-8 items-center justify-center p-0';
@@ -191,6 +194,7 @@ function CustomSwatch({ value, save }: { value: string; save: (hex: string) => v
     <GenericPopover
       anchorToToolbar
       title='Custom color'
+      className='w-max max-w-[calc(100vw-1rem)]'
       noTail
       triggerTooltip='Custom'
       triggerProps={{ asChild: true }}
