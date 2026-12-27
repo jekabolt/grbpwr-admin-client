@@ -48,7 +48,8 @@ import {
  * она чужая и живёт по правилам своего раздела.
  */
 /** The tile's × sits in its top-right corner, the same mark the task form puts on an attachment. */
-const REMOVE = 'absolute right-1 top-1 z-20 bg-textColor text-bgColor hover:no-underline';
+const REMOVE =
+  'absolute right-0 top-0 z-20 bg-textColor bg-clip-content text-bgColor hover:no-underline';
 
 /** A folder from the computer on its way into the library: its tile shows the rail. */
 export type FolderUpload = { key: string; name: string; progress: number };
@@ -271,7 +272,6 @@ export function AttachmentTiles({
               </Button>
               {onRemoveMedia && (
                 <Close
-                  size='sm'
                   aria-label={`remove media ${i + 1}`}
                   disabled={addDisabled}
                   onClick={() => onRemoveMedia(i)}
@@ -296,7 +296,6 @@ export function AttachmentTiles({
             />
             {onRemoveFile && f.id != null && (
               <Close
-                size='sm'
                 aria-label={`remove ${f.fileName ?? 'file'}`}
                 disabled={addDisabled}
                 onClick={() => onRemoveFile(f.id as number)}
@@ -330,7 +329,6 @@ export function AttachmentTiles({
                 )}
                 {onRemoveFolder && id > 0 && (
                   <Close
-                    size='sm'
                     aria-label={`remove ${f.name ?? 'folder'}`}
                     disabled={addDisabled}
                     onClick={() => onRemoveFolder(id)}

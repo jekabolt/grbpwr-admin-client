@@ -42,8 +42,7 @@ import { isBlocked } from '../utils/relations';
  */
 
 /** Keep 44px targets on touch screens, including landscape tablets. */
-export const TAP = 'min-h-11 shrink-0 sm:[@media(pointer:fine)]:min-h-0';
-const filterTap = 'min-h-11 shrink-0 sm:[@media(pointer:fine)]:min-h-8';
+export const TAP = 'ui-hit min-h-8 shrink-0';
 
 export interface TaskFilters {
   priority: TaskPriority | '';
@@ -446,7 +445,7 @@ export function FiltersBar({
           pressed
           aria-label={`project: ${projectLabel}`}
           onClick={onClearProject}
-          className={filterTap}
+          className={TAP}
         >
           project: {projectLabel}
         </Chip>
@@ -456,7 +455,7 @@ export function FiltersBar({
           selected={filters.mine}
           pressed={filters.mine}
           onClick={() => set({ mine: !filters.mine })}
-          className={filterTap}
+          className={TAP}
         >
           my tasks
         </Chip>
@@ -467,7 +466,7 @@ export function FiltersBar({
         className='w-84 max-w-[calc(100vw-1rem)] [&>div]:px-4 [&>div:last-child]:max-h-[calc(var(--radix-popper-available-height)-3rem)] [&>div:last-child]:py-4'
         triggerProps={{ 'aria-label': 'filters' }}
         openElement={
-          <Chip selected={inBox > 0} dashed={inBox === 0} className={filterTap}>
+          <Chip selected={inBox > 0} dashed={inBox === 0} className={TAP}>
             {inBox > 0 ? `filters ${inBox}` : '+ filter'}
           </Chip>
         }
@@ -487,7 +486,7 @@ export function FiltersBar({
           variant='underline'
           size='xs'
           onClick={onClear}
-          className={`ml-1 items-center text-labelColor hover:text-textColor ${filterTap}`}
+          className={`ml-1 items-center text-labelColor hover:text-textColor ${TAP}`}
         >
           clear
         </Button>

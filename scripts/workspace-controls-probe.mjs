@@ -31,6 +31,11 @@ const { outputFiles } = await build({
         }}/>
       </form>;
     }
+    import {AttachmentTiles} from 'components/managers/tasks/task-detail/attachment-tiles';
+    function TestTiles(){
+      const [ids,set]=useState(Array.from({length:12},(_,i)=>i+1));
+      return <div data-attachments style={{width:'100%'}}><AttachmentTiles taskId={3} annotations={[]} files={[]} media={ids.map(id=>({id}))} onOpenMedia={i=>window.seen=i} onRemoveMedia={i=>{window.removed=i;set(ids.filter((v,j)=>i!==j))}}/></div>;
+    }
     import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
     import {FormProvider,useForm} from 'react-hook-form';
     import {EntryPage} from 'components/public-site/entry-page';
@@ -515,6 +520,7 @@ const { outputFiles } = await build({
         mode==='long-comments'?<TaskComments taskId={1002}/>:
         mode==='comments'?<TaskComments taskId={1001}/>:
         mode==='entity'?<TestEntity/>:
+        mode==='task-tiles'?<TestTiles/>:
         mode==='date-fields'?<div data-date-fields className="flex flex-col items-start gap-2">
           <DueField label="due" canWrite onChange={noop}/>
           <DueField label="start" row canWrite onChange={noop}/>
@@ -2491,6 +2497,26 @@ for (const engine of [webkit, chromium]) {
       } else {
         assert.equal(peers[0].y, actions[0].y);
       }
+      await p.evaluate(() => window.show('task-tiles'));
+      const removals = p.getByRole('button', { name: /^remove media/ });
+      await removals.first().waitFor();
+      assert.equal(await removals.count(), 12);
+      const targetSize = hasTouch ? 44 : 32;
+      for (const index of [0, 1, 11]) {
+        const remove = removals.nth(index);
+        await remove.scrollIntoViewIfNeeded();
+        const hits = await remove.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const t = el.parentElement.getBoundingClientRect();
+          const inside = r.top >= t.top && r.right <= t.right && r.bottom <= t.bottom && r.left >= t.left;
+          return [r.width, r.height, inside, ...[r.left + 2, r.right - 2].flatMap(x =>
+            [r.top + 2, r.bottom - 2].map(y => el.contains(document.elementFromPoint(x, y))))];
+        });
+        assert.deepEqual(hits, [targetSize, targetSize, true, true, true, true, true]);
+      }
+      await activate(removals.nth(1));
+      await p.waitForFunction(() => window.removed === 1);
+      assert.equal(await removals.count(), 11);
       await p.evaluate(() => window.show('task-controls'));
       const linked = p.getByLabel('linked tasks', { exact: true });
       const arrow = p.getByLabel('move attachment 2 earlier');

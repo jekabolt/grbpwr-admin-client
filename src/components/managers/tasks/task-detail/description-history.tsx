@@ -116,7 +116,6 @@ export function DescriptionHistory({
               type='button'
               variant='underline'
               size='xs'
-              className='min-h-11 sm:[@media(pointer:fine)]:min-h-0'
               disabled={restoring}
               onClick={restore}
             >
