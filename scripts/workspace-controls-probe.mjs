@@ -63,6 +63,18 @@ const { outputFiles } = await build({
     }
     import {TaskComments} from 'components/managers/tasks/components/task-comments';
     import {TaskSearchField} from 'components/managers/tasks/components/task-search';
+    import {ViewSwitch} from 'ui';
+    function SwitchTest() {
+      const [value,setValue] = useState('a');
+      const [count,increment] = useState(0);
+      return <div data-changes={count} data-switch={value}>
+        <button style={{position:'absolute',inset:0}} onClick={()=>increment(c=>c+100)}>Behind</button>
+        <div style={{position:'relative',width:'fit-content',marginTop:value==='a'?0:170}}>
+          <ViewSwitch label="Moving panel" options={[{label:'Overview',value:'a'},{label:'Callouts',value:'b'}]}
+            value={value} onChange={v=>{increment(c=>c+1);setValue(v)}}/>
+        </div>
+      </div>
+    }
     import {ImageCrop} from 'components/managers/whiteboards/editor/image-crop';
     function CropTest(){
       const [item,save]=useState({id:'i',kind:'image',imageSrc:mediaUrl,x:55,y:65,width:200,height:160,edits:0});
@@ -288,6 +300,7 @@ const { outputFiles } = await build({
           <div><Button variant="main" size="sm" loading loadingType="overlay">Apply</Button></div>
           <div style={{width:175}}><Tiles min={220}><Tile name="Board"/></Tiles></div>
         </div>:
+        mode==='moving-panel'?<SwitchTest/>:
         mode==='crop'?<CropTest/>:
         mode==='whiteboard'?<BoardControls/>:
         mode==='command-sizes'?<div className="p-stack">
@@ -488,6 +501,33 @@ for (const engine of [webkit, chromium]) {
       await activate(group.getByText('Mannequin', { exact: true }));
       await p.getByText('Edit pose', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
+      await p.evaluate(() => window.show('moving-panel'));
+      const callouts = p.getByRole('radio', { name: 'Callouts' });
+      const panelChanges = p.locator('[data-switch]');
+      await activate(callouts);
+      await p.waitForTimeout(100);
+      assert.equal(await panelChanges.getAttribute('data-switch'), 'b');
+      assert.equal(await panelChanges.getAttribute('data-changes'), '1');
+      await callouts.focus();
+      await p.keyboard.press('ArrowLeft');
+      assert.equal(await panelChanges.getAttribute('data-switch'), 'a');
+      assert.equal(await panelChanges.getAttribute('data-changes'), '2');
+      if (hasTouch) {
+        const pointer = {
+          pointerType: 'touch',
+          pointerId: 6,
+          isPrimary: true,
+          clientX: 10,
+          clientY: 20,
+        };
+        await callouts.dispatchEvent('pointerdown', pointer);
+        await callouts.dispatchEvent('pointermove', { ...pointer, clientY: 65 });
+        await callouts.dispatchEvent('pointerup', pointer);
+        await callouts.dispatchEvent('click', { detail: 1 });
+        assert.equal(await panelChanges.getAttribute('data-changes'), '2');
+        await activate(callouts);
+        assert.equal(await panelChanges.getAttribute('data-changes'), '3');
+      }
       await p.evaluate(() => window.show('crop'));
       const crop = p.locator('[data-crop-edits]');
       await crop.waitFor();
