@@ -162,6 +162,9 @@ export function PopoverContent({
         align='start'
         sideOffset={noTail ? 0 : 6}
         collisionPadding={8}
+        // A toolbar can scroll its trigger off screen while a panel is open.
+        // A panel without an arrow can move independently to keep its commands in view.
+        sticky={noTail ? 'always' : 'partial'}
         className={cn(
           'relative z-[var(--z-popover)] flex max-h-[var(--radix-popper-available-height)] w-[240px] flex-col border border-textColor bg-bgColor shadow-[var(--shadow-popover)]',
           className,

@@ -326,7 +326,7 @@ const { outputFiles } = await build({
     }
     import {RelatedTasks} from 'components/managers/tasks/components/related-tasks';
     import {moveItem} from 'components/managers/media/components/gallery-order';
-    import {Chip, VoiceRecorder} from 'ui';
+    import {Chip, ChipRow, GenericPopover, GroupLabel, VoiceRecorder} from 'ui';
     function Dictation({align}) {
       const [phase,setPhase] = useState('idle');
       return <VoiceRecorder phase={phase} align={align} seconds={3} readLevel={()=>0}
@@ -533,6 +533,21 @@ const { outputFiles } = await build({
         mode==='broken-preview'?<BrokenPreviewTest/>:
         mode==='translation'?<TranslationTest/>:
         mode==='grain'?<GrainTest/>:
+        mode==='moving-tool'?<div data-moving-tool className="flex overflow-x-auto">
+          <div className="shrink-0" style={{width:450}}/>
+          <GenericPopover noTail className="w-60" openElement="Cut">
+            <CutMenu onMode={noop}/>
+          </GenericPopover>
+        </div>:
+        mode==='sequence'?<div data-sequence style={{width:266}}>
+          <GroupLabel flush lead={<ChipRow>
+            <ViewSwitch quiet label="sequence view" value="list" onChange={noop}
+              options={[{label:'schematic',value:'schematic'},{label:'list',value:'list'}]}/>
+            <Chip nonForm quiet onClick={noop}>fullscreen ⤢</Chip>
+            <Chip nonForm quiet onClick={noop}>seams</Chip>
+            <Chip nonForm quiet onClick={noop}>print ⎙</Chip>
+          </ChipRow>}>sequence</GroupLabel>
+        </div>:
         mode==='tool-help'?<div data-tool-help className="grid w-64 gap-2 p-2">
           <DartMenu mode="edge" width={10} profile="straight" style="straight" onMode={noop} onStyle={noop} onWidth={noop} onProfile={noop}/>
           <SewMenu onMode={noop}/>
@@ -976,6 +991,51 @@ for (const engine of [webkit, chromium]) {
         await grain.click({ position: { x: 160, y: 100 }, modifiers: ['Shift'] });
         const saved = JSON.parse(await p.locator('output').getAttribute('data-saved'));
         assert.equal(saved[1].y, saved[0].y);
+      }
+      {
+        await p.evaluate(() => window.show('moving-tool'));
+        const bar = p.locator('[data-moving-tool]');
+        const trigger = bar.getByRole('button', { name: 'Cut' });
+        await trigger.waitFor();
+        await bar.evaluate(n => { n.style.width = '280px'; n.scrollLeft = n.scrollWidth; });
+        await activate(trigger);
+        const help = p.getByRole('button', { name: 'Help for Cut', exact: true });
+        await help.waitFor();
+        await bar.evaluate(n => { n.scrollLeft = 0; });
+        await p.waitForFunction(() => {
+          const menu = document.querySelector('[aria-label="Cut options"]');
+          const rect = menu?.closest('[data-radix-popper-content-wrapper]')?.getBoundingClientRect();
+          return rect && rect.left >= 7 && rect.right <= innerWidth - 7;
+        });
+        const cut = p.getByRole('group', {name:'Cut options'});
+        const inside = await cut.evaluate(n => {
+          const box = n.closest('[data-radix-popper-content-wrapper]').getBoundingClientRect();
+          return [box.left, box.right, innerWidth];
+        });
+        assert.ok(inside[0] >= 7 && inside[1] <= inside[2] - 7, JSON.stringify(inside));
+        await activate(help);
+        assert.equal(await help.getAttribute('aria-expanded'), 'true');
+        await p.keyboard.press('Escape');
+      }
+      {
+        await p.evaluate(() => window.show('sequence'));
+        const strip = p.locator('[data-sequence]');
+        await strip.waitFor();
+        const actions = strip.locator('[role=radio],[role=button]');
+        assert.equal(await actions.count(), 5);
+        for (const available of [266, 321, 470]) {
+          await strip.evaluate((node, px) => { node.style.width = px + 'px'; }, Math.min(available, width));
+          const metrics = await strip.evaluate(node => {
+            const frame = node.getBoundingClientRect();
+            const buttons = [...node.querySelectorAll('[role=radio],[role=button]')];
+            return buttons.map(button => {
+              const b = button.getBoundingClientRect();
+              return [b.width, b.height, b.left >= frame.left && b.right <= frame.right + 1,
+                button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))];
+            });
+          });
+          assert.ok(metrics.every(([w,h,inside,hit]) => w >= (hasTouch ? 44 : 24) && h >= (hasTouch ? 44 : 24) && inside && hit), JSON.stringify(metrics));
+        }
       }
       {
         await p.evaluate(() => window.show('tool-help'));
