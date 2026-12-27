@@ -230,7 +230,7 @@ const { outputFiles } = await build({
     import {BoardFind} from 'components/managers/whiteboards/editor/find';
     function FindTest({writable}){
       const [open,show]=useState(true);
-      const [items,set]=useState(Array.from({length:40},(_,i)=>({id:String(i),text:(i===39?'A'.repeat(155):'')+'Tag '+i,locked:i===2})));
+      const [items,set]=useState(Array.from({length:40},(_,i)=>({id:String(i),text:(i===39?'A'.repeat(155):'')+'Tag '+i+(i===37||i===38?'-'+'Z'.repeat(110)+'-V'+i:''),locked:i===2})));
       return <div data-find-sample data-replaced={items.filter(i=>i.text.includes('New')).length} className='relative h-dvh'>
         {open&&<BoardFind items={items} writable={writable} close={()=>show(false)} commit={rows=>{set(rows);return true}} reveal={o=>window.revealed=o.id}/>}
       </div>
@@ -1632,6 +1632,12 @@ for (const engine of [webkit, chromium]) {
         });
         assert.deepEqual(problems,[]);
         assert.ok((await last.textContent()).includes('…'));
+        for (const ending of ['-V37','-V38']) {
+          const result = panel.getByRole('button',{name:new RegExp(ending+'$')});
+          const suffix = result.locator('span').last();
+          assert.ok((await suffix.textContent()).endsWith(ending));
+          assert.ok(await suffix.evaluate(n => n.clientWidth >= n.scrollWidth));
+        }
         await last.scrollIntoViewIfNeeded();
         await dismiss.click({trial:true,timeout:2400});
         await replacement.fill('New');

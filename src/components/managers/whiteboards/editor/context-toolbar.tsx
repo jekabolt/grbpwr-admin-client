@@ -6,6 +6,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
+import { FileName } from 'components/managers/files/components/file-name';
 import { cn } from 'lib/utility';
 import {
   Button,
@@ -773,10 +774,11 @@ export function ContextToolbar({
           variant='secondary'
           size='sm'
           className={cn(BUTTON, 'max-w-40 px-2')}
+          aria-label={'DXF · ' + image.dxfSource.name}
           title={image.dxfSource.name}
           onClick={openDxf}
         >
-          <span className='truncate'>DXF · {image.dxfSource.name}</span>
+          <FileName name={'DXF · ' + image.dxfSource.name} />
         </Button>
         {image.dxfSource.rul && (
           <Button

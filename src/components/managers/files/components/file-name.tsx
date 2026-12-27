@@ -5,7 +5,11 @@ import { stemOf } from '../utils/format';
  * extension («lekalo-anya-compet….html») — the type is read from the name, not from a badge.
  */
 export function FileName({ name }: { name: string }) {
-  const stem = stemOf(name);
+  return <NameWithSuffix name={name} stem={stemOf(name)} />;
+}
+
+/** Keep the end of similar names visible while the middle gives way. */
+export function NameWithSuffix({ name, stem = name }: { name: string; stem?: string }) {
   // Keep the distinguishing suffix of export batches (e.g. …-012.dxf).
   // Count code points so that the split cannot cut a surrogate pair in half.
   const letters = Array.from(stem);

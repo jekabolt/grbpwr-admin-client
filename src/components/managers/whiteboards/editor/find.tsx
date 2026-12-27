@@ -1,5 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { useRef, useState, type ChangeEvent } from 'react';
+import { NameWithSuffix } from 'components/managers/files/components/file-name';
 import { Button, Input, PopoverContent, Text } from 'ui';
 import { adjustMarks } from '../model/text';
 import type { BoardObject } from '../model/objects';
@@ -101,6 +102,8 @@ export function BoardFind({
         {hits.map((o) => (
           <Button
             key={o.id}
+            title={o.text}
+            aria-label={o.locked ? o.text + ' · Locked' : o.text}
             variant='surface'
             onClick={() => {
               reveal(o);
@@ -108,8 +111,8 @@ export function BoardFind({
             }}
             className='flex min-h-8 w-full items-center gap-2 px-2 py-1 text-left hover:bg-pageBg'
           >
-            <span className='line-clamp-2 min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]'>
-              {preview(o.text)}
+            <span className='min-w-0 flex-1'>
+              <NameWithSuffix name={preview(o.text).replace(/\s+/g, ' ')} />
             </span>
             {o.locked && (
               <Text component='span' variant='label' size='micro'>
