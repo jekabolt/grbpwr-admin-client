@@ -1,5 +1,7 @@
+import { MODEL_OPEN_REFERENCE_FULL_BODY_POSE_LIMITS_V4 } from 'lib/cloth/body/model-open-reference-full-body-pose-contract-v4';
+import { FinishNumberSetting } from './finish-number-setting';
 import { useState, type ReactNode } from 'react';
-import { GenericPopover, Button, Select, ToggleSwitch } from 'ui';
+import { GenericPopover, Button, Select, ToggleSwitch, Text } from 'ui';
 import type { MeasurementSurfaceWorkbenchAppearanceV1 } from 'components/managers/lekalo/vendor/components/shared/measurement-watertight-surface-v1-stage';
 
 const environments = [
@@ -219,5 +221,63 @@ export function ShirtMannequinSettingsMenu({
         />
       </div>
     </GenericPopover>
+  );
+}
+
+export function MannequinPoseToolbar({
+  value,
+  onChange,
+  onReset,
+  onFinish,
+}: {
+  value: number;
+  onChange: (degrees: number) => void;
+  onReset: () => void;
+  onFinish: (save: boolean) => void;
+}) {
+  const { min, max, step } = MODEL_OPEN_REFERENCE_FULL_BODY_POSE_LIMITS_V4.bodyTwistDegrees;
+  const [invalid, setInvalid] = useState(false);
+  const [reset, setReset] = useState(0);
+  return (
+    <div
+      role='toolbar'
+      aria-label='Mannequin pose'
+      className='absolute top-10 right-2 left-2 z-20 flex flex-wrap items-center gap-2 border border-borderColor bg-bgColor p-2'
+    >
+      <Text component='span' size='micro' className='mr-auto font-bold'>
+        Edit pose
+      </Text>
+      <FinishNumberSetting
+        key={reset}
+        label='Torso twist'
+        value={value}
+        min={min}
+        max={max}
+        integer
+        stepButtons={{ name: 'torso-twist', step }}
+        onChange={onChange}
+        error={`Enter a whole number from ${min}° to ${max}°.`}
+        onInvalid={setInvalid}
+      />
+      <div className='ml-auto flex flex-wrap items-center justify-end gap-2'>
+        <Button
+          size='sm'
+          variant='underline'
+          onClick={() => {
+            setInvalid(false);
+            setReset((n) => n + 1);
+            onReset();
+          }}
+        >
+          Reset pose
+        </Button>
+        <Button size='sm' variant='underline' onClick={() => onFinish(false)}>
+          Cancel
+        </Button>
+        <Button size='sm' variant='main' disabled={invalid} onClick={() => onFinish(true)}>
+          Done
+        </Button>
+      </div>
+    </div>
   );
 }

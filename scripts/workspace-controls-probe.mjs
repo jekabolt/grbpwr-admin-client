@@ -101,6 +101,14 @@ const { outputFiles } = await build({
       <svg width="300" height="210">{entries.map(item=><PatternPomMark key={item.pom.id}
         {...item} layer="labels" unit={1} onSelect={()=>window.picked=item.pom.id} selected={false}/>)}</svg></>;
     }
+    import {MannequinPoseToolbar} from 'components/managers/lekalo/stage-settings';
+    function PoseTest(){
+      const [degrees,setDegrees]=useState(0);
+      window.poseValue=degrees;
+      return <div style={{position:'relative',width:'100%'}}><MannequinPoseToolbar
+        value={degrees} onChange={setDegrees} onReset={()=>setDegrees(0)}
+        onFinish={ok=>window.poseAction=[ok,degrees]}/></div>;
+    }
     function TranslationTest(){
       const form=useForm({defaultValues:{translations:[]}});
       return <FormProvider {...form}><form style={{padding:10}} data-translations onSubmit={e=>e.preventDefault()}>
@@ -384,7 +392,8 @@ const { outputFiles } = await build({
           <div style={{width:175}}><Tiles min={220}><Tile name="Board"/></Tiles></div>
         </div>:
         mode==='board-zoom'?<BoardZoomTest/>:
-        mode==='pom'?<PomTest/>:
+        mode==='pom-marks'?<PomTest/>:
+        mode==='pose-test'?<PoseTest/>:
         mode==='translation'?<TranslationTest/>:
         mode==='grain'?<GrainTest/>:
         mode==='rails'?<RailTest/>:
@@ -721,7 +730,7 @@ for (const engine of [webkit, chromium]) {
         const saved = JSON.parse(await p.locator('output').getAttribute('data-saved'));
         assert.equal(saved[1].y, saved[0].y);
       }
-      await p.evaluate(() => window.show('pom'));
+      await p.evaluate(() => window.show('pom-marks'));
       await p.waitForSelector('[data-pom-in-3d]');
       for (const edge of [[1,1],[99,1],[99,99],[1,99],[50,50]]) {
         const targets=await p.evaluate(async edge=>{
@@ -779,6 +788,54 @@ for (const engine of [webkit, chromium]) {
         });
       });
       assert.deepEqual(pomClose,[true,true]);
+      // Keep the synthetic mouse away from keyboard-only picker tests.
+      await p.mouse.move(width-1,899);
+
+      await p.evaluate(() => window.show('pose-test'));
+      const posePanel = p.getByRole('toolbar', { name: 'Mannequin pose' });
+      await posePanel.waitFor();
+      const poseInput = posePanel.getByLabel('Torso twist', {exact:true});
+      const poseDown = posePanel.getByLabel('Decrease Torso twist');
+      const poseUp = posePanel.getByLabel('Increase Torso twist');
+      const poseDone = posePanel.getByText('Done', {exact:true});
+      const poseReset = posePanel.getByText('Reset pose', {exact:true});
+      const poseCancel = posePanel.getByText('Cancel', {exact:true});
+      const poseResult = () => p.evaluate(()=>window.poseValue);
+      const poseBoxes=await posePanel.locator('input,button').evaluateAll(nodes=>nodes.map(b=>{
+        const r=b.getBoundingClientRect();
+        return [r.width,r.height,r.left,r.right,b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))];
+      }));
+      assert.equal(poseBoxes.length,6);
+      assert.ok(poseBoxes.every(([w,h,l,r,t])=>w>=checkSize && h===checkSize && l>=0 && r<=width && t), JSON.stringify(poseBoxes));
+      await activate(poseDown);
+      assert.equal(await poseInput.inputValue(),'-1');
+      await activate(poseUp);
+      assert.equal(await poseResult(),0);
+      await poseInput.fill('');
+      assert.ok(await poseDone.isDisabled());
+      await poseInput.pressSequentially('-12');
+      assert.equal(await poseInput.inputValue(),'-12');
+      assert.equal(await poseResult(),-12);
+      await poseInput.fill('-15');
+      assert.ok(await poseDown.isDisabled());
+      await poseInput.fill('15');
+      assert.ok(await poseUp.isDisabled());
+      for(const invalid of ['-16','16','2.1']){
+        await poseInput.fill(invalid);
+        assert.equal(await poseInput.getAttribute('aria-invalid'),'true');
+        assert.equal(await poseResult(),15);
+        assert.ok(await poseDone.isDisabled());
+        assert.ok(await posePanel.getByRole('alert').isVisible());
+        assert.ok(await posePanel.evaluate(b=>b.scrollWidth<=b.clientWidth));
+      }
+      await activate(poseReset);
+      assert.equal(await poseInput.inputValue(),'0');
+      assert.ok(await poseDone.isEnabled());
+      await activate(poseDown);
+      await activate(poseDone);
+      assert.deepEqual(await p.evaluate(()=>window.poseAction),[true,-1]);
+      await activate(poseCancel);
+      assert.deepEqual(await p.evaluate(()=>window.poseAction),[false,-1]);
 
       await p.evaluate(() => window.show('translation'));
       const translation = p.locator('[data-translations]');
@@ -1947,7 +2004,13 @@ for (const engine of [webkit, chromium]) {
           assert.ok((await people.first().boundingBox()).height >= 44);
         }
         await search.press('ArrowUp');
-        assert.ok(await p.getByRole('listbox').evaluate((el) => el.scrollTop > 0));
+        await p.waitForFunction(() => document.querySelector('[role="listbox"]')?.scrollTop > 0);
+        const rowInView = await people.last().evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const list = el.parentElement.getBoundingClientRect();
+          return r.top >= list.top && r.bottom <= list.bottom + 1;
+        });
+        assert.ok(rowInView);
         for (let i = 0; i < 10; i++) {
           await activate(people.nth(i));
           assert.ok((await picker.boundingBox()).width <= 240);

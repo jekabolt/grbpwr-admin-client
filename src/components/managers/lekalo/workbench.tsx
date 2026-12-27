@@ -94,7 +94,6 @@ import {
   parseModelMannequinPoseDocumentV2,
   type ModelMannequinPoseDocumentV2,
 } from 'lib/cloth/body/model-mannequin-pose-document-v2';
-import { MODEL_OPEN_REFERENCE_FULL_BODY_POSE_LIMITS_V4 } from 'lib/cloth/body/model-open-reference-full-body-pose-contract-v4';
 import {
   authoredQuadraticGrid,
   sampleAuthoredQuadratic,
@@ -748,6 +747,7 @@ import { ShirtCatalogPicker, estimateFabricPreset, useWorkspaceModels } from './
 import {
   defaultStageSettings,
   ShirtMannequinSettingsMenu,
+  MannequinPoseToolbar,
   ShirtStageSettingsMenu,
   shirtStageAppearance,
 } from './stage-settings';
@@ -999,7 +999,6 @@ function restoreMannequinPose(modelId: number) {
     return undefined;
   }
 }
-const torsoTwistLimits = MODEL_OPEN_REFERENCE_FULL_BODY_POSE_LIMITS_V4.bodyTwistDegrees;
 const fittingCameraPresets = new Map<string, MeasurementSurfaceViewPreset>([
   ['2', 'front'],
   ['3', 'left-front'],
@@ -22590,71 +22589,15 @@ function ShirtWorkbench({
                   reserveViewportHeight
                 />
                 {poseEditing && pose.binding && (
-                  <div
-                    role='toolbar'
-                    aria-label='Mannequin pose'
-                    className='[@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_input]:min-h-11 absolute top-10 left-2 right-2 z-20 flex flex-wrap items-center gap-2 border border-borderColor bg-bgColor p-2'
-                  >
-                    <Text component='span' size='micro' className='mr-auto font-bold'>
-                      Edit pose
-                    </Text>
-                    <label className='flex items-center gap-2 text-micro'>
-                      Torso twist
-                      <Input
-                        name='torso-twist'
-                        type='number'
-                        className='w-20'
-                        min={torsoTwistLimits.min}
-                        max={torsoTwistLimits.max}
-                        step={torsoTwistLimits.step}
-                        value={pose.binding.document.pose.bodyTwistDegrees}
-                        onChange={(event: ChangeEvent<HTMLInputElement>) => {
-                          const degrees = event.target.valueAsNumber;
-                          if (!Number.isFinite(degrees)) return;
-                          const binding = pose.binding;
-                          if (binding)
-                            binding.onDiscreteEdit({
-                              ...binding.document.pose,
-                              bodyTwistDegrees: Math.max(
-                                torsoTwistLimits.min,
-                                Math.min(
-                                  torsoTwistLimits.max,
-                                  torsoTwistLimits.min +
-                                    Math.round(
-                                      (degrees - torsoTwistLimits.min) / torsoTwistLimits.step,
-                                    ) *
-                                      torsoTwistLimits.step,
-                                ),
-                              ),
-                            });
-                        }}
-                      />
-                    </label>
-                    <Button
-                      type='button'
-                      size='xs'
-                      variant='underline'
-                      onClick={() => pose.binding?.onReset()}
-                    >
-                      Reset pose
-                    </Button>
-                    <Button
-                      type='button'
-                      size='xs'
-                      variant='underline'
-                      onClick={() => finishMannequinPose(false)}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      type='button'
-                      size='xs'
-                      variant='main'
-                      onClick={() => finishMannequinPose(true)}
-                    >
-                      Done
-                    </Button>
-                  </div>
+                  <MannequinPoseToolbar
+                    value={pose.binding.document.pose.bodyTwistDegrees}
+                    onChange={(bodyTwistDegrees) => {
+                      const binding = pose.binding;
+                      if (binding) binding.onDiscreteEdit({ ...binding.document.pose, bodyTwistDegrees });
+                    }}
+                    onReset={() => pose.binding?.onReset()}
+                    onFinish={finishMannequinPose}
+                  />
                 )}
                 {viewMode !== 'mannequin-only' && foldTool.preview && (
                   <div className='absolute bottom-12 left-2 z-30 w-64 max-w-[calc(100%-1rem)]'>
