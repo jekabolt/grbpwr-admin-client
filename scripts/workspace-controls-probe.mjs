@@ -36,6 +36,8 @@ const { outputFiles } = await build({
       const [ids,set]=useState(Array.from({length:12},(_,i)=>i+1));
       return <div data-attachments style={{width:'100%'}}><AttachmentTiles taskId={3} annotations={[]} files={[]} media={ids.map(id=>({id}))} onOpenMedia={i=>window.seen=i} onRemoveMedia={i=>{window.removed=i;set(ids.filter((v,j)=>i!==j))}}/></div>;
     }
+    import {WorkspaceMenu} from 'components/shell/workspace-menu';
+    function TestWorkspaceMenu(){return <WorkspaceMenu onLogOut={()=>{}} onSearch={()=>{}}/>}
     import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
     import {FormProvider,useForm} from 'react-hook-form';
     import {EntryPage} from 'components/public-site/entry-page';
@@ -521,6 +523,7 @@ const { outputFiles } = await build({
         mode==='comments'?<TaskComments taskId={1001}/>:
         mode==='entity'?<TestEntity/>:
         mode==='task-tiles'?<TestTiles/>:
+        mode==='small-nav'?<TestWorkspaceMenu/>:
         mode==='date-fields'?<div data-date-fields className="flex flex-col items-start gap-2">
           <DueField label="due" canWrite onChange={noop}/>
           <DueField label="start" row canWrite onChange={noop}/>
@@ -2692,6 +2695,26 @@ for (const engine of [webkit, chromium]) {
       assert.equal(await p.evaluate(() => window.saves), 1);
       await activate(close);
       await modal.waitFor({ state: 'hidden' });
+      if (width === 320) {
+        await p.addStyleTag({path:'src/components/shell/workspace-menu.css'});
+        await p.evaluate(()=>window.show('small-nav'));
+        const nav=p.locator('nav.workspace-menu');
+        await nav.locator('.workspace-toggle').tap();
+        await p.waitForTimeout(730);
+        for (const [w,h] of [[320,720],[740,320],[568,280],[690,240]]) {
+          await p.setViewportSize({width:w,height:h});
+          await p.waitForTimeout(580);
+          const misses=await nav.evaluate(el=>['.workspace-portrait','.workspace-name','.workspace-navigation .workspace-row','.workspace-toggle','.workspace-tools button'].filter(selector=>{
+            const n=el.querySelector(selector);
+            const r=n.getBoundingClientRect();
+            return r.width<44||r.height<44||[r.top+2,r.top+r.height/2,r.bottom-2].some(y=>!n.contains(document.elementFromPoint(r.left+r.width/2,y)));
+          }));
+          console.log('workspace',w,h,misses);
+          assert.deepEqual(misses, []);
+        }
+        await p.keyboard.press('Escape');
+        await p.setViewportSize({width,height:900});
+      }
       assert.deepEqual(errors, []);
       await p.close();
     }
