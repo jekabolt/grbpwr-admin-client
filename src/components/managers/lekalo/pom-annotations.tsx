@@ -57,6 +57,7 @@ export function layoutPatternPomMarks<T extends { pom: ShirtPom; points: readonl
   unit: number,
   selected?: string,
   bounds?: ViewBox,
+  text: MarkBox[] = [],
 ) {
   const size = targetSize();
   const occupied: MarkBox[] = [];
@@ -73,6 +74,7 @@ export function layoutPatternPomMarks<T extends { pom: ShirtPom; points: readonl
       const halfHeight = size / 2;
       const box = { x: base.x / unit, y: base.y / unit, halfWidth, halfHeight };
       const callout = isCalloutKey(entry.pom.id);
+      const ink = { halfWidth: badgeWidth(entry.pom.code) / 2, halfHeight: badgeSize / 2 };
       let fallback: ShirtPoint | undefined;
       let offset: ShirtPoint | undefined;
       // The final label in a dense view can fit between rows even if all
@@ -87,6 +89,7 @@ export function layoutPatternPomMarks<T extends { pom: ShirtPom; points: readonl
             (at.x - halfWidth) * unit < bounds.x || (at.x + halfWidth) * unit > bounds.x + bounds.w ||
             (at.y - halfHeight) * unit < bounds.y || (at.y + halfHeight) * unit > bounds.y + bounds.h
           )) continue;
+          if (!fits({ ...at, ...ink }, text)) continue;
           offset = candidate;
           break;
         }
@@ -102,6 +105,8 @@ type PieceMarks<T> = {
   pieceId: string;
   transform: { toDisplay: (point: ShirtPoint) => ShirtPoint; toSource: (point: ShirtPoint) => ShirtPoint };
   entries: readonly T[];
+  text?: (unit: number) => { at: ShirtPoint; label: string }[];
+  rotationDegrees?: number;
 };
 
 // Labels on neighbouring pieces can occupy the same pixels. Lay them out on
@@ -124,7 +129,22 @@ export function createSheetPomLayout<T extends { pom: ShirtPom; points: readonly
           pieceId, transform, entry, pom: entry.pom, points: entry.points.map(transform.toDisplay),
         })),
       );
-      for (const { pieceId, transform, entry, offset } of layoutPatternPomMarks(labels, unit, selected, bounds)) {
+      if (!labels.length) return [];
+      // Reserve visible text in sheet coordinates. Only the badge ink needs to
+      // clear it, while neighbouring interactive marks keep their full targets.
+      const text = pieces.flatMap(({ transform, text, rotationDegrees = 0 }) => {
+        const angle = rotationDegrees * Math.PI / 180;
+        const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle));
+        return (text?.(unit) ?? []).map(({ at, label }) => {
+          const point = transform.toDisplay(at);
+          const w = label.length * 3.75;
+          return {
+            x: point.x / unit, y: -point.y / unit,
+            halfWidth: w * c + 8 * s, halfHeight: w * s + 8 * c,
+          };
+        });
+      });
+      for (const { pieceId, transform, entry, offset } of layoutPatternPomMarks(labels, unit, selected, bounds, text)) {
         const origin = transform.toSource({ x: 0, y: 0 });
         const moved = transform.toSource({ x: offset.x, y: -offset.y });
         const group = byPiece.get(pieceId) ?? [];
