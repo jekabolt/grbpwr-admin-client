@@ -110,7 +110,7 @@ for (const engine of [webkit, chromium]) {
       for (const row of dims.dimensions)
         assert.ok(row[1] >= 44 && row[2] >= 44 && row[4] <= width && row[5], JSON.stringify(row));
       const y = (name) => dims.dimensions.find((r) => r[0] === name)[3];
-      assert.equal(y('zoom in'), y('zoom out'));
+      assert.equal(y('Zoom in'), y('Zoom out'));
       assert.equal(y('next page'), y('previous page'));
       console.log(
         engine.name(),

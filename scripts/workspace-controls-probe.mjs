@@ -64,12 +64,21 @@ const { outputFiles } = await build({
     import {TaskComments} from 'components/managers/tasks/components/task-comments';
     import {TaskSearchField} from 'components/managers/tasks/components/task-search';
     import {CopyToClipboard,ViewSwitch} from 'ui';
+    import {ZoomControl as BoardZoom} from 'components/managers/whiteboards/editor/zoom-control';
+    function BoardZoomTest(){
+      const [zoom,setZoom]=useState(1);
+      return <BoardZoom zoom={zoom} onStep={d=>setZoom(z=>z+d/4)} onReset={()=>setZoom(1)} onFit={()=>setZoom(0.5)}/>;
+    }
+    import {ViewerZoom} from 'components/shared/media-viewer/media-viewer-panels';
     function DisclosureCheck(){
+      const [scale, setScale]=useState(1);
       return <div style={{maxWidth:'280px'}}>
         <details><summary>Choose a line from the list</summary><p>Selectable instructions</p><input aria-label="sample"/></details>
         <details><summary className="flex items-center">Long label that should wrap to another line on small touch screens</summary>Information</details>
         <CopyToClipboard text={'Q'.repeat(90)}/>
         <CopyToClipboard text="single" iconOnly/>
+        <div className="bg-textColor text-bgColor"><ViewerZoom scale={scale} isZoomed={scale!==1} canZoomIn={scale<2} canZoomOut={scale>1}
+          onZoomIn={()=>setScale(n=>n+0.5)} onZoomOut={()=>setScale(n=>n-0.5)} onReset={()=>setScale(1)}/></div>
       </div>
     }
     function SwitchTest() {
@@ -309,6 +318,7 @@ const { outputFiles } = await build({
           <div><Button variant="main" size="sm" loading loadingType="overlay">Apply</Button></div>
           <div style={{width:175}}><Tiles min={220}><Tile name="Board"/></Tiles></div>
         </div>:
+        mode==='board-zoom'?<BoardZoomTest/>:
         mode==='disclosure'?<DisclosureCheck/>:
         mode==='moving-panel'?<SwitchTest/>:
         mode==='crop'?<CropTest/>:
@@ -546,6 +556,42 @@ for (const engine of [webkit, chromium]) {
       await p.keyboard.press('Space');
       await paragraph.waitFor();
       assert.equal(await p.getByLabel('sample').inputValue(), 'keep this');
+      const zoomIn = p.getByRole('button', { name: 'Zoom in' });
+      const zoomOut = p.getByRole('button', { name: 'Zoom out' });
+      const zoomReset = p.getByRole('button', { name: 'Reset zoom' });
+      for (const control of [zoomIn, zoomOut, zoomReset]) {
+        const rect = await control.boundingBox();
+        assert.equal(rect.height, checkSize);
+        assert.ok(rect.width >= checkSize);
+        assert.equal(await control.evaluate((el) => getComputedStyle(el).borderRadius), '0px');
+      }
+      assert.ok(await zoomOut.isDisabled());
+      assert.ok(await zoomReset.isDisabled());
+      await activate(zoomIn);
+      assert.equal(await zoomReset.textContent(), '150%');
+      await activate(zoomIn);
+      assert.ok(await zoomIn.isDisabled());
+      await activate(zoomOut);
+      assert.equal(await zoomReset.textContent(), '150%');
+      await activate(zoomReset);
+      assert.equal(await zoomReset.textContent(), '100%');
+      await p.evaluate(() => window.show('board-zoom'));
+      const boardZoom = p.getByRole('group', { name: 'Zoom', exact: true });
+      await boardZoom.waitFor();
+      const zoomButtons = await boardZoom.locator('button').evaluateAll((buttons) =>
+        buttons.map((b) => [b.offsetWidth, b.offsetHeight, getComputedStyle(b).borderRadius]),
+      );
+      assert.equal(zoomButtons.length, 4);
+      for (const [w, h, radius] of zoomButtons) {
+        assert.ok(w >= checkSize && h === checkSize && radius === '0px');
+      }
+      await activate(zoomOut);
+      await boardZoom.getByText('75%').waitFor();
+      await activate(zoomIn);
+      await boardZoom.getByText('100%').waitFor();
+      await activate(boardZoom.getByRole('button', { name: /fit/i }));
+      await activate(boardZoom.getByText('50%'));
+      await boardZoom.getByText('100%').waitFor();
       await p.evaluate(() => window.show('moving-panel'));
       const callouts = p.getByRole('radio', { name: 'Callouts' });
       const panelChanges = p.locator('[data-switch]');

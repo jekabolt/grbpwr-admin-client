@@ -13,6 +13,7 @@
 // nothing else, and it leaves the pick as it was. The order of the blocks is not a move: the LAYERS
 // window and a right click write it to the step at once, through the card's autosave.
 
+import { ZoomControls } from 'components/shared/zoom-controls';
 import * as Dialog from '@radix-ui/react-dialog';
 import { activeFoldRows } from 'lib/folds';
 import { resolveEdge } from 'lib/assembly-skeleton/union';
@@ -1472,27 +1473,10 @@ export function SeamPickerBody({
               </div>
             )}
             {drawn && (
-              <div className='absolute top-2 right-3 flex items-center gap-3' data-seam-zoom=''>
-                <Button
-                  type='button'
-                  variant='underline'
-                  size='xs'
-                  onClick={zoom.zoomOut}
-                  aria-label='zoom out'
-                >
-                  −
-                </Button>
-                <Button
-                  type='button'
-                  variant='underline'
-                  size='xs'
-                  onClick={zoom.zoomIn}
-                  aria-label='zoom in'
-                >
-                  +
-                </Button>
+              <div className='absolute top-2 right-3 flex items-center gap-1' data-seam-zoom=''>
+                <ZoomControls onZoomOut={zoom.zoomOut} onZoomIn={zoom.zoomIn} />
                 {(zoom.moved || frameStale) && (
-                  <Button type='button' variant='underline' size='xs' onClick={zoom.fit}>
+                  <Button type='button' variant='secondary' size='sm' onClick={zoom.fit}>
                     fit
                   </Button>
                 )}

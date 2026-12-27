@@ -38,7 +38,9 @@ import {
   ModeDock,
   ModeHeader,
   ViewerWord,
-  ZoomControls,
+  ViewerAction,
+  ICON_ACTION,
+  ViewerZoom,
   type AdjustKnob,
   type ViewerLayout,
 } from './media-viewer-panels';
@@ -298,57 +300,7 @@ function exportFileName(src: string, suffix: string): string {
   return `${stem}-${suffix}.png`;
 }
 
-/** A square icon button of the top bar: every mode, rotate and details are the same 28px. */
-const ICON_ACTION =
-  'flex size-7 sm:[@media(pointer:coarse)]:size-11 shrink-0 items-center justify-center p-0';
-
-/**
- * Кнопка тёмного хрома просмотрщика — и для собственных кнопок, и для тех, что владелец снимка
- * передаёт через `actions`.
- *
- * Светлый `Button` здесь не годится: у всех его вариантов ink-текст, и на чёрной сцене подпись
- * пропадает. Каждое место, где нужна кнопка поверх снимка, рисовало её своими классами —
- * четырьмя копиями одной строки.
- *
- * ДВЕ СТУПЕНИ ЛИНИЙ, как в светлой системе: `/40` — внешний контур контрола (роль `#ccc`),
- * `/20` — внутренняя линейка между строками панели (роль `#e6e6e6`).
- */
-export function ViewerAction({
-  children,
-  selected,
-  className,
-  ...props
-}: {
-  children: ReactNode;
-  /** Нажатое состояние: заливка выворачивается, как у выбранного чипа. */
-  selected?: boolean;
-  className?: string;
-} & React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  return (
-    <Button
-      variant='surface'
-      type='button'
-      {...props}
-      className={viewerActionClass(selected, className)}
-    >
-      {children}
-    </Button>
-  );
-}
-
-/**
- * The same skin for a trigger that is not this component (a Radix trigger is its own button — a
- * `ViewerAction` inside it would nest one button in another).
- */
-export function viewerActionClass(selected?: boolean, className?: string) {
-  return cn(
-    'border px-2 py-1 text-micro uppercase leading-4 tracking-label transition-colors disabled:opacity-40',
-    selected
-      ? 'border-bgColor bg-bgColor text-textColor'
-      : 'border-bgColor/40 hover:bg-bgColor hover:text-textColor',
-    className,
-  );
-}
+export { ViewerAction, viewerActionClass } from './media-viewer-panels';
 
 /** Small controller so a gallery can open the viewer at a given index with one call. */
 export function useMediaViewer() {
@@ -1051,7 +1003,7 @@ export function MediaViewer({
             </span>
             {mode === 'callouts' && callouts?.nav}
             {stageLive && !mode && (
-              <ZoomControls
+              <ViewerZoom
                 scale={gestures.scale}
                 canZoomIn={gestures.canZoomIn}
                 canZoomOut={gestures.canZoomOut}
