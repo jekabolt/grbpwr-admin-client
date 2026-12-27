@@ -1,6 +1,6 @@
-import { useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useState, type ChangeEvent, type ReactNode } from 'react';
 
-import { Button, Input } from 'ui';
+import { Button, GenericPopover, Input } from 'ui';
 import { normaliseLink } from '../model/objects';
 
 // FigJam's "+" in the toolbar opens "More": objects that have no tool button of their own, plus
@@ -111,67 +111,65 @@ export function InsertMenu({
   ];
 
   return (
-    <span className='relative flex max-md:static'>
-      <Button
-        title='Widgets, stickers, templates and more'
-        aria-label='More'
-        aria-expanded={open}
-        disabled={!writable}
-        onClick={() => (open ? close() : setOpen(true))}
-        variant={open ? 'main' : 'secondary'}
-        size='sm'
-        className='flex size-8 items-center justify-center p-0'
-      >
-        <svg aria-hidden width='18' height='18' viewBox='0 0 16 16' stroke='currentColor'>
-          <path d='M8 2.5v11M2.5 8h11' strokeWidth='1.2' />
-        </svg>
-      </Button>
-      {open && (
-        <div
-          role='dialog'
+    <GenericPopover
+      anchorToToolbar
+      noTail
+      title='More'
+      open={open}
+      onOpenChange={(next) => (next ? setOpen(true) : close())}
+      triggerProps={{ asChild: true }}
+      className='w-72 max-w-[calc(100vw-1rem)]'
+      contentProps={{ side: 'top', align: 'end', sideOffset: 8, 'aria-label': 'More' }}
+      openElement={
+        <Button
+          title='More'
           aria-label='More'
-          className='absolute bottom-full right-0 z-10 mb-2 grid max-h-[60dvh] w-72 max-md:max-w-full gap-0.5 overflow-y-auto overscroll-contain max-md:left-0 max-md:mx-auto border border-textColor bg-bgColor p-1'
-          onKeyDown={(e: KeyboardEvent) => {
-            // Typing here must not reach the board's single-key shortcuts.
-            e.stopPropagation();
-            if (e.key === 'Escape') close();
-          }}
+          disabled={!writable}
+          variant={open ? 'main' : 'secondary'}
+          size='sm'
+          className='flex size-8 items-center justify-center p-0'
         >
-          {linking ? (
-            <form
-              className='grid gap-2 p-1.5'
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (href) done(() => link(href));
-              }}
-            >
-              <label className='grid gap-1 text-small text-textColor'>
-                Paste a link
-                <Input
-                  autoFocus
-                  name='board-link'
-                  placeholder='https://'
-                  value={address}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => setAddress(e.target.value)}
-                />
-              </label>
-              <Button type='submit' disabled={!href} variant='main' size='sm'>
-                Add link
-              </Button>
-            </form>
-          ) : (
-            entries.map((entry) => (
-              <Button key={entry.name} className={ROW} onClick={entry.run}>
-                <Tile>{entry.icon}</Tile>
-                <span className='grid'>
-                  <span className='text-small'>{entry.name}</span>
-                  <span className='text-micro text-labelColor'>{entry.hint}</span>
-                </span>
-              </Button>
-            ))
-          )}
-        </div>
-      )}
-    </span>
+          <svg aria-hidden width='18' height='18' viewBox='0 0 16 16' stroke='currentColor'>
+            <path d='M8 2.5v11M2.5 8h11' strokeWidth='1.2' />
+          </svg>
+        </Button>
+      }
+    >
+      <div className='grid gap-0.5'>
+        {linking ? (
+          <form
+            className='grid gap-2 p-1.5'
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (href) done(() => link(href));
+            }}
+          >
+            <label className='grid gap-1 text-small text-textColor'>
+              Paste a link
+              <Input
+                autoFocus
+                name='board-link'
+                placeholder='https://'
+                value={address}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => setAddress(e.target.value)}
+              />
+            </label>
+            <Button type='submit' disabled={!href} variant='main' size='sm'>
+              Add link
+            </Button>
+          </form>
+        ) : (
+          entries.map((entry) => (
+            <Button key={entry.name} className={ROW} onClick={entry.run}>
+              <Tile>{entry.icon}</Tile>
+              <span className='grid'>
+                <span className='text-small'>{entry.name}</span>
+                <span className='text-micro text-labelColor'>{entry.hint}</span>
+              </span>
+            </Button>
+          ))
+        )}
+      </div>
+    </GenericPopover>
   );
 }

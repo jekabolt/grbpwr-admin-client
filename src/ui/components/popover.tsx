@@ -33,6 +33,8 @@ type Props = {
   triggerTooltip?: string;
   className?: string;
   noTail?: boolean;
+  /** Position against the entire nearest positioned toolbar, including any wrapped rows. */
+  anchorToToolbar?: boolean;
   /** Controlled mode — omit for self-managed open state. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -48,6 +50,7 @@ export default function GenericPopover({
   triggerTooltip,
   className,
   noTail,
+  anchorToToolbar,
   open,
   onOpenChange,
 }: Props) {
@@ -74,6 +77,10 @@ export default function GenericPopover({
   return (
     <Popover.Root open={isOpen} onOpenChange={setOpen}>
       {triggerTooltip ? <Tooltip trigger={trigger}>{triggerTooltip}</Tooltip> : trigger}
+      {/* Register after the trigger so the toolbar wins on the initial mount. */}
+      {anchorToToolbar && (
+        <Popover.Anchor aria-hidden className='pointer-events-none absolute inset-0' />
+      )}
       <PopoverContent className={className} title={title} noTail={noTail} {...contentProps}>
         {children}
       </PopoverContent>
@@ -152,7 +159,7 @@ export function PopoverContent({
         sideOffset={noTail ? 0 : 6}
         collisionPadding={8}
         className={cn(
-          'relative z-[var(--z-popover)] flex w-[240px] flex-col border border-textColor bg-bgColor shadow-[var(--shadow-popover)]',
+          'relative z-[var(--z-popover)] flex max-h-[var(--radix-popper-available-height)] w-[240px] flex-col border border-textColor bg-bgColor shadow-[var(--shadow-popover)]',
           className,
         )}
         {...contentProps}
