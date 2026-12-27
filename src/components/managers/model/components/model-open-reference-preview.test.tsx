@@ -245,9 +245,11 @@ function Harness({
   measurements,
   initialPosePreset,
   poseControls,
+  headerOwned,
   directPoseBindingV9,
 }: {
   gender?: common_GenderEnum;
+  headerOwned?: boolean;
   measurements: ModelFormData['measurements'];
   initialPosePreset?: 'a-rest' | 'near-t' | 'relaxed-symmetric';
   poseControls?:
@@ -275,6 +277,11 @@ function Harness({
       <ModelOpenReferencePreview
         initialPosePreset={initialPosePreset}
         poseControls={poseControls}
+        headerStatusV9={
+          headerOwned
+            ? { editPose: false, onEditPoseChange: () => undefined, onChange: () => undefined }
+            : undefined
+        }
         directPoseBindingV9={directPoseBindingV9}
       />
     </Form>
@@ -591,6 +598,20 @@ describe('model open-reference preview', () => {
 
     const liveFormSource = readFileSync(new URL('./index.tsx', import.meta.url), 'utf8');
     expect(liveFormSource).toMatch(/<ModelOpenReferencePreview[\s\S]*poseControls='full-body-v9'/u);
+  });
+
+  it('reserves the mannequin viewport before the first automatic build', () => {
+    const initial = (headerOwned: boolean) =>
+      renderToStaticMarkup(
+        <Harness
+          gender='GENDER_ENUM_FEMALE'
+          measurements={VALID_MEASUREMENTS}
+          poseControls='full-body-v9'
+          headerOwned={headerOwned}
+        />,
+      );
+    expect(initial(false)).toContain('h-[62vh]');
+    expect(initial(true)).toContain('aspect-[6/5]');
   });
 
   it('renders a caller-owned non-neutral V9 document without a private persistence claim', () => {
