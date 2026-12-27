@@ -140,7 +140,9 @@ function SelectComponent({
       value={
         'value' in props && (props.value ?? '') === '' && offersEmptyOption
           ? EMPTY_SENTINEL
-          : props.value
+          : props.value == null
+            ? props.value
+            : String(props.value)
       }
       onValueChange={(value: string) => {
         const v = outward(value);
@@ -152,6 +154,10 @@ function SelectComponent({
     >
       <SelectTrigger
         placeholder={props.placeholder}
+        aria-label={props['aria-label'] ?? props.placeholder ?? name}
+        aria-labelledby={props['aria-labelledby']}
+        aria-describedby={props['aria-describedby']}
+        id={props.id}
         className={className}
         renderValue={renderValue}
         value={props.value}
@@ -228,19 +234,16 @@ export function SelectItem({ children, className, ref, ...props }: any) {
   return (
     <Select.Item
       className={cn(
-        'relative flex min-h-6 [@media(pointer:coarse)]:min-h-11 select-none items-center px-2.5 leading-none data-[disabled]:pointer-events-none data-[highlighted]:bg-[rgba(0,0,0,0.08)] data-[highlighted]:text-textColor data-[disabled]:opacity-30 data-[highlighted]:outline-none',
+        'relative flex min-h-8 [@media(pointer:coarse)]:min-h-11 select-none whitespace-normal [overflow-wrap:anywhere] items-center px-2.5 leading-none data-[disabled]:pointer-events-none data-[highlighted]:bg-[rgba(0,0,0,0.08)] data-[highlighted]:text-textColor data-[disabled]:opacity-30 data-[highlighted]:outline-none',
         className,
       )}
       {...props}
       ref={ref}
     >
-      {/* ⚠ `Text` РЕНДЕРИТ <p>, И ПОЭТОМУ ВЫСОТА ЗДЕСЬ `min-h`, А НЕ `h`. Ярлык-узел (образец шва
-          над названием) выше двадцати четырёх пикселей, и жёсткая высота срезала бы его молча.
-          На однострочном текстовом ярлыке `min-h-6` даёт ТУ ЖЕ коробку, что `h-6`: 12px строка с
-          `leading-none` в неё не упирается. И по той же причине узел-ярлык обязан состоять из
-          фразовых элементов (`span`, `svg`): `<div>` внутри `<p>` парсер закрыл бы абзацем. */}
       <Select.ItemText>
-        <Text variant='uppercase'>{children}</Text>
+        <Text variant='uppercase' component='span'>
+          {children}
+        </Text>
       </Select.ItemText>
     </Select.Item>
   );
@@ -259,7 +262,11 @@ export function SelectTrigger({
   readOnly,
   invalid,
   size,
-}: {
+  ...attrs
+}: Pick<
+  React.ComponentProps<typeof Select.Trigger>,
+  'aria-label' | 'aria-labelledby' | 'aria-describedby' | 'id'
+> & {
   children: React.ReactNode;
   placeholder: string;
   className?: string;
@@ -292,10 +299,13 @@ export function SelectTrigger({
       )}
       aria-invalid={invalid || undefined}
       aria-label={placeholder}
+      {...attrs}
     >
-      {displayValue ?? <Select.Value placeholder={placeholder} />}
+      <span className='min-w-0 flex-1 truncate [&_p]:truncate'>
+        {displayValue ?? <Select.Value placeholder={placeholder} />}
+      </span>
       <Select.Icon
-        className={cn('rotate-180 text-textColor', {
+        className={cn('shrink-0 rotate-180 text-textColor', {
           'rotate-0': isOpen,
         })}
       >
@@ -322,13 +332,16 @@ export function SelectContent({
   return (
     <Select.Portal>
       <Select.Content
-        className='z-[var(--z-popover)] w-full overflow-auto border border-borderColor bg-bgColor'
+        collisionPadding={8}
+        className='z-[var(--z-popover)] max-h-[var(--radix-select-content-available-height)] w-full max-w-[var(--radix-select-content-available-width)] overflow-hidden border border-borderColor bg-bgColor'
         position='popper'
         style={{
           width: getWidth(),
         }}
       >
-        <Select.Viewport className='max-h-[300px] bg-bgColor'>{children}</Select.Viewport>
+        <Select.Viewport className='max-h-[min(300px,var(--radix-select-content-available-height))] overscroll-contain bg-bgColor'>
+          {children}
+        </Select.Viewport>
       </Select.Content>
     </Select.Portal>
   );

@@ -100,7 +100,6 @@ export { Section, SectionStack } from './components/section';
 /** @primitive Dropdown pick from list */
 export { default as Select, SelectContent, SelectItem, SelectTrigger } from './components/select';
 /** @primitive Labelled radix select (legacy) */
-export { default as Selector } from './components/selector';
 /** @primitive Sticky left nav column */
 export { SideRail, SideRailGroup, SideRailItem, SideRailLayout } from './components/side-rail';
 /** @primitive Shape-keeping loading placeholders */

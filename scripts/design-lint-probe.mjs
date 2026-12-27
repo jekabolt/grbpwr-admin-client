@@ -45,7 +45,7 @@ tester.run('design/no-raw-control', design.rules['no-raw-control'], {
         { message: "Use Button from 'ui' instead of raw <button>." },
         { message: "Use CheckboxCommon from 'ui' instead of raw checkbox input." },
         { message: "Use ToggleSwitch from 'ui' instead of raw checkbox switch." },
-        { message: "Use Select, Selector, or Combobox from 'ui' instead of raw <select>." },
+        { message: "Use Select or Combobox from 'ui' instead of raw <select>." },
         { message: "Use Textarea from 'ui' instead of raw <textarea>." },
       ],
     },

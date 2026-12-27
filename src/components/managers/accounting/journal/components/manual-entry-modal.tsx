@@ -18,7 +18,7 @@ import {
   Close,
   ConfirmationModal,
   Input,
-  Selector,
+  Select,
   Text,
   Form,
   ComboField,
@@ -420,15 +420,14 @@ export function ManualEntryModal({ onClose, onCreated }: Props) {
                   supplier — required: a line posts to 2010 accounts payable
                 </Text>
                 <div className='flex flex-wrap items-center gap-3'>
-                  <Selector
-                    label='supplier'
-                    options={supplierOptions}
+                  <Select
+                    name='supplier'
+                    items={supplierOptions}
                     value={supplierId ? String(supplierId) : 'none'}
-                    onChange={(v: string) => {
+                    onValueChange={(v: string) => {
                       setSupplierId(v === 'none' ? undefined : Number(v));
                       setSupplierError(false);
                     }}
-                    compact
                   />
                   <Button variant='underline' onClick={() => setSupplierModalOpen(true)}>
                     <Text size='small'>+ new supplier</Text>

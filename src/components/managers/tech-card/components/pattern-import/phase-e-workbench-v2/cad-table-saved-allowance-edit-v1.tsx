@@ -5,7 +5,7 @@ import {
   type SavedFixedEndAuthorityV1,
 } from './saved-fixed-end-outline-authority-v1';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Button, CalloutBox, Selector } from 'ui';
+import { Button, CalloutBox, Select } from 'ui';
 import { readPatternImportDxfPhaseECardSessionV1 } from '../phase-e-workbench-card-session-v1';
 import {
   PATTERN_IMPORT_DXF_PHASE_E_CAD_COMMAND_COMPILED_REIMPORT_HANDOFF_V1,
@@ -285,13 +285,12 @@ export default function CadTableSavedAllowanceEditV1({
         <div className='flex flex-wrap items-center gap-2 px-2 py-1'>
           {modes.length > 1 && (
             <div role='group' aria-label='Allowance edit'>
-              <Selector
-                label='Allowance edit'
-                compact
+              <Select
+                name='Allowance edit'
                 disabled={preparing || session.cursor !== 0}
                 value={activeTool}
-                options={modes}
-                onChange={(value: string) => {
+                items={modes}
+                onValueChange={(value: string) => {
                   const selected = modes.find((mode) => mode.value === value);
                   if (selected) setActiveTool(selected.value);
                   setError('');
@@ -302,17 +301,16 @@ export default function CadTableSavedAllowanceEditV1({
           {activeTool === 'allowance-corner' && (
             <>
               <div role='group' aria-label='Sewing corner'>
-                <Selector
-                  label='Sewing corner'
-                  compact
+                <Select
+                  name='Sewing corner'
                   disabled={preparing || session.cursor !== 0}
                   value={cornerKey}
-                  onChange={(value: string) => {
+                  onValueChange={(value: string) => {
                     setCornerKey(value);
                     setVariant('square');
                     setError('');
                   }}
-                  options={[
+                  items={[
                     { value: 'select', label: 'Select sewing corner' },
                     ...cornerOptions.map(({ at, current }) => ({
                       value: `${at.x},${at.y}`,
@@ -323,16 +321,15 @@ export default function CadTableSavedAllowanceEditV1({
               </div>
               {corner && choice && (
                 <div role='group' aria-label='Corner treatment'>
-                  <Selector
-                    label='Corner treatment'
-                    compact
+                  <Select
+                    name='Corner treatment'
                     disabled={preparing || session.cursor !== 0}
                     value={choice.variant}
-                    onChange={(value: string) => {
+                    onValueChange={(value: string) => {
                       const selected = corner.choices.find((c) => c.variant === value);
                       if (selected) setVariant(selected.variant);
                     }}
-                    options={corner.choices.map((c) => ({
+                    items={corner.choices.map((c) => ({
                       value: c.variant,
                       label: cornerLabels[c.variant],
                     }))}

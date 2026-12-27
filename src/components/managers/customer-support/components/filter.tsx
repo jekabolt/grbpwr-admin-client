@@ -1,5 +1,5 @@
 import { common_SupportTicketPriority, common_SupportTicketStatus } from 'api/proto-http/admin';
-import { Input, Selector, Text } from 'ui';
+import { Input, Select, Text } from 'ui';
 import { PRIORITY_OPTIONS, STATUS_OPTIONS, TicketFilters } from './utils';
 
 interface FilterProps {
@@ -16,32 +16,30 @@ export function Filter({ filters, onFiltersChange, isLoading }: FilterProps) {
     <div className='flex flex-wrap gap-3 items-end'>
       <div className='flex flex-col gap-1'>
         <Text variant='inactive'>status</Text>
-        <Selector
-          label='Status'
-          options={statusOptions}
+        <Select
+          name='Status'
+          items={statusOptions}
           value={filters.status ?? 'all'}
-          onChange={(v: string) =>
+          onValueChange={(v: string) =>
             onFiltersChange({
               status: v === 'all' ? undefined : (v as common_SupportTicketStatus),
             })
           }
           disabled={isLoading}
-          compact
         />
       </div>
       <div className='flex flex-col gap-1'>
         <Text variant='inactive'>priority</Text>
-        <Selector
-          label='Priority'
-          options={priorityOptions}
+        <Select
+          name='Priority'
+          items={priorityOptions}
           value={filters.priority ?? 'all'}
-          onChange={(v: string) =>
+          onValueChange={(v: string) =>
             onFiltersChange({
               priority: v === 'all' ? undefined : (v as common_SupportTicketPriority),
             })
           }
           disabled={isLoading}
-          compact
         />
       </div>
       <div className='flex flex-col gap-1'>

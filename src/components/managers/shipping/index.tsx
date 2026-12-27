@@ -5,7 +5,7 @@ import { SECTION } from 'constants/routes';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { cn } from 'lib/utility';
 import { useMemo, useState } from 'react';
-import { Button, CopyToClipboard, Section, Selector, Text } from 'ui';
+import { Button, CopyToClipboard, Section, Select, Text } from 'ui';
 import { UpsertShipping } from './components/upsert-shipping';
 
 const currencyOptions = SELLING_CURRENCIES.map((c) => ({ value: c.value, label: c.label }));
@@ -107,12 +107,11 @@ export function Shipping() {
                   {col.label === 'Prices' ? (
                     <div className='flex items-center justify-center gap-3'>
                       <Text variant='uppercase'>{col.label}</Text>
-                      <Selector
-                        label=''
-                        options={currencyOptions}
+                      <Select
+                        name='currency'
+                        items={currencyOptions}
                         value={currency}
-                        onChange={setCurrency}
-                        compact
+                        onValueChange={setCurrency}
                       />
                     </div>
                   ) : (

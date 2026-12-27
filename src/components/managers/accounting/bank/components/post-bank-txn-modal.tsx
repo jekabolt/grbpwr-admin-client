@@ -2,7 +2,7 @@ import { AcctBankTxn } from 'api/proto-http/admin';
 import { notify } from 'lib/stores/store';
 import { useEffect, useMemo, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
-import { CalloutBox, ConfirmationModal, Form, ComboField, Input, Selector, Text } from 'ui';
+import { CalloutBox, ConfirmationModal, Form, ComboField, Input, Select, Text } from 'ui';
 import { extractLeadingCode } from '../../journal/components/schema';
 import { errorText, isRefused, reasonOf } from '../../utils/feedback';
 import { formatBase, isNegative } from '../../utils/format';
@@ -163,15 +163,14 @@ export function PostBankTxnModal({ txn, onClose }: { txn: AcctBankTxn; onClose: 
               <Text variant='inactive' size='small'>
                 supplier — required: 2010 payables are tracked per supplier
               </Text>
-              <Selector
-                label='supplier'
-                options={supplierOptions}
+              <Select
+                name='supplier'
+                items={supplierOptions}
                 value={supplierId ? String(supplierId) : 'none'}
-                onChange={(v: string) => {
+                onValueChange={(v: string) => {
                   setSupplierId(v === 'none' ? undefined : Number(v));
                   setSupplierError(false);
                 }}
-                compact
               />
               {supplierError ? (
                 <Text size='small' className='text-error'>

@@ -13,6 +13,8 @@ const { outputFiles } = await build({
     loader: 'tsx',
     contents: `
       import { createRoot } from 'react-dom/client';
+      import { useState } from 'react';
+      import { Select } from 'ui';
       import { MemoryRouter, useSearchParams } from 'react-router-dom';
       import Filter from 'components/managers/products-catalog/components/filter';
       import { Categories } from 'components/managers/products-catalog/components/categories';
@@ -26,10 +28,17 @@ const { outputFiles } = await build({
       };
       function Catalog() {
         const [params, set] = useSearchParams();
+        const [layer, setLayer] = useState(0);
         window.query = catalogQuery(params, 'USD');
         window.route = s => set(s);
         return <div className='flex min-w-0 flex-col items-start gap-gutter p-2'>
           <Filter /><Categories /><ActiveFilters />
+          <Select name='layer' aria-label='Contour layer' value={layer} onValueChange={setLayer}
+            items={[{value:0,label:'Layer 0'},{value:'',label:'Not picked'},
+              {value:'disabled',label:'Unavailable',disabled:true},
+              ...Array.from({length:36},(_,i)=>({value:i+1,label:'Layer '+(i+1)})),
+              {value:37,label:'Ш'.repeat(175)}]} />
+          <Select name='read-only' value='x' disabled items={[{value:'x',label:'Locked'}]} />
         </div>
       }
       createRoot(document.querySelector('#root')).render(<MemoryRouter initialEntries={['/products?status=hidden']}><Catalog /></MemoryRouter>);
@@ -100,6 +109,36 @@ for (const kind of [chromium, webkit]) {
       assert((await categories.first().boundingBox()).height >= (hasTouch ? 44 : 32));
       await categories.last().scrollIntoViewIfNeeded();
       await fullWidth();
+      const field = p.getByRole('combobox', { name: 'Contour layer' });
+      await expect(field).toHaveText(/Layer 0/i);
+      await expect(p.getByRole('combobox', { name: 'read-only' })).toBeDisabled();
+      const bounds = await field.boundingBox();
+      assert.equal(bounds.height, hasTouch ? 44 : 32);
+      const list = p.getByRole('listbox');
+      const option = (name) => p.getByRole('option', { name, exact: true });
+      await activate(field);
+      await expect(option(/^Unavailable$/i)).toBeDisabled();
+      await activate(option(/^Not picked$/i));
+      await expect(field).toHaveText(/Not picked/i);
+      await activate(field);
+      const final = option(/^Ш{175}$/i);
+      await final.scrollIntoViewIfNeeded();
+      const panel = await list.boundingBox();
+      assert(
+        panel.x >= 0 &&
+          panel.x + panel.width <= width &&
+          panel.y >= 0 &&
+          panel.y + panel.height <= height,
+      );
+      assert(await final.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      await activate(final);
+      await expect(field).toHaveText(/Ш{175}/i);
+      assert.equal((await field.boundingBox()).height, bounds.height);
+      assert.equal((await field.boundingBox()).width, bounds.width);
+      await fullWidth();
+      await activate(field);
+      await activate(option(/^Layer 0$/i));
+      await expect(field).toHaveText(/Layer 0/i);
       await open();
       await activate(action(/^clear all$/i));
       await expect(action(/^clear all$/i)).toBeDisabled();
@@ -108,6 +147,12 @@ for (const kind of [chromium, webkit]) {
       await expect.poll(async () => (await query()).from).toEqual('42');
       await activate(action(/^clear all$/i));
       await expect.poll(async () => (await query()).from).toEqual(undefined);
+      await activate(dlg.getByRole('combobox', { name: 'gender' }));
+      await activate(option(/^men$/i));
+      await expect.poll(async () => (await query()).gender).toEqual(['GENDER_ENUM_MALE']);
+      await activate(dlg.getByRole('combobox', { name: 'color' }));
+      await activate(option(/B · Black/i));
+      await expect.poll(async () => (await query()).colorCodes).toEqual(['B']);
       const sale = dlg.locator('label').getByText(/^sale$/i);
       await activate(sale);
       await expect.poll(async () => (await query()).onSale).toEqual(true);

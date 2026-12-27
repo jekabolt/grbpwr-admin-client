@@ -23,7 +23,7 @@ import { TOKEN_BLOCKS, TOKEN_COUNT, TokenEntry, visibleTokens } from './tokens';
 
 /**
  * /ui-kit — every primitive from 'ui', rendered by the primitive itself, one block each, `id` =
- * export name. Legacy exports (Selector, FieldsGroupContainer, Overlay, Loader, SegmentedField)
+ * export name. Legacy exports (FieldsGroupContainer, Overlay, Loader, SegmentedField)
  * are deliberately absent. Public and static: no fetch, no clock, no randomness, because
  * tests/ui-kit screenshots it and checks every barrel export has a block here.
  */

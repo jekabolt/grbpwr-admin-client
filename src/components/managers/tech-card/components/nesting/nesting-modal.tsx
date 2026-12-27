@@ -20,7 +20,6 @@ import {
   ConfirmationModal,
   Input,
   Pill,
-  Selector,
   Text,
   HeaderWarnings,
   type HeaderWarning,
@@ -4074,14 +4073,14 @@ export function NestingModal({
               <Text size='nano' variant='label' component='span'>
                 fabric
               </Text>
-              <Selector
-                label=''
+              <Select
+                name='fabric'
                 value={slotKey}
-                options={[
+                items={[
                   { value: '', label: 'not picked' },
                   ...fabricLines.map((b) => ({ value: b.lineKey, label: slotLabel(b) })),
                 ]}
-                onChange={(v: string | number) => chooseSource({ slotKey: String(v) })}
+                onValueChange={(v: string | number) => chooseSource({ slotKey: String(v) })}
               />
             </label>
           )}

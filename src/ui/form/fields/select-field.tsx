@@ -56,6 +56,7 @@ export default function SelectField({
               onAfterChange?.(next);
             }}
             items={items}
+            aria-label={label}
             {...field}
             value={valueAsNumber && field.value != null ? String(field.value) : field.value}
             {...props}

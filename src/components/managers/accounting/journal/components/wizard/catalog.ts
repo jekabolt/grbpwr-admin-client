@@ -13,7 +13,7 @@ import { parseDecimalNumber } from 'utils/decimal';
 //   the description;
 // - amounts are base-EUR strings (non-EUR belongs in manual (advanced) with FX) validated > 0;
 // - a supplier answer is stored as the numeric id under the field id, with the display name under
-//   `<id>Name` (the wizard sets both when the Selector changes);
+//   `<id>Name` (the wizard sets both when the Select changes);
 // - description = `[<scenario.id>] <title>` + appended what/memo, so entries stay searchable and
 //   traceable back to the case that produced them.
 

@@ -1,4 +1,4 @@
-import { Button, Input, Selector, Text } from 'ui';
+import { Button, Input, Select, Text } from 'ui';
 import { MembersFilters } from '../../utils/hooks';
 import { MEMBER_STATUS_OPTIONS, TIER_KEY_BY_CODE, TIER_OPTIONS } from '../../utils/tier-utils';
 
@@ -28,25 +28,23 @@ export function MembersFilter({
     <div className='flex flex-wrap gap-3 items-end'>
       <div className='flex flex-col gap-1'>
         <Text variant='inactive'>tier</Text>
-        <Selector
-          label='Tier'
-          options={tierOptions}
+        <Select
+          name='Tier'
+          items={tierOptions}
           value={filters.tier ?? 'all'}
-          onChange={(v: string) => onFiltersChange({ tier: v === 'all' ? undefined : v })}
+          onValueChange={(v: string) => onFiltersChange({ tier: v === 'all' ? undefined : v })}
           disabled={isLoading}
-          compact
         />
       </div>
 
       <div className='flex flex-col gap-1'>
         <Text variant='inactive'>status</Text>
-        <Selector
-          label='Status'
-          options={statusOptions}
+        <Select
+          name='Status'
+          items={statusOptions}
           value={filters.status ?? 'all'}
-          onChange={(v: string) => onFiltersChange({ status: v === 'all' ? undefined : v })}
+          onValueChange={(v: string) => onFiltersChange({ status: v === 'all' ? undefined : v })}
           disabled={isLoading}
-          compact
         />
       </div>
 

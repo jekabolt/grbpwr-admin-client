@@ -41,7 +41,7 @@ import type {
   PtMm,
 } from 'lib/pattern-import/types';
 import { num as dxfCoordinate } from 'lib/pattern-import/write/format';
-import { Button, Input, Selector } from 'ui';
+import { Button, Input, Select } from 'ui';
 
 import { SHEET_INK, SheetViewport, ptsAttr, vy } from '../sheet-viewport';
 import {
@@ -2846,14 +2846,13 @@ export function PatternImportDxfPhaseEDraftCadCanvasV1({
                     : activeToolInstruction)}
       </div>
       {activeTool === 'cut' && interactionEnabled && (
-        <Selector
-          label='Cut direction'
-          compact
+        <Select
+          name='Cut direction'
           value={cutDirection}
-          onChange={(v: string) =>
+          onValueChange={(v: string) =>
             setCutDirection(v === 'vertical' || v === 'horizontal' ? v : 'free')
           }
-          options={[
+          items={[
             { value: 'free', label: 'Free cut' },
             { value: 'vertical', label: 'Vertical cut' },
             { value: 'horizontal', label: 'Horizontal cut' },
@@ -2885,17 +2884,16 @@ export function PatternImportDxfPhaseEDraftCadCanvasV1({
       {activeTool === 'notch' && interactionEnabled ? (
         <div className='flex items-center gap-2 text-small' role='group' aria-label='Notch type'>
           Notch type
-          <Selector
-            label='Notch type'
-            compact
+          <Select
+            name='Notch type'
             value={notchKind}
-            onChange={(value: string) => {
+            onValueChange={(value: string) => {
               setNotchKind(
                 value === 'double' || value === 'triple' || value === 'v' ? value : 'single',
               );
               setInputError(null);
             }}
-            options={[
+            items={[
               { value: 'single', label: 'Single' },
               { value: 'double', label: 'Double' },
               { value: 'triple', label: 'Triple' },
@@ -2908,15 +2906,14 @@ export function PatternImportDxfPhaseEDraftCadCanvasV1({
         <div className='flex flex-wrap items-center gap-2 text-small'>
           <div className='flex items-center gap-2' role='group' aria-label='Mark type'>
             Mark type
-            <Selector
-              label='Mark type'
-              compact
+            <Select
+              name='Mark type'
               value={markKind}
-              onChange={(value: string) => {
+              onValueChange={(value: string) => {
                 setMarkKind(value === 'cross' || value === 'text' ? value : 'drill');
                 setInputError(null);
               }}
-              options={[
+              items={[
                 { value: 'drill', label: 'Drill' },
                 { value: 'cross', label: `Cross (${DRAFT_CAD_CROSS_MARK_HALF_SPAN_MM * 2} mm)` },
                 { value: 'text', label: 'Text' },
@@ -2993,14 +2990,13 @@ export function PatternImportDxfPhaseEDraftCadCanvasV1({
           {savedSetbacks && (
             <div className='grid gap-1 text-small' role='group' aria-label='Corner endpoint'>
               Corner endpoint
-              <Selector
-                label='Corner endpoint'
-                compact
+              <Select
+                name='Corner endpoint'
                 value={fixedCornerEnd}
-                onChange={(value: string) =>
+                onValueChange={(value: string) =>
                   chooseCornerEnd(value === 'start' || value === 'end' ? value : 'linked')
                 }
-                options={[
+                items={[
                   ...(savedSetbacks.start === savedSetbacks.end
                     ? [{ value: 'linked', label: 'Move both ends' }]
                     : []),
@@ -3077,12 +3073,11 @@ export function PatternImportDxfPhaseEDraftCadCanvasV1({
             {activeTool === 'edge-length' ? (
               <div className='grid gap-1 text-small' role='group' aria-label='Fixed endpoint'>
                 Fixed endpoint
-                <Selector
-                  label='Fixed endpoint'
-                  compact
+                <Select
+                  name='Fixed endpoint'
                   value={resizeFixed}
-                  onChange={(value: string) => setResizeFixed(value === 'end' ? 'end' : 'start')}
-                  options={[
+                  onValueChange={(value: string) => setResizeFixed(value === 'end' ? 'end' : 'start')}
+                  items={[
                     { value: 'start', label: 'Start' },
                     { value: 'end', label: 'End' },
                   ]}
@@ -3093,14 +3088,13 @@ export function PatternImportDxfPhaseEDraftCadCanvasV1({
             )}
             {activeTool === 'allowance-offset' && savedTurnAllowance && (
               <div role='group' aria-label='Allowance finish'>
-                <Selector
-                  label='Allowance finish'
-                  compact
+                <Select
+                  name='Allowance finish'
                   value={turnAllowance ?? 'offset-only'}
-                  onChange={(value: string) =>
+                  onValueChange={(value: string) =>
                     setTurnAllowance(isAuthoredTurnAllowanceVariant(value) ? value : undefined)
                   }
-                  options={[
+                  items={[
                     { value: 'offset-only', label: 'Offset only' },
                     { value: 'single-turn-hem', label: 'Single-turn hem' },
                     { value: 'cut-on-facing', label: 'Cut-on facing' },
