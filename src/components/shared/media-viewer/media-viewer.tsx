@@ -318,6 +318,8 @@ interface MediaViewerProps {
   index: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** A caller action can return focus to a different part of the owning screen. */
+  onCloseAutoFocus?: (event: Event) => void;
   onIndexChange: (index: number) => void;
   /**
    * Действия владельца над текущим кадром (кадрировать, удалить). Просмотрщик их не знает и не
@@ -475,6 +477,7 @@ export function MediaViewer({
   index,
   open,
   onOpenChange,
+  onCloseAutoFocus,
   onIndexChange,
   actions,
   tools,
@@ -938,6 +941,7 @@ export function MediaViewer({
       <Dialog.Portal>
         <Dialog.Overlay className='media-viewer-overlay fixed inset-0 z-[var(--z-modal)] bg-textColor' />
         <Dialog.Content
+          onCloseAutoFocus={onCloseAutoFocus}
           onKeyDown={handleKeyDown}
           // Esc inside a mode is `cancel`, not «close the viewer and lose the picture's place».
           onEscapeKeyDown={(e) => {

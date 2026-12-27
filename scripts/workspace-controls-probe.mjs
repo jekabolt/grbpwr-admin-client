@@ -109,6 +109,23 @@ const { outputFiles } = await build({
         value={degrees} onChange={setDegrees} onReset={()=>setDegrees(0)}
         onFinish={ok=>window.poseAction=[ok,degrees]}/></div>;
     }
+    import {useTaskMediaViewer} from 'components/managers/tasks/components/task-media-viewer';
+    import {Section} from 'ui';
+    function TaskViewerTest(){
+      const picture="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
+      const gallery=useTaskMediaViewer({
+        media:[{id:1,fullSize:picture}],
+        folderCount:1,
+        files:[...Array.from({length:12},(_,i)=>({id:i+2,url:picture,fileName:i+'.png'})),
+          ...Array.from({length:18},(_,i)=>({id:40+i,url:'drawing.dxf',fileName:i+'.dxf',contentType:'image/vnd.dxf'}))]
+      });
+      return <><Button onClick={()=>gallery.openFile(2)}>Open attachment</Button>
+        <div style={{height:1220}}/>
+        <Section id={gallery.sectionId} title="attachments · 32" defaultOpen={false} collapsible>
+          <div style={{height:1350}}/>
+          <div data-other-attachment=""><Button>First drawing</Button></div>
+        </Section>{gallery.node}</>;
+    }
     function TranslationTest(){
       const form=useForm({defaultValues:{translations:[]}});
       return <FormProvider {...form}><form style={{padding:10}} data-translations onSubmit={e=>e.preventDefault()}>
@@ -394,6 +411,7 @@ const { outputFiles } = await build({
         mode==='board-zoom'?<BoardZoomTest/>:
         mode==='pom-marks'?<PomTest/>:
         mode==='pose-test'?<PoseTest/>:
+        mode==='task-media'?<TaskViewerTest/>:
         mode==='translation'?<TranslationTest/>:
         mode==='grain'?<GrainTest/>:
         mode==='rails'?<RailTest/>:
@@ -837,6 +855,27 @@ for (const engine of [webkit, chromium]) {
       await activate(poseCancel);
       assert.deepEqual(await p.evaluate(()=>window.poseAction),[false,-1]);
 
+      await p.evaluate(() => window.show('task-media'));
+      const openMedia=p.getByText('Open attachment',{exact:true});
+      await activate(openMedia);
+      const mediaScreen=p.locator('[data-media-viewer]');
+      const otherFiles=mediaScreen.getByRole('button',{name:'Show other attachments (19)'});
+      await otherFiles.waitFor();
+      const mixedBox=await otherFiles.boundingBox();
+      assert.ok(mixedBox.height>=checkSize && mixedBox.x+mixedBox.width<=width);
+      const counter=mediaScreen.getByText('media 2 / 13',{exact:true}).filter({visible:true});
+      await counter.waitFor();
+      assert.ok(await counter.evaluate(n=>n.scrollWidth<=n.clientWidth));
+      await p.keyboard.press('Escape');
+      await mediaScreen.waitFor({state:'detached'});
+      assert.equal(await p.locator('[data-section-collapsed]').count(),1);
+      await activate(openMedia);
+      await activate(otherFiles);
+      await mediaScreen.waitFor({state:'detached'});
+      await p.waitForFunction(()=>document.activeElement?.textContent==='First drawing');
+      const firstDoc=await p.getByText('First drawing',{exact:true}).boundingBox();
+      assert.ok(firstDoc.y>=0 && firstDoc.y+firstDoc.height<=900);
+      await p.evaluate(()=>window.scrollTo(0,0));
       await p.evaluate(() => window.show('translation'));
       const translation = p.locator('[data-translations]');
       const description = translation.getByLabel('description *', { exact: true });

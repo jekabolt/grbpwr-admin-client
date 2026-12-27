@@ -283,20 +283,11 @@ export function AttachmentTiles({
         })}
 
         {files.map((f) => (
-          // ОДИН ПУТЬ, А НЕ ДВА — И ЭТО ОТКЛОНЁННЫЙ ПУТЬ, А НЕ ОТСУТСТВУЮЩИЙ.
-          //
-          // На холсте библиотеки плитка разделена надвое — кадр смотрит файл, подвал открывает
-          // карточку, — и вторую половину включает проп `onView`. Здесь он не передаётся, и это
-          // выбор, а не пробел: у человека С правом на файлы `openFile` ВСЕГДА ведёт в карточку,
-          // так что вторая половина дала бы ему настоящий второй путь — прямо к самому файлу.
-          // Совпадают жесты только у человека БЕЗ этого права: ему карточка недоступна, и
-          // плитка и так отдаёт файл по подписанной ссылке.
-          //
-          // Цена второй половины — ещё одна остановка табуляции на каждое вложение, а их на
-          // карточке задачи бывает десяток; выгода — путь, который у этих людей уже есть на
-          // холсте библиотеки. Обмен решён в пользу остановок. Если пойдут жалобы «клик по
-          // картинке открывает не картинку» — они отсюда, и лечатся передачей `onView`.
-          <div key={`f-${f.id}`} className='relative h-full min-w-0'>
+          <div
+            key={`f-${f.id}`}
+            className='relative h-full min-w-0'
+            data-other-attachment={viewerKindOf(f) ? undefined : ''}
+          >
             <FileTile
               file={f}
               onDetails={() => openFile(f)}
@@ -320,7 +311,7 @@ export function AttachmentTiles({
           const node = libraryFolders.byId.get(id);
           return (
             // The grid leaves the tab room above every row (as the library does): one top line.
-            <div key={`d-${id}`} className='h-full min-w-0'>
+            <div key={`d-${id}`} data-other-attachment='' className='h-full min-w-0'>
               <div className='relative h-full'>
                 {node ? (
                   <FolderTile
