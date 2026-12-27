@@ -1,4 +1,4 @@
-import { useSingleSubmit } from '../hooks/useSingleSubmit';
+import { clearSubmittedDraft, useSingleSubmit } from '../hooks/useSingleSubmit';
 import { renderFileTile } from 'components/managers/files/note/file-refs';
 import { MarkdownEditor } from 'components/shared/markdown-editor/markdown-editor';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
@@ -126,7 +126,7 @@ export function TaskComments({
     if (!text || add.isPending) return;
     try {
       await add.mutateAsync(text);
-      setBody('');
+      setBody(clearSubmittedDraft(body));
     } catch {
       /* snackbar shown by the mutation */
     }
@@ -182,25 +182,19 @@ export function TaskComments({
                     >
                       <PersonLabel handle={c.author} />
                     </Text>
-                    <span className='flex shrink-0 items-baseline gap-1.5'>
-                      <Text size='nano' variant='label' component='span'>
-                        {formatDistanceToNow(new Date(c.createdAt), { addSuffix: true })}
-                      </Text>
-                      {canDeleteComment(c, account?.username, isSuper) && (
-                        /* × как у остальных «убрать» в админке (владелец 17.12). Имя РАЗЛИЧИМОЕ: в ленте
-                         таких кнопок столько же, сколько реплик, и «delete» без адреса не находится
-                         ни читалкой с экрана, ни стендом. */
-                        <Close
-                          size='sm'
-                          aria-label={`delete comment ${c.id}`}
-                          disabled={del.isPending}
-                          onClick={() => setPendingDelete(c)}
-                        />
-                      )}
-                    </span>
+                    <Text size='nano' variant='label' component='span'>
+                      {formatDistanceToNow(new Date(c.createdAt), { addSuffix: true })}
+                    </Text>
                   </div>
                   <TaskText text={c.body} media={media} onOpen={onOpenMedia} />
                 </div>
+                {canDeleteComment(c, account?.username, isSuper) && (
+                  <Close
+                    aria-label={`delete comment ${c.id}`}
+                    disabled={del.isPending}
+                    onClick={() => setPendingDelete(c)}
+                  />
+                )}
               </div>
             ))
           )}

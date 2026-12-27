@@ -2012,6 +2012,21 @@ for (const engine of [webkit, chromium]) {
       await p.evaluate(() => window.show(2));
       const modes = p.locator('[aria-label="drawing tool"] [role=radio]');
       await modes.first().waitFor();
+      {
+        const remove=p.getByLabel('remove photo 1',{exact:true});
+        await remove.evaluate(n=>n.scrollIntoView({block:'center',inline:'nearest'}));
+        const hits=await remove.evaluate(n=>{
+          const rect=n.getBoundingClientRect(),photo=n.parentElement.querySelector('button');
+          const door=[...n.parentElement.parentElement.querySelectorAll('button')].find(e=>/^\+ photo$/i.test(e.textContent.trim()));
+          const a=photo.getBoundingClientRect();
+          let misses=0;
+          for(let x=0;x<rect.width;x++)for(let y=0;y<rect.height;y++)
+            if(!n.contains(document.elementFromPoint(rect.x+x+.5,rect.y+y+.5)))misses++;
+          return [rect.width,rect.height,misses,photo.contains(document.elementFromPoint(a.x+a.width/2,a.y+a.height/2)),a.width,a.height,door?.offsetWidth,door?.offsetHeight];
+        });
+        console.log('photo-controls',engine.name(),width,hits.join(','));
+        assert.deepEqual(hits,hasTouch?[44,44,0,true,72,96,72,96]:[32,32,0,true,64,80,64,80]);
+      }
       if (hasTouch) {
         const boxes = await p
           .locator('[data-edit-row] button,[aria-label="drawing tool"] [role=radio]')
@@ -2061,7 +2076,9 @@ for (const engine of [webkit, chromium]) {
         for (const [index, shape] of shapes.entries()) {
           if (index) await activate(modes.nth(index));
           assert.equal(await modes.nth(index).getAttribute('aria-checked'), 'true');
-          await touch('touchStart', pointAt(0.2, 0.2));
+          // Start the curve directly over the pin that was just moved.
+          const start=index===3?0.5:0.2;
+          await touch('touchStart', pointAt(start, start));
           if (index) {
             for (const [x, y] of [
               [0.27, 0.25],
@@ -2080,7 +2097,7 @@ for (const engine of [webkit, chromium]) {
           const mark = await p.evaluate(() => window.pendingMark);
           assert.equal(mark.mediaId, 1);
           assert.ok(
-            Math.abs(Number(mark.posX) - (index === 1 ? 0.25 : 0.2)) < 0.025,
+            Math.abs(Number(mark.posX) - (index === 1 ? 0.25 : start)) < 0.025,
             JSON.stringify(mark),
           );
           if (index === 1) assert.equal(mark.points.length, 1);
@@ -2378,6 +2395,14 @@ for (const engine of [webkit, chromium]) {
         assert.equal(await p.getByRole('link').count(), 28);
         assert.equal(await p.getByRole('button', { name: /^remove Same/ }).count(), 12);
         assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
+        for (const prefix of ['detach subtask ', 'remove Same', 'remove "']) {
+          const action=p.locator('button[aria-label^='+JSON.stringify(prefix)+']').first();
+          const rect=await action.evaluate(n=>{
+            const b=n.getBoundingClientRect(),card=n.closest('[role=link],li').getBoundingClientRect();
+            return [b.width,b.height,b.right<=card.right&&b.top>=card.top];
+          });
+          assert.deepEqual(rect,hasTouch?[44,44,true]:[32,32,true]);
+        }
         const labels = p.getByText(/^Same З+/);
         assert.equal(await labels.count(), 28);
         assert.ok(
@@ -2409,7 +2434,13 @@ for (const engine of [webkit, chromium]) {
         () => document.getElementById('comment-35').getBoundingClientRect().top < innerHeight,
       );
       assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
-      await activate(p.getByRole('button', { name: 'delete comment 35' }));
+      const removeLast=p.getByRole('button', { name: 'delete comment 35' });
+      const inside=await removeLast.evaluate(n=>{
+        const b=n.getBoundingClientRect(),row=n.closest('#comment-35').getBoundingClientRect();
+        return [b.width,b.height,b.top>=row.top&&b.right<=row.right&&b.bottom<=row.bottom];
+      });
+      assert.deepEqual(inside,hasTouch?[44,44,true]:[32,32,true]);
+      await activate(removeLast);
       const confirmation = p.getByRole('dialog');
       await confirmation.waitFor();
       const confirmationText = await confirmation.textContent();

@@ -4,7 +4,7 @@ import { agoWord } from 'components/home/model';
 import { personTag, usePeopleDirectory } from 'components/people/directory';
 import { cn } from 'lib/utility';
 import { useContext, useRef, useState } from 'react';
-import { Button, Chip, ClockIcon, EmptyCell, Glyph, Media, Pill, Text } from 'ui';
+import { Button, Chip, ClockIcon, Close, EmptyCell, Glyph, Media, Pill, Text } from 'ui';
 import { Task, TaskPriority, TaskRelation, TaskStatus } from '../api/types';
 import { useInboxByTask } from '../inbox/inbox-data';
 import { dueRelative, PRIORITY_LABEL, STATUS_LABEL, STATUSES } from '../utils/meta';
@@ -254,9 +254,7 @@ export function TaskCardBody({
               {t.title || 'untitled'}
             </Text>
             {slim.onRemove && (
-              <Button
-                type='button'
-                variant='default'
+              <Close
                 aria-label={slim.removeLabel}
                 onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
                 onKeyDown={(e: React.KeyboardEvent) => e.stopPropagation()}
@@ -264,10 +262,8 @@ export function TaskCardBody({
                   e.stopPropagation();
                   slim.onRemove?.();
                 }}
-                className='-my-3 -mr-3 flex size-11 shrink-0 items-center justify-center text-labelColor hover:text-textColor focus-visible:opacity-100 group-hover:opacity-100 sm:[@media(pointer:fine)]:-my-1 sm:[@media(pointer:fine)]:-mr-1.5 sm:[@media(pointer:fine)]:size-6 [@media(hover:hover)]:opacity-0'
-              >
-                <Glyph name='close' className='size-3' />
-              </Button>
+                className='-mt-2.5 -mr-2.5 text-labelColor hover:text-textColor focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0'
+              />
             )}
           </div>
           <div className='flex items-center justify-between gap-2'>

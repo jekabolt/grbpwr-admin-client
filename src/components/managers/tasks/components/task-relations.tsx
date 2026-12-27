@@ -1,4 +1,4 @@
-import { useSingleSubmit } from '../hooks/useSingleSubmit';
+import { clearSubmittedDraft, useSingleSubmit } from '../hooks/useSingleSubmit';
 import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { cn } from 'lib/utility';
@@ -110,9 +110,7 @@ function TaskRow({
           </Text>
         )}
       </div>
-      {onRemove && (
-        <Close size='sm' aria-label={removeLabel} disabled={removing} onClick={onRemove} />
-      )}
+      {onRemove && <Close aria-label={removeLabel} disabled={removing} onClick={onRemove} />}
     </div>
   );
 }
@@ -432,7 +430,7 @@ function TaskAddSlot({
     setBusy(true);
     try {
       await fn();
-      setDraft('');
+      setDraft(clearSubmittedDraft(draft));
       setActive(-1);
     } catch {
       /* snackbar shown by the mutation */

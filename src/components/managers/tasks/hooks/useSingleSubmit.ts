@@ -13,3 +13,8 @@ export function useSingleSubmit<Args extends unknown[]>(submit: (...args: Args) 
     }
   };
 }
+
+/** A slow response must not erase the next comment, checklist entry or search. */
+export function clearSubmittedDraft(submitted: string) {
+  return (current: string) => (current === submitted ? '' : current);
+}
