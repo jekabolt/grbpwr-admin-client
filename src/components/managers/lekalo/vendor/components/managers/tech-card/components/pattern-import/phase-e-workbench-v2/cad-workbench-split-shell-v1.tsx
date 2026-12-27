@@ -616,19 +616,20 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
     const dock = viewDockRef.current;
     const shell = shellRef.current;
     if (!shell) return;
-    if (viewSlot) {
-      shell.style.setProperty('--cad-dock', '8px');
-      return () => { shell.style.removeProperty('--cad-dock'); };
-    }
-    if (!dock) return;
+    if (!viewSlot && !dock) return;
+    // The SVG fit calculation also reads this value as a number of CSS pixels.
     const measure = () => {
-      const bottom = parseFloat(getComputedStyle(dock).bottom) || 0;
-      shell.style.setProperty('--cad-dock', `${Math.ceil(dock.getBoundingClientRect().height + bottom * 2)}px`);
+      const safe = parseFloat(getComputedStyle(shell).getPropertyValue('--editor-bottom')) || 0;
+      const clearance = viewSlot || !dock ? 8 : dock.getBoundingClientRect().height + 16;
+      shell.style.setProperty('--cad-dock', `${Math.ceil(clearance + safe)}px`);
     };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(dock);
+    observer.observe(shell);
+    if (dock) observer.observe(dock);
+    window.visualViewport?.addEventListener('resize', measure);
     return () => {
+      window.visualViewport?.removeEventListener('resize', measure);
       observer.disconnect();
       shell.style.removeProperty('--cad-dock');
     };

@@ -12,7 +12,7 @@ import type { SavedFullAssemblyTablePiecePlacementV1 } from 'components/managers
 type Geometry = SavedGenericObservedSourceGeometryV1;
 type Placement = DxfGarmentExplicitPiecePlacementV1;
 type Point = Placement['translationM'];
-type Tool = 'select' | 'move' | 'rotate';
+export type FittingTool = 'select' | 'move' | 'depth' | 'rotate';
 type Axis = 'x' | 'y' | 'z';
 type DraftSource = Readonly<{
   key: string;
@@ -31,12 +31,12 @@ export function fittingPlacementRotationDegreesV1({ rotationRowMajor: r }: Place
 
 export function setFittingPlacementAxisV1(
   piece: Placement,
-  tool: Exclude<Tool, 'select'>,
+  tool: Exclude<FittingTool, 'select'>,
   index: 0 | 1 | 2,
   value: number,
 ): Placement {
   if (!Number.isFinite(value)) return piece;
-  if (tool === 'move') {
+  if (tool !== 'rotate') {
     const next = [...piece.translationM] as [number, number, number];
     if (Math.abs(value - next[index] * 1000) < 0.0005) return piece;
     next[index] = value / 1000 || 0;
@@ -160,7 +160,7 @@ export function editCadWorkbenchFittingPlacementV1(
 }
 
 export function useCadWorkbenchFittingDraftV1(source: DraftSource | null, editable: boolean) {
-  const [tool, setTool] = useState<Tool>('select');
+  const [tool, setTool] = useState<FittingTool>('select');
   const [axis, setAxis] = useState<Axis>('y');
   const [selection, setSelection] = useState<{ key: string; pieceKey: string } | null>(null);
   const [history, setHistory] = useState<{
@@ -207,7 +207,7 @@ export function useCadWorkbenchFittingDraftV1(source: DraftSource | null, editab
     [updatePlacements],
   );
   const setExactAxis = useCallback(
-    (pieceId: string, mode: Exclude<Tool, 'select'>, index: 0 | 1 | 2, value: number) => {
+    (pieceId: string, mode: Exclude<FittingTool, 'select'>, index: 0 | 1 | 2, value: number) => {
       if (!current.current.editable) return;
       updatePlacements((_base, latest) => {
         const target = latest.find((piece) => piece.pieceId === pieceId);
@@ -240,9 +240,10 @@ export function useCadWorkbenchFittingDraftV1(source: DraftSource | null, editab
     const byId = new Map(placements.map((placement) => [placement.pieceId, placement]));
     return {
       revision: source.key,
-      tool: editable ? (tool === 'move' ? 'translate' : tool) : 'select',
+      tool: editable ? (tool === 'move' || tool === 'depth' ? 'translate' : tool) : 'select',
       dragPlane: 'view',
       physicalPlacement: {
+        depthDrag: tool === 'depth',
         rotationAxis: axis.toUpperCase() as Uppercase<Axis>,
         onEdit: editable ? change : undefined,
       },

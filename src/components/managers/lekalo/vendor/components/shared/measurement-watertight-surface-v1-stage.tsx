@@ -300,6 +300,7 @@ export interface MeasurementSurfacePatternPieceOverlayV1 {
   readonly dragPlane?: MeasurementSurfacePatternDragPlaneV1;
   readonly physicalPlacement?: Readonly<{
     rotationAxis: MeasurementSurfacePhysicalPlacementAxisV1;
+    depthDrag?: boolean;
     onEdit?: (edit: MeasurementSurfacePhysicalPlacementEditV1) => void;
   }>;
   readonly rotationGroup?: Readonly<{
@@ -3338,6 +3339,7 @@ export function MeasurementWatertightSurfaceV1Stage({
         patternPieceOverlay.revision,
         patternPieceOverlay.tool,
         patternPieceOverlay.physicalPlacement?.rotationAxis,
+        patternPieceOverlay.physicalPlacement?.depthDrag,
         patternPieceOverlay.translationGroup?.pieceKeys,
         patternPieceOverlay.rotationGroup?.pieceKeys,
         patternPieceOverlay.visibility,
@@ -5313,7 +5315,7 @@ export function MeasurementWatertightSurfaceV1Stage({
                   startClientY: event.clientY,
                   startOrientation: binding.content.quaternion.clone(),
                   depthDragUp:
-                    tool === 'translate' && dragPlane === 'view' && event.shiftKey
+                    tool === 'translate' && dragPlane === 'view' && (event.shiftKey || physical.depthDrag)
                       ? new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1)
                       : undefined,
                   degrees: 0,

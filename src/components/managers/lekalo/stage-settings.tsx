@@ -97,7 +97,7 @@ export function ShirtStageSettingsMenu({
   const triggerProps = { asChild: true };
   const above = { side: 'top' as const, align: 'end' as const, sideOffset: 6 };
   const label = (name: string) => (
-    <Button size='xs' variant='secondary' className='min-h-7 normal-case!'>
+    <Button size='xs' variant='secondary' className='text-control!'>
       {name}
     </Button>
   );
@@ -107,16 +107,17 @@ export function ShirtStageSettingsMenu({
         noTail
         triggerProps={triggerProps}
         contentProps={above}
+        className='w-44'
         openElement={label('Quality')}
       >
-        <div className='w-36' role='group' aria-label='View quality'>
+        <div className='grid w-full gap-0.5' role='group' aria-label='View quality'>
           {qualityOptions.map(({ value, label }) => (
             <Button
               key={value}
               type='button'
               size='xs'
-              variant={settings.quality === value ? 'main' : 'underline'}
-              className='w-full justify-start [@media(pointer:coarse)]:min-h-11'
+              variant={settings.quality === value ? 'main' : 'default'}
+              className='min-h-8 w-full px-2 text-left! text-control! aria-pressed:bg-textColor aria-pressed:text-bgColor hover:bg-pageBg'
               aria-pressed={settings.quality === value}
               onClick={() => update({ quality: value })}
             >
@@ -131,7 +132,7 @@ export function ShirtStageSettingsMenu({
         contentProps={above}
         openElement={label('Stage')}
       >
-        <div className='w-52 space-y-2'>
+        <div className='grid w-full gap-2'>
           <ToggleSwitch
             label='Background'
             checked={settings.showBackground}
@@ -187,21 +188,41 @@ export function ShirtMannequinSettingsMenu({
       noTail
       triggerProps={{ asChild: true }}
       contentProps={{ side: 'top', align: 'end', sideOffset: 6 }}
+      className='w-60 max-w-[calc(100vw-1rem)]'
       open={mannequinOpen}
       onOpenChange={setMannequinOpen}
       openElement={
-        <Button size='xs' variant={mannequinOpen ? 'main' : 'secondary'}>
+        <Button size='xs' variant={mannequinOpen ? 'main' : 'secondary'} className='text-control!'>
           Mannequin
         </Button>
       }
     >
-      <div className='w-48 space-y-2'>
-        {modelPicker}
+      <div className='grid w-full gap-2'>
+        {modelPicker && (
+          <div className='grid min-w-0 gap-1'>
+            <span className='text-micro text-labelColor'>Mannequin profile</span>
+            {modelPicker}
+          </div>
+        )}
+        <div className='grid min-w-0 gap-1'>
+          <span className='text-micro text-labelColor'>Body material</span>
+          <Select
+            name='body-material'
+            aria-label='Body material'
+            placeholder='Body material'
+            value={settings.bodyColor}
+            items={bodies}
+            onValueChange={(bodyColor) => update({ bodyColor })}
+          />
+        </div>
+        <div className='border-y border-hairline py-1'>
+          <ToggleSwitch label='Show body' checked={showBody} onCheckedChange={onShowBody} />
+        </div>
         <Button
           type='button'
-          size='xs'
+          size='sm'
           variant='secondary'
-          className='[@media(pointer:coarse)]:min-h-11'
+          className='w-full text-control!'
           disabled={!onEditPose}
           onClick={() => {
             setMannequinOpen(false);
@@ -210,15 +231,6 @@ export function ShirtMannequinSettingsMenu({
         >
           Edit pose
         </Button>
-        <ToggleSwitch label='Show body' checked={showBody} onCheckedChange={onShowBody} />
-        <Select
-          name='body-material'
-          aria-label='Body material'
-          placeholder='Body material'
-          value={settings.bodyColor}
-          items={bodies}
-          onValueChange={(bodyColor) => update({ bodyColor })}
-        />
       </div>
     </GenericPopover>
   );

@@ -1,11 +1,16 @@
 .workspace-veil {
-  background: rgb(0 0 0 / 14%);
-  opacity: 0;
+  /* Leave no fixed tint for Safari to sample when the menu is closed. */
+  background-color: transparent;
+  visibility: hidden;
   pointer-events: none;
-  transition: opacity 200ms ease;
+  transition:
+    background-color 200ms ease,
+    visibility 0s linear 200ms;
 }
 .workspace-veil[data-open='true'] {
-  opacity: 1;
+  background-color: rgb(0 0 0 / 14%);
+  visibility: visible;
+  transition-delay: 0s;
   pointer-events: auto;
   touch-action: none;
 }
@@ -17,7 +22,10 @@
   --travel: cubic-bezier(0.22, 1, 0.32, 1);
   --duration: 310ms;
   /* Leave room for the portrait, name and both profile links beside a short list. */
-  --expanded: min(max(268px, 68px + var(--rows) * var(--menu-row, 44px)), 100dvh - 16px);
+  --expanded: min(
+    max(268px, 68px + var(--rows) * var(--menu-row, 44px)),
+    100dvh - 16px - var(--editor-top, 0px) - var(--editor-bottom, 0px)
+  );
   height: 48px;
   transition: height var(--duration) var(--travel);
   -webkit-tap-highlight-color: transparent;

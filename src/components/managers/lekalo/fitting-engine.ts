@@ -12,13 +12,13 @@ type GpuBrowser = Pick<GPU, 'requestAdapter'>;
 export async function resolveFittingEngine(
   requested: ActiveFittingEngine,
   gpu: GpuBrowser | undefined = globalThis.navigator?.gpu,
-): Promise<Readonly<{ engine: ActiveFittingEngine; status: '' | 'fashioncraft fallback' }>> {
-  if (requested !== 'gpu') return { engine: requested, status: '' };
+): Promise<ActiveFittingEngine> {
+  if (requested !== 'gpu') return requested;
   try {
     const adapter = await gpu?.requestAdapter({ powerPreference: 'high-performance' });
-    if (adapter) return { engine: 'gpu', status: '' };
+    if (adapter) return 'gpu';
   } catch {
     // A blocked or failed adapter request is the same unavailable path as a missing adapter.
   }
-  return { engine: 'fashioncraft', status: 'fashioncraft fallback' };
+  return 'fashioncraft';
 }

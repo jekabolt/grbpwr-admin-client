@@ -970,7 +970,7 @@ for (const engine of [webkit, chromium]) {
             }),
           );
           assert.deepEqual(row.map((r) => r[4]), [
-            title, 'Undo', 'Redo', 'Pattern Making', 'Finishing', 'Tools', 'Summary', 'Assembly Order', 'Export',
+            title, 'Undo', 'Redo', 'Pattern', 'Finishing', 'Tools', 'Summary', 'Assembly Order', 'Export',
           ]);
           assert.ok(row.every((r) => r[2] === row[0][2] && r[3] === (hasTouch ? 44 : 32)), JSON.stringify(row));
           assert.ok(Math.abs(row[1][0] - row[0][1] - 4) < 0.1);
@@ -979,7 +979,7 @@ for (const engine of [webkit, chromium]) {
           assert.ok(row[3][0] >= row[2][1] + 11 && row[5][0] >= row[4][1] + 11);
           if (width >= 1200) assert.ok(Math.abs((row[3][0] + row[4][1]) / 2 - width / 2) < 1);
           const modes = studioHeader.getByRole('group', { name: 'Editing workspace' });
-          for (const name of ['Finishing', 'Pattern Making']) {
+          for (const name of ['Finishing', 'Pattern']) {
             const tab = modes.getByRole('button', { name });
             if (hasTouch) await tab.tap();
             else await tab.click();

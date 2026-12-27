@@ -769,7 +769,7 @@ export function CadWorkbenchStudioRailsV1({
   const mode = workspaceHeader?.finishing ? 'Finish' : 'Pattern';
   const modes = workspaceHeader && (
     <div role='group' aria-label='Editing workspace' className='flex shrink-0 gap-1'>
-      {(['Pattern Making', 'Finishing'] as const).map((label) => {
+      {(['Pattern', 'Finishing'] as const).map((label) => {
         const finishing = label === 'Finishing';
         const selected = workspaceHeader.finishing === finishing;
         return (
@@ -860,7 +860,7 @@ export function CadWorkbenchStudioRailsV1({
             'relative z-20 flex shrink-0 items-center gap-1 border-b border-borderColor bg-bgColor py-1',
             compact
               ? 'ui-command-strip justify-center px-1 [&_button]:px-1 [&>h1]:max-w-none [&>h1]:flex-1'
-              : 'gap-3 px-2 [&_button]:normal-case [&_button]:tracking-normal [&_button]:text-control [&_button]:min-h-8 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11',
+              : 'gap-3 px-2 [&_button]:uppercase [&_button[aria-label="File_actions"]]:normal-case [&_button]:tracking-normal [&_button]:text-control [&_button]:min-h-8 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11',
           )}
         >
           {compact ? (

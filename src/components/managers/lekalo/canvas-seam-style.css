@@ -6,7 +6,9 @@
   );
 }
 
-:is([data-lekalo-finishing-canvas], [data-lekalo-seam-actions-open], [data-lekalo-dart-inspector]) {
+/* Keep the same drawing surface when switching workspaces. Only an
+   expanded inspector or seam walk takes space out of the sheet. */
+:is([data-lekalo-seam-actions-open]:has(> [data-seam-walk-panel]), [data-lekalo-dart-inspector]) {
   display: flex;
   flex-direction: column;
 }
@@ -22,21 +24,6 @@
   [data-lekalo-local-shirt] [role='toolbar'].ui-command-strip > div > * {
     flex-shrink: 0;
   }
-}
-
-/* Give the fitted sheet its own space below the tools. */
-:is([data-lekalo-finishing-canvas], [data-lekalo-seam-actions-open]) > [data-lekalo-canvas-tools] {
-  position: relative;
-  inset: auto;
-  flex: none;
-  padding: 8px 8px 0;
-}
-
-:is([data-lekalo-finishing-canvas], [data-lekalo-seam-actions-open])
-  > [data-cad-zero-connect-canvas-v1] {
-  flex: 1;
-  min-height: 0;
-  margin-bottom: 36px;
 }
 
 [data-lekalo-finishing-canvas] svg[data-sheet-viewport] {
@@ -102,11 +89,7 @@
   stroke: var(--color-labelColor);
 }
 
-:is([data-lekalo-seam-focus], [data-lekalo-seam-actions-open], [data-lekalo-dart-inspector])
-  > [data-cad-zero-connect-canvas-v1] {
-  margin-bottom: 0;
-}
-
+[data-lekalo-seam-actions-open]:has(> [data-seam-walk-panel]) > [data-cad-zero-connect-canvas-v1],
 [data-lekalo-dart-inspector] > [data-cad-zero-connect-canvas-v1] {
   flex: 1;
   min-height: 0;
@@ -121,17 +104,25 @@
   margin: 0 auto 48px;
 }
 
-[data-lekalo-seam-actions-open] > [data-canvas-seam-actions] {
+[data-lekalo-seam-actions-open] > [data-canvas-seam-actions]:not([data-seam-walk-panel]) {
+  position: absolute;
+  inset-inline: 0;
+  bottom: var(--cad-dock, 3rem);
+  margin-inline: auto;
+  pointer-events: none;
+}
+
+[data-canvas-seam-actions] > [data-seam-details] {
+  pointer-events: auto;
+}
+
+[data-lekalo-seam-actions-open] > [data-seam-walk-panel] {
   position: relative;
   inset: auto;
   order: 2;
   flex: none;
   max-width: none;
-  margin: 0 auto 38px;
-}
-
-[data-lekalo-seam-actions-open] > [data-seam-walk-panel] {
-  margin-bottom: 48px;
+  margin: 0 auto var(--cad-dock, 3rem);
 }
 
 [data-lekalo-finishing-canvas] :is([data-cad-zero-connect-internal], [data-edge-stitch]) {
