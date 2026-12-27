@@ -772,25 +772,23 @@ export function ContextToolbar({
       </div>
     );
   }
-  if (image)
+  if (image?.dxfSource)
     groups.push(
-      <span className='flex items-center gap-1'>
-        {image.dxfSource && (
+      <span className='flex max-w-full items-center gap-1'>
+        <Button
+          variant='secondary'
+          size='sm'
+          className={cn(BUTTON, 'max-w-40 px-2')}
+          title={image.dxfSource.name}
+          onClick={openDxf}
+        >
+          <span className='truncate'>DXF · {image.dxfSource.name}</span>
+        </Button>
+        {image.dxfSource.rul && (
           <Button
             variant='secondary'
             size='sm'
-            className={cn(BUTTON, 'max-w-40 px-2')}
-            title={image.dxfSource.name}
-            onClick={openDxf}
-          >
-            <span className='truncate'>DXF · {image.dxfSource.name}</span>
-          </Button>
-        )}
-        {image.dxfSource?.rul && (
-          <Button
-            variant='secondary'
-            size='sm'
-            className={cn(BUTTON, 'px-2')}
+            className={cn(BUTTON, 'shrink-0 whitespace-nowrap px-2')}
             title={image.dxfSource.rul.name}
             disabled={loadingGraded}
             onClick={openGraded}
@@ -798,6 +796,11 @@ export function ContextToolbar({
             {loadingGraded ? 'loading…' : 'sizes · RUL'}
           </Button>
         )}
+      </span>,
+    );
+  if (image)
+    groups.push(
+      <span className='flex items-center gap-1'>
         {iconButton('Replace image', 'replace', replaceImage)}
         {iconButton('Crop image', 'crop', () => crop(true))}
       </span>,
