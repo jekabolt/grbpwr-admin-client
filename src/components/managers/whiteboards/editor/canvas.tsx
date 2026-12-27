@@ -1,7 +1,7 @@
 import { mindMapEdges, edgeInView } from '../model/mindmap';
 import { ContextToolbar } from './context-toolbar';
 import { arrange, layoutUnits, sortStickies, type Arrangement } from '../model/arrange';
-import { BoardMenu, type MenuEntry } from './board-menu';
+import { BoardMenu, type MenuAnchor, type MenuEntry } from './board-menu';
 import { ObjectTextEditor } from './object-text-editor';
 import {
   type CSSProperties,
@@ -265,7 +265,7 @@ export function Canvas({
   };
   // Where the double-click that opened a table landed, and which of its cells are chosen.
   const [tableEntry, setTableEntry] = useState<Point | undefined>();
-  const tableMenu = useRef<((at: Point) => void) | null>(null);
+  const tableMenu = useRef<((at: MenuAnchor) => void) | null>(null);
   const [tableArea, setTableArea] = useState<Area | null>(null);
   const sectionStart = useRef<Point | null>(null);
   const [sectionRect, setSectionRect] = useState<BoardObject | null>(null);
@@ -361,7 +361,7 @@ export function Canvas({
   const [stampPanel, setStampPanel] = useState<StampPanel>(null);
   // The right-click menu: where it opened on screen and on the board, and over what.
   const [boardMenu, setBoardMenu] = useState<{
-    at: Point;
+    at: MenuAnchor;
     world: Point;
     kind: 'object' | 'board' | 'main';
   } | null>(null);
@@ -1214,7 +1214,8 @@ export function Canvas({
                   startEditing(tableItem.id);
                 }
               : undefined,
-          menu: active?.id === tableItem.id ? (at: Point) => tableMenu.current?.(at) : undefined,
+          menu:
+            active?.id === tableItem.id ? (at: MenuAnchor) => tableMenu.current?.(at) : undefined,
           fill: sharedFill(tableItem.table, cellArea),
           paint: (hex: string) => changeTable((t) => fillArea(t, cellArea, hex)),
           merge:
@@ -2006,7 +2007,11 @@ export function Canvas({
             setBoardMenu(
               boardMenu?.kind === 'main'
                 ? null
-                : { at: { x: box.left - 4, y: box.bottom + 8 }, world: viewCenter(), kind: 'main' },
+                : {
+                    at: { x: box.left - 4, y: box.bottom + 8, trigger: e.currentTarget },
+                    world: viewCenter(),
+                    kind: 'main',
+                  },
             );
           }}
           variant={boardMenu?.kind === 'main' ? 'main' : 'secondary'}
