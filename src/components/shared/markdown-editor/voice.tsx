@@ -179,7 +179,8 @@ export function VoiceBar({
   keepFocus: object;
 }) {
   if (voice.phase !== 'done') return null;
-  const cell = 'min-h-11 min-w-11 px-2 text-control hover:bg-pageBg md:min-h-10';
+  const cell =
+    'min-h-8 min-w-8 px-2 text-control hover:bg-pageBg [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
   return (
     <div className='flex shrink-0 items-center motion-safe:animate-[voice-in_180ms_ease-out]'>
       <Button

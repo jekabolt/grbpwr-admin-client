@@ -187,13 +187,15 @@ export function VoiceRecorder({
   return (
     <div
       className={cn(
-        'pointer-events-none relative h-11 w-full md:h-10',
-        'bg-textColor motion-safe:transition-[clip-path] motion-safe:duration-[260ms] motion-safe:ease-[cubic-bezier(.2,0,0,1)]',
+        'pointer-events-none relative h-8 w-full [@media(pointer:coarse)]:h-11',
+        'bg-textColor',
+        !active &&
+          'motion-safe:transition-[clip-path] motion-safe:duration-[260ms] motion-safe:ease-[cubic-bezier(.2,0,0,1)]',
         active
           ? '[clip-path:inset(0)]'
           : align === 'end'
-            ? '[clip-path:inset(0_0_0_calc(100%_-_44px))] md:[clip-path:inset(0_0_0_calc(100%_-_40px))]'
-            : '[clip-path:inset(0_calc(50%_-_22px))] md:[clip-path:inset(0_calc(50%_-_20px))]',
+            ? '[clip-path:inset(0_0_0_calc(100%_-_32px))] [@media(pointer:coarse)]:[clip-path:inset(0_0_0_calc(100%_-_44px))]'
+            : '[clip-path:inset(0_calc(50%_-_16px))] [@media(pointer:coarse)]:[clip-path:inset(0_calc(50%_-_22px))]',
         align === 'center' && 'mx-auto max-w-96',
       )}
     >
@@ -227,7 +229,7 @@ export function VoiceRecorder({
         className={cn(
           'pointer-events-auto absolute inset-y-0 right-0 touch-none select-none text-bgColor focus-visible:outline-bgColor! focus-visible:-outline-offset-2! [-webkit-touch-callout:none] press:translate-y-0! press:bg-transparent!',
           align === 'center' && 'left-0 mx-auto',
-          active ? 'w-full' : 'w-11 hover:bg-bgColor/10 md:w-10',
+          active ? 'w-full' : 'w-8 hover:bg-bgColor/10 [@media(pointer:coarse)]:w-11',
         )}
       >
         {!active ? (
@@ -285,7 +287,7 @@ export function VoiceRecorder({
         <Button
           aria-label='cancel dictation'
           title='Cancel dictation'
-          onPointerDown={(e: PointerEvent) => e.preventDefault()}
+          onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
           onClick={onCancel}
           style={{
             backgroundColor:
@@ -294,7 +296,7 @@ export function VoiceRecorder({
                 : undefined,
           }}
           className={cn(
-            'pointer-events-auto absolute inset-y-0 left-0 grid w-11 place-items-center text-bgColor before:absolute before:right-0 before:h-5 before:w-px before:bg-bgColor/25 hover:bg-bgColor/15 focus-visible:outline-bgColor! focus-visible:-outline-offset-2! motion-safe:animate-[voice-in_180ms_100ms_both]',
+            'pointer-events-auto absolute inset-y-0 left-0 grid w-8 place-items-center [@media(pointer:coarse)]:w-11 text-bgColor before:absolute before:right-0 before:h-5 before:w-px before:bg-bgColor/25 hover:bg-bgColor/15 focus-visible:outline-bgColor! focus-visible:-outline-offset-2!',
             discard && 'text-textColor!',
           )}
         >

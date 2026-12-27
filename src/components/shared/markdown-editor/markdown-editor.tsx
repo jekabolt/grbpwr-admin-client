@@ -725,7 +725,7 @@ export function MarkdownEditor({
                   </div>
                   <VoiceBar voice={voice} keepFocus={KEEP_FOCUS} />
                   {canDictate && (
-                    <div className='ml-3 h-11 w-11 shrink-0 md:h-10 md:w-10'>
+                    <div className='ml-3 size-8 shrink-0 [@media(pointer:coarse)]:size-11'>
                       <div className='pointer-events-none absolute inset-0'>
                         <VoiceRecorder {...voice} align='end' maxSeconds={VOICE_MAX_SECONDS} />
                       </div>
