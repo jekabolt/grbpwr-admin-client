@@ -17976,7 +17976,7 @@ function ShirtWorkbench({
               </Button>
             </div>
           ),
-          left: (
+          document: (
             <>
               <CadWorkbenchFittingActionsV1
                 part='file'
@@ -18087,7 +18087,7 @@ function ShirtWorkbench({
               />
             </>
           ),
-          center: (
+          history: (
             <CadWorkbenchFittingActionsV1
               part='history'
               file={[]}
@@ -18095,7 +18095,7 @@ function ShirtWorkbench({
               redo={canStep(1) ? () => stepHistory(1) : undefined}
             />
           ),
-          right: (
+          actions: (
             <>
               {documentStatus}
               {exportMenu}

@@ -91,9 +91,9 @@ export type CadWorkbenchStudioRailsPropsV1 = Readonly<{
   >;
   className?: string;
   workspaceHeader?: Readonly<{
-    left: ReactNode;
-    center: ReactNode;
-    right: ReactNode;
+    document: ReactNode;
+    history: ReactNode;
+    actions: ReactNode;
     compact?: boolean;
     mode?: string;
     modes?: ReactNode;
@@ -803,12 +803,12 @@ export function CadWorkbenchStudioRailsV1({
             'relative z-20 flex shrink-0 items-center gap-1 border-b border-borderColor bg-bgColor py-1',
             compact
               ? 'ui-command-strip justify-center px-1 [&_button]:px-1 [&>h1]:max-w-none [&>h1]:flex-1'
-              : 'min-h-14 flex-wrap justify-between gap-2 px-2',
+              : 'gap-3 px-2 [&_button]:min-h-8 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11',
           )}
         >
           {compact ? (
             <>
-              {workspaceHeader.left}
+              {workspaceHeader.document}
               <GenericPopover
                 noTail
                 open={panelsOpen}
@@ -846,18 +846,20 @@ export function CadWorkbenchStudioRailsV1({
                 </div>
               </GenericPopover>
               <div ref={setViewSlot} />
-              {workspaceHeader.center}
+              {workspaceHeader.history}
             </>
           ) : (
             <>
-              <div className='flex min-w-0 flex-wrap items-center gap-2'>
-                {workspaceHeader.left}
+              <div className='flex min-w-0 items-center gap-1 [&>[role=group]]:shrink-0'>
+                {workspaceHeader.document}
+                {workspaceHeader.history}
+              </div>
+              <div className='shrink-0 border-l border-hairline pl-3'>
                 {workspaceHeader.modes}
               </div>
-              {workspaceHeader.center}
-              <div className='flex min-w-0 flex-wrap items-center justify-end gap-2 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11'>
-                {railToggles}
-                {workspaceHeader.right}
+              <div className='ml-auto shrink-0'>{railToggles}</div>
+              <div className='flex shrink-0 items-center gap-1 border-l border-hairline pl-3'>
+                {workspaceHeader.actions}
               </div>
             </>
           )}

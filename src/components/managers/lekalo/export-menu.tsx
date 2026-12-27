@@ -3,7 +3,7 @@ import { zipSync } from 'fflate';
 import { downloadFile } from 'lib/pattern-export/download';
 import {
   GenericPopover,
-  Button, buttonVariants, CheckboxCommon, DownloadIcon, Select, Text, ViewSwitch } from 'ui';
+  Button, buttonVariants, CheckboxCommon, ChevronDownIcon, Select, Text, ViewSwitch } from 'ui';
 
 import type {
   MeasurementSurfaceAcceptedClothV1,
@@ -281,13 +281,13 @@ export function ShirtExportMenu({
         className: buttonVariants({
           variant: inFileMenu ? 'underline' : 'secondary',
           size: 'xs',
-          className: inFileMenu ? 'min-h-11 text-left' : 'inline-flex min-h-6 items-center gap-1.5',
+          className: inFileMenu ? 'min-h-11 text-left' : 'inline-flex items-center gap-1',
         }),
       }}
       openElement={
         <>
-          {!inFileMenu && <DownloadIcon width={12} height={12} aria-hidden />}
           Export
+          {!inFileMenu && <ChevronDownIcon className='size-3' aria-hidden />}
         </>
       }
     >

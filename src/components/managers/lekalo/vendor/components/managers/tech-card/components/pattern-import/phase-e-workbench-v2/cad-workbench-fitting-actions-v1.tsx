@@ -29,7 +29,7 @@ export function CadWorkbenchFittingActionsV1({
       className={
         fileTitle
           ? 'min-w-0 max-w-56'
-          : 'flex flex-wrap items-center gap-1 [&>button]:min-h-6 [@media(pointer:coarse)]:[&>button]:min-h-11 [@media(pointer:coarse)]:[&>button]:min-w-11'
+          : 'flex flex-wrap items-center gap-1 [&>button]:min-h-8 [@media(pointer:coarse)]:[&>button]:min-h-11 [@media(pointer:coarse)]:[&>button]:min-w-11'
       }
       aria-label={fileTitle || 'Workbench actions'}
       role={fileTitle ? undefined : 'group'}
