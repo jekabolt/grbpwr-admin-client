@@ -1,6 +1,21 @@
 import { useState, type ChangeEvent, type ReactElement, type ReactNode } from 'react';
 import { cn } from 'lib/utility';
-import { Button, GenericPopover, Input, Tooltip, TooltipProvider, initials } from 'ui';
+import {
+  Button,
+  GenericPopover,
+  Glyph,
+  Input,
+  ChatBubbleIcon,
+  CursorArrowIcon,
+  HandIcon,
+  EraserIcon,
+  ChevronDownIcon,
+  TextIcon,
+  LINE,
+  Tooltip,
+  TooltipProvider,
+  initials,
+} from 'ui';
 import {
   stampPaints,
   colors,
@@ -30,11 +45,13 @@ export type DockStyle = {
 
 const PENS = ['marker', 'highlighter', 'tape', 'eraser'] as const;
 type Pen = (typeof PENS)[number];
-const PEN_ICONS: Record<Pen, string> = {
-  marker: 'M3 10 11 2l3 3-8 8H3zM9 4l3 3M2 14h6',
-  highlighter: 'M2 10 10 2l4 4-8 8zM4 8l4 4M2 14l2-2',
-  tape: 'M8 3a5 5 0 1 0 0 10h6V9h-1.1A5 5 0 0 0 8 3zM8 6a2 2 0 1 0 0 4 2 2 0 1 0 0-4',
-  eraser: 'M2 9l7-7 5 5-7 7H6zM5 6l5 5M7 14h7',
+const PEN_ICONS: Record<Pen, ReactElement> = {
+  marker: <Glyph name='pen' />,
+  highlighter: <ToolPath d='M2 10 10 2l4 4-8 8zM4 8l4 4M2 14l2-2' />,
+  tape: (
+    <ToolPath d='M8 3a5 5 0 1 0 0 10h6V9h-1.1A5 5 0 0 0 8 3zM8 6a2 2 0 1 0 0 4 2 2 0 1 0 0-4' />
+  ),
+  eraser: <EraserIcon aria-hidden className='size-5' />,
 };
 const PEN_NAMES: Record<Pen, string> = {
   marker: 'Marker',
@@ -132,20 +149,10 @@ function Tip({ label, keys, children }: { label: string; keys?: string; children
   );
 }
 
-function Glyph({ d, size = 20 }: { d: ReactNode; size?: number }) {
+function ToolPath({ d, size = 20 }: { d: ReactNode; size?: number }) {
   return (
-    <svg
-      aria-hidden
-      width={size}
-      height={size}
-      viewBox='0 0 16 16'
-      fill='none'
-      stroke='currentColor'
-      strokeWidth='1.2'
-      strokeLinecap='round'
-      strokeLinejoin='round'
-    >
-      {typeof d === 'string' ? <path d={d} /> : d}
+    <svg aria-hidden width={size} height={size} viewBox='0 0 16 16' {...LINE}>
+      {typeof d === 'string' ? <path {...LINE} d={d} /> : d}
     </svg>
   );
 }
@@ -222,7 +229,7 @@ function ShapeLibrary({ pick }: { pick: (tool: Tool, shape?: Shape) => void }) {
       connectorTools
         .filter((c) => match(CONNECTOR_NAMES[c]))
         .map((c) =>
-          tile(c, CONNECTOR_NAMES[c], () => pick(c), <Glyph d={CONNECTOR_ICONS[c]} size={20} />),
+          tile(c, CONNECTOR_NAMES[c], () => pick(c), <ToolPath d={CONNECTOR_ICONS[c]} size={20} />),
         ),
     ],
     ...(
@@ -381,7 +388,7 @@ function ShapeTray({
               className='size-4 border border-borderColor'
               style={{ backgroundColor: style.shapeFill }}
             />
-            <Glyph d='M5 7l3 3 3-3' size={10} />
+            <ChevronDownIcon aria-hidden className='size-3' />
           </Button>
         }
       >
@@ -402,7 +409,7 @@ function ShapeTray({
             size='sm'
             className={ICON_BUTTON}
           >
-            <Glyph d={CONNECTOR_ICONS[c]} />
+            <ToolPath d={CONNECTOR_ICONS[c]} />
           </Button>
         </Tip>
       ))}
@@ -430,7 +437,7 @@ function ShapeTray({
           size='sm'
           className={ICON_BUTTON}
         >
-          <Glyph d='M2 8h3m0 0l3-4h2m-5 4l3 4h2M10 4h4M10 12h4' />
+          <Glyph name='mind-map' />
         </Button>
       </Tip>
       <Divider />
@@ -523,7 +530,7 @@ export function ToolDock({
         size='sm'
         className={ICON_BUTTON}
       >
-        <Glyph d={icon} />
+        {typeof icon === 'string' ? <ToolPath d={icon} /> : icon}
       </Button>
     </Tip>
   );
@@ -551,7 +558,7 @@ export function ToolDock({
                   size='sm'
                   className={ICON_BUTTON}
                 >
-                  <Glyph d={PEN_ICONS[p]} />
+                  {PEN_ICONS[p]}
                 </Button>
               </Tip>
             ))}
@@ -648,13 +655,8 @@ export function ToolDock({
         {shapeTool && writable && (
           <ShapeTray tool={tool} style={style} setStyle={setStyle} onTool={onTool} />
         )}
-        {button('select', 'Select', 'V', 'M4 2.5l9 4.5-4 1.5-1.5 4z')}
-        {button(
-          'hand',
-          'Hand',
-          'H',
-          'M5.5 8V3.5a1 1 0 012 0V7m0-4.5a1 1 0 012 0V7m0-3.5a1 1 0 012 0V8m0-2.5a1 1 0 012 0V10a4 4 0 01-4 4H9a4 4 0 01-3.3-1.7L3.5 9a1 1 0 011.6-1.2l.4.7',
-        )}
+        {button('select', 'Select', 'V', <CursorArrowIcon aria-hidden className='size-5' />)}
+        {button('hand', 'Hand', 'H', <HandIcon aria-hidden className='size-5' />)}
         <Divider />
         {button(shown, PEN_NAMES[shown], shown === 'marker' ? 'M' : '', PEN_ICONS[shown], () =>
           choosePen(shown),
@@ -664,33 +666,21 @@ export function ToolDock({
           'shape',
           'Shapes and connectors',
           'R',
-          <>
-            <rect x='2' y='2' width='7' height='7' />
-            <circle cx='10.5' cy='10.5' r='3.5' />
-          </>,
+          <ToolPath
+            d={
+              <>
+                <rect {...LINE} x='2' y='2' width='7' height='7' />
+                <circle {...LINE} cx='10.5' cy='10.5' r='3.5' />
+              </>
+            }
+          />,
           undefined,
           shapeTool,
         )}
         <Divider />
-        {button('text', 'Text', 'T', 'M3 3.5h10M8 3.5v10M6 13.5h4')}
-        {button(
-          'section',
-          'Section',
-          '⇧S',
-          <>
-            <rect x='2.5' y='2.5' width='11' height='11' rx='1.5' />
-            <path d='M2.5 6.5h4v-4' />
-          </>,
-        )}
-        {button(
-          'table',
-          'Table',
-          '⇧T',
-          <>
-            <rect x='2' y='3' width='12' height='10' rx='1' />
-            <path d='M2 6.5h12M2 10h12M6 3v10' />
-          </>,
-        )}
+        {button('text', 'Text', 'T', <TextIcon aria-hidden className='size-5' />)}
+        {button('section', 'Section', '⇧S', 'M2.5 2.5h11v11h-11zM2.5 6.5h4v-4')}
+        {button('table', 'Table', '⇧T', <Glyph name='table' />)}
         <span className='flex'>
           {button(
             'stamp',
@@ -717,7 +707,7 @@ export function ToolDock({
             />
           )}
         </span>
-        {button('comment', 'Comment', 'C', 'M8 2.5a5.5 5.5 0 110 11H2.5V8A5.5 5.5 0 018 2.5z')}
+        {button('comment', 'Comment', 'C', <ChatBubbleIcon aria-hidden className='size-5' />)}
         <Tip label='Actions' keys='⌘K'>
           <Button
             aria-label='Actions'
@@ -728,12 +718,12 @@ export function ToolDock({
             size='sm'
             className={ICON_BUTTON}
           >
-            <Glyph
+            <ToolPath
               d={
                 <>
                   <path d='M4.5 2l2.5 2.5-2.5 2.5L2 4.5z' />
                   <circle cx='11.5' cy='4.5' r='2.5' />
-                  <rect x='2.5' y='9' width='5' height='5' rx='1' />
+                  <rect x='2.5' y='9' width='5' height='5' />
                   <path d='M11.5 9v5M9 11.5h5' />
                 </>
               }

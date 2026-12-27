@@ -1,33 +1,12 @@
 import { useState, type ChangeEvent, type ReactNode } from 'react';
 
-import { Button, GenericPopover, Input } from 'ui';
+import { Button, ClockIcon, GenericPopover, Glyph, Input } from 'ui';
 import { normaliseLink } from '../model/objects';
-
-// FigJam's "+" in the toolbar opens "More": objects that have no tool button of their own, plus
-// media and links. Spec waits for its own task; stickers and templates are marketplace content.
 
 type Entry = { name: string; hint: string; icon: ReactNode; run: () => void };
 
 const ROW =
   'ui-hit flex w-full items-center gap-2 p-1.5 text-left text-textColor hover:bg-pageBg press:bg-pageBg press:text-textColor';
-
-function Tile({ children }: { children: ReactNode }) {
-  return (
-    <span className='flex size-8 shrink-0 items-center justify-center border border-borderColor'>
-      <svg
-        aria-hidden
-        width='16'
-        height='16'
-        viewBox='0 0 16 16'
-        fill='none'
-        stroke='currentColor'
-        strokeWidth='1.3'
-      >
-        {children}
-      </svg>
-    </span>
-  );
-}
 
 export function InsertMenu({
   writable,
@@ -63,49 +42,37 @@ export function InsertMenu({
     {
       name: 'Mind map',
       hint: 'Branch ideas out from one topic',
-      icon: <path d='M2 8h4m0 0l4-4h4M6 8l4 4h4' />,
+      icon: <Glyph name='mind-map' />,
       run: () => done(mindmap),
     },
     {
       name: 'Code block',
       hint: 'Share a snippet of code',
-      icon: <path d='M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5' />,
+      icon: <Glyph name='code' />,
       run: () => done(code),
     },
     {
       name: 'Timer',
       hint: 'Keep the session on time',
-      icon: (
-        <>
-          <circle cx='8' cy='9' r='5' />
-          <path d='M8 9V6.5M6.5 2h3' />
-        </>
-      ),
+      icon: <ClockIcon aria-hidden className='size-5' />,
       run: () => done(timer),
     },
     {
       name: 'Media',
       hint: 'Add images from this device',
-      icon: (
-        <>
-          <rect x='2' y='3' width='12' height='10' rx='1' />
-          <path d='M2 11l3.5-3.5L9 11l2-2 3 3' />
-        </>
-      ),
+      icon: <Glyph name='photo' />,
       run: () => done(media),
     },
     {
       name: 'Library',
       hint: 'Insert images or DXF patterns',
-      icon: <path d='M1.5 4h5l1-2H14v11H1.5ZM2 6h12' />,
+      icon: <Glyph name='folder' />,
       run: () => done(library),
     },
     {
       name: 'Links',
       hint: 'Add a link from across the web',
-      icon: (
-        <path d='M7 9a3 3 0 004 .3l2-2a3 3 0 00-4.3-4.3L7.5 4M9 7a3 3 0 00-4-.3l-2 2a3 3 0 004.3 4.3L8.5 12' />
-      ),
+      icon: <Glyph name='link' />,
       run: () => setLinking(true),
     },
   ];
@@ -129,9 +96,7 @@ export function InsertMenu({
           size='sm'
           className='flex size-8 items-center justify-center p-0'
         >
-          <svg aria-hidden width='18' height='18' viewBox='0 0 16 16' stroke='currentColor'>
-            <path d='M8 2.5v11M2.5 8h11' strokeWidth='1.2' />
-          </svg>
+          <Glyph name='plus' />
         </Button>
       }
     >
@@ -161,7 +126,7 @@ export function InsertMenu({
         ) : (
           entries.map((entry) => (
             <Button key={entry.name} className={ROW} onClick={entry.run}>
-              <Tile>{entry.icon}</Tile>
+              {entry.icon}
               <span className='grid'>
                 <span className='text-small'>{entry.name}</span>
                 <span className='text-micro text-labelColor'>{entry.hint}</span>

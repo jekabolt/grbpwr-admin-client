@@ -7,7 +7,19 @@ import {
   type ReactNode,
 } from 'react';
 import { cn } from 'lib/utility';
-import { Button, GenericPopover, Input } from 'ui';
+import {
+  Button,
+  ChevronDownIcon,
+  CropIcon,
+  EyeNoneIcon,
+  EyeOpenIcon,
+  FlipIcon,
+  GenericPopover,
+  Glyph,
+  Input,
+  LINE,
+  RotateCounterClockwiseIcon,
+} from 'ui';
 import { boardPaints, colors, shapes, type BoardObject, type ObjectKind } from '../model/objects';
 import type { Arrangement } from '../model/arrange';
 import { BoardMenu } from './board-menu';
@@ -62,45 +74,28 @@ function sharedValue<T>(values: T[]): T | undefined {
   return values.every((value) => value === values[0]) ? values[0] : undefined;
 }
 
-function Chevron() {
+function Icon({ d }: { d: string | JSX.Element }) {
+  if (typeof d !== 'string') return d;
   return (
-    <svg aria-hidden width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='currentColor'>
-      <path d='M2 4l3 3 3-3' />
-    </svg>
-  );
-}
-
-function Icon({ d }: { d: string }) {
-  return (
-    <svg
-      aria-hidden
-      width='16'
-      height='16'
-      viewBox='0 0 16 16'
-      fill='none'
-      stroke='currentColor'
-      strokeWidth='1.25'
-      strokeLinecap='round'
-      strokeLinejoin='round'
-    >
-      <path d={d} />
+    <svg aria-hidden width='16' height='16' viewBox='0 0 16 16'>
+      <path {...LINE} d={d} />
     </svg>
   );
 }
 
 const ICONS = {
   replace: 'M2.5 3.5h11v9h-11zM2.5 10l3-3 3 3 2-2 3 3M11 1.5v4M9 3.5h4',
-  crop: 'M4.5 1.5v10h10M1.5 4.5h10v10',
+  crop: <CropIcon aria-hidden className='size-4' />,
   fit: 'M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4',
-  rotate: 'M13 8a5 5 0 1 1-1.5-3.5M13 2v3h-3',
-  flipX: 'M8 1.5v13M6 4L2 12h4zM10 4l4 8h-4z',
-  flipY: 'M1.5 8h13M4 6l8-4v4zM4 10l8 4v-4z',
-  done: 'M3 8.5l3 3 7-7',
+  rotate: <RotateCounterClockwiseIcon aria-hidden className='size-4 -scale-x-100' />,
+  flipX: <FlipIcon aria-hidden className='size-4' />,
+  flipY: <FlipIcon aria-hidden className='size-4 rotate-90' />,
+  done: <Glyph name='check' className='size-4' />,
   border: 'M2.5 2.5h11v11h-11zM5 5h6v6H5z',
   rename: 'M9.5 5.5h-8v5h8M12 2.5v11M10.5 2.5h3M10.5 13.5h3M14.5 5.5v5h-2',
-  eye: 'M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8zM8 6.25a1.75 1.75 0 1 0 0 3.5 1.75 1.75 0 0 0 0-3.5z',
-  eyeClosed: 'M2 6.5q6 5.5 12 0M4.25 8.75 3.25 10.25M8 10v1.75M11.75 8.75l1 1.5',
-  lock: 'M4.5 7.5h7v6h-7zM6 7.5v-2a2 2 0 0 1 4 0v2',
+  eye: <EyeOpenIcon aria-hidden className='size-4' />,
+  eyeClosed: <EyeNoneIcon aria-hidden className='size-4' />,
+  lock: <Glyph name='lock' className='size-4' />,
   shrink: 'M2 2l4 4M6 3v3H3M14 2l-4 4M10 3v3h3M2 14l4-4M3 10h3v3M14 14l-4-4M13 10h-3v3',
   tidy: 'M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z',
   section: 'M2.5 4.5h11v9h-11zM2.5 4.5v-2h5v2',
@@ -113,7 +108,7 @@ const ICONS = {
   bold: 'M4.5 2.5h4.25a2.75 2.75 0 0 1 0 5.5H4.5zM4.5 8h5a2.75 2.75 0 0 1 0 5.5h-5z',
   strike:
     'M2.5 8h11M11 4.75C10.5 3.5 9.4 2.5 8 2.5 6.1 2.5 4.8 3.6 4.8 5M5 11.25c.5 1.25 1.6 2.25 3 2.25 1.9 0 3.2-1.1 3.2-2.5',
-  link: 'M6.5 9.5l3-3M7 4.5l1.25-1.25a2.5 2.5 0 0 1 3.5 3.5L10.5 8M9 11.5l-1.25 1.25a2.5 2.5 0 0 1-3.5-3.5L5.5 8',
+  link: <Glyph name='link' className='size-4' />,
   unlink:
     'M7 4.5l1.25-1.25a2.5 2.5 0 0 1 3.5 3.5L10.5 8M9 11.5l-1.25 1.25a2.5 2.5 0 0 1-3.5-3.5L5.5 8M2 2l12 12',
   list: 'M6 4h8M6 8h8M6 12h8M2.5 4h.5M2.5 8h.5M2.5 12h.5',
@@ -278,7 +273,7 @@ export function ContextToolbar({
             className={BUTTON}
           >
             {face}
-            {chevron && <Chevron />}
+            {chevron && <ChevronDownIcon aria-hidden className='size-3' />}
           </Button>
         }
       >
@@ -487,7 +482,7 @@ export function ContextToolbar({
             fill='none'
             stroke='currentColor'
           >
-            <rect x='1.5' y='3.5' width='13' height='9' rx='1' />
+            <rect x='1.5' y='3.5' width='13' height='9' />
             <path d='M5 8h6M9 6l2 2-2 2M7 6 5 8l2 2' />
           </svg>
         </Button>,
@@ -850,7 +845,7 @@ export function ContextToolbar({
         >
           <Icon d={ICONS.tidy} />
           Organize
-          <Chevron />
+          <ChevronDownIcon aria-hidden className='size-3' />
         </Button>
       ),
     );

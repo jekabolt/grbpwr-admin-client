@@ -779,7 +779,9 @@ Use the application controls in Whiteboards. Keep toolbars white, square and fla
 with a borderColor frame. Give menus a textColor frame. Group controls with a 4 px gap and
 4 px bar inset. Use Button secondary for icon tools and main for the active tool. Keep each
 icon button 32 px square with a mouse and 44 px on touch. Wrap the dock at narrow widths.
-Use the shared Tooltip, Close and Input. Use GenericPopover with anchorToToolbar and noTail
+Use Glyph and the UI icon set for existing commands, including the pen, table, photo,
+folder, link and code tools. Keep previews of shapes, line types and strokes tied to the
+drawing model. Use the shared Tooltip, Close and Input. Use GenericPopover with anchorToToolbar and noTail
 for panels above a wrapped toolbar. Keep document colours in artwork, previews and
 swatches. Selection guides use highlightColor. The editor follows the same design checks
 as the rest of the app.
