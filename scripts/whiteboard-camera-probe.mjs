@@ -6,6 +6,7 @@
 //
 //   node scripts/whiteboard-camera-probe.mjs
 
+import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -34,11 +35,37 @@ const {
   fitBounds,
   wheelZoomFactor,
   gridStep,
+  handleTarget,
   resizeFrame,
   MIN_ZOOM,
   MAX_ZOOM,
   FIT_PADDING,
 } = await import(pathToFileURL(outfile).href);
+for (const alongEdge of [false, true])
+  for (const zoom of [0.1, 0.5, 1, 4]) {
+    for (const width of [16, 44, 88, 125, 400]) {
+      const frame = { x: 100, y: 50, width, height: 100 };
+      const targets = ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'].map((handle) =>
+        handleTarget(frame, handle, zoom, alongEdge),
+      );
+      for (const a of targets) {
+        if (width * zoom >= 88 && frame.height * zoom >= 88)
+          assert.ok(a.width * zoom >= 44 && a.height * zoom >= 44);
+        for (const b of [
+          ...targets,
+          { x: frame.x + width / 2, y: frame.y + frame.height / 2, width: 0, height: 0 },
+        ]) {
+          if (a === b) continue;
+          assert.ok(
+            a.x + a.width <= b.x ||
+              b.x + b.width <= a.x ||
+              a.y + a.height <= b.y ||
+              b.y + b.height <= a.y,
+          );
+        }
+      }
+    }
+  }
 
 let pass = 0;
 let fail = 0;
@@ -60,11 +87,20 @@ const cams = [
   { x: -50, y: 700, zoom: 3.2 },
 ];
 for (const c of cams) {
-  const from = [{ x: 100, y: 120 }, { x: 300, y: 120 }];
-  const to = [{ x: 50, y: 200 }, { x: 450, y: 200 }];
+  const from = [
+    { x: 100, y: 120 },
+    { x: 300, y: 120 },
+  ];
+  const to = [
+    { x: 50, y: 200 },
+    { x: 450, y: 200 },
+  ];
   const pinched = pinchCamera(c, from, to);
   check('pinch scale', near(pinched.zoom, clampZoom(c.zoom * 2)));
-  check('pinch anchor', nearP(screenToWorld(c, { x: 200, y: 120 }), screenToWorld(pinched, { x: 250, y: 200 })));
+  check(
+    'pinch anchor',
+    nearP(screenToWorld(c, { x: 200, y: 120 }), screenToWorld(pinched, { x: 250, y: 200 })),
+  );
   check('pinch reverse', near(pinchCamera(c, to, from).zoom, clampZoom(c.zoom / 2)));
 }
 

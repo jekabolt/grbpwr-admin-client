@@ -131,6 +131,23 @@ export function gridStep(zoom: number, base = 24): number {
 export type Corner = 'nw' | 'ne' | 'sw' | 'se';
 /** A corner, or one side: FigJam resizes from both. */
 export type Handle = Corner | 'n' | 'e' | 's' | 'w';
+
+// Leave room in the centre to pan even when the frame is smaller than three targets.
+// Grow the corners outwards and narrow only the strip between them.
+export function handleTarget(box: Rect, handle: Handle, zoom: number, alongEdge = false): Rect {
+  const size = 44 / zoom;
+  function axis(origin: number, length: number, low: string, high: string) {
+    const inset = Math.min(size / 2, length / 4);
+    if (handle.includes(low)) return [origin + inset - size, size];
+    if (handle.includes(high)) return [origin + length - inset, size];
+    const span = alongEdge ? length - 2 * inset : Math.min(size, length / 2);
+    return [origin + (length - span) / 2, span];
+  }
+  const [x, width] = axis(box.x, box.width, 'w', 'e');
+  const [y, height] = axis(box.y, box.height, 'n', 's');
+  return { x, y, width, height };
+}
+
 /**
  * The frame after one handle is dragged by (dx, dy): the opposite side stays put, a side handle
  * changes only its own axis, no side shrinks below `min`, and `uniform` (Shift in FigJam) keeps
