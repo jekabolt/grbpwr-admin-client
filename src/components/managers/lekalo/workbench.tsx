@@ -39,6 +39,7 @@ import {
   ToggleSwitch,
   Tooltip,
   TooltipProvider,
+  TrashIcon,
 } from 'ui';
 import { BezierCurveIcon } from 'components/managers/lekalo/vendor/ui/icons/bezier-curve';
 
@@ -65,6 +66,7 @@ import {
 import { PatternImportDxfPhaseECadTableDraftOperationsPanelV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-draft-operations-panel-v1';
 import {
   activatePatternImportDxfPhaseECadTableZeroCanvasPieceV1,
+  movePatternImportDxfPhaseECadTableZeroCanvasSessionV1,
   patternImportDxfPhaseECadTableZeroKeyboardMoveDeltaV1,
   PatternImportDxfPhaseECadTableZeroConnectCanvasV1,
   useCadTableZeroCanvasOwner,
@@ -220,7 +222,7 @@ import {
 import { allowancePressSchema, updateSectionEase, type AllowancePress } from './seam-pressing';
 import { dividePrecisionMark, samplePrecisionMark } from './precision-pattern-curves';
 import { assertEdgeLengthHoles, edgeLengthSpan } from './edge-length';
-import { ShirtPieceInspector } from './piece-inspector';
+import { pieceCommandClass, PieceToolbar, ShirtPieceInspector } from './piece-inspector';
 import { ShirtSymmetryPanel } from './symmetry-panel';
 import { linkedPartner, syncSymmetryEdits, syncSymmetrySeams } from './symmetry';
 import { shirtPatternSlots } from './pattern-slots';
@@ -238,7 +240,6 @@ import {
   fitPatternImportDxfPhaseECadTablePieceBoundsV1,
   patternImportDxfPhaseECadTablePieceKeyV1,
   selectPatternImportDxfPhaseECadTablePiecesV1,
-  translateSelectedPatternImportDxfPhaseECadTablePiecesV1,
   cadTablePieceRigidTransformV1,
 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 import {
@@ -745,6 +746,7 @@ import {
   inheritCutTablePlacements,
   storedTablePlacements,
   tableLayoutStorageKey,
+  type ShirtTablePlacement,
 } from './table-layout-storage';
 import { ShirtCatalogPicker, estimateFabricPreset, useWorkspaceModels } from './catalog-picker';
 import {
@@ -3072,6 +3074,58 @@ function ShirtWorkbench({
             fixture.sheetLayers ? fixture : undefined,
           ),
   });
+  // Keep only the moved keys. Undo must follow the current table after a
+  // geometry edit and leave the user's current selection and viewport alone.
+  const recordTableMove = useValueHistory<readonly ShirtTablePlacement[]>(
+    designHistory.record,
+    (key, changes) => {
+      const byKey = new Map(changes.map((row) => [row.key, row]));
+      if (key !== tableLayoutKey) {
+        const saved = storedTablePlacements(key);
+        wsLocal.setItem(key, JSON.stringify(saved.map((row) => byKey.get(row.key) ?? row)));
+        return;
+      }
+      table?.update((session) => ({
+        ...session,
+        layout: {
+          ...session.layout,
+          pieces: session.layout.pieces.map((piece) => {
+            const row = byKey.get(piece.identity.key);
+            return row ? { ...piece, offsetMm: { x: row.x, y: row.y } } : piece;
+          }),
+        },
+      }));
+    },
+  );
+
+  function moveTablePiece(key: string, delta: { x: number; y: number }) {
+    if (!table) return;
+    const { session } = table;
+    const next = movePatternImportDxfPhaseECadTableZeroCanvasSessionV1(
+      session,
+      key,
+      delta,
+      lockedPieceIds,
+    );
+    const before = session.layout.pieces;
+    const after = next.layout.pieces;
+    const moved = after.filter((piece, i) =>
+      piece.offsetMm.x !== before[i].offsetMm.x || piece.offsetMm.y !== before[i].offsetMm.y,
+    );
+    if (!moved.length) return;
+    if (!session.layout.selectedPieceKeys.includes(key)) {
+      table.update((current) =>
+        activatePatternImportDxfPhaseECadTableZeroCanvasPieceV1(current, key, false),
+      );
+    }
+    const keys = new Set(moved.map(({ identity }) => identity.key));
+    recordTableMove(
+      tableLayoutKey,
+      readTablePlacements(before.filter(({ identity }) => keys.has(identity.key))),
+      readTablePlacements(moved),
+    );
+  }
+
   const tablePieces = table?.session.layout.pieces;
   const canvasTable = useCheckLengthTable(
     table,
@@ -9733,7 +9787,9 @@ function ShirtWorkbench({
         replacedPieces.set(pieceId, [...(replacedPieces.get(pieceId) ?? []), child]);
     }
     const layoutParents =
-      tablePieces?.filter(({ identity }) => replacedPieces.has(identity.pieceId)) ?? [];
+      tablePieces?.filter(({ identity }) =>
+        replacedPieces.has(identity.pieceId) || next.removed.includes(identity.pieceId),
+      ) ?? [];
     const cutLayoutBefore = readTablePlacements(layoutParents);
     const cutLayoutAfter = layoutParents.flatMap((parent) => {
       const children = replacedPieces.get(parent.identity.pieceId);
@@ -11784,39 +11840,69 @@ function ShirtWorkbench({
       : [];
   const canDeletePiece = (pieceId: string) => !pieceDeleteReason(pieceId);
 
-  function deletePiece(pieceId: string) {
-    if (!canDeletePiece(pieceId)) return;
+  // The dialog and the command use the same filtered data, including links
+  // whose other endpoint belongs to a different piece.
+  function planPieceDeletion(pieceId: string) {
+    const { [pieceId]: _deletedEdit, ...edits } = pieceEdits;
+    const geometry = {
+      ...workspacePattern,
+      removed: [...new Set([...workspacePattern.removed, pieceId])],
+      pieces: workspacePattern.pieces
+        .filter(({ id }) => id !== pieceId)
+        .map((piece) =>
+          piece.layer?.sourceId === pieceId ? { ...piece, layer: undefined } : piece,
+        ),
+      boundaryEdits: workspacePattern.boundaryEdits?.filter((edit) => edit.pieceId !== pieceId),
+      outlineInsertions: workspacePattern.outlineInsertions?.filter((edit) => edit.pieceId !== pieceId),
+      layerGuides: workspacePattern.layerGuides?.filter(
+        ({ a, b }) => a.pieceId !== pieceId && b.pieceId !== pieceId,
+      ),
+    };
+    const seams = customSeams.filter(({ a, aTail, b, bTail }) =>
+      [a, ...(aTail ?? []), b, ...(bTail ?? [])].every((side) => side.pieceId !== pieceId),
+    );
+    const marks = patternMarks.filter(
+      ({ pieceId: owner, lacing }) =>
+        owner !== pieceId && lacing?.a.pieceId !== pieceId && lacing?.b.pieceId !== pieceId,
+    );
+    const closures = fasteners.filter(({ a, b }) => a.pieceId !== pieceId && b.pieceId !== pieceId);
+    const construction = {
+      darts: darts.filter((dart) => dart.pieceId !== pieceId),
+      elastic: elasticOperations.filter((operation) => operation.pieceId !== pieceId),
+    };
+    const removed = [
+      ['Seam connections', fixture.seams.filter((seam) =>
+        seamChains(seam).flat().some((side) => side.pieceId === pieceId),
+      ).length],
+      ['Layer guides', (workspacePattern.layerGuides?.length ?? 0) - (geometry.layerGuides?.length ?? 0)],
+      ['Layer links', symmetryLayers(pieceId).length],
+      ['Marks and lacing', patternMarks.length - marks.length],
+      ['Fasteners', fasteners.length - closures.length],
+      ['Darts', darts.length - construction.darts.length],
+      ['Elastic operations', elasticOperations.length - construction.elastic.length],
+    ] as const;
+    const checkAnchors = callouts.some(({ anchor }) => anchor?.pieceId === pieceId) ||
+      pointsOfMeasure.some(({ parts, pin, spatial, torsoSection }) =>
+        pin?.pieceId === pieceId ||
+        parts.some(({ a, b }) => a.pieceId === pieceId || b.pieceId === pieceId) ||
+        spatial?.from.pieceId === pieceId || spatial?.to.pieceId === pieceId ||
+        torsoSection?.paths.some((path) => path.pieceId === pieceId),
+      );
+    return {
+      pieceId, geometry, seams, marks, closures, edits, construction, checkAnchors,
+      name: patternToolLabels.get(pieceId) ?? pieceId,
+      removed: removed.filter(([, count]) => count > 0),
+    };
+  }
+  const pendingDeletion = piecePendingDelete ? planPieceDeletion(piecePendingDelete) : undefined;
+  const cancelPieceDeletion = useRef<HTMLButtonElement>(null);
+
+  function deletePiece(plan: ReturnType<typeof planPieceDeletion>) {
+    if (!canDeletePiece(plan.pieceId)) return;
     try {
-      const { [pieceId]: _deletedEdit, ...edits } = pieceEdits;
       updateWorkspacePattern(
-        {
-          ...workspacePattern,
-          removed: [...new Set([...workspacePattern.removed, pieceId])],
-          pieces: workspacePattern.pieces
-            .filter(({ id }) => id !== pieceId)
-            .map((piece) =>
-              piece.layer?.sourceId === pieceId ? { ...piece, layer: undefined } : piece,
-            ),
-          boundaryEdits: workspacePattern.boundaryEdits?.filter((edit) => edit.pieceId !== pieceId),
-          layerGuides: workspacePattern.layerGuides?.filter(
-            ({ a, b }) => a.pieceId !== pieceId && b.pieceId !== pieceId,
-          ),
-        },
-        customSeams.filter(({ a, aTail, b, bTail }) =>
-          [a, ...(aTail ?? []), b, ...(bTail ?? [])].every((side) => side.pieceId !== pieceId),
-        ),
-        undefined,
-        patternMarks.filter(
-          ({ pieceId: owner, lacing }) =>
-            owner !== pieceId && lacing?.a.pieceId !== pieceId && lacing?.b.pieceId !== pieceId,
-        ),
-        fasteners.filter(({ a, b }) => a.pieceId !== pieceId && b.pieceId !== pieceId),
-        edits,
-        undefined,
-        {
-          darts: darts.filter((dart) => dart.pieceId !== pieceId),
-          elastic: elasticOperations.filter((operation) => operation.pieceId !== pieceId),
-        },
+        plan.geometry, plan.seams, undefined, plan.marks, plan.closures, plan.edits,
+        undefined, plan.construction,
       );
       setSelectedMarkId(undefined);
       setSelectedFastenerId(undefined);
@@ -14035,15 +14121,10 @@ function ShirtWorkbench({
           event.key,
           event.shiftKey,
         );
-        if (delta)
-          table?.update((session) => ({
-            ...session,
-            layout: translateSelectedPatternImportDxfPhaseECadTablePiecesV1(
-              session.layout,
-              delta,
-              lockedPieceIds,
-            ),
-          }));
+        const movable = pieceRows.find(
+          ({ identity }) => selectedKeys.includes(identity.key) && !lockedPieceIds.has(identity.pieceId),
+        );
+        if (delta && movable) moveTablePiece(movable.identity.key, delta);
         else handled = false;
       } else if (
         !locked &&
@@ -14076,7 +14157,7 @@ function ShirtWorkbench({
         } else if (editingGraphicId) {
           void artwork.changePrint(editingGraphicId, null);
           setEditingGraphicId(undefined);
-        } else if (focusedPiece && canDeletePiece(focusedPiece.pieceId)) {
+        } else if (!seamActionsOpen && focusedPiece && canDeletePiece(focusedPiece.pieceId)) {
           setPiecePendingDelete(focusedPiece.pieceId);
         } else handled = false;
       } else if (!locked && !techPackOpen && !editingPattern) {
@@ -16572,26 +16653,13 @@ function ShirtWorkbench({
         </Button>
       </div>
     );
-  const selectionNavigation = patternNavigationAvailable && selectedPatternPieceIds.size > 0 && (
-    <div
-      role='group'
-      aria-label='Selected pattern pieces'
-      className='flex max-w-full items-center gap-1 border border-borderColor bg-bgColor px-1.5'
-    >
-      <span
-        role='status'
-        className='min-w-0 truncate px-0.5 text-micro'
-        title={selectedPatternPieceIds.size === 1 ? selectedPieceLabel : undefined}
-      >
-        {selectedPatternPieceIds.size === 1
-          ? selectedPieceLabel
-          : `${selectedPatternPieceIds.size} pieces`}
-      </span>
+  const focusActions = patternNavigationAvailable && selectedPatternPieceIds.size > 0 && (
+    <>
       <Button
         type='button'
-        size='xs'
-        variant='underline'
-        className='min-h-7 shrink-0 normal-case!'
+        size='sm'
+        variant='default'
+        className={pieceCommandClass}
         aria-label='Focus selection in 2D'
         onClick={focusSelectionIn2D}
       >
@@ -16599,9 +16667,9 @@ function ShirtWorkbench({
       </Button>
       <Button
         type='button'
-        size='xs'
-        variant='underline'
-        className='min-h-7 shrink-0 normal-case!'
+        size='sm'
+        variant='default'
+        className={pieceCommandClass}
         aria-label='Focus selection in 3D'
         aria-keyshortcuts={viewMode === 'desktop-only' ? undefined : 'F'}
         title={
@@ -16618,6 +16686,140 @@ function ShirtWorkbench({
       >
         Focus 3D
       </Button>
+    </>
+  );
+  const deleteReason = focusedPiece && pieceDeleteReason(focusedPiece.pieceId);
+  const deleteAction = focusedPiece && (
+    <Tooltip
+      trigger={
+        <span
+          className='ml-auto shrink-0'
+          tabIndex={deleteReason ? 0 : undefined}
+          aria-label={deleteReason || undefined}
+        >
+          <Button
+            type='button'
+            size='xs'
+            variant='default'
+            className='flex size-8 items-center justify-center p-0 hover:bg-pageBg hover:text-error focus-visible:text-error'
+            aria-label='Delete piece'
+            disabled={toolUnavailable || Boolean(deleteReason)}
+            onClick={() => setPiecePendingDelete(focusedPiece.pieceId)}
+          >
+            <TrashIcon width={16} height={16} aria-hidden />
+          </Button>
+        </span>
+      }
+    >
+      {deleteReason || 'Delete piece'}
+    </Tooltip>
+  );
+  // A seam, mark or measurement can keep its parent piece selected.
+  // Never offer to delete that piece while the child owns the action area.
+  const pieceCommandsAvailable =
+    !seamActionsOpen &&
+    !seamLengthCheckOpen &&
+    !connectionCard &&
+    !buttonPairPanel &&
+    !trueCurveDraft &&
+    !bindingTool.active &&
+    !calloutPlacement &&
+    !movingPom &&
+    !(display.measurements && activePom);
+  const pieceActions = pieceCommandsAvailable &&
+    !finishing &&
+    !allowanceOpen &&
+    !gradeLengthsOpen &&
+    !capCanvasActive &&
+    !facingTool.active &&
+    markTool.mode !== 'notch' &&
+    !shoulderBalance.active &&
+    !backWidth.active &&
+    finishTool !== 'button-stand' &&
+    focusedPiece &&
+    !techPackOpen &&
+    !markMode &&
+    !sewingMode &&
+    !layerGuideOpen &&
+    !shapes.mode &&
+    !addPoint.active &&
+    !curvesTool.mode &&
+    !draftPoint.active &&
+    !dartTool.mode &&
+    !cutTool.mode &&
+    !elastic.mode &&
+    !fullness.mode &&
+    !canvasSew.mode &&
+    !measure.active &&
+    !outlineDrawing.mode &&
+    !arranging &&
+    !measuringSurface &&
+    viewMode !== 'mannequin-only' && (
+    <PieceToolbar
+      key={focusedPiece.pieceId}
+      name={selectedPieceLabel ?? focusedPiece.pieceId}
+      focusActions={focusActions}
+      otherActions={
+        <>
+          <Button
+            ref={facingQuickButton}
+            type='button'
+            size='xs'
+            className={pieceCommandClass}
+            variant='default'
+            disabled={toolUnavailable}
+            onClick={(event: React.MouseEvent<HTMLButtonElement>) =>
+              beginFacingTool(focusedPiece.pieceId, event.currentTarget)
+            }
+          >
+            Facing
+          </Button>
+          {focusedDraftGrade && (
+            <Button
+              type='button'
+              size='xs'
+              className={pieceCommandClass}
+              variant='default'
+              disabled={toolUnavailable}
+              onClick={() => beginButtonStand()}
+            >
+              Button stand
+            </Button>
+          )}
+        </>
+      }
+      deleteButton={deleteAction}
+    >
+      <Button
+        type='button'
+        size='xs'
+        className={pieceCommandClass + ' aria-pressed:bg-textColor aria-pressed:text-bgColor'}
+        variant='default'
+        disabled={running || importing}
+        aria-pressed={editingCurve}
+        aria-keyshortcuts='Z Shift+V'
+        onClick={editingCurve ? selectCanvasTool : activateCurveTool}
+      >
+        Edit contour
+      </Button>
+    </PieceToolbar>
+  );
+  const selectionNavigation = pieceCommandsAvailable && !pieceActions && focusActions && (
+    <div
+      role='group'
+      aria-label='Selected pattern pieces'
+      className='flex max-w-full items-center gap-1 border border-borderColor bg-bgColor px-1.5'
+    >
+      <span
+        role='status'
+        className='min-w-0 truncate px-0.5 text-micro'
+        title={selectedPatternPieceIds.size === 1 ? selectedPieceLabel : undefined}
+      >
+        {selectedPatternPieceIds.size === 1
+          ? selectedPieceLabel
+          : `${selectedPatternPieceIds.size} pieces`}
+      </span>
+      {focusActions}
     </div>
   );
 
@@ -17508,22 +17710,44 @@ function ShirtWorkbench({
           </dl>
         </ConfirmationModal>
       )}
-      {piecePendingDelete && (
+      {pendingDeletion && (
         <ConfirmationModal
           open
           title='Delete pattern piece'
+          description={`Delete ${pendingDeletion.name} and its connections to other pieces?`}
           confirmLabel='Delete piece'
+          confirmDisabled={toolUnavailable || !canDeletePiece(pendingDeletion.pieceId)}
+          cancelRef={cancelPieceDeletion}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            cancelPieceDeletion.current?.focus({ preventScroll: true });
+          }}
           onOpenChange={(open) => {
             if (!open) setPiecePendingDelete(undefined);
           }}
-          onConfirm={() => deletePiece(piecePendingDelete)}
+          onConfirm={() => deletePiece(pendingDeletion)}
         >
-          <Text component='p'>
-            Remove{' '}
-            {artwork.pieces.find(({ pieceId }) => pieceId === piecePendingDelete)?.label ??
-              piecePendingDelete}{' '}
-            from this pattern? Its attached seams, marks and fasteners will also be removed.
-          </Text>
+          <div className='grid gap-3 [overflow-wrap:anywhere]'>
+            <Text component='p'>
+              Delete <strong>{pendingDeletion.name}</strong> from this pattern?
+            </Text>
+            <Text component='p'>
+              Any connections to this piece will also be deleted. Other pieces will stay in the pattern.
+            </Text>
+            {pendingDeletion.removed.length > 0 && (
+              <dl className='grid gap-1 border-y border-hairline py-2 text-control'>
+                {pendingDeletion.removed.map(([label, count]) => (
+                  <div key={label} className='flex justify-between gap-2'>
+                    <dt>{label}</dt>
+                    <dd>{count}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {pendingDeletion.checkAnchors && (
+              <Text component='p'>Check measurements and callouts pinned to this piece. They may need new anchors.</Text>
+            )}
+          </div>
         </ConfirmationModal>
       )}
       <CadWorkbenchStudioRailsV1
@@ -17603,7 +17827,9 @@ function ShirtWorkbench({
         actions={{
           onSelectPiece: (key, { toggle }) => {
             const row = pieceRows.find(({ identity }) => identity.key === key);
-            if (row) selectPiece(row.identity.pieceId, toggle);
+            if (!row) return;
+            if (seamActionsOpen && !finishing) clearSeamFocus();
+            selectPiece(row.identity.pieceId, toggle);
           },
           onSelectMannequin: changeMannequin,
           onSelectSize:
@@ -18285,7 +18511,7 @@ function ShirtWorkbench({
                     hidden={focusedEdit.hiddenIn3d}
                     locked={focusedEdit.lockMovement}
                     disabled={toolUnavailable}
-                    deleteReason={pieceDeleteReason(focusedPiece.pieceId)}
+                    deleteButton={deleteAction}
                     canCreateLining={!hasLinkedLining && !liningSourceId}
                     allowance={
                       canEditFocusedAllowance
@@ -18321,7 +18547,6 @@ function ShirtWorkbench({
                       changeFocusedPiece({ lockMovement: !focusedEdit.lockMovement })
                     }
                     onFit={() => focusPattern(false)}
-                    onDelete={() => setPiecePendingDelete(focusedPiece.pieceId)}
                     onAllowance={(allowanceMm) => {
                       if (allowanceMm !== (focusedEdit.allowanceMm ?? 0))
                         changeFocusedPiece({ allowanceMm });
@@ -18859,79 +19084,6 @@ function ShirtWorkbench({
           workspaceControlsAtBottom: true,
           fixedWorkspaceControls: true,
           keepMannequinMounted: true,
-          workspaceTopAction:
-            !finishing &&
-            !allowanceOpen &&
-            !gradeLengthsOpen &&
-            !capCanvasActive &&
-            !facingTool.active &&
-            markTool.mode !== 'notch' &&
-            !shoulderBalance.active &&
-            !backWidth.active &&
-            finishTool !== 'button-stand' &&
-            focusedPiece &&
-            !techPackOpen &&
-            !markMode &&
-            !sewingMode &&
-            !layerGuideOpen &&
-            !shapes.mode &&
-            !addPoint.active &&
-            !curvesTool.mode &&
-            !draftPoint.active &&
-            !dartTool.mode &&
-            !cutTool.mode &&
-            !elastic.mode &&
-            !fullness.mode &&
-            !canvasSew.mode &&
-            !measure.active &&
-            !outlineDrawing.mode &&
-            !arranging &&
-            !measuringSurface &&
-            viewMode !== 'mannequin-only' ? (
-              <div
-                role='toolbar'
-                aria-label='Selected pattern piece'
-                className='flex flex-wrap items-center justify-center gap-1 border border-borderColor bg-bgColor p-1'
-              >
-                <Text component='span' size='micro' className='truncate px-1'>
-                  {selectedPieceLabel}
-                </Text>
-                <Button
-                  type='button'
-                  size='xs'
-                  variant={editingCurve ? 'main' : 'underline'}
-                  disabled={running || importing}
-                  aria-pressed={editingCurve}
-                  aria-keyshortcuts='Z Shift+V'
-                  onClick={editingCurve ? selectCanvasTool : activateCurveTool}
-                >
-                  Edit contour
-                </Button>
-                <Button
-                  ref={facingQuickButton}
-                  type='button'
-                  size='xs'
-                  variant='underline'
-                  disabled={toolUnavailable}
-                  onClick={(event: React.MouseEvent<HTMLButtonElement>) =>
-                    beginFacingTool(focusedPiece.pieceId, event.currentTarget)
-                  }
-                >
-                  Facing
-                </Button>
-                {focusedDraftGrade && (
-                  <Button
-                    type='button'
-                    size='xs'
-                    variant='underline'
-                    disabled={toolUnavailable}
-                    onClick={() => beginButtonStand()}
-                  >
-                    Button stand
-                  </Button>
-                )}
-              </div>
-            ) : undefined,
           workspaceStartAction:
             dartTool.inspector ||
             walkSeam ||
@@ -20364,6 +20516,7 @@ function ShirtWorkbench({
                     compactReview
                     showRulers={false}
                     directManipulation
+                    onPieceMove={moveTablePiece}
                     onDirectDragPreview={(svg, keys) => {
                       const previewSeams = previewCanvasSeamConnections(svg, keys);
                       return (delta) => {
@@ -22213,6 +22366,7 @@ function ShirtWorkbench({
                       };
                     }}
                   />
+                  {pieceActions}
                   {viewMode === 'desktop-only' &&
                     selectionNavigation &&
                     !bindingTool.active &&

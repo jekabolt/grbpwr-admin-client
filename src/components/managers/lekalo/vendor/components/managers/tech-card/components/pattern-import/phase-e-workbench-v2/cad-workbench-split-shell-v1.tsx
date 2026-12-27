@@ -310,7 +310,6 @@ export type PatternImportDxfPhaseECadWorkbenchSplitShellPropsV1 = Readonly<{
   onMeasurementUnitChange?: (unit: PatternImportDxfPhaseEMeasurementUnitV1) => void;
   workspaceViewAction?: ReactNode;
   workspaceStartAction?: ReactNode;
-  workspaceTopAction?: ReactNode;
   defaultViewMode?: PatternImportDxfPhaseECadWorkbenchViewModeV1;
   viewMode?: PatternImportDxfPhaseECadWorkbenchViewModeV1;
   onViewModeChange?: (view: PatternImportDxfPhaseECadWorkbenchViewModeV1) => void;
@@ -370,7 +369,6 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
   onMeasurementUnitChange,
   workspaceViewAction,
   workspaceStartAction,
-  workspaceTopAction,
   defaultViewMode = 'split',
   viewMode: controlledViewMode,
   onViewModeChange,
@@ -1056,11 +1054,6 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
             <div className={dockedPanel
               ? 'absolute bottom-[calc(42%+0.5rem)] left-2 z-20 @min-[63rem]:bottom-2'
               : 'absolute bottom-32 left-2 z-20 md:bottom-2'}>{workspaceStartAction}</div>
-          )}
-          {workspaceTopAction && (
-            <div className='absolute top-2 left-1/2 z-20 w-max max-w-[calc(100%-1rem)] -translate-x-1/2'>
-              {workspaceTopAction}
-            </div>
           )}
           {compactFittingLayout && workspaceControlsAtBottom && !fixedWorkspaceControls && (
             <div ref={viewDockRef} className='absolute bottom-2 left-1/2 z-[51] w-max max-w-[calc(100%-1rem)] -translate-x-1/2 border border-borderColor bg-bgColor p-1'>
