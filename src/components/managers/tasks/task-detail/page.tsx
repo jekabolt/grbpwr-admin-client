@@ -448,7 +448,11 @@ export function TaskDetail() {
 
   // Единственная дверь к вложению на этом экране: ею открывают и плитку в галерее, и ссылку
   // посреди описания, и ссылку из комментария.
-  const attachments = useTaskMediaViewer({ media, files: task?.files });
+  const attachments = useTaskMediaViewer({
+    media,
+    files: task?.files,
+    folderCount: task?.folders.length,
+  });
 
   function confirmDelete() {
     if (!task) return;
@@ -1026,6 +1030,7 @@ export function TaskDetail() {
                 Пусто — секция всё равно стоит (с правом записи): одна дверь «+ add file»,
                 чтобы было видно, что к задаче можно добавить вложение. */
           <Section
+            id={attachments.sectionId}
             title={`attachments · ${attachmentCount}${uploadsLive ? ` +${uploadsLive}` : ''}`}
             action={
               canWrite && attachmentCount > 0 ? (

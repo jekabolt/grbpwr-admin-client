@@ -15,7 +15,7 @@
 //   · порядок ряда — ПОРЯДОК В ДОКУМЕНТЕ: открытие из второй полосы встаёт на третий кадр, а не
 //     на первый.
 //
-// Ряд читается по строке читалки просмотрщика («Viewing item N / M») — по РАЗМЕТКЕ, а не по
+// Ряд читается по строке читалки просмотрщика («media N / M») — по РАЗМЕТКЕ, а не по
 // внутреннему состоянию. Ленты миниатюр больше нет (владелец: «нижний стрип с превьюшками не
 // нужен не на мобиле не на десктопе»), и проба теперь ещё и требует её отсутствия.
 // (Было: ряд читался по ленте миниатюр, `aria-label="Go to item N"`, `aria-current` на
@@ -28,7 +28,8 @@
 
 import { build as esbuild } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { readProbeStyles } from './probe-styles.mjs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
@@ -143,18 +144,11 @@ await esbuild({
 const bundle = readFileSync(outfile, 'utf8');
 rmSync(outfile, { force: true });
 // ПОЛОЖИТЕЛЬНЫЙ КОНТРОЛЬ СБОРКИ: без него «ни одной ошибки» неотличимо от «собралось не то».
-if (!bundle.includes('Viewing item ')) dieNotRun('в бандле нет просмотрщика — собралось не то');
+if (!bundle.includes('data-media-viewer')) dieNotRun('в бандле нет просмотрщика — собралось не то');
 if (!bundle.includes('no image')) dieNotRun('в бандле нет примитива плитки — собралось не то');
 
-let cssDir = [];
-try {
-  cssDir = readdirSync(resolve(REPO, 'dist/assets'));
-} catch {
-  dieNotRun('dist/assets нет — сначала `yarn build`');
-}
-const cssName = cssDir.find((f) => /^index-.*\.css$/.test(f));
-if (!cssName) dieNotRun('dist/assets/index-*.css нет — сначала `yarn build`');
-const CSS = readFileSync(resolve(REPO, 'dist/assets', cssName), 'utf8');
+const CSS = readProbeStyles();
+if (!CSS) dieNotRun('dist/assets/index-*.css нет — сначала `yarn build`');
 
 let bad = 0;
 const ck = (ok, what, d = '') => {
@@ -276,7 +270,7 @@ const rowFrom = async (sel) => {
   await page.waitForSelector('[data-media-viewer]', { timeout: 5000 }).catch(() => {});
   const state = await page.evaluate(() => {
     const viewer = document.querySelector('[data-media-viewer]');
-    const m = /Viewing item (\d+) \/ (\d+)/.exec(viewer?.textContent ?? '');
+    const m = /media (\d+) \/ (\d+)/.exec(viewer?.textContent ?? '');
     return {
       total: m ? Number(m[2]) : 0,
       active: m ? Number(m[1]) - 1 : -1,

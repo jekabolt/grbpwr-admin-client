@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { StepButtons } from 'components/shared/zoom-controls';
 import { ConfirmationModal, Input, Text } from 'ui';
 
 export function FinishNumberSetting({
@@ -7,6 +8,7 @@ export function FinishNumberSetting({
   min,
   max,
   error,
+  stepButtons,
   integer = false,
   readOnly = false,
   commitOnBlur = false,
@@ -18,6 +20,7 @@ export function FinishNumberSetting({
   min: number;
   max?: number;
   error: string;
+  stepButtons?: { name: string; step: number };
   integer?: boolean;
   readOnly?: boolean;
   commitOnBlur?: boolean;
@@ -35,45 +38,75 @@ export function FinishNumberSetting({
     [],
   );
   const invalid = draft !== undefined && currentValidation.current.invalid;
+  const input = (
+    <Input
+      name={stepButtons?.name}
+      className={stepButtons ? 'w-16 text-center' : undefined}
+      type='number'
+      min={min}
+      max={max}
+      step={stepButtons?.step ?? (integer ? 1 : 'any')}
+      readOnly={readOnly}
+      value={draft ?? Number(value.toFixed(3))}
+      aria-label={label}
+      aria-invalid={invalid || undefined}
+      aria-describedby={invalid ? hint : undefined}
+      onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
+        const raw = event.currentTarget.value;
+        const next = Number(raw);
+        const valid =
+          raw !== '' &&
+          Number.isFinite(next) &&
+          next >= min &&
+          (max === undefined || next <= max) &&
+          (!integer || Number.isInteger(next));
+        setDraft(raw);
+        currentValidation.current.invalid = !valid;
+        onInvalid?.(!valid);
+        if (valid && !commitOnBlur) onChange(next);
+      }}
+      onBlur={() => {
+        if (invalid) return;
+        if (commitOnBlur && draft !== undefined && Number(draft) !== value) onChange(Number(draft));
+        setDraft(undefined);
+      }}
+    />
+  );
+  const message = invalid && (
+    <Text id={hint} component='span' role='alert' variant='errorLabel'>
+      {error}
+    </Text>
+  );
+  if (stepButtons) {
+    const { name, step } = stepButtons;
+    const change = (next: number) => {
+      setDraft(undefined);
+      currentValidation.current.invalid = false;
+      onInvalid?.(false);
+      onChange(next);
+    };
+    return (
+      <div className='flex min-w-0 flex-wrap items-center gap-2 text-micro'>
+        <label htmlFor={name}>{label}</label>
+        <StepButtons
+          decreaseLabel={`Decrease ${label}`}
+          increaseLabel={`Increase ${label}`}
+          canDecrease={!readOnly && value - step >= min}
+          canIncrease={!readOnly && (max === undefined || value + step <= max)}
+          onDecrease={() => change(value - step)}
+          onIncrease={() => change(value + step)}
+        >
+          {input}
+        </StepButtons>
+        {message}
+      </div>
+    );
+  }
   return (
     <label className='grid min-w-0 content-start gap-1 text-micro'>
       {label}
-      <Input
-        type='number'
-        min={min}
-        max={max}
-        step={integer ? 1 : 'any'}
-        readOnly={readOnly}
-        value={draft ?? Number(value.toFixed(3))}
-        aria-label={label}
-        aria-invalid={invalid || undefined}
-        aria-describedby={invalid ? hint : undefined}
-        onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
-          const raw = event.currentTarget.value;
-          const next = Number(raw);
-          const valid =
-            raw !== '' &&
-            Number.isFinite(next) &&
-            next >= min &&
-            (max === undefined || next <= max) &&
-            (!integer || Number.isInteger(next));
-          setDraft(raw);
-          currentValidation.current.invalid = !valid;
-          onInvalid?.(!valid);
-          if (valid && !commitOnBlur) onChange(next);
-        }}
-        onBlur={() => {
-          if (invalid) return;
-          if (commitOnBlur && draft !== undefined && Number(draft) !== value)
-            onChange(Number(draft));
-          setDraft(undefined);
-        }}
-      />
-      {invalid && (
-        <Text id={hint} component='span' role='alert' variant='errorLabel'>
-          {error}
-        </Text>
-      )}
+      {input}
+      {message}
     </label>
   );
 }

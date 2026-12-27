@@ -26,14 +26,48 @@ export function ZoomControls({
   action?: ComponentType<StepProps>;
   children?: ReactNode;
 }) {
+  return (
+    <StepButtons
+      decreaseLabel='Zoom out'
+      increaseLabel='Zoom in'
+      onDecrease={onZoomOut}
+      onIncrease={onZoomIn}
+      canDecrease={canZoomOut}
+      canIncrease={canZoomIn}
+      action={Action}
+    >
+      {children}
+    </StepButtons>
+  );
+}
+
+export function StepButtons({
+  decreaseLabel,
+  increaseLabel,
+  onDecrease,
+  onIncrease,
+  canDecrease,
+  canIncrease,
+  action: Action,
+  children,
+}: {
+  decreaseLabel: string;
+  increaseLabel: string;
+  onDecrease: () => void;
+  onIncrease: () => void;
+  canDecrease: boolean;
+  canIncrease: boolean;
+  action?: ComponentType<StepProps>;
+  children?: ReactNode;
+}) {
   const step = (increase: boolean) => {
     const Icon = increase ? PlusIcon : MinusIcon;
     const props: StepProps = {
-      'aria-label': increase ? 'Zoom in' : 'Zoom out',
+      'aria-label': increase ? increaseLabel : decreaseLabel,
       className:
         'flex size-8 shrink-0 items-center justify-center p-0 [@media(pointer:coarse)]:size-11',
-      disabled: increase ? !canZoomIn : !canZoomOut,
-      onClick: increase ? onZoomIn : onZoomOut,
+      disabled: increase ? !canIncrease : !canDecrease,
+      onClick: increase ? onIncrease : onDecrease,
       children: <Icon aria-hidden className='size-4' />,
     };
     return Action ? <Action {...props} /> : <Button variant='secondary' size='sm' {...props} />;

@@ -74,6 +74,58 @@ const { outputFiles } = await build({
     import {useCanvasSpecs} from 'components/managers/lekalo/canvas-specs';
     import {UnifiedTranslationFields} from 'components/shared/translation/unified-translation-fields';
     const productFields=[{name:'name',label:'Name'},{name:'description',type:'textarea',label:'Description',maxLength:2000}];
+    import {useLayoutEffect, useRef} from 'react';
+    import {SurfacePomMarks, positionSurfaceMarks, layoutPatternPomMarks, PatternPomMark} from 'components/managers/lekalo/pom-annotations';
+    function PomTest(){
+      const overlay=useRef(null);
+      const [edge, place]=useState([1,1]);
+      const marks=new Map(['callout:1','b','c','d'].map((id,i)=>[id,{
+        pom:{id,name:'Ш'.repeat(100),code:'M'+i},
+        reading:{mm:55,paths:[[[edge[0],edge[1],0]]]}
+      }]));
+      const endpoints=[{id:'a',label:'Start',world:[50,50,0]},{id:'b',label:'End',world:[edge[2]?55:79,50,0]}];
+      useLayoutEffect(()=>{
+        window.placePom=place;
+        window.moved=[];
+        const view=overlay.current.parentElement.getBoundingClientRect();
+        positionSurfaceMarks(overlay.current,marks,([x,y])=>[x,y],view,'callout:1',undefined,undefined,endpoints);
+      });
+      const entries=layoutPatternPomMarks(Array.from(marks.values(), ({pom})=>({
+        pom,points:[{x:130,y:-90},{x:160,y:-110}]
+      })),1);
+      return <><div data-pom-test onPointerDownCapture={e=>window.capturedId=e.pointerId} style={{position:'relative',width:'min(100%, 300px)',height:300}}>
+        <SurfacePomMarks overlayRef={overlay} marks={marks} selected="callout:1" onSelect={id=>window.picked=id}
+          onMove={id=>window.move=id} endpoints={endpoints} display={mm=>String(mm)}
+          onMoveEndpoint={(end,point,commit)=>window.moved.push({id:end.id,point,commit})}/>
+      </div>
+      <svg width="300" height="210">{entries.map(item=><PatternPomMark key={item.pom.id}
+        {...item} layer="labels" unit={1} onSelect={()=>window.picked=item.pom.id} selected={false}/>)}</svg></>;
+    }
+    import {MannequinPoseToolbar} from 'components/managers/lekalo/stage-settings';
+    function PoseTest(){
+      const [degrees,setDegrees]=useState(0);
+      window.poseValue=degrees;
+      return <div style={{position:'relative',width:'100%'}}><MannequinPoseToolbar
+        value={degrees} onChange={setDegrees} onReset={()=>setDegrees(0)}
+        onFinish={ok=>window.poseAction=[ok,degrees]}/></div>;
+    }
+    import {useTaskMediaViewer} from 'components/managers/tasks/components/task-media-viewer';
+    import {Section} from 'ui';
+    function TaskViewerTest(){
+      const picture="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
+      const gallery=useTaskMediaViewer({
+        media:[{id:1,fullSize:picture}],
+        folderCount:1,
+        files:[...Array.from({length:12},(_,i)=>({id:i+2,url:picture,fileName:i+'.png'})),
+          ...Array.from({length:18},(_,i)=>({id:40+i,url:'drawing.dxf',fileName:i+'.dxf',contentType:'image/vnd.dxf'}))]
+      });
+      return <><Button onClick={()=>gallery.openFile(2)}>Open attachment</Button>
+        <div style={{height:1220}}/>
+        <Section id={gallery.sectionId} title="attachments · 32" defaultOpen={false} collapsible>
+          <div style={{height:1350}}/>
+          <div data-other-attachment=""><Button>First drawing</Button></div>
+        </Section>{gallery.node}</>;
+    }
     function TranslationTest(){
       const form=useForm({defaultValues:{translations:[]}});
       return <FormProvider {...form}><form style={{padding:10}} data-translations onSubmit={e=>e.preventDefault()}>
@@ -357,6 +409,9 @@ const { outputFiles } = await build({
           <div style={{width:175}}><Tiles min={220}><Tile name="Board"/></Tiles></div>
         </div>:
         mode==='board-zoom'?<BoardZoomTest/>:
+        mode==='pom-marks'?<PomTest/>:
+        mode==='pose-test'?<PoseTest/>:
+        mode==='task-media'?<TaskViewerTest/>:
         mode==='translation'?<TranslationTest/>:
         mode==='grain'?<GrainTest/>:
         mode==='rails'?<RailTest/>:
@@ -693,6 +748,134 @@ for (const engine of [webkit, chromium]) {
         const saved = JSON.parse(await p.locator('output').getAttribute('data-saved'));
         assert.equal(saved[1].y, saved[0].y);
       }
+      await p.evaluate(() => window.show('pom-marks'));
+      await p.waitForSelector('[data-pom-in-3d]');
+      for (const edge of [[1,1],[99,1],[99,99],[1,99],[50,50]]) {
+        const targets=await p.evaluate(async edge=>{
+          window.placePom(edge);
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          return [...document.querySelectorAll('[data-pom-test] button, [data-pom-on-piece] [role=button]')].map(b=>{
+            const r=b.getBoundingClientRect();
+            const top=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+            const view=b.closest('[data-pom-test],svg').getBoundingClientRect();
+            return [r.x,r.y,r.width,r.height,b.contains(top),
+              r.x>=view.x-.1 && r.y>=view.y-.1 && r.right<=view.right+.1 && r.bottom<=view.bottom+.1,
+              b.tagName==='BUTTON'?getComputedStyle(b).borderRadius==='0px':!b.querySelector('rect[rx]')];
+          });
+        },edge);
+        assert.equal(targets.length,11);
+        assert.ok(targets.every(([, ,w,h,hit,inside,square])=>
+          w>=checkSize-.1 && h>=checkSize-.1 && hit && inside && square), JSON.stringify({edge,targets}));
+        for (const [i,[x,y,w,h]] of targets.entries()) for(const [a,b,c,d] of targets.slice(i+1)){
+          assert.ok(x+w<=a+.1 || a+c<=x+.1 || y+h<=b+.1 || b+d<=y+.1, JSON.stringify({edge,targets}));
+        }
+        for(const [i,mark] of (await p.locator('[data-pom-in-3d]').all()).entries()){
+          await activate(mark);
+          assert.equal(await p.evaluate(()=>window.picked),['callout:1','b','c','d'][i]);
+        }
+      }
+      await activate(p.getByLabel('Move callout M0'));
+      assert.equal(await p.evaluate(()=>window.move),'callout:1');
+      const endpoint=await p.locator('[data-pom-surface-endpoint="a"]').boundingBox();
+      const pomCx=endpoint.x+endpoint.width/2, pomCy=endpoint.y+endpoint.height/2;
+      await p.mouse.move(pomCx-10,pomCy+6);
+      await p.mouse.down();
+      await p.mouse.move(pomCx+4,pomCy+9);
+      await p.mouse.up();
+      const pomLast=await p.evaluate(()=>window.moved.at(-1));
+      assert.ok(pomLast?.commit && pomLast.id==='a' && Math.abs(pomLast.point[0]-pomCx-14)<1 &&
+        Math.abs(pomLast.point[1]-pomCy-3)<1,JSON.stringify({pomLast,pomCx,pomCy}));
+
+      await p.mouse.move(pomCx,pomCy);
+      await p.mouse.down();
+      await p.mouse.move(pomCx+12,pomCy);
+      await p.locator('[data-pom-surface-endpoint="a"]').evaluate(b=>{
+        const cancel = id => b.dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerId:id}));
+        cancel(window.capturedId+1);
+        cancel(window.capturedId);
+      });
+      await p.mouse.up();
+      const pomCanceled=await p.evaluate(()=>window.moved.at(-1));
+      assert.ok(pomCanceled?.id==='a' && !pomCanceled.commit && !pomCanceled.point,JSON.stringify(pomCanceled));
+      const pomClose=await p.evaluate(async ()=>{
+        window.placePom([20,80,true]);
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        return [...document.querySelectorAll('[data-pom-surface-endpoint]')].map(b=>{
+          const r=b.firstElementChild.getBoundingClientRect();
+          return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        });
+      });
+      assert.deepEqual(pomClose,[true,true]);
+      // Keep the synthetic mouse away from keyboard-only picker tests.
+      await p.mouse.move(width-1,899);
+
+      await p.evaluate(() => window.show('pose-test'));
+      const posePanel = p.getByRole('toolbar', { name: 'Mannequin pose' });
+      await posePanel.waitFor();
+      const poseInput = posePanel.getByLabel('Torso twist', {exact:true});
+      const poseDown = posePanel.getByLabel('Decrease Torso twist');
+      const poseUp = posePanel.getByLabel('Increase Torso twist');
+      const poseDone = posePanel.getByText('Done', {exact:true});
+      const poseReset = posePanel.getByText('Reset pose', {exact:true});
+      const poseCancel = posePanel.getByText('Cancel', {exact:true});
+      const poseResult = () => p.evaluate(()=>window.poseValue);
+      const poseBoxes=await posePanel.locator('input,button').evaluateAll(nodes=>nodes.map(b=>{
+        const r=b.getBoundingClientRect();
+        return [r.width,r.height,r.left,r.right,b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))];
+      }));
+      assert.equal(poseBoxes.length,6);
+      assert.ok(poseBoxes.every(([w,h,l,r,t])=>w>=checkSize && h===checkSize && l>=0 && r<=width && t), JSON.stringify(poseBoxes));
+      await activate(poseDown);
+      assert.equal(await poseInput.inputValue(),'-1');
+      await activate(poseUp);
+      assert.equal(await poseResult(),0);
+      await poseInput.fill('');
+      assert.ok(await poseDone.isDisabled());
+      await poseInput.pressSequentially('-12');
+      assert.equal(await poseInput.inputValue(),'-12');
+      assert.equal(await poseResult(),-12);
+      await poseInput.fill('-15');
+      assert.ok(await poseDown.isDisabled());
+      await poseInput.fill('15');
+      assert.ok(await poseUp.isDisabled());
+      for(const invalid of ['-16','16','2.1']){
+        await poseInput.fill(invalid);
+        assert.equal(await poseInput.getAttribute('aria-invalid'),'true');
+        assert.equal(await poseResult(),15);
+        assert.ok(await poseDone.isDisabled());
+        assert.ok(await posePanel.getByRole('alert').isVisible());
+        assert.ok(await posePanel.evaluate(b=>b.scrollWidth<=b.clientWidth));
+      }
+      await activate(poseReset);
+      assert.equal(await poseInput.inputValue(),'0');
+      assert.ok(await poseDone.isEnabled());
+      await activate(poseDown);
+      await activate(poseDone);
+      assert.deepEqual(await p.evaluate(()=>window.poseAction),[true,-1]);
+      await activate(poseCancel);
+      assert.deepEqual(await p.evaluate(()=>window.poseAction),[false,-1]);
+
+      await p.evaluate(() => window.show('task-media'));
+      const openMedia=p.getByText('Open attachment',{exact:true});
+      await activate(openMedia);
+      const mediaScreen=p.locator('[data-media-viewer]');
+      const otherFiles=mediaScreen.getByRole('button',{name:'Show other attachments (19)'});
+      await otherFiles.waitFor();
+      const mixedBox=await otherFiles.boundingBox();
+      assert.ok(mixedBox.height>=checkSize && mixedBox.x+mixedBox.width<=width);
+      const counter=mediaScreen.getByText('media 2 / 13',{exact:true}).filter({visible:true});
+      await counter.waitFor();
+      assert.ok(await counter.evaluate(n=>n.scrollWidth<=n.clientWidth));
+      await p.keyboard.press('Escape');
+      await mediaScreen.waitFor({state:'detached'});
+      assert.equal(await p.locator('[data-section-collapsed]').count(),1);
+      await activate(openMedia);
+      await activate(otherFiles);
+      await mediaScreen.waitFor({state:'detached'});
+      await p.waitForFunction(()=>document.activeElement?.textContent==='First drawing');
+      const firstDoc=await p.getByText('First drawing',{exact:true}).boundingBox();
+      assert.ok(firstDoc.y>=0 && firstDoc.y+firstDoc.height<=900);
+      await p.evaluate(()=>window.scrollTo(0,0));
       await p.evaluate(() => window.show('translation'));
       const translation = p.locator('[data-translations]');
       const description = translation.getByLabel('description *', { exact: true });
@@ -1860,7 +2043,13 @@ for (const engine of [webkit, chromium]) {
           assert.ok((await people.first().boundingBox()).height >= 44);
         }
         await search.press('ArrowUp');
-        assert.ok(await p.getByRole('listbox').evaluate((el) => el.scrollTop > 0));
+        await p.waitForFunction(() => document.querySelector('[role="listbox"]')?.scrollTop > 0);
+        const rowInView = await people.last().evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const list = el.parentElement.getBoundingClientRect();
+          return r.top >= list.top && r.bottom <= list.bottom + 1;
+        });
+        assert.ok(rowInView);
         for (let i = 0; i < 10; i++) {
           await activate(people.nth(i));
           assert.ok((await picker.boundingBox()).width <= 240);

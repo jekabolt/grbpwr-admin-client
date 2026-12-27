@@ -18,7 +18,8 @@
 
 import { build as esbuild } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { readProbeStyles } from './probe-styles.mjs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
@@ -136,15 +137,8 @@ const bundle = readFileSync(outfile, 'utf8');
 rmSync(outfile, { force: true });
 if (!bundle.includes('remove + picture?')) dieNotRun('в бандле нет двери слота — собралось не то');
 
-let cssDir = [];
-try {
-  cssDir = readdirSync(resolve(REPO, 'dist/assets'));
-} catch {
-  dieNotRun('dist/assets нет — сначала `yarn build`');
-}
-const cssName = cssDir.find((f) => /^index-.*\.css$/.test(f));
-if (!cssName) dieNotRun('dist/assets/index-*.css нет — сначала `yarn build`');
-const CSS = readFileSync(resolve(REPO, 'dist/assets', cssName), 'utf8');
+const CSS = readProbeStyles();
+if (!CSS) dieNotRun('dist/assets/index-*.css нет — сначала `yarn build`');
 
 let bad = 0;
 const ck = (ok, what, d = '') => {

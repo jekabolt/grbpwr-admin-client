@@ -1,26 +1,21 @@
 import type { LibraryFile } from 'api/proto-http/admin';
 import { isVideo } from 'lib/features/filterContentType';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import type { AnnotationValue } from 'components/managers/tech-card/annotation/canvas';
-import { MediaViewer, type MediaViewerItem } from 'components/shared/media-viewer/media-viewer';
+import {
+  MediaViewer,
+  ViewerAction,
+  type MediaViewerItem,
+} from 'components/shared/media-viewer/media-viewer';
 import { Text } from 'ui';
 import type { TaskMedia, TaskMediaAnnotations } from '../api/types';
 import type { MediaRef } from './task-text';
 
 /**
- * ОДНА ДВЕРЬ К ВЛОЖЕНИЮ КАРТОЧКИ — и ведёт она в ПОВЕРХНОСТЬ УКАЗАНИЙ.
- *
- * Открыть вложение просят из трёх мест: плитка в ряду вложений, чип посреди описания, чип в
- * комментарии. Если каждое заведёт себе смотрелку, то и открываться они будут по-разному — а
- * дальше их придётся менять по одному. Раньше за этой дверью стоял лайтбокс `MediaViewer`; теперь
- * тот же полноэкранный холст, что на экране операций тех-карты: зум, панорама, панель видов и
- * правка. Смотреть на снимок, о котором идёт спор, и не мочь ткнуть в него стрелкой — и была
- * исходная жалоба.
- *
- * `index` ряда СОВПАДАЕТ с позицией вложения в карточке: кадр без адреса не выбрасывается, а
- * остаётся своим местом в ряду. Отсев сдвинул бы номера — и чип `▣ 3` показал бы четвёртый снимок.
+ * Tiles, descriptions and comments share one viewer. Keep unresolved media
+ * in place so inline references retain their indexes. Non-media files and
+ * folders stay in the task and are reachable from the viewer header.
  */
-
 const NO_ANNOTATIONS: AnnotationValue[] = [];
 
 /**
@@ -74,10 +69,14 @@ export function viewerKindOf(f: LibraryFile): 'image' | 'video' | null {
 export function useTaskMediaViewer({
   media,
   files = [],
+  folderCount = 0,
 }: {
   media: TaskMedia[];
   files?: LibraryFile[];
+  folderCount?: number;
 }) {
+  const sectionId = useId();
+  const returnToFiles = useRef(false);
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
 
@@ -134,6 +133,29 @@ export function useTaskMediaViewer({
     [viewable, media.length, openAt],
   );
 
+  const otherCount = files.length - viewable.length + folderCount;
+
+  // A comment may have opened the viewer while the attachment section was
+  // collapsed. Reveal the first item outside the carousel after the dialog
+  // releases focus. Escape and Back still return to the original opener.
+  const showFiles = (event: Event) => {
+    if (!returnToFiles.current) return;
+    returnToFiles.current = false;
+    const section = document.getElementById(sectionId);
+    if (!section) return;
+    event.preventDefault();
+    section.querySelector<HTMLButtonElement>('[data-section-collapsed]')?.click();
+    requestAnimationFrame(() => {
+      const current = document.getElementById(sectionId);
+      const tile = current?.querySelector<HTMLElement>('[data-other-attachment]');
+      const target = tile?.querySelector<HTMLElement>(
+        'button:not(:disabled):not([aria-label^="remove "]), a[href], [role="button"][tabindex="0"]',
+      );
+      target?.focus({ preventScroll: true });
+      (tile ?? current)?.scrollIntoView({ block: 'center' });
+    });
+  };
+
   const node = items.length ? (
     <MediaViewer
       items={items}
@@ -141,8 +163,25 @@ export function useTaskMediaViewer({
       open={open}
       onOpenChange={setOpen}
       onIndexChange={setIndex}
+      onCloseAutoFocus={showFiles}
+      actions={
+        otherCount > 0
+          ? () => (
+              <ViewerAction
+                className='min-h-8 whitespace-nowrap'
+                aria-label={`Show other attachments (${otherCount})`}
+                onClick={() => {
+                  returnToFiles.current = true;
+                  setOpen(false);
+                }}
+              >
+                files · {otherCount}
+              </ViewerAction>
+            )
+          : undefined
+      }
     />
   ) : null;
 
-  return { openIndex: openAt, openMedia, openFile, node };
+  return { sectionId, openIndex: openAt, openMedia, openFile, node };
 }

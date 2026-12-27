@@ -19,7 +19,8 @@
 import { build as esbuild } from 'esbuild';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { readProbeStyles } from './probe-styles.mjs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,11 +42,8 @@ function pwResolve() {
 const pwPath = pwResolve();
 if (!pwPath) dieNotRun('playwright не найден');
 const { chromium } = await import(pwPath).then((m) => m.default ?? m);
-let cssDir = [];
-try { cssDir = readdirSync(resolve(REPO, 'dist/assets')); } catch { dieNotRun('нет dist/assets — сначала `yarn build`'); }
-const cssName = cssDir.find((f) => /^index-.*\.css$/.test(f));
-if (!cssName) dieNotRun('нет dist/assets/index-*.css');
-const CSS = readFileSync(resolve(REPO, 'dist/assets', cssName), 'utf8');
+const CSS = readProbeStyles();
+if (!CSS) dieNotRun('нет dist/assets/index-*.css');
 
 const outfile = resolve(tmpdir(), `avatar-stack-${process.pid}.js`);
 await esbuild({
@@ -54,7 +52,7 @@ await esbuild({
   nodePaths: [resolve(REPO, 'src'), resolve(REPO, 'node_modules')], jsx: 'automatic',
   minify: false, outfile, logLevel: 'warning',
   loader: { '.svg': 'text', '.png': 'dataurl', '.woff2': 'dataurl', '.css': 'empty' },
-  alias: { '@': resolve(REPO, 'src') }, define: { 'process.env.NODE_ENV': '"production"' },
+  alias: { '@': resolve(REPO, 'src') }, define: { 'import.meta.env': '{"DEV":false,"MODE":"production","VITE_SERVER_URL":"http://stub.invalid"}', 'process.env.NODE_ENV': '"production"' },
 }).catch((e) => dieNotRun(`сборка не собралась: ${e.message}`));
 let bundle = readFileSync(outfile, 'utf8');
 rmSync(outfile, { force: true });

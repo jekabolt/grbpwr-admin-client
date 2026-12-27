@@ -153,9 +153,6 @@
   "src/components/managers/lekalo/point-binding-tool.tsx": {
     "design/no-hex-color": 6
   },
-  "src/components/managers/lekalo/pom-annotations.tsx": {
-    "design/no-radius-shadow": 3
-  },
   "src/components/managers/lekalo/precision-pattern-tool.tsx": {
     "design/no-hex-color": 11
   },

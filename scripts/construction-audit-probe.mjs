@@ -45,6 +45,7 @@ process.on('unhandledRejection', (e) => dieNotRun(e?.stack ?? e?.message ?? Stri
 import { build as esbuild } from './probe-esbuild.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { readProbeStyles } from './probe-styles.mjs';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -734,15 +735,8 @@ const bundleFast = await bundleWith([...mutations(), fastBudget], 'fast');
 // ЧИТАЕМ КАТАЛОГ ЧЕРЕЗ try, А НЕ НАПРЯМУЮ. Внятное сообщение ниже было НЕДОСТИЖИМО, когда самого
 // каталога нет: `readdirSync` падает сырым ENOENT раньше проверки, и стенд, снесённый вместе с
 // `dist`, выглядел как сгнивший якорь. Диагностика пробы — тоже проба.
-let cssDir = [];
-try {
-  cssDir = readdirSync(resolve(REPO, 'dist/assets'));
-} catch {
-  dieNotRun('dist/assets is missing — this probe measures the REAL admin css; run `yarn build` first');
-}
-const cssName = cssDir.find((f) => /^index-.*\.css$/.test(f));
-if (!cssName) dieNotRun('dist/assets/index-*.css is missing — run `yarn build` first');
-const CSS = readFileSync(resolve(REPO, 'dist/assets', cssName), 'utf8');
+const CSS = readProbeStyles();
+if (!CSS) dieNotRun('dist/assets/index-*.css is missing — run `yarn build` first');
 
 // ─── FIXTURE ───────────────────────────────────────────────────────────────────────────────────
 const FINDINGS = [
@@ -1343,14 +1337,15 @@ await inject();
   await pick('file as issue', 0);
   await clickHit();
   // ОПЕРАТОРУ СООБЩАЕТ САМ ОРГАН, А НЕ ТОСТ (d203803cb, notifications [copy-ok][mockup-ok]: «receipts
-  // at the control»). Кнопка держит «filed ✓» 1.5 s (`useDoneFlash`), поэтому квитанция снимается
-  // сразу после нажатия. Невидимый размерный span ВСЕГДА содержит «filed ✓», так что читается
+  // at the control»). Кнопка держит «filed» 1.5 s (`useDoneFlash`), поэтому квитанция снимается
+  // сразу после нажатия. Невидимый размерный span ВСЕГДА содержит «filed», так что читается
   // `data-done` кнопки и её aria-live span — он заполнен только в состоянии «готово».
   const toldLive = await page.evaluate(() => {
     const btn = document.querySelector('[data-probe-hit]')?.closest('button');
     return {
       done: btn?.getAttribute('data-done') ?? null,
       live: window.norm2(btn?.querySelector('[aria-live]')?.textContent),
+      visible: btn?.querySelector('[aria-live]')?.getBoundingClientRect().width > 0,
     };
   });
   const after = await issues();
@@ -1420,8 +1415,8 @@ await inject();
   );
   ck((await gone()).length === 0, 'filing did NOT navigate', JSON.stringify(await gone()));
   ck(
-    toldLive.done === 'true' && toldLive.live === 'filed ✓',
-    'the operator was told — the pressed filer reads «filed ✓» at the control',
+    toldLive.done === 'true' && toldLive.live === 'filed' && toldLive.visible,
+    'the operator was told — the pressed filer reads «filed» at the control',
     JSON.stringify(toldLive),
   );
   const filer = await anchor('file as issue');
