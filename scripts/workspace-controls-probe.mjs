@@ -979,6 +979,10 @@ for (const engine of [webkit, chromium]) {
             else await tab.click();
             assert.equal(await tab.getAttribute('aria-pressed'), 'true');
             assert.equal(await modes.locator('[aria-pressed=true]').count(), 1);
+            await p.waitForFunction((el) => {
+              const css = getComputedStyle(el);
+              return css.borderBottomColor === css.color;
+            }, await tab.elementHandle(), { timeout: 2500 });
             assert.deepEqual(await tab.evaluate((el) => {
               const css = getComputedStyle(el);
               return [css.borderTopWidth, css.borderLeftWidth, css.borderRightWidth,
