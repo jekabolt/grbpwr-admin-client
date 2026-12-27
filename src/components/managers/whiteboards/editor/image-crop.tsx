@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type PointerEvent } from 'react';
-import type { Rect } from '../model/camera';
-import { cropTarget, cropTo, fullImage, panImage, resizeCrop, type Handle } from '../model/image';
+import { handleTarget, type Rect } from '../model/camera';
+import { cropTo, fullImage, panImage, resizeCrop, type Handle } from '../model/image';
 import type { BoardObject } from '../model/objects';
 import { Picture, Window } from '../objects/image';
 
@@ -133,7 +133,7 @@ export function ImageCrop({
             onPointerDown={down(handle)}
             {...events}
           >
-            <rect {...cropTarget(box, handle, zoom)} className='fill-transparent' />
+            <rect {...handleTarget(box, handle, zoom)} className='fill-transparent' />
             <path
               d={d}
               className='fill-none stroke-highlightColor'

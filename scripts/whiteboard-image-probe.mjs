@@ -60,28 +60,4 @@ near({ ...flipped, ...m.flipImage(flipped, 'x') }.crop, half.crop);
 assert.equal(m.turnImage({ ...item, flipX: true }).flipY, true);
 // Cover crop of a wide picture into a square box keeps the middle.
 near(m.coverCrop(1, 2), { x: 0.25, y: 0, width: 0.5, height: 1 });
-for (const zoom of [0.1, 0.5, 1, 4]) {
-  for (const width of [16, 44, 88, 125, 400]) {
-    const frame = { ...item, width };
-    const targets = ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'].map((handle) =>
-      m.cropTarget(frame, handle, zoom),
-    );
-    for (const a of targets) {
-      if (width * zoom >= 88 && frame.height * zoom >= 88)
-        near(a, { width: 44 / zoom, height: 44 / zoom });
-      for (const b of [
-        ...targets,
-        { x: frame.x + width / 2, y: frame.y + frame.height / 2, width: 0, height: 0 },
-      ]) {
-        if (a === b) continue;
-        assert.ok(
-          a.x + a.width <= b.x ||
-            b.x + b.width <= a.x ||
-            a.y + a.height <= b.y ||
-            b.y + b.height <= a.y,
-        );
-      }
-    }
-  }
-}
 console.log('whiteboard image ok');

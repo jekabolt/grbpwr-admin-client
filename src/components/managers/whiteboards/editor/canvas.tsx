@@ -17,9 +17,12 @@ import { useNavigate } from 'react-router-dom';
 import { ROUTES } from 'constants/routes';
 import { notifyFailure } from 'components/shared/notify-failure';
 import { cn } from 'lib/utility';
-import { Button } from 'ui';
+import { Button, RotateCounterClockwiseIcon } from 'ui';
+import { useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import {
+  FIT_PADDING,
   gridStep,
+  handleTarget,
   screenToWorld,
   visibleWorld,
   worldToScreen,
@@ -235,6 +238,7 @@ export function Canvas({
   // FigJam turns a set when anything in it turns; the rest is carried round square to the board.
   // A section is left out: its contents would stay behind.
   const canTurn = movable.some(turns) && !movable.some((o) => o.kind === 'section');
+  const touch = useMediaQuery('(pointer: coarse)');
   const cam = useCamera(viewport, allBounds, frame, writable);
   const viewCenter = () =>
     screenToWorld(cam.camera, { x: cam.size.width / 2, y: cam.size.height / 2 });
@@ -314,7 +318,22 @@ export function Canvas({
       select([...ids]);
       cam.setTool('select');
       const frame = bounds(batch);
-      if (frame && batch.length > 1) cam.reveal(frame);
+      if (frame) {
+        const { x, y } = worldToScreen(cam.camera, frame);
+        const right = x + frame.width * cam.camera.zoom;
+        const bottom = y + frame.height * cam.camera.zoom;
+        // A single photo can be wider than a phone. Preserve the current zoom
+        // when there is already room to grab its corners.
+        if (
+          batch.length > 1 ||
+          (touch &&
+            (x < 22 ||
+              y < FIT_PADDING ||
+              right > cam.size.width - FIT_PADDING ||
+              bottom > cam.size.height - 22))
+        )
+          cam.reveal(frame);
+      }
     } finally {
       placing.current = false;
       setLoadingPictures(false);
@@ -1161,6 +1180,10 @@ export function Canvas({
   // useId's characters (colons, guillemets) vary by React version; url(#…) wants a plain name.
   const gridId = `wb-grid-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const { camera } = cam;
+  // Leave the edge grips free when the quick-add buttons are visible.
+  const addDistance = touch
+    ? 22 + Math.max(24, 46 - (Math.min(single?.width ?? 0, single?.height ?? 0) * camera.zoom) / 4)
+    : 24;
 
   // The grid is one SVG pattern tile, not a dot per cell: thousands of dots for the price of one,
   // and nothing to re-lay out. Its offset is the world origin's screen position, wrapped into a cell.
@@ -1218,8 +1241,10 @@ export function Canvas({
   const topLimit = cam.size.width < 1280 ? 134 : 70;
   const bottomLimit = cam.size.height - (cam.size.width < 768 ? 118 : 70) - barHeight;
   const top = frame ? worldToScreen(camera, frame).y : 0;
-  const above = top - 48 - barHeight;
-  const below = top + (frame?.height ?? 0) * camera.zoom + 48;
+  const quickAdd = single?.kind === 'sticky' || single?.kind === 'shape';
+  const clearance = touch && quickAdd ? addDistance + 26 : 48;
+  const above = top - (touch && canTurn ? Math.max(clearance, 74) : clearance) - barHeight;
+  const below = top + (frame?.height ?? 0) * camera.zoom + clearance;
   const preferBelow =
     above < topLimit && (below <= bottomLimit || topLimit - above > below - bottomLimit);
   const toolbarAt = frame && {
@@ -1586,6 +1611,9 @@ export function Canvas({
                     cx={o.x + o.width / 2}
                     cy={o.y + o.height / 2}
                     r={6 / camera.zoom}
+                    stroke='transparent'
+                    strokeWidth={(touch ? 32 : 12) / camera.zoom}
+                    pointerEvents='all'
                     data-grid-item={o.id}
                     aria-label='Grid position'
                     className={
@@ -1669,6 +1697,16 @@ export function Canvas({
                   // drawn under the corner squares so the corners keep their own cursor.
                   SIDES.map((side) => {
                     const f = handleFrame;
+                    if (touch)
+                      return (
+                        <rect
+                          key={side}
+                          data-resize={side}
+                          aria-label={`Resize selection from the ${side} side`}
+                          {...handleTarget(f, side, camera.zoom, true)}
+                          className='fill-transparent'
+                        />
+                      );
                     const grip = 8 / camera.zoom;
                     const across = side === 'n' || side === 's';
                     return (
@@ -1689,6 +1727,7 @@ export function Canvas({
                   })
                 }
                 {canTurn &&
+                  !touch &&
                   // FigJam turns from just outside a corner.
                   CORNERS.map((corner) => (
                     <rect
@@ -1714,27 +1753,64 @@ export function Canvas({
                     />
                   ))}
                 {CORNERS.map((corner) => (
-                  <rect
+                  <g
                     key={corner}
                     data-resize={corner}
                     aria-label={`Resize selection from the ${corner} corner`}
-                    x={
-                      handleFrame.x + (corner[1] === 'e' ? handleFrame.width : 0) - 4 / camera.zoom
-                    }
-                    y={
-                      handleFrame.y + (corner[0] === 's' ? handleFrame.height : 0) - 4 / camera.zoom
-                    }
-                    width={8 / camera.zoom}
-                    height={8 / camera.zoom}
-                    className={cn(
-                      'fill-bgColor stroke-highlightColor',
-                      corner === 'nw' || corner === 'se'
-                        ? 'cursor-nwse-resize'
-                        : 'cursor-nesw-resize',
+                  >
+                    {touch && (
+                      <rect
+                        {...handleTarget(handleFrame, corner, camera.zoom)}
+                        className='fill-transparent'
+                      />
                     )}
-                    vectorEffect='non-scaling-stroke'
-                  />
+                    <rect
+                      x={
+                        handleFrame.x +
+                        (corner[1] === 'e' ? handleFrame.width : 0) -
+                        4 / camera.zoom
+                      }
+                      y={
+                        handleFrame.y +
+                        (corner[0] === 's' ? handleFrame.height : 0) -
+                        4 / camera.zoom
+                      }
+                      width={8 / camera.zoom}
+                      height={8 / camera.zoom}
+                      className={cn(
+                        'fill-bgColor stroke-highlightColor',
+                        corner === 'nw' || corner === 'se'
+                          ? 'cursor-nwse-resize'
+                          : 'cursor-nesw-resize',
+                      )}
+                      vectorEffect='non-scaling-stroke'
+                    />
+                  </g>
                 ))}
+              </g>
+            )}
+            {touch && canTurn && movableFrame && handleFrame && writable && !active && (
+              <g
+                data-rotate='ne'
+                aria-label='Rotate selection'
+                transform={`translate(${movableFrame.x + movableFrame.width} ${movableFrame.y}) scale(${1 / camera.zoom}) translate(40 -48)`}
+              >
+                <rect x={-22} y={-22} width={44} height={44} className='fill-transparent' />
+                <rect
+                  x={-10}
+                  y={-10}
+                  width={20}
+                  height={20}
+                  className='fill-bgColor stroke-textColor'
+                />
+                <RotateCounterClockwiseIcon
+                  x={-7}
+                  y={-7}
+                  width={14}
+                  height={14}
+                  className='text-textColor'
+                  aria-hidden
+                />
               </g>
             )}
             {writable &&
@@ -1747,11 +1823,12 @@ export function Canvas({
                 const cx =
                   box.x +
                   box.width * (side === 'left' ? 0 : side === 'right' ? 1 : 0.5) +
-                  (side === 'left' ? -24 : side === 'right' ? 24 : 0) / camera.zoom;
+                  (side === 'left' ? -addDistance : side === 'right' ? addDistance : 0) /
+                    camera.zoom;
                 const cy =
                   box.y +
                   box.height * (side === 'up' ? 0 : side === 'down' ? 1 : 0.5) +
-                  (side === 'up' ? -24 : side === 'down' ? 24 : 0) / camera.zoom;
+                  (side === 'up' ? -addDistance : side === 'down' ? addDistance : 0) / camera.zoom;
                 const u = 1 / camera.zoom;
                 return (
                   <g

@@ -118,6 +118,7 @@ const { outputFiles } = await build({
     }
     import {FilePicker} from 'components/managers/tasks/components/file-attachments';
     import {BoardNameField} from 'components/managers/tasks/components/board-name-field';
+    import {chestPomId} from 'components/managers/lekalo/chest-adjustment';
     import {ShirtPomTable} from 'components/managers/lekalo/pom-table';
     import {PhotoStage} from 'components/managers/fitting/components/photo-stage';
     import {EditRowItem} from 'components/managers/fitting/components/edit-row';
@@ -385,7 +386,7 @@ const { outputFiles } = await build({
           <BoardNameField name="rename" takenTickers={new Set(['ABC'])} initial="QA" initialTicker="QA" onSubmit={(value,ticker)=>window.renamed=[value,ticker]} onCancel={noop}/>
         </div>:
         mode==='pom'?<div className="@container" style={{width:351,maxWidth:'100%'}}>
-          <ShirtPomTable rows={[{pom:{id:'qa',code:'1',name:'Front panel length',parts:[],specMm:{M:718}},values:[718]}]}
+          <ShirtPomTable onAdjustChest={noop} rows={[{pom:{id:chestPomId,code:'1',name:'Front panel length',parts:[],specMm:{M:718}},values:[718]}]}
             sizes={['M']} base='M' fitSize='M' unit='cm' grading={false} spec={{}} bodyRows={[]} demoRows={[]}
             measured3D={new Map()} onShow={noop} onChange={noop} onGradingChange={noop}/>
         </div>:
@@ -1292,6 +1293,42 @@ for (const engine of [webkit, chromium]) {
       await p.keyboard.press('Escape');
       await minusButton.waitFor();
       assert.deepEqual(await columns(), before);
+      const actionsOverlap = await p
+        .locator('[aria-label="Points of measure"] th[scope="row"] button')
+        .evaluateAll((ns) => {
+          const boxes = ns.map((el) => el.getBoundingClientRect());
+          return (
+            boxes.length !== 5 ||
+            boxes.some((r, i) =>
+              boxes
+                .slice(i + 1)
+                .some(
+                  (b) =>
+                    b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top,
+                ),
+            )
+          );
+        });
+      assert.equal(actionsOverlap, false);
+      const removePom = p.getByRole('button', { name: 'Delete measurement Front panel length' });
+      if (hasTouch) {
+        const removeBounds = await removePom.boundingBox();
+        assert.ok(removeBounds.width >= 44 && removeBounds.height >= 44);
+      }
+      await p.locator('[aria-label="Points of measure"]').evaluate((n) => {
+        n.parentElement.style.width = '980px';
+        n.parentElement.style.maxWidth = '100%';
+      });
+      const relativeX = (node) =>
+        node.evaluate(
+          (el) => el.getBoundingClientRect().x - el.closest('td').getBoundingClientRect().x,
+        );
+      const initialX = await relativeX(minusButton);
+      await activate(minusButton);
+      await minus.locator('input').waitFor();
+      assert.ok(Math.abs((await relativeX(minus.locator('input'))) - initialX) < 1);
+      await p.keyboard.press('Escape');
+      await minusButton.waitFor();
       await activate(p.getByRole('button', { name: /Add measurement/i }).first());
       await activate(p.getByText('Enter spec', { exact: true }));
       const spec = p.locator('form[aria-label="New measurement specification"]');

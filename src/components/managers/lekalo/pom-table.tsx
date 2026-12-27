@@ -596,37 +596,13 @@ export function ShirtPomTable({
                       (selected ? 'before:pointer-events-none before:absolute before:inset-0 before:bg-highlightColor/10' : 'group-hover:bg-pageBg group-focus-within:bg-pageBg')
                     }
                   >
-                    <div className={hasAdjustment
-                      ? 'relative grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-start gap-x-1'
-                      : 'relative flex items-start gap-1'}>
-                      <Button variant='surface'
-                        draggable={rows.length > 1}
-                        aria-label={`Reorder ${pom.name} with Up or Down`}
-                        title='Drag to reorder or press Up / Down'
-                        className={'min-h-7 min-w-6 shrink-0 cursor-grab text-labelColor ' + (hasAdjustment ? 'row-span-2' : '')}
-                        onKeyDown={(event) => {
-                          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-                          event.preventDefault();
-                          event.stopPropagation();
-                          moveRow(pom.id, index + (event.key === 'ArrowUp' ? -1 : 1));
-                        }}
-                        onDragStart={(event) => {
-                          dragged.current = pom.id;
-                          event.dataTransfer.effectAllowed = 'move';
-                          event.dataTransfer.setData('text/plain', pom.code);
-                        }}
-                        onDragEnd={() => {
-                          dragged.current = undefined;
-                        }}
-                      >
-                        ⠿
-                      </Button>
+                    <div className='relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1'>
                       <Button variant='surface'
                         data-pom-id={pom.id}
                         aria-pressed={selected}
                         aria-label={`Show ${pom.name} in workspace`}
                         onClick={() => onShow(pom.id)}
-                        className={'flex min-h-7 min-w-0 flex-1 scroll-mt-24 items-start gap-1.5 py-1 text-left text-textColor hover:underline ' + (hasAdjustment ? 'col-span-3' : '')}
+                        className={'flex min-h-8 min-w-0 scroll-mt-24 items-start gap-1.5 py-1 text-left text-textColor hover:underline ' + (hasAdjustment ? 'col-span-2' : 'col-span-full')}
                       >
                         <span
                           className={
@@ -661,15 +637,39 @@ export function ShirtPomTable({
                       </Button>
                       {hasAdjustment && (
                         <Button type='button' size='xs' variant='underline'
-                          className='col-start-2 row-start-2 min-h-7 justify-self-start px-0 normal-case!'
+                          className='col-start-3 row-start-1 min-h-8 justify-self-end px-0 normal-case!'
                           aria-label='Adjust half chest' data-chest-adjustment-trigger='' onClick={onAdjustChest}>Adjust</Button>
                       )}
-                      <MeasurementRowMenu pom={pom} sample={values[sampleIndex]} base={base} unit={unit} ratio={ratio}
-                        bodyRows={bodyRows} onOpen={() => onShow(pom.id)} change={changeRow} />
-                      <TechPackDeleteButton
-                        label={`Delete measurement ${pom.name}`}
-                        onClick={() => deleteRow(pom.id)}
-                      />
+                      <Button variant='surface'
+                        draggable={rows.length > 1}
+                        aria-label={`Reorder ${pom.name} with Up or Down`}
+                        title='Drag to reorder or press Up / Down'
+                        className='size-8 cursor-grab text-labelColor'
+                        onKeyDown={(event) => {
+                          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          moveRow(pom.id, index + (event.key === 'ArrowUp' ? -1 : 1));
+                        }}
+                        onDragStart={(event) => {
+                          dragged.current = pom.id;
+                          event.dataTransfer.effectAllowed = 'move';
+                          event.dataTransfer.setData('text/plain', pom.code);
+                        }}
+                        onDragEnd={() => {
+                          dragged.current = undefined;
+                        }}
+                      >
+                        ⠿
+                      </Button>
+                      <div className='col-span-2 col-start-2 flex items-center justify-end gap-1'>
+                        <MeasurementRowMenu pom={pom} sample={values[sampleIndex]} base={base} unit={unit} ratio={ratio}
+                          bodyRows={bodyRows} onOpen={() => onShow(pom.id)} change={changeRow} />
+                        <TechPackDeleteButton
+                          label={`Delete measurement ${pom.name}`}
+                          onClick={() => deleteRow(pom.id)}
+                        />
+                      </div>
                     </div>
                   </th>
                   {orderedSizes.map((size) => {
@@ -725,7 +725,7 @@ function MeasurementNumberCell({ label, display, value, ratio, change }: {
 }) {
   const [editing, setEditing] = useState(false);
   // Keep the column stable when a compact value becomes an editable number.
-  const metrics = 'h-7 px-1 text-right tabular-nums [@media(pointer:coarse)]:h-11 ' +
+  const metrics = 'h-8 px-1 text-right tabular-nums [@media(pointer:coarse)]:h-11 ' +
     (display.length > 6 ? 'w-28' : display.length > 4 ? 'w-20' : 'w-14');
   const numberButton = useRef<HTMLButtonElement>(null);
   const abort = useRef(false);
@@ -737,7 +737,7 @@ function MeasurementNumberCell({ label, display, value, ratio, change }: {
   return <Input type='number' inputMode='decimal' step='any' min={0} max={100_000 / ratio}
     defaultValue={value === undefined ? '' : Number((value / ratio).toFixed(8))}
     placeholder={display === '—' ? undefined : display} aria-label={label} autoFocus
-    className={metrics}
+    className={metrics + ' ml-auto'}
     onBlur={(event: FocusEvent<HTMLInputElement>) => {
       const input = event.currentTarget;
       const next = input.value ? input.valueAsNumber * ratio : undefined;
