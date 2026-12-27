@@ -21,41 +21,44 @@ function unwrap(node) {
  * Visit every statically visible class fragment accepted by className or the three class helpers
  * used in this repository. Conditional branches and clsx object keys are classes too.
  */
-export function visitClassValues(node, visit) {
+export function visitClassValues(node, visit, onIdentifier) {
   node = unwrap(node);
   if (!node) return;
 
   switch (node.type) {
+    case 'Identifier':
+      onIdentifier?.(node);
+      return;
     case 'Literal':
       if (typeof node.value === 'string') visit(node.value, node);
       return;
     case 'TemplateLiteral':
       for (const quasi of node.quasis) visit(quasi.value.raw, quasi);
-      for (const expression of node.expressions) visitClassValues(expression, visit);
+      for (const expression of node.expressions) visitClassValues(expression, visit, onIdentifier);
       return;
     case 'JSXExpressionContainer':
-      visitClassValues(node.expression, visit);
+      visitClassValues(node.expression, visit, onIdentifier);
       return;
     case 'ConditionalExpression':
-      visitClassValues(node.consequent, visit);
-      visitClassValues(node.alternate, visit);
+      visitClassValues(node.consequent, visit, onIdentifier);
+      visitClassValues(node.alternate, visit, onIdentifier);
       return;
     case 'LogicalExpression':
     case 'BinaryExpression':
-      visitClassValues(node.left, visit);
-      visitClassValues(node.right, visit);
+      visitClassValues(node.left, visit, onIdentifier);
+      visitClassValues(node.right, visit, onIdentifier);
       return;
     case 'ArrayExpression':
-      for (const element of node.elements) visitClassValues(element, visit);
+      for (const element of node.elements) visitClassValues(element, visit, onIdentifier);
       return;
     case 'ObjectExpression':
       for (const property of node.properties) {
         if (property.type === 'SpreadElement') {
-          visitClassValues(property.argument, visit);
+          visitClassValues(property.argument, visit, onIdentifier);
           continue;
         }
         if (property.computed) {
-          visitClassValues(property.key, visit);
+          visitClassValues(property.key, visit, onIdentifier);
         } else if (property.key.type === 'Identifier') {
           visit(property.key.name, property.key);
         } else if (property.key.type === 'Literal' && typeof property.key.value === 'string') {
@@ -66,8 +69,8 @@ export function visitClassValues(node, visit) {
     case 'CallExpression':
     case 'NewExpression':
       for (const argument of node.arguments) {
-        if (argument.type === 'SpreadElement') visitClassValues(argument.argument, visit);
-        else visitClassValues(argument, visit);
+        if (argument.type === 'SpreadElement') visitClassValues(argument.argument, visit, onIdentifier);
+        else visitClassValues(argument, visit, onIdentifier);
       }
       return;
     default:
@@ -75,7 +78,23 @@ export function visitClassValues(node, visit) {
   }
 }
 
-export function classValueVisitors(check) {
+export function classValueVisitors(check, sourceCode) {
+  // Follow local constants only when a rule opts in. A class shared by several
+  // controls should be checked once, at its declaration.
+  const visited = new Set();
+  function follow(identifier) {
+    for (let scope = sourceCode.getScope(identifier); scope; scope = scope.upper) {
+      const binding = scope.set.get(identifier.name);
+      if (!binding) continue;
+      const def = binding.defs[0];
+      if (def?.parent?.kind !== 'const' || def.node.id?.type !== 'Identifier') return;
+      if (visited.has(binding)) return;
+      visited.add(binding);
+      inspect(def.node.init);
+      return;
+    }
+  }
+
   const seen = new Set();
   const inspect = (node) => {
     visitClassValues(node, (value, valueNode) => {
@@ -87,7 +106,7 @@ export function classValueVisitors(check) {
         seen.add(key);
         report();
       });
-    });
+    }, sourceCode ? follow : undefined);
   };
 
   return {

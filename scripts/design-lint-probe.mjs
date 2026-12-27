@@ -90,8 +90,23 @@ tester.run('design/no-arbitrary-px', design.rules['no-arbitrary-px'], {
 });
 
 tester.run('design/no-radius-shadow', design.rules['no-radius-shadow'], {
-  valid: [{ filename, code: "const view = <div className='rounded-none shadow-none' />;" }],
+  valid: [
+    { filename, code: "const view = <div className='rounded-none shadow-none' />;" },
+    { filename, code: "const shape = 'rounded-full'; const view = <Button title={shape} />;" },
+    { filename, code: "const base = 'rounded'; function f(base) { return <Button className={base}/>; }" },
+    { filename, code: "const view = <Button className='hover:[border-radius:0px]' />;" },
+  ],
   invalid: [
+    {
+      filename,
+      code: "const icon = 'rounded-lg'; const tools = icon; const view = <><Button className={tools}/><Button className={cn(icon)} /></>;",
+      errors: 1,
+    },
+    {
+      filename,
+      code: "const view = <Button className='md:hover:[border-radius:12px] focus:[border-top-left-radius:1rem]' />;",
+      errors: 2,
+    },
     {
       filename,
       code: "const view = <div className={classNames('rounded', { 'hover:shadow-md': raised })} />;",

@@ -30,10 +30,14 @@ export function isFolderColor(c: string): c is FolderColor {
   return (FOLDER_COLORS as readonly string[]).includes(c);
 }
 
-/** The round dot's paint; undefined for no mark (or a word this client does not know). */
+/** Menu swatches use square corners. Only the small metadata dot is round. */
+export function folderPaint(color: string): CSSProperties | undefined {
+  return isFolderColor(color) ? { backgroundColor: PAINT[color] } : undefined;
+}
+
 export function dotStyle(color: string): CSSProperties | undefined {
-  if (!isFolderColor(color)) return undefined;
-  return { backgroundColor: PAINT[color], borderRadius: '50%' };
+  const paint = folderPaint(color);
+  return paint && { ...paint, borderRadius: '50%' };
 }
 
 /** The shared 8px colour mark before a folder or private file name. */

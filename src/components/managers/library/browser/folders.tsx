@@ -40,7 +40,7 @@ import {
 import { FRAME_RATIO, ItemPicture } from '../components/item-thumb';
 import { type FolderNode } from '../hooks/useLibraryFolders';
 import { LIBRARY_DRAG_TYPE } from './drag';
-import { FOLDER_COLORS, FolderDot, dotStyle } from './folder-colors';
+import { FOLDER_COLORS, FolderDot, folderPaint } from './folder-colors';
 import { TagsOnHover } from './tags-on-hover';
 import { useLibraryItems } from '../hooks/useLibraryItems';
 
@@ -349,8 +349,6 @@ export type ItemMenuActions = {
   deleteLabel?: string;
 };
 
-const ROUND = { borderRadius: '50%' } as const;
-
 function ZipRail() {
   return (
     <span className='block w-full py-1'>
@@ -370,8 +368,8 @@ function folderSubOrRail(node: FolderNode, topicNames?: Map<number, string>, zip
 
 /**
  * One folder's, file's or the selection's menu (owner OK 05.12, «menu»): open card · rename · move
- * as rows, the colour dots spread across one row, `tags` with its chips and «+ add», then download
- * with its size and the delete cross. Rows are 44 high on the phone, 28 on the desktop.
+ * as rows, colour swatches, `tags` with its chips and «+ add», then download
+ * with its size and the delete cross.
  */
 export function ItemMenu({
   actions,
@@ -420,10 +418,9 @@ export function ItemMenu({
   );
   const exact = topics.find((topic) => topic.name.toLocaleLowerCase() === normalized);
   const phone = useIsMobile();
-  /** One row: 44 high on the phone, 28 on the desktop, a hairline under each. */
   const ROW = cn(
     'flex shrink-0 items-center border-b border-hairline px-2',
-    phone ? 'min-h-11' : 'min-h-7 [@media(pointer:coarse)]:min-h-11',
+    phone ? 'min-h-11' : 'min-h-8 [@media(pointer:coarse)]:min-h-11',
   );
   const finishPick = () => {
     setQuery('');
@@ -541,7 +538,11 @@ export function ItemMenu({
             )
           )}
           {view !== 'tags' && (
-            <div className={cn(ROW, 'justify-between px-1.5')}>
+            <div
+              role='group'
+              aria-label='colour'
+              className='grid shrink-0 grid-cols-8 gap-1 border-b border-hairline py-1 [@media(pointer:coarse)]:grid-cols-4'
+            >
               {(['', ...FOLDER_COLORS] as const).map((c) => {
                 const on = color === c;
                 return (
@@ -551,12 +552,8 @@ export function ItemMenu({
                     aria-label={c || 'no colour'}
                     aria-pressed={on}
                     disabled={labeling}
-                    className={cn(
-                      'flex shrink-0 items-center justify-center p-0',
-                      phone
-                        ? 'h-11 w-9'
-                        : 'h-7 w-5.5 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-9',
-                    )}
+                    size='xs'
+                    className='flex h-8 items-center justify-center p-0 [@media(pointer:coarse)]:h-11'
                     onClick={() => {
                       if (bulk || color !== c) onLabels(colorLabelDelta(c));
                     }}
@@ -564,12 +561,11 @@ export function ItemMenu({
                     <span
                       aria-hidden
                       className={cn(
-                        'block shrink-0',
-                        phone ? 'size-5' : 'size-3.5',
+                        'block size-3.5 shrink-0 [@media(pointer:coarse)]:size-5',
                         !c && 'border border-borderColor',
                         on && 'outline outline-2 outline-offset-2 outline-textColor',
                       )}
-                      style={dotStyle(c) ?? ROUND}
+                      style={folderPaint(c)}
                     />
                   </Button>
                 );
@@ -585,7 +581,8 @@ export function ItemMenu({
                   disabled={labeling}
                   aria-label='topic search'
                   placeholder='tag'
-                  className={cn('min-w-0 flex-1', phone ? 'h-8' : 'h-6')}
+                  inputMode='search'
+                  className='flex-1'
                   onChange={(e: ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
                   onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
                     if (e.key === 'Escape') {
@@ -608,10 +605,9 @@ export function ItemMenu({
                         selected={false}
                         className='border-textColor text-textColor'
                         disabled={labeling}
-                        aria-label={`remove ${topic.name}`}
-                        onClick={() => onLabels(removeTopicLabelDelta(topic.id))}
+                        onRemove={() => onLabels(removeTopicLabelDelta(topic.id))}
                       >
-                        {topic.name} <Glyph name='close' width={12} height={12} />
+                        {topic.name}
                       </Chip>
                     ))}
                   </div>
@@ -621,7 +617,7 @@ export function ItemMenu({
                     aria-label='add tag'
                     className={cn(
                       'shrink-0 self-stretch pl-3 underline underline-offset-3',
-                      phone ? 'min-h-11' : 'min-h-7 [@media(pointer:coarse)]:min-h-11',
+                      phone ? 'min-h-11' : 'min-h-8 [@media(pointer:coarse)]:min-h-11',
                     )}
                     onClick={() => setPicking(true)}
                   >
@@ -666,7 +662,8 @@ export function ItemMenu({
               {onDownload && (
                 <Button
                   variant='default'
-                  className={cn('flex items-center gap-2 p-0', phone ? 'h-11' : 'h-7')}
+                  size='xs'
+                  className='flex min-h-8 min-w-8 items-center justify-center gap-2 p-0'
                   aria-label='download'
                   title='download'
                   disabled={downloading}
@@ -685,7 +682,6 @@ export function ItemMenu({
               )}
               {onDelete && (
                 <Close
-                  size='sm'
                   aria-label={deleteLabel}
                   className='ml-auto'
                   onClick={() => {
