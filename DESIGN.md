@@ -596,6 +596,11 @@ and search results, with a 44 px touch minimum. Keep the entire remove action in
 its own tile. Use the default `Close` at the top right with `bg-clip-content` to colour
 only the glyph background. Check all four corners of the target alongside a neighbouring tile.
 
+Use `BackLink` for both return actions and route links. Keep the arrow and label together
+in one action, 32 px high for a mouse and 44 px on touch. Allow long labels to wrap.
+Use the archive icon in the tile corner for archiving and `ConfirmationModal` for confirmation.
+Reserve the cross for closing a panel or removing a selection.
+
 Use the shared `ui-hit` layout rule. Allow a row to wrap or give a wide table its own scroll
 area before reducing a hit area. Keep the table heading and data in the same scroller.
 

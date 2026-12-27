@@ -7,12 +7,27 @@ import { notify } from 'lib/stores/store';
 import { cn } from 'lib/utility';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Close, Media, Tile, CheckIcon } from 'ui';
+import {
+  ArchiveIcon,
+  Button,
+  CheckIcon,
+  ConfirmationModal,
+  Media,
+  ResetIcon,
+  Text,
+  Tile,
+  TILE_CORNER,
+} from 'ui';
 import {
   CatalogCommerceTags,
   CatalogStateBadge,
   getCatalogStateMediaClass,
 } from './state-treatment';
+
+const corner = cn(
+  TILE_CORNER,
+  'absolute top-1 right-1 z-30 flex size-8 items-center justify-center p-0',
+);
 
 export function ProductItem({
   product,
@@ -33,8 +48,15 @@ export function ProductItem({
   // are unmistakable on the grid.
   const isArchived = product.status === 'COLORWAY_LIFECYCLE_STATUS_ARCHIVED';
   const mediaTreatment = getCatalogStateMediaClass(product.status);
-  const description = `[${product.id}] ${product.display?.merchandising?.brand} ${product.display?.translations?.[0]?.name}`;
-  const [confirmDelete, setConfirmDelete] = useState<number | undefined>(undefined);
+  const description = [
+    `[${product.id}]`,
+    product.display?.merchandising?.brand,
+    product.display?.translations?.[0]?.name,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const navigate = useNavigate();
   const canEdit = usePermissions().canWrite(SECTION.products);
@@ -61,29 +83,26 @@ export function ProductItem({
     }
   }
 
-  async function handleDeleteItem(id: number | undefined, e: React.MouseEvent) {
-    e.stopPropagation();
-    if (confirmDelete === id) {
-      try {
-        // R6: archive-not-delete. Terminal transition guarded by the colourway's optimistic lock.
-        await adminService.ArchiveColorwayByID({
-          colorwayId: id,
-          expectedVersion: product.lockVersion ?? 0,
-        });
-        // The tile going «archived» is the receipt.
-        setConfirmDelete(undefined);
-        refresh(id);
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : 'Failed to archive product';
-        notify({
-          sev: 'error',
-          subject: `PRODUCT ${id ?? ''}`.trim(),
-          text: 'not archived',
-          detail: msg,
-        });
-      }
-    } else {
-      setConfirmDelete(id);
+  async function archive() {
+    const id = product.id;
+    if (id == null || archiving) return;
+    setArchiving(true);
+    try {
+      await adminService.ArchiveColorwayByID({
+        colorwayId: id,
+        expectedVersion: product.lockVersion ?? 0,
+      });
+      setConfirmArchive(false);
+      refresh(id);
+    } catch (e) {
+      notify({
+        sev: 'error',
+        subject: `PRODUCT ${id}`,
+        text: 'not archived',
+        detail: e instanceof Error ? e.message : 'Failed to archive product',
+      });
+    } finally {
+      setArchiving(false);
     }
   }
 
@@ -102,7 +121,7 @@ export function ProductItem({
     // Same card as the tech-cards list: the Tile primitive carries the border, the fill and the
     // bold name; state pills ride on the thumbnail; every control sits OUTSIDE the Tile, which is
     // itself a <button>. Media keeps its native 4/5 catalogue ratio rather than the tech card's
-    // 3/4 â the tiles match in construction, not in crop.
+    // 3/4 — the tiles match in construction, not in crop.
     <div className='relative'>
       <Tile
         media={
@@ -136,14 +155,14 @@ export function ProductItem({
         className='h-full w-full'
       />
 
-      {/* Selection checkbox â explicit affordance, never the card click. */}
+      {/* Selection checkbox — explicit affordance, never the card click. */}
       {selectionMode && (
         <Button
           variant='surface'
           aria-pressed={selected}
           aria-label={selected ? 'deselect product' : 'select product'}
           onClick={handleToggleSelect}
-          className='absolute top-1 right-1 z-40 cursor-pointer'
+          className='absolute top-1 right-1 z-40 flex size-8 items-center justify-center'
         >
           <span
             className={cn(
@@ -158,42 +177,45 @@ export function ProductItem({
 
       {/* Per-card actions are hidden in selection mode to avoid competing affordances. */}
       {!selectionMode && canEdit && !isArchived && (
-        <div className='absolute top-1 right-1 z-30'>
-          {confirmDelete === product.id ? (
+        <ConfirmationModal
+          open={confirmArchive}
+          onOpenChange={(open) => {
+            if (!archiving) setConfirmArchive(open);
+          }}
+          width='sm'
+          title='archive product?'
+          confirmLabel='archive'
+          confirmLoading={archiving}
+          onConfirm={archive}
+          closeOnConfirm={false}
+          trigger={
             <Button
-              type='button'
-              size='xs'
               variant='secondary'
-              aria-label='confirm archive product'
-              className='!bg-textColor !text-bgColor'
-              onClick={(e: React.MouseEvent) => handleDeleteItem(product.id, e)}
-            >
-              <CheckIcon />
-            </Button>
-          ) : (
-            <Close
-              size='sm'
+              className={corner}
               aria-label='archive product'
-              className='bg-bgColor'
-              onClick={(e: React.MouseEvent) => handleDeleteItem(product.id, e)}
-            />
-          )}
-        </div>
+              title='Archive product'
+              disabled={product.id == null}
+            >
+              <ArchiveIcon />
+            </Button>
+          }
+        >
+          <Text className='[overflow-wrap:anywhere]'>{description}</Text>
+          <Text variant='label'>You can restore this product as hidden.</Text>
+        </ConfirmationModal>
       )}
 
-      {/* #60: an archived colourway is read-only, but can be restored (→ hidden) from here. */}
       {!selectionMode && canEdit && isArchived && (
-        <div className='absolute top-1 right-1 z-30'>
-          <Button
-            type='button'
-            size='xs'
-            variant='main'
-            disabled={restoring}
-            onClick={(e: React.MouseEvent) => handleRestore(product.id, e)}
-          >
-            {restoring ? 'restoring…' : 'restore'}
-          </Button>
-        </div>
+        <Button
+          variant='secondary'
+          className={corner}
+          aria-label='restore product'
+          title='Restore product'
+          loading={restoring}
+          onClick={(e: React.MouseEvent) => handleRestore(product.id, e)}
+        >
+          <ResetIcon />
+        </Button>
       )}
     </div>
   );

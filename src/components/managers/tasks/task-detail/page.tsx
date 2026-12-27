@@ -480,9 +480,7 @@ export function TaskDetail() {
         <Text size='micro' variant='label'>
           It may have been deleted, or the link is wrong.
         </Text>
-        <BackLink className='inline-flex ui-hit items-center' to={ROUTES.tasks}>
-          board
-        </BackLink>
+        <BackLink to={ROUTES.tasks}>board</BackLink>
       </Centered>
     );
   }
@@ -653,12 +651,7 @@ export function TaskDetail() {
       {/* ── 1. Верхняя полоса: дорога назад и меню действий ─────────────────────────────── */}
       <div className='flex items-center justify-between gap-3 border-b border-borderColor'>
         <span className='flex min-w-0 items-center gap-3'>
-          <BackLink
-            className='inline-flex min-h-11 items-center sm:[@media(pointer:fine)]:min-h-8'
-            to={ROUTES.tasks}
-          >
-            {boardNameOf(boards, task.boardId) || 'tasks'}
-          </BackLink>
+          <BackLink to={ROUTES.tasks}>{boardNameOf(boards, task.boardId) || 'tasks'}</BackLink>
           {task.ticker && (
             <Text
               size='micro'

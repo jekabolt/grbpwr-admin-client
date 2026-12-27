@@ -94,7 +94,7 @@ const { outputFiles } = await build({
     }
     import {TaskComments} from 'components/managers/tasks/components/task-comments';
     import {TaskSearchField} from 'components/managers/tasks/components/task-search';
-    import {CopyToClipboard,ViewSwitch} from 'ui';
+    import {BackLink,CopyToClipboard,ViewSwitch} from 'ui';
     import {ZoomControl as BoardZoom} from 'components/managers/whiteboards/editor/zoom-control';
     function BoardZoomTest(){
       const [zoom,setZoom]=useState(1);
@@ -524,6 +524,11 @@ const { outputFiles } = await build({
         mode==='broken-preview'?<BrokenPreviewTest/>:
         mode==='translation'?<TranslationTest/>:
         mode==='grain'?<GrainTest/>:
+        mode==='return-actions'?<div className="flex flex-col items-start">
+          <BackLink to="/whiteboards">whiteboards</BackLink>
+          <BackLink onClick={()=>window.backActivated=true}>back</BackLink>
+          <BackLink to="/tasks">{'Ж'.repeat(160)}</BackLink>
+        </div>:
         mode==='catalog-markers'?<div className="w-32">
           {['DRAFT','HIDDEN','ARCHIVED','ACTIVE'].map(status=><div key={status} data-catalog-status>
             <CatalogStateBadge status={'COLORWAY_LIFECYCLE_STATUS_'+status}/>
@@ -833,6 +838,19 @@ for (const engine of [webkit, chromium]) {
       await activate(boardZoom.getByText('50%'));
       await boardZoom.getByText('100%').waitFor();
       {
+        await p.evaluate(() => window.show('return-actions'));
+        await p.getByRole('link', { name: 'whiteboards' }).waitFor();
+        const actions = await p.locator('a,button').evaluateAll(nodes => nodes.map(n => {
+          const r = n.getBoundingClientRect();
+          const css = getComputedStyle(n);
+          return [r.height, r.right <= innerWidth, css.userSelect || css.webkitUserSelect, css.borderRadius];
+        }));
+        assert.equal(actions.length, 3);
+        for (const [height, inside, selection, radius] of actions) {
+          assert.ok(height >= checkSize && inside && selection === 'none' && radius === '0px', JSON.stringify(actions));
+        }
+        await activate(p.getByRole('button', { name: 'back' }));
+        assert.equal(await p.evaluate(() => window.backActivated), true);
         await p.evaluate(() => window.show('catalog-markers'));
         const markers = p.locator('[data-catalog-status]');
         await markers.first().waitFor();

@@ -287,7 +287,7 @@ export function ShirtPomTable({
           openElement={<>Table <span aria-hidden='true' className='ml-2'>⌄</span></>}>
           {tableMenu === 'sizes' ? (
           <div className='grid gap-3 p-1 text-micro'>
-            <BackLink className='justify-self-start [@media(pointer:coarse)]:min-h-11' onClick={() => setTableMenu('actions')}>Table actions</BackLink>
+            <BackLink className='justify-self-start' onClick={() => setTableMenu('actions')}>Table actions</BackLink>
             <label className={fieldClass}>
               Sample size
               <Select native
