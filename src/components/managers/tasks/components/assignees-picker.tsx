@@ -74,6 +74,7 @@ export function AssigneesPicker({
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState<string[]>(value);
   const [active, setActive] = useState(-1);
+  const listRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   /** Что человек видел, ОТКРЫВАЯ пикер. Довод — в шапке файла. */
@@ -142,9 +143,14 @@ export function AssigneesPicker({
       e.preventDefault();
       if (shown.length === 0) return;
       const step = e.key === 'ArrowDown' ? 1 : -1;
-      setActive((i) =>
-        i < 0 ? (step === 1 ? 0 : shown.length - 1) : (i + step + shown.length) % shown.length,
-      );
+      const next =
+        active < 0
+          ? step === 1
+            ? 0
+            : shown.length - 1
+          : (active + step + shown.length) % shown.length;
+      setActive(next);
+      listRef.current?.children[next]?.scrollIntoView({ block: 'nearest' });
       return;
     }
     if (e.key === 'Enter') {
@@ -232,7 +238,12 @@ export function AssigneesPicker({
             onKeyDown={onKeyDown}
             className='h-11 border-0 border-b px-3 py-1 focus:outline-none sm:[@media(pointer:fine)]:h-8'
           />
-          <div className='max-h-60 overflow-auto py-1' role='listbox' aria-multiselectable>
+          <div
+            ref={listRef}
+            className='max-h-60 overflow-auto overscroll-contain py-1'
+            role='listbox'
+            aria-multiselectable
+          >
             {shown.length === 0 && (
               // ПРОМАХ НАЗЫВАЕТ ЗАПРОС. Пустота читается как «список не загрузился», и человек
               // закрывает пикер вместо того, чтобы стереть одну букву.
@@ -255,7 +266,7 @@ export function AssigneesPicker({
                   onMouseEnter={() => setActive(i)}
                   onClick={() => {
                     toggle(name);
-                    inputRef.current?.focus();
+                    inputRef.current?.focus({ preventScroll: true });
                   }}
                   className={cn(
                     'flex min-h-11 w-full items-center gap-2.5 px-3 py-1 text-left leading-tight hover:bg-pageBg sm:[@media(pointer:fine)]:min-h-8',

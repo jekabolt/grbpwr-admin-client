@@ -7,9 +7,10 @@ import { cn } from 'lib/utility';
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { PersonAvatar, PersonLabel } from 'components/people/person';
-import { Button, Close, ConfirmationModal, Section, Text } from 'ui';
+import { Button, Close, ConfirmationModal, Section, SkeletonLine, Text } from 'ui';
 import type { TaskComment, TaskMedia } from '../api/types';
 import { useAddComment, useDeleteComment, useTaskComments } from '../hooks/useTasks';
+import { stripTaskTokens } from '../utils/sheet-token';
 import { TaskText, type MediaRef } from './task-text';
 
 // tskComments v1 (kept) — a flat activity list + composer, now living in the detail's
@@ -157,9 +158,10 @@ export function TaskComments({
       {(isLoading || comments.length > 0) && (
         <div className='flex flex-col gap-2.5'>
           {isLoading ? (
-            <Text size='micro' variant='label' component='span'>
-              loading…
-            </Text>
+            <>
+              <SkeletonLine width='40%' />
+              <SkeletonLine />
+            </>
           ) : (
             comments.map((c) => (
               <div
@@ -172,8 +174,12 @@ export function TaskComments({
               >
                 <PersonAvatar handle={c.author} />
                 <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
-                  <div className='flex items-baseline justify-between gap-2'>
-                    <Text size='micro' component='span' className='font-bold tracking-label'>
+                  <div className='flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1'>
+                    <Text
+                      size='micro'
+                      component='span'
+                      className='min-w-0 font-bold tracking-label [overflow-wrap:anywhere]'
+                    >
                       <PersonLabel handle={c.author} />
                     </Text>
                     <span className='flex shrink-0 items-baseline gap-1.5'>
@@ -251,7 +257,16 @@ export function TaskComments({
         lowercase
         width='sm'
       >
-        {null}
+        {pendingDelete && (
+          <div className='flex flex-col gap-2 [overflow-wrap:anywhere]'>
+            <Text variant='label' size='control'>
+              <PersonLabel handle={pendingDelete.author} /> · #{pendingDelete.id}
+            </Text>
+            <Text className='max-h-40 overflow-y-auto whitespace-pre-wrap'>
+              {stripTaskTokens(pendingDelete.body).trim() || 'Attachment'}
+            </Text>
+          </div>
+        )}
       </ConfirmationModal>
     </Section>
   );
