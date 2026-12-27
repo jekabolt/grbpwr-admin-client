@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { encodeWithinLimit } from './encode-within-limit';
+import { canvasHasAlpha, encodeWithinLimit } from './encode-within-limit';
 
 /** A fake canvas encoder: `bytes[type]` is how big that codec writes; `writes` maps a requested
  *  type to the one the engine really writes (Safari: webp → png). */
@@ -66,5 +66,25 @@ describe('encodeWithinLimit', () => {
       { 'image/webp': 'image/png' },
     );
     expect(head(encodeWithinLimit(encode, 'image/webp', () => false, LIMIT))).toBe('image/png');
+  });
+});
+
+describe('canvasHasAlpha', () => {
+  it.each([255, 254, 0])('checks even the last pixel of a board preview with alpha %i', (alpha) => {
+    const width = 960;
+    const height = 1281;
+    const canvas = {
+      width,
+      height,
+      getContext: () => ({
+        getImageData: (_x: number, y: number, w: number, h: number) => {
+          expect(y + h).toBeLessThanOrEqual(height);
+          const data = new Uint8ClampedArray(w * h * 4).fill(255);
+          if (y + h === height) data[data.length - 1] = alpha;
+          return { data };
+        },
+      }),
+    } as unknown as HTMLCanvasElement;
+    expect(canvasHasAlpha(canvas)).toBe(alpha < 255);
   });
 });

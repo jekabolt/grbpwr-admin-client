@@ -61,3 +61,29 @@ export function encodeWithinLimit(
   const asJpeg = wrote !== 'image/jpeg' && !hasAlpha() ? fits('image/jpeg') : undefined;
   return asJpeg ?? first;
 }
+
+/** Board previews are bounded. For large crop originals sample a small copy as before. */
+export function canvasHasAlpha(canvas: HTMLCanvasElement): boolean {
+  if (Math.max(canvas.width, canvas.height) <= 1600) {
+    const ctx = canvas.getContext('2d');
+    return !ctx || hasTransparentPixel(ctx, canvas.width, canvas.height);
+  }
+  const k = Math.min(1, 256 / Math.max(canvas.width, canvas.height));
+  const probe = document.createElement('canvas');
+  probe.width = Math.max(1, Math.round(canvas.width * k));
+  probe.height = Math.max(1, Math.round(canvas.height * k));
+  const ctx = probe.getContext('2d');
+  if (!ctx) return true;
+  ctx.drawImage(canvas, 0, 0, probe.width, probe.height);
+  return hasTransparentPixel(ctx, probe.width, probe.height);
+}
+
+/** Use strips so even a one-pixel transparent line survives without a second full-size bitmap. */
+function hasTransparentPixel(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  const rows = 128;
+  for (let y = 0; y < height; y += rows) {
+    const { data } = ctx.getImageData(0, y, width, Math.min(rows, height - y));
+    for (let i = 3; i < data.length; i += 4) if (data[i] < 255) return true;
+  }
+  return false;
+}

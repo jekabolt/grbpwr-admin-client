@@ -1,5 +1,6 @@
 import type { LibraryItem } from 'components/managers/library/api/types';
 import { isDxfFile } from 'components/managers/tech-card/patterns/dxf-quick-view-modal';
+import { canvasHasAlpha, encodeWithinLimit } from 'lib/features/encode-within-limit';
 import { fetchMediaBlob } from 'lib/features/media-blob';
 import type { BoardObject } from '../model/objects';
 import { createObject } from '../model/objects';
@@ -18,10 +19,20 @@ export async function readBoardImage(file: File, center: Point, author: string) 
   } finally {
     bitmap.close();
   }
-  return boardImage(canvas, center, author);
+  // WebKit can silently return PNG for WebP. Three ordinary photos then exceed
+  // browser storage. Preserve alpha and the original board quality. The quota
+  // applies to the whole store, so there is no fixed byte cap per photo.
+  const src = encodeWithinLimit(
+    (type) => canvas.toDataURL(type, 0.85),
+    'image/webp',
+    () => canvasHasAlpha(canvas),
+    Infinity,
+  );
+  return boardImage(canvas, center, author, src);
 }
 
-function boardImage(canvas: HTMLCanvasElement, center: Point, author: string) {
+function boardImage(canvas: HTMLCanvasElement, center: Point, author: string, imageSrc: string) {
+  if (!imageSrc.startsWith('data:image/')) throw Error('Image encoding failed');
   const scale = Math.min(1, 480 / Math.max(canvas.width, canvas.height));
   const width = canvas.width * scale,
     height = canvas.height * scale;
@@ -29,7 +40,7 @@ function boardImage(canvas: HTMLCanvasElement, center: Point, author: string) {
     ...createObject('image', { x: center.x - width / 2, y: center.y - height / 2 }, author),
     width,
     height,
-    imageSrc: canvas.toDataURL('image/webp', 0.85),
+    imageSrc,
   };
 }
 
@@ -130,7 +141,8 @@ export async function readLibraryPicture(
   );
   if (!preview || !file.id) throw Error('No pattern pieces found in this DXF');
   return {
-    ...boardImage(preview, center, author),
+    // Keep sharp line drawings in their original preview format.
+    ...boardImage(preview, center, author, preview.toDataURL('image/webp', 0.85)),
     alt: name,
     dxfSource: { id: file.id, name, rul },
   };
