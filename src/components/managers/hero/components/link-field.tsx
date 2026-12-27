@@ -267,9 +267,9 @@ function ArchiveBody({
             variant='main'
             className='uppercase'
             onClick={() => fetchNextPage()}
-            disabled={isFetchingNextPage}
+            loading={isFetchingNextPage}
           >
-            {isFetchingNextPage ? 'loading…' : 'load more'}
+            load more
           </Button>
         </div>
       )}

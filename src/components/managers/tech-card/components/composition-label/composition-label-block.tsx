@@ -39,6 +39,7 @@ import {
   Text,
   ViewSwitch,
   type HeaderWarning,
+  Loader,
 } from 'ui';
 import {
   adaptRuns,
@@ -1446,9 +1447,7 @@ function CompositionEditor({
           fonts failed · reload
         </Text>
       ) : rows.length === 0 || width === 0 ? (
-        <Text size='micro' variant='label' className='animate-pulse'>
-          typesetting…
-        </Text>
+        <Loader label='typesetting…' />
       ) : vertical ? (
         <div className='flex flex-col'>
           <GroupLabel flush>

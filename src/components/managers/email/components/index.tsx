@@ -28,6 +28,7 @@ import {
   InputField,
   SelectField,
   useDoneFlash,
+  Loader,
 } from 'ui';
 import { UnifiedTranslationFields } from 'components/shared/translation/unified-translation-fields';
 import { v4 as uuidv4 } from 'uuid';
@@ -251,13 +252,7 @@ export function CampaignBuilder() {
   }, [canEdit, saveCampaign.isPending, isLoading, editingUid, addMenuOpen, testOpen, handleSave]);
 
   if (routeId > 0 && isLoading) {
-    return (
-      <div className='flex justify-center py-20'>
-        <Text variant='inactive' className='animate-pulse'>
-          loading campaign…
-        </Text>
-      </div>
-    );
+    return <Loader label='loading campaign…' />;
   }
 
   if (routeId > 0 && isError) {

@@ -5,7 +5,7 @@ import { ROUTES, SECTION } from 'constants/routes';
 
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Text, Chip } from 'ui';
+import { Button, Text, Chip, Loader } from 'ui';
 import { CampaignCard } from './components/campaign-card';
 import { useCampaignsPaged } from './components/useCampaign';
 
@@ -104,11 +104,7 @@ export function EmailCampaigns() {
       </div>
 
       {isLoading ? (
-        <div className='flex justify-center py-20'>
-          <Text variant='inactive' className='animate-pulse'>
-            loading campaigns…
-          </Text>
-        </div>
+        <Loader label='loading campaigns…' />
       ) : isError ? (
         <div className='flex flex-col items-center gap-3 py-20'>
           <Text variant='error'>couldn&apos;t load campaigns.</Text>
@@ -135,9 +131,9 @@ export function EmailCampaigns() {
                 variant='secondary'
                 className='uppercase'
                 onClick={() => fetchNextPage()}
-                disabled={isFetchingNextPage}
+                loading={isFetchingNextPage}
               >
-                {isFetchingNextPage ? 'loading…' : 'load more'}
+                load more
               </Button>
             </div>
           )}

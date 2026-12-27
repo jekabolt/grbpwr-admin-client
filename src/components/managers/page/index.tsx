@@ -4,7 +4,7 @@ import { ROUTES, SECTION } from 'constants/routes';
 import { subDays } from 'date-fns';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Button, Section, SectionStack, Text, useDoneFlash, ViewSwitch } from 'ui';
+import { Button, Section, SectionStack, Text, useDoneFlash, ViewSwitch, SkeletonLine } from 'ui';
 import { BackendAlerts, DateRangePicker, PersistentKpiBar } from './components';
 import { AlertSettingsModal } from './components/alert-settings-modal';
 import { VatRatesModal } from './components/vat-rates-modal';
@@ -224,18 +224,12 @@ export function Analitic() {
         <div className='space-y-6' aria-busy='true'>
           <div className='grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6'>
             {Array.from({ length: 6 }).map((_, i) => (
-              <div
-                key={i}
-                className='h-20 animate-pulse border border-borderColor bg-borderColor/10'
-              />
+              <SkeletonLine key={i} className='h-20 border border-borderColor' />
             ))}
           </div>
           <div className='grid gap-4 md:grid-cols-2'>
             {Array.from({ length: 2 }).map((_, i) => (
-              <div
-                key={i}
-                className='h-56 animate-pulse border border-borderColor bg-borderColor/10'
-              />
+              <SkeletonLine key={i} className='h-56 border border-borderColor' />
             ))}
           </div>
         </div>

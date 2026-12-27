@@ -1,7 +1,7 @@
 import { AdminAccount } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
 import { useState } from 'react';
-import { Button, Pill, CalloutBox, ConfirmationModal, Text } from 'ui';
+import { Button, Pill, CalloutBox, ConfirmationModal, Text, SkeletonLine } from 'ui';
 import { formatDateShort } from '../../orders-catalog/components/utility';
 import { ACCESS, useDeleteAccount, useSetAccountDisabled } from '../utils/hooks';
 import { SpecialtiesField } from './specialties-field';
@@ -71,13 +71,7 @@ export function AccountsTable({
     return (
       <div className='border border-borderColor bg-bgColor'>
         {[0, 1, 2].map((i) => (
-          <div
-            key={i}
-            className={cn(
-              'h-24 animate-pulse bg-borderColor/30',
-              i > 0 && 'border-t border-hairline',
-            )}
-          />
+          <SkeletonLine key={i} className={cn('h-24', i > 0 && 'border-t border-hairline')} />
         ))}
       </div>
     );

@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useState, type Ref } from 'react';
 import { useWatch } from 'react-hook-form';
-import { Textarea, Button, CalloutBox, Input, Text, useDoneFlash } from 'ui';
+import { Textarea, Button, CalloutBox, Input, Text, useDoneFlash, Loader } from 'ui';
 import {
   CustomsForm,
   emptyCustoms,
@@ -98,11 +98,7 @@ export function ProductCustomsSection({
   );
 
   if (isLoading) {
-    return (
-      <Text variant='inactive' size='small' className='animate-pulse uppercase'>
-        loading…
-      </Text>
-    );
+    return <Loader label='loading customs…' />;
   }
 
   if (isError) {

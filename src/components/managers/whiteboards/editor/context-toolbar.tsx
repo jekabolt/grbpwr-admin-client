@@ -786,10 +786,10 @@ export function ContextToolbar({
             size='sm'
             className={cn(BUTTON, 'shrink-0 whitespace-nowrap px-2')}
             title={image.dxfSource.rul.name}
-            disabled={loadingGraded}
+            loading={loadingGraded}
             onClick={openGraded}
           >
-            {loadingGraded ? 'loading…' : 'sizes · RUL'}
+            sizes · RUL
           </Button>
         )}
       </span>,

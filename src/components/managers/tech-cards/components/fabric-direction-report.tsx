@@ -23,6 +23,7 @@ import {
   Toolbar,
   ToolbarSpacer,
   EmptyCell,
+  Loader,
 } from 'ui';
 import {
   GapCard,
@@ -327,11 +328,7 @@ export function FabricDirectionReport() {
           </Text>
         </div>
       ) : report.isPending ? (
-        <div className='flex justify-center py-20'>
-          <Text variant='label' className='animate-pulse uppercase'>
-            reading every BOM line…
-          </Text>
-        </div>
+        <Loader label='reading every BOM line…' />
       ) : totalOpenLines === 0 ? (
         <CampaignFinished includeInactive={includeInactive} />
       ) : (

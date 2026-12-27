@@ -8,7 +8,7 @@ import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, ConfirmationModal, Text } from 'ui';
+import { Button, ConfirmationModal, Text, Loader } from 'ui';
 import { useDeleteSegment, useSegments } from './components/useCampaign';
 
 function formatCount(n: number | undefined): string | undefined {
@@ -132,11 +132,7 @@ export function EmailSegments() {
       </div>
 
       {isLoading ? (
-        <div className='flex justify-center py-20'>
-          <Text variant='inactive' className='animate-pulse'>
-            loading segments…
-          </Text>
-        </div>
+        <Loader label='loading segments…' />
       ) : isError ? (
         <div className='flex flex-col items-center gap-3 py-20'>
           <Text variant='error'>couldn&apos;t load segments.</Text>

@@ -1367,10 +1367,10 @@ export default function FilesPage() {
             <Button
               size='sm'
               variant='secondary'
-              disabled={filesQuery.isFetchingNextPage}
+              loading={filesQuery.isFetchingNextPage}
               onClick={() => filesQuery.fetchNextPage()}
             >
-              {filesQuery.isFetchingNextPage ? 'loading…' : 'show more'}
+              show more
             </Button>
             <Text size='micro' variant='label'>
               shown {files.length}

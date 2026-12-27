@@ -3,7 +3,7 @@ import { auxSubtypeLabel } from 'components/managers/tech-card/components/labels
 import { useOrderPackingSpec } from 'components/managers/tech-card/components/useAssemblyPacking';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { useMemo, useState } from 'react';
-import { Button, GroupLabel, Pill, Section, Text, EmptyCell } from 'ui';
+import { Button, GroupLabel, Pill, Section, Text, EmptyCell, Loader } from 'ui';
 
 const TH = 'border border-borderColor px-2 py-1 text-left text-micro uppercase tracking-label';
 const TD = 'border border-hairline px-2 py-1 align-top text-micro';
@@ -149,9 +149,7 @@ export function OrderPackingSpec({ orderUuid }: { orderUuid: string }) {
       {open && (
         <div className='space-y-4'>
           {isLoading ? (
-            <Text variant='label' size='micro' className='animate-pulse'>
-              loading pick list…
-            </Text>
+            <Loader label='loading pick list…' />
           ) : isError ? (
             <div className='flex items-center gap-3'>
               <Text variant='error' size='micro'>

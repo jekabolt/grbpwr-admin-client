@@ -301,6 +301,8 @@ const { outputFiles } = await build({
       </div>
     }
     function BoardControls(){
+      const [loadingGraded,setLoadingGraded]=useState(false);
+      window.finishGrading=()=>setLoadingGraded(false);
       const image={kind:'image',id:'dxf',dxfSource:{name:'front-panel-with-a-very-long-production-filename.dxf',rul:{name:'front-panel-with-a-very-long-production-filename.rul'}}};
       const [tool,choose]=useState('select');
       const [stampPanel,onStampPanel]=useState(null);
@@ -309,7 +311,7 @@ const { outputFiles } = await build({
       return <div className='relative h-dvh'>
         <Button size="sm" onClick={e=>open(menu ? null : {x:innerWidth-24,y:innerHeight-32,trigger:e.currentTarget})}>Open board menu</Button>
         <div className='mx-2 flex justify-center'>
-          <ContextToolbar items={[image]} single={image} layoutCount={1} openDxf={noop} openGraded={noop} replaceImage={noop} crop={noop}/>
+          <ContextToolbar items={[image]} single={image} layoutCount={1} openDxf={noop} openGraded={()=>setLoadingGraded(true)} loadingGraded={loadingGraded} replaceImage={noop} crop={noop}/>
         </div>
         {menu&&<BoardMenu label="Board" at={menu} close={()=>open(null)}
           items={[{label:'View',items:Array.from({length:10},(_,i)=>({label:'View command '+i,run:noop}))}]}/>}
@@ -514,6 +516,7 @@ const { outputFiles } = await build({
         mode==='delete-busy'||mode==='delete-retry'?<BatchCase busy={mode==='delete-busy'}/>:
         mode==='busy'?<div>
           <div data-loading=""><Loader/></div>
+          <div className="w-40"><Loader label="loading tech card…"/></div>
           <Progress value={52}/>
           <div><Button variant="main" size="sm" done={false}>go</Button>
           <Button variant="main" size="sm" done={false} loading>go</Button>
@@ -1507,7 +1510,12 @@ for (const engine of [webkit, chromium]) {
           .evaluate((el) => el.parentElement.offsetWidth);
         console.log('loader', engine.name(), width, JSON.stringify({ loading, sizes, tileWidth }));
         assert.ok(loading.active > 0 && loading.track >= 2);
-        assert.equal(await p.getByRole('progressbar', { name: 'Loading' }).count(), 1);
+        assert.equal(await p.getByRole('progressbar', { name: 'Loading', exact: true }).count(), 1);
+        const waiting = p.getByRole('progressbar', { name: 'loading tech card…' });
+        assert.equal(await waiting.count(), 1);
+        assert.equal(await waiting.getAttribute('aria-valuenow'), null);
+        assert.equal((await waiting.boundingBox()).height, 2);
+        assert.equal(await p.getByText('loading tech card…', { exact: true }).count(), 1);
         assert.equal(await p.locator('[role="progressbar"][aria-valuenow="52"]').count(), 1);
         assert.deepEqual(sizes[0], sizes[1]);
         assert.deepEqual(sizes[1], sizes[2]);
@@ -1528,8 +1536,8 @@ for (const engine of [webkit, chromium]) {
               const b = node.getBoundingClientRect();
               const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
               return getComputedStyle(node).borderRadius === '0px' &&
-                b.width >= (matchMedia('(pointer:coarse)').matches ? 44 : 24) &&
-                b.height >= (matchMedia('(pointer:coarse)').matches ? 44 : 24) &&
+                b.width >= (matchMedia('(pointer:coarse)').matches ? 44 : 32) &&
+                b.height >= (matchMedia('(pointer:coarse)').matches ? 44 : 32) &&
                 b.left >= 0 &&
                 b.right <= innerWidth + 1 &&
                 node.contains(top)
@@ -1561,6 +1569,21 @@ for (const engine of [webkit, chromium]) {
           }),
           'DXF and RUL commands must stay inside the properties bar',
         );
+        const sizesButton = properties.getByRole('button', { name: /sizes.*RUL/i });
+        const commandBoxes = () => properties.locator('button').evaluateAll(nodes => nodes.map(n => {
+          const b = n.getBoundingClientRect();
+          return [b.x, b.y, b.width, b.height, getComputedStyle(n).borderRadius];
+        }));
+        const idleBoxes = await commandBoxes();
+        await activate(sizesButton);
+        await properties.locator('button[aria-busy=true]').waitFor();
+        assert.equal(await sizesButton.isDisabled(), true);
+        assert.equal(await sizesButton.locator('[role=progressbar]').count(), 1);
+        assert.deepEqual(await commandBoxes(), idleBoxes);
+        await p.evaluate(() => window.finishGrading());
+        await properties.locator('button[aria-busy=true]').waitFor({ state: 'hidden' });
+        assert.equal(await sizesButton.isEnabled(), true);
+        assert.deepEqual(await commandBoxes(), idleBoxes);
         await checkButtons(tools);
         const overlapping = await tools.locator('button').evaluateAll((nodes) => {
           const boxes = nodes.map((node) => node.getBoundingClientRect());

@@ -32,7 +32,7 @@ import {
 } from 'react';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { BackLink, Button, Chip, ChipRow, Input, Text } from 'ui';
+import { BackLink, Button, Chip, ChipRow, Input, Text, Loader } from 'ui';
 import { operationHeading, zoneLabel } from '../components/operation-options';
 import type { WorkCatalog } from '../components/operation-work';
 import { pieceRefKey } from '../components/piece-block-refs';
@@ -687,11 +687,7 @@ export function TechCardAssemblyPrint() {
       </div>
 
       {isLoading ? (
-        <div className='flex justify-center py-20'>
-          <Text variant='inactive' className='animate-pulse'>
-            loading tech card…
-          </Text>
-        </div>
+        <Loader label='loading tech card…' />
       ) : isError || !techCard ? (
         <div className='flex flex-col items-center gap-4 py-20'>
           <Text variant='inactive' className='uppercase'>
