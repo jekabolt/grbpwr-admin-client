@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from 'react';
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Button } from 'ui';
 import { cn } from 'lib/utility';
 
@@ -103,7 +103,7 @@ export function WorkbenchDivider({
       onPointerUp={move}
       onPointerCancel={cancel}
       onLostPointerCapture={cancel}
-      onKeyDown={(event) => {
+      onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
         const step = (reverse ? -1 : 1) * (percent ? 2 : 24);
         const next =
           event.key === 'ArrowLeft'

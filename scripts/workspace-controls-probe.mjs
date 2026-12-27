@@ -505,6 +505,12 @@ const { outputFiles } = await build({
         </fieldset>:
         mode==='columns'||mode==='artifacts'?<Paging mode={mode}/>:
         mode==='months'?<MonthList/>:
+        mode==='docked-pack'?<div style={{height:700}}>
+          <Shell compactFittingLayout workspaceControlsAtBottom fixedWorkspaceControls defaultViewMode="desktop-only"
+            desktop={<div>Pattern canvas</div>} mannequin={null} operationsPanel={null}
+            dockWorkspaceOverlay resizableWorkspaceOverlay workspaceOverlay={<div>Measurements</div>}
+            onCloseWorkspaceOverlay={()=>window.packClosed=true}/>
+        </div>:
         mode==='pattern-options'?<div style={{height:700}}><Shell compactFittingLayout workspaceControlsAtBottom fixedWorkspaceControls defaultViewMode='desktop-only' desktop={<div>Pattern canvas</div>} mannequin={<div>Preview stage</div>} operationsPanel={<div>Steps</div>}/></div>:
         mode==='note'?<NoteCase/>:
         mode==='ranges'?<div className='grid gap-1 p-stack' data-ranges="">
@@ -924,6 +930,27 @@ for (const engine of [webkit, chromium]) {
         assert.ok(await trade.evaluateAll((tags) =>
           tags.every((tag) => tag.offsetHeight === tags[0].offsetHeight && getComputedStyle(tag).borderRadius === '0px'),
         ));
+        if (width >= 1200) {
+          await p.evaluate(() => window.show('docked-pack'));
+          const pack = p.getByRole('separator', { name: 'Resize Tech Pack panel' });
+          await pack.waitFor();
+          const box = await pack.boundingBox();
+          const x = box.x + box.width / 2;
+          const y = box.y + box.height / 2;
+          if (hasTouch) {
+            assert.ok(await pack.evaluate((n) => {
+              const r = n.getBoundingClientRect();
+              return [-21, 21].every((dx) =>
+                n.contains(document.elementFromPoint(r.x + r.width / 2 + dx, r.y + r.height / 2)),
+              );
+            }));
+          }
+          await p.mouse.move(x, y);
+          await p.mouse.down();
+          await p.mouse.move(width - 100, y, { steps: 6 });
+          await p.mouse.up();
+          assert.equal(await p.evaluate(() => window.packClosed), true);
+        }
         await p.evaluate(() => window.show('rails'));
         await p.locator('[data-cad-studio-rails]').waitFor();
         const studioHeader = p.locator('header[aria-label="Workbench document"]');

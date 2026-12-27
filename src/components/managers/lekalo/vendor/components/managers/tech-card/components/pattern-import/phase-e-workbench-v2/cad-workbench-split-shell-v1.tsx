@@ -1031,7 +1031,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
           {dockedPanel && !fullscreenOverlay && resizableWorkspaceOverlay && (
             <WorkbenchDivider
               label='Resize Tech Pack panel'
-              className='relative z-20 hidden w-1 @min-[63rem]:block'
+              className='relative z-30 hidden w-1 @min-[63rem]:block'
               reverse
               value={workspaceOverlaySize.measured}
               min={320}
