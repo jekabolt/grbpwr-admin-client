@@ -802,7 +802,7 @@ export function CadWorkbenchStudioRailsV1({
           className={cn(
             'relative z-20 flex shrink-0 items-center gap-1 border-b border-borderColor bg-bgColor py-1',
             compact
-              ? 'ui-command-strip justify-center px-1 [&_button]:px-1 [&>h1]:mr-auto [&>h1]:pl-1'
+              ? 'ui-command-strip justify-center px-1 [&_button]:px-1 [&>h1]:max-w-none [&>h1]:flex-1'
               : 'min-h-14 flex-wrap justify-between gap-2 px-2',
           )}
         >

@@ -12,20 +12,27 @@ export function CadWorkbenchFittingActionsV1({
   children,
   part = 'all',
   fileAction,
+  fileTitle,
 }: Readonly<{
   part?: 'file' | 'history' | 'all';
   fileAction?: ReactNode;
+  fileTitle?: string;
   file: readonly Action[];
   undo?: () => void;
   redo?: () => void;
   children?: ReactNode;
 }>) {
   const [open, setOpen] = useState(false);
+  const Container = fileTitle ? 'h1' : 'div';
   return (
-    <div
-      className='flex flex-wrap items-center gap-1 [&>button]:min-h-6 [@media(pointer:coarse)]:[&>button]:min-h-11 [@media(pointer:coarse)]:[&>button]:min-w-11'
-      aria-label='Workbench actions'
-      role='group'
+    <Container
+      className={
+        fileTitle
+          ? 'min-w-0 max-w-56'
+          : 'flex flex-wrap items-center gap-1 [&>button]:min-h-6 [@media(pointer:coarse)]:[&>button]:min-h-11 [@media(pointer:coarse)]:[&>button]:min-w-11'
+      }
+      aria-label={fileTitle || 'Workbench actions'}
+      role={fileTitle ? undefined : 'group'}
     >
       {part !== 'history' && (
         <GenericPopover
@@ -33,20 +40,35 @@ export function CadWorkbenchFittingActionsV1({
           onOpenChange={setOpen}
           openElement={
             <>
-              File <ChevronDownIcon aria-hidden className='size-3' />
+              {fileTitle ? (
+                <span className='truncate text-micro font-bold tracking-normal normal-case sm:text-control'>
+                  {fileTitle}
+                </span>
+              ) : (
+                'File'
+              )}
+              <ChevronDownIcon aria-hidden className='size-3 shrink-0' />
             </>
           }
           triggerProps={{
             className: buttonVariants({
               size: 'xs',
               variant: open ? 'main' : 'secondary',
-              className: 'flex items-center justify-center gap-1',
+              className: fileTitle
+                ? 'flex w-full min-w-0 items-center justify-between gap-1 text-left'
+                : 'flex items-center justify-center gap-1',
             }),
             'aria-label': 'File actions',
+            title: fileTitle,
           }}
           noTail
         >
           <div className='flex flex-col items-stretch gap-1'>
+            {fileTitle && (
+              <Text component='p' size='control' className='font-bold [overflow-wrap:anywhere]'>
+                {fileTitle}
+              </Text>
+            )}
             {fileAction}
             {file.map(({ label, run, disabled }) => (
               <Button
@@ -89,7 +111,7 @@ export function CadWorkbenchFittingActionsV1({
         </>
       )}
       {children}
-    </div>
+    </Container>
   );
 }
 
