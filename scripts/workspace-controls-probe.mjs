@@ -29,6 +29,12 @@ const { outputFiles } = await build({
     import {EMPTY_FILTER} from 'components/managers/library/api/types';
     import {DueField} from 'components/managers/tasks/task-detail/inline-fields';
     import {DatePicker,DateRangePicker as FilterDates} from 'ui';
+    import {accountsKeys} from 'components/managers/accounts/utils/hooks';
+    import {tasksKeys} from 'components/managers/tasks/hooks/useTasks';
+    import {TaskRelations,BlockerMark} from 'components/managers/tasks/components/task-relations';
+    import {TaskChecklist} from 'components/managers/tasks/components/task-checklist';
+    import {AssigneesPicker} from 'components/managers/tasks/components/assignees-picker';
+    import {emptyTaskInsert} from 'components/managers/tasks/api/types';
     import {TaskComments} from 'components/managers/tasks/components/task-comments';
     import {TaskSearchField} from 'components/managers/tasks/components/task-search';
     import {ToolDock} from 'components/managers/whiteboards/editor/tool-dock';
@@ -145,6 +151,7 @@ const { outputFiles } = await build({
       const [pendingMark,setPendingMark]=useState(null);
       const [note,setNote]=useState('Edit');
       window.photoForm=form;
+      window.pendingMark=pendingMark;
       return <FormProvider {...form}><FittingWorkspaceContext.Provider value={{
         mediaById,currentMediaId,setCurrentMediaId,changeRequests:[],hotNumber,setHotNumber,saveNow:noop,pendingMark,setPendingMark
       }}>
@@ -155,6 +162,28 @@ const { outputFiles } = await build({
     }
     const root=createRoot(document.getElementById('root'));
     const qc=new QueryClient({defaultOptions:{queries:{enabled:false}}});
+    qc.setQueryData(['admins'],{admins:Array.from({length:10},(_,i)=>({username:'member-with-long-handle-'+i}))});
+    function People(){
+      const [names,setNames]=useState([]);
+      const [writes,record]=useState(0);
+      return <div className='w-60 max-w-full' data-writes={writes} data-count={names.length}>
+        <AssigneesPicker value={names} onChange={(v)=>{setNames(v);record(n=>n+1)}}/>
+      </div>
+    }
+    const items=Array.from({length:80},(_,i)=>({id:i+1,content:'Check '+i+' '+('Я'.repeat(90)),isDone:[0,39,79].includes(i)}));
+    const task=(i)=>({id:i,task:{...emptyTaskInsert(),title:'Same '+('З'.repeat(119))+' #'+i},boardId:1,ticker:'QA-'+i,
+      status:'TASK_STATUS_TODO',parentTaskId:0,media:[],relations:[],archivedAt:'',checklist:[],statusSince:'',createdAt:'',updatedAt:''});
+    const many={...task(1003),relations:Array.from({length:12},(_,i)=>({
+      kind:'TASK_LINK_KIND_BLOCKED_BY',taskId:i+1,title:task(i+1).task.title,boardId:1,assignees:[],status:'TASK_STATUS_TODO'
+    }))};
+    qc.setQueryData(tasksKeys.list({parentTaskId:1003}),{tasks:Array.from({length:16},(_,i)=>task(101+i))});
+    qc.setQueryData(tasksKeys.list({}),{tasks:Array.from({length:16},(_,i)=>task(201+i))});
+    qc.setQueryData(accountsKeys.current(),{account:{username:'qa',isSuper:false}});
+    qc.setQueryData(tasksKeys.comments(1001),[]);
+    qc.setQueryData(tasksKeys.comments(1002),Array.from({length:35},(_,i)=>({
+      id:i+1,authorId:10,author:'qa',createdAt:'2026-01-01T10:00:00Z',
+      body:'note '+(i+1)+' '+('Б'.repeat(i===34?1600:100))
+    })));
     window.show=mode=>root.render(<MemoryRouter><QueryClientProvider client={qc}>
       {mode==='view'?<div style={{height:'90vh'}}><Shell compactFittingLayout workspaceControlsAtBottom fixedWorkspaceControls defaultViewMode='mannequin-only'
         mannequin={<FittingBar clearBottomDock tool="select" settings={
@@ -188,6 +217,13 @@ const { outputFiles } = await build({
             phone={innerWidth<960} renaming={false} onGo={v=>window.pathTarget=v}/>
           <Input aria-label="below path"/>
         </div>:
+        mode==='people'?<People/>:
+        mode==='many'?<div className="p-3">
+          <BlockerMark task={many} canWrite/>
+          <TaskChecklist taskId={1003} items={items} canWrite/>
+          <TaskRelations task={many} canWrite/>
+        </div>:
+        mode==='long-comments'?<TaskComments taskId={1002}/>:
         mode==='comments'?<TaskComments taskId={1001}/>:
         mode==='date-fields'?<div data-date-fields className="flex flex-col items-start gap-2">
           <DueField label="due" canWrite onChange={noop}/>
@@ -705,6 +741,49 @@ for (const engine of [webkit, chromium]) {
         const session = await p.context().newCDPSession(p);
         const touch = (type, ...touchPoints) =>
           session.send('Input.dispatchTouchEvent', { type, touchPoints });
+        const activePhoto = p.locator('img[alt="fitting photo"]');
+        const photoRect = await activePhoto.boundingBox();
+        const pointAt = (x, y) => ({
+          x: photoRect.x + photoRect.width * x,
+          y: photoRect.y + photoRect.height * y,
+        });
+        const shapes = ['pin', 'label', 'dim', 'arc', 'polygon', 'ink'];
+        for (const [index, shape] of shapes.entries()) {
+          if (index) await activate(modes.nth(index));
+          assert.equal(await modes.nth(index).getAttribute('aria-checked'), 'true');
+          await touch('touchStart', pointAt(0.2, 0.2));
+          if (index) {
+            for (const [x, y] of [
+              [0.27, 0.25],
+              [0.52, 0.27],
+              [0.72, 0.38],
+              [0.74, 0.51],
+              [0.64, 0.72],
+              [0.41, 0.7],
+              [0.25, 0.62],
+            ]) {
+              await touch('touchMove', pointAt(x, y));
+            }
+          }
+          await touch('touchEnd');
+          await p.locator('output[data-pending="' + shape + '"]').waitFor({ state: 'attached' });
+          const mark = await p.evaluate(() => window.pendingMark);
+          assert.equal(mark.mediaId, 1);
+          assert.ok(
+            Math.abs(Number(mark.posX) - (index === 1 ? 0.25 : 0.2)) < 0.025,
+            JSON.stringify(mark),
+          );
+          if (index === 1) assert.equal(mark.points.length, 1);
+          if (index === 2) assert.equal(mark.points.length, 2);
+          if (index >= 3) assert.ok(mark.points.length >= 3, JSON.stringify(mark));
+          assert.equal(await p.evaluate(() => getSelection().toString()), '');
+        }
+        await p.evaluate(() => window.show('comments'));
+        await p.locator('output[data-pending]').waitFor({ state: 'detached' });
+        await p.evaluate(() => window.show(2));
+        await modes.first().waitFor();
+        if ((await modes.first().getAttribute('aria-checked')) !== 'true')
+          await activate(modes.first());
         for (const count of [2, 1]) {
           if (count === 1) {
             await p.evaluate(() => window.show(1));
@@ -800,6 +879,83 @@ for (const engine of [webkit, chromium]) {
         commentScroll[0] <= 160 && commentScroll[1] > 0 && commentScroll[2] === width,
         JSON.stringify(commentScroll),
       );
+      {
+        await p.evaluate(() => window.show('people'));
+        const picker = p.locator('[data-assignees-trigger]');
+        await activate(picker);
+        const search = p.locator('[data-assignees-search]');
+        const people = p.locator('[data-assignee-option]');
+        await people.last().waitFor();
+        assert.equal(await people.count(), 10);
+        if (hasTouch) {
+          assert.ok((await search.boundingBox()).height >= 44);
+          assert.ok((await people.first().boundingBox()).height >= 44);
+        }
+        await search.press('ArrowUp');
+        assert.ok(await p.getByRole('listbox').evaluate((el) => el.scrollTop > 0));
+        for (let i = 0; i < 10; i++) {
+          await activate(people.nth(i));
+          assert.ok((await picker.boundingBox()).width <= 240);
+        }
+        await search.fill('x'.repeat(200));
+        assert.equal(await people.count(), 0);
+        assert.ok(
+          await p.getByRole('listbox').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+        );
+        await search.fill('');
+        assert.equal(await p.getByRole('option', { selected: true }).count(), 10);
+        assert.equal(await p.locator('[data-writes]').getAttribute('data-writes'), '0');
+        await activate(picker);
+        await p.locator('[data-writes="1"][data-count="10"]').waitFor();
+        await activate(picker);
+        await search.press('Escape');
+        await p.locator('[data-assignees-popup]').waitFor({ state: 'hidden' });
+        assert.equal(await p.locator('[data-writes]').getAttribute('data-writes'), '1');
+      }
+      {
+        await p.evaluate(() => window.show('many'));
+        const block = p.locator('#task-blockers');
+        await block.waitFor();
+        assert.equal(await p.getByRole('checkbox').count(), 80);
+        assert.equal(await p.getByRole('checkbox', { checked: true }).count(), 3);
+        assert.equal(await p.getByRole('link').count(), 28);
+        assert.equal(await p.getByRole('button', { name: /^remove Same/ }).count(), 12);
+        assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
+        const labels = p.getByText(/^Same З+/);
+        assert.equal(await labels.count(), 28);
+        assert.ok(
+          await labels.evaluateAll((els) => els.every((e) => e.scrollHeight <= e.clientHeight + 1)),
+        );
+        for (let i = 0; i < 3; i++) await activate(p.locator('[data-section-toggle]').first());
+        assert.equal(await p.getByRole('checkbox').count(), 0);
+        assert.equal(await p.getByRole('link').count(), 0);
+        await activate(p.getByRole('button', { name: /blocked by.*12.*open/i }));
+        await block.getByRole('link').first().waitFor();
+        assert.equal(await p.getByRole('link').count(), 12);
+        await activate(block.getByText('+ blocker', { exact: true }));
+        await p.getByLabel('find blocker').fill('same');
+        assert.equal(await block.getByRole('option').count(), 8);
+        await activate(block.getByText(/Show more.*8 of 16/i));
+        assert.equal(await block.getByRole('option').count(), 16);
+        assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
+      }
+      await p.evaluate(() => window.show('long-comments'));
+      const latestComment = p.locator('#comment-35');
+      await latestComment.waitFor();
+      await activate(p.getByRole('button', { name: 'latest', exact: true }));
+      await p.waitForFunction(
+        () => document.getElementById('comment-35').getBoundingClientRect().top < innerHeight,
+      );
+      assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
+      await activate(p.getByRole('button', { name: 'delete comment 35' }));
+      const confirmation = p.getByRole('dialog');
+      await confirmation.waitFor();
+      const confirmationText = await confirmation.textContent();
+      assert.ok(confirmationText.includes('note 35') && confirmationText.includes('#35'));
+      assert.ok(await confirmation.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      await activate(confirmation.getByRole('button', { name: 'cancel', exact: true }));
+      await confirmation.waitFor({ state: 'hidden' });
+      assert.equal(await p.locator('[id^="comment-"]').count(), 35);
       await p.evaluate(() => window.show('date-fields'));
       const dates = p.locator('[data-date-fields]');
       const due = dates.getByRole('button', { name: 'due · none', exact: true });

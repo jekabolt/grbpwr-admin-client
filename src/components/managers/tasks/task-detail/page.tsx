@@ -114,7 +114,7 @@ const CHIP_BOX =
   'flex min-h-11 items-center gap-2 border border-borderColor bg-bgColor px-2.5 text-control uppercase leading-none tracking-label sm:[@media(pointer:fine)]:min-h-8';
 /** The assignees picker inside a chip: its trigger loses its own box; the list keeps a usable width. */
 const ASSIGNEE_IN_CHIP =
-  'min-w-0 sm:w-60 sm:[@media(pointer:fine)]:[&_[data-assignees-trigger]]:min-h-0 [&_[data-assignees-trigger]]:border-0 [&_[data-assignees-trigger]]:bg-transparent [&_[data-assignees-trigger]]:px-0 [&_[data-assignees-trigger]]:py-0 [&_[data-assignees-trigger]]:text-control [&_[data-assignees-trigger]]:uppercase sm:[&_[data-assignees-popup]]:min-w-60';
+  'min-w-0 w-60 max-w-full sm:[@media(pointer:fine)]:[&_[data-assignees-trigger]]:min-h-0 [&_[data-assignees-trigger]]:border-0 [&_[data-assignees-trigger]]:bg-transparent [&_[data-assignees-trigger]]:px-0 [&_[data-assignees-trigger]]:py-0 [&_[data-assignees-trigger]]:text-control [&_[data-assignees-trigger]]:uppercase sm:[&_[data-assignees-popup]]:min-w-60';
 
 /** A select that is the value of a phone property row: no box, the row is the box. */
 const ROW_SELECT =

@@ -334,9 +334,11 @@ export function BlockerMark({ task, canWrite }: { task: Task; canWrite: boolean 
               size='sm'
               variant='underline'
               className='flex w-fit items-center gap-1.5 [@media(pointer:coarse)]:min-h-11'
-              onClick={() =>
-                document.getElementById('task-blockers')?.scrollIntoView({ block: 'start' })
-              }
+              onClick={() => {
+                const section = document.getElementById('task-blockers');
+                section?.querySelector<HTMLButtonElement>('[data-section-collapsed]')?.click();
+                section?.scrollIntoView({ block: 'start' });
+              }}
             >
               {count > 0 && <Glyph name='lock' aria-hidden className='size-3.5' />}
               {RELATION_LABEL[kind]} · {rows.length} ({count} open)
@@ -704,6 +706,7 @@ export function TaskRelations({
         <Section
           id='task-blockers'
           title='blocked by'
+          collapsible={blockedBy.length > 10}
           className={className}
           question={openCount > 0 ? `${openCount} open` : undefined}
         >

@@ -239,7 +239,7 @@ export function TaskCardBody({
           <div className='flex items-start gap-2'>
             <Text
               className={cn(
-                'line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere] font-bold leading-snug',
+                'min-w-0 flex-1 [overflow-wrap:anywhere] font-bold leading-snug',
                 settled && 'text-labelColor',
                 slim.struck && 'line-through',
               )}
