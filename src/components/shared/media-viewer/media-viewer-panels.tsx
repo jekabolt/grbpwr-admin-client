@@ -321,7 +321,7 @@ export function DrawTools({
   onClear: () => void;
 }) {
   const swatches = (
-    <div role='radiogroup' aria-label='Pen color' className='flex items-center gap-3.5'>
+    <div role='radiogroup' aria-label='Pen color' className='flex items-center gap-0.5'>
       {colors.map((c) => (
         <Button
           key={c.value}
@@ -330,13 +330,16 @@ export function DrawTools({
           aria-label={`${c.name} pen`}
           title={c.name}
           onClick={() => onColorChange(c.value)}
-          style={{ backgroundColor: c.value }}
-          className={cn(
-            'size-6 shrink-0 border border-bgColor/40',
-            color === c.value && 'outline outline-2 outline-offset-2 outline-bgColor',
-          )}
+          className={ICON_ACTION}
         >
-          <span className='sr-only'>{c.name}</span>
+          <span
+            aria-hidden
+            style={{ backgroundColor: c.value }}
+            className={cn(
+              'size-6 border border-bgColor/40',
+              color === c.value && 'outline outline-2 outline-offset-2 outline-bgColor',
+            )}
+          />
         </Button>
       ))}
     </div>
@@ -370,9 +373,8 @@ export function DrawTools({
   if (layout === 'phone') {
     return (
       <>
-        <div className='flex items-center gap-3'>
+        <div className='flex flex-wrap items-center justify-between gap-1'>
           {swatches}
-          <span className='flex-1' />
           {weights}
         </div>
         {edits}
