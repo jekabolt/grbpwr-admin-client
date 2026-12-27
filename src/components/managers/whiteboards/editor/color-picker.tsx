@@ -50,7 +50,7 @@ export function ColorPicker({ value, save }: { value: string | undefined; save: 
           <Button
             title='Pick a color from the screen'
             aria-label='Eyedropper'
-            className='flex size-8 items-center justify-center rounded-(--fj-radius-small) text-(--fj-surface) hover:bg-(--fj-dark-hover)'
+            className='ui-hit flex size-8 items-center justify-center rounded-(--fj-radius-small) text-(--fj-surface) hover:bg-(--fj-dark-hover)'
             onClick={() =>
               new Picker()
                 .open()
@@ -78,7 +78,7 @@ export function ColorPicker({ value, save }: { value: string | undefined; save: 
           aria-label='Custom color HEX'
           placeholder='#RRGGBB'
           defaultValue={value?.toUpperCase() ?? ''}
-          className='h-8 flex-1 border-transparent bg-(--fj-dark-hover) text-(--fj-surface)'
+          className='ui-hit h-8 flex-1 border-transparent bg-(--fj-dark-hover) text-(--fj-surface)'
           onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
             const hex = e.currentTarget.value.trim().replace(/^#?/, '#').toLowerCase();
             if (e.key === 'Enter' && /^#[0-9a-f]{6}$/.test(hex)) save(hex);

@@ -9,7 +9,7 @@ import { normaliseLink } from '../model/objects';
 type Entry = { name: string; hint: string; icon: ReactNode; run: () => void };
 
 const ROW =
-  'flex w-full items-center gap-3 rounded-(--fj-radius-small) p-1.5 text-left text-(--fj-ink) hover:bg-(--fj-hover) press:bg-(--fj-line) press:text-(--fj-ink)';
+  'ui-hit flex w-full items-center gap-3 rounded-(--fj-radius-small) p-1.5 text-left text-(--fj-ink) hover:bg-(--fj-hover) press:bg-(--fj-line) press:text-(--fj-ink)';
 
 function Tile({ children }: { children: ReactNode }) {
   return (
@@ -111,7 +111,7 @@ export function InsertMenu({
   ];
 
   return (
-    <span className='relative flex'>
+    <span className='relative flex max-md:static'>
       <Button
         title='Widgets, stickers, templates and more'
         aria-label='More'
@@ -120,7 +120,7 @@ export function InsertMenu({
         onClick={() => (open ? close() : setOpen(true))}
         className={cn(
           // FigJam's "+" is the one round, grey-filled button on the bar.
-          'ml-1 flex size-8 items-center justify-center rounded-full disabled:opacity-40',
+          'ui-hit ml-1 flex size-8 items-center justify-center rounded-full disabled:opacity-40',
           open
             ? 'bg-(--fj-accent) text-(--fj-surface) press:bg-(--fj-accent-pressed) press:text-(--fj-surface)'
             : 'bg-(--fj-hover) text-(--fj-ink) hover:bg-(--fj-line) press:bg-(--fj-line) press:text-(--fj-ink)',
@@ -134,7 +134,7 @@ export function InsertMenu({
         <div
           role='dialog'
           aria-label='More'
-          className='absolute bottom-full right-0 mb-3 grid w-72 gap-0.5 rounded-(--fj-radius) bg-(--fj-surface) p-2 shadow-(--fj-elevation-400)'
+          className='absolute bottom-full right-0 mb-3 grid max-h-[60dvh] w-72 max-md:max-w-full gap-0.5 overflow-y-auto overscroll-contain max-md:left-0 max-md:mx-auto rounded-(--fj-radius) bg-(--fj-surface) p-2 shadow-(--fj-elevation-400)'
           onKeyDown={(e: KeyboardEvent) => {
             // Typing here must not reach the board's single-key shortcuts.
             e.stopPropagation();
@@ -162,7 +162,7 @@ export function InsertMenu({
               <Button
                 type='submit'
                 disabled={!href}
-                className='h-8 rounded-(--fj-radius-small) bg-(--fj-accent) px-3 text-small text-(--fj-surface) disabled:opacity-40 press:bg-(--fj-accent-pressed) press:text-(--fj-surface)'
+                className='ui-hit h-8 rounded-(--fj-radius-small) bg-(--fj-accent) px-3 text-small text-(--fj-surface) disabled:opacity-40 press:bg-(--fj-accent-pressed) press:text-(--fj-surface)'
               >
                 Add link
               </Button>

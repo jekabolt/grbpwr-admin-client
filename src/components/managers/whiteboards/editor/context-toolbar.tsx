@@ -48,9 +48,9 @@ import { fittedHeight, withFontSize } from './text-fit';
 // the side away from the selection. Only the controls that apply to the selected kinds show.
 
 const BUTTON =
-  'flex h-8 min-w-8 items-center justify-center gap-1 rounded-(--fj-radius-small) px-1.5 text-small text-(--fj-surface) hover:bg-(--fj-dark-hover) press:bg-(--fj-dark-hover) press:text-(--fj-surface) disabled:opacity-40';
+  'ui-hit flex h-8 min-w-8 items-center justify-center gap-1 rounded-(--fj-radius-small) px-1.5 text-small text-(--fj-surface) hover:bg-(--fj-dark-hover) press:bg-(--fj-dark-hover) press:text-(--fj-surface) disabled:opacity-40';
 const PANEL =
-  'absolute left-1/2 w-max -translate-x-1/2 rounded-(--fj-radius) bg-(--fj-dark) p-2 shadow-(--fj-elevation-dark)';
+  'absolute left-1/2 z-10 max-h-[45dvh] w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 overflow-auto overscroll-contain rounded-(--fj-radius) bg-(--fj-dark) p-2 shadow-(--fj-elevation-dark)';
 
 type Panel =
   | 'shape'
@@ -183,7 +183,10 @@ function Swatches({
   children?: ReactNode;
 }) {
   return (
-    <div className='grid gap-1.5' style={{ gridTemplateColumns: `repeat(${columns}, 1.75rem)` }}>
+    <div
+      className='grid gap-1 [@media(pointer:coarse)]:max-md:!grid-cols-5'
+      style={{ gridTemplateColumns: `repeat(${columns}, max-content)` }}
+    >
       {paints.map(([name, hex]) => (
         <Button
           key={name}
@@ -191,7 +194,7 @@ function Swatches({
           aria-label={name}
           aria-pressed={value?.toLowerCase() === hex}
           onClick={() => pick(name, hex)}
-          className='size-7 rounded-full border border-(--fj-dark-line) outline-offset-2 aria-pressed:outline-2 aria-pressed:outline-(--fj-accent)'
+          className='ui-hit size-7 rounded-full border border-(--fj-dark-line) outline-offset-2 aria-pressed:outline-2 aria-pressed:outline-(--fj-accent)'
           style={{ backgroundColor: hex }}
         >
           <span className='sr-only'>{name}</span>
@@ -216,7 +219,7 @@ function PaintChoice({ value, save }: { value: string | undefined; save: SavePai
           aria-expanded={custom}
           aria-pressed={own}
           onClick={() => setCustom(!custom)}
-          className='size-7 rounded-full border border-(--fj-dark-line) outline-offset-2 aria-pressed:outline-2 aria-pressed:outline-(--fj-accent)'
+          className='ui-hit size-7 rounded-full border border-(--fj-dark-line) outline-offset-2 aria-pressed:outline-2 aria-pressed:outline-(--fj-accent)'
           style={{
             background: own
               ? value
@@ -335,7 +338,7 @@ export function ContextToolbar({
   }
   function control(panel: Panel, label: string, face: ReactNode, body: ReactNode, chevron = true) {
     return (
-      <span className='relative flex'>
+      <span className='flex'>
         <Button
           title={label}
           aria-label={label}
@@ -394,7 +397,7 @@ export function ContextToolbar({
         'shape',
         'Shape',
         <ShapeIcon shape={single.shape} />,
-        <div className='grid grid-cols-7 gap-1'>
+        <div className='grid grid-cols-7 gap-1 max-md:grid-cols-5'>
           {shapes.map((shape) => (
             <Button
               key={shape}
@@ -620,7 +623,7 @@ export function ContextToolbar({
             min={1}
             max={400}
             defaultValue={size ?? ''}
-            className='h-8 border-transparent bg-(--fj-dark-hover) text-(--fj-surface)'
+            className='ui-hit h-8 border-transparent bg-(--fj-dark-hover) text-(--fj-surface)'
             onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
               const n = Math.round(Number(e.currentTarget.value));
               if (e.key === 'Enter' && n >= 1 && n <= 400) resize(n);
@@ -653,7 +656,7 @@ export function ContextToolbar({
               aria-label='Link URL'
               placeholder='Type or paste URL'
               defaultValue={link?.find((m) => m.kind === 'link')?.url ?? ''}
-              className='h-8 flex-1 border-transparent bg-(--fj-dark-hover) text-(--fj-surface)'
+              className='ui-hit h-8 flex-1 border-transparent bg-(--fj-dark-hover) text-(--fj-surface)'
               onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
                 const url = linkUrl(e.currentTarget.value.trim());
                 if (e.key === 'Enter' && url) setLink(url);
@@ -760,7 +763,7 @@ export function ContextToolbar({
       <div
         role='toolbar'
         aria-label='Crop image'
-        className='flex h-12 items-center gap-1 rounded-(--fj-radius) bg-(--fj-dark) px-2 shadow-(--fj-elevation-dark)'
+        className='relative flex min-h-12 max-w-[min(44rem,100%)] flex-wrap items-center justify-center gap-1 py-1 rounded-(--fj-radius) bg-(--fj-dark) px-2 shadow-(--fj-elevation-dark)'
       >
         <Input
           name='image-scale'
@@ -899,10 +902,10 @@ export function ContextToolbar({
     <div
       role='toolbar'
       aria-label='Object properties'
-      className='flex h-12 items-center gap-1 rounded-(--fj-radius) bg-(--fj-dark) px-2 shadow-(--fj-elevation-dark)'
+      className='relative flex min-h-12 max-w-[min(44rem,100%)] flex-wrap items-center justify-center gap-1 py-1 rounded-(--fj-radius) bg-(--fj-dark) px-2 shadow-(--fj-elevation-dark)'
     >
       {groups.map((group, i) => (
-        <span key={i} className='flex items-center gap-1'>
+        <span key={i} className='flex max-w-full flex-wrap items-center justify-center gap-1'>
           {i > 0 && <span aria-hidden className='mx-1 h-6 w-px bg-(--fj-dark-line)' />}
           {group}
         </span>
