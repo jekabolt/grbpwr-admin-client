@@ -32,7 +32,7 @@ export function FinishToolPicker<T extends string>({
           aria-keyshortcuts={option.keycap}
           onClick={() => onChange(option.value)}
           className={
-            'grid min-h-8 w-full grid-cols-[18px_minmax(0,1fr)_auto] items-center bg-bgColor px-2 ' +
+            'grid min-h-8 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center bg-bgColor px-2 ' +
             'text-left text-control hover:bg-pageBg aria-pressed:bg-pageBg aria-pressed:text-highlightColor ' +
             (columns === 2 ? 'gap-1.5' : 'gap-2')
           }

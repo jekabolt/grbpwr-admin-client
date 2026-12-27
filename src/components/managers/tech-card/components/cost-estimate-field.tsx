@@ -23,6 +23,7 @@ import {
   Text,
   FoldCaret,
 } from 'ui';
+import { Swatch } from './design/render/field-row';
 import { decimalToInput, parseDecimalNumber } from 'utils/decimal';
 import { laysProvenancePhrase } from './bom-wastage-suggestion';
 import {
@@ -732,17 +733,6 @@ function RowDisclosure({
   );
 }
 
-/** Бледная краска исчезает на белом без обводки, поэтому у образца всегда есть рамка. */
-function Swatch({ hex }: { hex?: string }) {
-  return (
-    <span
-      aria-hidden
-      className='inline-block size-[9px] shrink-0 border border-borderColor'
-      style={hex ? { backgroundColor: hex } : undefined}
-    />
-  );
-}
-
 function MatrixValue({ row }: { row: MatrixRow }) {
   if (row.state === 'pending')
     return (
@@ -966,7 +956,7 @@ export function CostEstimateField({
               <tr>
                 <td>
                   <span className='flex flex-wrap items-center gap-1.5'>
-                    <Swatch hex={row.hex} />
+                    <Swatch size='inline' hex={row.hex ?? ''} />
                     <span>{row.label}</span>
                     {row.sku && (
                       <Text size='micro' variant='label' component='span'>

@@ -47,7 +47,7 @@ export function CheckRow({ done, children }: { done?: boolean; children: ReactNo
     <div className='flex items-center gap-2 py-1'>
       <span
         className={cn(
-          'inline-flex h-[15px] w-[15px] flex-none items-center justify-center border border-textColor text-micro leading-none',
+          'inline-flex size-4 flex-none items-center justify-center border border-textColor text-micro leading-none',
           done && 'bg-textColor text-bgColor',
         )}
       >

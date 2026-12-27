@@ -38,6 +38,7 @@ import {
   EmptyCell,
   useDoneFlash,
 } from 'ui';
+import { Swatch } from './design/render/field-row';
 import CurrencySelect from 'components/shared/currency-select';
 import { AiTextareaField } from 'components/managers/tech-card/ai-enhance/ai-textarea-field';
 import { decimalToInput, parseDecimalNumber } from 'utils/decimal';
@@ -1642,13 +1643,7 @@ export function CostingField({
                 return (
                   <Tile key={cc.colorwayId || `base-${i}`} tone={broken ? 'error' : 'default'}>
                     <div className='flex items-center gap-1.5'>
-                      {swatch && (
-                        <span
-                          aria-hidden
-                          className='inline-block size-[9px] shrink-0 border border-borderColor'
-                          style={{ background: swatch }}
-                        />
-                      )}
+                      {swatch && <Swatch hex={swatch} size='inline' />}
                       <Text size='micro' component='span' className='truncate font-bold uppercase'>
                         {colorwayLabel(cc.colorwayId)}
                       </Text>
@@ -1909,9 +1904,9 @@ function StepRow({
           </Text>
         )}
       </span>
-      <span className='relative block h-[13px] bg-pageBg'>
+      <span className='relative block h-3 bg-pageBg'>
         <span
-          className={`absolute top-0 h-[13px] ${fill}`}
+          className={`absolute top-0 h-full ${fill}`}
           style={{ left: `${left}%`, width: `${Math.max(0, Math.min(100, width))}%` }}
         />
       </span>

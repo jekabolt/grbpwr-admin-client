@@ -330,7 +330,7 @@ function Unit({ unit, children }: { unit: string; children: React.ReactNode }) {
   return (
     <span className='relative block'>
       {children}
-      <span className='pointer-events-none absolute right-[7px] top-1/2 -translate-y-1/2 text-nano text-labelColor'>
+      <span className='pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-nano text-labelColor'>
         {unit}
       </span>
     </span>

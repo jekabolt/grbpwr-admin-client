@@ -59,6 +59,9 @@ const { outputFiles } = await build({
     import {ShirtMannequinSettingsMenu,defaultStageSettings} from 'components/managers/lekalo/stage-settings';
     import {PatternImportDxfPhaseECadWorkbenchSplitShellV1 as Shell} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-split-shell-v1';
     import {DateRangePicker} from 'components/managers/page/components/DateRangePicker';
+    import {Swatch} from 'components/managers/tech-card/components/design/render/field-row';
+    import {HelpMark} from 'components/managers/tech-card/components/costing-vocab';
+    import {Slider} from 'components/managers/tech-card/components/design/playground/fields/slider';
     import {PantonePicker} from 'components/managers/tech-card/components/pantone-picker';
     import StatusFilter from 'components/managers/products-catalog/components/status-filter';
     import {Button,SectionHeader,ToggleSwitch,Input,Select,Textarea,CheckboxCommon} from 'ui';
@@ -161,6 +164,12 @@ const { outputFiles } = await build({
           </div>
           <Button aria-label="image point" variant="surface" fixedGeometry className="size-4">D</Button>
           <PantonePicker name='probe' onPick={noop} />
+          <fieldset disabled>
+            <HelpMark title='Cost basis'>Cost explanation</HelpMark>
+            <Swatch hex='#252525' size='inline' title='inline swatch'/>
+            <Swatch hex='' size='inline' className='block h-8 w-full' title='wide swatch'/>
+          </fieldset>
+          <Slider steps={[{value:1,label:'one'},{value:2,label:'two'}]} label='steps' value={1} onChange={v=>window.step=v}/>
           <StatusFilter />
           <DateRangePicker period="custom" compareMode="previous" onPeriodChange={noop} onCompareModeChange={noop} />
         </div>:
@@ -377,6 +386,22 @@ for (const engine of [webkit, chromium]) {
         assert.ok(rect.width >= min && rect.height >= min && rect.hit, JSON.stringify(rect));
       }
       assert.equal((await p.getByLabel('image point').boundingBox()).width, 16);
+      const help = p.getByRole('button', { name: /what is .*Cost basis/ });
+      const helpSize = await help.boundingBox();
+      const minimum = hasTouch ? 44 : 24;
+      assert.ok(helpSize.width >= minimum && helpSize.height >= minimum);
+      await activate(help);
+      await p.getByText('Cost explanation', { exact: true }).waitFor();
+      await p.keyboard.press('Escape');
+      await help.press('Enter');
+      await p.getByText('Cost explanation', { exact: true }).waitFor();
+      await p.keyboard.press('Escape');
+      const slider = p.getByRole('slider', { name: 'steps' });
+      assert.ok((await slider.boundingBox()).height >= minimum);
+      await slider.press('ArrowRight');
+      assert.equal(await p.evaluate(() => window.step), 2);
+      assert.equal((await p.getByTitle('inline swatch').boundingBox()).height, 12);
+      assert.equal((await p.getByTitle('wide swatch').boundingBox()).height, 32);
       const palette = p.locator('[data-pantone-picker=probe]');
       const target = await palette.boundingBox();
       assert.ok(target.height >= (hasTouch ? 44 : 32) && target.width >= (hasTouch ? 44 : 24));

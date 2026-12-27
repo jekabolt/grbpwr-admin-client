@@ -2894,7 +2894,7 @@ export function AnnotationSurface({
                 return (
                   <span
                     aria-hidden
-                    className='pointer-events-none absolute z-[5] block w-max max-w-[min(240px,90%)] whitespace-pre-wrap border border-borderColor bg-bgColor px-1 py-px text-left text-nano leading-tight text-textColor'
+                    className='pointer-events-none absolute z-[5] block w-max max-w-[min(15rem,90%)] whitespace-pre-wrap border border-borderColor bg-bgColor px-1 py-px text-left text-nano leading-tight text-textColor'
                     style={{
                       left: clamp(at.x, 12, Math.max(12, size.w - 12)),
                       top: below ? at.y + (R_PIN + 4) * inv : at.y - (R_PIN + 4) * inv,
@@ -3332,6 +3332,8 @@ function PinMarker({
         // R43: кольцо выбора сменилось дыханием — ореол на ::after, собственный контур и тень
         // маркера остаются фокусу и белому пину.
         selected && 'callout-breathe-box',
+        ink && 'border-2',
+        color === 'white' && 'ring-1 ring-textColor',
         selected ? 'border-textColor' : 'border-borderColor',
         dimmed && 'invisible',
         !interactive && 'pointer-events-none',
@@ -3348,8 +3350,6 @@ function PinMarker({
         // Белый пин на белом фоне снимка исчез бы целиком: кольцо красится, но толщина у него
         // остаётся, а тень даёт ту же двухслойность, что чернильная подложка у белой линии.
         borderColor: ink,
-        borderWidth: ink ? 2 : undefined,
-        boxShadow: color === 'white' ? '0 0 0 1px var(--color-textColor)' : undefined,
       }}
     >
       {number || ''}

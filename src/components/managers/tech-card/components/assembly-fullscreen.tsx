@@ -2235,7 +2235,7 @@ export function AssemblyFullscreen({
               Esc здесь закрывает ТОЛЬКО палитру. */}
           {findOpen && (
             <div
-              className='absolute left-1/2 top-16 z-10 w-[min(420px,calc(100%-2rem))] -translate-x-1/2 border border-textColor bg-bgColor'
+              className='absolute left-1/2 top-16 z-10 w-104 max-w-[calc(100%-2rem)] -translate-x-1/2 border border-textColor bg-bgColor'
               role='dialog'
               aria-label='find a piece or a unit'
             >
@@ -2312,7 +2312,7 @@ export function AssemblyFullscreen({
               onClick={() => setHelpOpen(false)}
             >
               <div
-                className='max-h-full w-[min(520px,100%)] overflow-y-auto border border-textColor bg-bgColor p-3'
+                className='max-h-full w-full max-w-lg overflow-y-auto border border-textColor bg-bgColor p-3'
                 role='dialog'
                 aria-label='keyboard shortcuts'
                 onClick={(e) => e.stopPropagation()}

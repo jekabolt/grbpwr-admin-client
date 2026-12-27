@@ -642,7 +642,7 @@ export function HistoryFoldHeader({
               data-history-caret=''
               className='ml-1 flex items-center text-labelColor group-hover:text-textColor'
             >
-              <FoldCaret open={open} className='ml-0 h-[7px] w-[7px]' />
+              <FoldCaret open={open} className='ml-0 size-2' />
             </span>
           </div>
         }

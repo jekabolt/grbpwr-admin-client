@@ -2593,7 +2593,7 @@ function DecideRow({
       )}
       {shown && (
         <>
-          <div className='mt-1 grid grid-cols-[40px_minmax(0,1fr)] items-baseline gap-x-2 gap-y-px'>
+          <div className='mt-1 grid grid-cols-[2.5rem_minmax(0,1fr)] items-baseline gap-x-2 gap-y-px'>
             <Text
               size='nano'
               variant='label'

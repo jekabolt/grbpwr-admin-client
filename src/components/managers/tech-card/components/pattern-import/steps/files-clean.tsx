@@ -909,7 +909,7 @@ export function PageRoles({
               </span>
             </div>
           )}
-          <div className={cn(grid, 'grid-cols-[repeat(auto-fill,120px)]')}>
+          <div className={cn(grid, 'grid-cols-[repeat(auto-fill,minmax(min(100%,7.5rem),1fr))]')}>
             {main.map((it) => tile(it))}
           </div>
         </div>
@@ -929,7 +929,7 @@ export function PageRoles({
             <span className='underline'>{moreOpen ? 'hide' : 'show'}</span>
           </Button>
           {moreOpen && (
-            <div className={cn(grid, 'grid-cols-[repeat(auto-fill,88px)]')}>
+            <div className={cn(grid, 'grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))]')}>
               {more.map((it) => tile(it, true))}
             </div>
           )}

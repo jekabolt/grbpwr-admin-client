@@ -1316,7 +1316,7 @@ function Working({
   return (
     <div className='pointer-events-none absolute inset-0 flex items-center justify-center p-4'>
       <section
-        className='pointer-events-auto flex w-[min(420px,100%)] flex-col gap-1.5 border border-borderColor bg-bgColor px-3 py-2.5'
+        className='pointer-events-auto flex w-full max-w-104 flex-col gap-1.5 border border-borderColor bg-bgColor px-3 py-2.5'
         data-testid='pattern-import-progress'
         aria-live='polite'
       >

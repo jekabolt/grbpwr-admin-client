@@ -45,7 +45,7 @@ export function ColourwayStrip({
                 className={cn(TILE, 'border border-borderColor')}
                 style={{ background: HATCH }}
               />
-              <span className='h-[11px] w-12' style={{ background: HATCH }} />
+              <span className='h-3 w-12' style={{ background: HATCH }} />
             </div>
           ))
         : shown.map((colorway) => {

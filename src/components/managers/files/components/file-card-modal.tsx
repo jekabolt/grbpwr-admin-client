@@ -900,7 +900,7 @@ export function FileCardModal({
         </div>
       ) : (
         <div
-          className={`${phone ? 'h-full' : '-m-2.5 h-[calc(90vh-2px)]'} flex min-h-0 flex-col bg-bgColor`}
+          className={`${phone ? 'h-full' : '-m-stack h-[calc(90dvh-2px)]'} flex min-h-0 flex-col bg-bgColor`}
         >
           <div
             className={`flex shrink-0 items-center gap-2 border-b border-borderColor bg-bgColor px-3 ${
@@ -922,7 +922,7 @@ export function FileCardModal({
                 setMenuOpen(open);
               }}
               noTail
-              className={phone ? 'w-[min(360px,calc(100vw-16px))]' : 'w-80'}
+              className={phone ? 'w-90 max-w-[calc(100vw-1rem)]' : 'w-80'}
               triggerProps={{
                 'aria-label': 'more',
                 className: `flex shrink-0 items-center justify-center ${phone ? 'size-11' : 'size-8'}`,

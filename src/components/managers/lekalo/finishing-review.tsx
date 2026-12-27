@@ -343,10 +343,10 @@ export function FinishColourKey() {
           ['Needs a look', 'See Check finishing', '#b37b24', false],
         ] as const
       ).map(([label, detail, color, dashed]) => (
-        <div key={label} className='grid grid-cols-[24px_1fr] items-start gap-2'>
+        <div key={label} className='grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-2'>
           <span
-            className='mt-2 border-t-2'
-            style={{ borderColor: color, borderTopStyle: dashed ? 'dashed' : 'solid' }}
+            className={dashed ? 'mt-2 border-t-2 border-dashed' : 'mt-2 border-t-2 border-solid'}
+            style={{ borderColor: color }}
           />
           <div>
             <dt className='font-bold'>{label}</dt>

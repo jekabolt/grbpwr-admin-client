@@ -1,10 +1,10 @@
 import { common_AdminColorwayRef } from 'api/proto-http/admin';
 import { MaterialPickerDialog } from 'components/managers/materials/components/material-picker';
 import { findInDictionary } from 'lib/features/findInDictionary';
-import { cn } from 'lib/utility';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { useState, useSyncExternalStore } from 'react';
 import { Button, Chip, ChipRow, Section, HeaderNote, Placeholder, Tile, Tiles } from 'ui';
+import { Swatch } from './design/render/field-row';
 import { colorwayLabel } from './design/colorway-picker';
 import { MaterialTile } from './material-tile';
 import { findPantone, pantoneVersion, subscribePantone } from './pantone-swatches';
@@ -23,16 +23,7 @@ export function ColourwayDot({
   const hex = colorway
     ? (colorway.devHex ?? '').trim() || findPantone(colorway.pantone)?.hex || '#fff'
     : undefined;
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        'inline-block size-[9px] shrink-0 border border-borderColor bg-pageBg',
-        className,
-      )}
-      style={hex ? { background: hex } : undefined}
-    />
-  );
+  return <Swatch size='inline' hex={hex ?? ''} className={className} />;
 }
 
 const QUIZ_TITLE = {

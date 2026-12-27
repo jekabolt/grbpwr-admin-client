@@ -50,11 +50,11 @@ export function stepLabel<T extends string | number>(
 // Track and thumb for both engines. Arbitrary variants, because the pseudo-elements of a range input
 // cannot take a class.
 const RANGE = cn(
-  'block h-5 w-full cursor-pointer appearance-none bg-transparent disabled:cursor-not-allowed',
-  '[&::-webkit-slider-runnable-track]:h-px [&::-webkit-slider-runnable-track]:bg-textColor',
-  '[&::-webkit-slider-thumb]:-mt-[5px] [&::-webkit-slider-thumb]:size-[11px] [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-none [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-textColor [&::-webkit-slider-thumb]:bg-textColor',
-  '[&::-moz-range-track]:h-px [&::-moz-range-track]:bg-textColor',
-  '[&::-moz-range-thumb]:size-[11px] [&::-moz-range-thumb]:rounded-none [&::-moz-range-thumb]:border [&::-moz-range-thumb]:border-textColor [&::-moz-range-thumb]:bg-textColor',
+  'ui-hit block h-8 w-full cursor-pointer appearance-none bg-transparent disabled:cursor-not-allowed',
+  '[&::-webkit-slider-runnable-track]:h-0.5 [&::-webkit-slider-runnable-track]:bg-textColor',
+  '[&::-webkit-slider-thumb]:-mt-1.5 [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-none [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-textColor [&::-webkit-slider-thumb]:bg-textColor',
+  '[&::-moz-range-track]:h-0.5 [&::-moz-range-track]:bg-textColor',
+  '[&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-none [&::-moz-range-thumb]:border [&::-moz-range-thumb]:border-textColor [&::-moz-range-thumb]:bg-textColor',
   'disabled:[&::-webkit-slider-runnable-track]:bg-borderColor disabled:[&::-webkit-slider-thumb]:border-borderColor disabled:[&::-webkit-slider-thumb]:bg-bgColor',
   'disabled:[&::-moz-range-track]:bg-borderColor disabled:[&::-moz-range-thumb]:border-borderColor disabled:[&::-moz-range-thumb]:bg-bgColor',
 );

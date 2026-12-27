@@ -952,7 +952,7 @@ function AnswerLine({
       variant='surface'
       disabled={readOnly}
       onClick={onOpen}
-      className='grid w-full grid-cols-[76px_minmax(0,1fr)_minmax(0,1fr)] items-baseline gap-3 py-1 text-left enabled:cursor-pointer enabled:hover:bg-pageBg'
+      className='grid w-full grid-cols-[5rem_minmax(0,1fr)_minmax(0,1fr)] items-baseline gap-stack py-1 text-left enabled:cursor-pointer enabled:hover:bg-pageBg'
     >
       {mediaId > 0 ? (
         <PictureThumb
@@ -1142,7 +1142,7 @@ function QuestionView({
   }, [options, pick, stale, busy, hotkeys]);
 
   return (
-    <div className='grid grid-cols-[64px_minmax(0,1fr)] items-start gap-4 py-1' data-quiz=''>
+    <div className='grid grid-cols-[4rem_minmax(0,1fr)] items-start gap-block py-1' data-quiz=''>
       {question.mediaId ? (
         <PictureThumb mediaId={question.mediaId} picture={picture ?? null} className='h-24 w-16' />
       ) : (
