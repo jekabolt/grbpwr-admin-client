@@ -1,13 +1,13 @@
 import {
   useRef,
+  useId,
   useState,
   type ChangeEvent,
-  type KeyboardEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { hexToHsv, hsvToHex, type HSV } from 'lib/colour-hsv';
-import { Button, Input } from 'ui';
+import { Button, ChevronLeftIcon, Glyph, Input, Text } from 'ui';
 import { boardPaints } from '../model/objects';
 
 const hueStops = [0, 60, 120, 180, 240, 300, 360].map((h) => hsvToHex({ h, s: 1, v: 1 }));
@@ -23,11 +23,37 @@ const dropper = () => (window as unknown as { EyeDropper?: Dropper }).EyeDropper
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
 
 /**
- * FigJam's custom colour, on the panel: eyedropper and HEX on top, the hue strip, then the
+ * Custom colour: eyedropper and HEX, the hue strip, then the
  * saturation/brightness square. The hue is the picker's own state: grey, black and white carry
  * none, and reading it back from them would snap the strip to red.
  */
-export function ColorPicker({ value, save }: { value: string | undefined; save: SavePaint }) {
+export function ColorPicker({
+  value,
+  save,
+  back,
+}: {
+  value: string | undefined;
+  save: SavePaint;
+  back?: () => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState(false);
+  const errorId = useId();
+  const hex = draft ?? value?.toUpperCase() ?? '';
+  function apply() {
+    const raw = hex.trim().replace(/^#/, '').toLowerCase();
+    const next = '#' + (raw.length === 3 ? raw.replace(/./g, '$&$&') : raw);
+    if (!hexToHsv(next)) {
+      setError(true);
+      return;
+    }
+    resetDraft();
+    save(next);
+  }
+  function resetDraft() {
+    setDraft(null);
+    setError(false);
+  }
   const parsed = value ? hexToHsv(value.toLowerCase()) : null;
   const [hue, setHue] = useState(parsed?.h ?? 0);
   const hsv: HSV = parsed
@@ -38,6 +64,7 @@ export function ColorPicker({ value, save }: { value: string | undefined; save: 
   const Picker = dropper();
 
   function pick(next: HSV) {
+    resetDraft();
     setHue(next.h);
     save(hsvToHex(next), gesture.current);
   }
@@ -50,8 +77,65 @@ export function ColorPicker({ value, save }: { value: string | undefined; save: 
     });
   }
   return (
-    <div className='grid gap-2'>
-      <div className='flex items-center gap-2'>
+    <div className='grid w-60 max-w-full items-center gap-2 max-sm:[@media(max-height:34rem)]:grid-cols-2 sm:[@media(max-height:26rem)]:w-136 sm:[@media(max-height:26rem)]:grid-cols-[15rem_1fr_1fr]'>
+      <div className='grid gap-1 max-sm:[@media(max-height:34rem)]:col-span-2'>
+        <div className='flex min-w-0 items-center gap-1'>
+          {back && (
+            <Button
+              type='button'
+              variant='secondary'
+              size='sm'
+              title='Back to colors'
+              aria-label='Back to colors'
+              className='flex size-8 shrink-0 items-center justify-center p-0'
+              onClick={back}
+            >
+              <ChevronLeftIcon aria-hidden className='size-4' />
+            </Button>
+          )}
+          <Input
+            name='board-hex'
+            aria-label='Custom color HEX'
+            aria-invalid={error}
+            aria-describedby={error ? errorId : undefined}
+            autoComplete='off'
+            autoCapitalize='characters'
+            spellCheck={false}
+            enterKeyHint='done'
+            placeholder='#RRGGBB'
+            value={hex}
+            className='flex-1'
+            onChange={(e) => {
+              setDraft(e.target.value);
+              setError(false);
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              e.stopPropagation();
+              apply();
+            }}
+          />
+          <Button
+            type='button'
+            variant='main'
+            size='sm'
+            disabled={draft === null}
+            aria-label='Apply HEX color'
+            title='Apply HEX color'
+            className='flex size-8 shrink-0 items-center justify-center p-0'
+            onClick={apply}
+          >
+            <Glyph name='check' />
+          </Button>
+        </div>
+        {error && (
+          <Text component='p' id={errorId} role='alert' variant='errorLabel' size='micro'>
+            Use 3 or 6 hex digits, e.g. #FF8800.
+          </Text>
+        )}
+      </div>
+      <div className='flex min-w-0 items-center gap-1'>
         {Picker && (
           <Button
             title='Pick a color from the screen'
@@ -62,7 +146,10 @@ export function ColorPicker({ value, save }: { value: string | undefined; save: 
             onClick={() =>
               new Picker()
                 .open()
-                .then(({ sRGBHex }) => save(sRGBHex.toLowerCase()))
+                .then(({ sRGBHex }) => {
+                  resetDraft();
+                  save(sRGBHex.toLowerCase());
+                })
                 // Esc cancels the dropper: nothing to report.
                 .catch(() => undefined)
             }
@@ -80,42 +167,29 @@ export function ColorPicker({ value, save }: { value: string | undefined; save: 
           </Button>
         )}
         <Input
-          // Re-seeded from the selection after every pick; typed text stays until Enter.
-          key={value}
-          name='board-hex'
-          aria-label='Custom color HEX'
-          placeholder='#RRGGBB'
-          defaultValue={value?.toUpperCase() ?? ''}
-          className='flex-1'
-          onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
-            const hex = e.currentTarget.value.trim().replace(/^#?/, '#').toLowerCase();
-            if (e.key === 'Enter' && /^#[0-9a-f]{6}$/.test(hex)) save(hex);
+          type='range'
+          name='board-hue'
+          aria-label='Hue'
+          min={0}
+          max={359}
+          value={Math.round(hsv.h)}
+          data-colour-hue
+          className='min-w-0 flex-1 border border-textColor'
+          style={{
+            background: hueStrip,
           }}
+          onPointerDown={() => (gesture.current = Symbol())}
+          onChange={(e: ChangeEvent<HTMLInputElement>) =>
+            pick({ h: Number(e.target.value), s: hsv.s || 1, v: hsv.v || 1 })
+          }
         />
       </div>
-      <Input
-        type='range'
-        name='board-hue'
-        aria-label='Hue'
-        min={0}
-        max={359}
-        value={Math.round(hsv.h)}
-        data-colour-hue
-        className='w-full border border-textColor'
-        style={{
-          background: hueStrip,
-        }}
-        onPointerDown={() => (gesture.current = Symbol())}
-        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-          pick({ h: Number(e.target.value), s: hsv.s || 1, v: hsv.v || 1 })
-        }
-      />
       <div
         ref={square}
         role='application'
         aria-label='Saturation and brightness'
         tabIndex={0}
-        className='relative h-44 cursor-crosshair touch-none'
+        className='relative h-[clamp(4rem,calc(var(--popover-body-max,20rem)-8.5rem),11rem)] cursor-crosshair touch-none'
         style={{
           background: `linear-gradient(to top, var(--color-textColor), transparent), linear-gradient(to right, var(--color-bgColor), ${hsvToHex({ h: hsv.h, s: 1, v: 1 })})`,
         }}
@@ -187,7 +261,7 @@ export function Swatches({
   );
 }
 
-/** FigJam's 2×11 palette: 21 board colours, then the rainbow swatch that opens the custom picker. */
+/** Show either presets or the editor so the colour square stays reachable in a short popover. */
 export function PaintChoice({
   value,
   save,
@@ -198,6 +272,7 @@ export function PaintChoice({
   onPreset?: () => void;
 }) {
   const [custom, setCustom] = useState(false);
+  if (custom) return <ColorPicker value={value} save={save} back={() => setCustom(false)} />;
   const paints = Object.entries(boardPaints);
   const own = !!value && !paints.some(([, hex]) => hex === value.toLowerCase());
   return (
@@ -214,9 +289,8 @@ export function PaintChoice({
         <Button
           title='Custom color'
           aria-label='Custom color'
-          aria-expanded={custom}
           aria-pressed={own}
-          onClick={() => setCustom(!custom)}
+          onClick={() => setCustom(true)}
           className={PAINT_BUTTON}
           style={{
             background: own ? value : customPaint,
@@ -225,7 +299,6 @@ export function PaintChoice({
           <span className='sr-only'>Custom color</span>
         </Button>
       </Swatches>
-      {custom && <ColorPicker value={value} save={save} />}
     </div>
   );
 }

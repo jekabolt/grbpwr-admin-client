@@ -714,8 +714,35 @@ for (const engine of [webkit, chromium]) {
         const shapes = tools.getByRole('toolbar', { name: 'Shapes and connectors' });
         const palette = await panel('Color', shapes);
         await activate(palette.getByRole('button', { name: 'Custom color', exact: true }));
-        await palette.getByLabel('Custom color HEX').waitFor();
+        const hex = palette.getByLabel('Custom color HEX');
+        await hex.waitFor();
         await panel('Color', shapes);
+        const square = palette.getByLabel('Saturation and brightness');
+        const apply = palette.getByRole('button', { name: 'Apply HEX color' });
+        assert.ok(
+          await square.evaluate((el) => {
+            const rect = el.getBoundingClientRect();
+            return [rect.top + 2, rect.bottom - 2].every((y) =>
+              el.contains(document.elementFromPoint(rect.x + rect.width / 2, y)),
+            );
+          }),
+          'The full color square should be immediately reachable',
+        );
+        await hex.fill('not a color');
+        await activate(apply);
+        await palette.getByRole('alert').waitFor();
+        assert.equal(await hex.getAttribute('aria-invalid'), 'true');
+        await hex.fill('#abC');
+        await activate(apply);
+        assert.equal(await hex.inputValue(), '#AABBCC');
+        assert.equal(await palette.getByRole('alert').count(), 0);
+        await hex.fill('0077bb');
+        await hex.press('Enter');
+        assert.equal(await hex.inputValue(), '#0077BB');
+        await activate(square);
+        assert.notEqual(await hex.inputValue(), '#0077BB');
+        await activate(palette.getByRole('button', { name: 'Back to colors' }));
+        await palette.getByRole('button', { name: 'Custom color', exact: true }).waitFor();
         await activate(dockButton('Select'));
         await palette.waitFor({ state: 'hidden' });
         await activate(dockButton('Shapes and connectors'));
