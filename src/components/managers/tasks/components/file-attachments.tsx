@@ -13,6 +13,7 @@ import { fileRef, mediaRef, splitRefs } from 'components/managers/library/picker
 import type { DiskFolder } from 'components/managers/library/upload/folder-upload';
 import { insertsAsImage } from 'components/managers/files/note/format-edits';
 import { Button } from 'ui';
+import { TaskSearchField } from './task-search';
 import { isTableFileName } from '../utils/sheet-token';
 
 const WHOLE_LIBRARY = makeFilter();
@@ -95,6 +96,13 @@ export function FilePicker(props: FilePickerProps) {
     [],
   );
   const [review, setReview] = useState(false);
+  const [query, setQuery] = useState('');
+  const [cleared, setCleared] = useState<{ refs: LibraryRef[]; folders: number[] } | null>(null);
+  const switchReview = () => {
+    setQuery('');
+    setCleared(null);
+    setReview(!review);
+  };
   const [draft, setDraft] = useState<LibraryRef[]>(initial);
   const takesFolders = !notePicker && !!props.onDoneFolders;
   const pickFolder = notePicker ? props.onPickFolder : undefined;
@@ -217,8 +225,42 @@ export function FilePicker(props: FilePickerProps) {
     </>
   ) : undefined;
 
+  const reviewRows = useMemo(() => {
+    if (notePicker || !review) return [];
+    const names = new Map(items.map((item) => [keyOf(item), item.name]));
+    const search = query.trim().toLowerCase();
+    return [
+      ...draft.map((ref) => {
+        const key = refKey(ref);
+        const name =
+          names.get(key) ||
+          (ref.source === 'file' ? props.fileName?.(ref.id) : props.mediaName?.(ref.id));
+        return {
+          key,
+          id: ref.id,
+          label: name || ref.source + ' #' + ref.id,
+          remove: () => setDraft((prev) => prev.filter((r) => refKey(r) !== key)),
+        };
+      }),
+      ...folderDraft.map((id) => ({
+        key: 'folder-' + id,
+        id,
+        label: 'Folder · ' + (folderNames.get(id)?.name || '#' + id),
+        remove: () => setFolderDraft((prev) => prev.filter((n) => n !== id)),
+      })),
+    ].filter(
+      ({ label, id }) => !search || label.toLowerCase().includes(search) || String(id) === search,
+    );
+  }, [draft, folderDraft, folderNames, items, notePicker, props, query, review]);
+
   return (
     <LibraryPicker
+      onEscapeKeyDown={(event) => {
+        if (!review) return;
+        event.preventDefault();
+        if (query) setQuery('');
+        else switchReview();
+      }}
       open
       onOpenChange={(o) => {
         if (!o) onClose();
@@ -240,7 +282,7 @@ export function FilePicker(props: FilePickerProps) {
             variant='underline'
             className='min-h-11'
             aria-pressed={review}
-            onClick={() => setReview(!review)}
+            onClick={switchReview}
           >
             {review ? 'back to library' : 'review selected (' + count + ')'}
           </Button>
@@ -250,45 +292,64 @@ export function FilePicker(props: FilePickerProps) {
         !notePicker &&
         review && (
           <div className='flex min-h-[60vh] min-w-0 flex-col gap-1'>
-            {!count && <span role='status'>No attachments selected.</span>}
-            {draft.map((ref) => {
-              const key = refKey(ref);
-              const name =
-                items.find((i) => keyOf(i) === key)?.name ||
-                (ref.source === 'file' ? props.fileName?.(ref.id) : props.mediaName?.(ref.id));
-              return (
-                <div key={key} className='flex min-w-0 items-center gap-2 border-b border-hairline'>
-                  <span className='min-w-0 flex-1 [overflow-wrap:anywhere]'>
-                    {name || ref.source + ' #' + ref.id}
-                  </span>
+            {(count > 1 || query || cleared) && (
+              <div className='sticky top-0 z-10 flex min-w-0 flex-wrap items-center gap-2 bg-bgColor'>
+                {(count > 10 || query) && (
+                  <TaskSearchField
+                    className='min-w-40 flex-1'
+                    name='attachment-search'
+                    label='search selected attachments'
+                    value={query}
+                    onChange={setQuery}
+                    onClear={() => setQuery('')}
+                  />
+                )}
+                {cleared ? (
                   <Button
                     type='button'
                     variant='underline'
-                    size='xs'
-                    className='min-h-11 shrink-0'
-                    aria-label={'Deselect ' + (name || key)}
-                    onClick={() => setDraft((prev) => prev.filter((r) => refKey(r) !== key))}
+                    size='sm'
+                    onClick={() => {
+                      setDraft(cleared.refs);
+                      setFolderDraft(cleared.folders);
+                      setCleared(null);
+                    }}
                   >
-                    remove
+                    undo
                   </Button>
-                </div>
-              );
-            })}
-            {folderDraft.map((id) => (
-              <div
-                key={'folder-' + id}
-                className='flex min-w-0 items-center gap-2 border-b border-hairline'
-              >
-                <span className='min-w-0 flex-1 [overflow-wrap:anywhere]'>
-                  Folder · {folderNames.get(id)?.name || '#' + id}
-                </span>
+                ) : (
+                  !query && (
+                    <Button
+                      type='button'
+                      variant='underline'
+                      size='sm'
+                      onClick={() => {
+                        setCleared({ refs: draft, folders: folderDraft });
+                        setDraft([]);
+                        setFolderDraft([]);
+                      }}
+                    >
+                      clear selection ({count})
+                    </Button>
+                  )
+                )}
+              </div>
+            )}
+            {!reviewRows.length && (
+              <span role='status'>
+                {query ? 'No matching attachments.' : 'No attachments selected.'}
+              </span>
+            )}
+            {reviewRows.map(({ key, label, remove }) => (
+              <div key={key} className='flex min-w-0 items-center gap-2 border-b border-hairline'>
+                <span className='min-w-0 flex-1 [overflow-wrap:anywhere]'>{label}</span>
                 <Button
                   type='button'
                   variant='underline'
-                  size='xs'
-                  className='min-h-11 shrink-0'
-                  aria-label={'Deselect folder ' + id}
-                  onClick={() => setFolderDraft((prev) => prev.filter((n) => n !== id))}
+                  size='sm'
+                  className='shrink-0'
+                  aria-label={'Deselect ' + label}
+                  onClick={remove}
                 >
                   remove
                 </Button>

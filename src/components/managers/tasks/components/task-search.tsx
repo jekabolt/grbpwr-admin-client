@@ -19,6 +19,7 @@ export function TaskSearchField({
   onChange,
   onClear,
   name = 'task-search',
+  label = 'search tasks',
   className,
 }: {
   value: string;
@@ -26,6 +27,7 @@ export function TaskSearchField({
   onClear: () => void;
   /** Also the element id — the phone and desktop copies need different ones. */
   name?: string;
+  label?: string;
   className?: string;
 }) {
   return (
@@ -37,7 +39,7 @@ export function TaskSearchField({
         inputMode='search'
         placeholder='search'
         autoComplete='off'
-        aria-label='search tasks'
+        aria-label={label}
         onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
         onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
           if (e.key === 'Escape') onClear();
