@@ -212,15 +212,15 @@ const { outputFiles } = await build({
       const image={kind:'image',id:'dxf',dxfSource:{name:'front-panel-with-a-very-long-production-filename.dxf',rul:{name:'front-panel-with-a-very-long-production-filename.rul'}}};
       const [tool,choose]=useState('select');
       const [stampPanel,onStampPanel]=useState(null);
-      const [menu,open]=useState(false);
+      const [menu,open]=useState(null);
       const [style,update]=useState({marker:{stroke:'#000',strokeWidth:3},highlighter:{stroke:'#fff',strokeWidth:4},tape:'Grid',sticky:'Blue',shape:'Rectangle',shapeFill:'#fff',stamp:'👍'});
       return <div className='relative h-dvh'>
-        <Button size="sm" onClick={()=>open(true)}>Open board menu</Button>
+        <Button size="sm" onClick={e=>open(menu ? null : {x:innerWidth-24,y:innerHeight-32,trigger:e.currentTarget})}>Open board menu</Button>
         <div className='mx-2 flex justify-center'>
           <ContextToolbar items={[image]} single={image} layoutCount={1} openDxf={noop} openGraded={noop} replaceImage={noop} crop={noop}/>
         </div>
-        {menu&&<BoardMenu label="Board" at={{x:innerWidth-24,y:innerHeight-32}} close={()=>open(false)}
-          items={[{label:'View',items:[{label:'Fit board',run:noop}]}]}/>}
+        {menu&&<BoardMenu label="Board" at={menu} close={()=>open(null)}
+          items={[{label:'View',items:Array.from({length:10},(_,i)=>({label:'View command '+i,run:noop}))}]}/>}
         <ToolDock tool={tool} writable onTool={choose} style={style} setStyle={patch=>update({...style,...patch})} author="Editor" onActions={noop} stampPanel={stampPanel} onStampPanel={onStampPanel}>
           <InsertMenu writable mindmap={noop} code={noop} timer={noop} media={noop} library={noop} link={noop}/>
         </ToolDock>
@@ -1500,14 +1500,45 @@ for (const engine of [webkit, chromium]) {
         const alt = await panel('Add image description', properties);
         await p.keyboard.press('Escape');
         await alt.waitFor({ state: 'hidden' });
-        await activate(p.getByText('Open board menu'));
-        if (hasTouch) {
-          await activate(p.getByRole('menuitem', { name: 'View' }));
-          await checkButtons(p.getByRole('menu'));
-          await activate(p.getByRole('menuitem', { name: 'Back' }));
-          await p.getByRole('menuitem', { name: 'View' }).waitFor();
+        const opener = p.getByText('Open board menu');
+        const main = p.getByRole('menu', { name: 'Board', exact: true });
+        const view = p.getByRole('menuitem', { name: 'View', exact: true });
+        const child = p.getByRole('menu', { name: 'View', exact: true });
+        await activate(opener);
+        await main.waitFor();
+        await activate(opener);
+        await main.waitFor({ state: 'hidden', timeout: 2000 });
+        const initial = p.viewportSize();
+        for (const height of [initial.height, 320]) {
+          await p.setViewportSize({ width, height });
+          await activate(opener);
+          await view.focus();
+          await p.keyboard.press('ArrowRight');
+          await child.waitFor({ timeout: 2300 });
+          await p.waitForFunction(
+            () =>
+              document.activeElement?.closest('[role=menu]')?.getAttribute('aria-label') === 'View',
+            null,
+            { timeout: 2100 },
+          );
+          const rect = await child.boundingBox();
+          assert.ok(
+            rect.x >= 7 &&
+              rect.y >= 7 &&
+              rect.x + rect.width <= width - 7 &&
+              rect.y + rect.height <= height - 7,
+            JSON.stringify(rect),
+          );
+          const last = child.getByRole('menuitem').last();
+          await last.scrollIntoViewIfNeeded();
+          await last.click({ trial: true, timeout: 2500 });
+          await p.keyboard.press('ArrowLeft');
+          await view.waitFor({ timeout: 3000 });
+          assert.ok(await view.evaluate((e) => document.activeElement === e));
+          await p.keyboard.press('Escape');
+          await main.waitFor({ state: 'hidden', timeout: 2000 });
         }
-        await p.keyboard.press('Escape');
+        await p.setViewportSize(initial);
       }
       await p.evaluate(() => window.show('command-sizes'));
       const compact = p.locator('[data-compact] button');

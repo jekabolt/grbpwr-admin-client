@@ -22,7 +22,7 @@ import {
 } from 'ui';
 import { boardPaints, colors, shapes, type BoardObject, type ObjectKind } from '../model/objects';
 import type { Arrangement } from '../model/arrange';
-import { BoardMenu } from './board-menu';
+import { BoardMenu, type MenuAnchor } from './board-menu';
 import {
   cropTo,
   fitRatio,
@@ -226,7 +226,7 @@ export function ContextToolbar({
   /** The single selected table: its chosen cells' colour, and Merge when several are chosen. */
   cells?: {
     edit?: () => void;
-    menu?: (at: { x: number; y: number }) => void;
+    menu?: (at: MenuAnchor) => void;
     fill: string | undefined;
     paint: (hex: string) => void;
     merge?: () => void;
@@ -234,7 +234,7 @@ export function ContextToolbar({
 }) {
   const [open, setOpen] = useState<Panel | null>(null);
   // Organize opens the board menu (with its submenu) under its button.
-  const [organize, setOrganize] = useState<{ x: number; y: number } | null>(null);
+  const [organize, setOrganize] = useState<MenuAnchor | null>(null);
   const linkField = useRef<HTMLInputElement>(null);
   const shapeItems = items.filter((o) => o.kind === 'shape');
   const filled = items.filter((o) => o.kind === 'shape');
@@ -458,7 +458,7 @@ export function ContextToolbar({
           onClick={(event: MouseEvent<HTMLButtonElement>) => {
             const box = event.currentTarget.getBoundingClientRect();
             setOpen(null);
-            cells.menu?.({ x: box.left, y: box.bottom + 4 });
+            cells.menu?.({ x: box.left, y: box.bottom + 4, trigger: event.currentTarget });
           }}
         >
           Table actions
@@ -840,7 +840,7 @@ export function ContextToolbar({
           className={cn(BUTTON, 'px-2')}
           onClick={(e: MouseEvent<HTMLButtonElement>) => {
             const r = e.currentTarget.getBoundingClientRect();
-            setOrganize(organize ? null : { x: r.left, y: r.bottom + 8 });
+            setOrganize(organize ? null : { x: r.left, y: r.bottom + 8, trigger: e.currentTarget });
           }}
         >
           <Icon d={ICONS.tidy} />

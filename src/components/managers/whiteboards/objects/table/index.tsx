@@ -35,7 +35,7 @@ import {
   toggleMerge,
   type Area,
 } from '../../model/table';
-import { BoardMenu, type MenuEntry } from '../../editor/board-menu';
+import { BoardMenu, type MenuAnchor, type MenuEntry } from '../../editor/board-menu';
 
 // Double-click enters a table. Drag the selected row or column by its grip.
 // Table actions exposes the same line commands as the context menu on touch.
@@ -126,7 +126,7 @@ export function TableEditor({
   report,
   menuRef,
 }: {
-  menuRef?: Ref<(at: Point) => void>;
+  menuRef?: Ref<(at: MenuAnchor) => void>;
   item: BoardObject;
   zoom: number;
   /** Where the double-click that opened the table landed, in board units. */
@@ -153,8 +153,13 @@ export function TableEditor({
   const [anchor, setAnchor] = useState<Cell>(start);
   const [lines, setLines] = useState<Lines | null>(null);
   const [writing, setWriting] = useState(false);
-  const [menu, setMenu] = useState<Point | null>(null);
-  useImperativeHandle(menuRef, () => setMenu, []);
+  const [menu, setMenu] = useState<MenuAnchor | null>(null);
+  useImperativeHandle(
+    menuRef,
+    () => (at: MenuAnchor) =>
+      setMenu((prev) => (at.trigger && prev?.trigger === at.trigger ? null : at)),
+    [],
+  );
   const touch = useMediaQuery('(pointer: coarse)');
   const [hoverInsert, setHoverInsert] = useState<{ axis: 'row' | 'col'; at: number } | null>(null);
   const [drop, setDrop] = useState<{ axis: 'row' | 'col'; at: number; from: number } | null>(null);

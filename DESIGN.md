@@ -807,6 +807,12 @@ for panels above a wrapped toolbar. Keep document colours in artwork, previews a
 swatches. Selection guides use highlightColor. The editor follows the same design checks
 as the rest of the app.
 
+Use BoardMenu for commands on the canvas, selection and table. Keep an 8 px
+viewport inset. In narrow or short windows and on touchscreens, show one
+level at a time with a Back row. Scroll within the list. Keep the parent
+command focused on return. Pressing a trigger again closes its menu.
+Dismissing a tool panel on the canvas must leave the document unchanged.
+
 ## 6. Print documents
 
 Print documents are a separate physical surface. The exact scope is the `lint:print` list in
