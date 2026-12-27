@@ -69,7 +69,12 @@ const { outputFiles } = await build({
     }
     import {RelatedTasks} from 'components/managers/tasks/components/related-tasks';
     import {MediaAttachments} from 'components/managers/tasks/components/media-attachments';
-    import {Chip} from 'ui';
+    import {Chip, VoiceRecorder} from 'ui';
+    function Dictation({align}) {
+      const [phase,setPhase] = useState('idle');
+      return <VoiceRecorder phase={phase} align={align} seconds={3} readLevel={()=>0}
+        onStart={()=>setPhase('recording')} onCancel={()=>setPhase('idle')} onStop={()=>setPhase('idle')}/>;
+    }
     import {FilePicker} from 'components/managers/tasks/components/file-attachments';
     import {BoardNameField} from 'components/managers/tasks/components/board-name-field';
     import {ShirtPomTable} from 'components/managers/lekalo/pom-table';
@@ -225,6 +230,7 @@ const { outputFiles } = await build({
           <ShirtMannequinSettingsMenu settings={defaultStageSettings} update={noop} showBody onShowBody={noop}/></>}
         /></div>:typeof mode==='number'?<Photos key={mode} count={mode}/>:
         ['csv','block-draft','busy-dialog'].includes(mode)?<DialogCase key={mode} mode={mode}/>:
+        mode==='voice-end'||mode==='voice-center'?<div data-voice-position={mode.slice(6)}><Dictation align={mode.slice(6)} key={mode}/></div>:
         mode==='note'?<NoteCase/>:
         mode==='ranges'?<div className='grid gap-1 p-stack' data-ranges="">
           <Input type="range" min={0} max={100} defaultValue={50} aria-label="Width" className='w-full'/>
@@ -1155,6 +1161,33 @@ for (const engine of [webkit, chromium]) {
         assert.ok(Math.abs(Number(restored[0].posY) - 0.5) < 0.02);
         await p.getByRole('button', { name: 'Move pin', exact: true }).waitFor();
         assert.ok(await p.evaluate(() => !window.pendingMark));
+      }
+      for (const align of ['end', 'center']) {
+        await p.evaluate((a) => window.show('voice-' + a), align);
+        const mic = p
+          .locator('[data-voice-position=' + align + ']')
+          .getByRole('button', { name: 'dictate', exact: true });
+        const side = hasTouch ? 44 : 32;
+        await mic.waitFor();
+        const rect = await mic.boundingBox();
+        assert.equal(rect.width, side);
+        assert.equal(rect.height, side);
+        assert.ok(Math.abs(rect.x - (align === 'end' ? width - side : (width - side) / 2)) <= 1);
+        assert.ok(
+          await mic.evaluate((n) => {
+            const r = n.getBoundingClientRect();
+            return [r.left + 2, r.right - 2].every((x) =>
+              n.contains(document.elementFromPoint(x, r.top + 3)),
+            );
+          }),
+        );
+        await activate(mic);
+        const cancel = p.getByRole('button', { name: 'cancel dictation' });
+        await cancel.waitFor();
+        assert.equal((await cancel.boundingBox()).height, side);
+        assert.equal((await cancel.boundingBox()).width, side);
+        await activate(cancel);
+        await mic.waitFor();
       }
       if ([1032, 375, 320].includes(width)) {
         await p.evaluate(() => window.show('attachments'));
