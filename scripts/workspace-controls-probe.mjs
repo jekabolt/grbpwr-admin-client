@@ -365,6 +365,12 @@ const { outputFiles } = await build({
     const root=createRoot(document.getElementById('root'));
     const qc=new QueryClient({defaultOptions:{queries:{enabled:false}}});
     qc.setQueryData(['admins'],{admins:Array.from({length:10},(_,i)=>({username:'member-with-long-handle-'+i}))});
+    import {Combobox} from 'ui';
+    function ManyOptions(){
+      return <div style={{width:240}}><Combobox name="names" size="sm" placeholder="select name"
+        filter={()=>[{key:'A',label:'Name',options:Array.from({length:16},(_,i)=>({value:String(i),label:'Name '+i}))}]}
+        onSelect={value=>window.pickedName=value}/></div>
+    }
     function People(){
       const [names,setNames]=useState([]);
       const [writes,record]=useState(0);
@@ -458,6 +464,7 @@ const { outputFiles } = await build({
             phone={innerWidth<960} renaming={false} onGo={v=>window.pathTarget=v}/>
           <Input aria-label="below path"/>
         </div>:
+        mode==='grouped-options'?<ManyOptions/>:
         mode==='people'?<People/>:
         mode==='many'?<div className="p-3">
           <BlockerMark task={many} canWrite/>
@@ -2132,6 +2139,32 @@ for (const engine of [webkit, chromium]) {
         commentScroll[0] <= 160 && commentScroll[1] > 0 && commentScroll[2] === width,
         JSON.stringify(commentScroll),
       );
+      const checkActive = async (input, option) => {
+        await p.waitForFunction(([control, node]) => {
+          const rect = node.getBoundingClientRect();
+          const list = node.closest('[role="listbox"]').getBoundingClientRect();
+          return control?.getAttribute('aria-activedescendant') === node.id &&
+            rect.top >= list.top - 1 && rect.bottom <= list.bottom + 1 &&
+            node.contains(document.elementFromPoint(rect.x + rect.width/2, rect.y + rect.height/2));
+        }, [await input.elementHandle(), await option.elementHandle()]);
+        assert.ok(await input.evaluate((node) => document.activeElement === node));
+      };
+      {
+        await p.evaluate(() => window.show('grouped-options'));
+        const trigger = p.locator('[data-combobox-trigger]');
+        await activate(trigger);
+        const search = p.locator('[data-combobox-input]');
+        const options = p.getByRole('option');
+        for (const element of [trigger, search, options.first()]) {
+          assert.equal((await element.boundingBox()).height, hasTouch ? 44 : 32);
+        }
+        await search.press('ArrowUp');
+        await checkActive(search, options.last());
+        await search.fill('Name');
+        await checkActive(search, options.first());
+        await search.press('Enter');
+        assert.equal(await p.evaluate(() => window.pickedName), '0');
+      }
       {
         await p.evaluate(() => window.show('people'));
         const picker = p.locator('[data-assignees-trigger]');
@@ -2152,6 +2185,9 @@ for (const engine of [webkit, chromium]) {
           return r.top >= list.top && r.bottom <= list.bottom + 1;
         });
         assert.ok(rowInView);
+        await search.fill('member');
+        await checkActive(search, people.first());
+        await search.fill('');
         for (let i = 0; i < 10; i++) {
           await activate(people.nth(i));
           assert.ok((await picker.boundingBox()).width <= 240);
@@ -2196,6 +2232,11 @@ for (const engine of [webkit, chromium]) {
         assert.equal(await block.getByRole('option').count(), 8);
         await activate(block.getByText(/Show more.*8 of 16/i));
         assert.equal(await block.getByRole('option').count(), 16);
+        const search = p.getByLabel('find blocker');
+        await search.press('ArrowUp');
+        await checkActive(search, block.getByRole('option').last());
+        await search.press('ArrowDown');
+        await checkActive(search, block.getByRole('option').first());
         assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
       }
       await p.evaluate(() => window.show('long-comments'));

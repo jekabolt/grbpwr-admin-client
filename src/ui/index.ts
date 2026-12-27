@@ -50,6 +50,8 @@ export {
   type MonthIndex,
   type ScrubMonth,
 } from './hooks/use-month-index';
+/** @primitive Listbox keyboard navigation */
+export { useListboxNavigation } from './hooks/use-listbox-navigation';
 /** @primitive Right-docked side panel */
 export { Drawer } from './components/drawer';
 /** @primitive Legacy collapsible field group */

@@ -3,7 +3,7 @@ import { matchesPerson, personTag, usePeopleDirectory } from 'components/people/
 import { PersonAvatar } from 'components/people/person';
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Arrow, Button, Glyph, Input, Text } from 'ui';
+import { Arrow, Button, Glyph, Input, Text, useListboxNavigation } from 'ui';
 import { AvatarStack } from './avatar-stack';
 
 /**
@@ -73,8 +73,6 @@ export function AssigneesPicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState<string[]>(value);
-  const [active, setActive] = useState(-1);
-  const listRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   /** Что человек видел, ОТКРЫВАЯ пикер. Довод — в шапке файла. */
@@ -90,6 +88,23 @@ export function AssigneesPicker({
     if (!open) setDraft(value);
   }, [open, value]);
 
+  const admins = (data?.admins ?? []).filter(
+    (a): a is typeof a & { username: string } => !!a.username,
+  );
+  const known = new Set(admins.map((a) => a.username));
+  const { who } = usePeopleDirectory();
+  /**
+   * УЖЕ НАЗНАЧЕННЫЙ, НО ОТСУТСТВУЮЩИЙ В СПИСКЕ, ОСТАЁТСЯ СВОЕЙ СТРОКОЙ. `ListAdmins` исключает
+   * отключённые аккаунты — человек, на котором стоит задача, исчез бы из пикера в день, когда
+   * его учётку выключили, и первое же сохранение молча сняло бы его с работы.
+   */
+  const names = [...admins.map((a) => a.username), ...draft.filter((n) => !known.has(n))];
+  const q = query.trim().toLowerCase();
+  const shown = q ? names.filter((name) => matchesPerson(who(name), q)) : names;
+
+  const navigation = useListboxNavigation(query, shown.length);
+  const { active, setActive } = navigation;
+
   const close = useCallback(() => {
     setOpen(false);
     setQuery('');
@@ -99,7 +114,7 @@ export function AssigneesPicker({
     // Ничего не изменилось — записи нет вовсе. Иначе каждое открытие-и-закрытие пикера было бы
     // полной заменой содержимого карточки.
     if (!sameList(next, seen)) onChange(next, seen);
-  }, [onChange]);
+  }, [onChange, setActive]);
 
   // Клик мимо закрывает — и, значит, СОХРАНЯЕТ. Слушатель висит только пока открыто.
   useEffect(() => {
@@ -115,20 +130,6 @@ export function AssigneesPicker({
     if (open) inputRef.current?.focus();
   }, [open]);
 
-  const admins = (data?.admins ?? []).filter(
-    (a): a is typeof a & { username: string } => !!a.username,
-  );
-  const known = new Set(admins.map((a) => a.username));
-  const { who } = usePeopleDirectory();
-  /**
-   * УЖЕ НАЗНАЧЕННЫЙ, НО ОТСУТСТВУЮЩИЙ В СПИСКЕ, ОСТАЁТСЯ СВОЕЙ СТРОКОЙ. `ListAdmins` исключает
-   * отключённые аккаунты — человек, на котором стоит задача, исчез бы из пикера в день, когда
-   * его учётку выключили, и первое же сохранение молча сняло бы его с работы.
-   */
-  const names = [...admins.map((a) => a.username), ...draft.filter((n) => !known.has(n))];
-  const q = query.trim().toLowerCase();
-  const shown = q ? names.filter((name) => matchesPerson(who(name), q)) : names;
-
   const toggle = (name: string) => {
     setDraft((cur) => (cur.includes(name) ? cur.filter((n) => n !== name) : [...cur, name]));
   };
@@ -141,16 +142,7 @@ export function AssigneesPicker({
     }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      if (shown.length === 0) return;
-      const step = e.key === 'ArrowDown' ? 1 : -1;
-      const next =
-        active < 0
-          ? step === 1
-            ? 0
-            : shown.length - 1
-          : (active + step + shown.length) % shown.length;
-      setActive(next);
-      listRef.current?.children[next]?.scrollIntoView({ block: 'nearest' });
+      navigation.move(e.key);
       return;
     }
     if (e.key === 'Enter') {
@@ -167,6 +159,7 @@ export function AssigneesPicker({
   return (
     <div
       ref={rootRef}
+      onPointerMove={navigation.onPointerMove}
       className='relative'
       data-assignees-picker
       // Esc закрывает, где бы ни стоял фокус: после щелчка по строке он на кнопке, не в поиске.
@@ -230,16 +223,17 @@ export function AssigneesPicker({
             value={query}
             aria-label='search people'
             data-assignees-search
+            {...navigation.inputProps}
             placeholder={isError ? 'people list failed to load' : 'type to search'}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
               setQuery(e.target.value);
-              setActive(e.target.value.trim() ? 0 : -1);
+              navigation.search(e.target.value);
             }}
             onKeyDown={onKeyDown}
             className='h-11 border-0 border-b px-3 py-1 focus:outline-none sm:[@media(pointer:fine)]:h-8'
           />
           <div
-            ref={listRef}
+            {...navigation.listProps}
             className='max-h-60 overflow-auto overscroll-contain py-1'
             role='listbox'
             aria-multiselectable
@@ -263,7 +257,7 @@ export function AssigneesPicker({
                   role='option'
                   aria-selected={on}
                   data-assignee-option={name}
-                  onMouseEnter={() => setActive(i)}
+                  {...navigation.optionProps(i)}
                   onClick={() => {
                     toggle(name);
                     inputRef.current?.focus({ preventScroll: true });
