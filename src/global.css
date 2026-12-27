@@ -904,6 +904,7 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
     min-width: 36px;
   }
 
+  .ui-menu-row,
   :where([data-popover-scroll], [role='menu'], .nav-dropdown, .workspace-navigation)
     :where(button, a[href], [role='menuitem'], [role='radio'], [role='button'], [role='switch'] ~ label):not(
       :where([role='combobox'], .rdp-root *, [role='grid'] *, [data-pantone-shade], .size-8, .size-9, .size-10)

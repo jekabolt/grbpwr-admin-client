@@ -41,7 +41,7 @@ export function MobileNavMenu() {
   const groups = useMobileGroups();
   const tile = (active: boolean) =>
     cn(
-      'flex min-h-[var(--menu-row,44px)] min-w-0 items-center justify-center border border-borderColor px-2 py-1 text-center leading-tight [overflow-wrap:anywhere] transition-colors active:opacity-80',
+      'flex min-h-11 ui-menu-row min-w-0 items-center justify-center border border-borderColor px-2 py-1 text-center leading-tight [overflow-wrap:anywhere] transition-colors active:opacity-80',
       !team && 'uppercase',
       active ? 'bg-textColor text-bgColor' : 'hover:bg-textColor hover:text-bgColor',
     );
