@@ -657,6 +657,10 @@ implement this. Feature-local row helpers follow the same rule but are not primi
 
 **Owner bans (06.11.26, labels & packaging review).** _(rules, not linted)_
 
+- In a `GroupLabel` with several commands, put the `ViewSwitch` and adjacent `Chip` actions
+  in one `ChipRow` in the lead slot. Keep 4 px between commands. Wrap the row when space
+  runs out and keep the switch together. Check the Assembly Order header at 266 px of
+  content width, including Fullscreen, Seams and Print.
 - **Never two ruled headings in a row.** A `SectionHeader` must not sit straight on a `GroupLabel`
   (PACKAGING → PACK). Drop the sub-group label or put content between them.
 - **No floating actions.** An action never hangs alone at the right edge of a header, a rule or
@@ -856,7 +860,8 @@ icon button 32 px square with a mouse and 44 px on touch. Wrap the dock at narro
 Use Glyph and the UI icon set for existing commands, including the pen, table, photo,
 folder, link and code tools. Keep previews of shapes, line types and strokes tied to the
 drawing model. Use the shared Tooltip, Close and Input. Use GenericPopover with anchorToToolbar and noTail
-for panels above a wrapped toolbar. Keep document colours in artwork, previews and
+for panels above a wrapped toolbar. A panel without a tail stays within the 8 px
+viewport inset even when resizing or scrolling the toolbar moves its trigger out of view. Keep document colours in artwork, previews and
 swatches. Selection guides use highlightColor. The editor follows the same design checks
 as the rest of the app. Keep square corners in normal, selected and pressed
 states, including the add button and palette triggers. Rounded rectangles and

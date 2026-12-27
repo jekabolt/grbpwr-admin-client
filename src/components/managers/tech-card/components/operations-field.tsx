@@ -12068,7 +12068,7 @@ export function OperationsField({
             flush
             className='mb-stack'
             lead={
-              <div className='flex items-center gap-2'>
+              <ChipRow>
                 <SequenceViewSwitch mode={effectiveMode} onMode={pickMode} />
                 {/* `nonForm` — ОБЯЗАТЕЛЬНО: на выпущенной карточке всё это живёт под внешним
                     `<fieldset disabled>`, а он глушит настоящую кнопку насмерть. Смотреть и
@@ -12108,7 +12108,7 @@ export function OperationsField({
                     print ⎙
                   </Chip>
                 ) : null}
-              </div>
+              </ChipRow>
             }
           >
             sequence
