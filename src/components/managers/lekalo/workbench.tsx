@@ -221,7 +221,7 @@ import {
 import { allowancePressSchema, updateSectionEase, type AllowancePress } from './seam-pressing';
 import { dividePrecisionMark, samplePrecisionMark } from './precision-pattern-curves';
 import { assertEdgeLengthHoles, edgeLengthSpan } from './edge-length';
-import { PieceToolbar, ShirtPieceInspector } from './piece-inspector';
+import { pieceCommandClass, PieceToolbar, ShirtPieceInspector } from './piece-inspector';
 import { ShirtSymmetryPanel } from './symmetry-panel';
 import { linkedPartner, syncSymmetryEdits, syncSymmetrySeams } from './symmetry';
 import { shirtPatternSlots } from './pattern-slots';
@@ -14811,7 +14811,6 @@ function ShirtWorkbench({
   // The display menu stays reachable while the tools scroll on narrow sheets.
   const toolsClass =
     'flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain overscroll-y-none touch-pan-x touch-pinch-zoom [&>*]:shrink-0 [&_button]:translate-y-0';
-  const pieceCommandClass = 'shrink-0 whitespace-nowrap px-1.5 normal-case! hover:bg-pageBg';
   const displayMenu = (
     <ShirtCanvasToolMenu
       label={finishing ? 'View options' : 'Show'}
@@ -16622,7 +16621,7 @@ function ShirtWorkbench({
             type='button'
             size='xs'
             variant='default'
-            className='flex size-8 items-center justify-center p-0 text-error hover:bg-pageBg'
+            className='flex size-8 items-center justify-center p-0 hover:bg-pageBg hover:text-error focus-visible:text-error'
             aria-label='Delete piece'
             disabled={toolUnavailable || Boolean(deleteReason)}
             onClick={() => setPiecePendingDelete(focusedPiece.pieceId)}
@@ -16685,7 +16684,7 @@ function ShirtWorkbench({
           <Button
             ref={facingQuickButton}
             type='button'
-            size='sm'
+            size='xs'
             className={pieceCommandClass}
             variant='default'
             disabled={toolUnavailable}
@@ -16698,7 +16697,7 @@ function ShirtWorkbench({
           {focusedDraftGrade && (
             <Button
               type='button'
-              size='sm'
+              size='xs'
               className={pieceCommandClass}
               variant='default'
               disabled={toolUnavailable}
@@ -16713,9 +16712,9 @@ function ShirtWorkbench({
     >
       <Button
         type='button'
-        size='sm'
-        className={editingCurve ? 'shrink-0 whitespace-nowrap px-1.5 normal-case!' : pieceCommandClass}
-        variant={editingCurve ? 'main' : 'default'}
+        size='xs'
+        className={pieceCommandClass + ' aria-pressed:bg-textColor aria-pressed:text-bgColor'}
+        variant='default'
         disabled={running || importing}
         aria-pressed={editingCurve}
         aria-keyshortcuts='Z Shift+V'

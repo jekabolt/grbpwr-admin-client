@@ -1,7 +1,7 @@
 import { useCallback, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 import {
   Button,
-  DotsHorizontalIcon,
+  ChevronDownIcon,
   GenericPopover,
   Input,
   Select,
@@ -59,6 +59,11 @@ function commitOnEnter(event: KeyboardEvent<HTMLInputElement>) {
   }
 }
 
+export const pieceCommandClass =
+  'flex h-7 shrink-0 items-center justify-center whitespace-nowrap px-2 text-control! font-normal normal-case! leading-4 hover:bg-pageBg';
+
+const divider = <span aria-hidden className='h-4 w-px shrink-0 bg-hairline' />;
+
 // Follow the sheet width, including when a split pane is resized without a window resize.
 export function PieceToolbar({
   name,
@@ -77,7 +82,7 @@ export function PieceToolbar({
   const [open, setOpen] = useState(false);
   const measure = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
-    const observer = new ResizeObserver(([entry]) => setCompact(entry.contentRect.width < 600));
+    const observer = new ResizeObserver(([entry]) => setCompact(entry.contentRect.width < 480));
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
@@ -90,41 +95,44 @@ export function PieceToolbar({
       <div
         role='toolbar'
         aria-label='Selected pattern piece'
-        className='ui-command-strip pointer-events-auto flex max-w-full items-center gap-1 border border-borderColor bg-bgColor p-1'
+        className='ui-command-strip pointer-events-auto flex max-w-full items-center border border-borderColor bg-bgColor [&_button]:h-7'
       >
-        <span
-          role='status'
-          title={name}
-          className='min-w-0 max-w-36 truncate border-r border-hairline px-2 text-micro font-bold'
+        <GenericPopover
+          noTail
+          open={open}
+          onOpenChange={setOpen}
+          triggerProps={{ asChild: true }}
+          openElement={
+            <Button
+              type='button'
+              size='xs'
+              variant='default'
+              title={name}
+              aria-label={name + ' actions'}
+              disabled={!compact && !focusActions}
+              className={pieceCommandClass + ' max-w-36 shrink! gap-1'}
+            >
+              <span className='truncate'>{name}</span>
+              <ChevronDownIcon width={12} height={12} aria-hidden className='shrink-0' />
+            </Button>
+          }
+          contentProps={{ side: 'top', align: 'start', 'aria-label': 'Piece actions' }}
         >
-          {name}
-        </span>
+          <div
+            className='grid [&_button]:justify-start [&_button]:text-left'
+            onClick={(event) => {
+              if ((event.target as Element).closest('button:enabled')) setOpen(false);
+            }}
+          >
+            {compact && otherActions}
+            {focusActions}
+          </div>
+        </GenericPopover>
+        {divider}
         {children}
         {!compact && otherActions}
-        {(compact || focusActions) && (
-          <GenericPopover
-            noTail
-            open={open}
-            onOpenChange={setOpen}
-            triggerProps={{
-              'aria-label': 'More piece actions',
-              className: 'flex size-8 shrink-0 items-center justify-center hover:bg-pageBg',
-            }}
-            openElement={<DotsHorizontalIcon width={16} height={16} aria-hidden />}
-            contentProps={{ side: 'top', align: 'end', 'aria-label': 'Piece actions' }}
-          >
-            <div
-              className='grid [&_button]:text-left'
-              onClick={(event) => {
-                if ((event.target as Element).closest('button:enabled')) setOpen(false);
-              }}
-            >
-              {compact && otherActions}
-              {focusActions}
-            </div>
-          </GenericPopover>
-        )}
-        <div className='shrink-0 border-l border-hairline pl-1'>{deleteButton}</div>
+        {divider}
+        {deleteButton}
       </div>
     </div>
   );
