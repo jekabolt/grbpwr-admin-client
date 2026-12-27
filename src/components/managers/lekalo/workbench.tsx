@@ -2709,7 +2709,7 @@ function ShirtWorkbench({
     source: 'precision',
     focusPending: false,
   });
-  const [compactPrecision, setCompactPrecision] = useState(
+  const [narrowViewport, setNarrowViewport] = useState(
     () => matchMedia('(max-width: 639px)').matches,
   );
   const [compactTruing, setCompactTruing] = useState(
@@ -2718,7 +2718,7 @@ function ShirtWorkbench({
   useEffect(() => {
     const precisionScreen = matchMedia('(max-width: 639px)');
     const truingScreen = matchMedia('(max-width: 1279px)');
-    const updatePrecision = () => setCompactPrecision(precisionScreen.matches);
+    const updatePrecision = () => setNarrowViewport(precisionScreen.matches);
     const updateTruing = () => setCompactTruing(truingScreen.matches);
     precisionScreen.addEventListener('change', updatePrecision);
     truingScreen.addEventListener('change', updateTruing);
@@ -14518,7 +14518,7 @@ function ShirtWorkbench({
     previousTruingContext.current = undefined;
     setTrueCurveDraft(undefined);
     setTrueCurveError('');
-    if (previous?.view === 'split' && !compactPrecision) setViewMode(previous.view);
+    if (previous?.view === 'split' && !narrowViewport) setViewMode(previous.view);
     const seam = previous?.seamId
       ? fixture.seams.findIndex(({ id }) => id === previous.seamId)
       : -1;
@@ -15924,6 +15924,7 @@ function ShirtWorkbench({
             value={display}
             onChange={changeCanvasDisplay}
             checkingLengths={seamLengthCheckOpen || gradeLengthsOpen}
+            zoomForDetails={narrowViewport}
             seamPairs={{
               visible: showAllSeams,
               onChange: (visible) => setSeamMode(visible ? 'all' : 'none'),
@@ -18947,7 +18948,7 @@ function ShirtWorkbench({
             gradeLengthsOpen ||
             seamLengthCheckOpen ||
             allowanceOpen ||
-            (compactPrecision && precision.mode) ||
+            (narrowViewport && precision.mode) ||
             (compactTruing && trueCurveDraft) ||
             bindingTool.active ||
             facingTool.active ||
@@ -19759,7 +19760,7 @@ function ShirtWorkbench({
                         markTool.mode !== 'notch' &&
                         (!compactTruing || !curveTruingPanel) &&
                         canvasTools}
-                      {!compactPrecision && precision.controls}
+                      {!narrowViewport && precision.controls}
                       {selectedBindings && !finishing && !precision.mode && !trueCurveDraft && (
                         <div className='pointer-events-auto flex flex-wrap items-center gap-1 border border-borderColor bg-bgColor py-0.5 pl-1'>
                           <Button
@@ -20983,7 +20984,8 @@ function ShirtWorkbench({
                         !sizeRangeOpen &&
                         !collarUnitOpen &&
                         markTool.mode !== 'notch' &&
-                        (!finishing || (!focusedSeam && zoom >= finishingSeamDetailZoom));
+                        (!finishing || !focusedSeam) &&
+                        ((!narrowViewport && !finishing) || zoom >= finishingSeamDetailZoom);
                       const seamSpans =
                         !capTrace &&
                         (finishing || seamLengthCheckOpen) &&
@@ -22347,7 +22349,7 @@ function ShirtWorkbench({
                     {facingTool.active ? facingTool.controls : bindingTool.controls}
                   </div>
                 )}
-                {compactPrecision && precision.mode && (
+                {narrowViewport && precision.mode && (
                   <div className='mb-[var(--cad-dock,3rem)] max-h-[min(44%,16rem)] shrink-0 overflow-y-auto overscroll-contain border-t border-borderColor bg-bgColor [&>form]:w-full [&>form]:border-0'>
                     {precision.controls}
                   </div>

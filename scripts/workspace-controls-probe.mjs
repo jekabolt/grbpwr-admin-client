@@ -619,14 +619,19 @@ const { outputFiles } = await build({
             <Button variant="surface" className="absolute left-0 top-[700px] size-11" aria-label="place marker">+</Button>
           </div>
         </div>:
+        mode==='attachments-save'?<FilePicker key={mode} selected={[1,2]} mediaIds={[90]}
+          onDone={(next,base)=>new Promise(resolve=>{
+            window.commits.push([next.fileIds, next.mediaIds, base.fileIds, base.mediaIds]);
+            window.savePicker=resolve;
+          })} onClose={()=>window.show('stack')}/>:
         mode.startsWith('attachments-mixed')?<FilePicker key={mode} selected={Array.from({length:64},(_,i)=>i+1)}
           fileName={id=>'Ш'.repeat(100)+'-'+id+'.dxf'} mediaIds={[90,91,92,93]}
           mediaName={id=>'Image-'+id} folderIds={[330]}
-          onDone={ids=>window.files=ids} onDoneMedia={ids=>window.media=ids}
-          onDoneFolders={ids=>window.folders=ids} onClose={()=>window.show('stack')}/>:
+          onDone={async ({fileIds,mediaIds})=>{window.files=fileIds;window.media=mediaIds;return true}}
+          onDoneFolders={async ids=>{window.folders=ids;return true}} onClose={()=>window.show('stack')}/>:
         mode==='attachments'?<FilePicker selected={Array.from({length:65},(_,i)=>i+1)}
           fileName={id=>'Ш'.repeat(100)+'-'+id+'.dxf'} mediaIds={[90,91,92,93]}
-          onDone={ids=>window.files=ids} onDoneMedia={ids=>window.media=ids} onClose={noop}/>:
+          onDone={async ({fileIds,mediaIds})=>{window.files=fileIds;window.media=mediaIds;return true}} onClose={noop}/>:
         mode==='blocked-collar'?<div style={{height:730}}>
           <CollarUnitPanel neckline={[{mm:200}]} linked={false} blocker='Stand (marks)' onClear={noop} onPreview={noop} onApply={noop} onClose={noop}/>
         </div>:
@@ -2391,6 +2396,23 @@ for (const engine of [webkit, chromium]) {
           await p.evaluate(() => [window.files.length, window.media.length, window.folders]),
           [64, 4, undefined],
         );
+        await p.evaluate(() => { window.commits=[];window.show('attachments-save'); });
+        await activate(p.getByRole('button', { name: 'review selected (3)', exact: true }));
+        await activate(remove.last());
+        const update = p.getByRole('button', {name:'update 2',exact:true});
+        await activate(update);
+        await dialog.locator('[aria-busy="true"]:disabled').first().waitFor();
+        await p.keyboard.press('Escape');
+        assert.ok(await dialog.isVisible());
+        await p.evaluate(() => window.savePicker(false));
+        await update.waitFor();
+        assert.equal(await remove.count(), 2);
+        await activate(update);
+        await p.waitForFunction(() => window.commits.length === 2);
+        const snapshot = [[1], [90], [1,2], [90]];
+        assert.deepEqual(await p.evaluate(() => window.commits), [snapshot, snapshot]);
+        await p.evaluate(() => window.savePicker(true));
+        await dialog.waitFor({state:'hidden'});
         await p.evaluate(() => window.show('attachments-mixed-reopen'));
         await activate(review);
         await activate(clearSelected);

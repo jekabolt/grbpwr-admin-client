@@ -109,12 +109,13 @@ export function CanvasAnnotationSwitches({ value, onChange, only3D }: {
   );
 }
 
-export function CanvasDisplayMenu({ value, onChange, seamPairs, hideCutContour, checkingLengths }: {
+export function CanvasDisplayMenu({ value, onChange, seamPairs, hideCutContour, checkingLengths, zoomForDetails }: {
   value: CanvasDisplay;
   onChange: (value: CanvasDisplay) => void;
   seamPairs?: SeamPairsOption;
   hideCutContour?: boolean;
   checkingLengths?: boolean;
+  zoomForDetails?: boolean;
 }) {
   return <div role='group' aria-label='Show on canvas' className='grid gap-3 p-1'>
     {labels.filter(([key]) => !hideCutContour || key !== 'allowance').map(([key, label]) => {
@@ -123,6 +124,9 @@ export function CanvasDisplayMenu({ value, onChange, seamPairs, hideCutContour, 
         checked={!cutHidden && value[key]} disabled={cutHidden}
         onCheckedChange={(checked) => onChange({ ...value, [key]: checked })} />;
     })}
+    {zoomForDetails && (value.lengths || value.seams) && (
+      <p className='text-micro text-labelColor'>Dimensions and seam differences appear when zoomed in.</p>
+    )}
     {seamPairs && <ToggleSwitch label='Show seam pairs' checked={seamPairs.visible} onCheckedChange={seamPairs.onChange} />}
   </div>;
 }
@@ -143,10 +147,7 @@ export function FinishViewMenu({ display, view, unit, onDisplay, onView, onUnit,
     </div>
     <CanvasAnnotationSwitches value={display} onChange={onDisplay} />
     <p className='border-t border-hairline pt-2 text-micro font-bold'>Pattern</p>
-    <CanvasDisplayMenu value={display} onChange={onDisplay} hideCutContour />
-    {(display.lengths || display.seams) && (
-      <p className='text-micro text-labelColor'>Dimensions and seam differences appear when zoomed in.</p>
-    )}
+    <CanvasDisplayMenu value={display} onChange={onDisplay} hideCutContour zoomForDetails />
     <div role='group' aria-label='Finishing layers' className='grid gap-3 border-t border-hairline pt-3'>
       <p className='text-micro font-bold'>Finishing</p>
       <ToggleSwitch label={checkingLengths ? 'Cut contours hidden during check' : 'Show cut contours'}
