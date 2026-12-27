@@ -1,11 +1,8 @@
-/* Operator panel from the Pieces v2 comp. The sheet keeps its own drawing typography. */
+/* Operator panel from the Pieces v2 comp. */
 .pieces-panel,
 .pieces-panel-result {
-  font:
-    13px/1.45 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+  font-size: 13px;
+  line-height: 1.45;
   color: #000;
 }
 .pieces-panel {

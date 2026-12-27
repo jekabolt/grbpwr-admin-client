@@ -444,7 +444,6 @@ function SquareOnPage({
     <svg
       viewBox={`${view.x - pad} ${view.y - pad} ${view.w + pad * 2} ${view.h + pad * 2}`}
       className='min-h-0 w-full flex-1'
-      fontFamily='monospace'
       role='img'
       aria-label={
         ruler ? 'the test square with a ruler along its side' : 'the test square on its page'

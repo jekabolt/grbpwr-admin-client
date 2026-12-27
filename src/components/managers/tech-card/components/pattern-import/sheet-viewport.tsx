@@ -483,7 +483,6 @@ export function SheetViewport({
       preserveAspectRatio='xMidYMid meet'
       data-sheet-viewport=''
       data-sheet-viewport-unit={unit}
-      fontFamily='monospace'
       className={cn('block h-full w-full touch-none select-none bg-bgColor', cursor, className)}
       onContextMenu={(event) => {
         if (tool !== 'direct' || !event.ctrlKey) return;
