@@ -116,6 +116,33 @@ const FLOWCHART: Shape[] = [
   'Summing junction',
 ];
 // Stamp grid; '@' is the author's initials.
+export type StampPanel = 'stamps' | 'emoji' | null;
+const EMOJI = [
+  '👍',
+  '👎',
+  '❤️',
+  '⭐',
+  '✅',
+  '❓',
+  '🎯',
+  '💡',
+  '🎉',
+  '🔍',
+  '🚩',
+  '📌',
+  '💬',
+  '🔥',
+  '👀',
+  '😂',
+  '😍',
+  '🤔',
+  '😮',
+  '😢',
+  '🙌',
+  '👏',
+  '💯',
+  '🚀',
+];
 const STAMPS = ['👍', '+1', '⭐', '❓', '👎', '•', '@', '❤️'];
 const STAMP_NAMES: Record<string, string> = {
   '👍': 'Thumbs up',
@@ -320,11 +347,7 @@ function StampGrid({
   // A board opened without a known author still gets a face on its profile stamp.
   const profile = `@${initials(author) || '?'}`;
   return (
-    <div
-      role='menu'
-      aria-label='Stamps'
-      className='absolute bottom-full left-1/2 mb-2 grid w-max -translate-x-1/2 grid-cols-3 gap-1 border border-textColor bg-bgColor p-1'
-    >
+    <div role='menu' aria-label='Stamps' className='grid grid-cols-3 gap-1'>
       {STAMPS.map((s) => {
         const value = s === '@' ? profile : s;
         return (
@@ -479,7 +502,8 @@ export function ToolDock({
   author,
   onActions,
   actionsOpen = false,
-  onEmoji,
+  stampPanel,
+  onStampPanel,
   above,
   children,
 }: {
@@ -492,14 +516,20 @@ export function ToolDock({
   onActions: () => void;
   /** Lights the Actions button while its palette is open. */
   actionsOpen?: boolean;
-  onEmoji: () => void;
+  stampPanel: StampPanel;
+  onStampPanel: (panel: StampPanel) => void;
   /** A panel that sits on the dock at its width: the actions palette. */
   above?: ReactNode;
   /** FigJam's "+", after the last button. */
   children?: ReactNode;
 }) {
   const [lastPen, setLastPen] = useState<Pen>('marker');
-  const [stampsOpen, setStampsOpen] = useState(false);
+  const stampTitle = stampPanel === 'emoji' ? 'Sticker library' : 'Stamps';
+  const pickStamp = (stamp: string) => {
+    setStyle({ stamp });
+    onTool('stamp');
+    onStampPanel(null);
+  };
   const pen = (PENS as readonly string[]).includes(tool) ? (tool as Pen) : undefined;
   const shown = pen ?? lastPen;
   const shapeTool =
@@ -685,32 +715,58 @@ export function ToolDock({
         {button('text', 'Text', 'T', <TextIcon aria-hidden className='size-5' />)}
         {button('section', 'Section', '⇧S', 'M2.5 2.5h11v11h-11zM2.5 6.5h4v-4')}
         {button('table', 'Table', '⇧T', <Glyph name='table' />)}
-        <span className='flex'>
-          {button(
-            'stamp',
-            'Stamp',
-            'E',
-            'M8 2.5a2 2 0 011.2 3.6L9.5 9h3a1 1 0 011 1v1.5h-11V10a1 1 0 011-1h3l.3-2.9A2 2 0 018 2.5zM3 13.5h10',
-            () => {
-              setStampsOpen(tool !== 'stamp' || !stampsOpen);
-              onTool('stamp');
-            },
-          )}
-          {tool === 'stamp' && stampsOpen && writable && (
+        <GenericPopover
+          anchorToToolbar
+          title={stampTitle}
+          noTail
+          open={writable && stampPanel !== null}
+          onOpenChange={(open) => {
+            if (open) onTool('stamp');
+            onStampPanel(open ? 'stamps' : null);
+          }}
+          className='w-max max-w-[calc(100vw-1rem)]'
+          triggerTooltip='Stamp (E)'
+          triggerProps={{ asChild: true }}
+          contentProps={{ side: 'top', align: 'center', sideOffset: 8, 'aria-label': stampTitle }}
+          openElement={
+            <Button
+              aria-label='Stamp'
+              aria-pressed={tool === 'stamp'}
+              disabled={!writable}
+              variant={tool === 'stamp' ? 'main' : 'secondary'}
+              size='sm'
+              className={ICON_BUTTON}
+            >
+              <ToolPath d='M8 2.5a2 2 0 011.2 3.6L9.5 9h3a1 1 0 011 1v1.5h-11V10a1 1 0 011-1h3l.3-2.9A2 2 0 018 2.5zM3 13.5h10' />
+            </Button>
+          }
+        >
+          {stampPanel === 'emoji' ? (
+            <div className='grid grid-cols-6 gap-1'>
+              {EMOJI.map((emoji, i) => (
+                <Button
+                  autoFocus={i === 0}
+                  key={emoji}
+                  aria-label={emoji}
+                  aria-pressed={style.stamp === emoji}
+                  variant={style.stamp === emoji ? 'main' : 'secondary'}
+                  size='sm'
+                  className='flex size-11 items-center justify-center p-0 text-stat'
+                  onClick={() => pickStamp(emoji)}
+                >
+                  {emoji}
+                </Button>
+              ))}
+            </div>
+          ) : (
             <StampGrid
               author={author}
               stamp={style.stamp}
-              pick={(stamp) => {
-                setStyle({ stamp });
-                setStampsOpen(false);
-              }}
-              emoji={() => {
-                setStampsOpen(false);
-                onEmoji();
-              }}
+              pick={pickStamp}
+              emoji={() => onStampPanel('emoji')}
             />
           )}
-        </span>
+        </GenericPopover>
         {button('comment', 'Comment', 'C', <ChatBubbleIcon aria-hidden className='size-5' />)}
         <Tip label='Actions' keys='⌘K'>
           <Button

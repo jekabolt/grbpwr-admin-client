@@ -30,7 +30,7 @@ import {
   type Point,
   type Rect,
 } from '../model/camera';
-import { ToolDock, type DockStyle } from './tool-dock';
+import { ToolDock, type DockStyle, type StampPanel } from './tool-dock';
 import { InsertMenu } from './insert-menu';
 import { typing, useCamera } from './use-camera';
 import { ZoomControl } from './zoom-control';
@@ -355,11 +355,10 @@ export function Canvas({
   const setDock = (patch: Partial<DockStyle>) => setDockState((d) => ({ ...d, ...patch }));
   const shapeChoice = dock.shape;
   const stamp = dock.stamp;
-  const setStamp = (next: string) => setDock({ stamp: next });
   const setShapeChoice = (shape: Shape) => setDock({ shape });
   const [keyboardPoint, setKeyboardPoint] = useState<Point | null>(null);
   const [lineStart, setLineStart] = useState<Point | null>(null);
-  const [stickerLibrary, setStickerLibrary] = useState(false);
+  const [stampPanel, setStampPanel] = useState<StampPanel>(null);
   // The right-click menu: where it opened on screen and on the board, and over what.
   const [boardMenu, setBoardMenu] = useState<{
     at: Point;
@@ -991,7 +990,7 @@ export function Canvas({
         drawing.cancel();
         setLineStart(null);
         setKeyboardPoint(null);
-        setStickerLibrary(false);
+        setStampPanel(null);
         sectionStart.current = null;
         setSectionRect(null);
         select([]);
@@ -1017,7 +1016,8 @@ export function Canvas({
       }
       if (e.altKey && !mod && e.code === 'Digit2') {
         e.preventDefault();
-        setStickerLibrary(true);
+        setActions(false);
+        setStampPanel('emoji');
         return;
       }
       if (mod && e.altKey && !e.shiftKey && e.code in SIZE_KEYS && selection.length) {
@@ -1268,7 +1268,7 @@ export function Canvas({
       ref={viewport}
       data-testid='whiteboard-canvas'
       className={cn(
-        'relative flex-1 touch-none select-none overflow-hidden bg-pageBg',
+        'group/board relative flex-1 touch-none select-none overflow-hidden bg-pageBg',
         cam.dragging ? 'cursor-grabbing' : cam.panning ? 'cursor-grab' : 'cursor-default',
       )}
       {...cam.handlers}
@@ -1972,6 +1972,18 @@ export function Canvas({
           />
         </div>
       )}
+      {/* Dismissing a floating tool must not also draw on the board. Keep the
+          outside press available to Radix and the other toolbar buttons. */}
+      <div
+        aria-hidden
+        data-dismiss-tools=''
+        className={cn(
+          'absolute inset-0 cursor-default',
+          !boardMenu &&
+            !actions &&
+            'hidden group-has-[[aria-haspopup=dialog][aria-expanded=true]]/board:block',
+        )}
+      />
       <div
         data-testid='whiteboard-readout'
         className='pointer-events-none absolute bottom-2 left-2 max-lg:hidden border border-borderColor bg-bgColor px-1.5 py-0.5 text-nano text-labelColor'
@@ -2128,7 +2140,7 @@ export function Canvas({
         writable={writable}
         tool={cam.tool}
         onTool={(t) => {
-          setStickerLibrary(false);
+          setStampPanel(null);
           setActions(false);
           cam.setTool(t);
           viewport.current?.focus();
@@ -2137,67 +2149,15 @@ export function Canvas({
         setStyle={setDock}
         author={author}
         onActions={() => {
-          setStickerLibrary(false);
+          setStampPanel(null);
           setActions((open) => !open);
         }}
         actionsOpen={actions && writable}
-        onEmoji={() => setStickerLibrary(true)}
+        stampPanel={stampPanel}
+        onStampPanel={setStampPanel}
         above={
-          (stickerLibrary && writable && (
-            <div
-              role='dialog'
-              aria-label='Sticker library'
-              className='absolute bottom-full left-1/2 z-10 mb-2 grid max-h-[45dvh] w-max -translate-x-1/2 grid-cols-6 gap-1 overflow-y-auto overscroll-contain border border-textColor bg-bgColor p-1'
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === 'Escape') setStickerLibrary(false);
-              }}
-            >
-              {[
-                '👍',
-                '👎',
-                '❤️',
-                '⭐',
-                '✅',
-                '❓',
-                '🎯',
-                '💡',
-                '🎉',
-                '🔍',
-                '🚩',
-                '📌',
-                '💬',
-                '🔥',
-                '👀',
-                '😂',
-                '😍',
-                '🤔',
-                '😮',
-                '😢',
-                '🙌',
-                '👏',
-                '💯',
-                '🚀',
-              ].map((emoji, i) => (
-                <Button
-                  autoFocus={i === 0}
-                  key={emoji}
-                  aria-label={emoji}
-                  variant='secondary'
-                  size='sm'
-                  className='flex size-11 items-center justify-center p-0 text-stat'
-                  onClick={() => {
-                    setStamp(emoji);
-                    cam.setTool('stamp');
-                    setStickerLibrary(false);
-                  }}
-                >
-                  {emoji}
-                </Button>
-              ))}
-            </div>
-          )) ||
-          (actions && writable && (
+          actions &&
+          writable && (
             <BoardActions
               commands={paletteCommands()}
               close={() => setActions(false)}
@@ -2221,7 +2181,7 @@ export function Canvas({
                 if (shape) setShapeChoice(shape);
               }}
             />
-          ))
+          )
         }
       >
         <InsertMenu
