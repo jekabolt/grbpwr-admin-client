@@ -603,7 +603,10 @@ export function MarkdownEditor({
                 size='small'
                 variant='label'
                 component='span'
-                className='pointer-events-none absolute left-3 top-2'
+                className={cn(
+                  'pointer-events-none absolute left-3',
+                  toolbar === 'none' ? 'top-3 sm:[@media(pointer:fine)]:top-1.5' : 'top-2',
+                )}
               >
                 {placeholder}
               </Text>

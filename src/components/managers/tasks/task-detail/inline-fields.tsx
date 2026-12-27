@@ -21,25 +21,6 @@ import type { TaskMedia } from '../api/types';
  * ярлыков — у них на кириллице `e.key` перестаёт совпадать с латинской буквой.
  */
 
-/** Подпись поля в рейке — тот же микро-капс, что у соседних фактов. */
-export function FieldLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <Text size='micro' variant='label' tracking='label' component='span' className='uppercase'>
-      {children}
-    </Text>
-  );
-}
-
-/** Обёртка «подпись сверху, контрол снизу» — тем же узором, что доска и колонка в рейке. */
-export function InlineField({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className='flex flex-col gap-1'>
-      <FieldLabel>{label}</FieldLabel>
-      {children}
-    </label>
-  );
-}
-
 /**
  * ЗАГОЛОВОК: щелчок по нему превращает его в поле. Пустой заголовок не сохраняется — карточка
  * без имени неотличима в списке от любой другой такой же.
@@ -398,36 +379,7 @@ export function InlineDescription({
   );
 }
 
-/** Дата в рейке: тот же `DatePicker`, что в модалке; выбор пишет сразу. */
-export function InlineDate({
-  label,
-  value,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  value: string | undefined;
-  disabled?: boolean;
-  onChange: (next: string | undefined) => void;
-}) {
-  return (
-    <InlineField label={label}>
-      <div className='[&_button]:min-h-11 sm:[&_button]:min-h-0'>
-        <DatePicker
-          value={value ? new Date(value) : undefined}
-          disabled={disabled}
-          onChange={(d) => onChange(d ? d.toISOString() : undefined)}
-        />
-      </div>
-    </InlineField>
-  );
-}
-
-/**
- * ДАТА В РЯДУ ПОД ЗАГОЛОВКОМ (detail v2): «due · дата», просрочка — красной рамкой И словом
- * `overdue` (цвет не несёт состояние в одиночку). Тот же `DatePicker`; выбор пишет сразу.
- * Без права записи — та же рамка с текстом, без контрола.
- */
+/** The same date in a labelled chip or in a phone property row with its own label. */
 export function DueField({
   label,
   value,
@@ -435,6 +387,7 @@ export function DueField({
   canWrite,
   disabled,
   onChange,
+  row,
 }: {
   label: string;
   value: string | undefined;
@@ -442,14 +395,31 @@ export function DueField({
   canWrite: boolean;
   disabled?: boolean;
   onChange: (next: string | undefined) => void;
+  row?: boolean;
 }) {
-  // ОДНА СТРОКА ОДНОГО РАЗМЕРА: подпись, дата, ×/▾ — всё 11px капсом, как соседние чипы. Просрочка
-  // меняет саму подпись `due` → `overdue` (слово несёт состояние без цвета) и красит всю рамку.
+  const name = overdue ? 'overdue' : label;
+  const control = canWrite ? (
+    <DatePicker
+      compact
+      label={name}
+      value={value ? new Date(value) : undefined}
+      disabled={disabled}
+      placeholder='none'
+      onChange={(d) => onChange(d?.toISOString())}
+    />
+  ) : (
+    <Text size='control' component='span' className={cn('uppercase', !value && 'text-labelColor')}>
+      {value ? format(new Date(value), 'd MMM yyyy') : 'none'}
+    </Text>
+  );
+  if (row) return control;
+  const Wrapper = canWrite ? 'label' : 'div';
   return (
-    <div
+    <Wrapper
       className={cn(
         'flex min-h-11 items-center gap-2 border border-borderColor bg-bgColor px-2.5 text-control uppercase leading-none tracking-label sm:[@media(pointer:fine)]:min-h-8',
         overdue && 'border-error text-error',
+        canWrite && !disabled && 'cursor-pointer',
       )}
     >
       <Text
@@ -457,51 +427,9 @@ export function DueField({
         component='span'
         className={cn('shrink-0 uppercase tracking-label', !overdue && 'text-labelColor')}
       >
-        {overdue ? 'overdue' : label}
+        {name}
       </Text>
-      {canWrite ? (
-        <div className='min-w-0 [&>button]:min-h-11 sm:[&>button]:min-h-0'>
-          <DatePicker
-            compact
-            value={value ? new Date(value) : undefined}
-            disabled={disabled}
-            placeholder='none'
-            onChange={(d) => onChange(d ? d.toISOString() : undefined)}
-          />
-        </div>
-      ) : (
-        <Text
-          size='control'
-          component='span'
-          className={cn('uppercase', !value && 'text-labelColor')}
-        >
-          {value ? format(new Date(value), 'd MMM yyyy') : 'none'}
-        </Text>
-      )}
-    </div>
-  );
-}
-
-/**
- * Дата строкой списка полей: только сам `DatePicker`, без подписи — подпись держит строка.
- */
-export function RowDate({
-  value,
-  disabled,
-  onChange,
-}: {
-  value: string | undefined;
-  disabled?: boolean;
-  onChange: (next: string | undefined) => void;
-}) {
-  return (
-    <div className='w-full [&>button]:min-h-11 [&>button]:border-b-0 [&>button]:py-0 sm:[&>button]:min-h-8'>
-      <DatePicker
-        value={value ? new Date(value) : undefined}
-        disabled={disabled}
-        placeholder='none'
-        onChange={(d) => onChange(d ? d.toISOString() : undefined)}
-      />
-    </div>
+      <span className='-my-px min-w-0'>{control}</span>
+    </Wrapper>
   );
 }
