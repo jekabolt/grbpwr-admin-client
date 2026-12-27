@@ -229,13 +229,13 @@ const { outputFiles } = await build({
       const compact=innerWidth<768;
       return <CadWorkbenchStudioRailsV1 reviewOperations={<span/>} workspaceHeader={{
           compact,mode:'Pattern',
-          left:<PlacementActions part="file" fileTitle={'Shirt'.repeat(60)+' · M'}
+          document:<PlacementActions part="file" fileTitle={'Shirt'.repeat(60)+' · M'}
             file={[{label:'Open',run:()=>window.fileAction='open'}]}/>,
           modes:<div className="flex shrink-0 gap-1" role="group">
             <Button variant="main" size="xs">Pattern Making</Button><Button variant="secondary" size="xs">Finishing</Button>
           </div>,
-          center:<PlacementActions part="history" undo={noop} redo={noop} file={[]}/>,
-          right:<Button size="xs" variant="secondary">Export</Button>,
+          history:<PlacementActions part="history" undo={noop} redo={noop} file={[]}/>,
+          actions:<Button size="xs" variant="secondary">Export</Button>,
         }}
         hideMannequinControls reviewOnly shellProps={{desktop:null,mannequin:null,operationsPanel:null,workspaceControlsAtBottom:true,fixedWorkspaceControls:true,rulerInCanvasTools:true}}
         data={{designName:'Shirt',form:{pieces,selectedPieceKeys,mannequin:empty,mannequinVisible:false},specs:{size:empty,operations:null},seams:[]}}
@@ -931,6 +931,22 @@ for (const engine of [webkit, chromium]) {
         const file = studioHeader.getByRole('button', { name: 'File actions' });
         const title = 'Shirt'.repeat(60) + ' · M';
         const heading = studioHeader.getByRole('heading', { name: title });
+        if (width >= 960) {
+          const row = await studioHeader.locator('button').evaluateAll((buttons) =>
+            buttons.map((button) => {
+              const { x, right, y, height } = button.getBoundingClientRect();
+              return [x, right, y, height, button.textContent];
+            }),
+          );
+          assert.deepEqual(row.map((r) => r[4]), [
+            title, 'Undo', 'Redo', 'Pattern Making', 'Finishing', 'Tools', 'Summary', 'Assembly Order', 'Export',
+          ]);
+          assert.ok(row.every((r) => r[2] === row[0][2] && r[3] === (hasTouch ? 44 : 32)), JSON.stringify(row));
+          assert.ok(Math.abs(row[1][0] - row[0][1] - 4) < 0.1);
+          assert.ok(Math.abs(row[2][0] - row[1][1] - 4) < 0.1);
+          for (const i of [3, 8]) assert.ok(Math.abs(row[i][0] - row[i - 1][1] - 25) < 0.1);
+          assert.equal((await studioHeader.boundingBox()).height, row[0][3] + 9);
+        }
         assert.equal(await file.textContent(), title);
         assert.equal(await file.locator('button,a').count(), 0);
         const area = await file.boundingBox();

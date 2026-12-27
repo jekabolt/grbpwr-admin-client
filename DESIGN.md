@@ -599,7 +599,7 @@ mannequin actions. Hide unavailable split view and remove the bottom dock in
 this layout. Use the same single-row layout in narrow tablet windows under
 960 px with 44 px targets. Truncate long titles inside the trigger and show the
 full title in the menu.
-At 960 px and above with enough height, retain the dock and 44 px targets.
+At 960 px and above with enough height, retain the dock and 44 px touch targets.
 Use the shared `--menu-row` minimum of 32 px for mobile menus, submenus,
 navigation links, popover commands, switch rows and list options. Keep 4 px
 between adjacent outlined commands. Let long labels grow vertically. Preserve
@@ -851,13 +851,20 @@ Keep fit and reset view beside the group. Use ViewerAction on the dark stage.
 
 ### Pattern workspace
 
-When the workbench is narrower than 42 rem, keep the document name, File and history together.
-Give the two editing modes equal space on the next row. Keep the studio controls and export
-together below them. Use a single horizontally scrollable row for the drawing tools in a narrow
-canvas. Keep touch targets at 44 px when sheets are narrow. Allow the same room in Finishing.
+Leave 8 px between the site navigation and the editor on all screens. The canvas
+uses the rest of the viewport down to the dock. Keep the document bar in one row.
+Use compact controls in windows narrower than
+960 px or shorter than 480 px. In wider and taller windows put the document menu, Undo and Redo
+together on the left, followed by the two editing modes. Right-align the panel toggles
+and the export menu. Use the same trailing chevron for menus. Allow one flexible space
+between modes and panels. Keep 4 px within groups, 12 px on each side of a divider,
+8 px at the outer edges and 4 px above and below the controls. Use 32 px commands
+with a mouse and 44 px on touch. Only the title truncates.
+
+Use a single horizontally scrollable row for the drawing tools in a narrow canvas.
 Place measurement labels in the visible area between the toolbar and the dock in the fitted view.
 Check collisions across all pieces. Keep labels attached to the piece when zooming or panning.
-On compact screens, place colour and size in the dock so they do not cover the quality controls.
+On compact screens, place colour and size in the view menu.
 
 Use the shared ToolHelp for inline explanations. Put the command, help action and shortcut
 in that order, with a 4 px gap. Size the column from the actual control. Leave 32 px for

@@ -11,7 +11,7 @@ import { currentHost, isLekaloHost } from 'lib/host';
 import { cn } from 'lib/utility';
 import { useWorkspace } from 'lib/workspace/use-workspace';
 import { FC, ReactNode, useCallback, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { Button, HeaderNote, Pill } from 'ui';
 import { CommandPalette, PALETTE_KEY_HINT, useCommandPaletteShortcut } from './command-palette';
 import { LeftSideNavMenu } from './left-side-nav-menu';
@@ -37,6 +37,7 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
   const lekalo = isLekaloHost();
   const team = currentHost().kind === 'team';
   const { pathname } = useLocation();
+  const patternEditor = useMatch(ROUTES.lekalo);
   const title = lekalo ? workspace?.name || '' : 'grbpwr';
 
   const leaving = useRef(false);
@@ -164,7 +165,10 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
           'h-full px-2.5 print:pt-0',
           team && pathname === ROUTES.me
             ? 'pt-18 lg:pt-20'
-            : '[--shell-offset:4rem] lg:[@media(min-height:30rem)]:[--shell-offset:6.5rem] pt-(--shell-offset)',
+            : [
+                '[--shell-offset:4rem] pt-(--shell-offset)',
+                !patternEditor && 'lg:[@media(min-height:30rem)]:[--shell-offset:6.5rem]',
+              ],
         )}
       >
         {gate === 'missing' ? (
