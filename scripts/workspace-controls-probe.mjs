@@ -208,6 +208,25 @@ const { outputFiles } = await build({
     import {InsertMenu} from 'components/managers/whiteboards/editor/insert-menu';
     import {BoardMenu} from 'components/managers/whiteboards/editor/board-menu';
     import {ContextToolbar} from 'components/managers/whiteboards/editor/context-toolbar';
+    import {SectionTitleEditor} from 'components/managers/whiteboards/editor/section-title';
+    import {SectionView, BoardZoom as SectionZoom} from 'components/managers/whiteboards/objects/section';
+    function SectionName(){
+      const [editing,setEditing]=useState(true);
+      const [title,save]=useState('Section');
+      const [zoom,setZoom]=useState(1);
+      const item={id:'a',kind:'section',text:title,x:(innerWidth-32)/zoom,y:112/zoom,width:168,height:400};
+      const camera={x:0,y:0,zoom};
+      window.editName=z=>{setZoom(z);setEditing(true)};
+      const editor=editing&&<SectionTitleEditor item={item} camera={camera} save={save} close={()=>setEditing(false)}/>;
+      return <div data-section-name={title} className="relative h-dvh overflow-hidden">
+        <SectionZoom.Provider value={zoom}>
+          <svg width="100%" height="100%"><g transform={'scale('+zoom+')'}>
+            <SectionView item={item} editing={editing}/>
+          </g></svg>
+          {editor}
+        </SectionZoom.Provider>
+      </div>
+    }
     function BoardControls(){
       const image={kind:'image',id:'dxf',dxfSource:{name:'front-panel-with-a-very-long-production-filename.dxf',rul:{name:'front-panel-with-a-very-long-production-filename.rul'}}};
       const [tool,choose]=useState('select');
@@ -440,6 +459,7 @@ const { outputFiles } = await build({
         mode==='disclosure'?<DisclosureCheck/>:
         mode==='moving-panel'?<SwitchTest/>:
         mode==='crop'?<CropTest/>:
+        mode==='section-name'?<SectionName/>:
         mode==='whiteboard'?<BoardControls/>:
         mode==='command-sizes'?<div className="p-stack">
           <div className="flex flex-wrap gap-1" data-compact="">
@@ -1546,6 +1566,37 @@ for (const engine of [webkit, chromium]) {
           await main.waitFor({ state: 'hidden', timeout: 2000 });
         }
         await p.setViewportSize(initial);
+      }
+      {
+        await p.evaluate(() => window.show('section-name'));
+        const field = p.getByLabel('Section name', { exact: true });
+        const saved = p.locator('[data-section-name]');
+        for (const zoom of [1, 0.1, 4]) {
+          await p.evaluate(z => window.editName(z), zoom);
+          await field.waitFor();
+          const rect = await field.boundingBox();
+          assert.equal(rect.width, 224);
+          assert.equal(rect.height, hasTouch ? 44 : 32);
+          assert.ok(rect.x >= 8 && rect.x + rect.width <= width - 8);
+          assert.ok(await field.evaluate(node => {
+            const b = node.getBoundingClientRect();
+            return document.activeElement === node && [0.05, 0.5, 0.95].every(
+              r => node.contains(document.elementFromPoint(b.x + b.width * r, b.y + b.height / 2))
+            );
+          }));
+          const original = await saved.getAttribute('data-section-name');
+          await field.fill('Discard-' + zoom);
+          await field.press('Escape');
+          await field.waitFor({state:'hidden'});
+          assert.equal(await saved.getAttribute('data-section-name'), original);
+          await p.evaluate(z => window.editName(z), zoom);
+          const title = 'Q'.repeat(122) + zoom;
+          await field.fill(title);
+          if (zoom === 4) await field.blur();
+          else await field.press('Enter');
+          await field.waitFor({state:'hidden'});
+          assert.equal(await saved.getAttribute('data-section-name'), title);
+        }
       }
       await p.evaluate(() => window.show('command-sizes'));
       const compact = p.locator('[data-compact] button');

@@ -1,39 +1,48 @@
-import type { ChangeEvent, FocusEvent, KeyboardEvent } from 'react';
+import { useRef, type ChangeEvent, type FocusEvent, type KeyboardEvent } from 'react';
 import { Input } from 'ui';
 import type { BoardObject } from '../model/objects';
-import { Screen, TAG, sectionColors, tagText } from '../objects/section';
+import { worldToScreen, type Camera } from '../model/camera';
 
-/** Renaming in place: the tag becomes a field of the same height. */
+/** Keep the field in screen coordinates even when the section is tiny or partly offscreen. */
 export function SectionTitleEditor({
   item,
+  camera,
   save,
   close,
 }: {
   item: BoardObject;
+  camera: Camera;
   save: (text: string) => void;
   close: () => void;
 }) {
-  const { stroke } = sectionColors(item);
+  const { x, y } = worldToScreen(camera, item);
+  const above = !item.sectionId && camera.zoom >= 1 / 3;
+  const cancelled = useRef(false);
   return (
-    <Screen item={item}>
-      <Input
-        autoFocus
-        name='section-title'
-        aria-label='Section name'
-        defaultValue={item.text}
-        onFocus={(e: FocusEvent<HTMLInputElement>) => e.currentTarget.select()}
-        className={`${TAG} min-h-0 w-48 border-0 p-0 px-1.5`}
-        style={{ background: stroke, color: tagText(stroke) }}
-        onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
-          e.stopPropagation();
-          if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
-        }}
-        onBlur={(e: ChangeEvent<HTMLInputElement>) => {
-          const text = e.target.value.trim() || 'Section';
-          if (text !== item.text) save(text);
-          close();
-        }}
-      />
-    </Screen>
+    <Input
+      autoFocus
+      name='section-title'
+      aria-label='Section name'
+      defaultValue={item.text}
+      onFocus={(e: FocusEvent<HTMLInputElement>) => e.currentTarget.select()}
+      className='absolute z-10 w-56 max-w-[calc(100%-1rem)]'
+      enterKeyHint='done'
+      style={{
+        left: `clamp(8px, ${x}px, calc(100% - 14rem - 8px))`,
+        top: `clamp(4.5rem, ${above ? y - 52 : y + 8}px, calc(100% - 10rem))`,
+      }}
+      onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+        e.stopPropagation();
+        if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+        e.preventDefault();
+        cancelled.current = e.key === 'Escape';
+        e.currentTarget.blur();
+      }}
+      onBlur={(e: ChangeEvent<HTMLInputElement>) => {
+        const text = e.target.value.trim() || 'Section';
+        if (!cancelled.current && text !== item.text) save(text);
+        close();
+      }}
+    />
   );
 }
