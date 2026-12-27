@@ -871,7 +871,10 @@ for the side panels, 2D and 3D views, and docked Tech Pack. Reserve a 44 px touc
 target around its grip. Dragging 40 px past the minimum and releasing closes the
 panel. Cancelling restores the starting size. Keep separate widths for Summary
 and Assembly Order and restore them when reopened.
-Place measurement labels in the visible area between the toolbar and the dock in the fitted view.
+At the fitted scale, leave the 2D sheet clear of measurement and callout markers,
+their paths, edge lengths and seam differences. Show these details from 1.65×
+when enabled. Use a 20 px square for a single character in 2D and 3D. Widen it
+for longer codes. Reserve the full 32 px mouse or 44 px touch target for hit testing.
 Check collisions across all pieces. Keep labels attached to the piece when zooming or panning.
 On compact screens, place colour and size in the view menu.
 

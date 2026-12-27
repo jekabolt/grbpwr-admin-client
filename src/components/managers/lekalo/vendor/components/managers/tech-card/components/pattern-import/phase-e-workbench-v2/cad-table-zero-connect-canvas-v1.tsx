@@ -134,7 +134,7 @@ export type PatternImportDxfPhaseECadTableZeroConnectCanvasPropsV1 = Readonly<{
   keyboardView?: SheetKeyboardView;
   backdrop?: ReactNode;
   foreground?: ReactNode;
-  pieceForeground?: (pieceId: string, unit: number, layer: 'paths' | 'labels', labelBox?: ViewBox) => ReactNode;
+  pieceForeground?: (pieceId: string, unit: number, layer: 'paths' | 'labels', zoom: number, labelBox?: ViewBox) => ReactNode;
   viewOverlay?: (view: { box: ViewBox; unit: number }) => ReactNode;
   pieceSeamHighlights?: (pieceId: string) => readonly Readonly<{
     seamId: string;
@@ -1285,7 +1285,7 @@ function CadTableZeroCanvas({
                   })
                 : null}
               {pieceForeground && (['paths', 'labels'] as const).flatMap((layer) => layout.pieces.map((placed) => {
-                const content = pieceForeground(placed.identity.pieceId, unit, layer, labelBox);
+                const content = pieceForeground(placed.identity.pieceId, unit, layer, zoom, labelBox);
                 return content && <g key={`${placed.identity.key}:${layer}`}
                   data-key={placed.identity.key} data-cad-zero-connect-piece-foreground={layer}
                   transform={cadTablePieceSvgTransformV1(placed, 'inverted')}>{content}</g>;

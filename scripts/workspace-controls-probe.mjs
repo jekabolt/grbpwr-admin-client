@@ -1203,6 +1203,15 @@ for (const engine of [webkit, chromium]) {
       }
       await p.evaluate(() => window.show('pom-marks'));
       await p.waitForSelector('[data-pom-in-3d]');
+      const badges = await p.locator('[data-pom-in-3d] > span, [data-pom-on-piece] [role=button] > rect:last-of-type').evaluateAll(nodes =>
+        nodes.map(node => {
+          const ink = node.getBoundingClientRect();
+          const hit = node.parentElement.getBoundingClientRect();
+          return [ink.height, hit.height, ink.width <= hit.width];
+        }),
+      );
+      assert.ok(badges.length > 4 && badges.every(([height, hit, fits]) =>
+        height >= 19 && height <= 20 && hit >= checkSize && fits), JSON.stringify(badges));
       const separation = await p.evaluate(() => window.sheetGap);
       const [belowTools, aboveDock, withoutBounds] = await p.evaluate(() => window.sheetEdges);
       assert.ok(belowTools >= checkSize / 2 + 5 && aboveDock <= -checkSize / 2 - 5 && withoutBounds === 0);

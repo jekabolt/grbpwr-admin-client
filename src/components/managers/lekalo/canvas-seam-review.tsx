@@ -53,7 +53,7 @@ type CanvasSeamSpan = {
 const hitRadiusPx = 7;
 const overlapTolerancePx = 2;
 
-export const finishingSeamDetailZoom = 1.65;
+export const patternDetailZoom = 1.65;
 
 function seamNumber(seam: ShirtSeam) {
   return String(seam.operationNumber);
@@ -392,7 +392,7 @@ export function CanvasSeamLayer({
               strokeLinejoin='round'
               vectorEffect='non-scaling-stroke'
             />
-            {(selected || (!warningsOnly && zoom >= finishingSeamDetailZoom)) &&
+            {(selected || (!warningsOnly && zoom >= patternDetailZoom)) &&
               [part.samples[0], part.samples.at(-1)].map(
                 (point, end) =>
                   point && (
