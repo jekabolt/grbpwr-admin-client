@@ -858,7 +858,6 @@ function ZipperOpeningField({
       <Input
         ref={inputRef}
         type='range'
-        className='appearance-auto accent-textColor'
         min={0}
         max={max * 100}
         step='any'

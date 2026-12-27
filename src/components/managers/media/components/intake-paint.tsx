@@ -205,7 +205,7 @@ export function IntakePaint({
           value={thick}
           aria-label='thickness'
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setThick(Number(e.target.value))}
-          className='h-40 max-h-full w-8 min-h-0 [@media(pointer:coarse)]:w-11 flex-shrink-0 appearance-auto border-0 bg-transparent p-0 accent-bgColor [direction:rtl] [writing-mode:vertical-lr]'
+          className='h-40 max-h-full w-8 [@media(pointer:coarse)]:w-11 shrink-0 text-bgColor [direction:rtl] [writing-mode:vertical-lr]'
         />
         <div ref={area} className='flex min-w-0 flex-1 items-center justify-center self-stretch'>
           <div

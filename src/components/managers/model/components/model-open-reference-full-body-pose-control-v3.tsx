@@ -137,13 +137,6 @@ const ARM_RANGES: readonly PoseRangeDefinitionV3[] = Object.freeze([
   }),
 ]);
 
-const RANGE_CLASS =
-  'h-5 min-h-0 cursor-pointer border-0 bg-transparent p-0 ' +
-  '[&::-webkit-slider-runnable-track]:h-px [&::-webkit-slider-runnable-track]:bg-textColor ' +
-  '[&::-webkit-slider-thumb]:-mt-[5px] [&::-webkit-slider-thumb]:size-[11px] [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-none [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-textColor [&::-webkit-slider-thumb]:bg-textColor ' +
-  '[&::-moz-range-track]:h-px [&::-moz-range-track]:bg-textColor ' +
-  '[&::-moz-range-thumb]:size-[11px] [&::-moz-range-thumb]:rounded-none [&::-moz-range-thumb]:border [&::-moz-range-thumb]:border-textColor [&::-moz-range-thumb]:bg-textColor';
-
 function signedDirection(value: number, negative: string, positive: string): string {
   if (value === 0) return 'neutral, 0 degrees';
   return `${value < 0 ? negative : positive}, ${Math.abs(value)} degrees`;
@@ -239,7 +232,7 @@ function PoseRangeV3({
         onChange={(event: ChangeEvent<HTMLInputElement>) =>
           onChange(definition.field, Number(event.currentTarget.value))
         }
-        className={RANGE_CLASS}
+        className='w-full'
       />
     </div>
   );

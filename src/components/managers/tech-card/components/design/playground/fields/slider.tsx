@@ -47,18 +47,6 @@ export function stepLabel<T extends string | number>(
   return steps.find((s) => s.value === value)?.label ?? '—';
 }
 
-// Track and thumb for both engines. Arbitrary variants, because the pseudo-elements of a range input
-// cannot take a class.
-const RANGE = cn(
-  'ui-hit block h-8 w-full cursor-pointer appearance-none bg-transparent disabled:cursor-not-allowed',
-  '[&::-webkit-slider-runnable-track]:h-0.5 [&::-webkit-slider-runnable-track]:bg-textColor',
-  '[&::-webkit-slider-thumb]:-mt-1.5 [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-none [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-textColor [&::-webkit-slider-thumb]:bg-textColor',
-  '[&::-moz-range-track]:h-0.5 [&::-moz-range-track]:bg-textColor',
-  '[&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-none [&::-moz-range-thumb]:border [&::-moz-range-thumb]:border-textColor [&::-moz-range-thumb]:bg-textColor',
-  'disabled:[&::-webkit-slider-runnable-track]:bg-borderColor disabled:[&::-webkit-slider-thumb]:border-borderColor disabled:[&::-webkit-slider-thumb]:bg-bgColor',
-  'disabled:[&::-moz-range-track]:bg-borderColor disabled:[&::-moz-range-thumb]:border-borderColor disabled:[&::-moz-range-thumb]:bg-bgColor',
-);
-
 export function Slider<T extends string | number>({
   label,
   steps,
@@ -99,7 +87,7 @@ export function Slider<T extends string | number>({
           const next = steps[Number(e.currentTarget.value)];
           if (next && next.value !== value) onChange(next.value);
         }}
-        className={RANGE}
+        className='w-full'
       />
       {/* Step names at their own positions: the first flush left, the last flush right, the rest
           centred on their stop — so each word stands under the place the thumb goes. */}

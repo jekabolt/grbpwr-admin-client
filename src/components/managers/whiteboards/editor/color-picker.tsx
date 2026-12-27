@@ -100,7 +100,8 @@ export function ColorPicker({ value, save }: { value: string | undefined; save: 
         min={0}
         max={359}
         value={Math.round(hsv.h)}
-        className='min-h-8 cursor-pointer appearance-none border-0 p-0'
+        data-colour-hue
+        className='w-full border border-textColor'
         style={{
           background: hueStrip,
         }}

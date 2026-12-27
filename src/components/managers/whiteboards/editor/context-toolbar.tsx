@@ -718,7 +718,7 @@ export function ContextToolbar({
           max={4}
           step={0.05}
           value={imageZoom(image, full)}
-          className='mx-2 min-h-8 w-32 appearance-auto border-0 bg-transparent p-0'
+          className='mx-2 w-32'
           onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => e.stopPropagation()}
           onChange={(e: ChangeEvent<HTMLInputElement>) =>
             imageChange(cropTo(image, zoomImage(image, full, Number(e.target.value))))

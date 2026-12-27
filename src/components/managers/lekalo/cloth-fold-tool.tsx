@@ -820,7 +820,6 @@ export function FoldFields({
         <Input
           ref={angleRef}
           type='range'
-          className='accent-textColor'
           min={0}
           max={180}
           step={1}

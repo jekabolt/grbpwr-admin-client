@@ -167,13 +167,6 @@ export function createModelOpenReferenceLinkedPoseApplyCoordinatorV2(
   });
 }
 
-const RANGE_CLASS =
-  'h-5 min-h-0 cursor-pointer border-0 bg-transparent p-0 ' +
-  '[&::-webkit-slider-runnable-track]:h-px [&::-webkit-slider-runnable-track]:bg-textColor ' +
-  '[&::-webkit-slider-thumb]:-mt-[5px] [&::-webkit-slider-thumb]:size-[11px] [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-none [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-textColor [&::-webkit-slider-thumb]:bg-textColor ' +
-  '[&::-moz-range-track]:h-px [&::-moz-range-track]:bg-textColor ' +
-  '[&::-moz-range-thumb]:size-[11px] [&::-moz-range-thumb]:rounded-none [&::-moz-range-thumb]:border [&::-moz-range-thumb]:border-textColor [&::-moz-range-thumb]:bg-textColor';
-
 export function ModelOpenReferenceLinkedPoseControlV2({
   draftSelection,
   appliedSelection,
@@ -315,7 +308,7 @@ export function ModelOpenReferenceLinkedPoseControlV2({
           onPointerCancel={finishPointer}
           onLostPointerCapture={() => coordinator.finishPointer()}
           onChange={changeRange}
-          className={RANGE_CLASS}
+          className='w-full'
         />
       </div>
 

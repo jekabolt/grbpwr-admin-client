@@ -387,7 +387,7 @@ export function ModelOpenReferenceJointPoseControlV5({
                   selectedDescriptor.axis,
                 )}`}
                 aria-valuetext={`${currentValue} degrees`}
-                className='h-11 min-w-48 grow accent-textColor'
+                className='h-11 min-w-48 grow'
                 disabled={status === 'building'}
                 onChange={(event: ChangeEvent<HTMLInputElement>) => {
                   const next = modelOpenReferenceJointPoseUpdateSelectedV5(

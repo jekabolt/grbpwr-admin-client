@@ -765,13 +765,22 @@ compositions outside `src/ui`.
 The shell `SnackBar` is also outside the primitive catalog. It is one inverted `textColor` column
 with internal rules, not a stack of separately framed cards.
 
+### Range inputs
+
+Use Input with type range. Keep the native keyboard and drag behavior. Use a square 14 px
+thumb and a 2 px track with a 32 px minimum target, 44 px on touch. For a vertical slider,
+apply that minimum to the width. Use text-bgColor for contrast on a dark panel. Hue inputs
+carry data-colour-hue and keep the spectrum behind the thumb. Tick labels align with the
+thumb center using half of --range-thumb-size. Keep slider styles in one place in global.css.
+
 ### Whiteboard editor
 
 Use the application controls in Whiteboards. Keep toolbars white, square and flat on pageBg,
 with a borderColor frame. Give menus a textColor frame. Group controls with a 4 px gap and
 4 px bar inset. Use Button secondary for icon tools and main for the active tool. Keep each
 icon button 32 px square with a mouse and 44 px on touch. Wrap the dock at narrow widths.
-Use the shared Tooltip, Close and Input. Keep document colours in artwork, previews and
+Use the shared Tooltip, Close and Input. Use GenericPopover with anchorToToolbar and noTail
+for panels above a wrapped toolbar. Keep document colours in artwork, previews and
 swatches. Selection guides use highlightColor. The editor follows the same design checks
 as the rest of the app.
 

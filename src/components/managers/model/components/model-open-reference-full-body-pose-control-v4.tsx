@@ -74,13 +74,6 @@ const ARM_RANGES: readonly PoseRangeDefinitionV4[] = Object.freeze([
   Object.freeze({ field: 'wristBendDegrees', label: 'bend wrist', axis: 'wrist local X' }),
 ]);
 
-const RANGE_CLASS =
-  'h-11 min-h-11 cursor-pointer border-0 bg-transparent p-0 sm:h-5 sm:min-h-0 ' +
-  '[&::-webkit-slider-runnable-track]:h-px [&::-webkit-slider-runnable-track]:bg-textColor ' +
-  '[&::-webkit-slider-thumb]:-mt-[5px] [&::-webkit-slider-thumb]:size-[11px] [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-none [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-textColor [&::-webkit-slider-thumb]:bg-textColor ' +
-  '[&::-moz-range-track]:h-px [&::-moz-range-track]:bg-textColor ' +
-  '[&::-moz-range-thumb]:size-[11px] [&::-moz-range-thumb]:rounded-none [&::-moz-range-thumb]:border [&::-moz-range-thumb]:border-textColor [&::-moz-range-thumb]:bg-textColor';
-
 function freezeArm(arm: ModelOpenReferenceFullBodyArmPoseV4) {
   return Object.freeze({ ...arm });
 }
@@ -242,7 +235,7 @@ function PoseRangeV4({
         onChange={(event: ChangeEvent<HTMLInputElement>) =>
           onChange(Number(event.currentTarget.value))
         }
-        className={RANGE_CLASS}
+        className='w-full'
       />
     </div>
   );
