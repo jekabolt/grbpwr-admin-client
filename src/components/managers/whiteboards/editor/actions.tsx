@@ -180,7 +180,7 @@ export function BoardActions({
                     onPointerEnter={() => !row.disabled && highlight(enabled.indexOf(row))}
                     onClick={() => run(row)}
                     className={cn(
-                      'flex min-h-8 w-full items-center gap-2 [@media(pointer:coarse)]:h-11 px-2 text-left disabled:text-labelColor disabled:opacity-60',
+                      'flex min-h-8 w-full items-center gap-2 [@media(pointer:coarse)]:min-h-11 px-2 text-left disabled:text-labelColor disabled:opacity-60',
                       row === current && 'bg-pageBg',
                     )}
                   >

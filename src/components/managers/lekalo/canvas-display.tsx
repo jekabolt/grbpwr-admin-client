@@ -99,7 +99,7 @@ export function CanvasAnnotationSwitches({ value, onChange, only3D }: {
   only3D?: boolean;
 }) {
   return (
-    <div role='group' aria-label='Tech Pack marks' className='grid gap-3 border-t border-hairline pt-2'>
+    <div role='group' aria-label='Tech Pack marks' className='grid gap-3 max-md:gap-1 border-t border-hairline pt-2'>
       {!only3D && <>
         <ToggleSwitch label='Measurements in 2D' checked={value.measurements}
           onCheckedChange={(measurements) => onChange({ ...value, measurements })} />
@@ -122,7 +122,7 @@ export function CanvasDisplayMenu({ value, onChange, seamPairs, hideCutContour, 
   checkingLengths?: boolean;
   zoomForDetails?: boolean;
 }) {
-  return <div role='group' aria-label='Show on canvas' className='grid gap-3 p-1'>
+  return <div role='group' aria-label='Show on canvas' className='grid gap-3 max-md:gap-1 p-1'>
     {labels.filter(([key]) => !hideCutContour || key !== 'allowance').map(([key, label]) => {
       const cutHidden = checkingLengths && key === 'allowance';
       return <ToggleSwitch key={key} label={cutHidden ? 'Seam allowance hidden during check' : label}
@@ -143,12 +143,12 @@ export function FinishViewMenu({ display, view, unit, onDisplay, onView, onUnit,
   fittingSeamPairs?: SeamPairsOption;
   checkingLengths?: boolean;
 }) {
-  return <div className='grid gap-3 p-1'>
+  return <div className='grid gap-3 max-md:gap-1 p-1'>
     <div><WorkbenchRulerUnits unit={unit} setUnit={onUnit} /></div>
     <CanvasAnnotationSwitches value={display} onChange={onDisplay} />
     <p className='border-t border-hairline pt-2 text-micro font-bold'>Pattern</p>
     <CanvasDisplayMenu value={display} onChange={onDisplay} hideCutContour zoomForDetails />
-    <div role='group' aria-label='Finishing layers' className='grid gap-3 border-t border-hairline pt-3'>
+    <div role='group' aria-label='Finishing layers' className='grid gap-3 max-md:gap-1 border-t border-hairline pt-3'>
       <p className='text-micro font-bold'>Finishing</p>
       <ToggleSwitch label={checkingLengths ? 'Cut contours hidden during check' : 'Show cut contours'}
         checked={!checkingLengths && display.allowance && view.allowances} disabled={checkingLengths}

@@ -14828,7 +14828,7 @@ function ShirtWorkbench({
           }
         />
       ) : (
-        <div className='grid gap-3'>
+        <div className='grid gap-3 max-md:gap-1'>
           <div><WorkbenchRulerUnits unit={canvasUnits} setUnit={setCanvasUnits} /></div>
           <CanvasDisplayMenu
             value={display}

@@ -41,7 +41,7 @@ export function MobileNavMenu() {
   const groups = useMobileGroups();
   const tile = (active: boolean) =>
     cn(
-      'flex min-h-12 items-center justify-center border border-borderColor px-2 py-3 text-center leading-tight transition-colors active:opacity-80',
+      'flex min-h-11 ui-menu-row min-w-0 items-center justify-center border border-borderColor px-2 py-1 text-center leading-tight [overflow-wrap:anywhere] transition-colors active:opacity-80',
       !team && 'uppercase',
       active ? 'bg-textColor text-bgColor' : 'hover:bg-textColor hover:text-bgColor',
     );
@@ -63,7 +63,7 @@ export function MobileNavMenu() {
       <DialogPrimitives.Portal>
         <DialogPrimitives.Overlay className='fixed inset-0 z-[var(--z-nav)] h-screen bg-overlay' />
         <DialogPrimitives.Content className='fixed inset-x-2 bottom-2 top-2 z-[var(--z-nav)] flex flex-col border border-borderColor bg-bgColor'>
-          <div className='flex items-center justify-between border-b border-borderColor px-2.5 py-3'>
+          <div className='flex items-center justify-between border-b border-borderColor px-2.5 py-1'>
             <DialogPrimitives.Title asChild>
               <Text variant={caps}>menu</Text>
             </DialogPrimitives.Title>
@@ -72,7 +72,7 @@ export function MobileNavMenu() {
             </DialogPrimitives.Close>
           </div>
           <div className='min-h-0 flex-1 overflow-y-auto p-2.5'>
-            <div className='flex flex-col gap-5'>
+            <div className='flex flex-col gap-3'>
               {groups.map((group) => (
                 <section key={group.label}>
                   {/* Заголовок группы — 10px серый (система: «group titles» = Label), а плитки
@@ -81,7 +81,7 @@ export function MobileNavMenu() {
                   <Text variant={caps} size='micro' className='text-labelColor'>
                     {group.label}
                   </Text>
-                  <div className='mt-2 grid grid-cols-2 gap-2'>
+                  <div className='mt-1 grid grid-cols-2 gap-1'>
                     {group.items.map((item) => {
                       const active = isActiveRoute(pathname, item.route);
                       return (
@@ -106,7 +106,7 @@ export function MobileNavMenu() {
                   <Text variant={caps} size='micro' className='text-labelColor'>
                     {account?.username ? `account · ${account.username}` : 'account'}
                   </Text>
-                  <div className='mt-2 grid grid-cols-2 gap-2'>
+                  <div className='mt-1 grid grid-cols-2 gap-1'>
                     <DialogPrimitives.Close asChild>
                       <Link
                         to={ROUTES.me}
