@@ -64,7 +64,7 @@ function KeysForm({
         onChange={(e: ChangeEvent<HTMLInputElement>) =>
           setV((o) => ({ ...o, [key]: e.target.value }))
         }
-        className='h-[1.625rem] max-w-80'
+        className='max-w-80'
       />
     </Line>
   );
@@ -91,7 +91,6 @@ function KeysForm({
         <Button
           type='submit'
           variant='main'
-          className='px-4 py-1'
           disabled={!ready || save.isPending}
           loading={save.isPending}
         >
@@ -152,7 +151,7 @@ export function ShopPayment({ shop, editor }: { shop: Shop; editor: boolean }) {
                   </Button>
                   <Button
                     variant='main'
-                    className='whitespace-nowrap px-3.5 py-1'
+                    className='whitespace-nowrap'
                     disabled={notReady || connect.isPending}
                     loading={connect.isPending}
                     onClick={goStripe}

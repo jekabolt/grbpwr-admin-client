@@ -43,13 +43,7 @@ export function JoinRequestRow({
             {error}
           </Text>
         )}
-        <Button
-          variant='main'
-          type='button'
-          className='h-[1.625rem] whitespace-nowrap px-3'
-          disabled={approving}
-          onClick={onApprove}
-        >
+        <Button variant='main' type='button' loading={approving} onClick={onApprove}>
           approve
         </Button>
       </span>

@@ -350,7 +350,7 @@ function CalloutEditor({
         />
       </label>
       <details open={entry.references?.length ? true : undefined}>
-        <summary className='cursor-pointer px-1 py-1 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:content-center'>
+        <summary className='cursor-pointer px-1 py-1'>
           Reference links
         </summary>
         <label className='mt-1 grid gap-1'>

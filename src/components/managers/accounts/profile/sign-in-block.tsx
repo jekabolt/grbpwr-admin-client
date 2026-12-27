@@ -16,7 +16,6 @@ import {
 } from './model';
 import {
   Line,
-  BLOCK_BUTTON,
   myProfileKey,
   mySessionsKey,
   Note,
@@ -253,7 +252,7 @@ function PasswordLine({ profile }: { profile: MyProfile }) {
             <Button
               type='button'
               variant='secondary'
-              className={cn(BLOCK_BUTTON, 'md:min-w-24')}
+              className='max-md:flex-1 md:min-w-24'
               disabled={busy}
               onClick={close}
             >
@@ -262,7 +261,7 @@ function PasswordLine({ profile }: { profile: MyProfile }) {
             <Button
               type='submit'
               variant='main'
-              className={cn(BLOCK_BUTTON, 'md:min-w-24')}
+              className='max-md:flex-1 md:min-w-24'
               loading={busy}
               disabled={!passwordReady(set, current, next, badCurrent)}
             >

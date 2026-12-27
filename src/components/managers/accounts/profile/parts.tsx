@@ -4,8 +4,7 @@ import { cn } from 'lib/utility';
 import type { ReactNode } from 'react';
 import { Text } from 'ui';
 
-// Shared bits of the profile blocks: the two reads, the plain row (word · quiet · control) and
-// the two button sizes the mockup draws.
+// Shared profile queries, values and row layouts.
 
 export const myProfileKey = ['myProfile'] as const;
 export const mySessionsKey = ['mySessions'] as const;
@@ -100,12 +99,6 @@ export const SIGN_IN_BUTTON = cn(
   PROFILE_FIELD,
   '!flex w-full cursor-pointer items-center justify-between border border-borderColor bg-bgColor px-2 hover:border-textColor focus-visible:border-textColor',
 );
-
-/** Size of the 26px block buttons (`log out`, `cancel`, `sign out others`, the block's action). */
-export const BLOCK_BUTTON = 'h-[1.625rem] whitespace-nowrap px-3 max-md:h-10 max-md:flex-1';
-
-/** Size of the 22px row buttons (`change`, `sign out`). */
-export const ROW_BUTTON = 'h-[1.375rem] whitespace-nowrap px-2 text-micro tracking-label';
 
 /** A refusal or a quiet state under a field or in a block foot. */
 export function Note({ bad, children }: { bad?: boolean; children: ReactNode }) {

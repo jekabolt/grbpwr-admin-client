@@ -1,5 +1,4 @@
 import { useSnackBarStore } from 'lib/stores/store';
-import { cn } from 'lib/utility';
 import { useEffect, useState } from 'react';
 import { Button, ConfirmationModal, CopyIcon, Row, Text } from 'ui';
 import { linkRefusal } from './model';
@@ -95,9 +94,7 @@ export function useJoinLinkTools(
       variant={copied ? 'main' : 'secondary'}
       type='button'
       aria-label='copy link'
-      className={cn(
-        'flex size-[1.625rem] flex-none items-center justify-center p-0 max-md:size-10',
-      )}
+      className='flex size-8 flex-none items-center justify-center p-0'
       onClick={() => void copy(current, 'not copied')}
     >
       <CopyIcon aria-hidden />

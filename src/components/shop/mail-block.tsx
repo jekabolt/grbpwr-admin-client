@@ -87,7 +87,7 @@ export function ShopMailer({
               setName(e.target.value);
               setRefused(null);
             }}
-            className='h-[1.625rem] max-w-60'
+            className='max-w-60'
           />
           {from && (
             <Text component='span' variant='label' className='min-w-0 break-all'>
@@ -110,7 +110,7 @@ export function ShopMailer({
               setReply(e.target.value);
               setRefused(null);
             }}
-            className='h-[1.625rem] max-w-80'
+            className='max-w-80'
           />
           <span className='ml-auto flex items-center gap-3.5'>
             {refused && (
@@ -127,7 +127,6 @@ export function ShopMailer({
               <Button
                 type='submit'
                 variant='main'
-                className='px-3.5 py-1'
                 disabled={save.isPending}
                 loading={save.isPending}
               >

@@ -4,6 +4,7 @@ import { type FC, type ReactNode, useEffect, useState } from 'react';
 
 import { cn } from 'lib/utility';
 import Text from './text';
+import { Button } from './button';
 
 type CopySource =
   | { text: string; getText?: never }
@@ -129,21 +130,21 @@ export const CopyToClipboard: FC<CopyToClipboardProps> = ({
   const shownText = text ?? '';
 
   return (
-    <div className={cn('flex items-center', className)}>
+    <div className={cn('flex min-w-0 items-center gap-1', className)}>
       {!iconOnly && (
-        <Text>{cutText ? shownText.slice(0, 4) + '...' + shownText.slice(-4) : shownText}</Text>
+        <Text className='min-w-0 [overflow-wrap:anywhere]'>
+          {cutText ? shownText.slice(0, 4) + '...' + shownText.slice(-4) : shownText}
+        </Text>
       )}
       <Tooltip.Provider delayDuration={300}>
         <Tooltip.Root>
           <Tooltip.Trigger asChild>
-            <button
+            <Button
+              variant='surface'
               type='button'
               onClick={getText ? () => void copyLater(getText) : handleCopy}
               disabled={copying}
-              className={cn(
-                'inline-flex p-0 text-textColor hover:opacity-70 focus:outline-none disabled:text-borderColor',
-                !iconOnly && 'pl-1.5',
-              )}
+              className='inline-flex size-8 shrink-0 items-center justify-center p-0 text-textColor hover:opacity-70 disabled:text-borderColor'
               style={{ visibility: isPrinting ? 'hidden' : 'visible' }}
               aria-label={label ?? (copied ? copiedLabel : idleLabel)}
             >
@@ -152,7 +153,7 @@ export const CopyToClipboard: FC<CopyToClipboardProps> = ({
               ) : (
                 icon ?? <ClipboardCopyIcon className='h-4 w-4' />
               )}
-            </button>
+            </Button>
           </Tooltip.Trigger>
           <Tooltip.Portal>
             <Tooltip.Content

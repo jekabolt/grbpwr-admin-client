@@ -76,10 +76,9 @@ export function LogoPicker({
           {src && (
             <Close
               type='button'
-              size='sm'
               aria-label='remove logo'
               title='remove logo'
-              className='absolute top-px right-px size-5 bg-bgColor text-textBaseSize hover:bg-textColor hover:text-bgColor hover:no-underline'
+              className='absolute top-px right-px bg-bgColor hover:bg-textColor hover:text-bgColor hover:no-underline'
               disabled={busy}
               onClick={onRemove}
             />

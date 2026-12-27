@@ -7,15 +7,7 @@ import { cn } from 'lib/utility';
 import { type ChangeEvent, type KeyboardEvent, useState } from 'react';
 import { Button, Input } from 'ui';
 import { serverWord } from './model';
-import {
-  BLOCK_BUTTON,
-  myProfileKey,
-  Note,
-  PROFILE_FIELD,
-  Quiet,
-  SIGN_IN_BUTTON,
-  SignInValue,
-} from './parts';
+import { myProfileKey, Note, PROFILE_FIELD, Quiet, SIGN_IN_BUTTON, SignInValue } from './parts';
 import { PasswordBox } from './sign-in-block';
 
 // `add email` (accounts-flow P, variant C): only an account with no email has it. The address and
@@ -105,7 +97,7 @@ export function EmailAdd({ open, onOpen }: { open: boolean; onOpen: (open: boole
     <Button
       type='button'
       variant='secondary'
-      className={cn(BLOCK_BUTTON, 'md:min-w-24')}
+      className='max-md:flex-1 md:min-w-24'
       disabled={busy}
       onClick={close}
     >
@@ -188,7 +180,7 @@ export function EmailAdd({ open, onOpen }: { open: boolean; onOpen: (open: boole
         <Button
           type='submit'
           variant='main'
-          className={cn(BLOCK_BUTTON, 'md:min-w-24')}
+          className='max-md:flex-1 md:min-w-24'
           disabled={!good}
           loading={busy}
         >
