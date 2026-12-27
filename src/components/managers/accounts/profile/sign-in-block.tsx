@@ -336,7 +336,7 @@ export function ProfileSignIn({ profile }: { profile: MyProfile }) {
               />
             )
           ) : (
-            <Button disabled={busy} onClick={() => void connect()}>
+            <Button size='sm' variant='underline' disabled={busy} onClick={() => void connect()}>
               connect
             </Button>
           )}

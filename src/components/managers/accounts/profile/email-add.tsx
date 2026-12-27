@@ -110,6 +110,8 @@ export function EmailAdd({ open, onOpen }: { open: boolean; onOpen: (open: boole
       <div className='flex min-w-0 flex-col gap-2' onKeyDown={onKeyDown}>
         <SignInValue value={sentTo}>
           <Button
+            size='sm'
+            variant='underline'
             type='button'
             disabled={busy}
             onClick={() => {

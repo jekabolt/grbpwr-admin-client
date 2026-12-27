@@ -523,7 +523,7 @@ const { outputFiles } = await build({
         </div>:
         mode==='stack'?<div className='flex flex-col gap-gutter' id='stack'>
           <SectionHeader className='mb-0' title='Tasks'/>
-          <ToggleSwitch label='Show on canvas' onCheckedChange={noop}/>
+          <ToggleSwitch label='Show on canvas' onCheckedChange={()=>window.switchCount=(window.switchCount||0)+1}/>
         </div>:
         <div className="lk-site"><EntryPage mode="new" firstWorkspace={mode==='first'}>
           <SheetForm onSubmit={noop}>
@@ -1628,7 +1628,16 @@ for (const engine of [webkit, chromium]) {
         return [toggle.top - head.bottom, toggle.height];
       });
       assert.equal(distance, 24);
-      if (hasTouch) assert.ok(rowHeight >= 44);
+      const switchButton = p.getByRole('switch', {name:'Show on canvas'});
+      const switchBox = await switchButton.boundingBox();
+      const side = hasTouch ? 44 : 32;
+      assert.deepEqual([switchBox.width, switchBox.height, rowHeight], [side, side, side]);
+      assert.deepEqual(await switchButton.locator(':scope > span').evaluate(n=>[n.offsetWidth,n.offsetHeight]), [24,12]);
+      if (hasTouch) await switchButton.tap({position:{x:3,y:3}});
+      else await switchButton.click({position:{x:3,y:3}});
+      await activate(p.getByText('Show on canvas',{exact:true}));
+      await switchButton.press('Space');
+      assert.equal(await p.evaluate(()=>window.switchCount), 3);
       await p.evaluate(() => window.show('camera'));
       const camera = p.locator('#camera');
       await camera.waitFor();
