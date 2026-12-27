@@ -64,18 +64,19 @@ export function EditRowItem({
   const [saving, setSaving] = useState(false);
   const resolved = row.status === 'resolved';
   const cat = categoryOf(row.target);
-  const hasMark = !!row.callout;
+  const hasMark = !!row.mediaId;
+  const canSelect = hasMark || (!readOnly && !!row.callout);
   return (
     <li
       data-edit-row={row.number}
       className={cn(
         'group flex items-start gap-2.5 border-b border-hairline py-2.5 last:border-b-0',
-        hasMark && 'cursor-pointer',
+        canSelect && 'cursor-pointer',
         hot && 'bg-pageBg',
       )}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest('button,textarea,[role=combobox]')) return;
-        if (hasMark) onOpen();
+        if (canSelect) onOpen();
       }}
       onMouseEnter={() => !touch && onHover(true)}
       onMouseLeave={() => !touch && onHover(false)}

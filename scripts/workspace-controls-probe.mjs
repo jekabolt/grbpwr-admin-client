@@ -810,6 +810,36 @@ for (const engine of [webkit, chromium]) {
         await p.getByText(/One note will stay/).waitFor();
       }
       if (width === 1032 || width === 375) {
+        await activate(p.getByLabel('remove photo 1', { exact: true }));
+        const dialog = p.getByRole('dialog').last();
+        await dialog.getByText(/One note will stay/).waitFor();
+        await activate(dialog.getByRole('button', { name: 'Remove photo', exact: true }));
+        await dialog.waitFor({ state: 'hidden' });
+        await p.locator('output[data-photo="2"]').waitFor({ state: 'attached' });
+        const saved = () => p.evaluate(() => window.photoForm.getValues('callouts'));
+        const cleared = await saved();
+        assert.equal(cleared.length, 1);
+        assert.equal(cleared[0].mediaId, 0);
+        assert.equal(cleared[0].note, 'Keep');
+        await activate(p.getByLabel('Select mark', { exact: true }));
+        await activate(p.getByRole('option').filter({ hasText: 'No photo' }));
+        const place = p.getByRole('button', { name: 'Place pin', exact: true });
+        await activate(place);
+        await activate(p.getByRole('button', { name: 'Cancel move', exact: true }));
+        assert.deepEqual(await saved(), cleared);
+        await activate(place);
+        await activate(p.locator('img[alt="fitting photo"]'));
+        const restored = await saved();
+        assert.equal(restored.length, 1);
+        assert.equal(restored[0].mediaId, 2);
+        assert.equal(restored[0].number, 1);
+        assert.equal(restored[0].note, 'Keep');
+        assert.ok(Math.abs(Number(restored[0].posX) - 0.5) < 0.02);
+        assert.ok(Math.abs(Number(restored[0].posY) - 0.5) < 0.02);
+        await p.getByRole('button', { name: 'Move pin', exact: true }).waitFor();
+        assert.ok(await p.evaluate(() => !window.pendingMark));
+      }
+      if (width === 1032 || width === 375) {
         await p.evaluate(() => window.show('attachments'));
         const review = p.getByRole('button', { name: 'review selected (69)', exact: true });
         await activate(review);
