@@ -1,4 +1,4 @@
-import { act, useLayoutEffect, useState } from 'react';
+import { type ReactNode, act, useLayoutEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button } from 'ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +6,30 @@ import {
   PatternImportDxfPhaseECadWorkbenchSplitShellV1,
   useCadWorkbenchRetainMannequinPreviewV1,
 } from './cad-workbench-split-shell-v1';
+
+// The miniature DOM has no portal host. Mount the actual view controls only
+// after opening Layout. The workspace browser probe exercises the real portal.
+vi.mock('ui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('ui')>()),
+  GenericPopover: ({
+    open,
+    onOpenChange,
+    title,
+    children,
+  }: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    title: string;
+    children: ReactNode;
+  }) => (
+    <>
+      <Button type='button' onClick={() => onOpenChange(!open)}>
+        {title}
+      </Button>
+      {open && children}
+    </>
+  ),
+}));
 
 function installChromeRoot(initialWidth: number) {
   let width = initialWidth;
@@ -181,6 +205,7 @@ describe('preview retention in compact Workbench', () => {
       expect(mounted).toHaveBeenCalledOnce();
 
       await act(async () => chrome.resize(319));
+      await act(async () => chrome.clickButton('Layout'));
       await act(async () => chrome.clickButton('2D table'));
       expect(chrome.slot('data-cad-desktop-zone')).toBeDefined();
       expect(chrome.canvas()).toBeUndefined();

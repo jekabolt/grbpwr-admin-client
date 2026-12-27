@@ -188,7 +188,7 @@ export function PatternImportDxfPhaseECadMannequinViewToolbarV1({
           Topstitch
         </Button>
       ) : null}
-      <label className='ml-auto flex min-h-7 cursor-pointer items-center gap-1.5 px-1 text-micro font-bold'>
+      <label className='ml-auto flex min-h-8 cursor-pointer select-none items-center gap-1.5 px-1 text-micro font-bold [@media(pointer:coarse)]:min-h-11'>
         <CheckboxCommon
           name='cad-mannequin-change-pose'
           checked={poseEditing}

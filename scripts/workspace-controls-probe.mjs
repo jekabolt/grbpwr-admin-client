@@ -82,6 +82,7 @@ const { outputFiles } = await build({
     import {EditRowItem} from 'components/managers/fitting/components/edit-row';
     import {FittingWorkspaceContext} from 'components/managers/fitting/components/workspace';
     import {ShirtMannequinSettingsMenu,defaultStageSettings} from 'components/managers/lekalo/stage-settings';
+    import {PatternImportDxfPhaseECadWorkbenchSplitShellV1 as TechShell} from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-split-shell-v1';
     import {PatternImportDxfPhaseECadWorkbenchSplitShellV1 as Shell} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-split-shell-v1';
     import {DateRangePicker} from 'components/managers/page/components/DateRangePicker';
     import {Swatch} from 'components/managers/tech-card/components/design/render/field-row';
@@ -231,6 +232,10 @@ const { outputFiles } = await build({
         /></div>:typeof mode==='number'?<Photos key={mode} count={mode}/>:
         ['csv','block-draft','busy-dialog'].includes(mode)?<DialogCase key={mode} mode={mode}/>:
         mode==='voice-end'||mode==='voice-center'?<div data-voice-position={mode.slice(6)}><Dictation align={mode.slice(6)} key={mode}/></div>:
+        mode==='layout'||mode==='layout-locked'?<fieldset data-layout-mode={mode} disabled={mode==='layout-locked'} style={{height:700,minWidth:0}}>
+          <TechShell key={mode} editingLocked={mode==='layout-locked'} defaultOperationsMode='collapsed' desktop={<div>Pattern canvas</div>} mannequin={<div>Preview stage</div>} operationsPanel={<div>Steps</div>}/>
+        </fieldset>:
+        mode==='pattern-options'?<div style={{height:700}}><Shell compactFittingLayout workspaceControlsAtBottom fixedWorkspaceControls defaultViewMode='desktop-only' desktop={<div>Pattern canvas</div>} mannequin={<div>Preview stage</div>} operationsPanel={<div>Steps</div>}/></div>:
         mode==='note'?<NoteCase/>:
         mode==='ranges'?<div className='grid gap-1 p-stack' data-ranges="">
           <Input type="range" min={0} max={100} defaultValue={50} aria-label="Width" className='w-full'/>
@@ -451,6 +456,57 @@ for (const engine of [webkit, chromium]) {
       await activate(group.getByText('Mannequin', { exact: true }));
       await p.getByText('Edit pose', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
+      for (const mode of ['pattern-options', 'layout', 'layout-locked']) {
+        await p.evaluate((mode) => window.show(mode), mode);
+        const compact = mode === 'pattern-options';
+        if (!compact) await p.locator('[data-layout-mode=' + mode + ']').waitFor();
+        const title = compact ? 'Options' : 'Layout';
+        const trigger = p.getByRole('button', { name: title, exact: true });
+        await trigger.waitFor();
+        assert.ok((await trigger.boundingBox()).height >= (hasTouch ? 44 : 32));
+        const dlg = p.getByRole('dialog', { name: title, exact: true });
+        if (mode === 'layout-locked') await trigger.press('Enter');
+        else await activate(trigger);
+        await dlg.waitFor();
+        assert.ok(
+          await dlg.evaluate((n) => {
+            const b = n.getBoundingClientRect();
+            return (
+              b.left >= 0 &&
+              b.top >= 0 &&
+              b.right <= innerWidth &&
+              b.bottom <= innerHeight &&
+              n.scrollWidth <= n.clientWidth + 1
+            );
+          }),
+        );
+        if (compact) {
+          const cm = dlg.getByRole('button', { name: 'cm', exact: true });
+          await activate(cm);
+          assert.equal(await cm.getAttribute('aria-pressed'), 'true');
+          await p.keyboard.press('Escape');
+        } else {
+          await activate(dlg.getByRole('button', { name: '2D table', exact: true }));
+          await p.getByText('Pattern canvas', { exact: true }).waitFor();
+          await p.getByText('Preview stage', { exact: true }).waitFor({ state: 'hidden' });
+          if (width >= 1032 && mode === 'layout') {
+            await activate(trigger);
+            await activate(dlg.getByRole('button', { name: '2D table + mannequin', exact: true }));
+            const divider = p.getByRole('separator', { name: 'Resize 2D and mannequin zones' });
+            await divider.waitFor();
+            if (hasTouch)
+              assert.ok(
+                await divider.evaluate((n) => {
+                  const b = n.getBoundingClientRect();
+                  return [b.left - 21, b.left + 21].every((x) =>
+                    n.contains(document.elementFromPoint(x, b.top + b.height / 2)),
+                  );
+                }),
+              );
+          }
+        }
+        await dlg.waitFor({ state: 'hidden' });
+      }
       {
         await p.evaluate(() => window.show('note'));
         const tableTool = p.getByRole('button', { name: 'table', exact: true });
