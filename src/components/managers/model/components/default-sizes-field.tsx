@@ -49,13 +49,13 @@ export function DefaultSizesField() {
                       e.currentTarget.click();
                     }
                   }}
-                  className='flex min-h-6.5 w-full cursor-pointer flex-wrap items-center gap-1 border border-borderColor bg-bgColor px-2 py-0.5 text-textBaseSize transition-colors focus:border-textColor focus:outline-none data-[state=open]:border-textColor'
+                  className='ui-hit flex min-h-8 w-full cursor-pointer flex-wrap items-center gap-1 border border-borderColor bg-bgColor px-2 py-0.5 text-textBaseSize transition-colors focus:border-textColor focus:outline-none data-[state=open]:border-textColor'
                 >
                   {selectedIds.map((id) => (
                     <Chip
                       key={id}
                       onRemove={() => remove(id)}
-                      className='h-5 px-1.5 py-0 text-textBaseSize leading-4 text-textColor'
+                      className='text-textBaseSize leading-4 text-textColor'
                     >
                       {formatSizeName(sizeById.get(id) ?? `#${id}`)}
                     </Chip>
