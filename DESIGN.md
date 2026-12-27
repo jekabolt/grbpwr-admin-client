@@ -866,7 +866,8 @@ with a mouse and 44 px on touch. Only the title truncates.
 Use square icon buttons for canvas tools. Provide names via aria-label and show them on
 hover and keyboard focus. Keep text in opened panels and menus. Use a single
 horizontally scrollable row at all widths, with the display menu fixed at the end.
-The wheel scrolls the tools only when they overflow. Use the same vertical divider
+Keep the tool row locked vertically, including during a press. Allow horizontal
+panning and pinch zoom. The wheel scrolls the tools only when they overflow. Use the same vertical divider
 for the side panels, 2D and 3D views, and docked Tech Pack. Reserve a 44 px touch
 target around its grip. Dragging 40 px past the minimum and releasing closes the
 panel. Cancelling restores the starting size. Keep separate widths for Summary

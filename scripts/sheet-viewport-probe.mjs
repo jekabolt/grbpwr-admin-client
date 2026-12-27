@@ -104,6 +104,42 @@ for (const engine of [webkit, chromium]) {
     }
     const view = () =>
       page.locator('svg').evaluate((el) => [el.viewBox.baseVal.x, el.viewBox.baseVal.width]);
+    if (engine === chromium) {
+      const session = await page.context().newCDPSession(page);
+      const touch = async (type, ...xs) => {
+        await session.send('Input.dispatchTouchEvent', {
+          type,
+          touchPoints: xs.map((x, id) => ({ x, y: 265, id })),
+        });
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+      };
+      for (const [tool, x] of [['direct', 265], ['pan', 150], ['point', 100], ['lasso', 120]]) {
+        await show(tool);
+        const [left, width] = await view();
+        await touch('touchStart', x);
+        await touch('touchStart', x, x + 80);
+        await touch('touchMove', x - 20, x + 140);
+        const [newLeft, newWidth] = await view();
+        assert.ok(Math.abs(newWidth - width / 2) < 0.01);
+        const before = left + ((x + 40) / 530) * width;
+        const after = newLeft + ((x + 60) / 530) * newWidth;
+        assert.ok(Math.abs(before - after) < 0.01);
+        await touch('touchMove', x, x + 80);
+        await touch('touchEnd');
+        assert.ok(Math.abs((await view())[1] - width) < 0.01);
+        assert.deepEqual(await events(), []);
+      }
+      await show('direct');
+      await touch('touchStart', 265);
+      await touch('touchMove', 292);
+      await touch('touchStart', 292, 390);
+      await touch('touchCancel');
+      assert.deepEqual((await events()).at(-1), ['preview', null]);
+      assert.ok(!(await events()).some(([type]) => type === 'move' || type === 'pick'));
+      await page.touchscreen.tap(265, 265);
+      assert.equal((await events()).at(-1)[0], 'pick');
+      console.log('chromium pinch, midpoint, drag cancellation and next tap OK');
+    }
     await show('pan');
     const original = await view();
     await drag(115, 115, 165, 165);
