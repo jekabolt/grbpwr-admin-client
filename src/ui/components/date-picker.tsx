@@ -5,6 +5,8 @@ import { DayPicker, type DateRange } from 'react-day-picker';
 import 'react-day-picker/style.css';
 import { cn } from 'lib/utility';
 import { Arrow } from '../icons/arrow';
+import { Button } from './button';
+import { PopoverContent } from './popover';
 import { Close } from './close';
 
 interface DatePickerProps {
@@ -69,12 +71,12 @@ export function DatePicker({
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <button
-          type='button'
+        <Button
+          variant='surface'
           disabled={disabled}
           aria-label={label ? `${label} · ${display}` : undefined}
           className={cn(
-            'ui-hit flex w-full items-center justify-between gap-2 bg-bgColor text-left text-textBaseSize disabled:opacity-50',
+            'flex w-full items-center justify-between gap-2 bg-bgColor text-left text-textBaseSize disabled:opacity-50',
             boxed
               ? BOXED_TRIGGER
               : compact
@@ -104,28 +106,26 @@ export function DatePicker({
               <Arrow />
             </span>
           )}
-        </button>
+        </Button>
       </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          align='start'
-          sideOffset={4}
-          className='z-[var(--z-popover)] border border-borderColor bg-bgColor p-2 text-textColor shadow-[var(--shadow-popover)]'
-        >
-          <DayPicker
-            mode='single'
-            weekStartsOn={1}
-            showOutsideDays
-            selected={value}
-            defaultMonth={value}
-            onSelect={(d) => {
-              onChange(d);
-              if (d) setOpen(false);
-            }}
-            disabled={disabled}
-          />
-        </Popover.Content>
-      </Popover.Portal>
+      <PopoverContent
+        noTail
+        sideOffset={4}
+        className='w-max max-w-[calc(100vw-1rem)] text-textColor'
+      >
+        <DayPicker
+          mode='single'
+          weekStartsOn={1}
+          showOutsideDays
+          selected={value}
+          defaultMonth={value}
+          onSelect={(d) => {
+            onChange(d);
+            if (d) setOpen(false);
+          }}
+          disabled={disabled}
+        />
+      </PopoverContent>
     </Popover.Root>
   );
 }
@@ -152,11 +152,11 @@ export function DateRangePicker({
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <button
-          type='button'
+        <Button
+          variant='surface'
           aria-label={placeholder}
           className={cn(
-            'ui-hit flex w-full items-center justify-between gap-2 bg-bgColor text-left text-textBaseSize',
+            'flex w-full items-center justify-between gap-2 bg-bgColor text-left text-textBaseSize',
             BOXED_TRIGGER,
             className,
           )}
@@ -180,24 +180,22 @@ export function DateRangePicker({
               <Arrow />
             </span>
           )}
-        </button>
+        </Button>
       </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          align='start'
-          sideOffset={4}
-          className='z-[var(--z-popover)] border border-borderColor bg-bgColor p-2 text-textColor shadow-[var(--shadow-popover)]'
-        >
-          <RangeCalendar
-            from={fromDate}
-            to={toDate}
-            onChange={(f, t) => {
-              onChange(isoDate(f), isoDate(t));
-              if (f && t && f.getTime() !== t.getTime()) setOpen(false);
-            }}
-          />
-        </Popover.Content>
-      </Popover.Portal>
+      <PopoverContent
+        noTail
+        sideOffset={4}
+        className='w-max max-w-[calc(100vw-1rem)] text-textColor'
+      >
+        <RangeCalendar
+          from={fromDate}
+          to={toDate}
+          onChange={(f, t) => {
+            onChange(isoDate(f), isoDate(t));
+            if (f && t && f.getTime() !== t.getTime()) setOpen(false);
+          }}
+        />
+      </PopoverContent>
     </Popover.Root>
   );
 }

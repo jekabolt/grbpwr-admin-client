@@ -2382,6 +2382,25 @@ for (const engine of [webkit, chromium]) {
       await activate(dates.getByLabel('clear date', { exact: true }));
       assert.equal(await p.evaluate(() => window.clearedDate), true);
       assert.equal(await p.locator('.rdp-root').count(), 0);
+      const normalViewport = p.viewportSize();
+      await p.setViewportSize({ width, height: 320 });
+      for (const trigger of [due, dates.getByRole('button', { name: 'dates', exact: true })]) {
+        await activate(trigger);
+        const picker = p.locator('.rdp-root');
+        await picker.waitFor();
+        const dialog = p.getByRole('dialog').filter({ has: picker });
+        const rect = await dialog.boundingBox();
+        assert.ok(rect.y >= 0 && rect.y + rect.height <= 321, JSON.stringify(rect));
+        const day = picker.locator('.rdp-day_button').last();
+        await day.scrollIntoViewIfNeeded();
+        const cell = await day.boundingBox();
+        assert.equal(cell.height, hasTouch ? 44 : 32);
+        assert.ok(cell.width >= (hasTouch ? Math.min(44, (width - 40) / 7) - 1 : 32));
+        await activate(day);
+        if (await picker.isVisible()) await p.keyboard.press('Escape');
+        await picker.waitFor({ state: 'hidden' });
+      }
+      await p.setViewportSize(normalViewport);
       await p.evaluate(() => window.show('library-toolbar'));
       const libraryBar = p.locator('[data-library-toolbar]');
       await libraryBar.getByRole('button', { name: 'add', exact: true }).waitFor();
