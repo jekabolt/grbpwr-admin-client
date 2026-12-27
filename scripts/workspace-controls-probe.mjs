@@ -565,12 +565,91 @@ for (const engine of [webkit, chromium]) {
           await tools.locator('[role=toolbar]').waitFor();
           await checkButtons(tools);
         }
-        await activate(tools.getByRole('button', { name: 'Select', exact: true }));
-        await activate(tools.getByRole('button', { name: 'More', exact: true }));
-        const more = p.getByRole('dialog', { name: 'More' });
-        await more.waitFor();
+        const dockButton = (name) => tools.getByRole('button', { name, exact: true });
+        const panel = async (name, bar = tools) => {
+          const anchor = await bar.boundingBox();
+          const popover = p.getByRole('dialog', { name, exact: true });
+          await popover.waitFor();
+          await p.waitForFunction(
+            ({ label, anchor }) => {
+              const el = Array.from(document.querySelectorAll('[role=dialog]')).find(
+                (n) => n.getAttribute('aria-label') === label,
+              );
+              if (!el) return false;
+              const { top, bottom } = el.getBoundingClientRect();
+              return top >= 0 && (bottom <= anchor.y || top >= anchor.y + anchor.height);
+            },
+            { label: name, anchor },
+          );
+          const box = await popover.boundingBox();
+          assert.ok(
+            box.y + box.height <= anchor.y || box.y >= anchor.y + anchor.height,
+            JSON.stringify({ name, box, anchor }),
+          );
+          assert.ok(box.x >= 0 && box.x + box.width <= width && box.y + box.height <= 900);
+          const bad = await popover.evaluate((el) =>
+            [el, ...el.querySelectorAll('button,input')]
+              .filter((n) => {
+                const rect = n.getBoundingClientRect();
+                return (
+                  getComputedStyle(n).borderRadius !== '0px' ||
+                  (matchMedia('(pointer:coarse)').matches &&
+                    (rect.width < 44 || rect.height < 44)) ||
+                  (n.scrollWidth > n.clientWidth + 1 && n.tagName !== 'INPUT')
+                );
+              })
+              .map((n) => [
+                n.tagName,
+                n.getAttribute('aria-label'),
+                n.offsetWidth,
+                n.offsetHeight,
+                n.scrollWidth,
+                n.clientWidth,
+              ]),
+          );
+          assert.deepEqual(bad, [], name + ' controls ' + JSON.stringify(bad));
+          return popover;
+        };
+        await activate(dockButton('Color'));
+        const shapes = tools.getByRole('toolbar', { name: 'Shapes and connectors' });
+        const palette = await panel('Color', shapes);
+        await activate(palette.getByRole('button', { name: 'Custom color', exact: true }));
+        await palette.getByLabel('Custom color HEX').waitFor();
+        await panel('Color', shapes);
+        await activate(dockButton('Select'));
+        await palette.waitFor({ state: 'hidden' });
+        await activate(dockButton('Shapes and connectors'));
+        assert.equal(await palette.count(), 0);
+        await activate(dockButton('More shapes'));
+        const library = await panel('Shapes', shapes);
+        await library.getByLabel('Search shapes').fill('triangle');
+        await library.getByRole('button', { name: 'Triangle', exact: true }).waitFor();
+        if (hasTouch) await p.touchscreen.tap(width - 6, 270);
+        else await p.mouse.click(width - 6, 270);
+        await library.waitFor({ state: 'hidden' });
+        await activate(dockButton('More shapes'));
+        await library.getByLabel('Search shapes').waitFor();
+        assert.equal(await library.getByLabel('Search shapes').inputValue(), '');
+        await p.keyboard.press('Escape');
+        await library.waitFor({ state: 'hidden' });
+        await activate(dockButton('Select'));
+        await activate(dockButton('More'));
+        const more = await panel('More');
         await checkButtons(more);
-        await activate(tools.getByRole('button', { name: 'More', exact: true }));
+        await activate(dockButton('Marker'));
+        await more.waitFor({ state: 'hidden' });
+        await activate(dockButton('Custom'));
+        const colors = await panel(
+          'Custom color',
+          tools.getByRole('toolbar', { name: 'Drawing tools' }),
+        );
+        await p.keyboard.press('Escape');
+        await colors.waitFor({ state: 'hidden' });
+        await activate(dockButton('Select'));
+        await activate(properties.getByRole('button', { name: 'Add image description' }));
+        const alt = await panel('Add image description', properties);
+        await p.keyboard.press('Escape');
+        await alt.waitFor({ state: 'hidden' });
         await activate(p.getByText('Open board menu'));
         if (hasTouch) {
           await activate(p.getByRole('menuitem', { name: 'View' }));

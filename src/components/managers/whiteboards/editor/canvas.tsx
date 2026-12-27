@@ -1904,7 +1904,8 @@ export function Canvas({
 
       <div
         className={cn(HEADER_BAR, 'absolute top-2 left-2 max-md:right-30')}
-        onPointerDown={(e) => e.stopPropagation()}
+        role='toolbar'
+        aria-label='Board'
       >
         <Button
           title='Main menu'
@@ -1969,7 +1970,6 @@ export function Canvas({
           ref={toolbarRef}
           className='absolute w-max max-w-[calc(100%-1rem)] -translate-x-1/2'
           style={{ left: toolbarAt.x, top: toolbarAt.y }}
-          onPointerDown={(e) => e.stopPropagation()}
         >
           <ContextToolbar
             items={selection.filter((o) => !o.locked)}

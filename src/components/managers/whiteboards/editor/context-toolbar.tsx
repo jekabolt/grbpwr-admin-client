@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import { cn } from 'lib/utility';
-import { Button, Input } from 'ui';
+import { Button, GenericPopover, Input } from 'ui';
 import { boardPaints, colors, shapes, type BoardObject, type ObjectKind } from '../model/objects';
 import type { Arrangement } from '../model/arrange';
 import { BoardMenu } from './board-menu';
@@ -40,9 +40,6 @@ import { fittedHeight, withFontSize } from './text-fit';
 const BUTTON = 'flex min-h-8 min-w-8 items-center justify-center gap-1 px-1.5';
 const BAR =
   'relative flex max-w-[min(44rem,100%)] flex-wrap items-center justify-center gap-1 border border-borderColor bg-bgColor p-1';
-const PANEL =
-  'absolute left-1/2 z-10 max-h-[45dvh] w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 overflow-auto overscroll-contain border border-textColor bg-bgColor p-2';
-
 type Panel =
   | 'shape'
   | 'sticky'
@@ -254,37 +251,39 @@ export function ContextToolbar({
   const textColor = sharedValue(texts.map((o) => o.textColor ?? boardPaints.Black));
   const noteColor = sharedValue(notes.map((o) => o.color));
 
-  function toggle(panel: Panel) {
-    setOpen((current) => (current === panel ? null : panel));
-  }
   function control(panel: Panel, label: string, face: ReactNode, body: ReactNode, chevron = true) {
     return (
-      <span className='flex'>
-        <Button
-          title={label}
-          aria-label={label}
-          aria-expanded={open === panel}
-          onClick={() => toggle(panel)}
-          variant={open === panel ? 'main' : 'secondary'}
-          size='sm'
-          className={BUTTON}
-        >
-          {face}
-          {chevron && <Chevron />}
-        </Button>
-        {open === panel && (
-          <div
-            role='dialog'
+      <GenericPopover
+        anchorToToolbar
+        noTail
+        title={label}
+        open={open === panel}
+        onOpenChange={(next) =>
+          setOpen((current) => (next ? panel : current === panel ? null : current))
+        }
+        triggerProps={{ asChild: true }}
+        contentProps={{
+          side: below ? 'bottom' : 'top',
+          align: 'center',
+          sideOffset: 8,
+          'aria-label': label,
+        }}
+        className='w-max max-w-[calc(100vw-1rem)]'
+        openElement={
+          <Button
+            title={label}
             aria-label={label}
-            className={cn(PANEL, below ? 'top-full mt-3' : 'bottom-full mb-3')}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setOpen(null);
-            }}
+            variant={open === panel ? 'main' : 'secondary'}
+            size='sm'
+            className={BUTTON}
           >
-            {body}
-          </div>
-        )}
-      </span>
+            {face}
+            {chevron && <Chevron />}
+          </Button>
+        }
+      >
+        {body}
+      </GenericPopover>
     );
   }
 
