@@ -1,3 +1,4 @@
+import { ZoomControls } from 'components/shared/zoom-controls';
 import { ViewerShell } from './viewer-shell';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -323,29 +324,16 @@ function PdfStage({
               ›
             </Button>
           </div>
-          <div className='flex items-center gap-1 sm:gap-2'>
-            <Button
-              size='xs'
-              variant='secondary'
-              aria-label='zoom out'
-              disabled={zoom <= ZOOM_MIN}
-              onClick={() => setZoom(stepZoom(zoom, -1))}
-            >
-              −
-            </Button>
+          <ZoomControls
+            canZoomOut={zoom > ZOOM_MIN}
+            canZoomIn={zoom < ZOOM_MAX}
+            onZoomOut={() => setZoom(stepZoom(zoom, -1))}
+            onZoomIn={() => setZoom(stepZoom(zoom, 1))}
+          >
             <Text size='micro' variant='label' className='tabular-nums'>
               {zoom}%
             </Text>
-            <Button
-              size='xs'
-              variant='secondary'
-              aria-label='zoom in'
-              disabled={zoom >= ZOOM_MAX}
-              onClick={() => setZoom(stepZoom(zoom, 1))}
-            >
-              +
-            </Button>
-          </div>
+          </ZoomControls>
           {/* КНОПКА НАЗЫВАЕТ ДЕЙСТВИЕ, а не состояние: подпись «spread» на включённом
             развороте читалась как «нажми, чтобы развернуть» — и нажатие делало обратное.
             Текущее положение и так видно на экране, а сомнение снимает подсказка. */}

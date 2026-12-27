@@ -789,6 +789,10 @@ describe('zero-operation CAD table rendering', () => {
             export function Button({ size, variant, fullWidth, ...props }) {
               return React.createElement('button', props);
             }
+            export function GenericPopover({ openElement, open, onOpenChange, children }) {
+              const trigger = React.cloneElement(openElement, { onClick: () => onOpenChange(!open) });
+              return React.createElement(React.Fragment, null, trigger, open && children);
+            }
             export function Input(props) { return React.createElement('input', props); }
             export function Pill({ tone, ...props }) { return React.createElement('span', props); }
             export function Text({ component = 'span', size, variant, ...props }) {
@@ -798,6 +802,7 @@ describe('zero-operation CAD table rendering', () => {
             export {
               Icon as BorderDashedIcon,
               Icon as BoxIcon,
+              Icon as ChevronDownIcon,
               Icon as CircleIcon,
               Icon as Component1Icon,
               Icon as Crosshair2Icon,

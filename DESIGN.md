@@ -778,6 +778,14 @@ apply that minimum to the width. Use text-bgColor for contrast on a dark panel. 
 carry data-colour-hue and keep the spectrum behind the thumb. Tick labels align with the
 thumb center using half of --range-thumb-size. Keep slider styles in one place in global.css.
 
+### Zoom
+
+Use the shared ZoomControls in Whiteboards, the PDF reader, the media viewer,
+seam selection and pattern import. Keep minus on the left and plus on the right,
+with a 4 px gap and 32 px square targets on desktop, 44 px on touch. Keep the
+group together as the toolbar wraps. Put the optional percent between them.
+Keep fit and reset view beside the group. Use ViewerAction on the dark stage.
+
 ### Whiteboard editor
 
 Use the application controls in Whiteboards. Keep toolbars white, square and flat on pageBg,

@@ -1,6 +1,7 @@
+import { ZoomControls } from 'components/shared/zoom-controls';
 import { cn } from 'lib/utility';
 import type { ReactNode } from 'react';
-import { Button, Chip, MinusIcon, PlusIcon } from 'ui';
+import { Button, Chip } from 'ui';
 import {
   AdjustRange,
   adjustIsZero,
@@ -389,8 +390,60 @@ export function DrawTools({
 
 /* ── DESK ZOOM ──────────────────────────────────────────────────────────────────────────────── */
 
+/** A square icon button of the top bar: zoom, modes, rotation and details share one target. */
+export const ICON_ACTION =
+  'flex size-8 [@media(pointer:coarse)]:size-11 shrink-0 items-center justify-center p-0';
+
+/**
+ * Кнопка тёмного хрома просмотрщика — и для собственных кнопок, и для тех, что владелец снимка
+ * передаёт через `actions`.
+ *
+ * Светлый `Button` здесь не годится: у всех его вариантов ink-текст, и на чёрной сцене подпись
+ * пропадает. Каждое место, где нужна кнопка поверх снимка, рисовало её своими классами —
+ * четырьмя копиями одной строки.
+ *
+ * ДВЕ СТУПЕНИ ЛИНИЙ, как в светлой системе: `/40` — внешний контур контрола (роль `#ccc`),
+ * `/20` — внутренняя линейка между строками панели (роль `#e6e6e6`).
+ */
+export function ViewerAction({
+  children,
+  selected,
+  className,
+  ...props
+}: {
+  children: ReactNode;
+  /** Нажатое состояние: заливка выворачивается, как у выбранного чипа. */
+  selected?: boolean;
+  className?: string;
+} & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <Button
+      variant='surface'
+      type='button'
+      {...props}
+      className={viewerActionClass(selected, className)}
+    >
+      {children}
+    </Button>
+  );
+}
+
+/**
+ * The same skin for a trigger that is not this component (a Radix trigger is its own button — a
+ * `ViewerAction` inside it would nest one button in another).
+ */
+export function viewerActionClass(selected?: boolean, className?: string) {
+  return cn(
+    'border px-2 py-1 text-micro uppercase leading-4 tracking-label transition-colors disabled:opacity-40',
+    selected
+      ? 'border-bgColor bg-bgColor text-textColor'
+      : 'border-bgColor/40 hover:bg-bgColor hover:text-textColor',
+    className,
+  );
+}
+
 /** Desktop zoom in the top bar, beside the counter: never a box floating over the picture. */
-export function ZoomControls({
+export function ViewerZoom({
   scale,
   canZoomIn,
   canZoomOut,
@@ -407,38 +460,24 @@ export function ZoomControls({
   onZoomOut: () => void;
   onReset: () => void;
 }) {
-  const square =
-    'flex size-7 items-center justify-center border border-bgColor/20 text-bgColor hover:border-bgColor disabled:opacity-30';
   return (
-    <span className='flex items-center gap-1'>
-      <Button
-        aria-label='Zoom out'
-        title='zoom out'
-        className={square}
-        disabled={!canZoomOut}
-        onClick={onZoomOut}
-      >
-        <MinusIcon className='size-3.5' />
-      </Button>
+    <ZoomControls
+      action={ViewerAction}
+      canZoomIn={canZoomIn}
+      canZoomOut={canZoomOut}
+      onZoomIn={onZoomIn}
+      onZoomOut={onZoomOut}
+    >
       <Button
         aria-label='Reset zoom'
         title='reset zoom'
         size='xs'
         onClick={onReset}
         disabled={!isZoomed}
-        className='min-w-12 text-center tabular-nums text-bgColor disabled:cursor-default disabled:opacity-100'
+        className='min-h-8 min-w-12 text-center tabular-nums text-bgColor disabled:cursor-default disabled:opacity-100'
       >
         {Math.round(scale * 100)}%
       </Button>
-      <Button
-        aria-label='Zoom in'
-        title='zoom in'
-        className={square}
-        disabled={!canZoomIn}
-        onClick={onZoomIn}
-      >
-        <PlusIcon className='size-3.5' />
-      </Button>
-    </span>
+    </ZoomControls>
   );
 }

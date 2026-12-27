@@ -1,3 +1,4 @@
+import { ZoomControls } from 'components/shared/zoom-controls';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { connectedInk, vectorInk } from './pdf-stroke-highlight';
 import type { PdfPick } from 'lib/pattern-import/pieces/ink-contour/pdf-trace';
@@ -506,12 +507,7 @@ function Drawing({
                 }
               </Button>
             ))}
-        <Button variant='secondary' size='xs' aria-label='Zoom in' onClick={() => zoom(1 / 1.5)}>
-          +
-        </Button>
-        <Button variant='secondary' size='xs' aria-label='Zoom out' onClick={() => zoom(1.5)}>
-          −
-        </Button>
+        <ZoomControls onZoomOut={() => zoom(1.5)} onZoomIn={() => zoom(1 / 1.5)} />
         <Button variant='secondary' size='xs' onClick={() => setCamera(null)}>
           Reset view
         </Button>
