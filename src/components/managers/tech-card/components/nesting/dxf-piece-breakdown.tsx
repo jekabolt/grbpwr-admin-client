@@ -394,7 +394,7 @@ export function DxfPieceBreakdown({
                       (`hairline`) на светло-сером треке не читалась вовсе — проверено на экране. */}
                   <span className='flex flex-col items-end gap-0.5'>
                     <span>{(share * 100).toFixed(share < 0.1 ? 1 : 0)}%</span>
-                    <span aria-hidden className='block h-[3px] w-full bg-pageBg'>
+                    <span aria-hidden className='block h-1 w-full bg-pageBg'>
                       <span
                         className='block h-full bg-textColor'
                         style={{ width: `${Math.min(100, Math.max(2, share * 100))}%` }}

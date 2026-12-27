@@ -3423,7 +3423,7 @@ export function NestingModal({
           </Select>
           <span
             aria-hidden
-            className='pointer-events-none absolute top-1/2 right-[7px] -translate-y-1/2 text-labelColor'
+            className='pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-labelColor'
           >
             ▾
           </span>

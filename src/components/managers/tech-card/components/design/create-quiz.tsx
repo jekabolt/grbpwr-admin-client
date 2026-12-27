@@ -587,7 +587,7 @@ function ProductCreateQuiz({
   return (
     <div
       ref={rootRef}
-      className='grid grid-cols-[64px_minmax(0,1fr)] items-start gap-4 py-1'
+      className='grid grid-cols-[4rem_minmax(0,1fr)] items-start gap-block py-1'
       data-create-quiz={at}
     >
       <div className='h-24 w-16 text-textColor'>

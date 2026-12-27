@@ -98,7 +98,7 @@ export function FibreEditor({
             {mine.map((r) => (
               <div
                 key={r.key}
-                className='grid grid-cols-[minmax(0,1fr)_64px_auto_auto] items-center gap-2'
+                className='grid grid-cols-[minmax(0,1fr)_4rem_auto_auto] items-center gap-2'
               >
                 <Combobox
                   name={`fibre-${r.key}`}

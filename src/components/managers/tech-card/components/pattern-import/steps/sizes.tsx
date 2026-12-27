@@ -2007,7 +2007,7 @@ function RowDetail({
   );
   return (
     <div className='mt-2 border-t border-hairline pt-2'>
-      <dl className='grid grid-cols-[64px_1fr] items-center gap-x-2 gap-y-1.5'>
+      <dl className='grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5'>
         {term('sheet')}
         <dd className='flex min-w-0 items-center gap-2 overflow-hidden'>
           <LineSwatchView

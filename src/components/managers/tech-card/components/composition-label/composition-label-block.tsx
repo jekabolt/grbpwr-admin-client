@@ -219,7 +219,7 @@ function FieldRow({ label, children }: { label: string; children: ReactNode }) {
     <Row
       label={<RowLabel>{label}</RowLabel>}
       value={<span className='flex min-w-0 flex-1 flex-wrap items-center gap-1.5'>{children}</span>}
-      className='min-h-11 flex-col items-stretch gap-1.5 py-2 sm:grid sm:grid-cols-[120px_minmax(0,1fr)] sm:items-center [&>span:last-child]:shrink'
+      className='min-h-11 flex-col items-stretch gap-1.5 py-2 sm:grid sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:items-center [&>span:last-child]:shrink'
     />
   );
 }

@@ -970,7 +970,7 @@ function MaterialsBlock({
       <div className='overflow-x-auto pb-1'>
         <Tiles
           min={112}
-          className='max-sm:grid-flow-col max-sm:auto-cols-[112px] max-sm:[grid-template-columns:none]!'
+          className='max-sm:grid-flow-col max-sm:auto-cols-28 max-sm:[grid-template-columns:none]!'
         >
           {slots.map((slot) => {
             if (slot.state === 'material') return renderMaterial(slot.row);
@@ -1175,15 +1175,25 @@ function RndBlock({
         {rows.map((e) => (
           <div
             key={e.id}
-            className='grid grid-cols-[48px_minmax(0,1fr)_auto_auto_auto] items-baseline gap-3 border-b border-hairline py-1'
+            className='grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b border-hairline py-1 [overflow-wrap:anywhere] md:grid-cols-[3rem_minmax(0,1fr)_minmax(0,1fr)_auto_auto] md:gap-x-stack'
           >
-            <Text size='micro' variant='label' component='span' className='tabular-nums'>
+            <Text
+              size='micro'
+              variant='label'
+              component='span'
+              className='tabular-nums max-md:col-span-2'
+            >
               {ddmm(e.incurredAt)}
             </Text>
-            <Text size='micro' component='span' className='truncate'>
+            <Text size='micro' component='span' className='min-w-0 max-md:col-span-2'>
               {e.description || e.kind}
             </Text>
-            <Text size='micro' variant='label' component='span' className='uppercase'>
+            <Text
+              size='micro'
+              variant='label'
+              component='span'
+              className='uppercase max-md:col-span-2'
+            >
               {[e.kind, fittingName(e.fittingId)].filter(Boolean).join(' · ')}
             </Text>
             <Text size='micro' component='span' className='text-right tabular-nums'>
@@ -1213,7 +1223,6 @@ function RndBlock({
               </Button>
             ) : canWriteCosting ? (
               <Close
-                size='sm'
                 aria-label='delete'
                 onClick={() => setConfirmId(e.id ?? 0)}
                 onBlur={() => setConfirmId(0)}

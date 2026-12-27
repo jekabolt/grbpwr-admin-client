@@ -70,20 +70,26 @@ export function Swatch({
   title,
 }: {
   hex: string;
-  size?: number;
+  /** 'inline' follows the surrounding text and accepts slot width overrides. */
+  size?: number | 'inline';
   className?: string;
   title?: string;
 }): JSX.Element {
   const value = (hex ?? '').trim();
+  const side = size === 'inline' ? undefined : size;
   return (
     <span
       title={title}
       aria-hidden='true'
-      className={cn('block shrink-0 border border-textColor', className)}
+      className={cn(
+        'block shrink-0 border',
+        size === 'inline' ? 'inline-block size-3 border-borderColor' : 'border-textColor',
+        className,
+      )}
       style={
         value
-          ? { width: size, height: size, background: value }
-          : { width: size, height: size, ...PLACEHOLDER_SURFACE }
+          ? { width: side, height: side, background: value }
+          : { width: side, height: side, ...PLACEHOLDER_SURFACE }
       }
     />
   );

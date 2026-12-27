@@ -9,7 +9,6 @@
     "design/no-local-primitive": 1
   },
   "src/components/managers/accounting/components/kit.tsx": {
-    "design/no-arbitrary-px": 2,
     "design/no-hex-color": 5
   },
   "src/components/managers/accounting/reports/components/copy-table-button.tsx": {
@@ -64,10 +63,7 @@
     "design/no-local-primitive": 1
   },
   "src/components/managers/files/components/file-card-modal.tsx": {
-    "design/no-arbitrary-px": 2
-  },
-  "src/components/managers/files/components/gallery-states.tsx": {
-    "design/no-arbitrary-px": 2
+    "design/no-arbitrary-px": 1
   },
   "src/components/managers/files/components/project-sections.tsx": {
     "design/no-local-primitive": 2
@@ -133,13 +129,8 @@
   "src/components/managers/lekalo/cut-tool.tsx": {
     "design/no-hex-color": 6
   },
-  "src/components/managers/lekalo/finish-tool-picker.tsx": {
-    "design/no-arbitrary-px": 1
-  },
   "src/components/managers/lekalo/finishing-review.tsx": {
-    "design/no-arbitrary-px": 1,
-    "design/no-hex-color": 8,
-    "design/no-style-design": 1
+    "design/no-hex-color": 8
   },
   "src/components/managers/lekalo/fit-map-panel.tsx": {
     "design/no-local-primitive": 1
@@ -332,9 +323,7 @@
     "design/no-style-design": 1
   },
   "src/components/managers/tech-card/annotation/surface.tsx": {
-    "design/no-arbitrary-px": 1,
-    "design/no-radius-shadow": 1,
-    "design/no-style-design": 2
+    "design/no-radius-shadow": 1
   },
   "src/components/managers/tech-card/assembly-print/page.tsx": {
     "design/no-hex-color": 2
@@ -348,7 +337,7 @@
     "design/no-style-design": 2
   },
   "src/components/managers/tech-card/components/assembly-fullscreen.tsx": {
-    "design/no-arbitrary-px": 3,
+    "design/no-arbitrary-px": 1,
     "design/no-local-primitive": 1
   },
   "src/components/managers/tech-card/components/assembly-map/piece-map-shape.tsx": {
@@ -366,23 +355,10 @@
     "design/no-hex-color": 1
   },
   "src/components/managers/tech-card/components/composition-label/composition-label-block.tsx": {
-    "design/no-arbitrary-px": 1,
     "design/no-local-primitive": 1
-  },
-  "src/components/managers/tech-card/components/composition-label/fibre-editor.tsx": {
-    "design/no-arbitrary-px": 1
   },
   "src/components/managers/tech-card/components/construction-audit.tsx": {
     "design/no-local-primitive": 1
-  },
-  "src/components/managers/tech-card/components/cost-estimate-field.tsx": {
-    "design/no-arbitrary-px": 1
-  },
-  "src/components/managers/tech-card/components/costing-field.tsx": {
-    "design/no-arbitrary-px": 3
-  },
-  "src/components/managers/tech-card/components/costing-vocab.tsx": {
-    "design/no-arbitrary-px": 1
   },
   "src/components/managers/tech-card/components/design/artifacts-panel.tsx": {
     "design/no-local-primitive": 1
@@ -391,34 +367,21 @@
     "design/no-hex-color": 12,
     "design/no-style-design": 1
   },
-  "src/components/managers/tech-card/components/design/callout-purpose-fields.tsx": {
-    "design/no-arbitrary-px": 1
-  },
   "src/components/managers/tech-card/components/design/callouts-panel.tsx": {
     "design/no-local-primitive": 1
   },
   "src/components/managers/tech-card/components/design/colourway-strip.tsx": {
-    "design/no-arbitrary-px": 1,
     "design/no-hex-color": 1,
     "design/no-style-design": 1
   },
   "src/components/managers/tech-card/components/design/core/drafted-field.tsx": {
     "design/no-local-primitive": 1
   },
-  "src/components/managers/tech-card/components/design/create-quiz.tsx": {
-    "design/no-arbitrary-px": 1
-  },
   "src/components/managers/tech-card/components/design/garment-pictograms.tsx": {
     "design/no-style-design": 1
   },
-  "src/components/managers/tech-card/components/design/generation/generation-history.tsx": {
-    "design/no-arbitrary-px": 2
-  },
   "src/components/managers/tech-card/components/design/generation/run-panel.tsx": {
     "design/no-local-primitive": 3
-  },
-  "src/components/managers/tech-card/components/design/head/construction-draft.tsx": {
-    "design/no-arbitrary-px": 1
   },
   "src/components/managers/tech-card/components/design/head/mood-organs.tsx": {
     "design/no-local-primitive": 1
@@ -429,9 +392,6 @@
   "src/components/managers/tech-card/components/design/modals/vector-modal.tsx": {
     "design/no-hex-color": 11,
     "design/no-style-design": 3
-  },
-  "src/components/managers/tech-card/components/design/mood-quiz.tsx": {
-    "design/no-arbitrary-px": 2
   },
   "src/components/managers/tech-card/components/design/paint/parts-canvas.tsx": {
     "design/no-hex-color": 2
@@ -448,9 +408,6 @@
   },
   "src/components/managers/tech-card/components/design/playground/fields/fold-section.tsx": {
     "design/no-local-primitive": 1
-  },
-  "src/components/managers/tech-card/components/design/playground/fields/slider.tsx": {
-    "design/no-arbitrary-px": 3
   },
   "src/components/managers/tech-card/components/design/playground/mask/mask-editor.tsx": {
     "design/no-hex-color": 1,
@@ -492,20 +449,11 @@
   "src/components/managers/tech-card/components/nesting/dxf-geometry.tsx": {
     "design/no-hex-color": 4
   },
-  "src/components/managers/tech-card/components/nesting/dxf-piece-breakdown.tsx": {
-    "design/no-arbitrary-px": 1
-  },
   "src/components/managers/tech-card/components/nesting/layout-editor.tsx": {
     "design/no-hex-color": 7
   },
-  "src/components/managers/tech-card/components/nesting/marker-length-breakdown.tsx": {
-    "design/no-arbitrary-px": 1
-  },
   "src/components/managers/tech-card/components/nesting/markers-section.tsx": {
     "design/no-local-primitive": 1
-  },
-  "src/components/managers/tech-card/components/nesting/nesting-modal.tsx": {
-    "design/no-arbitrary-px": 1
   },
   "src/components/managers/tech-card/components/nesting/piece-sheet.tsx": {
     "design/no-hex-color": 9
@@ -527,9 +475,6 @@
   "src/components/managers/tech-card/components/pattern-import/autopilot/view.tsx": {
     "design/no-local-primitive": 2
   },
-  "src/components/managers/tech-card/components/pattern-import/import-wizard.tsx": {
-    "design/no-arbitrary-px": 1
-  },
   "src/components/managers/tech-card/components/pattern-import/line-swatch.tsx": {
     "design/no-hex-color": 1
   },
@@ -543,7 +488,6 @@
     "design/no-hex-color": 2
   },
   "src/components/managers/tech-card/components/pattern-import/steps/files-clean.tsx": {
-    "design/no-arbitrary-px": 2,
     "design/no-local-primitive": 1
   },
   "src/components/managers/tech-card/components/pattern-import/steps/scale.tsx": {
@@ -553,7 +497,6 @@
     "design/no-hex-color": 1
   },
   "src/components/managers/tech-card/components/pattern-import/steps/sizes.tsx": {
-    "design/no-arbitrary-px": 1,
     "design/no-hex-color": 3
   },
   "src/components/managers/tech-card/components/pattern-import/ui-bits.tsx": {
@@ -573,11 +516,9 @@
     "design/no-hex-color": 2
   },
   "src/components/managers/tech-card/components/sample-quiz.tsx": {
-    "design/no-arbitrary-px": 1,
     "design/no-hex-color": 1
   },
   "src/components/managers/tech-card/components/sample-screen.tsx": {
-    "design/no-arbitrary-px": 2,
     "design/no-local-primitive": 3
   },
   "src/components/managers/tech-card/components/samples-tab.tsx": {

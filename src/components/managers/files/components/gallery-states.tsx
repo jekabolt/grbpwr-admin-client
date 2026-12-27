@@ -67,9 +67,9 @@ export function GallerySkeleton({ count = 12 }: { count?: number }) {
           <div className='flex flex-col gap-1 border-t border-hairline px-1.5 py-1'>
             <span
               style={{ background: HATCH, width: `${58 + (i % 4) * 10}%` }}
-              className='block h-[11px]'
+              className='block h-3'
             />
-            <span style={{ background: HATCH }} className='block h-[11px] w-[34%]' />
+            <span style={{ background: HATCH }} className='block h-3 w-[34%]' />
           </div>
         </div>
       ))}
