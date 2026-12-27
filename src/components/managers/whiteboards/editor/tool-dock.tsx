@@ -17,7 +17,6 @@ import {
   initials,
 } from 'ui';
 import {
-  stampPaints,
   colors,
   connectorTools,
   highlighterPaints,
@@ -29,6 +28,8 @@ import {
 } from '../model/objects';
 import { ColorPicker, customPaint, PaintChoice, PAINT_BUTTON } from './color-picker';
 import { TapePattern } from '../objects/drawing';
+import { faces, signs, type MonsterStamp } from '../model/stamps';
+import { MonsterStampArt } from '../objects/monster-stamp';
 import { shapeNames, ShapeIcon } from '../objects/shape';
 import type { Tool } from './use-camera';
 
@@ -115,7 +116,6 @@ const FLOWCHART: Shape[] = [
   'Or',
   'Summing junction',
 ];
-// Stamp grid; '@' is the author's initials.
 export type StampPanel = 'stamps' | 'emoji' | null;
 const EMOJI = [
   '👍',
@@ -143,17 +143,14 @@ const EMOJI = [
   '💯',
   '🚀',
 ];
-const STAMPS = ['👍', '+1', '⭐', '❓', '👎', '•', '@', '❤️'];
-const STAMP_NAMES: Record<string, string> = {
-  '👍': 'Thumbs up',
-  '+1': 'Plus one',
-  '⭐': 'Star',
-  '❓': 'Question',
-  '👎': 'Thumbs down',
-  '•': 'Dot',
-  '@': 'Profile',
-  '❤️': 'Heart',
-};
+function stampTile(selected: boolean) {
+  return cn(
+    'ui-menu-row flex size-11 items-center justify-center bg-bgColor text-stat',
+    selected
+      ? 'border-2 border-highlightColor'
+      : 'border border-borderColor hover:border-labelColor',
+  );
+}
 
 const BAR = 'flex items-center gap-1 border border-borderColor bg-bgColor p-1';
 const TRAY = cn(
@@ -308,31 +305,6 @@ function ShapeLibrary({ pick }: { pick: (tool: Tool, shape?: Shape) => void }) {
   );
 }
 
-function StampFace({ stamp }: { stamp: string }) {
-  if (stamp === '+1')
-    return (
-      <span className='font-bold' style={{ color: stampPaints.plus }}>
-        +1
-      </span>
-    );
-  if (stamp === '•')
-    return (
-      <svg aria-hidden width='20' height='20'>
-        <circle cx='10' cy='10' r='8' fill={stampPaints.dot} />
-      </svg>
-    );
-  if (stamp.startsWith('@'))
-    return (
-      <span
-        className='px-1 text-small font-bold text-bgColor'
-        style={{ backgroundColor: stampPaints.profile }}
-      >
-        {stamp.slice(1)}
-      </span>
-    );
-  return <>{stamp}</>;
-}
-
 function StampGrid({
   author,
   stamp,
@@ -344,37 +316,40 @@ function StampGrid({
   pick: (stamp: string) => void;
   emoji: () => void;
 }) {
-  // A board opened without a known author still gets a face on its profile stamp.
   const profile = `@${initials(author) || '?'}`;
-  return (
-    <div role='menu' aria-label='Stamps' className='grid grid-cols-3 gap-1'>
-      {STAMPS.map((s) => {
-        const value = s === '@' ? profile : s;
-        return (
-          <Button
-            key={s}
-            role='menuitem'
-            aria-label={STAMP_NAMES[s]}
-            aria-pressed={stamp === value}
-            onClick={() => pick(value)}
-            variant={stamp === value ? 'main' : 'secondary'}
-            size='sm'
-            className='flex size-11 items-center justify-center p-0 text-stat'
-          >
-            <StampFace stamp={value} />
-          </Button>
-        );
-      })}
+  function tile(face: MonsterStamp) {
+    const value = face.id === 'profile' ? `profile:${profile}` : face.id;
+    return (
       <Button
+        key={face.id}
         role='menuitem'
-        aria-label='Emoji stamps'
-        onClick={emoji}
-        variant='secondary'
-        size='sm'
-        className='flex size-11 items-center justify-center p-0 text-stat'
+        aria-label={'label' in face ? face.label : `${face.id} monster`}
+        aria-pressed={stamp === value}
+        onClick={() => pick(value)}
+        variant='surface'
+        size={null}
+        className={stampTile(stamp === value)}
       >
-        😀
+        <MonsterStampArt stamp={face} size={36} text={profile} />
       </Button>
+    );
+  }
+  return (
+    <div role='menu' aria-label='Stamps' className='flex flex-wrap gap-1 sm:gap-3'>
+      <div className='grid grid-cols-3 gap-1'>{faces.map(tile)}</div>
+      <div className='grid grid-cols-3 gap-1'>
+        {signs.map(tile)}
+        <Button
+          role='menuitem'
+          aria-label='Emoji stamps'
+          onClick={emoji}
+          variant='surface'
+          size={null}
+          className={stampTile(false)}
+        >
+          <Glyph name='more' />
+        </Button>
+      </div>
     </div>
   );
 }
@@ -749,9 +724,9 @@ export function ToolDock({
                   key={emoji}
                   aria-label={emoji}
                   aria-pressed={style.stamp === emoji}
-                  variant={style.stamp === emoji ? 'main' : 'secondary'}
-                  size='sm'
-                  className='flex size-11 items-center justify-center p-0 text-stat'
+                  variant='surface'
+                  size={null}
+                  className={stampTile(style.stamp === emoji)}
                   onClick={() => pickStamp(emoji)}
                 >
                   {emoji}

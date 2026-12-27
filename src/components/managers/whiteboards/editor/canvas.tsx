@@ -75,6 +75,8 @@ import {
 } from '../model/table';
 import { tableFor } from '../objects/table/defaults';
 import { ObjectView, turn } from '../objects/board-object';
+import { StampBurst } from '../objects/stamp';
+import { stampContent } from '../model/stamps';
 import { BoardZoom } from '../objects/section';
 import { SectionTitleEditor } from './section-title';
 import { textSizes, toggleMark } from '../model/text';
@@ -260,7 +262,7 @@ export function Canvas({
   const cropping = active?.kind === 'image' ? active : undefined;
   const startEditing = (id: string) => {
     const kind = doc.current.current.find((o) => o.id === id)?.kind;
-    if (kind === 'link') return;
+    if (kind === 'link' || kind === 'stamp') return;
     setEditing(id);
   };
   // Where the double-click that opened a table landed, and which of its cells are chosen.
@@ -350,7 +352,7 @@ export function Canvas({
     sticky: 'Blue',
     shape: 'Rectangle',
     shapeFill: boardPaints.White,
-    stamp: '👍',
+    stamp: 'thumbs-up',
   });
   const setDock = (patch: Partial<DockStyle>) => setDockState((d) => ({ ...d, ...patch }));
   const shapeChoice = dock.shape;
@@ -381,9 +383,9 @@ export function Canvas({
       item.shape = shape;
       if (dock.shapeFill !== boardPaints.White) item.fill = dock.shapeFill;
     }
-    if (kind === 'stamp') item.text = stamp;
+    if (kind === 'stamp') Object.assign(item, stampContent(stamp));
     if (cam.tool === 'ellipse') item.shape = 'Ellipse';
-    if (centered) {
+    if (centered || kind === 'stamp') {
       item.x -= item.width / 2;
       item.y -= item.height / 2;
     }
@@ -1595,15 +1597,7 @@ export function Canvas({
                 pointerEvents='none'
               />
             )}
-            {burst && (
-              <text
-                x={burst.point.x}
-                y={burst.point.y}
-                className='pointer-events-none animate-bounce text-statBig'
-              >
-                {burst.emoji}
-              </text>
-            )}
+            {burst && <StampBurst {...burst.point} stamp={burst.emoji} />}
             {writable &&
               gridOrder.length >= 3 &&
               gridOrder.every((id) => selectedIds.has(id)) &&

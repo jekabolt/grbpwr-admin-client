@@ -4,6 +4,7 @@ import { build } from 'esbuild';
 const result = await build({
   stdin: {
     contents:
+      "export * from './src/components/managers/whiteboards/model/stamps';" +
       "export * from './src/components/managers/whiteboards/model/arrange'; export * from './src/components/managers/whiteboards/model/objects'; export * from './src/components/managers/whiteboards/api/whiteboardService'; export * from './src/components/managers/whiteboards/model/text'; export * from './src/lib/colour-hsv';",
     resolveDir: process.cwd(),
   },
@@ -14,6 +15,8 @@ const result = await build({
 });
 const {
   createObject,
+  monsterStamp,
+  stampContent,
   assignSections,
   duplicateItems,
   anchorAt,
@@ -68,6 +71,30 @@ await assert.rejects(() => service.SaveWhiteboardDocument(board.uuid, [], 0), /c
 assert.deepEqual((await service.GetWhiteboardDocument(board.uuid)).objects, objects);
 const other = await service.AddWhiteboard({ title: 'Another board' });
 assert.deepEqual(await service.GetWhiteboardDocument(other.uuid), { objects: [], revision: 0 });
+
+// An emoji and its mascot can coexist on the same board, including after reload.
+const reactions = [
+  'laugh', 'love', 'wink', 'surprise', 'skeptical', 'sleepy', 'sad', 'angry', 'dizzy',
+  'thumbs-up', 'thumbs-down', 'heart', 'broken-heart', 'question', 'plus-one', 'dot',
+];
+const legacy = ['👍', '👎', '❤️', '❓', '•', '+1', '@ST'];
+const stamps = [...reactions, ...legacy].map((choice, i) => ({
+  ...createObject('stamp', { x: 60 * i, y: 0 }, 'author'),
+  ...stampContent(choice),
+}));
+await service.SaveWhiteboardDocument(other.uuid, stamps, 0);
+const savedStamps = (await service.GetWhiteboardDocument(other.uuid)).objects;
+assert.deepEqual(savedStamps, stamps);
+for (const [i, id] of reactions.entries()) {
+  const stamp = monsterStamp(savedStamps[i].monsterStamp);
+  assert.equal(stamp.id, id);
+  if ('piece' in stamp) assert.ok(stamp.piece.cut && stamp.color);
+  assert.equal(stamp.emoji, savedStamps[i].text);
+}
+assert.deepEqual(savedStamps.slice(reactions.length).map((s) => s.text), legacy);
+assert.ok(savedStamps.slice(reactions.length).every((s) => !s.monsterStamp));
+assert.deepEqual(stampContent('profile:@ST'), { monsterStamp: 'profile', text: '@ST' });
+assert.equal(monsterStamp('unknown'), undefined);
 
 const section = createObject('section', { x: -20, y: -20 }, 'owner');
 const contained = assignSections([section, a, b], new Set([a.id, b.id]));
