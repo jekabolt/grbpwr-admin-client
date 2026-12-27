@@ -1,5 +1,7 @@
 import {
   useLayoutEffect,
+  useImperativeHandle,
+  type Ref,
   useRef,
   useState,
   type ChangeEvent,
@@ -8,11 +10,12 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
+import { useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import { cn } from 'lib/utility';
 import { Button, Textarea } from 'ui';
 import { Frame, type ViewProps } from '../frame';
 import type { Point } from '../../model/camera';
-import type { BoardObject, TableData } from '../../model/objects';
+import { boardPaints, type BoardObject, type TableData } from '../../model/objects';
 import {
   clearArea,
   cover,
@@ -34,11 +37,8 @@ import {
 } from '../../model/table';
 import { BoardMenu, type MenuEntry } from '../../editor/board-menu';
 
-// FigJam's table. On the board it is a grid of white cells with hairline rules and a rounded
-// outer edge. Double-click enters it: a click selects a cell (blue frame), Enter or typing
-// writes in it (Enter inside is a new line, Tab goes on), the blue pills above the column and
-// left of the row select the whole line and drag it elsewhere, the dots on the rules insert a
-// line there, a rule dragged resizes, and the right-click menu holds the line commands.
+// Double-click enters a table. Drag the selected row or column by its grip.
+// Table actions exposes the same line commands as the context menu on touch.
 
 type Cell = [number, number];
 type Lines = { axis: 'row' | 'col'; picked: number[] };
@@ -74,7 +74,7 @@ function Cells({
     sy = height / sum(table.heights);
   return (
     <div
-      className='grid h-full gap-px overflow-hidden rounded-[8px] border border-(--fj-line) bg-(--fj-line) text-[16px] leading-snug text-(--fj-ink)'
+      className='grid h-full gap-px overflow-hidden border border-borderColor bg-borderColor text-reading leading-snug text-textColor'
       style={{
         gridTemplateColumns: table.widths.map((w) => `${w * sx}px`).join(' '),
         gridTemplateRows: table.heights.map((h) => `${h * sy}px`).join(' '),
@@ -92,7 +92,7 @@ function Cells({
               style={{
                 gridRow: `${r + 1} / span ${span?.rows ?? 1}`,
                 gridColumn: `${c + 1} / span ${span?.cols ?? 1}`,
-                backgroundColor: table.fills?.[r]?.[c] || 'var(--fj-surface)',
+                backgroundColor: table.fills?.[r]?.[c] || boardPaints.White,
               }}
             >
               {hide && hide[0] === r && hide[1] === c ? '' : text}
@@ -124,7 +124,9 @@ export function TableEditor({
   save,
   close,
   report,
+  menuRef,
 }: {
+  menuRef?: Ref<(at: Point) => void>;
   item: BoardObject;
   zoom: number;
   /** Where the double-click that opened the table landed, in board units. */
@@ -142,7 +144,6 @@ export function TableEditor({
   const xs = edges(table.widths, sx),
     ys = edges(table.heights, sy);
   const u = 1 / zoom;
-  const margin = 72 * u;
   const cellAt = (p: Point): Cell => [
     Math.max(0, Math.min(rows - 1, ys.findIndex((y) => y > p.y - item.y) - 1)),
     Math.max(0, Math.min(cols - 1, xs.findIndex((x) => x > p.x - item.x) - 1)),
@@ -153,6 +154,8 @@ export function TableEditor({
   const [lines, setLines] = useState<Lines | null>(null);
   const [writing, setWriting] = useState(false);
   const [menu, setMenu] = useState<Point | null>(null);
+  useImperativeHandle(menuRef, () => setMenu, []);
+  const touch = useMediaQuery('(pointer: coarse)');
   const [hoverInsert, setHoverInsert] = useState<{ axis: 'row' | 'col'; at: number } | null>(null);
   const [drop, setDrop] = useState<{ axis: 'row' | 'col'; at: number; from: number } | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -442,6 +445,10 @@ export function TableEditor({
           { label: 'Clear cells', keys: '⌫', run: () => save(clearArea(table, area)) },
         ];
     return [
+      ...(!lines ? [{ label: 'Edit cell', run: () => setWriting(true) }, 'divider' as const] : []),
+      { label: 'Select row', run: () => pickLine('row', r, false, false) },
+      { label: 'Select column', run: () => pickLine('col', c, false, false) },
+      'divider',
       ...lineMenu,
       'divider',
       {
@@ -460,13 +467,17 @@ export function TableEditor({
     width: xs[a.right + 1] - xs[a.left],
     height: ys[a.bottom + 1] - ys[a.top],
   });
+  // The contextual menu handles insertion on touch. Keep one draggable grip per axis
+  // so adjacent small cells do not compete for the same tap at low zoom.
+  const grip = (touch ? 44 : 24) * u;
+  const rail = (touch ? -24 : RAIL) * u;
   const pill = (on: boolean) =>
     cn(
-      'absolute rounded-full transition-colors press:translate-y-0',
-      on ? 'bg-(--fj-select)' : 'bg-(--fj-select-soft) hover:bg-(--fj-select)',
+      'absolute flex items-center justify-center press:translate-y-0 press:bg-transparent',
+      on ? 'text-highlightColor' : 'text-labelColor hover:text-textColor',
     );
-  const pickedCols = lines?.axis === 'col' ? lines.picked : [c];
-  const pickedRows = lines?.axis === 'row' ? lines.picked : [r];
+  const pickedCols = !touch && lines?.axis === 'col' ? lines.picked : [c];
+  const pickedRows = !touch && lines?.axis === 'row' ? lines.picked : [r];
 
   return (
     <div
@@ -477,7 +488,7 @@ export function TableEditor({
       aria-colcount={cols}
       tabIndex={0}
       className='relative outline-none'
-      style={{ margin, width: item.width, height: item.height }}
+      style={{ width: item.width, height: item.height }}
       onKeyDown={key}
       onCopy={onCopy}
       onCut={onCopy}
@@ -527,8 +538,8 @@ export function TableEditor({
           key={i}
           aria-hidden
           className={cn(
-            'pointer-events-none absolute rounded-[2px] border-(--fj-select)',
-            !single || lines ? 'bg-(--fj-select)/8' : undefined,
+            'pointer-events-none absolute border-highlightColor',
+            !single || lines ? 'bg-highlightColor/8' : undefined,
           )}
           style={{ ...box(a), borderWidth: 2 * u }}
         />
@@ -548,7 +559,7 @@ export function TableEditor({
           }
           onChange={(e: ChangeEvent<HTMLTextAreaElement>) => writeCell(e.target.value, e.target)}
           onPointerDown={(e: PointerEvent) => e.stopPropagation()}
-          className='absolute min-h-0 resize-none rounded-none border-0 overflow-hidden bg-transparent px-4 py-3 text-[16px] leading-snug break-words whitespace-pre-wrap text-(--fj-ink) outline-none'
+          className='absolute min-h-0 resize-none rounded-none border-0 overflow-hidden bg-transparent px-4 py-3 text-reading leading-snug break-words whitespace-pre-wrap text-textColor outline-none'
           style={box({
             top: editing.row,
             left: editing.col,
@@ -580,23 +591,23 @@ export function TableEditor({
           onPointerUp={release}
         />
       ))}
-      {/* Pills: above each chosen column and left of each chosen row. */}
+      {/* Grips above each chosen column and left of each chosen row. */}
       {pickedCols.map((i) => (
         <Button
           key={`pc${i}`}
           aria-label={`Select column ${i + 1}`}
           className={cn(pill(lines?.axis === 'col'), 'cursor-grab')}
           style={{
-            left: (xs[i] + xs[i + 1]) / 2 - 12 * u,
-            top: RAIL * u - 4 * u,
-            width: 24 * u,
-            height: 8 * u,
+            left: (xs[i] + xs[i + 1]) / 2 - grip / 2,
+            top: rail - grip / 2,
+            width: grip,
+            height: grip,
           }}
           onPointerDown={(e: PointerEvent<HTMLElement>) => grab(e, 'move', 'col', i)}
           onPointerMove={drift}
           onPointerUp={release}
         >
-          {null}
+          <span className='bg-current' style={{ width: 20 * u, height: 6 * u }} />
         </Button>
       ))}
       {pickedRows.map((i) => (
@@ -605,61 +616,64 @@ export function TableEditor({
           aria-label={`Select row ${i + 1}`}
           className={cn(pill(lines?.axis === 'row'), 'cursor-grab')}
           style={{
-            top: (ys[i] + ys[i + 1]) / 2 - 12 * u,
-            left: RAIL * u - 4 * u,
-            height: 24 * u,
-            width: 8 * u,
+            top: (ys[i] + ys[i + 1]) / 2 - grip / 2,
+            left: rail - grip / 2,
+            height: grip,
+            width: grip,
           }}
           onPointerDown={(e: PointerEvent<HTMLElement>) => grab(e, 'move', 'row', i)}
           onPointerMove={drift}
           onPointerUp={release}
         >
-          {null}
+          <span className='bg-current' style={{ width: 6 * u, height: 20 * u }} />
         </Button>
       ))}
-      {/* Insert dots on the rules beside the chosen cell; hovered, a "+" and the line to come. */}
-      {[
-        ...[area.left, area.right + 1].map((at) => ({ axis: 'col' as const, at })),
-        ...[area.top, area.bottom + 1].map((at) => ({ axis: 'row' as const, at })),
-      ].map(({ axis, at: index }) => {
-        const hot = hoverInsert?.axis === axis && hoverInsert.at === index;
-        const pos =
-          axis === 'col' ? { left: xs[index], top: RAIL * u } : { top: ys[index], left: RAIL * u };
-        const size = (hot ? 18 : 7) * u;
-        return (
-          <Button
-            key={`${axis}${index}`}
-            aria-label={axis === 'col' ? `Add column at ${index + 1}` : `Add row at ${index + 1}`}
-            className={cn(
-              'absolute flex items-center justify-center rounded-full press:translate-y-0',
-              hot ? 'bg-(--fj-select)' : 'bg-(--fj-select-soft)',
-            )}
-            style={{
-              left: pos.left - size / 2,
-              top: pos.top - size / 2,
-              width: size,
-              height: size,
-            }}
-            onPointerEnter={() => setHoverInsert({ axis, at: index })}
-            onPointerLeave={() => setHoverInsert(null)}
-            onPointerDown={(e: PointerEvent) => e.stopPropagation()}
-            onClick={() => {
-              setHoverInsert(null);
-              insertLine(axis, index);
-            }}
-          >
-            {hot && (
-              <svg aria-hidden viewBox='0 0 10 10' width={10 * u} height={10 * u}>
-                <path d='M5 1v8M1 5h8' stroke='white' strokeWidth='1.5' />
-              </svg>
-            )}
-          </Button>
-        );
-      })}
+      {/* Insertion controls on the rules beside the chosen cell; hovered, a "+" and the line to come. */}
+      {!touch &&
+        [
+          ...[area.left, area.right + 1].map((at) => ({ axis: 'col' as const, at })),
+          ...[area.top, area.bottom + 1].map((at) => ({ axis: 'row' as const, at })),
+        ].map(({ axis, at: index }) => {
+          const hot = hoverInsert?.axis === axis && hoverInsert.at === index;
+          const pos =
+            axis === 'col'
+              ? { left: xs[index], top: RAIL * u }
+              : { top: ys[index], left: RAIL * u };
+          const size = 24 * u;
+          return (
+            <Button
+              key={`${axis}${index}`}
+              aria-label={axis === 'col' ? `Add column at ${index + 1}` : `Add row at ${index + 1}`}
+              className={cn(
+                'absolute flex items-center justify-center press:translate-y-0',
+                hot ? 'bg-textColor text-bgColor' : 'bg-bgColor text-textColor',
+              )}
+              style={{
+                left: pos.left - size / 2,
+                top: pos.top - size / 2,
+                width: size,
+                height: size,
+              }}
+              onPointerEnter={() => setHoverInsert({ axis, at: index })}
+              onPointerLeave={() => setHoverInsert(null)}
+              onPointerDown={(e: PointerEvent) => e.stopPropagation()}
+              onClick={() => {
+                setHoverInsert(null);
+                insertLine(axis, index);
+              }}
+            >
+              {
+                <svg aria-hidden viewBox='0 0 10 10' width={10 * u} height={10 * u}>
+                  <path d='M5 1v8M1 5h8' stroke='currentColor' strokeWidth='1.5' />
+                </svg>
+              }
+            </Button>
+          );
+        })}
       {hoverInsert && (
         <span
           aria-hidden
-          className='pointer-events-none absolute bg-(--fj-select)'
+          className='pointer-events-none absolute bg-highlightColor'
           style={
             hoverInsert.axis === 'col'
               ? { left: xs[hoverInsert.at] - u, top: 0, width: 2 * u, height: item.height }
@@ -670,7 +684,7 @@ export function TableEditor({
       {drop && (
         <span
           aria-hidden
-          className='pointer-events-none absolute bg-(--fj-select)'
+          className='pointer-events-none absolute bg-highlightColor'
           style={
             drop.axis === 'col'
               ? {
@@ -702,6 +716,3 @@ export function TableEditor({
     </div>
   );
 }
-
-/** How far the editor reaches past the table for its pills and dots, in board units. */
-export const tableChrome = (zoom: number) => 72 / zoom;

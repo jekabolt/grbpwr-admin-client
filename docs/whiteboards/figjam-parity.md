@@ -1,6 +1,6 @@
 # FigJam parity
 
-The target is a full visual and functional copy of FigJam's non-AI board editor, built frontend-first on the local board adapter. This file is the inventory and the check list. The whiteboard guide (`src/components/managers/whiteboards/CLAUDE.md`) links here instead of keeping its own inventory.
+The target is functional parity with FigJam's non-AI board editor, built frontend-first on the local board adapter. This file is the inventory and the check list. The whiteboard guide (`src/components/managers/whiteboards/CLAUDE.md`) links here instead of keeping its own inventory.
 
 - **Visual reference**: 101 FigJam screenshots and 11 paired `ours-*` screenshots, taken 21–22 Dec 2026 on a Free-plan board at 1245×808 CSS px, DPR 2. They are kept outside git in `~/Desktop/figjam-ref/` (owner's machine). `index.md` lists them; numbers below (`#26`) point there. Exact values were read from FigJam's Plugin API (`figma.*` in page JS) and computed CSS, not measured from pixels.
 - **Functional reference**: the FigJam help centre (https://help.figma.com/hc/categories/360002051633), about 25 articles, summarised in `~/Desktop/figjam-ref/docs-inventory.md`.
@@ -92,4 +92,4 @@ Canvas (full list in `tokens-canvas.md`): sticky palette above; shape, line and 
 
 ## 6. Decisions
 
-`DESIGN.md` forbids decorative radius and shadows outside the listed floating surfaces, and it closes the `ui` primitive list. FigJam's chrome is built from both: rounded pills, a rounded dock, a dark floating toolbar with elevation. A full visual copy therefore conflicts with the design law. Owner, 22 Dec 2026: FigJam wins inside the board editor (`whiteboards/figjam.css`, `DESIGN.md` → Whiteboard editor, a lint override for that folder). Spec and Pages come later as separate tasks; Pages waits for the document contract in 04.
+On 27 Dec 2026 the owner requested the application UI in Whiteboards. DESIGN.md governs all editor controls. Visual measurements above are historical references. Keep the document palette and interaction coverage.

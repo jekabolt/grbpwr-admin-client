@@ -10,7 +10,7 @@ function textHeight(item: BoardObject, width: number) {
   if (fontSize)
     Object.assign(probe.style, { fontSize: `${fontSize}px`, lineHeight: `${lineHeight}` });
   probe.textContent = item.text || ' ';
-  (document.querySelector('.figjam') ?? document.body).append(probe);
+  (document.querySelector('[data-whiteboard-editor]') ?? document.body).append(probe);
   const height = probe.scrollHeight;
   probe.remove();
   return height;

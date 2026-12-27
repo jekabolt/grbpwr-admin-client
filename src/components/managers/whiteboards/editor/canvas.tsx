@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useId,
   useMemo,
   useRef,
@@ -26,7 +27,7 @@ import {
   type Point,
   type Rect,
 } from '../model/camera';
-import { StampFace, ToolDock, type DockStyle } from './tool-dock';
+import { ToolDock, type DockStyle } from './tool-dock';
 import { InsertMenu } from './insert-menu';
 import { typing, useCamera } from './use-camera';
 import { ZoomControl } from './zoom-control';
@@ -60,7 +61,7 @@ import { BoardFind } from './find';
 import { BoardActions } from './actions';
 import { useShortcutsSheet } from './shortcuts';
 import { BoardTimer } from '../objects/timer';
-import { TableEditor, tableChrome } from '../objects/table';
+import { TableEditor } from '../objects/table';
 import {
   fillArea,
   sharedFill,
@@ -158,9 +159,8 @@ function sideOffset(item: BoardObject, side: Side) {
   return { x: item.x, y: item.y - dy };
 }
 
-/** FigJam's floating pill: the board runs edge to edge and the chrome sits on it. */
-export const PILL =
-  'pointer-events-auto flex h-12 items-center gap-3 rounded-(--fj-radius) bg-(--fj-surface) px-3 shadow-(--fj-elevation-200)';
+export const HEADER_BAR =
+  'pointer-events-auto flex items-center gap-2 border border-borderColor bg-bgColor p-1';
 
 export function Canvas({
   board,
@@ -261,6 +261,7 @@ export function Canvas({
   };
   // Where the double-click that opened a table landed, and which of its cells are chosen.
   const [tableEntry, setTableEntry] = useState<Point | undefined>();
+  const tableMenu = useRef<((at: Point) => void) | null>(null);
   const [tableArea, setTableArea] = useState<Area | null>(null);
   const sectionStart = useRef<Point | null>(null);
   const [sectionRect, setSectionRect] = useState<BoardObject | null>(null);
@@ -1183,6 +1184,14 @@ export function Canvas({
   const tableCells =
     tableItem?.table && cellArea
       ? {
+          edit:
+            active?.id !== tableItem.id
+              ? () => {
+                  setTableEntry(undefined);
+                  startEditing(tableItem.id);
+                }
+              : undefined,
+          menu: active?.id === tableItem.id ? (at: Point) => tableMenu.current?.(at) : undefined,
           fill: sharedFill(tableItem.table, cellArea),
           paint: (hex: string) => changeTable((t) => fillArea(t, cellArea, hex)),
           merge:
@@ -1192,8 +1201,28 @@ export function Canvas({
               : undefined,
         }
       : undefined;
+  // The height changes as editing commands wrap. Keep the selection controls between
+  // the top bars and dock even when an object lies against an edge or fills the view.
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const [barHeight, setBarHeight] = useState(54);
+  const selectionKey = selected.join();
+  useLayoutEffect(() => {
+    const bar = toolbarRef.current;
+    if (!bar) return;
+    const measure = () => setBarHeight(bar.offsetHeight);
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    measure();
+    return () => observer.disconnect();
+  }, [selectionKey, writable]);
+  const topLimit = cam.size.width < 1280 ? 134 : 70;
+  const bottomLimit = cam.size.height - (cam.size.width < 768 ? 118 : 70) - barHeight;
+  const top = frame ? worldToScreen(camera, frame).y : 0;
+  const above = top - 48 - barHeight;
+  const below = top + (frame?.height ?? 0) * camera.zoom + 48;
+  const preferBelow =
+    above < topLimit && (below <= bottomLimit || topLimit - above > below - bottomLimit);
   const toolbarAt = frame && {
-    // On compact canvases the two edge margins cannot fit side by side.
     x:
       cam.size.width < 768
         ? cam.size.width / 2
@@ -1201,9 +1230,7 @@ export function Canvas({
             Math.max(worldToScreen(camera, { x: frame.x + frame.width / 2, y: 0 }).x, 360),
             cam.size.width - 360,
           ),
-    ...(worldToScreen(camera, frame).y < 136
-      ? { y: worldToScreen(camera, { x: 0, y: frame.y + frame.height }).y + 40, below: true }
-      : { y: worldToScreen(camera, frame).y - 40, below: false }),
+    y: Math.max(topLimit, Math.min(preferBelow ? below : above, bottomLimit)),
   };
 
   // The readout follows the cursor; with the cursor off the canvas it shows the view's centre.
@@ -1216,7 +1243,7 @@ export function Canvas({
       ref={viewport}
       data-testid='whiteboard-canvas'
       className={cn(
-        'relative flex-1 touch-none select-none overflow-hidden bg-(--fj-canvas)',
+        'relative flex-1 touch-none select-none overflow-hidden bg-pageBg',
         cam.dragging ? 'cursor-grabbing' : cam.panning ? 'cursor-grab' : 'cursor-default',
       )}
       {...cam.handlers}
@@ -1535,7 +1562,7 @@ export function Canvas({
                 cx={keyboardPoint.x}
                 cy={keyboardPoint.y}
                 r={5 / camera.zoom}
-                className='fill-none stroke-(--fj-select)'
+                className='fill-none stroke-highlightColor'
                 pointerEvents='none'
               />
             )}
@@ -1562,7 +1589,7 @@ export function Canvas({
                     data-grid-item={o.id}
                     aria-label='Grid position'
                     className={
-                      gridSelection.includes(o.id) ? 'fill-textColor' : 'fill-(--fj-select)'
+                      gridSelection.includes(o.id) ? 'fill-textColor' : 'fill-highlightColor'
                     }
                     onPointerDown={(e) => {
                       e.stopPropagation();
@@ -1603,13 +1630,13 @@ export function Canvas({
                 y={sectionRect.y}
                 width={sectionRect.width}
                 height={sectionRect.height}
-                className='fill-none stroke-(--fj-select)'
+                className='fill-none stroke-highlightColor'
               />
             )}
             {gesture.box && (
               <rect
                 {...gesture.box}
-                className='fill-none stroke-(--fj-select)'
+                className='fill-none stroke-highlightColor'
                 strokeDasharray='4 3'
                 vectorEffect='non-scaling-stroke'
               />
@@ -1624,14 +1651,14 @@ export function Canvas({
                   width={o.width}
                   height={o.height}
                   transform={turn(o)}
-                  className='pointer-events-none fill-none stroke-(--fj-select-soft)'
+                  className='pointer-events-none fill-none stroke-highlightColor/50'
                   vectorEffect='non-scaling-stroke'
                 />
               ))}
             {frame && selection.length > 1 && (
               <rect
                 {...frame}
-                className='pointer-events-none fill-none stroke-(--fj-select)'
+                className='pointer-events-none fill-none stroke-highlightColor'
                 vectorEffect='non-scaling-stroke'
               />
             )}
@@ -1699,9 +1726,8 @@ export function Canvas({
                     }
                     width={8 / camera.zoom}
                     height={8 / camera.zoom}
-                    rx={1.5 / camera.zoom}
                     className={cn(
-                      'fill-(--fj-surface) stroke-(--fj-select)',
+                      'fill-bgColor stroke-highlightColor',
                       corner === 'nw' || corner === 'se'
                         ? 'cursor-nwse-resize'
                         : 'cursor-nesw-resize',
@@ -1716,8 +1742,7 @@ export function Canvas({
               !single.locked &&
               (single.kind === 'sticky' || single.kind === 'shape') &&
               (['up', 'right', 'down', 'left'] as const).map((side) => {
-                // FigJam's quick-create dot: a small soft dot that grows into a "+" on hover,
-                // beside the board-aligned box even when the shape is turned.
+                // Keep the tap target constant in screen space while the board zooms.
                 const box = outline(single);
                 const cx =
                   box.x +
@@ -1734,24 +1759,39 @@ export function Canvas({
                     role='button'
                     aria-label={`Add ${single.kind} ${side === 'up' ? 'above' : side === 'down' ? 'below' : `to the ${side}`}`}
                     className='group cursor-pointer'
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setEditing(null);
+                      quickCreate(single, false, side);
+                    }}
                     onPointerDown={(e) => {
                       e.stopPropagation();
                       setEditing(null);
                       quickCreate(single, false, side);
                     }}
                   >
-                    <circle cx={cx} cy={cy} r={12 * u} className='fill-transparent' />
-                    <circle
-                      cx={cx}
-                      cy={cy}
-                      r={5 * u}
-                      className='fill-(--fj-select-soft) group-hover:opacity-0'
+                    <rect
+                      x={cx - 22 * u}
+                      y={cy - 22 * u}
+                      width={44 * u}
+                      height={44 * u}
+                      className='fill-transparent'
                     />
-                    <g className='opacity-0 group-hover:opacity-100'>
-                      <circle cx={cx} cy={cy} r={12 * u} className='fill-(--fj-select)' />
+                    <g>
+                      <rect
+                        x={cx - 10 * u}
+                        y={cy - 10 * u}
+                        width={20 * u}
+                        height={20 * u}
+                        className='fill-bgColor stroke-textColor group-hover:fill-textColor group-focus:fill-textColor'
+                        vectorEffect='non-scaling-stroke'
+                      />
                       <path
                         d={`M${cx - 5 * u} ${cy}h${10 * u}M${cx} ${cy - 5 * u}v${10 * u}`}
-                        className='stroke-(--fj-surface)'
+                        className='stroke-textColor group-hover:stroke-bgColor group-focus:stroke-bgColor'
                         strokeWidth={1.5 * u}
                       />
                     </g>
@@ -1764,41 +1804,6 @@ export function Canvas({
                   close={() => setEditing(null)}
                   data={active.timer}
                   save={(timer) => changeSelected({ timer })}
-                />
-              </foreignObject>
-            )}
-            {active?.kind === 'table' && active.table && (
-              // Wider than the table by the editor's reach, so its pills and dots are not clipped.
-              <foreignObject
-                x={active.x - tableChrome(camera.zoom)}
-                y={active.y - tableChrome(camera.zoom)}
-                width={active.width + 2 * tableChrome(camera.zoom)}
-                height={active.height + 2 * tableChrome(camera.zoom)}
-              >
-                <TableEditor
-                  key={active.id}
-                  item={active}
-                  zoom={camera.zoom}
-                  at={tableEntry}
-                  report={setTableArea}
-                  close={() => setEditing(null)}
-                  save={(table) =>
-                    doc.commit(
-                      doc.current.current.map((o) =>
-                        o.id === active.id && o.table
-                          ? {
-                              ...o,
-                              table,
-                              // Keep any scale the frame was given: a line resized in the
-                              // editor grows the table by that much on the board.
-                              width: (o.width * tableSize(table).width) / tableSize(o.table).width,
-                              height:
-                                (o.height * tableSize(table).height) / tableSize(o.table).height,
-                            }
-                          : o,
-                      ),
-                    )
-                  }
                 />
               </foreignObject>
             )}
@@ -1854,14 +1859,53 @@ export function Canvas({
         </BoardZoom.Provider>
       </svg>
 
+      {/* A positioned HTML grid inside a transformed SVG foreignObject paints at the wrong
+          origin in WebKit. Give the editor the same camera as the SVG in screen space. */}
+      {active?.kind === 'table' && active.table && (
+        <div
+          className='absolute left-0 top-0 origin-top-left'
+          style={{
+            transform: `translate(${worldToScreen(camera, active).x}px, ${worldToScreen(camera, active).y}px) scale(${camera.zoom})`,
+          }}
+        >
+          <TableEditor
+            key={active.id}
+            item={active}
+            zoom={camera.zoom}
+            at={tableEntry}
+            report={setTableArea}
+            menuRef={tableMenu}
+            close={() => setEditing(null)}
+            save={(table) =>
+              doc.commit(
+                doc.current.current.map((o) =>
+                  o.id === active.id && o.table
+                    ? {
+                        ...o,
+                        table,
+                        // Keep any scale the frame was given: a line resized in the
+                        // editor grows the table by that much on the board.
+                        width: (o.width * tableSize(table).width) / tableSize(o.table).width,
+                        height: (o.height * tableSize(table).height) / tableSize(o.table).height,
+                      }
+                    : o,
+                ),
+              )
+            }
+          />
+        </div>
+      )}
       <div
         data-testid='whiteboard-readout'
-        className='pointer-events-none absolute bottom-4 left-4 rounded-(--fj-radius-small) bg-(--fj-surface) px-1.5 py-0.5 text-nano text-(--fj-ink-muted) shadow-(--fj-elevation-200)'
+        className='pointer-events-none absolute bottom-2 left-2 max-lg:hidden border border-borderColor bg-bgColor px-1.5 py-0.5 text-nano text-labelColor'
       >
         x {Math.round(at.x)} · y {Math.round(at.y)}
       </div>
 
-      <div className={cn(PILL, 'absolute top-3 left-3')} onPointerDown={(e) => e.stopPropagation()}>
+      <div
+        className={cn(HEADER_BAR, 'absolute top-2 left-2 max-md:right-30')}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
         <Button
           title='Main menu'
           aria-label='Main menu'
@@ -1875,10 +1919,9 @@ export function Canvas({
                 : { at: { x: box.left - 4, y: box.bottom + 8 }, world: viewCenter(), kind: 'main' },
             );
           }}
-          className={cn(
-            'ui-hit flex h-8 items-center gap-1 rounded-(--fj-radius-small) px-1.5 text-(--fj-ink) hover:bg-(--fj-hover) press:translate-y-0',
-            boardMenu?.kind === 'main' && 'bg-(--fj-accent-soft)',
-          )}
+          variant={boardMenu?.kind === 'main' ? 'main' : 'secondary'}
+          size='sm'
+          className='flex shrink-0 items-center gap-1 px-1.5'
         >
           <svg
             aria-hidden
@@ -1889,10 +1932,7 @@ export function Canvas({
             stroke='currentColor'
             strokeWidth='1.5'
           >
-            <rect x='3' y='3' width='6' height='6' rx='1.5' />
-            <rect x='11' y='3' width='6' height='6' rx='3' />
-            <rect x='3' y='11' width='6' height='6' rx='3' />
-            <rect x='11' y='11' width='6' height='6' rx='1.5' />
+            <path d='M2 4h16M2 10h16M2 16h16' />
           </svg>
           <svg aria-hidden width='8' height='8' viewBox='0 0 8 8' fill='none' stroke='currentColor'>
             <path d='M1.5 3 4 5.5 6.5 3' />
@@ -1925,18 +1965,16 @@ export function Canvas({
       )}
       {writable && selection.length > 0 && toolbarAt && (
         <div
-          key={selected.join()}
-          className={cn(
-            'absolute w-max max-w-[calc(100%-1rem)] -translate-x-1/2',
-            !toolbarAt.below && '-translate-y-full',
-          )}
+          key={selectionKey}
+          ref={toolbarRef}
+          className='absolute w-max max-w-[calc(100%-1rem)] -translate-x-1/2'
           style={{ left: toolbarAt.x, top: toolbarAt.y }}
           onPointerDown={(e) => e.stopPropagation()}
         >
           <ContextToolbar
             items={selection.filter((o) => !o.locked)}
             single={single?.locked && single.kind !== 'section' ? undefined : single}
-            below={toolbarAt.below || toolbarAt.y < 320}
+            below={toolbarAt.y + barHeight / 2 < cam.size.height / 2}
             change={(kinds, patch, gesture) =>
               doc.commit(
                 doc.current.current.map((o) =>
@@ -2009,74 +2047,80 @@ export function Canvas({
           }}
         />
       )}
-      {stickerLibrary && writable && (
-        <div
-          role='dialog'
-          aria-label='Sticker library'
-          className='absolute bottom-18 left-1/2 grid -translate-x-1/2 grid-cols-6 gap-1 rounded-(--fj-radius) bg-(--fj-surface) p-2 shadow-(--fj-elevation-400)'
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === 'Escape') setStickerLibrary(false);
-          }}
-        >
-          {[
-            '👍',
-            '👎',
-            '❤️',
-            '⭐',
-            '✅',
-            '❓',
-            '🎯',
-            '💡',
-            '🎉',
-            '🔍',
-            '🚩',
-            '📌',
-            '💬',
-            '🔥',
-            '👀',
-            '😂',
-            '😍',
-            '🤔',
-            '😮',
-            '😢',
-            '🙌',
-            '👏',
-            '💯',
-            '🚀',
-          ].map((emoji, i) => (
-            <Button
-              autoFocus={i === 0}
-              key={emoji}
-              aria-label={emoji}
-              className='flex size-10 items-center justify-center rounded-(--fj-radius-small) text-[24px] hover:bg-(--fj-hover)'
-              onClick={() => {
-                setStamp(emoji);
-                cam.setTool('stamp');
-                setStickerLibrary(false);
-              }}
-            >
-              <StampFace stamp={emoji} />
-            </Button>
-          ))}
-        </div>
-      )}
       <ToolDock
         writable={writable}
         tool={cam.tool}
         onTool={(t) => {
+          setStickerLibrary(false);
+          setActions(false);
           cam.setTool(t);
           viewport.current?.focus();
         }}
         style={dock}
         setStyle={setDock}
         author={author}
-        onActions={() => setActions((open) => !open)}
+        onActions={() => {
+          setStickerLibrary(false);
+          setActions((open) => !open);
+        }}
         actionsOpen={actions && writable}
         onEmoji={() => setStickerLibrary(true)}
         above={
-          actions &&
-          writable && (
+          (stickerLibrary && writable && (
+            <div
+              role='dialog'
+              aria-label='Sticker library'
+              className='absolute bottom-full left-1/2 z-10 mb-2 grid max-h-[45dvh] w-max -translate-x-1/2 grid-cols-6 gap-1 overflow-y-auto overscroll-contain border border-textColor bg-bgColor p-1'
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Escape') setStickerLibrary(false);
+              }}
+            >
+              {[
+                '👍',
+                '👎',
+                '❤️',
+                '⭐',
+                '✅',
+                '❓',
+                '🎯',
+                '💡',
+                '🎉',
+                '🔍',
+                '🚩',
+                '📌',
+                '💬',
+                '🔥',
+                '👀',
+                '😂',
+                '😍',
+                '🤔',
+                '😮',
+                '😢',
+                '🙌',
+                '👏',
+                '💯',
+                '🚀',
+              ].map((emoji, i) => (
+                <Button
+                  autoFocus={i === 0}
+                  key={emoji}
+                  aria-label={emoji}
+                  variant='secondary'
+                  size='sm'
+                  className='flex size-11 items-center justify-center p-0 text-stat'
+                  onClick={() => {
+                    setStamp(emoji);
+                    cam.setTool('stamp');
+                    setStickerLibrary(false);
+                  }}
+                >
+                  {emoji}
+                </Button>
+              ))}
+            </div>
+          )) ||
+          (actions && writable && (
             <BoardActions
               commands={paletteCommands()}
               close={() => setActions(false)}
@@ -2100,7 +2144,7 @@ export function Canvas({
                 if (shape) setShapeChoice(shape);
               }}
             />
-          )
+          ))
         }
       >
         <InsertMenu
@@ -2163,12 +2207,12 @@ function TableGhost({
   ].join('');
   return (
     <g pointerEvents='none'>
-      <rect {...rect} rx={8} className='fill-(--fj-line) opacity-80' />
-      <path d={rules} className='stroke-(--fj-surface)' vectorEffect='non-scaling-stroke' />
+      <rect {...rect} className='fill-borderColor opacity-80' />
+      <path d={rules} className='stroke-bgColor' vectorEffect='non-scaling-stroke' />
       {hint && (
         <g transform={`translate(${rect.x} ${rect.y + rect.height + 8 / zoom}) scale(${1 / zoom})`}>
-          <rect width={168} height={22} rx={4} className='fill-(--fj-line)' />
-          <text x={84} y={15} textAnchor='middle' className='fill-(--fj-ink) text-[12px]'>
+          <rect width={168} height={22} className='fill-borderColor' />
+          <text x={84} y={15} textAnchor='middle' className='fill-textColor text-small'>
             Click and drag to set size
           </text>
         </g>

@@ -8,14 +8,7 @@ import {
 } from 'react';
 import { cn } from 'lib/utility';
 import { Button, Input } from 'ui';
-import {
-  boardPaints,
-  colors,
-  shapes,
-  type BoardObject,
-  type ObjectKind,
-  type Shape,
-} from '../model/objects';
+import { boardPaints, colors, shapes, type BoardObject, type ObjectKind } from '../model/objects';
 import type { Arrangement } from '../model/arrange';
 import { BoardMenu } from './board-menu';
 import {
@@ -29,7 +22,7 @@ import {
   zoomImage,
   type Ratio,
 } from '../model/image';
-import { shapePaths } from '../objects/shape';
+import { ShapeIcon } from '../objects/shape';
 import { sectionColors } from '../objects/section';
 import {
   bulleted,
@@ -41,16 +34,14 @@ import {
   toggleAll,
   toggleBullets,
 } from '../model/text';
-import { ColorPicker, type SavePaint } from './color-picker';
+import { PaintChoice, Swatches } from './color-picker';
 import { fittedHeight, withFontSize } from './text-fit';
 
-// FigJam's dark toolbar over the selection: one row of controls, each opening its own panel on
-// the side away from the selection. Only the controls that apply to the selected kinds show.
-
-const BUTTON =
-  'ui-hit flex h-8 min-w-8 items-center justify-center gap-1 rounded-(--fj-radius-small) px-1.5 text-small text-(--fj-surface) hover:bg-(--fj-dark-hover) press:bg-(--fj-dark-hover) press:text-(--fj-surface) disabled:opacity-40';
+const BUTTON = 'flex min-h-8 min-w-8 items-center justify-center gap-1 px-1.5';
+const BAR =
+  'relative flex max-w-[min(44rem,100%)] flex-wrap items-center justify-center gap-1 border border-borderColor bg-bgColor p-1';
 const PANEL =
-  'absolute left-1/2 z-10 max-h-[45dvh] w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 overflow-auto overscroll-contain rounded-(--fj-radius) bg-(--fj-dark) p-2 shadow-(--fj-elevation-dark)';
+  'absolute left-1/2 z-10 max-h-[45dvh] w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 overflow-auto overscroll-contain border border-textColor bg-bgColor p-2';
 
 type Panel =
   | 'shape'
@@ -149,88 +140,10 @@ const ALIGN_KEYS = ['⌥A', '⌥H', '⌥D', '⌥W', '⌥V', '⌥S'];
 function Dot({ color }: { color: string | undefined }) {
   return (
     <span
-      className='size-4 rounded-full border border-(--fj-dark-line)'
-      // Mixed values show an empty ring.
-      style={{ backgroundColor: color ?? 'transparent' }}
+      className='size-4 border border-borderColor'
+      // Mixed values show an empty square.
+      style={{ backgroundColor: color }}
     />
-  );
-}
-
-function ShapeIcon({ shape, size = 16 }: { shape: Shape; size?: number }) {
-  return (
-    <svg aria-hidden width={size} height={size} viewBox='-4 -4 108 108' fill='none'>
-      <path
-        d={shapePaths[shape]}
-        stroke='currentColor'
-        strokeWidth='1.5'
-        vectorEffect='non-scaling-stroke'
-      />
-    </svg>
-  );
-}
-
-function Swatches({
-  paints,
-  value,
-  columns,
-  pick,
-  children,
-}: {
-  paints: [string, string][];
-  value: string | undefined;
-  columns: number;
-  pick: (name: string, hex: string) => void;
-  children?: ReactNode;
-}) {
-  return (
-    <div
-      className='grid gap-1 [@media(pointer:coarse)]:max-md:!grid-cols-5'
-      style={{ gridTemplateColumns: `repeat(${columns}, max-content)` }}
-    >
-      {paints.map(([name, hex]) => (
-        <Button
-          key={name}
-          title={name}
-          aria-label={name}
-          aria-pressed={value?.toLowerCase() === hex}
-          onClick={() => pick(name, hex)}
-          className='ui-hit size-7 rounded-full border border-(--fj-dark-line) outline-offset-2 aria-pressed:outline-2 aria-pressed:outline-(--fj-accent)'
-          style={{ backgroundColor: hex }}
-        >
-          <span className='sr-only'>{name}</span>
-        </Button>
-      ))}
-      {children}
-    </div>
-  );
-}
-
-/** FigJam's 2×11 palette: 21 board colours, then the rainbow swatch that opens the custom picker. */
-function PaintChoice({ value, save }: { value: string | undefined; save: SavePaint }) {
-  const [custom, setCustom] = useState(false);
-  const paints = Object.entries(boardPaints);
-  const own = !!value && !paints.some(([, hex]) => hex === value.toLowerCase());
-  return (
-    <div className='grid gap-2'>
-      <Swatches paints={paints} value={value} columns={11} pick={(_, hex) => save(hex)}>
-        <Button
-          title='Custom color'
-          aria-label='Custom color'
-          aria-expanded={custom}
-          aria-pressed={own}
-          onClick={() => setCustom(!custom)}
-          className='ui-hit size-7 rounded-full border border-(--fj-dark-line) outline-offset-2 aria-pressed:outline-2 aria-pressed:outline-(--fj-accent)'
-          style={{
-            background: own
-              ? value
-              : 'conic-gradient(#f24822, #ffc943, #66d575, #5ad8cc, #3dadff, #874fff, #f849c1, #f24822)',
-          }}
-        >
-          <span className='sr-only'>Custom color</span>
-        </Button>
-      </Swatches>
-      {custom && <ColorPicker value={value} save={save} />}
-    </div>
   );
 }
 
@@ -250,7 +163,9 @@ function Segment<T extends string>({
           key={option}
           aria-pressed={option === value}
           onClick={() => pick(option)}
-          className={cn(BUTTON, 'px-2.5', option === value && 'bg-(--fj-accent)')}
+          variant={option === value ? 'main' : 'secondary'}
+          size='sm'
+          className={cn(BUTTON, 'px-2.5')}
         >
           {option}
         </Button>
@@ -317,10 +232,16 @@ export function ContextToolbar({
   openGraded: () => void;
   loadingGraded: boolean;
   /** The single selected table: its chosen cells' colour, and Merge when several are chosen. */
-  cells?: { fill: string | undefined; paint: (hex: string) => void; merge?: () => void };
+  cells?: {
+    edit?: () => void;
+    menu?: (at: { x: number; y: number }) => void;
+    fill: string | undefined;
+    paint: (hex: string) => void;
+    merge?: () => void;
+  };
 }) {
   const [open, setOpen] = useState<Panel | null>(null);
-  // Organize opens FigJam's dark menu (with its submenu) under its button.
+  // Organize opens the board menu (with its submenu) under its button.
   const [organize, setOrganize] = useState<{ x: number; y: number } | null>(null);
   const linkField = useRef<HTMLInputElement>(null);
   const shapeItems = items.filter((o) => o.kind === 'shape');
@@ -344,7 +265,9 @@ export function ContextToolbar({
           aria-label={label}
           aria-expanded={open === panel}
           onClick={() => toggle(panel)}
-          className={cn(BUTTON, open === panel && 'bg-(--fj-dark-hover)')}
+          variant={open === panel ? 'main' : 'secondary'}
+          size='sm'
+          className={BUTTON}
         >
           {face}
           {chevron && <Chevron />}
@@ -371,7 +294,9 @@ export function ContextToolbar({
       aria-label={label}
       aria-pressed={on}
       onClick={onClick}
-      className={cn(BUTTON, on && 'bg-(--fj-accent)')}
+      variant={on ? 'main' : 'secondary'}
+      size='sm'
+      className={BUTTON}
     >
       <Icon d={ICONS[icon]} />
     </Button>
@@ -405,7 +330,9 @@ export function ContextToolbar({
               aria-label={shape}
               aria-pressed={shape === single.shape}
               onClick={() => change(['shape'], { shape })}
-              className={cn(BUTTON, 'size-9', shape === single.shape && 'bg-(--fj-accent)')}
+              variant={shape === single.shape ? 'main' : 'secondary'}
+              size='sm'
+              className={cn(BUTTON, 'size-9')}
             >
               <ShapeIcon shape={shape} size={20} />
             </Button>
@@ -472,11 +399,9 @@ export function ContextToolbar({
                 <Button
                   key={scope}
                   aria-pressed={section.locked === scope}
-                  className={cn(
-                    BUTTON,
-                    'justify-start',
-                    section.locked === scope && 'bg-(--fj-accent)',
-                  )}
+                  variant={section.locked === scope ? 'main' : 'secondary'}
+                  size='sm'
+                  className={cn(BUTTON, 'justify-start')}
                   onClick={() => {
                     section.lock(section.locked === scope ? null : scope);
                     setOpen(null);
@@ -524,9 +449,32 @@ export function ContextToolbar({
         />,
       ),
     );
+    if (cells.edit)
+      groups.push(
+        <Button variant='secondary' size='sm' onClick={cells.edit}>
+          Edit table
+        </Button>,
+      );
+    if (cells.menu)
+      groups.push(
+        <Button
+          size='sm'
+          variant='secondary'
+          aria-haspopup='menu'
+          onClick={(event: MouseEvent<HTMLButtonElement>) => {
+            const box = event.currentTarget.getBoundingClientRect();
+            setOpen(null);
+            cells.menu?.({ x: box.left, y: box.bottom + 4 });
+          }}
+        >
+          Table actions
+        </Button>,
+      );
     if (cells.merge)
       groups.push(
         <Button
+          variant='secondary'
+          size='sm'
           title='Merge cells ⌥M'
           aria-label='Merge cells'
           onClick={cells.merge}
@@ -609,12 +557,14 @@ export function ContextToolbar({
               onClick={() => resize(n)}
               // FigJam previews each size in its row; the step is the panel's, not the board's.
               style={{ fontSize: 12 + i * 2 }}
-              className={cn(BUTTON, 'justify-start', n === size && 'bg-(--fj-accent)')}
+              variant={n === size ? 'main' : 'secondary'}
+              size='sm'
+              className={cn(BUTTON, 'justify-start')}
             >
               {name}
             </Button>
           ))}
-          <span aria-hidden className='my-1 h-px bg-(--fj-dark-line)' />
+          <span aria-hidden className='my-1 h-px bg-borderColor' />
           <Input
             key={size}
             type='number'
@@ -623,7 +573,6 @@ export function ContextToolbar({
             min={1}
             max={400}
             defaultValue={size ?? ''}
-            className='ui-hit h-8 border-transparent bg-(--fj-dark-hover) text-(--fj-surface)'
             onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
               const n = Math.round(Number(e.currentTarget.value));
               if (e.key === 'Enter' && n >= 1 && n <= 400) resize(n);
@@ -648,7 +597,7 @@ export function ContextToolbar({
           'link',
           'Link ⇧⌘U',
           <Icon d={ICONS.link} />,
-          <div className='flex w-72 items-center gap-1'>
+          <div className='flex w-72 max-w-full items-center gap-1'>
             <Input
               ref={linkField}
               autoFocus
@@ -656,7 +605,7 @@ export function ContextToolbar({
               aria-label='Link URL'
               placeholder='Type or paste URL'
               defaultValue={link?.find((m) => m.kind === 'link')?.url ?? ''}
-              className='ui-hit h-8 flex-1 border-transparent bg-(--fj-dark-hover) text-(--fj-surface)'
+              className='flex-1'
               onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
                 const url = linkUrl(e.currentTarget.value.trim());
                 if (e.key === 'Enter' && url) setLink(url);
@@ -709,7 +658,9 @@ export function ContextToolbar({
                 aria-label={`Text align ${alignment}`}
                 aria-pressed={alignment === align}
                 onClick={() => change(TEXT_KINDS, { alignment })}
-                className={cn(BUTTON, alignment === align && 'bg-(--fj-accent)')}
+                variant={alignment === align ? 'main' : 'secondary'}
+                size='sm'
+                className={BUTTON}
               >
                 <Icon d={ICONS[alignment]} />
               </Button>
@@ -733,7 +684,7 @@ export function ContextToolbar({
         'alt',
         'Add image description',
         <span>Alt text</span>,
-        <div className='grid w-64 gap-2 text-small text-(--fj-on-dark-muted)'>
+        <div className='grid w-64 gap-2 text-small text-labelColor'>
           Adding alt text for images helps visually impaired users, or those using screen readers.
           <Input
             key={image.alt}
@@ -741,7 +692,6 @@ export function ContextToolbar({
             aria-label='Image description'
             placeholder='Add image description'
             defaultValue={image.alt ?? ''}
-            className='border-(--fj-dark-line) bg-transparent text-(--fj-surface)'
             onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
               e.stopPropagation();
               if (e.key === 'Enter')
@@ -760,11 +710,7 @@ export function ContextToolbar({
     const full = fullImage(image);
     const ratio: Ratio = image.imageShape === 'circle' ? 'Circle' : 'Custom';
     return (
-      <div
-        role='toolbar'
-        aria-label='Crop image'
-        className='relative flex min-h-12 max-w-[min(44rem,100%)] flex-wrap items-center justify-center gap-1 py-1 rounded-(--fj-radius) bg-(--fj-dark) px-2 shadow-(--fj-elevation-dark)'
-      >
+      <div role='toolbar' aria-label='Crop image' className={BAR}>
         <Input
           name='image-scale'
           type='range'
@@ -773,7 +719,7 @@ export function ContextToolbar({
           max={4}
           step={0.05}
           value={imageZoom(image, full)}
-          className='mx-2 min-h-0 w-32 appearance-auto border-0 bg-transparent p-0 accent-(--fj-surface)'
+          className='mx-2 min-h-8 w-32 appearance-auto border-0 bg-transparent p-0'
           onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => e.stopPropagation()}
           onChange={(e: ChangeEvent<HTMLInputElement>) =>
             imageChange(cropTo(image, zoomImage(image, full, Number(e.target.value))))
@@ -788,7 +734,9 @@ export function ContextToolbar({
               <Button
                 key={name}
                 aria-pressed={name === ratio}
-                className={cn(BUTTON, 'justify-between', name === ratio && 'bg-(--fj-accent)')}
+                variant={name === ratio ? 'main' : 'secondary'}
+                size='sm'
+                className={cn(BUTTON, 'justify-between')}
                 onClick={() => {
                   const value = ratios[name];
                   imageChange({
@@ -799,7 +747,7 @@ export function ContextToolbar({
                 }}
               >
                 {name}
-                <span className='text-(--fj-on-dark-muted)'>
+                <span className='text-labelColor'>
                   {name === 'Square' || name === 'Circle'
                     ? '1:1'
                     : name === 'Landscape'
@@ -818,7 +766,7 @@ export function ContextToolbar({
         {iconButton('Rotate image', 'rotate', () => imageChange(turnImage(image)))}
         {iconButton('Flip horizontal', 'flipX', () => imageChange(flipImage(image, 'x')))}
         {iconButton('Flip vertical', 'flipY', () => imageChange(flipImage(image, 'y')))}
-        <span aria-hidden className='mx-1 h-6 w-px bg-(--fj-dark-line)' />
+        <span aria-hidden className='mx-1 h-6 w-px bg-borderColor' />
         {iconButton('Finish editing', 'done', () => crop(false))}
         {imageExtras}
       </div>
@@ -829,6 +777,8 @@ export function ContextToolbar({
       <span className='flex items-center gap-1'>
         {image.dxfSource && (
           <Button
+            variant='secondary'
+            size='sm'
             className={cn(BUTTON, 'max-w-40 px-2')}
             title={image.dxfSource.name}
             onClick={openDxf}
@@ -838,6 +788,8 @@ export function ContextToolbar({
         )}
         {image.dxfSource?.rul && (
           <Button
+            variant='secondary'
+            size='sm'
             className={cn(BUTTON, 'px-2')}
             title={image.dxfSource.rul.name}
             disabled={loadingGraded}
@@ -862,6 +814,8 @@ export function ContextToolbar({
         <div className='flex gap-1'>
           {ALIGNS.map((action, i) => (
             <Button
+              variant='secondary'
+              size='sm'
               key={action}
               title={`${action} ${ALIGN_KEYS[i]}`}
               aria-label={action}
@@ -884,7 +838,9 @@ export function ContextToolbar({
         <Button
           aria-haspopup='menu'
           aria-expanded={!!organize}
-          className={cn(BUTTON, 'px-2', organize && 'bg-(--fj-dark-hover)')}
+          variant={organize ? 'main' : 'secondary'}
+          size='sm'
+          className={cn(BUTTON, 'px-2')}
           onClick={(e: MouseEvent<HTMLButtonElement>) => {
             const r = e.currentTarget.getBoundingClientRect();
             setOrganize(organize ? null : { x: r.left, y: r.bottom + 8 });
@@ -899,14 +855,10 @@ export function ContextToolbar({
   }
 
   return (
-    <div
-      role='toolbar'
-      aria-label='Object properties'
-      className='relative flex min-h-12 max-w-[min(44rem,100%)] flex-wrap items-center justify-center gap-1 py-1 rounded-(--fj-radius) bg-(--fj-dark) px-2 shadow-(--fj-elevation-dark)'
-    >
+    <div role='toolbar' aria-label='Object properties' className={BAR}>
       {groups.map((group, i) => (
         <span key={i} className='flex max-w-full flex-wrap items-center justify-center gap-1'>
-          {i > 0 && <span aria-hidden className='mx-1 h-6 w-px bg-(--fj-dark-line)' />}
+          {i > 0 && <span aria-hidden className='mx-1 h-6 w-px bg-borderColor' />}
           {group}
         </span>
       ))}

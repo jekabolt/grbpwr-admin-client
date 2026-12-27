@@ -4,7 +4,7 @@ import { Button } from 'ui';
 import { cn } from 'lib/utility';
 import type { Point } from '../model/camera';
 
-// FigJam's dark menus (right-click and the main menu): 1E1E1E, radius 13, compact rows with the
+// The main and context menus share compact command rows with the
 // key in grey on the right, groups split by a hairline, a › row opens its submenu beside it.
 // Rendered into <body> so a menu opened from inside the board's foreignObject is not scaled or
 // clipped with it.
@@ -19,9 +19,8 @@ export type MenuItem = {
 export type MenuEntry = MenuItem | 'divider';
 
 const ROW =
-  'ui-hit flex min-h-6 w-full items-center gap-2 rounded-(--fj-radius-small) px-2 text-left text-(--fj-surface) hover:bg-(--fj-select) focus-visible:bg-(--fj-select) focus-visible:outline-0 press:translate-y-0 press:bg-(--fj-select) press:text-(--fj-surface) disabled:opacity-40 disabled:hover:bg-transparent';
-const LIST =
-  'figjam grid min-w-56 rounded-(--fj-radius) bg-(--fj-dark) p-2 text-small text-(--fj-surface) shadow-(--fj-elevation-dark)';
+  'ui-hit flex min-h-8 w-full items-center gap-2 px-2 text-left text-textColor hover:bg-pageBg focus-visible:bg-pageBg press:translate-y-0 disabled:text-borderColor disabled:hover:bg-transparent';
+const LIST = 'grid min-w-56 border border-textColor bg-bgColor p-1 text-small text-textColor';
 
 /** The rows of one menu level; a row with items opens the next level on hover or →. */
 function MenuList({
@@ -93,7 +92,7 @@ function MenuList({
       )}
       {rows.map((entry, i) =>
         entry === 'divider' ? (
-          <span key={i} aria-hidden className='my-1.5 h-px bg-(--fj-dark-line)' />
+          <span key={i} aria-hidden className='my-1.5 h-px bg-borderColor' />
         ) : (
           <div
             key={entry.label}
@@ -115,7 +114,7 @@ function MenuList({
                 close();
                 entry.run();
               }}
-              className={cn(ROW, open === entry.label && 'bg-(--fj-select)')}
+              className={cn(ROW, open === entry.label && 'bg-pageBg')}
             >
               {ticks && (
                 <span aria-hidden className='w-3 shrink-0'>
@@ -123,7 +122,7 @@ function MenuList({
                 </span>
               )}
               <span className='flex-1'>{entry.label}</span>
-              {entry.keys && <span className='text-(--fj-on-dark-muted)'>{entry.keys}</span>}
+              {entry.keys && <span className='text-labelColor'>{entry.keys}</span>}
               {entry.items && <span aria-hidden>›</span>}
             </Button>
             {entry.items && open === entry.label && (

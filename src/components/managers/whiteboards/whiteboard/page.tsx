@@ -2,7 +2,7 @@ import { type ChangeEvent, type KeyboardEvent, useEffect, useState } from 'react
 import { useParams } from 'react-router-dom';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
-import { BackLink, Input, Pill, Text } from 'ui';
+import { BackLink, Input, Loader, Pill, Text } from 'ui';
 import { UNTITLED, Whiteboard } from '../api/types';
 import {
   useActor,
@@ -10,12 +10,11 @@ import {
   useWhiteboard,
   useWhiteboardDocument,
 } from '../api/useWhiteboards';
-import { Canvas, PILL } from '../editor/canvas';
+import { Canvas, HEADER_BAR } from '../editor/canvas';
 import { OpenShortcuts, ShortcutsSheet } from '../editor/shortcuts';
 import { whenAgo } from '../model/when';
-import '../figjam.css';
 
-/** The editor: a full-window bare route — floating pills over the canvas, no admin chrome. */
+/** The editor: a full-window bare route — floating toolbars over the canvas, no admin chrome. */
 export function WhiteboardEditor() {
   const { id = '' } = useParams();
   const { canRead, canWrite, resolved } = usePermissions();
@@ -41,9 +40,15 @@ export function WhiteboardEditor() {
   }
 
   return (
-    <div className='figjam relative flex h-dvh flex-col bg-(--fj-canvas)'>
+    <div data-whiteboard-editor className='relative flex h-dvh flex-col bg-pageBg'>
       {isLoading || !whiteboard || !document.data ? (
-        <div className='flex-1' />
+        <div
+          className='grid flex-1 place-items-center'
+          role='status'
+          aria-label='Loading whiteboard'
+        >
+          <Loader />
+        </div>
       ) : (
         <Canvas
           key={id}
@@ -53,7 +58,11 @@ export function WhiteboardEditor() {
           title={
             <>
               <TitleField whiteboard={whiteboard} writable={writable} />
-              <Pill tone='mut' title='Kept in this browser until the backend ships'>
+              <Pill
+                className='max-sm:hidden'
+                tone='mut'
+                title='Kept in this browser until the backend ships'
+              >
                 local only
               </Pill>
             </>
@@ -61,9 +70,9 @@ export function WhiteboardEditor() {
         />
       )}
       <ShortcutsSheet writable={writable} />
-      <header className='pointer-events-none absolute top-3 right-3'>
+      <header className='pointer-events-none absolute top-2 right-2'>
         {whiteboard && (
-          <div className={PILL}>
+          <div className={HEADER_BAR}>
             <OpenShortcuts />
             <SavedAt iso={whiteboard.updatedAt} />
           </div>
@@ -85,7 +94,7 @@ function TitleField({ whiteboard, writable }: { whiteboard: Whiteboard; writable
   };
 
   return (
-    <label className='flex items-center'>
+    <label className='flex min-w-0 flex-1 items-center'>
       <span className='sr-only'>Title</span>
       <Input
         name='whiteboard-title'
@@ -104,8 +113,7 @@ function TitleField({ whiteboard, writable }: { whiteboard: Whiteboard; writable
             requestAnimationFrame(() => el.blur());
           }
         }}
-        // Inline: no box at rest, the field's own box on hover and focus.
-        className='w-60 max-md:w-32 [@media(pointer:coarse)]:min-h-11 border-transparent font-bold placeholder:font-normal hover:border-borderColor'
+        className='w-60 max-w-full'
       />
     </label>
   );
@@ -119,7 +127,7 @@ function SavedAt({ iso }: { iso: string }) {
     return () => window.clearInterval(t);
   }, []);
   return (
-    <Text size='micro' variant='label' component='span'>
+    <Text className='max-md:hidden' size='micro' variant='label' component='span'>
       saved {whenAgo(iso, now)}
     </Text>
   );

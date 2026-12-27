@@ -154,6 +154,18 @@ export const tapes = [
   'Kraft',
 ] as const;
 export type Tape = (typeof tapes)[number];
+// Document paints stay stable when the application theme changes.
+export const stampPaints = { dot: '#ff24bd', plus: '#9747ff', profile: '#0d99ff' };
+export const tapePaints = {
+  Grid: { paper: '#f1e6ff', ink: '#a259ff' },
+  Confetti: { paper: boardPaints.White, ink: boardPaints.Red, accent: boardPaints.Blue },
+  Checks: { paper: boardPaints.White, ink: '#5551ff' },
+  Night: { paper: '#1f2a44', ink: colors.Yellow, accent: boardPaints.White },
+  Stripes: { paper: '#d7ff6b', ink: '#14ae5c' },
+  Dots: { paper: colors.Pink, ink: boardPaints.White },
+  Waves: { paper: boardPaints.Violet, ink: boardPaints['Light violet'] },
+  Kraft: { paper: '#e8c9a0', ink: '#d4ad7c' },
+} satisfies Record<Tape, { paper: string; ink: string; accent?: string }>;
 export type ObjectKind =
   | 'sticky'
   | 'shape'

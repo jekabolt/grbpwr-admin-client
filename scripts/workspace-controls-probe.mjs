@@ -34,7 +34,7 @@ const { outputFiles } = await build({
       const [tool,choose]=useState('select');
       const [menu,open]=useState(false);
       const [style,update]=useState({marker:{stroke:'#000',strokeWidth:3},highlighter:{stroke:'#fff',strokeWidth:4},tape:'Grid',sticky:'Blue',shape:'Rectangle',shapeFill:'#fff',stamp:'👍'});
-      return <div className='figjam relative h-dvh'>
+      return <div className='relative h-dvh'>
         <Button size="sm" onClick={()=>open(true)}>Open board menu</Button>
         {menu&&<BoardMenu label="Board" at={{x:innerWidth-24,y:innerHeight-32}} close={()=>open(false)}
           items={[{label:'View',items:[{label:'Fit board',run:noop}]}]}/>}
@@ -327,8 +327,7 @@ for (const engine of [webkit, chromium]) {
       await activate(group.getByText('Mannequin', { exact: true }));
       await p.getByText('Edit pose', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
-      if (hasTouch) {
-        await p.addStyleTag({ path: 'src/components/managers/whiteboards/figjam.css' });
+      {
         await p.evaluate(() => window.show('whiteboard'));
         const tools = p.getByRole('toolbar', { name: 'Tools', exact: true });
         await tools.waitFor();
@@ -337,8 +336,9 @@ for (const engine of [webkit, chromium]) {
             nodes.flatMap((node) => {
               const b = node.getBoundingClientRect();
               const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
-              return b.width >= 44 &&
-                b.height >= 44 &&
+              return getComputedStyle(node).borderRadius === '0px' &&
+                b.width >= (matchMedia('(pointer:coarse)').matches ? 44 : 24) &&
+                b.height >= (matchMedia('(pointer:coarse)').matches ? 44 : 24) &&
                 b.left >= 0 &&
                 b.right <= innerWidth + 1 &&
                 node.contains(top)
@@ -349,6 +349,31 @@ for (const engine of [webkit, chromium]) {
           assert.deepEqual(misses, []);
         };
         await checkButtons(tools);
+        const overlapping = await tools.locator('button').evaluateAll((nodes) => {
+          const boxes = nodes.map((node) => node.getBoundingClientRect());
+          return boxes.some((a, i) =>
+            boxes
+              .slice(i + 1)
+              .some(
+                (b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top,
+              ),
+          );
+        });
+        assert.equal(overlapping, false, 'dock buttons must not overlap');
+        const icons = await tools
+          .locator('button')
+          .evaluateAll((nodes) => nodes.map((node) => [node.offsetWidth, node.offsetHeight]));
+        assert.deepEqual(
+          icons,
+          Array.from({ length: 12 }, () => (hasTouch ? [44, 44] : [32, 32])),
+        );
+        assert.equal(await tools.evaluate((node) => getComputedStyle(node).borderRadius), '0px');
+        await activate(tools.getByRole('button', { name: 'Stamp', exact: true }));
+        const stamps = p.getByRole('menu', { name: 'Stamps' });
+        await stamps.waitFor();
+        await checkButtons(stamps);
+        await activate(stamps.getByRole('menuitem', { name: 'Dot' }));
+        await stamps.waitFor({ state: 'hidden' });
         for (const target of ['Marker', 'Sticky note', 'Shapes and connectors']) {
           await activate(tools.getByRole('button', { name: target, exact: true }));
           await tools.locator('[role=toolbar]').waitFor();
@@ -361,10 +386,12 @@ for (const engine of [webkit, chromium]) {
         await checkButtons(more);
         await activate(tools.getByRole('button', { name: 'More', exact: true }));
         await activate(p.getByText('Open board menu'));
-        await activate(p.getByRole('menuitem', { name: 'View' }));
-        await checkButtons(p.getByRole('menu'));
-        await activate(p.getByRole('menuitem', { name: 'Back' }));
-        await p.getByRole('menuitem', { name: 'View' }).waitFor();
+        if (hasTouch) {
+          await activate(p.getByRole('menuitem', { name: 'View' }));
+          await checkButtons(p.getByRole('menu'));
+          await activate(p.getByRole('menuitem', { name: 'Back' }));
+          await p.getByRole('menuitem', { name: 'View' }).waitFor();
+        }
         await p.keyboard.press('Escape');
       }
       await p.evaluate(() => window.show('command-sizes'));
@@ -396,6 +423,11 @@ for (const engine of [webkit, chromium]) {
       await help.press('Enter');
       await p.getByText('Cost explanation', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
+      // Wait for the popover to unmount and restore focus before testing a different control.
+      await p.getByText('Cost explanation', { exact: true }).waitFor({ state: 'hidden' });
+      await p.waitForFunction(() =>
+        document.activeElement?.getAttribute('aria-label')?.includes('Cost basis'),
+      );
       const slider = p.getByRole('slider', { name: 'steps' });
       assert.ok((await slider.boundingBox()).height >= minimum);
       await slider.press('ArrowRight');

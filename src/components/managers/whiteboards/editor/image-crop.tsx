@@ -82,7 +82,7 @@ export function ImageCrop({
         y={box.y}
         width={box.width}
         height={box.height}
-        className='fill-none stroke-(--fj-select)'
+        className='fill-none stroke-highlightColor'
         vectorEffect='non-scaling-stroke'
         pointerEvents='none'
       />
@@ -115,7 +115,7 @@ export function ImageCrop({
             />
             <path
               d={d}
-              className='fill-none stroke-(--fj-select)'
+              className='fill-none stroke-highlightColor'
               strokeWidth={4 * u}
               strokeLinecap='square'
             />

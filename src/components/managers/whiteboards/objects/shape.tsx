@@ -71,3 +71,16 @@ export function ShapeView(props: ViewProps) {
     </Frame>
   );
 }
+
+export function ShapeIcon({ shape, size = 16 }: { shape: Shape; size?: number }) {
+  return (
+    <svg aria-hidden width={size} height={size} viewBox='-4 -4 108 108' fill='none'>
+      <path
+        d={shapePaths[shape]}
+        stroke='currentColor'
+        strokeWidth='1.5'
+        vectorEffect='non-scaling-stroke'
+      />
+    </svg>
+  );
+}
