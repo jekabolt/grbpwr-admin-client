@@ -589,14 +589,16 @@ xs, interactive chips and clickable tiles. Passive pills and labels keep their c
 For persistent editor bars below 768 px wide or 480 px high, apply
 `ui-command-strip` to the row. Use a 32 px minimum for commands,
 36 × 36 px for drawing tools with flyouts, 4 px gaps, 4 px inner
-padding and square corners. Keep the document controls on one line. Use text for
-File, the current mode, the current view and history. Put drawing icons in the
+padding and square corners. Keep the document controls on one line. Use the
+document name, size and chevron as a single file menu trigger.
+Keep the current mode, view and history as text commands. Put drawing icons in the
 scrollable tool strip and keep display settings visible at the end. Use the existing
 popover for additional commands. File holds document details and export, mode
 holds editing tools and panels, and view holds size, colorway, Techpack and
 mannequin actions. Hide unavailable split view and remove the bottom dock in
 this layout. Use the same single-row layout in narrow tablet windows under
-960 px with 44 px targets. From 480 px wide show the title beside the commands.
+960 px with 44 px targets. Truncate long titles inside the trigger and show the
+full title in the menu.
 At 960 px and above with enough height, retain the dock and 44 px targets.
 Use the shared `--menu-row` minimum of 32 px for mobile menus, submenus,
 navigation links, popover commands, switch rows and list options. Keep 4 px

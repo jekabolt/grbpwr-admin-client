@@ -229,8 +229,8 @@ const { outputFiles } = await build({
       const compact=innerWidth<768;
       return <CadWorkbenchStudioRailsV1 reviewOperations={<span/>} workspaceHeader={{
           compact,mode:'Pattern',
-          left:<>{!compact&&<h1 className="min-w-0 truncate">{'Shirt '.repeat(60)}</h1>}
-            <PlacementActions part="file" file={[]}/></>,
+          left:<PlacementActions part="file" fileTitle={'Shirt'.repeat(60)+' · M'}
+            file={[{label:'Open',run:()=>window.fileAction='open'}]}/>,
           modes:<div className="flex shrink-0 gap-1" role="group">
             <Button variant="main" size="xs">Pattern Making</Button><Button variant="secondary" size="xs">Finishing</Button>
           </div>,
@@ -928,6 +928,28 @@ for (const engine of [webkit, chromium]) {
         await p.locator('[data-cad-studio-rails]').waitFor();
         const studioHeader = p.locator('header[aria-label="Workbench document"]');
         await studioHeader.waitFor({ timeout: 3500 });
+        const file = studioHeader.getByRole('button', { name: 'File actions' });
+        const title = 'Shirt'.repeat(60) + ' · M';
+        const heading = studioHeader.getByRole('heading', { name: title });
+        assert.equal(await file.textContent(), title);
+        assert.equal(await file.locator('button,a').count(), 0);
+        const area = await file.boundingBox();
+        assert.equal(area.width, (await heading.boundingBox()).width);
+        assert.ok(area.width >= 44 && area.height >= (width < 768 ? 32 : hasTouch ? 44 : 24));
+        const docMenu = p.getByRole('dialog').filter({ hasText: title });
+        for (const x of [3, area.width / 2, area.width - 3]) {
+          const position = { x, y: area.height / 2 };
+          if (hasTouch) await file.tap({position});
+          else await file.click({position});
+          await docMenu.waitFor();
+          assert.ok(await docMenu.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+          await p.keyboard.press('Escape');
+          await docMenu.waitFor({state:'hidden'});
+        }
+        await file.press('Enter');
+        await activate(docMenu.getByRole('button', { name: 'Open', exact: true }));
+        await docMenu.waitFor({ state: 'hidden' });
+        assert.equal(await p.evaluate(() => window.fileAction), 'open');
         if (width < 768) {
           const viewMenu = studioHeader.getByRole('button', { name: 'View and size' });
           await viewMenu.waitFor();

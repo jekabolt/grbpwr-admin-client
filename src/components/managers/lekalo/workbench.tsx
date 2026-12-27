@@ -2711,7 +2711,6 @@ function ShirtWorkbench({
     focusPending: false,
   });
   const compactCommands = useMediaQuery('(width < 60rem), (height < 30rem)');
-  const titleInFile = useMediaQuery('(width < 30rem)');
   const [narrowViewport, setNarrowViewport] = useState(
     () => matchMedia('(max-width: 639px)').matches,
   );
@@ -4897,9 +4896,9 @@ function ShirtWorkbench({
     }
   }
 
-  const pieceNavigationAvailable = Boolean(
-    body &&
-      !running &&
+  // Framing the pattern uses the table bounds, even while the mannequin is loading.
+  const patternNavigationAvailable = Boolean(
+    !running &&
       !importing &&
       !poseEditing &&
       !insideGeometry &&
@@ -4910,6 +4909,7 @@ function ShirtWorkbench({
       !techPackOpen &&
       (!acceptedCloth || acceptedCloth.isCurrent()),
   );
+  const pieceNavigationAvailable = patternNavigationAvailable && Boolean(body);
   const visible3DSelection = [...selectedPatternPieceIds].filter(
     (id) =>
       appearance.visibleDesign &&
@@ -16553,7 +16553,7 @@ function ShirtWorkbench({
         </Button>
       </div>
     );
-  const selectionNavigation = pieceNavigationAvailable && selectedPatternPieceIds.size > 0 && (
+  const selectionNavigation = patternNavigationAvailable && selectedPatternPieceIds.size > 0 && (
     <div
       role='group'
       aria-label='Selected pattern pieces'
@@ -16586,13 +16586,15 @@ function ShirtWorkbench({
         aria-label='Focus selection in 3D'
         aria-keyshortcuts={viewMode === 'desktop-only' ? undefined : 'F'}
         title={
-          visible3DSelection.length
-            ? viewMode === 'desktop-only'
-              ? 'Open 3D and focus the selection'
-              : 'Focus selection (F in the 3D view)'
-            : 'Selection is hidden in 3D'
+          !pieceNavigationAvailable
+            ? 'Waiting for the mannequin'
+            : visible3DSelection.length
+              ? viewMode === 'desktop-only'
+                ? 'Open 3D and focus the selection'
+                : 'Focus selection (F in the 3D view)'
+              : 'Selection is hidden in 3D'
         }
-        disabled={!visible3DSelection.length}
+        disabled={!pieceNavigationAvailable || !visible3DSelection.length}
         onClick={focusSelectionIn3D}
       >
         Focus 3D
@@ -16617,26 +16619,9 @@ function ShirtWorkbench({
       }
     />
   );
-  const documentTitle = techCardEntry ? (
-    <Button
-      type='button'
-      size='xs'
-      variant='underline'
-      className='min-w-0 max-w-full truncate'
-      title={`${techCardEntry.cardName} · ${techCardEntry.slotLabel}`}
-      onClick={() =>
-        navigate(
-          `${ROUTES.singleTechCard.replace(':id', String(techCardEntry.techCardId))}?tab=patterns`,
-        )
-      }
-    >
-      {techCardEntry.cardName} · {techCardEntry.slotLabel}
-    </Button>
-  ) : (
-    <Text component='h1' size='control' className='min-w-0 truncate font-bold'>
-      {designName} · {fixture.projection.sizeToken}
-    </Text>
-  );
+  const documentTitle = techCardEntry
+    ? `${techCardEntry.cardName} · ${techCardEntry.slotLabel}`
+    : `${designName} · ${fixture.projection.sizeToken}`;
   const documentStatus = (
     <>
       {serverState === 'saved' && (
@@ -17993,17 +17978,27 @@ function ShirtWorkbench({
           ),
           left: (
             <>
-              {!titleInFile && documentTitle}
               <CadWorkbenchFittingActionsV1
                 part='file'
+                fileTitle={documentTitle}
                 fileAction={compactCommands && (
                   <>
-                    {titleInFile && documentTitle}
                     {documentStatus}
                     {exportMenu}
                   </>
                 )}
                 file={[
+                  ...(techCardEntry
+                    ? [
+                        {
+                          label: 'Back to tech card',
+                          run: () =>
+                            navigate(
+                              `${ROUTES.singleTechCard.replace(':id', String(techCardEntry.techCardId))}?tab=patterns`,
+                            ),
+                        },
+                      ]
+                    : []),
                   {
                     label: 'save',
                     run: () => void saveServerProject(false),
