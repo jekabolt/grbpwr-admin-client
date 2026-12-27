@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Textarea, Button, Chip, ChipRow, Text } from 'ui';
 
 import {
@@ -44,22 +44,8 @@ import type { NoteArrows } from './surface';
  * неё место (`FocusedAnnotator`): резерв и содержимое, разъехавшись на пиксель, вернули бы то самое
  * дёрганье, ради которого резерв и заведён.
  *
- * ЧИСЛО ЗАМЕРЕНО, а не подобрано на глаз. Самый насыщенный набор полей (заголовок кадра, подпись,
- * ряд деталей, привязка размера, оформление, подсказка про ручки) занимает 110px прокручиваемой
- * середины при ширине колонки от 520px — то есть влезает целиком. На узкой колонке фокуса
- * (`max-w-[26rem]` = 416px) ряд деталей переносится, и середина переливается на 29px: их добирают
- * прокруткой. Растить полосу под этот случай значило бы платить постоянной пустотой на всех
- * экранах и во всех состояниях — включая пустой плейсхолдер, у которого высота та же.
- */
-export const ANNOTATION_EDITOR_H = 148;
-
-/**
- * УЗКАЯ полоса редактора — для листов, где у выноски МЕНЬШЕ рядов (мудборд: без номера, без
- * деталей кроя, без привязки размера — остаются шапка, подпись и оформление).
- *
- * ЧИСЛО ЗАМЕРЕНО на самом узком составе: шапка 20px + подпись до двух строк (потолок 42) +
- * ряд оформления 20 + два зазора и рамки = 102px; 108 оставляет запас на подсказку про ручки у
- * фигур, а всё, что длиннее, добирает прокручиваемая середина — как и в полной полосе.
+ * Поле подписи занимает 44px. Длинный текст прокручивается внутри поля.
+ * Дополнительные ряды и подсказки прокручиваются в середине полосы.
  *
  * ОТДЕЛЬНАЯ КОНСТАНТА, А НЕ ПРАВКА `ANNOTATION_EDITOR_H`: ту высоту резервируют эскиз, примерка
  * и полоса артефактов (`annotation-strip.tsx`), у которых ряды деталей и размера живые — ужать
@@ -68,14 +54,6 @@ export const ANNOTATION_EDITOR_H = 148;
  * `FocusedAnnotator`): резерв и содержимое, разъехавшись, возвращают дёрганье.
  */
 export const ANNOTATION_EDITOR_H_COMPACT = 108;
-
-/**
- * Потолок роста поля подписи, px — примерно две видимые строки. Дальше поле скроллит само.
- *
- * Прежние 160px внутри полосы фиксированной высоты означали бы, что при длинной подписи ряд
- * оформления и ряд деталей всегда за нижним краем: одно поле выталкивало бы все остальные.
- */
-const TEXT_MAX_H = 42;
 
 export function AnnotationEditor({
   kind,
@@ -196,16 +174,6 @@ export function AnnotationEditor({
   heightPx?: number;
 }) {
   const d = kindDef(kind);
-  const ref = useRef<HTMLTextAreaElement>(null);
-
-  // Поле растёт под текст до потолка, дальше скроллит: фиксированная одна строка прячет вторую, а
-  // рост без потолка выталкивал бы из полосы всё остальное.
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, TEXT_MAX_H)}px`;
-  }, [text]);
 
   return (
     <div
@@ -296,7 +264,6 @@ export function AnnotationEditor({
       <div className='flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto'>
         <Textarea
           autoGrow={false}
-          ref={ref}
           rows={1}
           value={text}
           onChange={(e) => onText(e.target.value)}
@@ -316,7 +283,7 @@ export function AnnotationEditor({
               : 'what to do here'
           }
           maxLength={maxLength}
-          className='shrink-0 resize-none py-px text-micro leading-snug'
+          className='h-11 shrink-0 resize-none overflow-y-auto'
         />
 
         {/* ДЕТАЛИ КРОЯ, О КОТОРЫХ УКАЗАНИЕ — СПИСОК, а не одна. Узел законно собирает несколько

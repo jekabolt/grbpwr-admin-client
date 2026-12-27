@@ -143,11 +143,9 @@ export function ProjectEditModal({
 
         <div className='flex flex-col gap-1'>
           <Textarea
-            autoGrow={false}
             rows={8}
             value={description}
             onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setDescription(e.target.value)}
-            className='text-micro'
             placeholder='description'
             aria-label='description'
             title='description'

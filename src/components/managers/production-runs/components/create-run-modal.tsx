@@ -781,7 +781,6 @@ export function CreateRunModal({
           </label>
           <div className='flex flex-col gap-1 sm:col-span-2'>
             <Textarea
-              autoGrow={false}
               rows={2}
               value={d.notes}
               onChange={(e) => set({ notes: e.target.value })}

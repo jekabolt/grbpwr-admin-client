@@ -122,8 +122,8 @@ const SCROLL_FIX = `      for (const [n, top] of scrollers) {
 const SCROLL_BROKEN = `      void scrollers;`;
 const MEASURE_FIX = `      el.style.height = '0px';`;
 const MEASURE_BROKEN = `      el.style.height = 'auto';`;
-const CAP_FIX = `      el.style.height = \`\${Math.min(content + SPARE_LINES * lh, MAX_AUTO_HEIGHT)}px\`;`;
-const CAP_BROKEN = `      el.style.height = \`\${content + SPARE_LINES * lh}px\`;`;
+const CAP_FIX = `      el.style.height = \`\${Math.min(content + spareLines * lh, MAX_AUTO_HEIGHT)}px\`;`;
+const CAP_BROKEN = `      el.style.height = \`\${content + spareLines * lh}px\`;`;
 const SPARE_FIX = `const SPARE_LINES = 3;`;
 const SPARE_BROKEN = `const SPARE_LINES = 0;`;
 const OBSERVER_FIX = `      if (!el || !autoGrow || typeof ResizeObserver === 'undefined') return;`;
@@ -193,7 +193,7 @@ rmSync(outfile, { force: true });
 // `MAX_AUTO_HEIGHT`, мутация --mutate-cap оставляла константу неиспользованной, esbuild её выбрасывал
 // — и сторож объявлял «проба не выполнена» там, где мутация как раз сработала. Ложная краснота
 // сторожа читается как «мутация ничего не доказала», то есть ровно наоборот.
-if (!bundle.includes('min-h-[44px]'))
+if (!bundle.includes('min-h-11 appearance-none select-text'))
   dieNotRun('в бандле нет разметки примитива — собралось не то');
 
 // СБОРКА CSS АДМИНКИ. Без неё нет ни одного tailwind-класса, и все замеры ниже — замеры голого html.
@@ -203,9 +203,9 @@ try {
 } catch {
   dieNotRun('dist/assets нет — проба меряет НАСТОЯЩИЙ css админки; сначала `yarn build`');
 }
-const cssName = cssDir.find((f) => /^index-.*\.css$/.test(f));
-if (!cssName) dieNotRun('dist/assets/index-*.css нет — сначала `yarn build`');
-const CSS = readFileSync(resolve(REPO, 'dist/assets', cssName), 'utf8');
+const cssNames = cssDir.filter((f) => /^index-.*\.css$/.test(f));
+if (!cssNames.length) dieNotRun('dist/assets/index-*.css нет — сначала `yarn build`');
+const CSS = cssNames.map((file) => readFileSync(resolve(REPO, 'dist/assets', file), 'utf8')).join('\n');
 
 let bad = 0;
 const ck = (ok, what, d = '') => {
@@ -280,7 +280,7 @@ head('ЦИТАТА А — пустое поле: 1 строка каретки +
     `пустое = 4 строки (${expected(g, 1).toFixed(1)}px)`,
     `замер ${g.h.toFixed(1)}px, строка ${g.lh}px`,
   );
-  ck(g.h > 44, 'решает автовысота, а не min-h-[44px]', `${g.h.toFixed(1)} > 44`);
+  ck(g.h > 44, 'решает автовысота, при минимуме 44 px', `${g.h.toFixed(1)} > 44`);
   ck(g.resize === 'none', 'ручной драг за уголок снят (он дерётся с автовысотой)', g.resize);
 }
 

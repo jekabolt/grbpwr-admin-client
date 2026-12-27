@@ -93,10 +93,7 @@ export function CampaignPreviewPanel({
       <LanguageButtons
         selectedLanguageId={languageId}
         isLanguageFilled={subjectFilled}
-        onLanguageChange={(e, id) => {
-          e.preventDefault();
-          setLanguageId(id);
-        }}
+        onLanguageChange={setLanguageId}
       />
 
       <div className='flex items-center justify-between'>

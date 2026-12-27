@@ -72,6 +72,14 @@ const { outputFiles } = await build({
     import {ViewerZoom} from 'components/shared/media-viewer/media-viewer-panels';
     import {CadWorkbenchStudioRailsV1} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-studio-rails-v1';
     import {useCanvasSpecs} from 'components/managers/lekalo/canvas-specs';
+    import {UnifiedTranslationFields} from 'components/shared/translation/unified-translation-fields';
+    const productFields=[{name:'name',label:'Name'},{name:'description',type:'textarea',label:'Description',maxLength:2000}];
+    function TranslationTest(){
+      const form=useForm({defaultValues:{translations:[]}});
+      return <FormProvider {...form}><form style={{padding:10}} data-translations onSubmit={e=>e.preventDefault()}>
+        <UnifiedTranslationFields fieldPrefix="translations" fields={productFields}/>
+      </form></FormProvider>
+    }
     function GrainTest(){
       const [saved,save]=useState(null);
       const vertices=[[0,0],[200,0],[200,200],[0,200]].map(([x,y])=>({pointMm:{x,y}}));
@@ -349,6 +357,7 @@ const { outputFiles } = await build({
           <div style={{width:175}}><Tiles min={220}><Tile name="Board"/></Tiles></div>
         </div>:
         mode==='board-zoom'?<BoardZoomTest/>:
+        mode==='translation'?<TranslationTest/>:
         mode==='grain'?<GrainTest/>:
         mode==='rails'?<RailTest/>:
         mode==='disclosure'?<DisclosureCheck/>:
@@ -684,6 +693,44 @@ for (const engine of [webkit, chromium]) {
         const saved = JSON.parse(await p.locator('output').getAttribute('data-saved'));
         assert.equal(saved[1].y, saved[0].y);
       }
+      await p.evaluate(() => window.show('translation'));
+      const translation = p.locator('[data-translations]');
+      const description = translation.getByLabel('description *', { exact: true });
+      await description.waitFor();
+      const names = translation.locator('button[aria-pressed]');
+      assert.ok(await names.count() > 1);
+      const positions = () => names.evaluateAll((els) =>
+        els.map((el) => [el.offsetWidth, el.offsetHeight, el.offsetLeft, el.offsetTop]),
+      );
+      const start = await positions();
+      assert.ok(start.every(([w,h]) => w >= checkSize && h >= checkSize));
+      const empty = await description.boundingBox();
+      const longName = 'Ж'.repeat(156);
+      const productName = translation.getByLabel('name *', { exact: true });
+      await productName.fill(longName);
+      const paragraphText = 'Длинное описание '.repeat(53);
+      await description.fill(paragraphText);
+      const grown = await description.boundingBox();
+      assert.ok(grown.height > empty.height && grown.height <= 480);
+      assert.deepEqual(await positions(), start);
+      await activate(names.nth(1));
+      await p.waitForFunction(() => document.querySelector('[data-translations] textarea').value === '');
+      await activate(names.first());
+      await p.waitForFunction(() => document.querySelector('[data-translations] textarea').value !== '');
+      assert.equal(await description.inputValue(), paragraphText);
+      assert.equal(await productName.inputValue(), longName);
+      await description.fill(paragraphText.repeat(12));
+      assert.equal(await description.getAttribute('aria-invalid'), 'true');
+      const scrollable = await description.evaluate(el => {
+        el.scrollTop = el.scrollHeight;
+        return [el.offsetHeight, el.scrollTop, el.scrollWidth - el.clientWidth];
+      });
+      assert.equal(scrollable[0],480);
+      assert.ok(scrollable[1] > 0 && scrollable[2] <= 1);
+      await description.fill('');
+      assert.equal((await description.boundingBox()).height, empty.height);
+      assert.equal(await description.getAttribute('aria-invalid'), 'false');
+      assert.ok(await translation.evaluate(el => el.scrollWidth <= el.clientWidth));
       await p.evaluate(() => window.show('moving-panel'));
       const callouts = p.getByRole('radio', { name: 'Callouts' });
       const panelChanges = p.locator('[data-switch]');

@@ -1,12 +1,9 @@
 import { kindDef } from 'components/managers/tech-card/annotation/kinds';
 import { cn } from 'lib/utility';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Button, Chip, ChipRow, Textarea } from 'ui';
 import { useAddEdit } from './use-add-edit';
 import { useFittingWorkspace } from './workspace';
-
-// One line that grows with the text, capped; the field scrolls past the cap.
-const MAX_HEIGHT = 120;
 
 export function EditComposer({
   nextNumber,
@@ -18,15 +15,6 @@ export function EditComposer({
   const { pendingMark, setPendingMark } = useFittingWorkspace();
   const addEdit = useAddEdit();
   const [text, setText] = useState('');
-  const ref = useRef<HTMLTextAreaElement | null>(null);
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    const borders = el.offsetHeight - el.clientHeight;
-    el.style.height = `${Math.min(el.scrollHeight + borders, MAX_HEIGHT)}px`;
-  }, [text]);
 
   const submit = () => {
     const note = text.trim();
@@ -58,13 +46,12 @@ export function EditComposer({
       )}
       <div className='flex items-end gap-1.5'>
         <Textarea
-          ref={ref}
           name='fitting-composer'
           data-fitting-composer=''
           aria-label='what to fix'
           placeholder='what to fix'
           rows={1}
-          autoGrow={false}
+          spareLines={0}
           value={text}
           onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setText(e.target.value)}
           onKeyDown={(e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -77,7 +64,7 @@ export function EditComposer({
               setPendingMark(null);
             }
           }}
-          className='min-w-0 flex-1 resize-none overflow-y-auto'
+          className='max-h-30 flex-1'
         />
         <Button
           type='button'

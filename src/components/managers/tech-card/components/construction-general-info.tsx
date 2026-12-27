@@ -556,7 +556,6 @@ function DetailTextField({
           name={`construction-${detailKey}`}
           value={value}
           rows={3}
-          autoGrow={false}
           maxLength={2000}
           placeholder={placeholder}
           // Без права записи поле читается, но не правится (внешний fieldset гасит только релиз).
