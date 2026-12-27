@@ -114,7 +114,7 @@ const CHIP_BOX =
   'flex min-h-11 items-center gap-2 border border-borderColor bg-bgColor px-2.5 text-control uppercase leading-none tracking-label sm:[@media(pointer:fine)]:min-h-8';
 /** The assignees picker inside a chip: its trigger loses its own box; the list keeps a usable width. */
 const ASSIGNEE_IN_CHIP =
-  'min-w-0 w-60 max-w-full sm:[@media(pointer:fine)]:[&_[data-assignees-trigger]]:min-h-0 [&_[data-assignees-trigger]]:border-0 [&_[data-assignees-trigger]]:bg-transparent [&_[data-assignees-trigger]]:px-0 [&_[data-assignees-trigger]]:py-0 [&_[data-assignees-trigger]]:text-control [&_[data-assignees-trigger]]:uppercase sm:[&_[data-assignees-popup]]:min-w-60';
+  'min-w-0 w-60 max-w-full [&_[data-assignees-trigger]]:border-0 [&_[data-assignees-trigger]]:bg-transparent [&_[data-assignees-trigger]]:px-0 [&_[data-assignees-trigger]]:py-0 [&_[data-assignees-trigger]]:text-control [&_[data-assignees-trigger]]:uppercase sm:[&_[data-assignees-popup]]:min-w-60';
 
 /** A select that is the value of a phone property row: no box, the row is the box. */
 const ROW_SELECT =
@@ -479,10 +479,7 @@ export function TaskDetail() {
         <Text size='micro' variant='label'>
           It may have been deleted, or the link is wrong.
         </Text>
-        <BackLink
-          className='inline-flex min-h-11 items-center sm:[@media(pointer:fine)]:min-h-0'
-          to={ROUTES.tasks}
-        >
+        <BackLink className='inline-flex ui-hit items-center' to={ROUTES.tasks}>
           board
         </BackLink>
       </Centered>
@@ -623,7 +620,7 @@ export function TaskDetail() {
         className={
           chip
             ? cn(CHIP_BOX, 'shrink-0 text-labelColor hover:text-textColor')
-            : 'min-h-11 shrink-0 self-center text-labelColor hover:text-textColor sm:[@media(pointer:fine)]:min-h-0'
+            : 'shrink-0 self-center text-labelColor hover:text-textColor'
         }
       >
         + me
@@ -910,10 +907,7 @@ export function TaskDetail() {
                       // (макет Ho49tU5755WwipWZRtJBwm, вариант 1).
                       // Шрифт, кегль и регистр одни во всех состояниях (владелец 18.12): вариант `default`
                       // приносил свой кегль и раздувал слово — открытая история снимает только черту.
-                      className={cn(
-                        'min-h-11 sm:[@media(pointer:fine)]:min-h-0',
-                        descriptionMode === 'history' && 'no-underline!',
-                      )}
+                      className={cn(descriptionMode === 'history' && 'no-underline!')}
                       aria-pressed={descriptionMode === 'history'}
                       onClick={() =>
                         setDescriptionMode((m) => (m === 'history' ? 'text' : 'history'))
@@ -928,7 +922,6 @@ export function TaskDetail() {
                       type='button'
                       variant='underline'
                       size='xs'
-                      className='min-h-11 sm:[@media(pointer:fine)]:min-h-0'
                       aria-label='edit description'
                       onClick={() => {
                         setDescriptionMode('text');

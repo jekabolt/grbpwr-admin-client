@@ -74,7 +74,7 @@ export function InlineTitle({
         variant='default'
         onClick={() => setEditing(true)}
         aria-label='edit title'
-        className='min-h-11 w-fit max-w-full text-left text-lg [overflow-wrap:anywhere] font-bold leading-tight underline decoration-transparent underline-offset-4 outline-none hover:decoration-borderColor sm:[@media(pointer:fine)]:min-h-0 sm:text-statBig'
+        className='ui-hit w-fit max-w-full text-left text-lg [overflow-wrap:anywhere] font-bold leading-tight underline decoration-transparent underline-offset-4 outline-none hover:decoration-borderColor sm:text-statBig'
       >
         {value}
       </Button>
@@ -107,7 +107,7 @@ export function InlineTitle({
         aria-label='task title'
         rows={1}
         spareLines={0}
-        className='min-h-0 min-w-0 flex-1 border-0 bg-transparent px-0 py-1 text-lg [@media(pointer:coarse)]:min-h-11 font-bold leading-tight sm:text-statBig'
+        className='min-w-0 flex-1 border-0 bg-transparent px-0 py-1 text-lg font-bold leading-tight sm:text-statBig'
         value={draft}
         disabled={saving}
         onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>

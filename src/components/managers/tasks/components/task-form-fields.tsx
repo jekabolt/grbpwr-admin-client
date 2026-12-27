@@ -57,7 +57,7 @@ export function BoardPick({
             variant='underline'
             size='xs'
             aria-label='board'
-            className='min-h-11 whitespace-nowrap text-labelColor hover:text-textColor lg:[@media(pointer:fine)]:min-h-0'
+            className='min-h-8 whitespace-nowrap text-labelColor hover:text-textColor'
           >
             {label}
           </Button>
@@ -283,7 +283,7 @@ export function DatePick({
             variant='underline'
             size='xs'
             aria-label={name}
-            className='min-h-11 whitespace-nowrap text-labelColor hover:text-textColor lg:[@media(pointer:fine)]:min-h-0'
+            className='min-h-8 whitespace-nowrap text-labelColor hover:text-textColor'
           >
             {showName ? `${name} ` : ''}
             {valid ? format(valid, 'd MMM') : emptyLabel} ▾
@@ -398,12 +398,7 @@ export function LabelsField({
       {suggestions.length > 0 && (
         <ChipRow className='gap-1.5'>
           {suggestions.map((l) => (
-            <Chip
-              key={l}
-              dashed
-              className='min-h-11 md:[@media(pointer:fine)]:min-h-0'
-              onClick={() => onChange([...value, l])}
-            >
+            <Chip key={l} dashed onClick={() => onChange([...value, l])}>
               {l}
             </Chip>
           ))}
@@ -442,11 +437,7 @@ function LinkRow({
       <Text size='micro' component='span' className='min-w-0 flex-1 truncate'>
         {data?.label ?? `#${value}`}
       </Text>
-      <Close
-        aria-label={`remove ${type.label}`}
-        className='min-h-11 min-w-11 md:[@media(pointer:fine)]:min-h-0 md:[@media(pointer:fine)]:min-w-0'
-        onClick={onRemove}
-      />
+      <Close aria-label={`remove ${type.label}`} onClick={onRemove} />
     </div>
   );
 }
@@ -546,7 +537,6 @@ export function AttachField({
               </Text>
               <Close
                 aria-label='remove library file'
-                className='min-h-11 min-w-11 md:[@media(pointer:fine)]:min-h-0 md:[@media(pointer:fine)]:min-w-0'
                 onClick={() => setFileIds(fileIds.filter((x) => x !== id))}
               />
             </div>
@@ -595,7 +585,7 @@ export function AttachField({
               type='button'
               variant='underline'
               size='xs'
-              className='min-h-11 self-start md:[@media(pointer:fine)]:min-h-0'
+              className='self-start'
               onClick={() => setStep(null)}
             >
               other type

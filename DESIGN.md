@@ -434,7 +434,7 @@ Document-flow surfaces are flat. The only elevation tokens are:
 | ----------------------------- | ------------- | ------------------ | ------------- |
 | `ConfirmationModal`, `Drawer` | `textColor`   | `--shadow-modal`   | `--z-modal`   |
 | `GenericPopover`              | `textColor`   | `--shadow-popover` | `--z-popover` |
-| `DatePicker`                  | `borderColor` | `--shadow-popover` | `--z-popover` |
+| `DatePicker`                  | `textColor`   | `--shadow-popover` | `--z-popover` |
 | `Select`, `Combobox`          | `borderColor` | none               | `--z-popover` |
 | `Tooltip`                     | `borderColor` | none               | `--z-popover` |
 
@@ -585,6 +585,12 @@ A bordered command without a size uses the panel inset and a minimum height of 3
 Use xs for dense table and list actions. Its visual label stays small, with a 24 × 24 px
 minimum on a fine pointer. On touch, reserve at least 44 × 44 px for each command, including
 xs, interactive chips and clickable tiles. Passive pills and labels keep their content height.
+Keep the shared target when the pointer changes. Avoid resetting a control’s minimum
+height to zero on desktop. Use the same 32 px row for adjacent task filters, field triggers
+and search results, with a 44 px touch minimum. Keep the entire remove action inside
+its own tile. Use the default `Close` at the top right with `bg-clip-content` to colour
+only the glyph background. Check all four corners of the target alongside a neighbouring tile.
+
 Use the shared `ui-hit` layout rule. Allow a row to wrap or give a wide table its own scroll
 area before reducing a hit area. Keep the table heading and data in the same scroller.
 

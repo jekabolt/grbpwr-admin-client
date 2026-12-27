@@ -356,7 +356,7 @@ export function TaskBoardPicker({
                 setBoardId(board.id);
                 setQuery('');
               }}
-              className='min-h-11 shrink-0 sm:[@media(pointer:fine)]:min-h-0'
+              className='shrink-0'
             >
               {board.name} · {counts.get(board.id) ?? 0}
             </Chip>
@@ -392,7 +392,7 @@ export function TaskBoardPicker({
               variant='underline'
               loading={creating}
               onClick={() => void create()}
-              className='min-h-11 shrink-0 sm:[@media(pointer:fine)]:min-h-0'
+              className='shrink-0'
             >
               + create
             </Button>

@@ -82,8 +82,7 @@ export function RelatedTasks({
       className={cn('w-65', className)}
       triggerProps={{
         'aria-label': 'linked tasks',
-        className:
-          'flex min-h-11 w-fit max-w-full select-none items-center sm:[@media(pointer:fine)]:min-h-0',
+        className: 'flex ui-hit w-fit max-w-full select-none items-center',
       }}
       openElement={
         <Pill tone={tasks.length ? 'ink' : 'mut'} className='hover:bg-textColor hover:text-bgColor'>
@@ -106,7 +105,7 @@ export function RelatedTasks({
               <li key={t.id}>
                 <Link
                   to={taskPath(t)}
-                  className='flex min-h-11 items-center justify-between gap-2 py-1.5 hover:text-textColor sm:[@media(pointer:fine)]:min-h-0'
+                  className='flex ui-hit items-center justify-between gap-2 py-1.5 hover:text-textColor'
                 >
                   <Text size='micro' component='span' className='min-w-0 truncate'>
                     {t.task.title || 'untitled task'}
@@ -121,7 +120,7 @@ export function RelatedTasks({
           asChild
           variant='underline'
           size='xs'
-          className='inline-flex min-h-11 items-center self-start sm:[@media(pointer:fine)]:min-h-0'
+          className='inline-flex ui-hit items-center self-start'
         >
           <Link to='/tasks'>open board</Link>
         </Button>
