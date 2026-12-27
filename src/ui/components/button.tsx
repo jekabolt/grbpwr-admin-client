@@ -318,7 +318,7 @@ export function Button({
 
 /** The back door's skin: one underlined label word, quiet until hovered. */
 const BACK_LINK =
-  'inline-block w-fit text-micro uppercase tracking-label text-labelColor underline underline-offset-2 hover:text-textColor disabled:cursor-not-allowed disabled:text-borderColor disabled:no-underline';
+  'ui-hit inline-flex min-h-8 w-fit max-w-full select-none items-center gap-1 [overflow-wrap:anywhere] text-micro uppercase tracking-label text-labelColor underline underline-offset-2 hover:text-textColor disabled:cursor-not-allowed disabled:text-borderColor disabled:no-underline';
 
 /**
  * The one way back: `← word`, an underlined word at the top of a screen, a drawer, a wizard step or
