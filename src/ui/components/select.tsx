@@ -51,6 +51,11 @@ function SelectComponent({
   ...props
 }: {
   name: string;
+  placeholder?: string;
+  id?: string;
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
+  'aria-describedby'?: string;
   // `disabled` marks an option that is real but not choosable YET — the label is expected to say
   // why. SelectItem already carries the greyed-out styling for it (data-[disabled]).
   //
@@ -268,7 +273,7 @@ export function SelectTrigger({
   'aria-label' | 'aria-labelledby' | 'aria-describedby' | 'id'
 > & {
   children: React.ReactNode;
-  placeholder: string;
+  placeholder?: string;
   className?: string;
   renderValue?: (
     selectedValue: string | number,
