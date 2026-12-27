@@ -2,7 +2,7 @@ import { ViewerShell } from './viewer-shell';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { usePasteFiles } from 'components/managers/media/utils/usePasteFiles';
-import { Button, Input, Text, Toolbar, ToolbarSpacer, EmptyCell, Close } from 'ui';
+import { Button, Input, Text, Toolbar, ToolbarSpacer, EmptyCell, Close, Loader } from 'ui';
 import { useLibraryFile } from '../hooks/useFiles';
 import { usePdfDocument } from '../hooks/usePdfDocument';
 import { extensionOf } from '../utils/format';
@@ -89,11 +89,23 @@ export function FileReaderModal({ id, onClose }: { id: number; onClose: () => vo
         setFindFocus((n) => n + 1);
       }}
     >
-      {isLoading || !file ? (
+      {isLoading ? (
         <ReaderShell name={name || 'file'}>
-          <Text size='micro' variant='label'>
-            loading…
-          </Text>
+          <Loader />
+        </ReaderShell>
+      ) : !file ? (
+        <ReaderShell name='file'>
+          <div className='flex flex-col items-center gap-2' role='alert'>
+            <Text variant='errorLabel'>Could not load the document.</Text>
+            <Button
+              size='sm'
+              variant='secondary'
+              loading={isFetching}
+              onClick={() => void refetch()}
+            >
+              retry
+            </Button>
+          </div>
         </ReaderShell>
       ) : readable ? (
         <PdfStage
@@ -127,9 +139,7 @@ function ReaderShell({ name, children }: { name: string; children: React.ReactNo
         <b className='max-w-[34ch] truncate'>{name}</b>
         <ToolbarSpacer />
         <Dialog.Close asChild>
-          <Button size='xs' variant='secondary'>
-            close
-          </Button>
+          <Close />
         </Dialog.Close>
       </Toolbar>
       <div className='flex min-h-0 flex-1 items-center justify-center border border-borderColor bg-bgColor p-block'>
@@ -282,85 +292,94 @@ function PdfStage({
 
   return (
     <>
-      <Toolbar sticky>
-        <b className='max-w-[34ch] truncate'>{name}</b>
-        <Text size='micro' variant='label' className='tabular-nums'>
-          p. {page} of {numPages || <EmptyCell />}
-        </Text>
-        <Button
-          size='xs'
-          variant='secondary'
-          aria-label='previous page'
-          disabled={page <= 1}
-          onClick={() => setPage(stepPage(page, spread, numPages, -1))}
+      <Toolbar sticky className='max-sm:gap-1 max-sm:px-1.5'>
+        <b
+          title={name}
+          className='min-w-0 max-w-[34ch] truncate max-sm:max-w-none max-sm:flex-1 max-sm:basis-3/4'
         >
-          ‹
-        </Button>
-        <Button
-          size='xs'
-          variant='secondary'
-          aria-label='next page'
-          disabled={page >= numPages}
-          onClick={() => setPage(stepPage(page, spread, numPages, 1))}
-        >
-          ›
-        </Button>
-        <Button
-          size='xs'
-          variant='secondary'
-          aria-label='zoom out'
-          disabled={zoom <= ZOOM_MIN}
-          onClick={() => setZoom(stepZoom(zoom, -1))}
-        >
-          −
-        </Button>
-        <Text size='micro' variant='label' className='tabular-nums'>
-          {zoom}%
-        </Text>
-        <Button
-          size='xs'
-          variant='secondary'
-          aria-label='zoom in'
-          disabled={zoom >= ZOOM_MAX}
-          onClick={() => setZoom(stepZoom(zoom, 1))}
-        >
-          +
-        </Button>
-        {/* КНОПКА НАЗЫВАЕТ ДЕЙСТВИЕ, а не состояние: подпись «spread» на включённом
+          {name}
+        </b>
+        <div className='contents max-sm:order-last max-sm:flex max-sm:w-full max-sm:flex-wrap max-sm:items-center max-sm:gap-1'>
+          <div className='flex items-center gap-1 sm:gap-2'>
+            <Text size='micro' variant='label' className='tabular-nums'>
+              p. {page} of {numPages || <EmptyCell />}
+            </Text>
+            <Button
+              size='xs'
+              variant='secondary'
+              aria-label='previous page'
+              disabled={page <= 1}
+              onClick={() => setPage(stepPage(page, spread, numPages, -1))}
+            >
+              ‹
+            </Button>
+            <Button
+              size='xs'
+              variant='secondary'
+              aria-label='next page'
+              disabled={page >= numPages}
+              onClick={() => setPage(stepPage(page, spread, numPages, 1))}
+            >
+              ›
+            </Button>
+          </div>
+          <div className='flex items-center gap-1 sm:gap-2'>
+            <Button
+              size='xs'
+              variant='secondary'
+              aria-label='zoom out'
+              disabled={zoom <= ZOOM_MIN}
+              onClick={() => setZoom(stepZoom(zoom, -1))}
+            >
+              −
+            </Button>
+            <Text size='micro' variant='label' className='tabular-nums'>
+              {zoom}%
+            </Text>
+            <Button
+              size='xs'
+              variant='secondary'
+              aria-label='zoom in'
+              disabled={zoom >= ZOOM_MAX}
+              onClick={() => setZoom(stepZoom(zoom, 1))}
+            >
+              +
+            </Button>
+          </div>
+          {/* КНОПКА НАЗЫВАЕТ ДЕЙСТВИЕ, а не состояние: подпись «spread» на включённом
             развороте читалась как «нажми, чтобы развернуть» — и нажатие делало обратное.
             Текущее положение и так видно на экране, а сомнение снимает подсказка. */}
-        <Button
-          size='xs'
-          variant='secondary'
-          title={spread ? 'now: a spread' : 'now: a single page'}
-          onClick={() => setSpread((v) => !v)}
-        >
-          {spread ? 'single page' : 'spread'}
-        </Button>
-        <Button
-          size='xs'
-          variant='secondary'
-          aria-pressed={findOpen}
-          onClick={() => onFindOpenChange(true)}
-        >
-          {FIND_HOTKEY} find
-        </Button>
-        <ToolbarSpacer />
-        {downloadUrl && (
-          <Button asChild size='xs' variant='secondary'>
-            <a href={downloadUrl}>download</a>
+          <Button
+            size='xs'
+            variant='secondary'
+            title={spread ? 'now: a spread' : 'now: a single page'}
+            onClick={() => setSpread((v) => !v)}
+          >
+            {spread ? 'single page' : 'spread'}
           </Button>
-        )}
+          <Button
+            size='xs'
+            variant='secondary'
+            aria-pressed={findOpen}
+            onClick={() => onFindOpenChange(true)}
+          >
+            {FIND_HOTKEY} find
+          </Button>
+          <span className='ml-auto hidden sm:block' />
+          {downloadUrl && (
+            <Button asChild size='xs' variant='secondary'>
+              <a href={downloadUrl}>download</a>
+            </Button>
+          )}
+        </div>
         <Dialog.Close asChild>
-          <Button size='xs' variant='secondary'>
-            close
-          </Button>
+          <Close />
         </Dialog.Close>
       </Toolbar>
 
       {findOpen &&
         (sampleHasText ? (
-          <Toolbar>
+          <Toolbar className='max-sm:gap-1 max-sm:px-1.5'>
             {/* placeholder — не имя поля: он исчезает, как только в поле что-то набрали, и
                 скринридер после первой буквы объявляет поле безымянным. */}
             <Input
@@ -370,7 +389,7 @@ function PdfStage({
               value={query}
               inputMode='search'
               placeholder='search in the document'
-              className='max-w-55'
+              className='max-w-55 max-sm:max-w-none max-sm:basis-full'
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                 setQuery(e.target.value);
                 setHit(1);
@@ -411,17 +430,13 @@ function PdfStage({
             >
               ↓
             </Button>
-            <Text size='nano' variant='label'>
+            <Text size='nano' variant='label' className='hidden lg:block'>
               enter — next, shift+enter — previous, esc — close
             </Text>
             <ToolbarSpacer />
             {/* У крестика нет текста, а значит для скринридера у кнопки нет имени вовсе:
                 читается «кнопка». Имя даёт `aria-label`, и оно называет действие. */}
-            <Close
-              size='sm'
-              aria-label='close the search'
-              onClick={() => onFindOpenChange(false)}
-            />
+            <Close aria-label='close the search' onClick={() => onFindOpenChange(false)} />
           </Toolbar>
         ) : (
           <Toolbar className='border-error'>
@@ -436,11 +451,7 @@ function PdfStage({
               {indexing ? ' checking the remaining pages…' : ''}
             </Text>
             <ToolbarSpacer />
-            <Close
-              size='sm'
-              aria-label='close the search'
-              onClick={() => onFindOpenChange(false)}
-            />
+            <Close aria-label='close the search' onClick={() => onFindOpenChange(false)} />
           </Toolbar>
         ))}
 
@@ -477,9 +488,7 @@ function PdfStage({
         </div>
       ) : status === 'loading' || !doc ? (
         <div className='flex min-h-0 flex-1 items-center justify-center border border-borderColor bg-bgColor p-block'>
-          <Text size='micro' variant='label'>
-            opening the document…
-          </Text>
+          <Loader />
         </div>
       ) : (
         <div className='flex min-h-0 flex-1 gap-stack'>

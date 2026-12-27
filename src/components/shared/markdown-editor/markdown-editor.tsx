@@ -220,6 +220,7 @@ export function MarkdownEditor({
   handleRef,
   pictures = true,
   library = false,
+  attachTable,
   toolbar = 'focus',
 }: {
   value: string;
@@ -240,6 +241,8 @@ export function MarkdownEditor({
   pictures?: boolean;
   /** Заметка: в «⋯» ещё file (ссылка на файл библиотеки) и media (снимок из медиатеки). */
   library?: boolean;
+  /** A task must attach the file before inserting its block into the description. */
+  attachTable?: (fileId: number) => Promise<string | undefined>;
   /** `focus` — полоса появляется с фокусом или текстом; `always` — всегда. */
   /** `none` — без полосы: только шорткаты и markdown-ввод (комментарий, владелец 16.12). */
   toolbar?: 'focus' | 'always' | 'none';
@@ -723,6 +726,15 @@ export function MarkdownEditor({
           {picker && (
             <FilePicker
               insert={picker}
+              onPickTable={
+                picker === 'link' && attachTable
+                  ? async (file) => {
+                      if (!file.id) return;
+                      const block = await attachTable(file.id);
+                      if (block && !editor.isDestroyed && editor.isEditable) insertMarkdown(block);
+                    }
+                  : undefined
+              }
               onPick={(fs, as) => {
                 const { from, to } = editor.state.selection;
                 const sel = editor.state.doc.textBetween(from, to, ' ');

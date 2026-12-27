@@ -1,3 +1,6 @@
+import { useContext } from 'react';
+import { SheetEmbedsContext } from '../task-detail/file-view/sheet-context';
+import { sheetToken } from '../utils/sheet-token';
 import { renderFileTile } from 'components/managers/files/note/file-refs';
 import { MarkdownEditor } from 'components/shared/markdown-editor/markdown-editor';
 import type { TaskMedia } from '../api/types';
@@ -36,6 +39,7 @@ export function DescriptionEditor({
   /** Фокус при открытии: инлайн-правку открывают жестом по самому описанию. */
   autoFocus?: boolean;
 }) {
+  const sheets = useContext(SheetEmbedsContext);
   return (
     <MarkdownEditor
       ariaLabel={ariaLabel}
@@ -48,6 +52,11 @@ export function DescriptionEditor({
       renderFileTile={renderFileTile}
       // «⋯ → library»: файл или папка библиотеки в текст описания, как в заметке (владелец 17.12).
       library
+      attachTable={
+        sheets && !disabled
+          ? async (id) => ((await sheets.attachFile(id)) ? sheetToken(id) : undefined)
+          : undefined
+      }
       className={className ?? 'max-h-[60vh] overflow-y-auto'}
       renderToken={(line) => <TaskDescriptionView text={line} media={media ?? []} />}
     />

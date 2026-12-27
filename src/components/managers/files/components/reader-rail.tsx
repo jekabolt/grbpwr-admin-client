@@ -39,7 +39,10 @@ export function ReaderRail({
   return (
     <div
       ref={railRef}
-      className='flex w-25 shrink-0 flex-col overflow-y-auto border border-borderColor bg-bgColor'
+      className={cn(
+        'flex w-25 shrink-0 flex-col overflow-y-auto border border-borderColor bg-bgColor',
+        numPages === 1 && 'max-sm:hidden',
+      )}
     >
       {Array.from({ length: numPages }, (_, i) => i + 1).map((n) => (
         <Button
