@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
+import { HorizontalPaging } from 'components/managers/tech-card/components/horizontal-paging';
+import { useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { GenericPopover, BackLink, CheckboxCommon, Select, Button, DataTable, Input, Text, ViewSwitch } from 'ui';
 import { downloadFile } from 'lib/pattern-export/download';
 import {
@@ -73,28 +74,7 @@ export function ShirtPomTable({
   const [creating, setCreating] = useState(false);
   const [hoverColumn, setHoverColumn] = useState<string>();
   const [focusColumn, setFocusColumn] = useState<string>();
-  const matrix = useRef<HTMLDivElement>(null);
-  const [columnOverflow, setColumnOverflow] = useState({ left: false, right: false });
-  useEffect(() => {
-    const table = matrix.current?.querySelector('table');
-    const scroll = table?.parentElement;
-    if (!table || !scroll) return;
-    function measure() {
-      if (!scroll) return;
-      const left = scroll.scrollLeft > 2;
-      const right = scroll.scrollWidth - scroll.clientWidth - scroll.scrollLeft > 2;
-      setColumnOverflow((prior) => prior.left === left && prior.right === right ? prior : { left, right });
-    }
-    const observer = new ResizeObserver(measure);
-    observer.observe(table);
-    observer.observe(scroll);
-    scroll.addEventListener('scroll', measure, { passive: true });
-    measure();
-    return () => {
-      observer.disconnect();
-      scroll.removeEventListener('scroll', measure);
-    };
-  }, [rows.length > 0]);
+  const [matrix, setMatrix] = useState<HTMLDivElement | null>(null);
   const [error, setError] = useState('');
   const [sizeError, setSizeError] = useState('');
   const [importStatus, setImportStatus] = useState('');
@@ -177,14 +157,6 @@ export function ShirtPomTable({
     setAddMenu(false);
     setError('');
     setCreating(true);
-  }
-
-  function pageColumns(direction: -1 | 1) {
-    const table = matrix.current?.querySelector('table');
-    const scroll = table?.parentElement;
-    if (!scroll) return;
-    const frozen = table?.rows[0]?.cells[0]?.offsetWidth ?? 0;
-    scroll.scrollLeft += direction * Math.max(48, scroll.clientWidth - frozen - 14);
   }
 
   function showFocusedCell(cell: HTMLElement) {
@@ -548,23 +520,14 @@ export function ShirtPomTable({
           onChange={(view) => onGradingChange(view === 'grading')}
           className='gap-3 [@media(pointer:fine)]:[&_[role=radio]]:min-h-8 [&_[role=radio]]:whitespace-nowrap [&_[role=radio]]:border-b-2 [&_[role=radio]]:border-transparent [&_[role=radio]]:px-1 [&_[role=radio]]:text-control [&_[role=radio]]:normal-case [&_[role=radio]]:tracking-normal [&_[role=radio]]:no-underline [&_[role=radio][aria-checked=true]]:border-highlightColor'
         />
-        {(columnOverflow.left || columnOverflow.right) && (
-          <div className='flex items-center gap-1' aria-label='Measurement columns'>
-            {columnOverflow.left && <Button variant='surface' className='min-h-7 min-w-6 text-micro text-labelColor hover:text-textColor [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11'
-              aria-label='Previous measurement columns' onClick={() => pageColumns(-1)}>←</Button>}
-            {columnOverflow.right && <Button variant='surface' className='min-h-7 whitespace-nowrap text-micro text-labelColor hover:underline [@media(pointer:coarse)]:min-h-11'
-              aria-label='Show more measurement columns' onClick={() => pageColumns(1)}>
-              {columnOverflow.left ? '→' : 'More columns →'}
-            </Button>}
-          </div>
-        )}
+        <HorizontalPaging viewport={matrix} label='measurement columns' frozenColumn />
       </div>
       {!rows.length ? (
         <Text component='p' variant='label' className='py-3'>
           Draw a point or path on the pattern, or add a spec value.
         </Text>
       ) : (
-        <div ref={matrix} onPointerMove={(event) => {
+        <div onPointerMove={(event) => {
           const cell = event.target instanceof Element && event.target.closest('[data-measurement-column]');
           setHoverColumn(cell ? cell.getAttribute('data-measurement-column') ?? undefined : undefined);
         }} onPointerLeave={() => setHoverColumn(undefined)}
@@ -577,7 +540,7 @@ export function ShirtPomTable({
           onBlurCapture={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusColumn(undefined);
           }}>
-        <DataTable className='[&_td]:align-middle [&_td]:py-1.5 [@media(pointer:coarse)]:[&_[data-measurement-column]]:px-0.5 [&_[data-column-highlighted]]:bg-highlightColor/8 [&_th[data-column-highlighted]]:text-highlightColor [&_tr:hover>td[data-column-highlighted]]:bg-highlightColor/18 [&_tr:focus-within>td[data-column-highlighted]]:bg-highlightColor/18'>
+        <DataTable scrollRef={setMatrix} className='[&_td]:align-middle [&_td]:py-1.5 [@media(pointer:coarse)]:[&_[data-measurement-column]]:px-0.5 [&_[data-column-highlighted]]:bg-highlightColor/8 [&_th[data-column-highlighted]]:text-highlightColor [&_tr:hover>td[data-column-highlighted]]:bg-highlightColor/18 [&_tr:focus-within>td[data-column-highlighted]]:bg-highlightColor/18'>
           <thead>
             <tr>
               <th scope='col' data-align='left' className='sticky left-0 z-10 bg-bgColor'>

@@ -36,6 +36,17 @@ const { outputFiles } = await build({
     import {AssigneesPicker} from 'components/managers/tasks/components/assignees-picker';
     import {emptyTaskInsert} from 'components/managers/tasks/api/types';
     import {MarkdownEditor} from 'components/shared/markdown-editor/markdown-editor';
+    import {HorizontalPaging} from 'components/managers/tech-card/components/horizontal-paging';
+    import {DataTable} from 'ui';
+    function Paging({mode}){
+      const [viewport, setViewport] = useState(null);
+      return <div data-paging style={{width:'95vw'}}>
+        <HorizontalPaging viewport={viewport} label={mode} frozenColumn={mode==='columns'}/>
+        {mode==='columns'
+          ? <DataTable scrollRef={setViewport}><tbody><tr>{Array.from({length:18},(_,i)=><td key={i}><div style={{width:80}}>XL</div></td>)}</tr></tbody></DataTable>
+          : <div data-rail ref={setViewport} className='flex gap-2 overflow-x-auto'>{Array.from({length:7},(_,i)=><div key={i} style={{minWidth:230}}>picture</div>)}</div>}
+      </div>
+    }
     function NoteCase(){
       const [value,setValue]=useState('');
       return <div className='p-3'><MarkdownEditor value={value} onChange={setValue} library toolbar="always" ariaLabel="note"/><output data-markdown={value}/></div>
@@ -235,6 +246,7 @@ const { outputFiles } = await build({
         mode==='layout'||mode==='layout-locked'?<fieldset data-layout-mode={mode} disabled={mode==='layout-locked'} style={{height:700,minWidth:0}}>
           <TechShell key={mode} editingLocked={mode==='layout-locked'} defaultOperationsMode='collapsed' desktop={<div>Pattern canvas</div>} mannequin={<div>Preview stage</div>} operationsPanel={<div>Steps</div>}/>
         </fieldset>:
+        mode==='columns'||mode==='artifacts'?<Paging mode={mode}/>:
         mode==='pattern-options'?<div style={{height:700}}><Shell compactFittingLayout workspaceControlsAtBottom fixedWorkspaceControls defaultViewMode='desktop-only' desktop={<div>Pattern canvas</div>} mannequin={<div>Preview stage</div>} operationsPanel={<div>Steps</div>}/></div>:
         mode==='note'?<NoteCase/>:
         mode==='ranges'?<div className='grid gap-1 p-stack' data-ranges="">
@@ -456,6 +468,32 @@ for (const engine of [webkit, chromium]) {
       await activate(group.getByText('Mannequin', { exact: true }));
       await p.getByText('Edit pose', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
+      for (const mode of ['columns', 'artifacts']) {
+        await p.evaluate((mode) => window.show(mode), mode);
+        const box = p.locator('[data-paging]');
+        await box.waitFor();
+        const previous = box.getByRole('button', { name: /Previous/ });
+        const more = box.getByRole('button', { name: /Show more/ });
+        const rail = box.locator('[data-rail],div:has(> table)').first();
+        const at = () => rail.evaluate((n) => [n.scrollLeft,n.clientWidth,n.scrollWidth]);
+        assert.equal(await previous.isDisabled(), true);
+        await more.waitFor();
+        const rect = await more.boundingBox();
+        if (hasTouch) assert.ok(rect.width >= 44 && rect.height >= 44);
+        assert.equal(await more.evaluate((n) => getComputedStyle(n).borderRadius), '0px');
+        await activate(more);
+        await p.waitForFunction(() => !document.querySelector('[data-paging] button').disabled);
+        assert.ok((await at())[0] > 0);
+        await rail.evaluate((n) => { n.scrollLeft = n.scrollWidth; });
+        await p.waitForFunction(() => document.querySelectorAll('[data-paging] button')[1].disabled);
+        await activate(previous);
+        await p.waitForFunction(() => !document.querySelectorAll('[data-paging] button')[1].disabled);
+        await box.evaluate((n) => { n.style.width = '2000px'; });
+        await previous.waitFor({state:'hidden'});
+        await box.evaluate((n) => { n.style.width = ''; });
+        await more.waitFor();
+        assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
+      }
       for (const mode of ['pattern-options', 'layout', 'layout-locked']) {
         await p.evaluate((mode) => window.show(mode), mode);
         const compact = mode === 'pattern-options';

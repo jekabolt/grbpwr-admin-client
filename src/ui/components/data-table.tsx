@@ -40,16 +40,21 @@ export function DataTable({
   variant = 'list',
   stickyHeader = false,
   hoverRows = false,
+  scrollRef,
   className,
 }: {
   children: React.ReactNode;
   variant?: 'list' | 'grid';
   stickyHeader?: boolean;
   hoverRows?: boolean;
+  scrollRef?: React.Ref<HTMLDivElement>;
   className?: string;
 }) {
   return (
-    <div className={cn('relative w-full', stickyHeader ? 'overflow-x-clip' : 'overflow-x-auto')}>
+    <div
+      ref={scrollRef}
+      className={cn('relative w-full', stickyHeader ? 'overflow-x-clip' : 'overflow-x-auto')}
+    >
       <table
         data-variant={variant}
         className={cn(
