@@ -14834,7 +14834,6 @@ function ShirtWorkbench({
             value={display}
             onChange={changeCanvasDisplay}
             checkingLengths={seamLengthCheckOpen || gradeLengthsOpen}
-            zoomForDetails={narrowViewport}
             seamPairs={{
               visible: showAllSeams,
               onChange: (visible) => setSeamMode(visible ? 'all' : 'none'),
