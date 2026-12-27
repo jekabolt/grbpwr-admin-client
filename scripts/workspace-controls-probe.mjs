@@ -47,6 +47,16 @@ const { outputFiles } = await build({
           : <div data-rail ref={setViewport} className='flex gap-2 overflow-x-auto'>{Array.from({length:7},(_,i)=><div key={i} style={{minWidth:230}}>picture</div>)}</div>}
       </div>
     }
+    import {DateScrubber} from 'ui';
+    const months=[{year:2026,month:12,count:12},{year:2026,month:11,count:10}];
+    function MonthList(){
+      const [list,setList]=useState(null);
+      return <div data-month-list ref={setList} style={{width:'100%',height:350,overflowY:'auto'}}>
+        <div style={{height:2200}}>library</div>
+        <DateScrubber scrollEl={list} months={months} labelAt={(y)=>months[y>=1200?1:0]}
+          offsetToScrollTop={(i)=>i*100}/>
+      </div>
+    }
     function NoteCase(){
       const [value,setValue]=useState('');
       return <div className='p-3'><MarkdownEditor value={value} onChange={setValue} library toolbar="always" ariaLabel="note"/><output data-markdown={value}/></div>
@@ -247,6 +257,7 @@ const { outputFiles } = await build({
           <TechShell key={mode} editingLocked={mode==='layout-locked'} defaultOperationsMode='collapsed' desktop={<div>Pattern canvas</div>} mannequin={<div>Preview stage</div>} operationsPanel={<div>Steps</div>}/>
         </fieldset>:
         mode==='columns'||mode==='artifacts'?<Paging mode={mode}/>:
+        mode==='months'?<MonthList/>:
         mode==='pattern-options'?<div style={{height:700}}><Shell compactFittingLayout workspaceControlsAtBottom fixedWorkspaceControls defaultViewMode='desktop-only' desktop={<div>Pattern canvas</div>} mannequin={<div>Preview stage</div>} operationsPanel={<div>Steps</div>}/></div>:
         mode==='note'?<NoteCase/>:
         mode==='ranges'?<div className='grid gap-1 p-stack' data-ranges="">
@@ -468,6 +479,33 @@ for (const engine of [webkit, chromium]) {
       await activate(group.getByText('Mannequin', { exact: true }));
       await p.getByText('Edit pose', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
+      if (hasTouch) {
+        await p.evaluate(() => window.show('months'));
+        const list = p.locator('[data-month-list]');
+        const month = p.getByRole('button', { name: 'jump to month' });
+        await month.waitFor();
+        assert.equal(await month.getAttribute('tabindex'), '-1');
+        await list.evaluate((n) => { n.scrollTop = n.scrollHeight; });
+        await p.waitForFunction(() => document.querySelector('[aria-label="jump to month"]')?.style.opacity === '1');
+        await month.getByText('nov 2026').waitFor();
+        const b = await month.boundingBox();
+        const area = await list.boundingBox();
+        assert.ok(b.height >= 44 && b.width >= 44 && b.y + b.height <= area.y + area.height);
+        await month.evaluate((n) => {
+          const init = { pointerId: 7, isPrimary: true, clientY: 165, bubbles: true };
+          n.dispatchEvent(new PointerEvent('pointerdown', init));
+          n.dispatchEvent(new PointerEvent('pointercancel', init));
+        });
+        assert.equal(await p.getByRole('dialog').count(), 0);
+        await activate(month);
+        const drawer = p.getByRole('dialog');
+        await drawer.waitFor();
+        const december = drawer.getByRole('button', { name: /^dec/i });
+        assert.ok((await december.boundingBox()).height >= 44);
+        await activate(december);
+        await drawer.waitFor({ state: 'hidden' });
+        assert.equal(await list.evaluate((n) => n.scrollTop), 0);
+      }
       for (const mode of ['columns', 'artifacts']) {
         await p.evaluate((mode) => window.show(mode), mode);
         const box = p.locator('[data-paging]');
