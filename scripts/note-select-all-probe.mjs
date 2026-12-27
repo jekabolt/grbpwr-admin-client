@@ -18,7 +18,8 @@
 
 import { build as esbuild } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { readProbeStyles } from './probe-styles.mjs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -63,15 +64,8 @@ const pw = await import(pwPath);
 const chromium = pw.chromium ?? pw.default?.chromium;
 if (!chromium) dieNotRun('playwright найден, но без chromium');
 
-let cssDir = [];
-try {
-  cssDir = readdirSync(resolve(REPO, 'dist/assets'));
-} catch {
-  dieNotRun('нет dist/assets — сначала `yarn build`');
-}
-const cssName = cssDir.find((f) => /^index-.*\.css$/.test(f));
-if (!cssName) dieNotRun('нет dist/assets/index-*.css — сначала `yarn build`');
-const CSS = readFileSync(resolve(REPO, 'dist/assets', cssName), 'utf8');
+const CSS = readProbeStyles();
+if (!CSS) dieNotRun('нет dist/assets/index-*.css — сначала `yarn build`');
 
 const STUB_MARKER = 'PROBE_STUB_NOTE_SELECT_ALL_NETWORK';
 // Метка НАСТОЯЩЕГО `api/api.ts` — сборка его клиентов. Ни заголовок авторизации, ни «[BE]» для

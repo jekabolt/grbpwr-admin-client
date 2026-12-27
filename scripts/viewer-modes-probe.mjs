@@ -22,7 +22,8 @@
 
 import { build as esbuild } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { readProbeStyles } from './probe-styles.mjs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -69,15 +70,11 @@ if (!chromium) {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..');
-let cssName;
-try {
-  cssName = readdirSync(resolve(REPO, 'dist/assets')).find((f) => /^index-.*\.css$/.test(f));
-} catch {}
-if (!cssName) {
+const CSS = readProbeStyles();
+if (!CSS) {
   console.log('НЕ ЗАПУСКАЛАСЬ: нет dist/assets/index-*.css — сначала `yarn build`');
   process.exit(2);
 }
-const CSS = readFileSync(resolve(REPO, 'dist/assets', cssName), 'utf8');
 
 const outfile = resolve(tmpdir(), `viewer-modes-${process.pid}.js`);
 await esbuild({

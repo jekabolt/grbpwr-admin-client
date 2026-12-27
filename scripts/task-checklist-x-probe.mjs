@@ -25,7 +25,8 @@
 import { build as esbuild } from 'esbuild';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { readProbeStyles } from './probe-styles.mjs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,15 +72,8 @@ const chromium = pw.chromium ?? pw.default?.chromium;
 if (!chromium) dieNotRun('playwright найден, но без chromium');
 
 // ─── СОБРАННАЯ CSS АДМИНА ───────────────────────────────────────────────────────────────────
-let cssDir = [];
-try {
-  cssDir = readdirSync(resolve(REPO, 'dist/assets'));
-} catch {
-  dieNotRun('нет dist/assets — эта проба меряет НАСТОЯЩУЮ css админа; сначала `yarn build`');
-}
-const cssName = cssDir.find((f) => /^index-.*\.css$/.test(f));
-if (!cssName) dieNotRun('нет dist/assets/index-*.css — сначала `yarn build`');
-const CSS = readFileSync(resolve(REPO, 'dist/assets', cssName), 'utf8');
+const CSS = readProbeStyles();
+if (!CSS) dieNotRun('нет dist/assets/index-*.css — сначала `yarn build`');
 // Мутация ниже возвращает ровно эти два класса — если их нет в собранной css, «мутация»
 // оказалась бы пустышкой и зеленела бы по неправильной причине.
 for (const needle of ['.opacity-0{', 'group-hover\\:opacity-100']) {

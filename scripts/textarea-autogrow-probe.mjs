@@ -28,7 +28,8 @@
 
 import { build as esbuild } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { readProbeStyles } from './probe-styles.mjs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
@@ -197,15 +198,8 @@ if (!bundle.includes('min-h-11 appearance-none select-text'))
   dieNotRun('в бандле нет разметки примитива — собралось не то');
 
 // СБОРКА CSS АДМИНКИ. Без неё нет ни одного tailwind-класса, и все замеры ниже — замеры голого html.
-let cssDir = [];
-try {
-  cssDir = readdirSync(resolve(REPO, 'dist/assets'));
-} catch {
-  dieNotRun('dist/assets нет — проба меряет НАСТОЯЩИЙ css админки; сначала `yarn build`');
-}
-const cssNames = cssDir.filter((f) => /^index-.*\.css$/.test(f));
-if (!cssNames.length) dieNotRun('dist/assets/index-*.css нет — сначала `yarn build`');
-const CSS = cssNames.map((file) => readFileSync(resolve(REPO, 'dist/assets', file), 'utf8')).join('\n');
+const CSS = readProbeStyles();
+if (!CSS) dieNotRun('dist/assets/index-*.css нет — сначала `yarn build`');
 
 let bad = 0;
 const ck = (ok, what, d = '') => {

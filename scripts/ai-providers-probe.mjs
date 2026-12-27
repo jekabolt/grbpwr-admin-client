@@ -21,7 +21,8 @@
 
 import { build as esbuild } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readProbeStyles } from './probe-styles.mjs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -351,15 +352,8 @@ const pw = await import(pwPath);
 const chromium = pw.chromium ?? pw.default?.chromium;
 if (!chromium) dieNotRun('playwright found, but without chromium');
 
-let cssDir = [];
-try {
-  cssDir = readdirSync(resolve(REPO, 'dist/assets'));
-} catch {
-  dieNotRun('no dist/assets — run `yarn build` first');
-}
-const cssName = cssDir.find((f) => /^index-.*\.css$/.test(f));
-if (!cssName) dieNotRun('no dist/assets/index-*.css — run `yarn build` first');
-const CSS = readFileSync(resolve(REPO, 'dist/assets', cssName), 'utf8');
+const CSS = readProbeStyles();
+if (!CSS) dieNotRun('no dist/assets/index-*.css — run `yarn build` first');
 
 // ─── BUNDLE ─────────────────────────────────────────────────────────────────────────────────────
 const STUB_ORIGIN = 'http://stub.invalid';
