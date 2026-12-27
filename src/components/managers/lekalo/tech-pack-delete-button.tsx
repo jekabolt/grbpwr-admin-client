@@ -12,7 +12,7 @@ export function TechPackDeleteButton({
   return (
     <Button
       type='button'
-      variant='default'
+      variant='surface'
       aria-label={label}
       title={label}
       disabled={disabled}
