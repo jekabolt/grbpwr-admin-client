@@ -220,7 +220,7 @@ import {
 import { allowancePressSchema, updateSectionEase, type AllowancePress } from './seam-pressing';
 import { dividePrecisionMark, samplePrecisionMark } from './precision-pattern-curves';
 import { assertEdgeLengthHoles, edgeLengthSpan } from './edge-length';
-import { ShirtPieceInspector } from './piece-inspector';
+import { DeletePieceButton, PieceToolbar, ShirtPieceInspector } from './piece-inspector';
 import { ShirtSymmetryPanel } from './symmetry-panel';
 import { linkedPartner, syncSymmetryEdits, syncSymmetrySeams } from './symmetry';
 import { shirtPatternSlots } from './pattern-slots';
@@ -14810,6 +14810,7 @@ function ShirtWorkbench({
   // The display menu stays reachable while the tools scroll on narrow sheets.
   const toolsClass =
     'flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain overscroll-y-none touch-pan-x touch-pinch-zoom [&>*]:shrink-0 [&_button]:translate-y-0';
+  const pieceCommandClass = 'shrink-0 whitespace-nowrap normal-case! hover:bg-pageBg';
   const displayMenu = (
     <ShirtCanvasToolMenu
       label={finishing ? 'View options' : 'Show'}
@@ -16572,26 +16573,13 @@ function ShirtWorkbench({
         </Button>
       </div>
     );
-  const selectionNavigation = patternNavigationAvailable && selectedPatternPieceIds.size > 0 && (
-    <div
-      role='group'
-      aria-label='Selected pattern pieces'
-      className='flex max-w-full items-center gap-1 border border-borderColor bg-bgColor px-1.5'
-    >
-      <span
-        role='status'
-        className='min-w-0 truncate px-0.5 text-micro'
-        title={selectedPatternPieceIds.size === 1 ? selectedPieceLabel : undefined}
-      >
-        {selectedPatternPieceIds.size === 1
-          ? selectedPieceLabel
-          : `${selectedPatternPieceIds.size} pieces`}
-      </span>
+  const focusActions = patternNavigationAvailable && selectedPatternPieceIds.size > 0 && (
+    <>
       <Button
         type='button'
-        size='xs'
-        variant='underline'
-        className='min-h-7 shrink-0 normal-case!'
+        size='sm'
+        variant='default'
+        className={pieceCommandClass}
         aria-label='Focus selection in 2D'
         onClick={focusSelectionIn2D}
       >
@@ -16599,9 +16587,9 @@ function ShirtWorkbench({
       </Button>
       <Button
         type='button'
-        size='xs'
-        variant='underline'
-        className='min-h-7 shrink-0 normal-case!'
+        size='sm'
+        variant='default'
+        className={pieceCommandClass}
         aria-label='Focus selection in 3D'
         aria-keyshortcuts={viewMode === 'desktop-only' ? undefined : 'F'}
         title={
@@ -16618,6 +16606,107 @@ function ShirtWorkbench({
       >
         Focus 3D
       </Button>
+    </>
+  );
+  const pieceActions = !finishing &&
+    !allowanceOpen &&
+    !gradeLengthsOpen &&
+    !capCanvasActive &&
+    !facingTool.active &&
+    markTool.mode !== 'notch' &&
+    !shoulderBalance.active &&
+    !backWidth.active &&
+    finishTool !== 'button-stand' &&
+    focusedPiece &&
+    !techPackOpen &&
+    !markMode &&
+    !sewingMode &&
+    !layerGuideOpen &&
+    !shapes.mode &&
+    !addPoint.active &&
+    !curvesTool.mode &&
+    !draftPoint.active &&
+    !dartTool.mode &&
+    !cutTool.mode &&
+    !elastic.mode &&
+    !fullness.mode &&
+    !canvasSew.mode &&
+    !measure.active &&
+    !outlineDrawing.mode &&
+    !arranging &&
+    !measuringSurface &&
+    viewMode !== 'mannequin-only' && (
+    <PieceToolbar
+      key={focusedPiece.pieceId}
+      name={selectedPieceLabel ?? focusedPiece.pieceId}
+      focusActions={focusActions}
+      otherActions={
+        <>
+          <Button
+            ref={facingQuickButton}
+            type='button'
+            size='sm'
+            className={pieceCommandClass}
+            variant='default'
+            disabled={toolUnavailable}
+            onClick={(event: React.MouseEvent<HTMLButtonElement>) =>
+              beginFacingTool(focusedPiece.pieceId, event.currentTarget)
+            }
+          >
+            Facing
+          </Button>
+          {focusedDraftGrade && (
+            <Button
+              type='button'
+              size='sm'
+              className={pieceCommandClass}
+              variant='default'
+              disabled={toolUnavailable}
+              onClick={() => beginButtonStand()}
+            >
+              Button stand
+            </Button>
+          )}
+        </>
+      }
+      deleteButton={
+        <DeletePieceButton
+          disabled={toolUnavailable}
+          deleteReason={pieceDeleteReason(focusedPiece.pieceId)}
+          onDelete={() => setPiecePendingDelete(focusedPiece.pieceId)}
+        />
+      }
+    >
+      <Button
+        type='button'
+        size='sm'
+        className={pieceCommandClass}
+        variant={editingCurve ? 'main' : 'default'}
+        disabled={running || importing}
+        aria-pressed={editingCurve}
+        aria-keyshortcuts='Z Shift+V'
+        onClick={editingCurve ? selectCanvasTool : activateCurveTool}
+      >
+        Edit contour
+      </Button>
+    </PieceToolbar>
+  );
+  const selectionNavigation = !pieceActions && focusActions && (
+    <div
+      role='group'
+      aria-label='Selected pattern pieces'
+      className='flex max-w-full items-center gap-1 border border-borderColor bg-bgColor px-1.5'
+    >
+      <span
+        role='status'
+        className='min-w-0 truncate px-0.5 text-micro'
+        title={selectedPatternPieceIds.size === 1 ? selectedPieceLabel : undefined}
+      >
+        {selectedPatternPieceIds.size === 1
+          ? selectedPieceLabel
+          : `${selectedPatternPieceIds.size} pieces`}
+      </span>
+      {focusActions}
     </div>
   );
 
@@ -18859,79 +18948,6 @@ function ShirtWorkbench({
           workspaceControlsAtBottom: true,
           fixedWorkspaceControls: true,
           keepMannequinMounted: true,
-          workspaceTopAction:
-            !finishing &&
-            !allowanceOpen &&
-            !gradeLengthsOpen &&
-            !capCanvasActive &&
-            !facingTool.active &&
-            markTool.mode !== 'notch' &&
-            !shoulderBalance.active &&
-            !backWidth.active &&
-            finishTool !== 'button-stand' &&
-            focusedPiece &&
-            !techPackOpen &&
-            !markMode &&
-            !sewingMode &&
-            !layerGuideOpen &&
-            !shapes.mode &&
-            !addPoint.active &&
-            !curvesTool.mode &&
-            !draftPoint.active &&
-            !dartTool.mode &&
-            !cutTool.mode &&
-            !elastic.mode &&
-            !fullness.mode &&
-            !canvasSew.mode &&
-            !measure.active &&
-            !outlineDrawing.mode &&
-            !arranging &&
-            !measuringSurface &&
-            viewMode !== 'mannequin-only' ? (
-              <div
-                role='toolbar'
-                aria-label='Selected pattern piece'
-                className='flex flex-wrap items-center justify-center gap-1 border border-borderColor bg-bgColor p-1'
-              >
-                <Text component='span' size='micro' className='truncate px-1'>
-                  {selectedPieceLabel}
-                </Text>
-                <Button
-                  type='button'
-                  size='xs'
-                  variant={editingCurve ? 'main' : 'underline'}
-                  disabled={running || importing}
-                  aria-pressed={editingCurve}
-                  aria-keyshortcuts='Z Shift+V'
-                  onClick={editingCurve ? selectCanvasTool : activateCurveTool}
-                >
-                  Edit contour
-                </Button>
-                <Button
-                  ref={facingQuickButton}
-                  type='button'
-                  size='xs'
-                  variant='underline'
-                  disabled={toolUnavailable}
-                  onClick={(event: React.MouseEvent<HTMLButtonElement>) =>
-                    beginFacingTool(focusedPiece.pieceId, event.currentTarget)
-                  }
-                >
-                  Facing
-                </Button>
-                {focusedDraftGrade && (
-                  <Button
-                    type='button'
-                    size='xs'
-                    variant='underline'
-                    disabled={toolUnavailable}
-                    onClick={() => beginButtonStand()}
-                  >
-                    Button stand
-                  </Button>
-                )}
-              </div>
-            ) : undefined,
           workspaceStartAction:
             dartTool.inspector ||
             walkSeam ||
@@ -22213,6 +22229,7 @@ function ShirtWorkbench({
                       };
                     }}
                   />
+                  {pieceActions}
                   {viewMode === 'desktop-only' &&
                     selectionNavigation &&
                     !bindingTool.active &&

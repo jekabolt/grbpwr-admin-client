@@ -1,5 +1,15 @@
-import { useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { Button, Input, Select, Text, Tooltip, TooltipProvider, TrashIcon } from 'ui';
+import { useCallback, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  Button,
+  DotsHorizontalIcon,
+  GenericPopover,
+  Input,
+  Select,
+  Text,
+  Tooltip,
+  TooltipProvider,
+  TrashIcon,
+} from 'ui';
 import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import { isPatternSlotKey, shirtPatternSlots, type PatternSlotKey } from './pattern-slots';
 import { fuseWeights, type FuseWeight } from './reinforcement';
@@ -48,6 +58,113 @@ function commitOnEnter(event: KeyboardEvent<HTMLInputElement>) {
     event.currentTarget.value = event.currentTarget.defaultValue;
     event.currentTarget.blur();
   }
+}
+
+// Follow the sheet width, including when a split pane is resized without a window resize.
+export function PieceToolbar({
+  name,
+  children,
+  otherActions,
+  focusActions,
+  deleteButton,
+}: {
+  name: string;
+  children: ReactNode;
+  otherActions: ReactNode;
+  focusActions: ReactNode;
+  deleteButton: ReactNode;
+}) {
+  const [compact, setCompact] = useState(true);
+  const [open, setOpen] = useState(false);
+  const measure = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    const observer = new ResizeObserver(([entry]) => setCompact(entry.contentRect.width < 600));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div
+      ref={measure}
+      className='pointer-events-none absolute inset-x-2 bottom-[var(--cad-dock,3rem)] z-10 flex justify-center'
+    >
+      <div
+        role='toolbar'
+        aria-label='Selected pattern piece'
+        className='ui-command-strip pointer-events-auto flex max-w-full items-center gap-1 border border-borderColor bg-bgColor p-1'
+      >
+        <span
+          role='status'
+          title={name}
+          className='min-w-0 max-w-36 truncate border-r border-hairline px-2 text-micro font-bold'
+        >
+          {name}
+        </span>
+        {children}
+        {!compact && otherActions}
+        {(compact || focusActions) && (
+          <GenericPopover
+            noTail
+            open={open}
+            onOpenChange={setOpen}
+            triggerProps={{
+              'aria-label': 'More piece actions',
+              className: 'flex size-8 shrink-0 items-center justify-center hover:bg-pageBg',
+            }}
+            openElement={<DotsHorizontalIcon width={16} height={16} aria-hidden />}
+            contentProps={{ side: 'top', align: 'end', 'aria-label': 'Piece actions' }}
+          >
+            <div
+              className='grid [&_button]:text-left'
+              onClick={(event) => {
+                if ((event.target as Element).closest('button:enabled')) setOpen(false);
+              }}
+            >
+              {compact && otherActions}
+              {focusActions}
+            </div>
+          </GenericPopover>
+        )}
+        <div className='shrink-0 border-l border-hairline pl-1'>{deleteButton}</div>
+      </div>
+    </div>
+  );
+}
+
+export function DeletePieceButton({
+  disabled,
+  deleteReason,
+  onDelete,
+}: {
+  disabled?: boolean;
+  deleteReason?: string;
+  onDelete: () => void;
+}) {
+  return (
+    <Tooltip
+      trigger={
+        <span
+          className='ml-auto shrink-0'
+          tabIndex={deleteReason ? 0 : undefined}
+          aria-label={deleteReason || undefined}
+        >
+          <Button
+            type='button'
+            size='xs'
+            variant='default'
+            className='flex size-8 items-center justify-center p-0 text-error hover:bg-pageBg'
+            aria-label='Delete piece'
+            disabled={disabled || Boolean(deleteReason)}
+            onClick={onDelete}
+          >
+            <TrashIcon width={16} height={16} aria-hidden />
+          </Button>
+        </span>
+      }
+    >
+      {deleteReason || 'Delete piece'}
+    </Tooltip>
+  );
 }
 
 export function ShirtPieceInspector({
@@ -227,29 +344,7 @@ export function ShirtPieceInspector({
               {label}
             </Tooltip>
           ))}
-          <Tooltip
-            trigger={
-              <span
-                className='ml-auto'
-                tabIndex={deleteReason ? 0 : undefined}
-                aria-label={deleteReason || undefined}
-              >
-                <Button
-                  type='button'
-                  size='xs'
-                  variant='default'
-                  className={actionClass + ' text-error hover:bg-pageBg'}
-                  aria-label='Delete piece'
-                  disabled={disabled || Boolean(deleteReason)}
-                  onClick={onDelete}
-                >
-                  <TrashIcon width={16} height={16} aria-hidden />
-                </Button>
-              </span>
-            }
-          >
-            {deleteReason || 'Delete piece'}
-          </Tooltip>
+          <DeletePieceButton disabled={disabled} deleteReason={deleteReason} onDelete={onDelete} />
         </div>
         <div
           role='group'
