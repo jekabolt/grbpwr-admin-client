@@ -1,3 +1,4 @@
+import { moveItem } from 'components/managers/media/components/gallery-order';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
 import { differenceInCalendarDays, format } from 'date-fns';
@@ -1055,6 +1056,14 @@ export function TaskDetail() {
               onOpenViewerFile={attachments.openFile}
               onAddMedia={canWrite && attachmentCount === 0 ? openLibrary : undefined}
               addDisabled={editLocked}
+              onMoveMedia={
+                canWrite
+                  ? (from, to) => {
+                      const seen = t.mediaIds;
+                      patchInline({ mediaIds: moveItem(seen, from, to) }, { mediaIds: seen });
+                    }
+                  : undefined
+              }
               onRemoveMedia={
                 canWrite
                   ? (index) => {
