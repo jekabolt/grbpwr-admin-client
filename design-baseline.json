@@ -289,9 +289,6 @@
   "src/components/managers/tasks/components/avatar-stack.tsx": {
     "design/no-radius-shadow": 1
   },
-  "src/components/managers/tasks/components/entity-picker.tsx": {
-    "design/no-radius-shadow": 1
-  },
   "src/components/managers/tasks/components/link-chip.tsx": {
     "design/no-local-primitive": 1
   },
