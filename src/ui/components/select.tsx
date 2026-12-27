@@ -87,7 +87,7 @@ function SelectComponent({
   // Set by SelectField from the field's RHF error. A Radix select has no <input> for FormControl's
   // Slot to land aria-invalid on, so the flag is threaded down to the trigger explicitly.
   invalid?: boolean;
-  /** 'sm' — the dense panel row: a fixed 22px box with micro text, the same as a dense Input/Chip. */
+  /** 'sm' — the dense panel row: compact text at the shared field height. */
   size?: 'sm';
   onValueChange?: (value: string) => void;
   renderValue?: (

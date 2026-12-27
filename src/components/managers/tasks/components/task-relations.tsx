@@ -12,6 +12,7 @@ import {
   Input,
   Section,
   Text,
+  useListboxNavigation,
 } from 'ui';
 import type { Task, TaskRelation } from '../api/types';
 import { emptyTaskInsert } from '../api/types';
@@ -403,7 +404,6 @@ function TaskAddSlot({
   const [limit, setLimit] = useState(8);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
-  const [active, setActive] = useState(-1);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   // Вся доска читается только в режиме поиска — тот же замок, что у TaskCombobox.
@@ -422,6 +422,9 @@ function TaskAddSlot({
       );
   }, [data, searching, exclude, q, boardId]);
   const found = matches.slice(0, limit);
+
+  const navigation = useListboxNavigation(draft, found.length);
+  const { active, setActive } = navigation;
 
   const close = () => {
     setOpen(false);
@@ -456,6 +459,7 @@ function TaskAddSlot({
   return (
     <div
       ref={boxRef}
+      onPointerMove={navigation.onPointerMove}
       className='col-span-full'
       onBlur={(e) => {
         if (!draft.trim() && !boxRef.current?.contains(e.relatedTarget as Node)) close();
@@ -466,6 +470,7 @@ function TaskAddSlot({
           ref={inputRef}
           autoFocus
           name={`new-${noun}`}
+          {...(searching && navigation.inputProps)}
           aria-label={searching ? `find ${noun}` : `new ${noun}`}
           placeholder={searching ? 'search tasks' : 'title'}
           value={draft}
@@ -473,7 +478,7 @@ function TaskAddSlot({
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
             setDraft(e.target.value);
             setLimit(8);
-            setActive(e.target.value.trim() ? 0 : -1);
+            navigation.search(e.target.value);
           }}
           onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
             if (e.key === 'Escape') {
@@ -483,9 +488,7 @@ function TaskAddSlot({
             }
             if (searching && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
               e.preventDefault();
-              if (!found.length) return;
-              const step = e.key === 'ArrowDown' ? 1 : -1;
-              setActive((i) => (i < 0 ? 0 : (i + step + found.length) % found.length));
+              navigation.move(e.key);
               return;
             }
             if (e.key !== 'Enter' || busy) return;
@@ -522,6 +525,7 @@ function TaskAddSlot({
       {searching && (
         <>
           <div
+            {...navigation.listProps}
             role='listbox'
             className='-mt-px max-h-[45dvh] overflow-y-auto overscroll-contain border border-textColor bg-bgColor'
           >
@@ -540,10 +544,10 @@ function TaskAddSlot({
                   role='option'
                   aria-selected={i === active}
                   disabled={busy}
-                  onMouseEnter={() => setActive(i)}
+                  {...navigation.optionProps(i)}
                   onClick={() => void run(() => onPick(t))}
                   className={cn(
-                    'flex min-h-11 w-full items-center gap-3 px-2 text-left sm:[@media(pointer:fine)]:min-h-7',
+                    'flex min-h-11 w-full items-center gap-3 px-2 text-left sm:[@media(pointer:fine)]:min-h-8',
                     i === active && 'bg-pageBg',
                   )}
                 >
