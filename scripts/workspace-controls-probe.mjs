@@ -996,6 +996,36 @@ for (const engine of [webkit, chromium]) {
           }),
         );
         assert.deepEqual(missed, []);
+        if (width >= 1200) {
+          const divider = p.getByRole('separator', { name: 'Resize Design tools' });
+          const bounds = await divider.boundingBox();
+          const x = bounds.x + bounds.width / 2;
+          const y = bounds.y + bounds.height / 2;
+          if (hasTouch) {
+            assert.ok(await divider.evaluate((n) => {
+              const r = n.getBoundingClientRect();
+              return [-21, 21].every((dx) =>
+                n.contains(document.elementFromPoint(r.x + dx, r.y + r.height / 2)),
+              );
+            }));
+          }
+          await p.mouse.move(x, y);
+          await p.mouse.down();
+          await p.mouse.move(x + 60, y, { steps: 4 });
+          await p.mouse.up();
+          assert.equal(await divider.getAttribute('aria-valuenow'), '240');
+          await divider.press('ArrowLeft');
+          assert.equal(await divider.getAttribute('aria-valuenow'), '216');
+          await p.mouse.move(x + 36, y);
+          await p.mouse.down();
+          await p.mouse.move(x - 85, y, { steps: 5 });
+          await p.mouse.up();
+          await divider.waitFor({ state: 'hidden' });
+          await activate(studioHeader.getByRole('button', { name: 'Design tools' }));
+          await divider.waitFor();
+          assert.equal(await divider.getAttribute('aria-valuenow'), '216');
+          await divider.press('Home');
+        }
       }
       const patterns = p.getByRole('list', { name: 'Patterns' });
       const panels = p.getByRole('button', { name: 'Pattern tools and panels' });

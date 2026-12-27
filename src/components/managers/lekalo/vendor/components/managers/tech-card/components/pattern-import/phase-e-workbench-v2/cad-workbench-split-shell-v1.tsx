@@ -1,3 +1,4 @@
+import { WorkbenchDivider } from './workbench-divider';
 import type { DxfGarmentObservedBoundaryEdgeV1 } from 'components/cloth-simulation-spike/dxf-garment-observed-unsewn-edges-v1';
 import {
   createContext,
@@ -8,7 +9,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
@@ -116,7 +116,7 @@ const MIN_DOCK_WIDTH = 260;
 const SPLIT_TRAVEL = 48;
 const DIVIDER_WIDTH = 1;
 const COLLAPSED_DOCK_WIDTH = 32;
-const MIN_SPLIT_TRACK_WIDTH =
+export const MIN_SPLIT_TRACK_WIDTH =
   DESKTOP_MIN_WIDTH + SPLIT_TRAVEL + DIVIDER_WIDTH + MANNEQUIN_MIN_WIDTH;
 const SPLIT_LIMITS = { min: 28, max: 78 };
 
@@ -136,6 +136,7 @@ export function resolvePatternImportDxfPhaseECadWorkbenchLayoutV1(
   splitPercent: number,
   retainPreview = false,
   reserveCollapsedRail = true,
+  flexibleCanvas = false,
 ) {
   const railWidth = operations === 'collapsed' && reserveCollapsedRail ? COLLAPSED_DOCK_WIDTH : 0;
   const canSplit = availableWidth === null || availableWidth - railWidth >= MIN_SPLIT_TRACK_WIDTH;
@@ -165,8 +166,9 @@ export function resolvePatternImportDxfPhaseECadWorkbenchLayoutV1(
       Math.min(DESKTOP_PREFERRED_MIN_WIDTH, (max / 100) * trackWidth - SPLIT_TRAVEL),
     );
     splitLimits = {
-      min: Math.max(SPLIT_LIMITS.min, (minimumWidth / trackWidth) * 100),
-      max,
+      min: flexibleCanvas ? (DESKTOP_MIN_WIDTH / trackWidth) * 100
+        : Math.max(SPLIT_LIMITS.min, (minimumWidth / trackWidth) * 100),
+      max: flexibleCanvas ? ((trackWidth - MANNEQUIN_MIN_WIDTH - DIVIDER_WIDTH) / trackWidth) * 100 : max,
     };
   }
   return {
@@ -261,17 +263,6 @@ export type PatternImportDxfPhaseECadWorkbenchSlotV1 =
 
 type DragState =
   | Readonly<{
-      kind: 'split';
-      startClientX: number;
-      startSplitPercent: number;
-      trackWidth: number;
-    }>
-  | Readonly<{
-      kind: 'workspace-overlay';
-      startClientX: number;
-      startWidth: number;
-    }>
-  | Readonly<{
       kind: 'operations';
       operationsRight: number;
       contentLeft: number;
@@ -313,6 +304,7 @@ export type PatternImportDxfPhaseECadWorkbenchSplitShellPropsV1 = Readonly<{
   workspaceOverlay?: ReactNode;
   dockWorkspaceOverlay?: boolean;
   resizableWorkspaceOverlay?: boolean;
+  onCloseWorkspaceOverlay?: () => void;
   workspaceOverlayExpanded?: boolean;
   measurementUnit?: PatternImportDxfPhaseEMeasurementUnitV1;
   onMeasurementUnitChange?: (unit: PatternImportDxfPhaseEMeasurementUnitV1) => void;
@@ -372,6 +364,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
   workspaceOverlay,
   dockWorkspaceOverlay = false,
   resizableWorkspaceOverlay = false,
+  onCloseWorkspaceOverlay,
   workspaceOverlayExpanded = false,
   measurementUnit: controlledMeasurementUnit,
   onMeasurementUnitChange,
@@ -392,7 +385,6 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
   const shellRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const sidebarRef = useRef<HTMLDivElement | null>(null);
-  const splitTrackRef = useRef<HTMLDivElement | null>(null);
   const layoutControlsRef = useRef<HTMLElement | null>(null);
   const floatingOperationsRef = useRef<HTMLElement | null>(null);
   const operationsDrawerRef = useRef<HTMLElement | null>(null);
@@ -426,7 +418,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
   );
   const [floatingPosition, setFloatingPosition] =
     useState<PatternImportDxfPhaseECadWorkbenchFloatingPositionV1 | null>(null);
-  const [dragging, setDragging] = useState<DragState['kind'] | null>(null);
+  const [dragging, setDragging] = useState<DragState['kind'] | 'split' | 'workspace-overlay' | null>(null);
   const [currentPreviews, setCurrentPreviews] = useState(0);
   const registerPreview = useCallback(() => {
     setCurrentPreviews((count) => count + 1);
@@ -444,6 +436,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
       controlledSplitPercent ?? uncontrolledSplitPercent,
       !dockedPanel && (currentPreviews > 0 || compactFittingLayout),
       !compactFittingLayout,
+      compactFittingLayout,
     );
   const hasSidebar = Boolean(objectSidebar);
 
@@ -496,37 +489,21 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
     setWorkspaceOverlayWidth(Math.min(workspaceOverlaySize.maximum, Math.max(320, Math.round(width))));
   };
 
-  const beginDrag = (kind: 'split' | 'operations' | 'workspace-overlay', event: ReactPointerEvent<HTMLButtonElement>) => {
+  const beginOperationsDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const bounds = shellRef.current?.getBoundingClientRect();
-    if (!bounds) return;
-    if (kind === 'split') {
-      const track = splitTrackRef.current?.getBoundingClientRect();
-      if (!track || track.width <= 0) return;
-      dragRef.current = {
-        kind,
-        startClientX: event.clientX,
-        startSplitPercent: splitPercent,
-        trackWidth: track.width,
-      };
-    } else if (kind === 'workspace-overlay') {
-      if (event.button !== 0 || !panelRef.current) return;
-      dragRef.current = {
-        kind, startClientX: event.clientX, startWidth: panelRef.current.offsetWidth,
-      };
-    } else {
-      const content = contentRef.current?.getBoundingClientRect() ?? bounds;
-      const floatingPanel = floatingOperationsRef.current?.getBoundingClientRect();
-      dragRef.current = {
-        kind,
-        operationsRight: floatingPanel?.right ?? bounds.right,
-        contentLeft: content.left,
-        contentWidth: content.width,
-        contentHeight: content.height,
-        panelHeight: floatingPanel?.height ?? content.height,
-        floating: operationsMode === 'floating',
-      };
-    }
-    setDragging(kind);
+    if (!bounds || event.button !== 0 || !event.isPrimary) return;
+    const content = contentRef.current?.getBoundingClientRect() ?? bounds;
+    const floatingPanel = floatingOperationsRef.current?.getBoundingClientRect();
+    dragRef.current = {
+      kind: 'operations',
+      operationsRight: floatingPanel?.right ?? bounds.right,
+      contentLeft: content.left,
+      contentWidth: content.width,
+      contentHeight: content.height,
+      panelHeight: floatingPanel?.height ?? content.height,
+      floating: operationsMode === 'floating',
+    };
+    setDragging('operations');
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -564,20 +541,6 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
   const moveDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const drag = dragRef.current;
     if (!drag || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-    if (drag.kind === 'split') {
-      updateSplitPercent(
-        resolvePatternImportDxfPhaseECadWorkbenchSplitFromDragV1(
-          drag.startSplitPercent,
-          event.clientX - drag.startClientX,
-          drag.trackWidth,
-        ),
-      );
-      return;
-    }
-    if (drag.kind === 'workspace-overlay') {
-      updateWorkspaceOverlayWidth(drag.startWidth + drag.startClientX - event.clientX);
-      return;
-    }
     if (drag.kind === 'operations') {
       const width = resolvePatternImportDxfPhaseECadWorkbenchOperationsWidthFromPointerV1(
         event.clientX,
@@ -867,7 +830,6 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
             </div>
           ) : null}
           <div
-            ref={splitTrackRef}
             className={`flex min-h-0 min-w-0 flex-1 overflow-hidden
               ${fullscreenOverlay ? 'invisible' : ''}
               ${dockedPanel ? '@max-[63rem]:absolute @max-[63rem]:inset-x-0 @max-[63rem]:top-0 @max-[63rem]:bottom-[42%]' : ''}`}
@@ -886,50 +848,20 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
               </div>
             ) : null}
 
-            {split ? (
-              <Button
-                type='button'
-                variant='default'
-                className='group relative z-10 w-px shrink-0 cursor-col-resize bg-borderColor before:absolute before:-inset-x-2 [@media(pointer:coarse)]:before:-inset-x-5.5 before:inset-y-0'
-                role='separator'
-                aria-label='Resize 2D and mannequin zones'
-                aria-orientation='vertical'
-                aria-valuemin={splitLimits.min}
-                aria-valuemax={splitLimits.max}
-                aria-valuenow={splitPercent}
-                onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) =>
-                  beginDrag('split', event)
-                }
-                onPointerMove={moveDrag}
-                onPointerUp={endDrag}
-                onPointerCancel={endDrag}
-                onLostPointerCapture={clearLostPointerCapture}
-                onKeyDown={(event: ReactKeyboardEvent<HTMLButtonElement>) => {
-                  let next: number;
-                  switch (event.key) {
-                    case 'ArrowLeft':
-                      next = splitPercent - 2;
-                      break;
-                    case 'ArrowRight':
-                      next = splitPercent + 2;
-                      break;
-                    case 'Home':
-                      next = splitLimits.min;
-                      break;
-                    case 'End':
-                      next = splitLimits.max;
-                      break;
-                    default:
-                      return;
-                  }
-                  event.preventDefault();
-                  updateSplitPercent(next);
-                }}
-                style={{ touchAction: 'none' }}
-              >
-                <span className='absolute left-1/2 top-1/2 h-10 w-px -translate-x-1/2 -translate-y-1/2 bg-labelColor group-hover:bg-textColor' />
-              </Button>
-            ) : null}
+            {split && (
+              <WorkbenchDivider
+                label='Resize 2D and mannequin zones'
+                className='relative'
+                value={splitPercent}
+                min={splitLimits.min}
+                max={splitLimits.max}
+                percent
+                onResize={updateSplitPercent}
+                onDragging={(active) => setDragging(active ? 'split' : null)}
+                onCollapseMin={() => setViewMode('mannequin-only')}
+                onCollapseMax={() => setViewMode('desktop-only')}
+              />
+            )}
 
             {mannequinVisible || dockedPanel || keepMannequinMounted ? (
               <aside
@@ -956,7 +888,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
                 aria-label='Resize Assembly Order window'
                 aria-orientation='vertical'
                 onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) =>
-                  beginDrag('operations', event)
+                  beginOperationsDrag(event)
                 }
                 onPointerMove={moveDrag}
                 onPointerUp={endDrag}
@@ -1045,7 +977,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
                     className='absolute bottom-0 left-0 top-0 w-2 cursor-col-resize border-r border-borderColor bg-pageBg'
                     aria-label='Resize floating Assembly Order window'
                     onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) =>
-                      beginDrag('operations', event)
+                      beginOperationsDrag(event)
                     }
                     onPointerMove={moveDrag}
                     onPointerUp={endDrag}
@@ -1097,27 +1029,17 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
             </aside>
           ) : null}
           {dockedPanel && !fullscreenOverlay && resizableWorkspaceOverlay && (
-            <Button type='button' variant='default' role='separator'
-              aria-label='Resize Tech Pack panel' aria-orientation='vertical'
-              aria-valuemin={320} aria-valuemax={workspaceOverlaySize.maximum}
-              aria-valuenow={workspaceOverlaySize.measured}
-              title='Drag to resize Tech Pack'
-              className='group relative z-20 hidden w-1 shrink-0 cursor-col-resize bg-borderColor before:absolute before:-inset-x-2 [@media(pointer:coarse)]:before:-inset-x-5.5 before:inset-y-0 @min-[63rem]:block'
-              onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) => beginDrag('workspace-overlay', event)}
-              onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}
-              onLostPointerCapture={clearLostPointerCapture}
-              style={{ touchAction: 'none' }}
-              onKeyDown={(event: ReactKeyboardEvent<HTMLButtonElement>) => {
-                const { measured, maximum } = workspaceOverlaySize;
-                const width = event.key === 'ArrowLeft' ? measured + 24 : event.key === 'ArrowRight' ? measured - 24
-                  : event.key === 'Home' ? 320 : event.key === 'End' ? maximum : undefined;
-                if (width === undefined) return;
-                event.preventDefault();
-                event.stopPropagation();
-                updateWorkspaceOverlayWidth(width);
-              }}>
-              <span className='absolute top-1/2 left-1/2 h-10 w-0.5 -translate-1/2 bg-labelColor group-hover:bg-highlightColor' />
-            </Button>
+            <WorkbenchDivider
+              label='Resize Tech Pack panel'
+              className='relative z-20 hidden w-1 @min-[63rem]:block'
+              reverse
+              value={workspaceOverlaySize.measured}
+              min={320}
+              max={workspaceOverlaySize.maximum}
+              onResize={updateWorkspaceOverlayWidth}
+              onDragging={(active) => setDragging(active ? 'workspace-overlay' : null)}
+              onCollapseMin={onCloseWorkspaceOverlay}
+            />
           )}
           {workspaceOverlay && (
             <div

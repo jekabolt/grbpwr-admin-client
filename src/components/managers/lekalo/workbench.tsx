@@ -33,6 +33,7 @@ import {
   Input,
   Pencil1Icon,
   Row,
+  RulerSquareIcon,
   Select,
   Text,
   ToggleSwitch,
@@ -1010,6 +1011,22 @@ const fittingCameraPresets = new Map<string, MeasurementSurfaceViewPreset>([
   ['5', 'top'],
   ['0', 'bottom'],
 ]);
+// Native horizontal gestures and shift-wheel stay native. A mouse wheel should
+// scroll the tool strip without zooming the pattern underneath it.
+function bindToolWheel(node: HTMLDivElement | null) {
+  if (!node) return;
+  const wheel = (event: WheelEvent) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.deltaX || !event.deltaY ||
+      node.scrollWidth <= node.clientWidth) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? node.clientWidth : 1;
+    node.scrollLeft += event.deltaY * scale;
+  };
+  node.addEventListener('wheel', wheel, { passive: false });
+  return () => node.removeEventListener('wheel', wheel);
+}
+
 const canvasToolClass = 'flex size-9 shrink-0 items-center justify-center p-0 max-sm:size-7 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
 
 function ShirtCanvasTool({
@@ -1018,10 +1035,14 @@ function ShirtCanvasTool({
   active,
   disabled,
   help,
+  panelId,
+  triggerRef,
   onClick,
 }: {
   label: string;
   icon: ElementType;
+  panelId?: string;
+  triggerRef?: React.Ref<HTMLButtonElement>;
   active: boolean;
   disabled?: boolean;
   help?: ReactNode;
@@ -1034,9 +1055,12 @@ function ShirtCanvasTool({
           type='button'
           size='xs'
           variant={active ? 'main' : 'secondary'}
+          ref={triggerRef}
           className={canvasToolClass}
           aria-label={label}
-          aria-pressed={active}
+          aria-pressed={panelId ? undefined : active}
+          aria-expanded={panelId ? active : undefined}
+          aria-controls={active ? panelId : undefined}
           title={disabled ? label : undefined}
           disabled={disabled}
           onClick={onClick}
@@ -14740,17 +14764,13 @@ function ShirtWorkbench({
   }
 
   const checkSewingLengthTool = (
-    <Button
-      ref={seamLengthCheckButton}
-      type='button'
-      size='xs'
-      variant={seamLengthCheckOpen ? 'main' : 'secondary'}
+    <ShirtCanvasTool
+      triggerRef={seamLengthCheckButton}
+      label='Check sewing length'
+      icon={SeamLengthCheckIcon}
+      active={seamLengthCheckOpen}
+      panelId='lekalo-seam-lengths'
       disabled={toolUnavailable}
-      title='Check sewing length'
-      aria-label='Check sewing length'
-      aria-expanded={seamLengthCheckOpen}
-      aria-controls={seamLengthCheckOpen ? 'lekalo-seam-lengths' : undefined}
-      className='flex h-9 shrink-0 items-center gap-1 px-2 normal-case! max-sm:h-7'
       onClick={() => {
         if (seamLengthCheckOpen) {
           closeSeamLengthCheck();
@@ -14760,24 +14780,17 @@ function ShirtWorkbench({
         setTechPackOpen(false);
         setSeamLengthCheckOpen(true);
       }}
-    >
-      <SeamLengthCheckIcon />
-      <span className='whitespace-nowrap'>Check lengths</span>
-    </Button>
+    />
   );
 
   const gradeLengthTool = (
-    <Button
-      ref={gradeLengthButton}
-      type='button'
-      size='xs'
-      variant={gradeLengthsOpen ? 'main' : 'secondary'}
+    <ShirtCanvasTool
+      triggerRef={gradeLengthButton}
+      label='Graded lengths'
+      icon={GradeLengthIcon}
+      active={gradeLengthsOpen}
+      panelId='lekalo-grade-lengths'
       disabled={toolUnavailable || !fixture.pieces.length}
-      aria-label='Graded lengths'
-      title='Graded lengths'
-      aria-expanded={gradeLengthsOpen}
-      aria-controls={gradeLengthsOpen ? 'lekalo-grade-lengths' : undefined}
-      className='flex h-9 shrink-0 items-center gap-1 px-2 normal-case! max-sm:h-7'
       onClick={() => {
         if (gradeLengthsOpen) {
           closeGradeLengths();
@@ -14790,15 +14803,12 @@ function ShirtWorkbench({
         setTechPackOpen(false);
         setGradeLengthsOpen(true);
       }}
-    >
-      <GradeLengthIcon />
-      <span className='@max-[29rem]:sr-only'>Graded lengths</span>
-    </Button>
+    />
   );
 
   // The display menu stays reachable while the tools scroll on narrow sheets.
   const toolsClass =
-    'flex min-w-0 flex-wrap gap-1 @max-[56rem]:flex-nowrap @max-[56rem]:overflow-x-auto @max-[56rem]:overscroll-x-contain @max-[56rem]:[&>*]:shrink-0';
+    'flex min-w-0 gap-1 overflow-x-auto overscroll-x-contain [&>*]:shrink-0';
   const displayMenu = (
     <ShirtCanvasToolMenu
       label={finishing ? 'View options' : 'Show'}
@@ -14855,8 +14865,9 @@ function ShirtWorkbench({
   const patternTools = (
     <div
       key='pattern'
+      ref={bindToolWheel}
       className={`${toolsClass} ${
-        allowanceOpen ? '@max-[40rem]:[&>*:not([data-allowance-launcher])]:hidden' : ''
+        allowanceOpen ? '@max-[40rem]:[&>*:not([aria-controls=lekalo-seam-allowance])]:hidden' : ''
       }`}
     >
       <ShirtCanvasTool
@@ -15739,33 +15750,24 @@ function ShirtWorkbench({
       />
       {gradeLengthTool}
       {sizeRangeAvailable && (
-        <Button
-          ref={sizeRangeButton}
-          type='button'
-          size='xs'
-          variant='secondary'
-          title='Size range'
-          aria-expanded={sizeRangeOpen}
+        <ShirtCanvasTool
+          triggerRef={sizeRangeButton}
+          label='Size range'
+          icon={RulerSquareIcon}
+          active={sizeRangeOpen}
+          panelId='lekalo-size-range'
           disabled={toolUnavailable}
-          className='h-9 shrink-0 px-2 normal-case! max-sm:h-7'
           onClick={() => beginSizeRange()}
-        >
-          Size range
-        </Button>
+        />
       )}
 
-      <Button
-        ref={allowanceButton}
-        type='button'
-        size='xs'
-        data-allowance-launcher=''
-        variant={allowanceTool ? 'main' : 'secondary'}
+      <ShirtCanvasTool
+        triggerRef={allowanceButton}
+        label='Seam allowance'
+        icon={AllowanceIcon}
+        active={Boolean(allowanceTool)}
+        panelId='lekalo-seam-allowance'
         disabled={toolUnavailable || !fixture.pieces.length}
-        aria-label='Seam allowance'
-        title='Seam allowance'
-        aria-expanded={Boolean(allowanceTool)}
-        aria-controls={allowanceTool ? 'lekalo-seam-allowance' : undefined}
-        className='flex h-9 shrink-0 items-center gap-1 px-2 normal-case! max-sm:h-7'
         onClick={() => {
           if (allowanceTool) {
             closeAllowanceTool();
@@ -15777,10 +15779,7 @@ function ShirtWorkbench({
           setAllowanceTool({ pieceId: selectedPieceId, scope: 'piece' });
           if (selectedPieceId) focusPattern(false, selectedPieceId, true);
         }}
-      >
-        <AllowanceIcon />
-        <span className={allowanceOpen ? undefined : '@max-[56rem]:sr-only'}>Seam allowance</span>
-      </Button>
+      />
       <ShirtCanvasToolMenu
         label='Sewing'
         keys='W'
@@ -15953,6 +15952,7 @@ function ShirtWorkbench({
   const finishingTools = (
     <div
       key='finishing'
+      ref={bindToolWheel}
       className={toolsClass + ' items-center'}
     >
       <ShirtCanvasTool
@@ -18984,6 +18984,11 @@ function ShirtWorkbench({
             ),
           dockWorkspaceOverlay: dockedTechPack,
           resizableWorkspaceOverlay: true,
+          onCloseWorkspaceOverlay: () => {
+            cancelCalloutPlacement();
+            cancelAnnotationMove();
+            setTechPackOpen(false);
+          },
           workspaceOverlayExpanded: dockedTechPack && techPackExpanded,
           workspaceOverlay: techPackOpen ? (
             <ShirtTechPackSheet
