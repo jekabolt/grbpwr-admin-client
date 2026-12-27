@@ -19467,7 +19467,7 @@ function ShirtWorkbench({
                       !readZipGesture(event, true) &&
                       !readLabelTurn(event, 'end') &&
                       !pointerReinforcement(event, 'end') &&
-                      !internalDrawing.finishTangent(event) &&
+                      !internalDrawing.finishDrag(event) &&
                       !pointDrag.finish(event) &&
                       !fullness.finish(event) &&
                       !canvasSew.finish(event) &&
@@ -19486,7 +19486,7 @@ function ShirtWorkbench({
                       !readZipGesture(event, true, true) &&
                       !readLabelTurn(event, 'cancel') &&
                       !pointerReinforcement(event, 'cancel') &&
-                      !internalDrawing.finishTangent(event, true) &&
+                      !internalDrawing.finishDrag(event, true) &&
                       !pointDrag.finish(event, true) &&
                       !fullness.finish(event, true) &&
                       !canvasSew.finish(event, true) &&
@@ -20032,7 +20032,9 @@ function ShirtWorkbench({
                             {internalDrawing.error ||
                               (fusingZone
                                 ? 'Click inside the highlighted piece to start the zone.'
-                                : 'Click inside a piece to start.')}
+                                : internalDrawing.mode === 'rectangle' || internalDrawing.mode === 'ellipse'
+                                  ? 'Drag inside a piece or tap two opposite corners.'
+                                  : 'Tap inside a piece to start.')}
                           </Text>
                           <Button
                             type='button'
@@ -20068,6 +20070,11 @@ function ShirtWorkbench({
                         (internalDrawing.mode === 'polygon' ? 3 : 2)
                       }
                       closed={internalDrawing.mode === 'polygon'}
+                      hint={
+                        internalDrawing.mode === 'rectangle' || internalDrawing.mode === 'ellipse'
+                          ? 'Tap the opposite corner'
+                          : undefined
+                      }
                       blocked={internalDrawing.closureBlocked}
                       remaining={
                         (internalDrawing.mode === 'polygon' ? 3 : 2) -

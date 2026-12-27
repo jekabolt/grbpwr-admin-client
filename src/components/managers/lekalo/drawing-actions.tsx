@@ -44,13 +44,14 @@ export function useCanvasAnchor(surfaceRef: RefObject<HTMLDivElement | null>, an
 }
 
 export function DrawingActions({
-  surfaceRef, ready, closed, remaining, blocked, error, onFinish, onCancel,
+  surfaceRef, ready, closed, remaining, blocked, hint, error, onFinish, onCancel,
 }: {
   surfaceRef: RefObject<HTMLDivElement | null>;
   ready: boolean;
   closed: boolean;
   remaining: number;
   blocked?: boolean;
+  hint?: string;
   error: string;
   onFinish: () => void;
   onCancel: () => void;
@@ -67,7 +68,7 @@ export function DrawingActions({
             {closed ? 'Close shape' : 'Finish line'}
           </Button>
         : <span className='px-1 text-micro' role='status'>
-            Add {remaining} more {remaining === 1 ? 'point' : 'points'}
+            {hint ?? <>Add {remaining} more {remaining === 1 ? 'point' : 'points'}</>}
           </span>}
       <Button type='button' variant='underline' size='xs' onClick={onCancel}>Cancel</Button>
     </div>

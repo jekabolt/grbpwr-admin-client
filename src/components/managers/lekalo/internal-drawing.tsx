@@ -112,14 +112,14 @@ export function useInternalDrawing(
   const [draft, setDraft] = useState<PatternMark>();
   const [error, setError] = useState('');
   const preview = useRef<SVGPolylineElement>(null);
-  const tangent = useRef<{
+  const drag = useRef<{
     id: number; on: SVGGElement; origin: readonly [number, number]; draft: PatternMark;
   } | undefined>(undefined);
 
   const closureBlocked = Boolean(bounds && draft && draft.points.length >= 3 && ringSelfIntersects(draft.points));
 
   function begin(next?: InternalMarkMode) {
-    tangent.current = undefined;
+    drag.current = undefined;
     setMode(next);
     setDraft(undefined);
     setError('');
@@ -131,6 +131,13 @@ export function useInternalDrawing(
         mark?.mode === 'polygon' ? 'Pick at least three points.' : 'Pick at least two points.',
       );
       return;
+    }
+    if (mark.mode === 'rectangle' || mark.mode === 'ellipse') {
+      const [a, b] = mark.points;
+      if (!a || !b || Math.abs(a.x - b.x) < 0.00001 || Math.abs(a.y - b.y) < 0.00001) {
+        setError('Pick the opposite corner to give the shape width and height.');
+        return;
+      }
     }
     try {
       if (bounds) {
@@ -161,9 +168,9 @@ export function useInternalDrawing(
     setError('');
   }
 
-  function pointOnCanvas(event: PointerEvent<HTMLDivElement>, pieceId?: string) {
+  function pointOnCanvas(event: PointerEvent<HTMLDivElement>, pieceId?: string, captured?: SVGGElement) {
     const snap = findSnap?.(event, pieceId);
-    const target = snap?.group ?? (event.target instanceof Element
+    const target = snap?.group ?? captured ?? (event.target instanceof Element
       ? event.target.closest<SVGGElement>('[data-cad-zero-connect-piece]') : null);
     if (!target || (pieceId && target.dataset.cadZeroConnectPiece !== pieceId)) return;
     const piece = fixture.pieces.find(
@@ -188,6 +195,7 @@ export function useInternalDrawing(
   }
 
   function pick(event: PointerEvent<HTMLDivElement>) {
+    if (drag.current) return true;
     if (!mode || event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey)
       return false;
     const target = event.target instanceof Element && event.target.closest('[data-sheet-viewport]');
@@ -235,20 +243,19 @@ export function useInternalDrawing(
     if ((mode === 'rectangle' || mode === 'ellipse') && next.points.length === 2) complete(next);
     else {
       setDraft(next);
-      if (dragCurves && mode === 'line' && event.target instanceof Element) {
-        const on = event.target.closest<SVGGElement>('[data-cad-zero-connect-piece]');
-        if (on) {
-          tangent.current = { id: event.pointerId, on, origin: [event.clientX, event.clientY], draft: next };
-          event.currentTarget.setPointerCapture(event.pointerId);
-        }
+      if ((dragCurves && mode === 'line') || mode === 'rectangle' || mode === 'ellipse') {
+        drag.current = {
+          id: event.pointerId, on: hit.group, origin: [event.clientX, event.clientY], draft: next,
+        };
+        event.currentTarget.setPointerCapture(event.pointerId);
       }
     }
     return true;
   }
 
   function editTangent(event: PointerEvent<HTMLDivElement>) {
-    const active = tangent.current;
-    if (!active || active.id !== event.pointerId) return false;
+    const active = drag.current;
+    if (!active || active.id !== event.pointerId || active.draft.mode !== 'line') return false;
     const piece = fixture.pieces.find(({ pieceId }) => pieceId === active.draft.pieceId);
     const point = localPoint(event, active.on);
     const last = active.draft.points.at(-1)!;
@@ -261,18 +268,37 @@ export function useInternalDrawing(
     return true;
   }
 
-  function finishTangent(event: PointerEvent<HTMLDivElement>, cancel = false) {
-    const active = tangent.current;
+  function finishDrag(event: PointerEvent<HTMLDivElement>, cancel = false) {
+    const active = drag.current;
     if (!active || active.id !== event.pointerId) return false;
-    if (cancel) setDraft(active.draft);
-    else editTangent(event);
-    tangent.current = undefined;
+    if (active.draft.mode === 'line') {
+      if (cancel) setDraft(active.draft);
+      else editTangent(event);
+      drag.current = undefined;
+      return true;
+    }
+    drag.current = undefined;
+    if (cancel) {
+      setDraft(undefined);
+      setError('');
+      return true;
+    }
+    // A tap keeps the first corner for the two-tap workflow. Use the same
+    // movement threshold as the outer shape tool.
+    const distance = Math.hypot(event.clientX - active.origin[0], event.clientY - active.origin[1]);
+    if (distance < 4) return true;
+    const hit = pointOnCanvas(event, active.draft.pieceId, active.on);
+    if (!hit) {
+      setError('Pick the opposite corner inside the same pattern piece.');
+      return true;
+    }
+    complete({ ...active.draft, points: [active.draft.points[0]!, toPieceFraction(hit.piece, hit.point)] });
     return true;
   }
 
   function move(event: PointerEvent<HTMLDivElement>) {
     if (editTangent(event) || !draft || !preview.current) return;
-    const hit = pointOnCanvas(event, draft.pieceId);
+    const hit = pointOnCanvas(event, draft.pieceId, drag.current?.on);
     if (!hit) {
       preview.current.removeAttribute('points');
       return;
@@ -300,5 +326,5 @@ export function useInternalDrawing(
     preview.current.setAttribute('points', ptsAttr(path));
   }
 
-  return { mode, draft, error, preview, closureBlocked, begin, complete, removeLast, pick, move, finishTangent };
+  return { mode, draft, error, preview, closureBlocked, begin, complete, removeLast, pick, move, finishDrag };
 }
