@@ -137,6 +137,7 @@ export function useCanvasCurves(
   const [dragPoint, setDragPoint] = useState<ShirtPoint>();
   const [startMode, setStartMode] = useState<CurveEnd>('smooth');
   const [endMode, setEndMode] = useState<CurveEnd>('smooth');
+  const [guideNext, setGuideNext] = useState(false);
   const [reverse, setReverse] = useState(false);
   const [showComb, setShowComb] = useState(false);
   const [error, setError] = useState('');
@@ -158,6 +159,7 @@ export function useCanvasCurves(
     setHover(undefined);
     setPointer(undefined);
     setReverse(false);
+    setGuideNext(false);
     setError('');
   }
   function frenchPoint(event: PointerEvent<HTMLDivElement>, edge: AddedPointHit) {
@@ -197,7 +199,8 @@ export function useCanvasCurves(
       const point = guide ? pointOnAddPointSpan(guide) : frenchPoint(event, start);
       if (point && ![pointOnAddPointSpan(start), ...waypoints, pointOnAddPointSpan(end)].some((p) => distance(p, point) < 1)) {
         setWaypoints([...waypoints, point]);
-        if (guide || event.shiftKey) {
+        if (guide || event.shiftKey || guideNext) {
+          setGuideNext(false);
           const a = guide?.a ?? pointOnAddPointSpan(start);
           const b = guide?.b ?? pointOnAddPointSpan(end);
           setGuides([...guides, { point, direction: normalized(b.x - a.x, b.y - a.y) }]);
@@ -262,6 +265,7 @@ export function useCanvasCurves(
     if (normal) apply({ start: normal.a, end: normal.d, curves: frenchCurves(waypoints) });
   }
   function back() {
+    setGuideNext(false);
     if (waypoints.length) {
       setGuides(guides.filter(({ point }) => point !== waypoints.at(-1)));
       setWaypoints(waypoints.slice(0, -1));
@@ -297,7 +301,15 @@ export function useCanvasCurves(
         : !start ? 'Pick the start of the curve on an edge.'
           : !end ? 'Pick the end on the same piece.'
             : `Curve ${(length(cubicSamples(frenchCurves(previewMarks))) / 10).toFixed(1)} cm · Replaces ${((swap ? total - spanMm : spanMm) / 10).toFixed(1)} cm`)}</Text>
-    {normal && <Button type='button' size='xs' variant='main' onClick={complete}>Apply curve</Button>}
+    {normal && <>
+      <Button size='sm' variant={guideNext ? 'main' : 'secondary'} aria-pressed={guideNext}
+        onClick={() => setGuideNext((value) => !value)}>Tangent guide</Button>
+      <Button size='sm' variant={reverse ? 'main' : 'secondary'} aria-pressed={reverse}
+        onClick={() => setReverse((value) => !value)}>Reverse span</Button>
+      <Button size='sm' variant='main' onClick={complete}>Apply curve</Button>
+    </>}
+    {mode === 'french' && start && <Button size='sm' variant='underline' onClick={back}>Undo point</Button>}
+    {guideNext && <Text component='span' size='micro'>Pick the next point for the tangent guide.</Text>}
   </div>;
   return { mode, begin, move, pick, finish, complete, back, overlay, controls,
     hasEnds: !!normal, startMode, setStartMode, endMode, setEndMode, showComb, setShowComb, setReverse };

@@ -36,7 +36,7 @@ for (const engine of [webkit, chromium]) {
       await page.addScriptTag({ content: outputFiles[0].text });
     };
     await load();
-    await page.evaluate(async () => {
+    const resumeId = await page.evaluate(async () => {
       const { writeActivePatternSource: write } = window.storage;
       await write({
         kind: 'draft',
@@ -46,7 +46,7 @@ for (const engine of [webkit, chromium]) {
       });
       const blob = await (await fetch('/example.dxf')).blob();
       const file = new File([blob], 'Shirt.DXF', { type: 'application/dxf', lastModified: 46 });
-      await write({
+      return write({
         file,
         sheets: [file, new File(['second'], 'Лист.dxf')],
         rul: new File(['rules'], 'sizes.rul'),
@@ -55,6 +55,16 @@ for (const engine of [webkit, chromium]) {
       });
     });
     await load();
+    assert.equal(typeof resumeId, 'string');
+    assert.equal(
+      await page.evaluate(async (id) => {
+        const read = window.storage.readActivePatternSource;
+        return (
+          (await read(id))?.file.name === 'Shirt.DXF' && !(await read('different-history-entry'))
+        );
+      }, resumeId),
+      true,
+    );
     const result = await page.evaluate(async () => {
       const {
         readActivePatternSource: read,

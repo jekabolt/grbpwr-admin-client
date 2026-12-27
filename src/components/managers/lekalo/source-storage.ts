@@ -85,8 +85,17 @@ function restoreFile(value: unknown): File | undefined {
   }
 }
 
-export async function readActivePatternSource(): Promise<ActivePatternSource | undefined> {
+export async function readActivePatternSource(
+  resumeId?: string,
+): Promise<ActivePatternSource | undefined> {
   const saved: unknown = await documentStore('readonly', (store) => store.get('active'));
+  // Only resume the document opened in this history entry. Another tab may
+  // have replaced the active record in the meantime.
+  if (
+    resumeId &&
+    (!saved || typeof saved !== 'object' || !('resumeId' in saved) || saved.resumeId !== resumeId)
+  )
+    return;
   if (isShirtDraftProject(saved)) return saved;
   if (saved instanceof File && /\.dxf$/i.test(saved.name)) return { file: saved };
   if (saved && typeof saved === 'object' && 'file' in saved) {
@@ -121,11 +130,13 @@ export async function readActivePatternSource(): Promise<ActivePatternSource | u
 }
 
 export async function writeActivePatternSource(source: ActivePatternSource) {
+  const resumeId = crypto.randomUUID();
   const stored = isShirtDraftProject(source) ? source : await storeFiles(source);
   await documentStore('readwrite', (store) => {
     if (isShirtDraftProject(source)) store.put(source, 'draft:' + source.id);
-    return store.put(stored, 'active');
+    return store.put({ ...stored, resumeId }, 'active');
   });
+  return resumeId;
 }
 
 export async function readDraftProjects() {
