@@ -11785,39 +11785,69 @@ function ShirtWorkbench({
       : [];
   const canDeletePiece = (pieceId: string) => !pieceDeleteReason(pieceId);
 
-  function deletePiece(pieceId: string) {
-    if (!canDeletePiece(pieceId)) return;
+  // The dialog and the command use the same filtered data, including links
+  // whose other endpoint belongs to a different piece.
+  function planPieceDeletion(pieceId: string) {
+    const { [pieceId]: _deletedEdit, ...edits } = pieceEdits;
+    const geometry = {
+      ...workspacePattern,
+      removed: [...new Set([...workspacePattern.removed, pieceId])],
+      pieces: workspacePattern.pieces
+        .filter(({ id }) => id !== pieceId)
+        .map((piece) =>
+          piece.layer?.sourceId === pieceId ? { ...piece, layer: undefined } : piece,
+        ),
+      boundaryEdits: workspacePattern.boundaryEdits?.filter((edit) => edit.pieceId !== pieceId),
+      outlineInsertions: workspacePattern.outlineInsertions?.filter((edit) => edit.pieceId !== pieceId),
+      layerGuides: workspacePattern.layerGuides?.filter(
+        ({ a, b }) => a.pieceId !== pieceId && b.pieceId !== pieceId,
+      ),
+    };
+    const seams = customSeams.filter(({ a, aTail, b, bTail }) =>
+      [a, ...(aTail ?? []), b, ...(bTail ?? [])].every((side) => side.pieceId !== pieceId),
+    );
+    const marks = patternMarks.filter(
+      ({ pieceId: owner, lacing }) =>
+        owner !== pieceId && lacing?.a.pieceId !== pieceId && lacing?.b.pieceId !== pieceId,
+    );
+    const closures = fasteners.filter(({ a, b }) => a.pieceId !== pieceId && b.pieceId !== pieceId);
+    const construction = {
+      darts: darts.filter((dart) => dart.pieceId !== pieceId),
+      elastic: elasticOperations.filter((operation) => operation.pieceId !== pieceId),
+    };
+    const removed = [
+      ['Seam connections', fixture.seams.filter((seam) =>
+        seamChains(seam).flat().some((side) => side.pieceId === pieceId),
+      ).length],
+      ['Layer guides', (workspacePattern.layerGuides?.length ?? 0) - (geometry.layerGuides?.length ?? 0)],
+      ['Layer links', symmetryLayers(pieceId).length],
+      ['Marks and lacing', patternMarks.length - marks.length],
+      ['Fasteners', fasteners.length - closures.length],
+      ['Darts', darts.length - construction.darts.length],
+      ['Elastic operations', elasticOperations.length - construction.elastic.length],
+    ] as const;
+    const checkAnchors = callouts.some(({ anchor }) => anchor?.pieceId === pieceId) ||
+      pointsOfMeasure.some(({ parts, pin, spatial, torsoSection }) =>
+        pin?.pieceId === pieceId ||
+        parts.some(({ a, b }) => a.pieceId === pieceId || b.pieceId === pieceId) ||
+        spatial?.from.pieceId === pieceId || spatial?.to.pieceId === pieceId ||
+        torsoSection?.paths.some((path) => path.pieceId === pieceId),
+      );
+    return {
+      pieceId, geometry, seams, marks, closures, edits, construction, checkAnchors,
+      name: patternToolLabels.get(pieceId) ?? pieceId,
+      removed: removed.filter(([, count]) => count > 0),
+    };
+  }
+  const pendingDeletion = piecePendingDelete ? planPieceDeletion(piecePendingDelete) : undefined;
+  const cancelPieceDeletion = useRef<HTMLButtonElement>(null);
+
+  function deletePiece(plan: ReturnType<typeof planPieceDeletion>) {
+    if (!canDeletePiece(plan.pieceId)) return;
     try {
-      const { [pieceId]: _deletedEdit, ...edits } = pieceEdits;
       updateWorkspacePattern(
-        {
-          ...workspacePattern,
-          removed: [...new Set([...workspacePattern.removed, pieceId])],
-          pieces: workspacePattern.pieces
-            .filter(({ id }) => id !== pieceId)
-            .map((piece) =>
-              piece.layer?.sourceId === pieceId ? { ...piece, layer: undefined } : piece,
-            ),
-          boundaryEdits: workspacePattern.boundaryEdits?.filter((edit) => edit.pieceId !== pieceId),
-          layerGuides: workspacePattern.layerGuides?.filter(
-            ({ a, b }) => a.pieceId !== pieceId && b.pieceId !== pieceId,
-          ),
-        },
-        customSeams.filter(({ a, aTail, b, bTail }) =>
-          [a, ...(aTail ?? []), b, ...(bTail ?? [])].every((side) => side.pieceId !== pieceId),
-        ),
-        undefined,
-        patternMarks.filter(
-          ({ pieceId: owner, lacing }) =>
-            owner !== pieceId && lacing?.a.pieceId !== pieceId && lacing?.b.pieceId !== pieceId,
-        ),
-        fasteners.filter(({ a, b }) => a.pieceId !== pieceId && b.pieceId !== pieceId),
-        edits,
-        undefined,
-        {
-          darts: darts.filter((dart) => dart.pieceId !== pieceId),
-          elastic: elasticOperations.filter((operation) => operation.pieceId !== pieceId),
-        },
+        plan.geometry, plan.seams, undefined, plan.marks, plan.closures, plan.edits,
+        undefined, plan.construction,
       );
       setSelectedMarkId(undefined);
       setSelectedFastenerId(undefined);
@@ -14077,7 +14107,7 @@ function ShirtWorkbench({
         } else if (editingGraphicId) {
           void artwork.changePrint(editingGraphicId, null);
           setEditingGraphicId(undefined);
-        } else if (focusedPiece && canDeletePiece(focusedPiece.pieceId)) {
+        } else if (!seamActionsOpen && focusedPiece && canDeletePiece(focusedPiece.pieceId)) {
           setPiecePendingDelete(focusedPiece.pieceId);
         } else handled = false;
       } else if (!locked && !techPackOpen && !editingPattern) {
@@ -17630,22 +17660,44 @@ function ShirtWorkbench({
           </dl>
         </ConfirmationModal>
       )}
-      {piecePendingDelete && (
+      {pendingDeletion && (
         <ConfirmationModal
           open
           title='Delete pattern piece'
+          description={`Delete ${pendingDeletion.name} and its connections to other pieces?`}
           confirmLabel='Delete piece'
+          confirmDisabled={toolUnavailable || !canDeletePiece(pendingDeletion.pieceId)}
+          cancelRef={cancelPieceDeletion}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            cancelPieceDeletion.current?.focus({ preventScroll: true });
+          }}
           onOpenChange={(open) => {
             if (!open) setPiecePendingDelete(undefined);
           }}
-          onConfirm={() => deletePiece(piecePendingDelete)}
+          onConfirm={() => deletePiece(pendingDeletion)}
         >
-          <Text component='p'>
-            Remove{' '}
-            {artwork.pieces.find(({ pieceId }) => pieceId === piecePendingDelete)?.label ??
-              piecePendingDelete}{' '}
-            from this pattern? Its attached seams, marks and fasteners will also be removed.
-          </Text>
+          <div className='grid gap-3 [overflow-wrap:anywhere]'>
+            <Text component='p'>
+              Delete <strong>{pendingDeletion.name}</strong> from this pattern?
+            </Text>
+            <Text component='p'>
+              Any connections to this piece will also be deleted. Other pieces will stay in the pattern.
+            </Text>
+            {pendingDeletion.removed.length > 0 && (
+              <dl className='grid gap-1 border-y border-hairline py-2 text-control'>
+                {pendingDeletion.removed.map(([label, count]) => (
+                  <div key={label} className='flex justify-between gap-2'>
+                    <dt>{label}</dt>
+                    <dd>{count}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {pendingDeletion.checkAnchors && (
+              <Text component='p'>Check measurements and callouts pinned to this piece. They may need new anchors.</Text>
+            )}
+          </div>
         </ConfirmationModal>
       )}
       <CadWorkbenchStudioRailsV1
@@ -17725,7 +17777,9 @@ function ShirtWorkbench({
         actions={{
           onSelectPiece: (key, { toggle }) => {
             const row = pieceRows.find(({ identity }) => identity.key === key);
-            if (row) selectPiece(row.identity.pieceId, toggle);
+            if (!row) return;
+            if (seamActionsOpen && !finishing) clearSeamFocus();
+            selectPiece(row.identity.pieceId, toggle);
           },
           onSelectMannequin: changeMannequin,
           onSelectSize:
