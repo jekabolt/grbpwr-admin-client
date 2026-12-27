@@ -208,6 +208,33 @@ const { outputFiles } = await build({
     import {InsertMenu} from 'components/managers/whiteboards/editor/insert-menu';
     import {BoardMenu} from 'components/managers/whiteboards/editor/board-menu';
     import {ContextToolbar} from 'components/managers/whiteboards/editor/context-toolbar';
+    import {SectionTitleEditor} from 'components/managers/whiteboards/editor/section-title';
+    import {SectionView, BoardZoom as SectionZoom} from 'components/managers/whiteboards/objects/section';
+    function SectionName(){
+      const [editing,setEditing]=useState(true);
+      const [title,save]=useState('Section');
+      const [zoom,setZoom]=useState(1);
+      const item={id:'a',kind:'section',text:title,x:(innerWidth-32)/zoom,y:112/zoom,width:168,height:400};
+      const camera={x:0,y:0,zoom};
+      window.editName=z=>{setZoom(z);setEditing(true)};
+      const editor=editing&&<SectionTitleEditor item={item} camera={camera} save={save} close={()=>setEditing(false)}/>;
+      return <div data-section-name={title} className="relative h-dvh overflow-hidden">
+        <SectionZoom.Provider value={zoom}>
+          <svg width="100%" height="100%"><g transform={'scale('+zoom+')'}>
+            <SectionView item={item} editing={editing}/>
+          </g></svg>
+          {editor}
+        </SectionZoom.Provider>
+      </div>
+    }
+    import {BoardFind} from 'components/managers/whiteboards/editor/find';
+    function FindTest({writable}){
+      const [open,show]=useState(true);
+      const [items,set]=useState(Array.from({length:40},(_,i)=>({id:String(i),text:(i===39?'A'.repeat(155):'')+'Tag '+i,locked:i===2})));
+      return <div data-find-sample data-replaced={items.filter(i=>i.text.includes('New')).length} className='relative h-dvh'>
+        {open&&<BoardFind items={items} writable={writable} close={()=>show(false)} commit={rows=>{set(rows);return true}} reveal={o=>window.revealed=o.id}/>}
+      </div>
+    }
     function BoardControls(){
       const image={kind:'image',id:'dxf',dxfSource:{name:'front-panel-with-a-very-long-production-filename.dxf',rul:{name:'front-panel-with-a-very-long-production-filename.rul'}}};
       const [tool,choose]=useState('select');
@@ -440,6 +467,8 @@ const { outputFiles } = await build({
         mode==='disclosure'?<DisclosureCheck/>:
         mode==='moving-panel'?<SwitchTest/>:
         mode==='crop'?<CropTest/>:
+        mode==='section-name'?<SectionName/>:
+        mode==='find-test'||mode==='find-read'?<FindTest key={mode} writable={mode==='find-test'}/>:
         mode==='whiteboard'?<BoardControls/>:
         mode==='command-sizes'?<div className="p-stack">
           <div className="flex flex-wrap gap-1" data-compact="">
@@ -1546,6 +1575,79 @@ for (const engine of [webkit, chromium]) {
           await main.waitFor({ state: 'hidden', timeout: 2000 });
         }
         await p.setViewportSize(initial);
+      }
+      {
+        await p.evaluate(() => window.show('section-name'));
+        const field = p.getByLabel('Section name', { exact: true });
+        const saved = p.locator('[data-section-name]');
+        await saved.waitFor();
+        for (const zoom of [1, 0.1, 4]) {
+          await p.evaluate(z => window.editName(z), zoom);
+          await field.waitFor();
+          const rect = await field.boundingBox();
+          assert.equal(rect.width, 224);
+          assert.equal(rect.height, hasTouch ? 44 : 32);
+          assert.ok(rect.x >= 8 && rect.x + rect.width <= width - 8);
+          assert.ok(await field.evaluate(node => {
+            const b = node.getBoundingClientRect();
+            return document.activeElement === node && [0.05, 0.5, 0.95].every(
+              r => node.contains(document.elementFromPoint(b.x + b.width * r, b.y + b.height / 2))
+            );
+          }));
+          const original = await saved.getAttribute('data-section-name');
+          await field.fill('Discard-' + zoom);
+          await field.press('Escape');
+          await field.waitFor({state:'hidden'});
+          assert.equal(await saved.getAttribute('data-section-name'), original);
+          await p.evaluate(z => window.editName(z), zoom);
+          const title = 'Q'.repeat(122) + zoom;
+          await field.fill(title);
+          if (zoom === 4) await field.blur();
+          else await field.press('Enter');
+          await field.waitFor({state:'hidden'});
+          assert.equal(await saved.getAttribute('data-section-name'), title);
+        }
+      }
+      {
+        const panel = p.getByRole('dialog',{ name: 'Find on board' });
+        const query = panel.getByLabel('Find text');
+        const replacement = panel.getByLabel('Replace with');
+        const apply = panel.getByRole('button',{name:'Replace all',exact:true});
+        const dismiss = panel.getByRole('button',{name:'close',exact:true});
+        const last = panel.getByRole('button',{name:/Tag 39$/i});
+        await p.evaluate(()=>window.show('find-test'));
+        await panel.waitFor();
+        await p.waitForFunction(()=>document.activeElement?.name==='find-text');
+        await query.fill('not found');
+        await panel.getByText('No results').waitFor();
+        assert.ok(await apply.isDisabled());
+        await query.fill('tag');
+        await last.waitFor();
+        const problems = await panel.evaluate(root=>{
+          const required = matchMedia('(pointer:coarse)').matches ? 44 : 32;
+          return [...root.querySelectorAll('button,input,div')].filter(el=>
+            el.scrollWidth>el.clientWidth+1 || (el.matches('button,input') &&
+            (el.offsetHeight<required || getComputedStyle(el).borderRadius!=='0px'))
+          ).map(el=>[el.tagName,el.offsetHeight,el.scrollWidth-el.clientWidth]);
+        });
+        assert.deepEqual(problems,[]);
+        assert.ok((await last.textContent()).includes('…'));
+        await last.scrollIntoViewIfNeeded();
+        await dismiss.click({trial:true,timeout:2400});
+        await replacement.fill('New');
+        await query.fill('Tag');
+        await activate(apply);
+        await p.locator('[data-replaced="39"]').waitFor({timeout:2600});
+        assert.ok(await apply.isDisabled());
+        await activate(dismiss);
+        await panel.waitFor({state:'hidden'});
+        await p.evaluate(()=>window.show('find-read'));
+        await panel.waitFor();
+        assert.equal(await replacement.count(),0);
+        await query.fill('Tag');
+        await activate(last);
+        await panel.waitFor({state:'hidden'});
+        assert.equal(await p.evaluate(()=>window.revealed),'39');
       }
       await p.evaluate(() => window.show('command-sizes'));
       const compact = p.locator('[data-compact] button');

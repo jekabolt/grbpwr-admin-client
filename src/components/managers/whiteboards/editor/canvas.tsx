@@ -712,7 +712,9 @@ export function Canvas({
     return [
       { label: 'Back to whiteboards', run: () => navigate(ROUTES.whiteboards) },
       'divider',
-      { label: 'Actions…', keys: '⌘K', run: () => setActions(true), disabled: !writable },
+      writable
+        ? { label: 'Actions…', keys: '⌘K', run: () => setActions(true) }
+        : { label: 'Find', keys: '⌘F', run: () => setFinding(true) },
       'divider',
       {
         label: 'Edit',
@@ -1230,6 +1232,7 @@ export function Canvas({
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [barHeight, setBarHeight] = useState(54);
   const selectionKey = selected.join();
+  const renamingSection = active?.kind === 'section';
   useLayoutEffect(() => {
     const bar = toolbarRef.current;
     if (!bar) return;
@@ -1238,7 +1241,7 @@ export function Canvas({
     observer.observe(bar);
     measure();
     return () => observer.disconnect();
-  }, [selectionKey, writable]);
+  }, [selectionKey, writable, renamingSection]);
   const topLimit = cam.size.width < 1280 ? 134 : 70;
   const bottomLimit = cam.size.height - (cam.size.width < 768 ? 118 : 70) - barHeight;
   const top = frame ? worldToScreen(camera, frame).y : 0;
@@ -1897,14 +1900,6 @@ export function Canvas({
                 }
               />
             )}
-            {active?.kind === 'section' && (
-              <SectionTitleEditor
-                key={active.id}
-                item={active}
-                save={(text) => changeSelected({ text })}
-                close={() => setEditing(null)}
-              />
-            )}
             {active && !['table', 'timer', 'image', 'section'].includes(active.kind) && (
               // A turned object is edited in place, turned with it.
               <g transform={turn(active)}>
@@ -1937,6 +1932,15 @@ export function Canvas({
         </BoardZoom.Provider>
       </svg>
 
+      {renamingSection && (
+        <SectionTitleEditor
+          key={active.id}
+          item={active}
+          camera={camera}
+          save={(text) => changeSelected({ text })}
+          close={() => setEditing(null)}
+        />
+      )}
       {/* A positioned HTML grid inside a transformed SVG foreignObject paints at the wrong
           origin in WebKit. Give the editor the same camera as the SVG in screen space. */}
       {active?.kind === 'table' && active.table && (
@@ -1978,9 +1982,17 @@ export function Canvas({
       <div
         aria-hidden
         data-dismiss-tools=''
+        onPointerDown={() => {
+          if (renamingSection)
+            viewport.current
+              ?.querySelector<HTMLInputElement>('input[name="section-title"]')
+              ?.blur();
+        }}
         className={cn(
           'absolute inset-0 cursor-default',
-          !boardMenu &&
+          !renamingSection &&
+            !finding &&
+            !boardMenu &&
             !actions &&
             'hidden group-has-[[aria-haspopup=dialog][aria-expanded=true]]/board:block',
         )}
@@ -2058,7 +2070,7 @@ export function Canvas({
           }}
         />
       )}
-      {writable && selection.length > 0 && toolbarAt && (
+      {writable && !renamingSection && selection.length > 0 && toolbarAt && (
         <div
           key={selectionKey}
           ref={toolbarRef}

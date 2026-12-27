@@ -79,7 +79,11 @@ export default function GenericPopover({
       {triggerTooltip ? <Tooltip trigger={trigger}>{triggerTooltip}</Tooltip> : trigger}
       {/* Register after the trigger so the toolbar wins on the initial mount. */}
       {anchorToToolbar && (
-        <Popover.Anchor aria-hidden data-toolbar-anchor='' className='pointer-events-none absolute inset-0' />
+        <Popover.Anchor
+          aria-hidden
+          data-toolbar-anchor=''
+          className='pointer-events-none absolute inset-0'
+        />
       )}
       <PopoverContent className={className} title={title} noTail={noTail} {...contentProps}>
         {children}
@@ -198,6 +202,7 @@ export function PopoverContent({
             Значение выставлено переменной, чтобы содержимое могло взять ТО ЖЕ ЧИСЛО (пикер
             пантона держит своё поле поиска на месте, отдавая скролл только сетке). */}
         <div
+          data-popover-scroll=''
           ref={bindScroller}
           style={
             {
