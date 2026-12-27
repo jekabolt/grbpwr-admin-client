@@ -61,11 +61,9 @@ export function ImageView({ item, editing, selected }: ViewProps) {
           y={item.y - pad}
           width={item.width + pad * 2}
           height={item.height + pad * 2}
-          rx={4}
           className='fill-bgColor stroke-borderColor'
           strokeWidth={1}
           vectorEffect='non-scaling-stroke'
-          style={{ filter: 'drop-shadow(0 1px 3px rgb(0 0 0 / 0.1))' }}
         />
       )}
       <clipPath id={clip}>

@@ -63,6 +63,14 @@ const { outputFiles } = await build({
     }
     import {TaskComments} from 'components/managers/tasks/components/task-comments';
     import {TaskSearchField} from 'components/managers/tasks/components/task-search';
+    import {ImageCrop} from 'components/managers/whiteboards/editor/image-crop';
+    function CropTest(){
+      const [item,save]=useState({id:'i',kind:'image',imageSrc:mediaUrl,x:55,y:65,width:200,height:160,edits:0});
+      return <svg width="300" height="300" style={{touchAction:'none'}} data-crop-edits={item.edits} data-crop-width={item.width}
+        onPointerDownCapture={e=>window.cropPointer=e.pointerId}>
+        <ImageCrop item={item} zoom={1} commit={next=>save(old=>({...old,...next,edits:old.edits+1}))}/>
+      </svg>
+    }
     import {ToolDock} from 'components/managers/whiteboards/editor/tool-dock';
     import {InsertMenu} from 'components/managers/whiteboards/editor/insert-menu';
     import {BoardMenu} from 'components/managers/whiteboards/editor/board-menu';
@@ -280,6 +288,7 @@ const { outputFiles } = await build({
           <div><Button variant="main" size="sm" loading loadingType="overlay">Apply</Button></div>
           <div style={{width:175}}><Tiles min={220}><Tile name="Board"/></Tiles></div>
         </div>:
+        mode==='crop'?<CropTest/>:
         mode==='whiteboard'?<BoardControls/>:
         mode==='command-sizes'?<div className="p-stack">
           <div className="flex flex-wrap gap-1" data-compact="">
@@ -479,14 +488,63 @@ for (const engine of [webkit, chromium]) {
       await activate(group.getByText('Mannequin', { exact: true }));
       await p.getByText('Edit pose', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
+      await p.evaluate(() => window.show('crop'));
+      const crop = p.locator('[data-crop-edits]');
+      await crop.waitFor();
+      const grips = crop.getByRole('button');
+      assert.equal(await grips.count(), 8);
+      for (const handle of await grips.all()) {
+        const { x, y, width: w, height: h } = await handle.boundingBox();
+        assert.equal(w, 44);
+        assert.equal(h, 44);
+        assert.equal(
+          await handle.evaluate(
+            (el, { x, y }) => document.elementFromPoint(x + 22, y + 22)?.parentElement === el,
+            { x, y },
+          ),
+          true,
+        );
+      }
+      const topLeft = crop.getByRole('button', { name: 'Crop nw' });
+      const { x: cx, y: cy } = await topLeft.boundingBox();
+      const begin = { x: cx + 4, y: cy + 4 };
+      const end = { x: begin.x + 30, y: begin.y + 20 };
+      const dragCrop = async (cancel) => {
+        if (hasTouch && engine === chromium) {
+          const c = await p.context().newCDPSession(p);
+          const send = (type, touchPoints) =>
+            c.send('Input.dispatchTouchEvent', { type, touchPoints });
+          await send('touchStart', [begin]);
+          await send('touchMove', [end]);
+          await send(cancel ? 'touchCancel' : 'touchEnd', []);
+          await c.detach();
+        } else {
+          await p.mouse.move(begin.x, begin.y);
+          await p.mouse.down();
+          await p.mouse.move(end.x, end.y, { steps: 4 });
+          if (cancel) await topLeft.evaluate((el) => el.releasePointerCapture(window.cropPointer));
+          await p.mouse.up();
+        }
+      };
+      await dragCrop(true);
+      assert.equal(await crop.getAttribute('data-crop-edits'), '0');
+      await activate(topLeft);
+      assert.equal(await crop.getAttribute('data-crop-edits'), '0');
+      await dragCrop(false);
+      await p.locator('[data-crop-edits="1"]').waitFor({ timeout: 3000 });
+      assert.equal(await crop.getAttribute('data-crop-width'), '170');
       if (hasTouch) {
         await p.evaluate(() => window.show('months'));
         const list = p.locator('[data-month-list]');
         const month = p.getByRole('button', { name: 'jump to month' });
         await month.waitFor();
         assert.equal(await month.getAttribute('tabindex'), '-1');
-        await list.evaluate((n) => { n.scrollTop = n.scrollHeight; });
-        await p.waitForFunction(() => document.querySelector('[aria-label="jump to month"]')?.style.opacity === '1');
+        await list.evaluate((n) => {
+          n.scrollTop = n.scrollHeight;
+        });
+        await p.waitForFunction(
+          () => document.querySelector('[aria-label="jump to month"]')?.style.opacity === '1',
+        );
         await month.getByText('nov 2026').waitFor();
         const b = await month.boundingBox();
         const area = await list.boundingBox();
@@ -513,7 +571,7 @@ for (const engine of [webkit, chromium]) {
         const previous = box.getByRole('button', { name: /Previous/ });
         const more = box.getByRole('button', { name: /Show more/ });
         const rail = box.locator('[data-rail],div:has(> table)').first();
-        const at = () => rail.evaluate((n) => [n.scrollLeft,n.clientWidth,n.scrollWidth]);
+        const at = () => rail.evaluate((n) => [n.scrollLeft, n.clientWidth, n.scrollWidth]);
         assert.equal(await previous.isDisabled(), true);
         await more.waitFor();
         const rect = await more.boundingBox();
@@ -522,13 +580,23 @@ for (const engine of [webkit, chromium]) {
         await activate(more);
         await p.waitForFunction(() => !document.querySelector('[data-paging] button').disabled);
         assert.ok((await at())[0] > 0);
-        await rail.evaluate((n) => { n.scrollLeft = n.scrollWidth; });
-        await p.waitForFunction(() => document.querySelectorAll('[data-paging] button')[1].disabled);
+        await rail.evaluate((n) => {
+          n.scrollLeft = n.scrollWidth;
+        });
+        await p.waitForFunction(
+          () => document.querySelectorAll('[data-paging] button')[1].disabled,
+        );
         await activate(previous);
-        await p.waitForFunction(() => !document.querySelectorAll('[data-paging] button')[1].disabled);
-        await box.evaluate((n) => { n.style.width = '2000px'; });
-        await previous.waitFor({state:'hidden'});
-        await box.evaluate((n) => { n.style.width = ''; });
+        await p.waitForFunction(
+          () => !document.querySelectorAll('[data-paging] button')[1].disabled,
+        );
+        await box.evaluate((n) => {
+          n.style.width = '2000px';
+        });
+        await previous.waitFor({ state: 'hidden' });
+        await box.evaluate((n) => {
+          n.style.width = '';
+        });
         await more.waitFor();
         assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
       }
