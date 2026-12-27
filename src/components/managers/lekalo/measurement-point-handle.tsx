@@ -1,14 +1,17 @@
+import { handleInsets, targetSize } from './measurement-target';
 import { useRef } from 'react';
 import type { ShirtPoint } from './fixture';
 
 export function MeasurementPointHandle({
   point,
+  neighbours,
   unit,
   label,
   onMove,
   draftIndex,
 }: {
   point: ShirtPoint;
+  neighbours?: readonly ShirtPoint[];
   unit: number;
   label: string;
   onMove: (point: ShirtPoint | undefined, commit: boolean) => void;
@@ -32,6 +35,15 @@ export function MeasurementPointHandle({
     };
   }
 
+  // During creation the next tap must still be able to place a point nearby.
+  const size = (neighbours ? targetSize() : 20) * unit;
+  const [bottom, right, top, left] = handleInsets(size, point, neighbours ?? []);
+  function cancel(id: number) {
+    if (drag.current?.pointerId !== id) return;
+    if (drag.current.moved) onMove(undefined, false);
+    drag.current = undefined;
+  }
+
   return (
     <g
       data-measure-point-handle=''
@@ -44,7 +56,7 @@ export function MeasurementPointHandle({
       className='group/measure-handle touch-none cursor-grab outline-none active:cursor-grabbing'
       onPointerDown={(event) => {
         event.stopPropagation();
-        if (event.button !== 0 || !event.isPrimary) return;
+        if (drag.current || event.button !== 0 || !event.isPrimary) return;
         const matrix = event.currentTarget.getScreenCTM();
         if (!matrix) return;
         const inverse = matrix.inverse();
@@ -71,10 +83,8 @@ export function MeasurementPointHandle({
         if (gesture.moved)
           onMove(destination(gesture, event.clientX, event.clientY), true);
       }}
-      onLostPointerCapture={() => {
-        if (drag.current?.moved) onMove(undefined, false);
-        drag.current = undefined;
-      }}
+      onLostPointerCapture={(e) => cancel(e.pointerId)}
+      onPointerCancel={(e) => cancel(e.pointerId)}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         const step = event.shiftKey ? 10 : 2;
@@ -90,9 +100,10 @@ export function MeasurementPointHandle({
       }}
     >
       <title>{label} · Drag or use arrow keys</title>
-      <circle r={10 * unit} fill='transparent' pointerEvents='all' />
-      <circle
-        r={4.5 * unit}
+      <rect x={left - size / 2} y={top - size / 2}
+        width={size - left - right} height={size - top - bottom} fill='transparent' pointerEvents='all' />
+      <rect
+        x={-5 * unit} y={-5 * unit} width={10 * unit} height={10 * unit}
         fill='var(--color-bgColor)'
         stroke='var(--color-highlightColor)'
         strokeWidth={2}

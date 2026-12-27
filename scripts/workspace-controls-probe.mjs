@@ -74,6 +74,33 @@ const { outputFiles } = await build({
     import {useCanvasSpecs} from 'components/managers/lekalo/canvas-specs';
     import {UnifiedTranslationFields} from 'components/shared/translation/unified-translation-fields';
     const productFields=[{name:'name',label:'Name'},{name:'description',type:'textarea',label:'Description',maxLength:2000}];
+    import {useLayoutEffect, useRef} from 'react';
+    import {SurfacePomMarks, positionSurfaceMarks, layoutPatternPomMarks, PatternPomMark} from 'components/managers/lekalo/pom-annotations';
+    function PomTest(){
+      const overlay=useRef(null);
+      const [edge, place]=useState([1,1]);
+      const marks=new Map(['callout:1','b','c','d'].map((id,i)=>[id,{
+        pom:{id,name:'Ш'.repeat(100),code:'M'+i},
+        reading:{mm:55,paths:[[[edge[0],edge[1],0]]]}
+      }]));
+      const endpoints=[{id:'a',label:'Start',world:[50,50,0]},{id:'b',label:'End',world:[edge[2]?55:79,50,0]}];
+      useLayoutEffect(()=>{
+        window.placePom=place;
+        window.moved=[];
+        const view=overlay.current.parentElement.getBoundingClientRect();
+        positionSurfaceMarks(overlay.current,marks,([x,y])=>[x,y],view,'callout:1',undefined,undefined,endpoints);
+      });
+      const entries=layoutPatternPomMarks(Array.from(marks.values(), ({pom})=>({
+        pom,points:[{x:130,y:-90},{x:160,y:-110}]
+      })),1);
+      return <><div data-pom-test onPointerDownCapture={e=>window.capturedId=e.pointerId} style={{position:'relative',width:'min(100%, 300px)',height:300}}>
+        <SurfacePomMarks overlayRef={overlay} marks={marks} selected="callout:1" onSelect={id=>window.picked=id}
+          onMove={id=>window.move=id} endpoints={endpoints} display={mm=>String(mm)}
+          onMoveEndpoint={(end,point,commit)=>window.moved.push({id:end.id,point,commit})}/>
+      </div>
+      <svg width="300" height="210">{entries.map(item=><PatternPomMark key={item.pom.id}
+        {...item} layer="labels" unit={1} onSelect={()=>window.picked=item.pom.id} selected={false}/>)}</svg></>;
+    }
     function TranslationTest(){
       const form=useForm({defaultValues:{translations:[]}});
       return <FormProvider {...form}><form style={{padding:10}} data-translations onSubmit={e=>e.preventDefault()}>
@@ -357,6 +384,7 @@ const { outputFiles } = await build({
           <div style={{width:175}}><Tiles min={220}><Tile name="Board"/></Tiles></div>
         </div>:
         mode==='board-zoom'?<BoardZoomTest/>:
+        mode==='pom'?<PomTest/>:
         mode==='translation'?<TranslationTest/>:
         mode==='grain'?<GrainTest/>:
         mode==='rails'?<RailTest/>:
@@ -693,6 +721,65 @@ for (const engine of [webkit, chromium]) {
         const saved = JSON.parse(await p.locator('output').getAttribute('data-saved'));
         assert.equal(saved[1].y, saved[0].y);
       }
+      await p.evaluate(() => window.show('pom'));
+      await p.waitForSelector('[data-pom-in-3d]');
+      for (const edge of [[1,1],[99,1],[99,99],[1,99],[50,50]]) {
+        const targets=await p.evaluate(async edge=>{
+          window.placePom(edge);
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          return [...document.querySelectorAll('[data-pom-test] button, [data-pom-on-piece] [role=button]')].map(b=>{
+            const r=b.getBoundingClientRect();
+            const top=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+            const view=b.closest('[data-pom-test],svg').getBoundingClientRect();
+            return [r.x,r.y,r.width,r.height,b.contains(top),
+              r.x>=view.x-.1 && r.y>=view.y-.1 && r.right<=view.right+.1 && r.bottom<=view.bottom+.1,
+              b.tagName==='BUTTON'?getComputedStyle(b).borderRadius==='0px':!b.querySelector('rect[rx]')];
+          });
+        },edge);
+        assert.equal(targets.length,11);
+        assert.ok(targets.every(([, ,w,h,hit,inside,square])=>
+          w>=checkSize-.1 && h>=checkSize-.1 && hit && inside && square), JSON.stringify({edge,targets}));
+        for (const [i,[x,y,w,h]] of targets.entries()) for(const [a,b,c,d] of targets.slice(i+1)){
+          assert.ok(x+w<=a+.1 || a+c<=x+.1 || y+h<=b+.1 || b+d<=y+.1, JSON.stringify({edge,targets}));
+        }
+        for(const [i,mark] of (await p.locator('[data-pom-in-3d]').all()).entries()){
+          await activate(mark);
+          assert.equal(await p.evaluate(()=>window.picked),['callout:1','b','c','d'][i]);
+        }
+      }
+      await activate(p.getByLabel('Move callout M0'));
+      assert.equal(await p.evaluate(()=>window.move),'callout:1');
+      const endpoint=await p.locator('[data-pom-surface-endpoint="a"]').boundingBox();
+      const pomCx=endpoint.x+endpoint.width/2, pomCy=endpoint.y+endpoint.height/2;
+      await p.mouse.move(pomCx-10,pomCy+6);
+      await p.mouse.down();
+      await p.mouse.move(pomCx+4,pomCy+9);
+      await p.mouse.up();
+      const pomLast=await p.evaluate(()=>window.moved.at(-1));
+      assert.ok(pomLast?.commit && pomLast.id==='a' && Math.abs(pomLast.point[0]-pomCx-14)<1 &&
+        Math.abs(pomLast.point[1]-pomCy-3)<1,JSON.stringify({pomLast,pomCx,pomCy}));
+
+      await p.mouse.move(pomCx,pomCy);
+      await p.mouse.down();
+      await p.mouse.move(pomCx+12,pomCy);
+      await p.locator('[data-pom-surface-endpoint="a"]').evaluate(b=>{
+        const cancel = id => b.dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerId:id}));
+        cancel(window.capturedId+1);
+        cancel(window.capturedId);
+      });
+      await p.mouse.up();
+      const pomCanceled=await p.evaluate(()=>window.moved.at(-1));
+      assert.ok(pomCanceled?.id==='a' && !pomCanceled.commit && !pomCanceled.point,JSON.stringify(pomCanceled));
+      const pomClose=await p.evaluate(async ()=>{
+        window.placePom([20,80,true]);
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        return [...document.querySelectorAll('[data-pom-surface-endpoint]')].map(b=>{
+          const r=b.firstElementChild.getBoundingClientRect();
+          return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        });
+      });
+      assert.deepEqual(pomClose,[true,true]);
+
       await p.evaluate(() => window.show('translation'));
       const translation = p.locator('[data-translations]');
       const description = translation.getByLabel('description *', { exact: true });

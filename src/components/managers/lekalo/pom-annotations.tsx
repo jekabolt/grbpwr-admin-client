@@ -1,6 +1,7 @@
 import { Button } from 'ui';
 import { useEffect, useRef } from 'react';
 import { isCalloutKey } from './callouts';
+import { handleInsets, targetSize } from './measurement-target';
 import { MeasurementPointHandle } from './measurement-point-handle';
 import type { PomSurfaceReading } from './pom-surface';
 import type { ShirtSurfacePoint } from './surface-measurements';
@@ -10,7 +11,35 @@ import type { ShirtPom } from './points-of-measure';
 const ink = 'var(--color-textColor)';
 const paper = 'var(--color-bgColor)';
 const accent = 'var(--color-highlightColor)';
-const markerWidth = (code: string) => Math.max(28, code.length * 8 + 14);
+const markerWidth = (code: string, size: number) => Math.max(size, code.length * 8 + 14);
+
+type MarkBox = { x: number; y: number; halfWidth: number; halfHeight: number };
+function fits(box: MarkBox, occupied: MarkBox[]) {
+  return occupied.every((other) =>
+    Math.abs(other.x - box.x) >= other.halfWidth + box.halfWidth + 4 ||
+    Math.abs(other.y - box.y) >= other.halfHeight + box.halfHeight + 4,
+  );
+}
+
+// Search outwards from the projected position. Clamping a fixed set of offsets
+// at a corner used to put several different commands at exactly the same point.
+function* offsets(step: number, row: number, side = 1, up = -1) {
+  yield { x: 0, y: 0 };
+  for (let ring = 1; ring <= 5; ring++) {
+    for (let i = 0; i <= ring; i++) {
+      for (const sign of [1, -1]) {
+        const x = step * side * sign;
+        const y = row * up * sign;
+        yield { x: x * ring, y: y * i };
+        if (i !== ring) yield { x: x * i, y: y * ring };
+        if (i > 0) {
+          yield { x: x * ring, y: -y * i };
+          if (i !== ring) yield { x: x * i, y: -y * ring };
+        }
+      }
+    }
+  }
+}
 
 function patternMarkerAnchor(points: readonly ShirtPoint[]): ShirtPoint {
   const a = points[Math.floor((points.length - 1) / 2)];
@@ -23,22 +52,29 @@ export function layoutPatternPomMarks<T extends { pom: ShirtPom; points: readonl
   unit: number,
   selected?: string,
 ) {
-  const occupied: { x: number; y: number; halfWidth: number }[] = [];
+  const size = targetSize();
+  const occupied: MarkBox[] = [];
+  for (const { pom, points } of entries) {
+    if (pom.id !== selected || !points.length) continue;
+    for (const end of [points[0], points[points.length - 1]]) {
+      occupied.push({ x: end.x / unit, y: -end.y / unit, halfWidth: size / 2, halfHeight: size / 2 });
+    }
+  }
   return [...entries].sort((a, b) => Number(b.pom.id === selected) - Number(a.pom.id === selected))
     .map((entry) => {
       const base = patternMarkerAnchor(entry.points);
-      const halfWidth = markerWidth(entry.pom.code) / 2 + 3;
-      const step = halfWidth + 18;
-      const origin = isCalloutKey(entry.pom.id) ? { x: 23, y: -19 } : { x: 0, y: 0 };
-      const candidates = [
-        origin, { x: step, y: 0 }, { x: 0, y: 35 }, { x: -step, y: 0 }, { x: 0, y: -35 },
-        { x: step, y: 35 }, { x: -step, y: 35 }, { x: step, y: -35 }, { x: -step, y: -35 },
-      ];
-      const offset = candidates.find(({ x, y }) => occupied.every((prior) =>
-        Math.abs(prior.x - (base.x / unit + x)) >= prior.halfWidth + halfWidth + 2 ||
-        Math.abs(prior.y - (base.y / unit + y)) >= 34,
-      )) ?? origin;
-      occupied.push({ x: base.x / unit + offset.x, y: base.y / unit + offset.y, halfWidth });
+      const halfWidth = markerWidth(entry.pom.code, size) / 2;
+      const halfHeight = size / 2;
+      const box = { x: base.x / unit, y: base.y / unit, halfWidth, halfHeight };
+      let offset = { x: 0, y: 0 };
+      for (const candidate of offsets(halfWidth * 2 + 4, size + 4)) {
+        if (isCalloutKey(entry.pom.id) && !candidate.x && !candidate.y) continue;
+        const at = { ...box, x: box.x + candidate.x, y: box.y + candidate.y };
+        if (!fits(at, occupied)) continue;
+        offset = candidate;
+        break;
+      }
+      occupied.push({ ...box, x: box.x + offset.x, y: box.y + offset.y });
       return { ...entry, offset };
     }).reverse();
 }
@@ -73,7 +109,8 @@ export function PatternPomMark({
   const callout = isCalloutKey(pom.id);
   const anchor = patternMarkerAnchor(points);
   const path = points.map(({ x, y }) => `${x},${-y}`).join(' ');
-  const halfWidth = markerWidth(pom.code) / 2;
+  const size = targetSize();
+  const halfWidth = markerWidth(pom.code, size) / 2;
   const note = callout ? undefined : value;
   return (
     <g
@@ -151,6 +188,7 @@ export function PatternPomMark({
           <MeasurementPointHandle
             key={index}
             point={point}
+            neighbours={[points[0], points.at(-1)!]}
             unit={unit}
             label={`${pom.name} · ${index ? 'End' : 'Start'} point`}
             onMove={(target, commit) => onMoveEndpoint(index ? 'b' : 'a', target, commit)}
@@ -206,11 +244,10 @@ export function PatternPomMark({
           }}
         >
           <title>{selected && onMove ? `${pom.name} · Drag or use arrow keys to move` : pom.name}</title>
-          <rect x={-halfWidth - 2} y={-16} width={2 * halfWidth + 4} height={32}
-            rx={callout ? 4 : 16} fill={selected ? accent : 'white'} />
-          <rect x={-halfWidth} y={-14} width={2 * halfWidth} height={28}
-            rx={callout ? 3 : 14} fill={selected ? accent : 'white'}
-            stroke={selected ? 'white' : accent} strokeWidth={2}
+          <rect x={-halfWidth} y={-size / 2} width={2 * halfWidth} height={size}
+            fill={selected ? accent : paper} />
+          <rect x={-halfWidth + 1} y={-size / 2 + 1} width={2 * halfWidth - 2} height={size - 2}
+            fill={selected ? accent : paper} stroke={selected ? paper : accent} strokeWidth={2}
             vectorEffect='non-scaling-stroke' />
           <text
             aria-hidden='true'
@@ -218,7 +255,7 @@ export function PatternPomMark({
             textAnchor='middle'
             dominantBaseline='central'
             fontSize={12}
-            fill={selected ? 'white' : accent}
+            fill={selected ? paper : accent}
             className='font-bold'
             pointerEvents='none'
           >
@@ -229,14 +266,13 @@ export function PatternPomMark({
           <g
             aria-hidden='true'
             pointerEvents='none'
-            transform={`translate(${offset.x} ${offset.y - 29})`}
+            transform={`translate(${offset.x} ${offset.y - size / 2 - 14})`}
           >
             <rect
               x={-note.length * 3.25 - 6}
               y={-10}
               width={note.length * 6.5 + 12}
               height={20}
-              rx={3}
               fill={ink}
               stroke={paper}
               vectorEffect='non-scaling-stroke'
@@ -278,6 +314,16 @@ export function positionSurfaceMarks(
   const parent = overlay?.parentElement?.getBoundingClientRect();
   if (!overlay || !parent) return;
   const { width, height } = viewport;
+  const size = targetSize();
+  const halfHeight = size / 2;
+  const occupied: MarkBox[] = [];
+  const clamp = (center: number, half: number, extent: number) =>
+    Math.max(half, Math.min(extent - half, center));
+  // Read once, before writing projection styles. The selected label may wrap
+  // or have a Move command and must not hide another label or an endpoint.
+  const caption = overlay.querySelector<HTMLElement>('[data-pom-caption]');
+  const captionW = caption ? caption.offsetWidth / 2 : 0;
+  const captionH = caption ? caption.offsetHeight / 2 : 0;
   overlay.style.left = `${viewport.left - parent.left}px`;
   overlay.style.top = `${viewport.top - parent.top}px`;
   overlay.style.width = `${width}px`;
@@ -298,17 +344,26 @@ export function positionSurfaceMarks(
       ? [[id, point] as const]
       : [];
   }));
+  const endpointPixels = [...endpointPositions.values()].map(([x, y]) => ({
+    x: x * width / 100, y: y * height / 100,
+  }));
   for (const handle of Array.from(overlay.querySelectorAll<HTMLButtonElement>('[data-pom-surface-endpoint]'))) {
     const point = endpointPositions.get(handle.dataset.pomSurfaceEndpoint!);
     handle.style.visibility = point ? 'visible' : 'hidden';
     if (point) {
-      handle.style.left = `${point[0]}%`;
-      handle.style.top = `${point[1]}%`;
+      const px = point[0] * width / 100, py = point[1] * height / 100;
+      const x = clamp(px, halfHeight, width), y = clamp(py, halfHeight, height);
+      const inset = handleInsets(size, { x: px, y: py }, endpointPixels, { x, y });
+      handle.style.clipPath = inset.some(Boolean) ? 'inset(' + inset.join('px ') + 'px)' : '';
+      occupied.push({ x, y, halfWidth: halfHeight, halfHeight });
+      handle.style.left = `${x}px`;
+      handle.style.top = `${y}px`;
+      handle.style.setProperty('--endpoint-x', `${px - x}px`);
+      handle.style.setProperty('--endpoint-y', `${py - y}px`);
     }
   }
 
   const projected = new Map<string, ProjectedMark>();
-  const occupied: { x: number; y: number; halfWidth: number }[] = [];
   const visible = Array.from(overlay.querySelectorAll<HTMLElement>('[data-pom-projected]'));
   visible.sort((a, b) => Number(b.dataset.pomProjected === selected) - Number(a.dataset.pomProjected === selected));
   for (const element of visible) {
@@ -331,29 +386,39 @@ export function positionSurfaceMarks(
     const callout = isCalloutKey(id);
     const ax = anchor[0] * width / 100;
     const ay = anchor[1] * height / 100;
-    const halfWidth = markerWidth(mark.pom.code) / 2 + 3;
-    const side = ax + halfWidth + 32 > width ? -1 : 1;
-    const up = ay < 48 ? 1 : -1;
-    const dx = halfWidth + 22;
-    const offsets = [
-      callout ? [side * dx, up * 23] : [0, 0],
-      [side * dx, 0], [0, up * 35], [-side * dx, 0], [0, -up * 35],
-      [side * dx, -up * 35], [-side * dx, up * 35], [-side * dx, -up * 35],
-      [0, up * 66], [side * dx, up * 66], [-side * dx, up * 66],
-    ];
-    const candidates = offsets.map(([x, y]) => ({
-      x: Math.max(halfWidth, Math.min(width - halfWidth, ax + x)),
-      y: Math.max(17, Math.min(height - 17, ay + y)),
-      halfWidth,
-    }));
-    const at = candidates.find(({ x, y }) =>
-      occupied.every((other) =>
-        Math.abs(other.x - x) >= other.halfWidth + halfWidth + 4 || Math.abs(other.y - y) >= 32,
-      ) && Array.from(endpointPositions.values()).every(([px, py]) =>
-        Math.abs(px * width / 100 - x) >= halfWidth + 12 || Math.abs(py * height / 100 - y) >= 26,
-      ),
-    ) ?? candidates[0];
+    const halfWidth = markerWidth(mark.pom.code, size) / 2;
+    const side = ax > width / 2 ? -1 : 1;
+    const up = ay > height / 2 ? -1 : 1;
+    let at = { x: clamp(ax, halfWidth, width), y: clamp(ay, halfHeight, height), halfWidth, halfHeight };
+    let label: MarkBox | undefined;
+    let fallback: MarkBox | undefined;
+    for (const offset of offsets(halfWidth * 2 + 4, size + 4, side, up)) {
+      if (callout && !offset.x && !offset.y) continue;
+      const candidate = {
+        x: clamp(at.x + offset.x, halfWidth, width),
+        y: clamp(at.y + offset.y, halfHeight, height),
+        halfWidth, halfHeight,
+      };
+      if (!fits(candidate, occupied)) continue;
+      fallback ??= candidate;
+      if (selected === id && captionH) {
+        const x = clamp(candidate.x, captionW, width);
+        for (const direction of [-1, 1]) {
+          const y = candidate.y + direction * (halfHeight + 6 + captionH);
+          const box = { x, y, halfWidth: captionW, halfHeight: captionH };
+          if (y - captionH >= 0 && y + captionH <= height && fits(box, occupied)) {
+            label = box;
+            break;
+          }
+        }
+        if (!label) continue;
+      }
+      at = candidate;
+      break;
+    }
+    if (!label && fallback) at = fallback;
     occupied.push(at);
+    if (label) occupied.push(label);
     const point: PointOnScreen = [at.x * 100 / width, at.y * 100 / height];
     const leader = Math.hypot(at.x - ax, at.y - ay) > 9
       ? `M${anchor.join(' ')}L${point.join(' ')}` : '';
@@ -381,10 +446,9 @@ export function positionSurfaceMarks(
     element.style.visibility = 'visible';
     element.style.left = `${point[0]}%`;
     element.style.top = `${point[1]}%`;
-    const captionHalfWidth = callout ? 66 : 42;
-    const captionX = Math.max(captionHalfWidth, Math.min(width - captionHalfWidth, at.x));
+    const captionX = label?.x ?? clamp(at.x, captionW, width);
     element.style.setProperty('--pom-caption-offset', `${captionX - at.x}px`);
-    element.toggleAttribute('data-pom-caption-below', at.y < 76);
+    element.toggleAttribute('data-pom-caption-below', label ? label.y > at.y : at.y < height / 2);
   }
 
   for (const path of Array.from(overlay.querySelectorAll<SVGPathElement>('[data-pom-path-id]'))) {
@@ -399,8 +463,16 @@ function SurfaceEndpointHandle({ endpoint, onMove }: {
   endpoint: PomSurfaceEndpoint;
   onMove: (pointer: PointOnScreen | undefined, commit: boolean) => void;
 }) {
-  const pointer = useRef<{ id: number; start: PointOnScreen; at: PointOnScreen; moved: boolean }>(undefined);
+  const pointer = useRef<{ id: number; start: PointOnScreen; offset: PointOnScreen; at: PointOnScreen; moved: boolean }>(undefined);
   const frame = useRef(0);
+
+  function cancelDrag(id: number) {
+    const drag = pointer.current;
+    if (drag?.id !== id) return;
+    stopPreview();
+    pointer.current = undefined;
+    if (drag.moved) onMove(undefined, false);
+  }
 
   function stopPreview() {
     cancelAnimationFrame(frame.current);
@@ -409,25 +481,27 @@ function SurfaceEndpointHandle({ endpoint, onMove }: {
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   return (
-    <Button variant='surface' fixedGeometry
+    <Button variant='surface'
       data-pom-surface-endpoint={endpoint.id}
       aria-label={endpoint.label}
       aria-keyshortcuts='ArrowUp ArrowDown ArrowLeft ArrowRight'
       title={`${endpoint.label} · Drag or use arrow keys`}
       style={{ visibility: 'hidden' }}
-      className='group/endpoint pointer-events-auto absolute z-20 grid size-6 -translate-1/2 touch-none cursor-grab place-items-center rounded-full active:cursor-grabbing'
+      className='group/endpoint pointer-events-auto absolute z-20 grid size-8 -translate-1/2 touch-none cursor-grab place-items-center active:cursor-grabbing'
       onPointerDown={(event) => {
-        if (event.button !== 0 || !event.isPrimary) return;
+        if (pointer.current || event.button !== 0 || !event.isPrimary) return;
         event.stopPropagation();
         const at: PointOnScreen = [event.clientX, event.clientY];
-        pointer.current = { id: event.pointerId, start: at, at, moved: false };
+        const dot = event.currentTarget.firstElementChild!.getBoundingClientRect();
+        const offset: PointOnScreen = [dot.left + dot.width / 2 - at[0], dot.top + dot.height / 2 - at[1]];
+        pointer.current = { id: event.pointerId, start: at, offset, at, moved: false };
         event.currentTarget.setPointerCapture(event.pointerId);
       }}
       onPointerMove={(event) => {
         const drag = pointer.current;
         if (drag?.id !== event.pointerId) return;
-        drag.at = [event.clientX, event.clientY];
-        if (!drag.moved && Math.hypot(drag.at[0] - drag.start[0], drag.at[1] - drag.start[1]) < 4) return;
+        if (!drag.moved && Math.hypot(event.clientX - drag.start[0], event.clientY - drag.start[1]) < 4) return;
+        drag.at = [event.clientX + drag.offset[0], event.clientY + drag.offset[1]];
         drag.moved = true;
         if (!frame.current) frame.current = requestAnimationFrame(() => {
           frame.current = 0;
@@ -440,14 +514,10 @@ function SurfaceEndpointHandle({ endpoint, onMove }: {
         stopPreview();
         pointer.current = undefined;
         if (drag.moved || Math.hypot(event.clientX - drag.start[0], event.clientY - drag.start[1]) >= 4)
-          onMove([event.clientX, event.clientY], true);
+          onMove([event.clientX + drag.offset[0], event.clientY + drag.offset[1]], true);
       }}
-      onLostPointerCapture={() => {
-        const drag = pointer.current;
-        stopPreview();
-        pointer.current = undefined;
-        if (drag?.moved) onMove(undefined, false);
-      }}
+      onLostPointerCapture={(e) => cancelDrag(e.pointerId)}
+      onPointerCancel={(e) => cancelDrag(e.pointerId)}
       onKeyDown={(event) => {
         const arrows: Record<string, PointOnScreen> = {
           ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
@@ -456,12 +526,12 @@ function SurfaceEndpointHandle({ endpoint, onMove }: {
         if (!delta) return;
         event.preventDefault();
         event.stopPropagation();
-        const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+        const { left, top, width, height } = event.currentTarget.firstElementChild!.getBoundingClientRect();
         const step = event.shiftKey ? 10 : 3;
         onMove([left + width / 2 + delta[0] * step, top + height / 2 + delta[1] * step], true);
       }}
     >
-      <span className='pointer-events-none size-3 rounded-full border-2 border-highlightColor bg-bgColor ring-1 ring-bgColor group-hover/endpoint:bg-highlightColor group-active/endpoint:bg-highlightColor' />
+      <span className='pointer-events-none size-3 translate-x-[var(--endpoint-x)] translate-y-[var(--endpoint-y)] border-2 border-highlightColor bg-bgColor ring-1 ring-bgColor group-hover/endpoint:bg-highlightColor group-active/endpoint:bg-highlightColor' />
     </Button>
   );
 }
@@ -527,11 +597,11 @@ export function SurfacePomMarks<T extends PomSurfaceEndpoint>({
         return (
           <div key={id} data-pom-projected={id} style={{ visibility: 'hidden' }}
             className={`group absolute -translate-x-1/2 -translate-y-1/2 ${active ? 'z-10' : ''}`}>
-            <Button variant='surface' fixedGeometry data-pom-in-3d={id}
+            <Button variant='surface' data-pom-in-3d={id}
+              style={{ width: markerWidth(pom.code, targetSize()) }}
               aria-label={`3D · ${pom.code} · ${pom.name}`} aria-pressed={active} title={pom.name}
               className={
-                'pointer-events-auto grid h-7 min-w-7 place-items-center whitespace-nowrap border-2 px-1 text-textBaseSize leading-none font-bold outline-offset-2 ' +
-                (callout ? 'rounded-none ' : 'rounded-full ') +
+                'pointer-events-auto grid min-h-8 min-w-8 place-items-center whitespace-nowrap border-2 px-1 text-textBaseSize leading-none font-bold outline-offset-2 ' +
                 (active ? 'border-bgColor bg-highlightColor text-bgColor ring-2 ring-highlightColor ' :
                   'border-highlightColor bg-bgColor text-highlightColor ring-1 ring-bgColor ') +
                 'group-data-[pom-hidden-side]:border-dashed group-data-[pom-hidden-side]:bg-bgColor group-data-[pom-hidden-side]:text-highlightColor'
@@ -540,12 +610,12 @@ export function SurfacePomMarks<T extends PomSurfaceEndpoint>({
               {pom.code}
             </Button>
             {active && (
-              <span className='absolute bottom-full left-1/2 mb-1.5 flex w-max max-w-32 -translate-x-1/2 flex-col items-center  border border-bgColor bg-textColor px-1.5 py-0.5 text-center text-micro text-bgColor [margin-left:var(--pom-caption-offset,0)] group-data-[pom-caption-below]:top-full group-data-[pom-caption-below]:bottom-auto group-data-[pom-caption-below]:mt-1.5 group-data-[pom-caption-below]:mb-0'>
+              <span data-pom-caption='' className='absolute bottom-full left-1/2 mb-1.5 flex w-max max-w-32 -translate-x-1/2 flex-col items-center  border border-bgColor bg-textColor px-1.5 py-0.5 text-center text-micro text-bgColor [margin-left:var(--pom-caption-offset,0)] group-data-[pom-caption-below]:top-full group-data-[pom-caption-below]:bottom-auto group-data-[pom-caption-below]:mt-1.5 group-data-[pom-caption-below]:mb-0'>
                 {value && <span>{value}</span>}
                 <span className='hidden group-data-[pom-hidden-side]:inline'>Reverse side</span>
-                {callout && <span className='line-clamp-2 group-data-[pom-hidden-side]:hidden'>{pom.name}</span>}
+                {callout && <span className='line-clamp-2 [overflow-wrap:anywhere] group-data-[pom-hidden-side]:hidden'>{pom.name}</span>}
                 {onMove && <Button variant='underline'
-                  className='pointer-events-auto min-h-6 w-full border-t border-bgColor/40 px-1 text-center'
+                  className='pointer-events-auto min-h-8 min-w-8 w-full border-t border-bgColor/40 px-1 text-center'
                   aria-label={callout ? `Move callout ${pom.code}` : `Move measurement ${pom.code}`}
                   onClick={() => onMove(id)}>Move</Button>}
               </span>
