@@ -585,6 +585,11 @@ A bordered command without a size uses the panel inset and a minimum height of 3
 Use xs for dense table and list actions. Its visual label stays small, with a 24 × 24 px
 minimum on a fine pointer. On touch, reserve at least 44 × 44 px for each command, including
 xs, interactive chips and clickable tiles. Passive pills and labels keep their content height.
+In the workspace header, align navigation triggers, the workspace name, search and
+links with the existing 36 px Inbox and project actions. Give them a 44 px minimum
+on touch. Keep menu rows at least 32 px for a mouse and 44 px on touch. Let long
+menus scroll inside the available viewport.
+
 Keep the shared target when the pointer changes. Avoid resetting a control’s minimum
 height to zero on desktop. Use the same 32 px row for adjacent task filters, field triggers
 and search results, with a 44 px touch minimum. Keep the entire remove action inside

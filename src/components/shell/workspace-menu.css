@@ -11,6 +11,7 @@
 }
 .workspace-menu {
   --rail: 120px;
+  --portrait-scale: 1;
   --home-width: 112px;
   --gutter: 16px;
   --travel: cubic-bezier(0.22, 1, 0.32, 1);
@@ -29,8 +30,9 @@
   left: 0;
   top: 0;
   z-index: 2;
-  width: calc(11px + var(--rail));
-  height: calc(11px + var(--rail));
+  /* The profile link must stop before the home link, even when the image shrinks. */
+  width: calc(11px + 120px * var(--portrait-scale));
+  height: calc(11px + 120px * var(--portrait-scale));
 }
 .workspace-face {
   position: absolute;
@@ -44,7 +46,7 @@
   transition: transform var(--duration) var(--travel);
 }
 .workspace-menu[data-open='true'] .workspace-face {
-  transform: scale(1);
+  transform: scale(var(--portrait-scale));
 }
 /* The collapsed menu button spans the entire row up to the tools. */
 .workspace-portrait[inert],
@@ -68,6 +70,7 @@
 }
 .workspace-menu[data-open='true'] .workspace-name {
   width: calc(var(--rail) - 16px);
+  min-height: 44px;
   transform: translate(-24px, calc(var(--rail) * 0.5 + 67px));
 }
 .workspace-menu[data-open='true'] .workspace-role {
@@ -162,11 +165,9 @@
 @media (max-width: 350px) {
   .workspace-menu {
     --rail: 108px;
+    --portrait-scale: 0.9;
     --home-width: 94px;
     --gutter: 12px;
-  }
-  .workspace-menu[data-open='true'] .workspace-face {
-    transform: scale(0.9);
   }
   .workspace-page {
     gap: 4px;
@@ -180,12 +181,18 @@
 @media (max-height: 303px) {
   .workspace-menu {
     --rail: 96px;
-  }
-  .workspace-menu[data-open='true'] .workspace-face {
-    transform: scale(0.6);
+    --portrait-scale: 0.6;
   }
   .workspace-menu[data-open='true'] .workspace-name {
     transform: translate(-24px, 76px);
+  }
+}
+@media (max-height: 255px) {
+  .workspace-menu {
+    --portrait-scale: calc(44 / 120);
+  }
+  .workspace-menu[data-open='true'] .workspace-name {
+    transform: translate(-24px, 45px);
   }
 }
 @media (prefers-reduced-motion: no-preference) {

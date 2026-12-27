@@ -16,7 +16,7 @@ import { Button, HeaderNote, Pill } from 'ui';
 import { CommandPalette, PALETTE_KEY_HINT, useCommandPaletteShortcut } from './command-palette';
 import { LeftSideNavMenu } from './left-side-nav-menu';
 import { InboxLink } from './inbox-link';
-import { NavDropdownMenu } from './nav-dropdown-menu';
+import { NAV_ACTION, NavDropdownMenu } from './nav-dropdown-menu';
 import { SnackBar } from './snackbar';
 import { TeamSwitch } from './team-switch';
 
@@ -103,10 +103,7 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
           </div>
 
           <div className='flex shrink-0 grow basis-0 items-center justify-end gap-1'>
-            <Button
-              className='flex items-center gap-1.5 px-2 [@media(pointer:coarse)]:min-h-11 underline-offset-2 transition-colors hover:underline hover:opacity-70'
-              onClick={() => setPaletteOpen(true)}
-            >
+            <Button className={NAV_ACTION} onClick={() => setPaletteOpen(true)}>
               search
               <span className='hidden text-labelColor lg:inline'>{PALETTE_KEY_HINT}</span>
             </Button>
@@ -131,13 +128,7 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
               Тот же приём, что у соседнего выпадающего «admin». */}
             {team && (
               <div className='hidden lg:block'>
-                <Button
-                  asChild
-                  className={cn(
-                    'px-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:content-center underline-offset-2 transition-colors hover:underline hover:opacity-70',
-                    pathname === ROUTES.shop && 'underline',
-                  )}
-                >
+                <Button asChild className={cn(NAV_ACTION, pathname === ROUTES.shop && 'underline')}>
                   <Link to={ROUTES.shop}>shop</Link>
                 </Button>
               </div>
@@ -146,10 +137,7 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
               <div className='hidden lg:block'>
                 <Button
                   asChild
-                  className={cn(
-                    'px-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:content-center underline-offset-2 transition-colors hover:underline hover:opacity-70',
-                    pathname === ROUTES.workspace && 'underline',
-                  )}
+                  className={cn(NAV_ACTION, pathname === ROUTES.workspace && 'underline')}
                 >
                   <Link to={ROUTES.workspace}>workspace</Link>
                 </Button>
@@ -157,20 +145,14 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
             )}
             {!team && (
               <div className='hidden lg:block'>
-                <Button
-                  asChild
-                  className='px-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:content-center underline-offset-2 transition-colors hover:underline hover:opacity-70'
-                >
+                <Button asChild className={NAV_ACTION}>
                   <Link to={ROUTES.me}>my profile</Link>
                 </Button>
               </div>
             )}
             <InboxLink icon={team} />
             {!team && (
-              <Button
-                className='px-2 underline-offset-2 hover:underline transition-colors hover:opacity-70 cursor-pointer [@media(pointer:coarse)]:min-h-11'
-                onClick={() => void handleLogout()}
-              >
+              <Button className={NAV_ACTION} onClick={() => void handleLogout()}>
                 logout
               </Button>
             )}
