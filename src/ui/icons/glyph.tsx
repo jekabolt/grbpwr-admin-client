@@ -29,9 +29,15 @@ export type GlyphName =
   | 'lock'
   | 'mind-map'
   | 'link'
+  | 'undo'
+  | 'redo'
   | 'search';
 
+const HISTORY_ARROW = 'M8.5 4 3.5 9l5 5M4 9h13.5l3 3v4l-3 3H8';
+
 const DRAWINGS: Record<GlyphName, JSX.Element> = {
+  undo: <path {...LINE} d={HISTORY_ARROW} />,
+  redo: <path {...LINE} d={HISTORY_ARROW} transform='translate(24 0) scale(-1 1)' />,
   'mind-map': <path {...LINE} d='M3 12h6l6-6h6M9 12l6 6h6' />,
   link: (
     <path

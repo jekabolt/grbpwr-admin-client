@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ROUTES } from 'constants/routes';
-import { GenericPopover, Button, buttonVariants, ChevronDownIcon, Text } from 'ui';
+import { GenericPopover, Button, buttonVariants, ChevronDownIcon, Glyph, Text } from 'ui';
 
 type Action = Readonly<{ label: string; run: () => void; disabled?: boolean }>;
 
@@ -13,10 +13,12 @@ export function CadWorkbenchFittingActionsV1({
   part = 'all',
   fileAction,
   fileTitle,
+  desktop,
 }: Readonly<{
   part?: 'file' | 'history' | 'all';
   fileAction?: ReactNode;
   fileTitle?: string;
+  desktop?: boolean;
   file: readonly Action[];
   undo?: () => void;
   redo?: () => void;
@@ -53,9 +55,10 @@ export function CadWorkbenchFittingActionsV1({
           triggerProps={{
             className: buttonVariants({
               size: 'xs',
-              variant: open ? 'main' : 'secondary',
+              variant: desktop ? 'simpleReverse' : open ? 'main' : 'secondary',
               className: fileTitle
-                ? 'flex w-full min-w-0 items-center justify-between gap-1 text-left'
+                ? 'flex w-full min-w-0 items-center justify-between gap-1 text-left' +
+                  (desktop ? ' hover:bg-pageBg aria-expanded:bg-pageBg' : '')
                 : 'flex items-center justify-center gap-1',
             }),
             'aria-label': 'File actions',
@@ -88,28 +91,31 @@ export function CadWorkbenchFittingActionsV1({
           </div>
         </GenericPopover>
       )}
-      {part !== 'file' && (
-        <>
-          <Button
-            size='xs'
-            variant='secondary'
-            disabled={!undo}
-            onClick={undo}
-            title='Undo placement edit'
-          >
-            Undo
-          </Button>
-          <Button
-            size='xs'
-            variant='secondary'
-            disabled={!redo}
-            onClick={redo}
-            title='Redo placement edit'
-          >
-            Redo
-          </Button>
-        </>
-      )}
+      {part !== 'file' &&
+        (['Undo', 'Redo'] as const).map((label) => {
+          const action = label === 'Undo' ? undo : redo;
+          return (
+            <Button
+              key={label}
+              size='xs'
+              variant={desktop ? 'simpleReverse' : 'secondary'}
+              className={
+                desktop
+                  ? 'grid size-8 place-items-center p-0 enabled:hover:bg-pageBg disabled:opacity-40'
+                  : undefined
+              }
+              disabled={!action}
+              onClick={action}
+              title={desktop ? label : label + ' placement edit'}
+              aria-keyshortcuts={
+                label === 'Undo' ? 'Control+Z Meta+Z' : 'Control+Shift+Z Meta+Shift+Z Control+Y'
+              }
+              aria-label={label}
+            >
+              {desktop ? <Glyph name={label === 'Undo' ? 'undo' : 'redo'} /> : label}
+            </Button>
+          );
+        })}
       {children}
     </Container>
   );

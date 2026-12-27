@@ -17945,41 +17945,14 @@ function ShirtWorkbench({
         }
         workspaceHeader={{
           compact: compactCommands,
-          mode: finishing ? 'Finish' : 'Pattern',
-          modes: (
-            <div
-              role='group'
-              aria-label='Editing workspace'
-              className={'flex shrink-0 gap-1' + touchPanel}
-            >
-              <Button
-                type='button'
-                size='xs'
-                variant={!finishing ? 'main' : 'secondary'}
-                aria-pressed={!finishing}
-                disabled={toolUnavailable}
-                aria-label='Pattern Making'
-                onClick={() => setWorkspace(false)}
-              >
-                Pattern Making
-              </Button>
-              <Button
-                type='button'
-                size='xs'
-                variant={finishing ? 'main' : 'secondary'}
-                aria-pressed={finishing}
-                disabled={toolUnavailable}
-                aria-label='Finishing'
-                onClick={() => setWorkspace(true)}
-              >
-                Finishing
-              </Button>
-            </div>
-          ),
+          finishing,
+          onModeChange: setWorkspace,
+          modeDisabled: toolUnavailable,
           document: (
             <>
               <CadWorkbenchFittingActionsV1
                 part='file'
+                desktop={!compactCommands}
                 fileTitle={documentTitle}
                 fileAction={compactCommands && (
                   <>
@@ -18090,6 +18063,7 @@ function ShirtWorkbench({
           history: (
             <CadWorkbenchFittingActionsV1
               part='history'
+              desktop={!compactCommands}
               file={[]}
               undo={canStep(-1) ? () => stepHistory(-1) : undefined}
               redo={canStep(1) ? () => stepHistory(1) : undefined}

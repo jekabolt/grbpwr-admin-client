@@ -97,8 +97,9 @@ export type CadWorkbenchStudioRailsPropsV1 = Readonly<{
     history: ReactNode;
     actions: ReactNode;
     compact?: boolean;
-    mode?: string;
-    modes?: ReactNode;
+    finishing: boolean;
+    onModeChange: (finishing: boolean) => void;
+    modeDisabled?: boolean;
   }>;
   formTools?: ReactNode;
   specsTools?: ReactNode;
@@ -765,13 +766,40 @@ export function CadWorkbenchStudioRailsV1({
 
   const writeActions: CadWorkbenchStudioRailsActionsV1 = workspace.editingLocked ? {} : actions;
 
+  const mode = workspaceHeader?.finishing ? 'Finish' : 'Pattern';
+  const modes = workspaceHeader && (
+    <div role='group' aria-label='Editing workspace' className='flex shrink-0 gap-1'>
+      {(['Pattern Making', 'Finishing'] as const).map((label) => {
+        const finishing = label === 'Finishing';
+        const selected = workspaceHeader.finishing === finishing;
+        return (
+          <Button
+            key={label}
+            type='button'
+            size='xs'
+            variant={!compact ? 'simpleReverse' : selected ? 'main' : 'secondary'}
+            aria-pressed={selected}
+            disabled={workspaceHeader.modeDisabled}
+            className={compact ? undefined : 'border-b-2 border-transparent px-2 hover:bg-pageBg aria-pressed:border-textColor aria-pressed:font-bold disabled:opacity-40'}
+            onClick={() => workspaceHeader.onModeChange(finishing)}
+          >
+            {label}
+          </Button>
+        );
+      })}
+    </div>
+  );
+  const flatPanels = workspaceHeader && !compact;
+  const panelClass = flatPanels
+    ? 'px-2 hover:underline aria-expanded:bg-pageBg'
+    : 'min-h-6';
   const railToggles = (
     <div className={compact ? 'grid gap-1' : 'flex items-center gap-1'}>
       <Button
         ref={toolsTriggerRef}
-        variant={toolsOpen ? 'main' : 'secondary'}
+        variant={flatPanels ? 'simpleReverse' : toolsOpen ? 'main' : 'secondary'}
         size='xs'
-        className='min-h-6'
+        className={panelClass}
         aria-expanded={toolsOpen}
         aria-controls={`${id}-tools`}
         aria-label={reviewOnly ? 'Design tools' : undefined}
@@ -781,9 +809,9 @@ export function CadWorkbenchStudioRailsV1({
       </Button>
       <Button
         ref={summaryTriggerRef}
-        variant={summaryOpen && !showAssembly ? 'main' : 'secondary'}
+        variant={flatPanels ? 'simpleReverse' : summaryOpen && !showAssembly ? 'main' : 'secondary'}
         size='xs'
-        className='min-h-6'
+        className={panelClass}
         aria-expanded={summaryOpen && !showAssembly}
         aria-controls={`${id}-summary`}
         aria-label={reviewOnly ? 'Design Summary' : undefined}
@@ -797,9 +825,9 @@ export function CadWorkbenchStudioRailsV1({
       </Button>
       {reviewOperations && (
         <Button
-          variant={summaryOpen && showAssembly ? 'main' : 'secondary'}
+          variant={flatPanels ? 'simpleReverse' : summaryOpen && showAssembly ? 'main' : 'secondary'}
           size='xs'
-          className='min-h-6'
+          className={panelClass}
           aria-expanded={summaryOpen && showAssembly}
           aria-controls={`${id}-summary`}
           onClick={() => {
@@ -832,7 +860,7 @@ export function CadWorkbenchStudioRailsV1({
             'relative z-20 flex shrink-0 items-center gap-1 border-b border-borderColor bg-bgColor py-1',
             compact
               ? 'ui-command-strip justify-center px-1 [&_button]:px-1 [&>h1]:max-w-none [&>h1]:flex-1'
-              : 'gap-3 px-2 [&_button]:min-h-8 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11',
+              : 'gap-3 px-2 [&_button]:normal-case [&_button]:tracking-normal [&_button]:text-control [&_button]:min-h-8 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11',
           )}
         >
           {compact ? (
@@ -857,9 +885,9 @@ export function CadWorkbenchStudioRailsV1({
                     size='xs'
                     variant={panelsOpen || overlay ? 'main' : 'secondary'}
                     className='flex items-center justify-center gap-1'
-                    aria-label={workspaceHeader.mode + ' tools and panels'}
+                    aria-label={mode + ' tools and panels'}
                   >
-                    {workspaceHeader.mode}
+                    {mode}
                     <ChevronDownIcon aria-hidden className='size-3' />
                   </Button>
                 }
@@ -870,7 +898,7 @@ export function CadWorkbenchStudioRailsV1({
                     if (event.target instanceof Element && event.target.closest('button')) setPanelsOpen(false);
                   }}
                 >
-                  {workspaceHeader.modes}
+                  {modes}
                   {railToggles}
                 </div>
               </GenericPopover>
@@ -879,16 +907,16 @@ export function CadWorkbenchStudioRailsV1({
             </>
           ) : (
             <>
-              <div className='flex min-w-0 items-center gap-1 [&>[role=group]]:shrink-0'>
+              <div className='flex min-w-0 items-center gap-1 flex-1 [&>[role=group]]:shrink-0'>
                 {workspaceHeader.document}
                 {workspaceHeader.history}
               </div>
-              <div className='shrink-0 border-l border-hairline pl-3'>
-                {workspaceHeader.modes}
-              </div>
-              <div className='ml-auto shrink-0'>{railToggles}</div>
-              <div className='flex shrink-0 items-center gap-1 border-l border-hairline pl-3'>
-                {workspaceHeader.actions}
+              {modes}
+              <div className='ml-auto flex min-w-max items-center justify-end gap-3 flex-1'>
+                {railToggles}
+                <div className='flex items-center gap-1 border-l border-hairline pl-3'>
+                  {workspaceHeader.actions}
+                </div>
               </div>
             </>
           )}

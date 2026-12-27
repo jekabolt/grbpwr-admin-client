@@ -279,9 +279,9 @@ export function ShirtExportMenu({
       triggerProps={{
         type: 'button',
         className: buttonVariants({
-          variant: inFileMenu ? 'underline' : 'secondary',
+          variant: inFileMenu ? 'underline' : 'simpleReverse',
           size: 'xs',
-          className: inFileMenu ? 'min-h-11 text-left' : 'inline-flex items-center gap-1',
+          className: inFileMenu ? 'min-h-11 text-left' : 'inline-flex items-center gap-1 hover:bg-pageBg aria-expanded:bg-pageBg',
         }),
       }}
       openElement={
