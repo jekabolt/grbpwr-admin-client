@@ -40,6 +40,7 @@ export function ToggleSizeNames({
             <Text variant='uppercase'>{`| ${bottoms ? 'bottoms' : 'tailored'}`}</Text>
           )}
           <ToggleSwitch
+            aria-label={bottoms ? 'bottoms size names' : 'tailored size names'}
             checked={bottoms ? measurementsNames.bottoms : measurementsNames.tailored}
             onCheckedChange={(checked) => onToggleChange(bottoms ? 'bottoms' : 'tailored', checked)}
           />

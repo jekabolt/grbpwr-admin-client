@@ -20,12 +20,14 @@ const THUMB = [
 export function ToggleSwitch({
   checked = false,
   label,
+  'aria-label': ariaLabel,
   disabled,
   invalid,
   onCheckedChange,
 }: {
   checked?: boolean;
   label?: string;
+  'aria-label'?: string;
   disabled?: boolean;
   /** The last write of this switch was refused; the reason stands in the caller's line. */
   invalid?: boolean;
@@ -40,27 +42,28 @@ export function ToggleSwitch({
   };
 
   return (
-    <div
-      className='flex items-start gap-5 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center [@media(pointer:coarse)]:gap-0'
-      onPointerDown={arm}
-      onKeyDown={arm}
-    >
+    <div className='flex min-w-0 items-center' onPointerDown={arm} onKeyDown={arm}>
       <Switch.Root
         id={id}
+        aria-label={ariaLabel}
         checked={checked}
         disabled={disabled}
         aria-invalid={invalid || undefined}
         onCheckedChange={onCheckedChange}
-        className='group/switch relative mt-0.5 h-3 w-6 shrink-0 cursor-pointer border border-textColor bg-bgColor [@media(pointer:coarse)]:mt-0 [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-y-[17px] [@media(pointer:coarse)]:after:-inset-x-px'
+        className='group/switch ui-hit flex min-h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center disabled:cursor-not-allowed'
       >
-        <Switch.Thumb data-moving={moving || undefined} className={THUMB} />
+        <span className='flex h-3 w-6 items-center border border-textColor bg-bgColor'>
+          <Switch.Thumb data-moving={moving || undefined} className={THUMB} />
+        </span>
       </Switch.Root>
       {label && (
         <Label
           htmlFor={id}
-          className='min-w-0 flex-1 [@media(pointer:coarse)]:flex [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center [@media(pointer:coarse)]:pl-5'
+          className='flex min-h-8 min-w-0 flex-1 cursor-pointer select-none items-center pl-1 [@media(pointer:coarse)]:min-h-11'
         >
-          <Text className='break-words'>{label}</Text>
+          <Text component='span' className='min-w-0 [overflow-wrap:anywhere]'>
+            {label}
+          </Text>
         </Label>
       )}
     </div>

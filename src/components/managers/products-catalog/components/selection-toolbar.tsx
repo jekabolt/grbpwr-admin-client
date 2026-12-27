@@ -34,19 +34,18 @@ export function SelectionToolbar({
   return (
     <div className='flex flex-wrap items-center justify-between gap-3 border-b border-textColor pb-3'>
       <div className='flex flex-wrap items-center gap-4'>
-        <div className='flex items-center gap-2'>
+        <label className='flex cursor-pointer items-center'>
           <CheckboxCommon
             name='catalog-select-all'
-            className='h-4 w-4'
+            cell
+            className='ui-hit min-h-8 w-8 shrink-0'
             checked={allOnPageSelected}
             onChange={() => onSelectAll()}
           />
-          <Button size='xs' onClick={onSelectAll} className='cursor-pointer'>
-            <Text variant='uppercase' size='small'>
-              {allOnPageSelected ? 'clear page' : `select all (${totalOnPage})`}
-            </Text>
-          </Button>
-        </div>
+          <Text component='span' variant='uppercase' size='small'>
+            {allOnPageSelected ? 'clear page' : `select all (${totalOnPage})`}
+          </Text>
+        </label>
         <Text variant='label' size='small'>
           {selectedCount} selected
         </Text>

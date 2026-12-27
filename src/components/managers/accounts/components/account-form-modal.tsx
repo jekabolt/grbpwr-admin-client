@@ -123,7 +123,7 @@ export function AccountFormModal({
               Full access to every section. Per-section grants are ignored.
             </Text>
           </div>
-          <ToggleSwitch checked={isSuper} onCheckedChange={setIsSuper} />
+          <ToggleSwitch aria-label='super admin' checked={isSuper} onCheckedChange={setIsSuper} />
         </div>
 
         {!isSuper && (

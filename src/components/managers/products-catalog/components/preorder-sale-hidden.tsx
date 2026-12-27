@@ -14,8 +14,10 @@ export default function PreorderSaleHidden() {
       <StatusFilter />
 
       <div className='flex flex-wrap gap-2'>
-        <label className='flex min-h-8 cursor-pointer select-none items-center gap-2'>
+        <label className='flex cursor-pointer items-center'>
           <CheckboxCommon
+            cell
+            className='ui-hit min-h-8 w-8 shrink-0'
             name='preorder'
             aria-label='preorder'
             checked={preorder === 'true'}
@@ -26,8 +28,10 @@ export default function PreorderSaleHidden() {
           </Text>
         </label>
 
-        <label className='flex min-h-8 cursor-pointer select-none items-center gap-2'>
+        <label className='flex cursor-pointer items-center'>
           <CheckboxCommon
+            cell
+            className='ui-hit min-h-8 w-8 shrink-0'
             name='sale'
             aria-label='sale'
             checked={sale === 'true'}

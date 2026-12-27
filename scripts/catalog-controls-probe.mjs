@@ -154,6 +154,20 @@ for (const kind of [chromium, webkit]) {
       await activate(option(/B · Black/i));
       await expect.poll(async () => (await query()).colorCodes).toEqual(['B']);
       const sale = dlg.locator('label').getByText(/^sale$/i);
+      const checkbox = dlg.getByRole('checkbox', { name: 'sale' });
+      const edge = hasTouch ? 44 : 32;
+      await checkbox.scrollIntoViewIfNeeded();
+      const rect = await checkbox.boundingBox();
+      assert.equal(rect.width, edge);
+      assert.equal(rect.height, edge);
+      assert(
+        await checkbox.evaluate((n) => {
+          const r = n.getBoundingClientRect();
+          return [r.left + 2, r.right - 2].every((x) =>
+            [r.top + 2, r.bottom - 2].every((y) => n.contains(document.elementFromPoint(x, y))),
+          );
+        }),
+      );
       await activate(sale);
       await expect.poll(async () => (await query()).onSale).toEqual(true);
       await activate(sale);
