@@ -9523,8 +9523,12 @@ function ShirtWorkbench({
   }
 
   function beginCanvasSpec(mode: CanvasSpecMode, pinScope?: PatternMark['pinScope']) {
-    const sameTool = canvasSpecs.mode === mode && canvasSpecs.pinScope === pinScope;
+    // Opening Drawing preselects the previous tool. Choosing that row confirms
+    // the tool and must leave the next canvas tap available for its first point.
+    const fromDrawing = constructionMarkModes.some((mark) => mark === mode);
+    const sameTool = !fromDrawing && canvasSpecs.mode === mode && canvasSpecs.pinScope === pinScope;
     selectCanvasTool();
+    if (fromDrawing) setDrawingMenuOpen(false);
     setTechPackOpen(false);
     finishSurfaceMeasure();
     if (viewMode === 'mannequin-only') setViewMode('desktop-only');

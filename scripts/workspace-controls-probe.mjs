@@ -2538,49 +2538,51 @@ for (const engine of [webkit, chromium]) {
         await picker.waitFor({ state: 'hidden' });
       }
       await p.setViewportSize(normalViewport);
-      await p.evaluate(() => window.show('library-menu'));
-      await activate(p.getByRole('button', { name: 'labels', exact: true }));
-      const palette = p.getByRole('group', { name: 'colour' });
-      await palette.waitFor();
-      const colors = palette.getByRole('button');
-      assert.equal(await colors.count(), 8);
-      const swatches = await colors.evaluateAll((nodes) =>
-        nodes.map((node) => {
-          const b = node.getBoundingClientRect();
-          return [
-            b.width, b.height, getComputedStyle(node.firstElementChild).borderRadius,
-            node.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)),
-          ];
-        }),
-      );
-      for (const [w, h, radius, hit] of swatches) {
-        assert.ok(w >= (hasTouch ? 44 : 24) && h >= checkSize && radius === '0px' && hit, JSON.stringify(swatches));
-      }
-      const colourNames = ['no colour', 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'grey'];
-      for (const name of colourNames) {
-        await activate(palette.getByRole('button', { name, exact: true }));
-        assert.deepEqual(await p.evaluate(() => window.menuChange), {
-          setColor: true, color: name === 'no colour' ? '' : name,
-        });
-      }
-      const tagRemove = p.getByRole('button', { name: 'remove', exact: true });
-      await activate(tagRemove);
-      assert.deepEqual(await p.evaluate(() => window.menuChange), { removeTopicIds: [17] });
-      await activate(p.getByRole('button', { name: 'add tag' }));
-      const tagSearch = p.getByRole('textbox', { name: 'topic search' });
-      await tagSearch.fill('x'.repeat(160));
-      assert.ok((await tagSearch.boundingBox()).height >= checkSize);
-      const spill = await palette.evaluate((row) => {
-        let max = 0;
-        for (let node = row; node; node = node.parentElement) {
-          max = Math.max(max, node.scrollWidth - node.clientWidth);
-          if (node.getAttribute('role') === 'dialog') break;
+      {
+        await p.evaluate(() => window.show('library-menu'));
+        await activate(p.getByRole('button', { name: 'labels', exact: true }));
+        const palette = p.getByRole('group', { name: 'colour' });
+        await palette.waitFor();
+        const colors = palette.getByRole('button');
+        assert.equal(await colors.count(), 8);
+        const swatches = await colors.evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const b = node.getBoundingClientRect();
+            return [
+              b.width, b.height, getComputedStyle(node.firstElementChild).borderRadius,
+              node.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)),
+            ];
+          }),
+        );
+        for (const [w, h, radius, hit] of swatches) {
+          assert.ok(w >= (hasTouch ? 44 : 24) && h >= checkSize && radius === '0px' && hit, JSON.stringify(swatches));
         }
-        return max;
-      });
-      assert.equal(spill, 0);
-      await p.keyboard.press('Escape');
-      if (await palette.isVisible()) await p.keyboard.press('Escape');
+        const colourNames = ['no colour', 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'grey'];
+        for (const name of colourNames) {
+          await activate(palette.getByRole('button', { name, exact: true }));
+          assert.deepEqual(await p.evaluate(() => window.menuChange), {
+            setColor: true, color: name === 'no colour' ? '' : name,
+          });
+        }
+        const tagRemove = p.getByRole('button', { name: 'remove', exact: true });
+        await activate(tagRemove);
+        assert.deepEqual(await p.evaluate(() => window.menuChange), { removeTopicIds: [17] });
+        await activate(p.getByRole('button', { name: 'add tag' }));
+        const tagSearch = p.getByRole('textbox', { name: 'topic search' });
+        await tagSearch.fill('x'.repeat(160));
+        assert.ok((await tagSearch.boundingBox()).height >= checkSize);
+        const spill = await palette.evaluate((row) => {
+          let max = 0;
+          for (let node = row; node; node = node.parentElement) {
+            max = Math.max(max, node.scrollWidth - node.clientWidth);
+            if (node.getAttribute('role') === 'dialog') break;
+          }
+          return max;
+        });
+        assert.equal(spill, 0);
+        await p.keyboard.press('Escape');
+        if (await palette.isVisible()) await p.keyboard.press('Escape');
+      }
       await p.evaluate(() => window.show('library-toolbar'));
       const libraryBar = p.locator('[data-library-toolbar]');
       await libraryBar.getByRole('button', { name: 'add', exact: true }).waitFor();
