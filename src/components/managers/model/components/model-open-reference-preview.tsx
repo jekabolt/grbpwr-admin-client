@@ -133,6 +133,7 @@ import {
   ChipRow,
   type HeaderWarning,
   Pill,
+  Placeholder,
   SkeletonBlocks,
   Text,
 } from 'ui';
@@ -3756,6 +3757,25 @@ function ModelOpenReferenceFullBodyPreviewEditor<Pose extends object>({
     return () => headerOnChange(null);
   }, [headerOnChange]);
 
+  // The model form can finish its first build while the user is already
+  // scrolling. Reserve the exact same viewport through both async steps.
+  const stageClassName = card
+    ? 'pointer-events-none h-full min-h-0 w-full border border-hairline'
+    : workbench
+      ? reserveWorkbenchViewportHeight
+        ? 'order-1 h-full min-h-56 w-full flex-1 border border-hairline'
+        : 'order-1 h-full min-h-0 w-full border border-hairline'
+      : headerOwned
+        ? 'order-1 aspect-[6/5] max-h-[calc(100dvh-17rem)] min-h-80 w-full border border-hairline'
+        : editor.minimalViewportUi
+          ? 'order-1 h-[62vh] min-h-[32rem] max-h-[48rem] border border-hairline'
+          : 'h-[42vh] min-h-80 max-h-[32rem] border border-hairline';
+  const waitingForStage =
+    editor.autoBuildInitial && !workbench && !card && resolution.ok && updateStatus !== 'error';
+  const stagePlaceholder = waitingForStage ? (
+    <Placeholder className={stageClassName} aria-hidden />
+  ) : null;
+
   return (
     <div
       className={
@@ -4046,7 +4066,11 @@ function ModelOpenReferenceFullBodyPreviewEditor<Pose extends object>({
 
           {displayedBuilt ? (
             <Suspense
-              fallback={<SkeletonBlocks count={1} height={card ? 240 : 320} className='w-full' />}
+              fallback={
+                stagePlaceholder ?? (
+                  <SkeletonBlocks count={1} height={card ? 240 : 320} className='w-full' />
+                )
+              }
             >
               <MeasurementWatertightSurfaceV1Stage
                 interactive={!card}
@@ -4197,19 +4221,7 @@ function ModelOpenReferenceFullBodyPreviewEditor<Pose extends object>({
                 patternPieceOverlay={patternPieceOverlay}
                 acceptedCloth={acceptedCloth}
                 retainVisibleCanvasOnRebuild={editor.version === 'full-body-v9'}
-                className={
-                  card
-                    ? 'pointer-events-none h-full min-h-0 w-full border border-hairline'
-                    : workbench
-                      ? reserveWorkbenchViewportHeight
-                        ? 'order-1 h-full min-h-56 w-full flex-1 border border-hairline'
-                        : 'order-1 h-full min-h-0 w-full border border-hairline'
-                      : headerOwned
-                        ? 'order-1 aspect-[6/5] max-h-[calc(100dvh-17rem)] min-h-80 w-full border border-hairline'
-                        : editor.minimalViewportUi
-                          ? 'order-1 h-[62vh] min-h-[32rem] max-h-[48rem] border border-hairline'
-                          : 'h-[42vh] min-h-80 max-h-[32rem] border border-hairline'
-                }
+                className={stageClassName}
                 onStatus={(nextStatus, nextError) => {
                   setStageStatus(nextStatus);
                   setStageError(nextError ?? '');
@@ -4217,7 +4229,9 @@ function ModelOpenReferenceFullBodyPreviewEditor<Pose extends object>({
                 onRenderCount={NOOP}
               />
             </Suspense>
-          ) : null}
+          ) : (
+            stagePlaceholder
+          )}
         </>
       ) : null}
     </div>
