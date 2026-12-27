@@ -47,9 +47,12 @@ const chromium = pw.chromium ?? pw.default?.chromium;
 
 const assets = resolve(REPO, 'dist/assets');
 if (!existsSync(assets)) die('no dist/assets: run yarn build');
-const cssName = readdirSync(assets).find((f) => /^index-.*\.css$/.test(f));
-if (!cssName) die('no css in dist/assets');
-const CSS = readFileSync(resolve(assets, cssName), 'utf8');
+// The main stylesheet and a lazy chunk can both be named index-*.css.
+const CSS = readdirSync(assets)
+  .filter((name) => /^index-.*\.css$/.test(name))
+  .map((name) => readFileSync(resolve(assets, name), 'utf8'))
+  .join('\n');
+if (!CSS) die('no css in dist/assets');
 if (!CSS.includes('sheet-locked')) die('stale dist: no .sheet-locked');
 
 const FIXTURES = resolve(REPO, 'src/components/managers/tasks/task-detail/file-view/__fixtures__');

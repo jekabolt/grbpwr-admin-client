@@ -959,19 +959,24 @@ export function TableSizePicker({
   icon?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
   const [hover, setHover] = useState<{ r: number; c: number } | null>(null);
   const rows = hover?.r ?? 0;
   const cols = hover?.c ?? 0;
+  const changeOpen = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+    if (!next) {
+      setHover(null);
+      setActive(0);
+    }
+  };
   return (
     <GenericPopover
       open={open}
-      onOpenChange={(v) => {
-        setOpen(v);
-        onOpenChange?.(v);
-        if (!v) setHover(null);
-      }}
+      onOpenChange={changeOpen}
       title='table'
-      className='[@media(pointer:coarse)]:w-72'
+      className='w-52 max-w-[calc(100vw-1rem)] [@media(pointer:coarse)]:w-74'
       triggerProps={{
         onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
         'aria-label': 'table',
@@ -992,11 +997,10 @@ export function TableSizePicker({
       }
     >
       <div className='space-y-1.5'>
-        {/* Клетка — не `<button>`: весь выбор делает ОДИН клик, а полсотни кнопок в сетке
-            означали бы полсотни остановок табуляции ради жеста, который целиком мышиный.
-            Клавиатурный путь у таблицы свой — размер по умолчанию нажатием Enter на подписи ниже. */}
         <div
-          className='grid w-fit grid-cols-6 gap-px bg-hairline p-px'
+          role='group'
+          aria-label='Table size'
+          className='mx-auto grid w-fit grid-cols-6 gap-px bg-hairline p-px'
           onMouseLeave={() => setHover(null)}
         >
           {Array.from({ length: PICK_MAX * PICK_MAX }, (_, i) => {
@@ -1004,27 +1008,48 @@ export function TableSizePicker({
             const c = (i % PICK_MAX) + 1;
             const on = r <= rows && c <= cols;
             return (
-              <span
+              <Button
                 key={i}
-                role='button'
-                tabIndex={-1}
+                variant='default'
+                tabIndex={active === i ? 0 : -1}
                 aria-label={`${c} × ${r}`}
-                className={`size-7 cursor-pointer [@media(pointer:coarse)]:size-10 ${on ? 'bg-textColor' : 'bg-bgColor'}`}
+                className={cn(
+                  'size-7 cursor-pointer focus-visible:bg-textColor [@media(pointer:coarse)]:size-11',
+                  on ? 'bg-textColor' : 'bg-bgColor',
+                )}
+                onFocus={() => {
+                  setActive(i);
+                  setHover({ r, c });
+                }}
+                onKeyDown={(e: React.KeyboardEvent<HTMLButtonElement>) => {
+                  const next =
+                    e.key === 'ArrowLeft'
+                      ? i - 1
+                      : e.key === 'ArrowRight'
+                        ? i + 1
+                        : e.key === 'ArrowUp'
+                          ? i - PICK_MAX
+                          : e.key === 'ArrowDown'
+                            ? i + PICK_MAX
+                            : null;
+                  if (next === null) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const target = e.currentTarget.parentElement?.children[next];
+                  if (target instanceof HTMLButtonElement) target.focus();
+                }}
                 onMouseEnter={() => setHover({ r, c })}
                 onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
                 onClick={() => {
-                  setOpen(false);
-                  setHover(null);
-                  // СТРОК В ТЕЛЕ — на одну меньше выбранного: верхний ряд сетки это ШАПКА,
-                  // и таблица «2×3» из шапки и двух строк — то, что человек видит в сетке.
-                  onPick(Math.max(0, r - 1), c);
+                  changeOpen(false);
+                  onPick(r - 1, c);
                 }}
               />
             );
           })}
         </div>
         <Text size='micro' variant='label' component='p'>
-          {hover ? `${cols} × ${rows} — the top row is the header` : 'pick the size'}
+          {hover ? `${cols} × ${rows} · first row is the header` : 'first row is the header'}
         </Text>
       </div>
     </GenericPopover>

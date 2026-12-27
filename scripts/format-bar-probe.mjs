@@ -220,14 +220,14 @@ ck((await rowBtn()) === 0, 'полоса режима не показывает�
 
 await page.locator('button', { hasText: /^table$/ }).first().click();
 await page.waitForTimeout(400);
-const cells = await page.locator('span[role="button"][aria-label*="×"]').count();
+const cells = await page.locator('button[aria-label*="×"]').count();
 ck(cells === 36, 'кнопка table открывает сетку размеров 6×6', `клеток ${cells}`);
 // КЛЕТКА ЖМЁТСЯ СОБЫТИЕМ, А НЕ МЫШЬЮ. У этого стенда нет стилей админки (они ему не нужны:
 // он про правки текста), поэтому `size-4` — просто буквы в атрибуте, клетка имеет нулевой
 // размер, и playwright отказывается кликать невидимое. Обработчик при этом настоящий.
 await page.evaluate(() =>
   document
-    .querySelector('span[aria-label="3 × 3"]')
+    .querySelector('button[aria-label="3 × 3"]')
     ?.dispatchEvent(new MouseEvent('click', { bubbles: true })),
 );
 await page.waitForTimeout(300);
