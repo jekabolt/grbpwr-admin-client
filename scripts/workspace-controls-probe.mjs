@@ -125,6 +125,27 @@ const { outputFiles } = await build({
           onPreview={size=>window.gradeAction=size} onDisplay={noop} onFit={()=>window.gradeAction='fit'} onClose={()=>window.gradeAction='close'} />
       </div>
     }
+    import {useInternalDrawing} from 'components/managers/lekalo/internal-drawing';
+    function Drawing(){
+      const vertices=[[0,0],[100,0],[100,100],[0,100]].map(([x,y])=>({pointMm:{x,y}}));
+      const piece={pieceId:'front',contours:[{vertices,closed:true,role:'cut-boundary'}],cameraMm:{minX:0,maxX:100,minY:0,maxY:100}};
+      const [marks,save]=useState([]);
+      const drawing=useInternalDrawing({pieces:[piece],seams:[]},mark=>save(all=>[...all,mark]),true);
+      return <div>
+        <Button onClick={()=>drawing.begin('ellipse')}>Ellipse</Button>
+        <Button onClick={()=>drawing.begin('rectangle')}>Rectangle</Button>
+        <div className='touch-none' onPointerDownCapture={drawing.pick} onPointerMoveCapture={drawing.move}
+          onPointerUpCapture={e=>drawing.finishDrag(e)} onPointerCancelCapture={e=>drawing.finishDrag(e,true)}>
+          <svg width="240" height="240" data-sheet-viewport="">
+            <g data-cad-zero-connect-piece="front" transform="translate(30,210) scale(1.8)">
+              <rect y="-100" width="100" height="100"/>
+              <polyline ref={drawing.preview} pointerEvents="none"/>
+            </g>
+          </svg>
+        </div>
+        <output data-marks={JSON.stringify(marks)} data-points={drawing.draft?.points.length||0}>{drawing.error}</output>
+      </div>
+    }
     function Notch(){
       const [marks,setMarks]=useState([]);
       const vertices=[[0,0],[100,0],[100,100],[0,100]].map(([x,y],i)=>({pointMm:{x,y},vertexId:String(i),normalizedArc:i/4}));
@@ -289,6 +310,7 @@ const { outputFiles } = await build({
           <CollarUnitPanel neckline={[{mm:200}]} linked={false} blocker='Stand (marks)' onClear={noop} onPreview={noop} onApply={noop} onClose={noop}/>
         </div>:
         mode==='grades'?<Grades/>:
+        mode==='drawing'?<Drawing/>:
         mode==='notch'?<Notch/>:
         mode==='camera'?<Camera/>:
         mode==='board'?<div id="testing-board" style={{width:270,maxWidth:'100%'}}>
@@ -659,8 +681,8 @@ for (const engine of [webkit, chromium]) {
         const library = await panel('Shapes', shapes);
         await library.getByLabel('Search shapes').fill('triangle');
         await library.getByRole('button', { name: 'Triangle', exact: true }).waitFor();
-        if (hasTouch) await p.touchscreen.tap(width - 6, 270);
-        else await p.mouse.click(width - 6, 270);
+        if (hasTouch) await p.touchscreen.tap(24, 242);
+        else await p.mouse.click(24, 242);
         await library.waitFor({ state: 'hidden' });
         await activate(dockButton('More shapes'));
         await library.getByLabel('Search shapes').waitFor();
@@ -864,6 +886,54 @@ for (const engine of [webkit, chromium]) {
       assert.equal(await p.evaluate(() => window.gradeAction), '48');
       await activate(p.getByRole('button', { name: 'Close graded lengths' }));
       assert.equal(await p.evaluate(() => window.gradeAction), 'close');
+      if (!hasTouch || engine === chromium || width === 1032) {
+        await p.evaluate(() => window.show('drawing'));
+        const board = p.locator('svg[data-sheet-viewport]');
+        await board.waitFor();
+        const result = p.locator('[data-marks]');
+        const drag = async (x, y, cancel = false) => {
+          const box = await board.boundingBox();
+          const sx = box.x + 66,
+            sy = box.y + 66;
+          if (hasTouch && engine === chromium) {
+            const c = await p.context().newCDPSession(p);
+            const send = (type, touchPoints) =>
+              c.send('Input.dispatchTouchEvent', { type, touchPoints });
+            await send('touchStart', [{ x: sx, y: sy }]);
+            await send('touchMove', [{ x: box.x + x, y: box.y + y }]);
+            await send(cancel ? 'touchCancel' : 'touchEnd', []);
+            await c.detach();
+          } else {
+            await p.mouse.move(sx, sy);
+            await p.mouse.down();
+            await p.mouse.move(box.x + x, box.y + y, { steps: 4 });
+            await p.mouse.up();
+          }
+        };
+        for (const name of ['Rectangle', 'Ellipse']) {
+          await activate(p.getByText(name, { exact: true }));
+          await drag(156, 156);
+          const count = name === 'Rectangle' ? 1 : 3;
+          const values = async () => JSON.parse(await result.getAttribute('data-marks'));
+          assert.equal((await values()).length, count, await result.innerText());
+          for (const d of [66, 156]) {
+            const box = await board.boundingBox();
+            if (hasTouch) await p.touchscreen.tap(box.x + d, box.y + d);
+            else await p.mouse.click(box.x + d, box.y + d);
+          }
+          const marks = await values();
+          assert.equal(marks.length, count + 1);
+          assert.deepEqual(marks[count].points, marks[count - 1].points);
+          assert.equal(marks[count].mode, name.toLowerCase());
+        }
+        if (hasTouch && engine === chromium) {
+          await drag(155, 155, true);
+          assert.equal(await result.getAttribute('data-points'), '0');
+        }
+        await drag(230, 223);
+        assert.equal(JSON.parse(await result.getAttribute('data-marks')).length, 4);
+        assert.match(await result.innerText(), /same pattern piece/);
+      }
       await p.evaluate(() => window.show('notch'));
       await activate(p.getByText('Start notch'));
       await activate(p.getByRole('button', { name: 'Mark', exact: true }));
