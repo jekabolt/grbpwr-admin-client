@@ -126,6 +126,20 @@ const { outputFiles } = await build({
           <div data-other-attachment=""><Button>First drawing</Button></div>
         </Section>{gallery.node}</>;
     }
+    import {FileTile as TaskFileTile} from 'components/managers/files/components/file-tile';
+    import {FileRow as LibraryFileRow} from 'components/managers/files/components/file-row';
+    import {ItemPicture} from 'components/managers/library/components/item-thumb';
+    function BrokenPreviewTest(){
+      const [url,update]=useState('https://workspace.test/bad-thumb?rev=1');
+      window.changePreview=update;
+      const file={id:37,contentType:'application/pdf',sizeBytes:1000,fileName:'X'.repeat(100)+'-13.pdf',previewUrl:url,url:'file.pdf'};
+      const props={file,onDetails:()=>window.openedFile=file.id,hideTopic:true,onPreviewError:()=>window.retries=(window.retries||0)+1};
+      return <div style={{maxWidth:300}}>
+        <div data-drawing style={{width:135}}><TaskFileTile {...props}/></div>
+        <div data-drawing-row><LibraryFileRow {...props}/></div>
+        <div data-library-thumb style={{width:130}}><ItemPicture item={{name:file.fileName,file}} load/></div>
+      </div>
+    }
     function TranslationTest(){
       const form=useForm({defaultValues:{translations:[]}});
       return <FormProvider {...form}><form style={{padding:10}} data-translations onSubmit={e=>e.preventDefault()}>
@@ -412,6 +426,7 @@ const { outputFiles } = await build({
         mode==='pom-marks'?<PomTest/>:
         mode==='pose-test'?<PoseTest/>:
         mode==='task-media'?<TaskViewerTest/>:
+        mode==='broken-preview'?<BrokenPreviewTest/>:
         mode==='translation'?<TranslationTest/>:
         mode==='grain'?<GrainTest/>:
         mode==='rails'?<RailTest/>:
@@ -876,6 +891,39 @@ for (const engine of [webkit, chromium]) {
       const firstDoc=await p.getByText('First drawing',{exact:true}).boundingBox();
       assert.ok(firstDoc.y>=0 && firstDoc.y+firstDoc.height<=900);
       await p.evaluate(()=>window.scrollTo(0,0));
+      await p.route('https://workspace.test/bad-thumb*',r=>r.request().url().endsWith('rev=1')
+        ? r.abort('failed') : r.fulfill({contentType:'image/png',body:'broken image bytes'}));
+      await p.evaluate(()=>{window.retries=0;window.show('broken-preview')});
+      const previewRoot=p.locator('[data-drawing]');
+      const fallbackText=previewRoot.getByText('preview unavailable',{exact:true});
+      const previewImgs=p.locator('[data-drawing] img,[data-drawing-row] img,[data-library-thumb] img');
+      const waitFallback=async()=>{
+        await fallbackText.waitFor();
+        await p.waitForFunction(()=>!document.querySelector('[data-drawing] img,[data-drawing-row] img,[data-library-thumb] img'));
+        assert.ok(await previewRoot.evaluate(b=>b.scrollWidth<=b.clientWidth && b.innerText.toLowerCase().includes('pdf')));
+        assert.ok(await p.locator('[data-library-thumb]').evaluate(b=>b.innerText.toLowerCase().includes('pdf')));
+        await activate(previewRoot.getByRole('button').first());
+        assert.equal(await p.evaluate(()=>window.openedFile),37);
+      };
+      await waitFallback();
+      assert.equal(await p.evaluate(()=>window.retries),2);
+      await Promise.all([
+        p.waitForResponse(r=>r.url().endsWith('bad-thumb?rev=2') && r.status()===200),
+        p.evaluate(()=>window.changePreview('https://workspace.test/bad-thumb?rev=2'))
+      ]);
+      await waitFallback();
+      assert.equal(await p.evaluate(()=>window.retries),2);
+      await p.evaluate(()=>window.changePreview('data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='));
+      await p.waitForFunction(()=>[...document.querySelectorAll('[data-drawing] img,[data-drawing-row] img,[data-library-thumb] img')]
+        .filter(img=>img.naturalWidth===1).length===3);
+      assert.equal(await fallbackText.count(),0);
+      assert.equal(await previewImgs.count(),3);
+      await Promise.all([
+        p.waitForResponse(r=>r.url().endsWith('bad-thumb?rev=3') && r.status()===200),
+        p.evaluate(()=>window.changePreview('https://workspace.test/bad-thumb?rev=3'))
+      ]);
+      await waitFallback();
+      assert.equal(await p.evaluate(()=>window.retries),4);
       await p.evaluate(() => window.show('translation'));
       const translation = p.locator('[data-translations]');
       const description = translation.getByLabel('description *', { exact: true });

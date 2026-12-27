@@ -29,6 +29,8 @@ type MediaProps = {
   blurhash?: string;
   fit?: 'cover' | 'contain';
   type?: 'image' | 'video';
+  onImageError?: () => void;
+  onImageLoad?: () => void;
   load?: boolean;
   autoPlay?: boolean;
   muted?: boolean;
@@ -45,6 +47,8 @@ export default function MediaComponent({
   blurhash,
   fit = 'cover',
   type = 'image',
+  onImageError,
+  onImageLoad,
   load = true,
   autoPlay = false,
   muted = true,
@@ -58,6 +62,8 @@ export default function MediaComponent({
         <BlurhashImage
           src={src}
           alt={alt}
+          onError={onImageError}
+          onLoad={onImageLoad}
           pixelPreview={pixelPreview}
           blurhash={blurhash}
           load={load}
