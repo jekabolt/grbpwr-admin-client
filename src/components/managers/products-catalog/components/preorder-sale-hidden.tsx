@@ -8,31 +8,35 @@ export default function PreorderSaleHidden() {
   const { defaultValue: sale, handleFilterChange: handleSaleChange } = useFilter('sale');
 
   return (
-    <div className='space-y-6'>
+    <div className='space-y-stack'>
       {/* Explicit lifecycle filter replaces the old "show drafts & hidden" + "archived only" checkboxes,
           which overlapped and hid the state model. */}
       <StatusFilter />
 
-      <div className='flex flex-wrap gap-3'>
-        <div className='flex items-center gap-2'>
+      <div className='flex flex-wrap gap-2'>
+        <label className='flex min-h-8 cursor-pointer select-none items-center gap-2'>
           <CheckboxCommon
             name='preorder'
-            label='preorder'
+            aria-label='preorder'
             checked={preorder === 'true'}
-            onChange={(checked) => handlePreorderChange(checked.toString())}
+            onChange={(checked) => handlePreorderChange(checked ? 'true' : undefined)}
           />
-          <Text variant='uppercase'>preorder</Text>
-        </div>
+          <Text component='span' variant='uppercase'>
+            preorder
+          </Text>
+        </label>
 
-        <div className='flex items-center gap-2'>
+        <label className='flex min-h-8 cursor-pointer select-none items-center gap-2'>
           <CheckboxCommon
             name='sale'
-            label='sale'
+            aria-label='sale'
             checked={sale === 'true'}
-            onChange={(checked) => handleSaleChange(checked.toString())}
+            onChange={(checked) => handleSaleChange(checked ? 'true' : undefined)}
           />
-          <Text variant='uppercase'>sale</Text>
-        </div>
+          <Text component='span' variant='uppercase'>
+            sale
+          </Text>
+        </label>
       </div>
     </div>
   );

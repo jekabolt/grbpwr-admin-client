@@ -1,6 +1,6 @@
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { useMemo } from 'react';
-import { Selector, Text } from 'ui';
+import { Select, Text } from 'ui';
 import useFilter from '../../../../lib/useFilter';
 
 // R1/R9: the catalog colour filter is sourced from the controlled colour dictionary (the same
@@ -29,12 +29,12 @@ export default function Color() {
           no colours in the dictionary yet
         </Text>
       ) : (
-        <Selector
-          label='color'
-          options={colorOptions}
-          value={defaultValue || ''}
-          onChange={(value) => handleFilterChange(value)}
-          showAll
+        <Select
+          name='color'
+          aria-label='color'
+          items={[{ value: 'all', label: 'All' }, ...colorOptions]}
+          value={defaultValue || 'all'}
+          onValueChange={(value) => handleFilterChange(value === 'all' ? undefined : value)}
         />
       )}
     </div>

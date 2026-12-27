@@ -1,5 +1,5 @@
 import { genderOptions } from 'constants/filter';
-import { Selector, Text } from 'ui';
+import { Select, Text } from 'ui';
 import useFilter from '../../../../lib/useFilter';
 
 export default function Gender() {
@@ -8,12 +8,12 @@ export default function Gender() {
   return (
     <div className='space-y-2'>
       <Text variant='uppercase'>gender</Text>
-      <Selector
-        label='gender'
+      <Select
+        name='gender'
+        aria-label='gender'
+        items={[{ value: 'all', label: 'All' }, ...genderOptions]}
         value={defaultValue || 'all'}
-        options={genderOptions}
-        onChange={handleFilterChange}
-        showAll
+        onValueChange={(value) => handleFilterChange(value === 'all' ? undefined : value)}
       />
     </div>
   );

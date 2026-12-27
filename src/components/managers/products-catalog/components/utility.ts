@@ -6,6 +6,7 @@ import {
 } from 'api/proto-http/admin';
 
 import { GENDER_MAP, ORDER_MAP, SORT_MAP_URL } from 'constants/constants';
+import { DEFAULT_PRODUCT_LIMIT } from 'constants/filter';
 import { ROUTES } from 'constants/routes';
 
 export function buildCatalogSearch(
@@ -94,7 +95,7 @@ export function getProductPagedParans({
   status?: string | null;
   hidden?: string | null;
   archived?: string | null;
-  collections?: string | null;
+  collections?: string[];
   currency?: string | null;
   seasons?: string | null;
 }): Pick<
@@ -122,7 +123,7 @@ export function getProductPagedParans({
       byTag: tag ? tag : undefined,
       preorder: preorder ? preorder === 'true' : undefined,
       onSale: sale ? sale === 'true' : undefined,
-      collections: collections ? collections.split(',') : undefined,
+      collections: collections?.length ? collections : undefined,
       currency: currency ? currency : undefined,
       seasons: undefined,
       // storefront-only tier-gated filter; unused in admin catalog.
@@ -150,5 +151,25 @@ export function getProductPagedParans({
                     'COLORWAY_LIFECYCLE_STATUS_HIDDEN',
                     'COLORWAY_LIFECYCLE_STATUS_ARCHIVED',
                   ],
+  };
+}
+
+// Collection names can contain commas. Keep reading the former CSV URLs.
+export function filterValues(params: URLSearchParams, key: 'collection' | 'size') {
+  if (key === 'collection' && params.has('collection[]')) return params.getAll('collection[]');
+  return (params.get(key) || params.get(key + 's') || '').split(',').filter(Boolean);
+}
+
+// All pages of a filtered list must address the same catalogue.
+export function catalogQuery(search: URLSearchParams, baseCurrency: string) {
+  const params = Object.fromEntries(search);
+  return {
+    limit: Math.max(1, parseInt(params.limit, 10) || DEFAULT_PRODUCT_LIMIT),
+    ...getProductPagedParans({
+      ...params,
+      sizes: filterValues(search, 'size').join(','),
+      collections: filterValues(search, 'collection'),
+      currency: params.currency || baseCurrency,
+    }),
   };
 }

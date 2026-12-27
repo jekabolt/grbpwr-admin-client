@@ -28,7 +28,7 @@ export function TopCategories() {
     .sort((a, b) => (a.id || 0) - (b.id || 0));
 
   return (
-    <div className='flex items-center gap-2'>
+    <div className='flex w-full min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain'>
       {topCategories?.map((category, index) => {
         const categoryName = getTopCategoryName(categories, category.id || 0);
         const originalCategoryName = category.name?.toLowerCase() || '';
@@ -42,7 +42,7 @@ export function TopCategories() {
         });
 
         return (
-          <div className='flex items-center gap-2' key={category.id}>
+          <div className='flex shrink-0 items-center gap-1' key={category.id}>
             <CategoryButton href={href} disabled={isCategoryDisabled(category, gender)}>
               {originalCategoryName ? originalCategoryName : ''}
             </CategoryButton>

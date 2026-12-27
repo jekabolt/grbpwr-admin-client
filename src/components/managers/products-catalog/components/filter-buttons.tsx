@@ -1,8 +1,7 @@
 'use client';
 
 import { common_Collection, common_Size } from 'api/proto-http/admin';
-import { cn } from 'lib/utility';
-import { Button, Text } from 'ui';
+import { Chip, ChipRow, Text } from 'ui';
 
 export function formatSizeName(name: string): string {
   const match = name.match(/_(\d+)(?:ta|bo)_[mf]$/);
@@ -10,14 +9,6 @@ export function formatSizeName(name: string): string {
 }
 
 type FilterItem = common_Size | common_Collection;
-
-function getItemId(item: FilterItem): string {
-  // common_Size and common_Collection both carry `id` now, so it can no longer discriminate the
-  // union (an `'id' in item` check narrows the else-branch to `never`). `code` is unique to
-  // common_Collection, so key off that instead — same Size-uses-id / Collection-uses-name mapping
-  // as before.
-  return 'code' in item ? item.name || '' : String(item.id);
-}
 
 function getItemName(item: FilterItem): string {
   return item.name?.toLowerCase() || '';
@@ -56,90 +47,55 @@ export default function FilterOptionButtons({
   const bottomsValues = values.filter((f) => isSizeType(getItemName(f), 'bottoms'));
   const tailoredValues = values.filter((f) => isSizeType(getItemName(f), 'tailored'));
 
-  const showNonNumeric = showSeparated ? nonNumericValues.length > 0 : true;
-  const showNumeric = showSeparated ? numericValues.length > 0 : false;
-  const showBottoms = showSeparated ? bottomsValues.length > 0 : false;
-  const showTailored = showSeparated ? tailoredValues.length > 0 : false;
-
-  const handleClick = (id: string) => {
-    // Apply the filter immediately — there is no real async work here, so the old artificial 500ms
-    // delay only added latency to the catalog's most-used control.
-    handleFilterChange(id);
-  };
-
   const renderButton = (factor: FilterItem) => {
-    const factorId = getItemId(factor);
+    const factorId = showSeparated ? String(factor.id) : factor.name || '';
     const isSelected = selectedValues.includes(factorId);
     const menCount = factor.countMen || 0;
     const womenCount = factor.countWomen || 0;
 
     const isAvailable =
-      gender === 'men'
+      !showSeparated ||
+      isSelected ||
+      (gender === 'men'
         ? menCount > 0
         : gender === 'women'
           ? womenCount > 0
-          : menCount > 0 || womenCount > 0;
+          : menCount > 0 || womenCount > 0);
 
-    const displayName = formatSizeName(getItemName(factor));
+    const displayName = showSeparated ? formatSizeName(getItemName(factor)) : factor.name;
 
     return (
-      <Button
-        onClick={() => handleClick(factorId)}
+      <Chip
+        onClick={() => handleFilterChange(factorId)}
         disabled={!isAvailable}
-        className={cn('block border border-transparent uppercase md:hover:border-borderColor', {
-          'border-borderColor': isSelected,
-        })}
+        selected={isSelected}
+        pressed={isSelected}
+        className='min-h-8 min-w-8 max-w-full justify-center whitespace-normal [overflow-wrap:anywhere]'
         key={factorId}
       >
         {displayName}
-      </Button>
+      </Chip>
     );
   };
 
-  if (!showSeparated) {
-    return (
-      <div className='space-y-6'>
-        {title && <Text variant='uppercase'>{title}</Text>}
-        <div className='grid grid-cols-4 gap-x-2 gap-y-5'>{values.map(renderButton)}</div>
-      </div>
-    );
-  }
-
-  const hasMultipleSections =
-    [showNonNumeric, showNumeric, showBottoms, showTailored].filter(Boolean).length > 1;
-
+  const groups = showSeparated
+    ? [
+        { label: title || 'size', items: nonNumericValues },
+        { label: 'tailored', items: tailoredValues },
+        { label: 'bottoms', items: bottomsValues },
+        { label: 'shoe size', items: numericValues },
+      ]
+    : [{ label: title, items: values }];
   return (
-    <div
-      className={cn('grid', {
-        'gap-y-7': hasMultipleSections,
-      })}
-    >
-      {showNonNumeric && (
-        <div className='space-y-6'>
-          <Text variant='uppercase'>{title || 'size'}</Text>
-          <div className='grid grid-cols-4 gap-x-2 gap-y-5'>
-            {nonNumericValues.map(renderButton)}
+    <div className='grid min-w-0 gap-gutter'>
+      {groups
+        .filter(({ items }) => items.length)
+        .map(({ label, items }) => (
+          <div key={label} className='min-w-0 space-y-stack'>
+            {label && <Text variant='uppercase'>{label}</Text>}
+            <ChipRow>{items.map(renderButton)}</ChipRow>
           </div>
-        </div>
-      )}
-      {showTailored && (
-        <div className='space-y-6'>
-          <Text variant='uppercase'>{'tailored'}</Text>
-          <div className='grid grid-cols-4 gap-x-2 gap-y-5'>{tailoredValues.map(renderButton)}</div>
-        </div>
-      )}
-      {showBottoms && (
-        <div className='space-y-6'>
-          <Text variant='uppercase'>{'bottoms'}</Text>
-          <div className='grid grid-cols-4 gap-x-2 gap-y-5'>{bottomsValues.map(renderButton)}</div>
-        </div>
-      )}
-      {showNumeric && (
-        <div className='space-y-6'>
-          <Text variant='uppercase'>{'shoe size'}</Text>
-          <div className='grid grid-cols-4 gap-x-2 gap-y-5'>{numericValues.map(renderButton)}</div>
-        </div>
-      )}
+        ))}
     </div>
   );
 }

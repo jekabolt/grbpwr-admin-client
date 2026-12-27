@@ -21,13 +21,15 @@ function filterSubCategories(
       (c) => !['swimwear_w', 'bralettes', 'heels'].includes(c.name?.toLowerCase() ?? ''),
     );
   }
-  return categories.filter((c) => c.name?.toLowerCase() !== 'swimwear_m');
+  return gender === 'women'
+    ? categories.filter((c) => c.name?.toLowerCase() !== 'swimwear_m')
+    : categories;
 }
 
 export function isCategoryDisabled(category: common_Category, gender: string) {
   if (!category) return true;
 
-  if (!gender) {
+  if (gender !== 'men' && gender !== 'women') {
     return !category.countMen && !category.countWomen;
   }
 
@@ -60,7 +62,7 @@ export function Categories() {
   });
 
   return (
-    <div className='flex items-center gap-2 overflow-x-scroll w-full'>
+    <div className='flex w-full min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain'>
       <CategoryButton href={baseHref}>{topCategoryName || categoryName || ''}</CategoryButton>
 
       {!!filteredSubCategories.length && <Text>/</Text>}
@@ -78,7 +80,7 @@ export function Categories() {
         });
 
         return (
-          <div className='flex items-center gap-1' key={subCategory.id}>
+          <div className='flex shrink-0 items-center gap-1' key={subCategory.id}>
             <CategoryButton
               href={subCategoryHref}
               variant={
