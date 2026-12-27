@@ -205,7 +205,7 @@ export function EditsList() {
       busy={pendingNumbers.has(row.number) || creating.has(row.number)}
       readOnly={readOnly}
       onOpen={() => {
-        if (row.mediaId !== currentMediaId) ws.setCurrentMediaId(row.mediaId);
+        if (row.mediaId && row.mediaId !== currentMediaId) ws.setCurrentMediaId(row.mediaId);
         setHotFromList(row.number);
       }}
       onHover={(on) => {

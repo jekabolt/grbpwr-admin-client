@@ -552,13 +552,23 @@ export function PhotoStage() {
 
   const currentMedia = mediaById.get(currentMediaId);
   const currentUrls = useMemo(() => mediaUrls(currentMedia), [currentMedia]);
-  const currentCallouts = callouts
-    .map((callout, index) => ({ callout, index }))
-    .filter(({ callout }) => callout.mediaId === currentMediaId);
-  const pins = currentCallouts.map(({ callout, index }) => ({
+  const indexed = callouts.map((callout, index) => ({ callout, index }));
+  const currentCallouts = indexed.filter(
+    ({ callout }) => currentMediaId > 0 && callout.mediaId === currentMediaId,
+  );
+  // Removing a photo keeps its notes. Offer them in the same selector, but never
+  // draw them on a replacement photo until the user chooses a position.
+  const unplaced =
+    readOnly || !currentMediaId
+      ? []
+      : indexed.filter(
+          ({ callout }) => !callout.mediaId && (!callout.kind || callout.kind === 'pin'),
+        );
+  const pins = [...currentCallouts, ...unplaced].map(({ callout, index }) => ({
     number: callout.number ?? index + 1,
     kind: callout.kind || 'pin',
     note: callout.note,
+    placed: !!callout.mediaId,
   }));
   const selectedPin = pins.find((pin) => pin.number === hotNumber);
   const moving =
@@ -671,14 +681,16 @@ export function PhotoStage() {
         const index = current.findIndex(
           (mark, i) =>
             (mark.number ?? i + 1) === movingPin &&
-            mark.mediaId === swipe.mediaId &&
+            (mark.mediaId === swipe.mediaId || !mark.mediaId) &&
             (!mark.kind || mark.kind === 'pin'),
         );
         if (index < 0) return;
         setValue(
           'callouts',
           current.map((mark, i) =>
-            i === index ? { ...mark, posX: next.posX, posY: next.posY } : mark,
+            i === index
+              ? { ...mark, mediaId: swipe.mediaId, posX: next.posX, posY: next.posY }
+              : mark,
           ),
           { shouldDirty: true },
         );
@@ -748,8 +760,17 @@ export function PhotoStage() {
         selectPhoto(nextMediaIds[fallbackIndex] ?? 0);
       }
       setRemoveId(null);
+      saveNow();
     },
-    [currentMediaId, getValues, pendingMark?.mediaId, selectPhoto, setPendingMark, setValue],
+    [
+      currentMediaId,
+      getValues,
+      pendingMark?.mediaId,
+      saveNow,
+      selectPhoto,
+      setPendingMark,
+      setValue,
+    ],
   );
 
   const requestRemove = (mediaId: number) => {
@@ -787,9 +808,9 @@ export function PhotoStage() {
               className='min-w-0 flex-1 [@media(pointer:coarse)]:min-h-11'
               itemClassName='[@media(pointer:coarse)]:min-h-11 [overflow-wrap:anywhere]'
               value={selectedPin ? String(selectedPin.number) : ''}
-              items={pins.map(({ number, note, kind }) => ({
+              items={pins.map(({ number, note, kind, placed }) => ({
                 value: String(number),
-                label: '#' + number + ' · ' + (note || kind),
+                label: '#' + number + (placed ? ' · ' : ' · No photo · ') + (note || kind),
               }))}
               onValueChange={(v) => {
                 setMovingPin(null);
@@ -804,12 +825,12 @@ export function PhotoStage() {
                 className='[@media(pointer:coarse)]:min-h-11'
                 onClick={() => setMovingPin(moving ? null : hotNumber)}
               >
-                {moving ? 'Cancel move' : 'Move pin'}
+                {moving ? 'Cancel move' : selectedPin?.placed ? 'Move pin' : 'Place pin'}
               </Button>
             )}
             {moving && (
               <Text component='p' role='status' size='micro' className='basis-full'>
-                Tap the new position for pin #{movingPin}.
+                Tap this photo to place pin #{movingPin}.
               </Text>
             )}
           </div>
