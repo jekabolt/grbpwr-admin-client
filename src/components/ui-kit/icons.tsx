@@ -36,9 +36,28 @@ import {
   LINE_HAIRLINE,
   type GlyphName,
 } from 'ui';
-import { KitDemo, KitLabel, KitLines, KitMatrix } from './kit-entry';
+import { KitDemo, KitLabel, KitLines } from './kit-entry';
 
-const GLYPHS: GlyphName[] = ['photo', 'model', 'pen', 'sparkle'];
+const GLYPHS: GlyphName[] = [
+  'photo',
+  'model',
+  'pen',
+  'sparkle',
+  'folder',
+  'table',
+  'mic',
+  'more',
+  'heading',
+  'quote',
+  'code',
+  'check',
+  'close',
+  'plus',
+  'lock',
+  'search',
+  'mind-map',
+  'link',
+];
 
 /** One icon over its micro caption. */
 function Cell({ name, children }: { name: string; children: React.ReactNode }) {
@@ -56,13 +75,14 @@ function Grid({ children }: { children: React.ReactNode }) {
 
 function GlyphDemo() {
   return (
-    <KitMatrix
-      cols={GLYPHS}
-      rows={[
-        { label: '20', cells: GLYPHS.map((g) => <Glyph name={g} />) },
-        { label: '40', cells: GLYPHS.map((g) => <Glyph name={g} className='size-10' />) },
-      ]}
-    />
+    <Grid>
+      {GLYPHS.map((name) => (
+        <Cell key={name} name={name}>
+          <Glyph name={name} className='size-10' />
+          <Glyph name={name} />
+        </Cell>
+      ))}
+    </Grid>
   );
 }
 

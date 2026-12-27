@@ -1,4 +1,4 @@
-import { Button } from 'ui';
+import { Button, MinusIcon, PlusIcon } from 'ui';
 import { MAX_ZOOM, MIN_ZOOM } from '../model/camera';
 
 const BUTTON = 'min-w-8 px-1';
@@ -29,7 +29,7 @@ export function ZoomControl({
         disabled={zoom <= MIN_ZOOM}
         onClick={() => onStep(-1)}
       >
-        −
+        <MinusIcon aria-hidden className='size-4' />
       </Button>
       <Button
         variant='secondary'
@@ -48,7 +48,7 @@ export function ZoomControl({
         disabled={zoom >= MAX_ZOOM}
         onClick={() => onStep(1)}
       >
-        +
+        <PlusIcon aria-hidden className='size-4' />
       </Button>
       <span aria-hidden className='mx-1 h-6 w-px bg-borderColor' />
       <Button

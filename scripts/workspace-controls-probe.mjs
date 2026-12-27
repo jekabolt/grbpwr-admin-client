@@ -645,6 +645,15 @@ for (const engine of [webkit, chromium]) {
           Array.from({ length: 12 }, () => (hasTouch ? [44, 44] : [32, 32])),
         );
         assert.equal(await tools.evaluate((node) => getComputedStyle(node).borderRadius), '0px');
+        for (const [label, name] of [
+          ['Table', 'table'],
+          ['Marker', 'pen'],
+          ['More', 'plus'],
+        ]) {
+          const icon = tools.getByRole('button', { name: label, exact: true }).locator('svg');
+          assert.equal(await icon.getAttribute('data-glyph'), name);
+          assert.equal(await icon.count(), 1);
+        }
         await activate(tools.getByRole('button', { name: 'Stamp', exact: true }));
         const stamps = p.getByRole('menu', { name: 'Stamps' });
         await stamps.waitFor();
@@ -727,6 +736,14 @@ for (const engine of [webkit, chromium]) {
         await activate(dockButton('More'));
         const more = await panel('More');
         await checkButtons(more);
+        assert.deepEqual(
+          await more
+            .locator('button [data-glyph]')
+            .evaluateAll((nodes) =>
+              nodes.map((n) => n.dataset.glyph).filter((name) => name !== 'close'),
+            ),
+          ['mind-map', 'code', 'photo', 'folder', 'link'],
+        );
         await activate(dockButton('Marker'));
         await more.waitFor({ state: 'hidden' });
         await activate(dockButton('Custom'));

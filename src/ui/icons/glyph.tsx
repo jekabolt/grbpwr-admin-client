@@ -27,9 +27,18 @@ export type GlyphName =
   | 'close'
   | 'plus'
   | 'lock'
+  | 'mind-map'
+  | 'link'
   | 'search';
 
 const DRAWINGS: Record<GlyphName, JSX.Element> = {
+  'mind-map': <path {...LINE} d='M3 12h6l6-6h6M9 12l6 6h6' />,
+  link: (
+    <path
+      {...LINE}
+      d='M9.5 14.5l5-5M10.5 7l2-2a4.25 4.25 0 0 1 6 6l-2 2M13.5 17l-2 2a4.25 4.25 0 0 1-6-6l2-2'
+    />
+  ),
   photo: (
     <>
       <rect {...LINE} x='2.5' y='4.5' width='19' height='15' />
