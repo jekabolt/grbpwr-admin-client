@@ -27,6 +27,9 @@ const { outputFiles } = await build({
     import {Headline} from 'components/managers/library/browser/headline';
     import {LibraryToolbar} from 'components/managers/library/browser/library-toolbar';
     import {EMPTY_FILTER} from 'components/managers/library/api/types';
+    import {DueField} from 'components/managers/tasks/task-detail/inline-fields';
+    import {DatePicker,DateRangePicker as FilterDates} from 'ui';
+    import {TaskComments} from 'components/managers/tasks/components/task-comments';
     import {TaskSearchField} from 'components/managers/tasks/components/task-search';
     import {ToolDock} from 'components/managers/whiteboards/editor/tool-dock';
     import {InsertMenu} from 'components/managers/whiteboards/editor/insert-menu';
@@ -184,6 +187,15 @@ const { outputFiles } = await build({
           <Headline loc={2} byId={new Map([[1,{id:1,name:'A'.repeat(120)}],[2,{id:2,parentId:1,name:'Б'.repeat(120)}]])}
             phone={innerWidth<960} renaming={false} onGo={v=>window.pathTarget=v}/>
           <Input aria-label="below path"/>
+        </div>:
+        mode==='comments'?<TaskComments taskId={1001}/>:
+        mode==='date-fields'?<div data-date-fields className="flex flex-col items-start gap-2">
+          <DueField label="due" canWrite onChange={noop}/>
+          <DueField label="start" row canWrite onChange={noop}/>
+          <DueField label="static" canWrite={false} onChange={noop}/>
+          <DueField label="due" overdue canWrite value="2025-01-20T12:00:00Z" onChange={v=>window.clearedDate=v===undefined}/>
+          <DatePicker boxed onChange={noop}/>
+          <FilterDates onChange={noop}/>
         </div>:
         mode==='library-toolbar'?<div data-library-toolbar>
           <LibraryToolbar phone={innerWidth<640} filter={EMPTY_FILTER} onChange={noop} search="" onSearch={noop}
@@ -764,6 +776,54 @@ for (const engine of [webkit, chromium]) {
       assert.ok((await parentFolder.boundingBox()).height >= (hasTouch ? 44 : 24));
       await activate(parentFolder);
       assert.equal(await p.evaluate(() => window.pathTarget), 1);
+      await p.evaluate(() => window.show('comments'));
+      const commentField = p.getByRole('textbox', { name: 'new comment' });
+      await commentField.waitFor({ timeout: 3800 });
+      const commentBox = await commentField.boundingBox();
+      const sendBox = await p.getByRole('button', { name: 'send', exact: true }).boundingBox();
+      assert.equal(commentBox.height, hasTouch ? 44 : 32, JSON.stringify({ commentBox, sendBox }));
+      assert.ok(
+        Math.abs(commentBox.y - sendBox.y) < 1 && commentBox.height === sendBox.height,
+        JSON.stringify({ commentBox, sendBox }),
+      );
+      await activate(commentField);
+      await commentField.fill('a'.repeat(3600));
+      await p.waitForFunction(
+        () => document.querySelector('[aria-label="new comment"]').parentElement.scrollHeight > 200,
+      );
+      const commentScroll = await commentField.evaluate((n) => {
+        const el = n.parentElement;
+        el.scrollTop = 5000;
+        return [el.clientHeight, el.scrollTop, document.documentElement.scrollWidth];
+      });
+      assert.ok(
+        commentScroll[0] <= 160 && commentScroll[1] > 0 && commentScroll[2] === width,
+        JSON.stringify(commentScroll),
+      );
+      await p.evaluate(() => window.show('date-fields'));
+      const dates = p.locator('[data-date-fields]');
+      const due = dates.getByRole('button', { name: 'due · none', exact: true });
+      await due.waitFor();
+      const dateRects = await dates.locator('button').evaluateAll((nodes) =>
+        nodes.map((n) => {
+          const { x, y, width, height } = n.getBoundingClientRect();
+          const edge = (dy) => n.contains(document.elementFromPoint(x + width / 2, y + dy));
+          return { width, height, top: edge(1), bottom: edge(height - 2) };
+        }),
+      );
+      assert.equal(dateRects.length, 5, 'No interactive date on a read-only task');
+      assert.ok(
+        dateRects.every((r) => r.height >= (hasTouch ? 44 : 24) && r.top && r.bottom),
+        JSON.stringify(dateRects),
+      );
+      assert.equal((await dates.locator('label').first().boundingBox()).height, hasTouch ? 44 : 32);
+      await activate(dates.getByText('due', { exact: true }));
+      await p.locator('.rdp-root').waitFor();
+      await p.keyboard.press('Escape');
+      await p.locator('.rdp-root').waitFor({ state: 'hidden' });
+      await activate(dates.getByLabel('clear date', { exact: true }));
+      assert.equal(await p.evaluate(() => window.clearedDate), true);
+      assert.equal(await p.locator('.rdp-root').count(), 0);
       await p.evaluate(() => window.show('library-toolbar'));
       const libraryBar = p.locator('[data-library-toolbar]');
       await libraryBar.getByRole('button', { name: 'add', exact: true }).waitFor();

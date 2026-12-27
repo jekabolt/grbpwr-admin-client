@@ -17,6 +17,8 @@ interface DatePickerProps {
    * and the arrow in the text colour — so a red (overdue) chip stays red end to end.
    */
   compact?: boolean;
+  /** Distinguish several date fields that share the same empty text. */
+  label?: string;
   /** Select-sized 26px field for dense filter rows. */
   boxed?: boolean;
 }
@@ -58,9 +60,11 @@ export function DatePicker({
   disabled,
   placeholder = 'pick a date',
   compact,
+  label,
   boxed,
 }: DatePickerProps) {
   const [open, setOpen] = useState(false);
+  const display = value ? format(value, compact ? 'd MMM yyyy' : 'PPP') : placeholder;
 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
@@ -68,8 +72,9 @@ export function DatePicker({
         <button
           type='button'
           disabled={disabled}
+          aria-label={label ? `${label} · ${display}` : undefined}
           className={cn(
-            'flex w-full items-center justify-between gap-2 bg-bgColor text-left text-textBaseSize disabled:opacity-50',
+            'ui-hit flex w-full items-center justify-between gap-2 bg-bgColor text-left text-textBaseSize disabled:opacity-50',
             boxed
               ? BOXED_TRIGGER
               : compact
@@ -77,9 +82,7 @@ export function DatePicker({
                 : 'border-b border-borderColor py-1 focus:outline-none',
           )}
         >
-          <span className={cn(!value && 'text-labelColor')}>
-            {value ? format(value, compact ? 'd MMM yyyy' : 'PPP') : placeholder}
-          </span>
+          <span className={cn(!value && 'text-labelColor')}>{display}</span>
           {value ? (
             <Close
               asChild
@@ -153,7 +156,7 @@ export function DateRangePicker({
           type='button'
           aria-label={placeholder}
           className={cn(
-            'flex w-full items-center justify-between gap-2 bg-bgColor text-left text-textBaseSize',
+            'ui-hit flex w-full items-center justify-between gap-2 bg-bgColor text-left text-textBaseSize',
             BOXED_TRIGGER,
             className,
           )}

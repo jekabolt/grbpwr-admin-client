@@ -17,7 +17,6 @@ import {
   Button,
   CalloutBox,
   ConfirmationModal,
-  DatePicker,
   EmptyCell,
   Arrow,
   GenericPopover,
@@ -566,24 +565,17 @@ export function TaskDetail() {
       }
     />
   );
-  const dateControl = (value: string | undefined, onChange: (next?: string) => void) =>
-    canWrite ? (
-      <DatePicker
-        compact
-        value={value ? new Date(value) : undefined}
-        disabled={inlinePatch.isPending}
-        placeholder='none'
-        onChange={(d) => onChange(d ? d.toISOString() : undefined)}
-      />
-    ) : (
-      <Text
-        size='control'
-        component='span'
-        className={cn('uppercase', !value && 'text-labelColor')}
-      >
-        {value ? format(new Date(value), 'd MMM yyyy') : 'none'}
-      </Text>
-    );
+  const dateControl = (field: 'dueDate' | 'startDate') => (
+    <DueField
+      row={phone}
+      label={field === 'dueDate' ? 'due' : 'start'}
+      value={t[field]}
+      overdue={field === 'dueDate' && overdue}
+      canWrite={canWrite}
+      disabled={inlinePatch.isPending}
+      onChange={(value) => patchInline({ [field]: value }, { [field]: t[field] })}
+    />
+  );
   /* ИСПОЛНИТЕЛЕЙ НЕСКОЛЬКО (п.2 волны). `seen` приходит ОТ ПИКЕРА, а не берётся из живого
      `t.assignees`: пока пикер открыт, чужая правка доезжает в кэш незаметно. */
   const assigneeControl = canWrite ? (
@@ -778,9 +770,7 @@ export function TaskDetail() {
             </div>
             <div className='flex flex-col border border-borderColor bg-bgColor px-3'>
               <PropRow label={overdue ? 'overdue' : 'due'} danger={overdue}>
-                {dateControl(t.dueDate, (dueDate) =>
-                  patchInline({ dueDate }, { dueDate: t.dueDate }),
-                )}
+                {dateControl('dueDate')}
               </PropRow>
               <PropRow label='assignee'>
                 {assignMeButton(false)}
@@ -794,11 +784,7 @@ export function TaskDetail() {
               {moreButton('flex min-h-11 w-full items-center justify-between')}
               {moreOpen && (
                 <>
-                  <PropRow label='start'>
-                    {dateControl(t.startDate, (startDate) =>
-                      patchInline({ startDate }, { startDate: t.startDate }),
-                    )}
-                  </PropRow>
+                  <PropRow label='start'>{dateControl('startDate')}</PropRow>
                   <PropRow label='board'>{boardSelect(ROW_SELECT)}</PropRow>
                 </>
               )}
@@ -809,21 +795,8 @@ export function TaskDetail() {
             <div className='flex flex-wrap items-stretch gap-2'>
               {statusSelect(cn(CHIP, 'border-textColor'))}
               {prioritySelect(CHIP)}
-              <DueField
-                label='due'
-                value={t.dueDate}
-                overdue={overdue}
-                canWrite={canWrite}
-                disabled={inlinePatch.isPending}
-                onChange={(dueDate) => patchInline({ dueDate }, { dueDate: t.dueDate })}
-              />
-              <DueField
-                label='start'
-                value={t.startDate}
-                canWrite={canWrite}
-                disabled={inlinePatch.isPending}
-                onChange={(startDate) => patchInline({ startDate }, { startDate: t.startDate })}
-              />
+              {dateControl('dueDate')}
+              {dateControl('startDate')}
               {/* Подпись внутри чипа: «production» рядом со статусом без неё читалось бы как ещё
                   один статус. */}
               {boardSelect(CHIP, true)}

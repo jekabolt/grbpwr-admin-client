@@ -208,7 +208,7 @@ export function TaskComments({
           <MarkdownEditor
             ariaLabel='new comment'
             placeholder='comment…'
-            className='max-h-40 min-h-0 overflow-y-auto py-1.5 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:[&_[contenteditable]]:min-h-11'
+            className='-my-px max-h-40 min-h-0 overflow-y-auto p-0 [&_.ProseMirror]:min-h-11 [&_.ProseMirror]:px-3 [&_.ProseMirror]:py-3 sm:[@media(pointer:fine)]:[&_.ProseMirror]:min-h-8 sm:[@media(pointer:fine)]:[&_.ProseMirror]:py-1.5'
             value={body}
             onChange={setBody}
             renderToken={(line) => <TaskText text={line} media={media} onOpen={onOpenMedia} />}
