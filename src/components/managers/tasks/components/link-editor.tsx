@@ -72,7 +72,7 @@ function SetLinkChip({
     <Chip
       onRemove={onRemove}
       title={`${type.label}: ${name}`}
-      className='min-h-11 sm:[@media(pointer:fine)]:min-h-0'
+      className='min-h-8 [@media(pointer:coarse)]:min-h-11'
     >
       <span className='max-w-[18ch] truncate'>
         {type.label}: {name}
@@ -126,7 +126,6 @@ export function LinkEditor({
                 setType(LINK_TYPES.find((t) => t.field === v) ?? LINK_TYPES[0])
               }
               placeholder='link type'
-              className='min-h-11 sm:[@media(pointer:fine)]:min-h-0'
               fullWidth
             />
           </div>

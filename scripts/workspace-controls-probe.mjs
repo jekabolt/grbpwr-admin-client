@@ -19,6 +19,18 @@ const { outputFiles } = await build({
     import {createRoot} from 'react-dom/client';
     import {useState} from 'react';
     import {MemoryRouter} from 'react-router-dom';
+    import {EntityPicker} from 'components/managers/tasks/components/entity-picker';
+    function TestEntity(){
+      const [value,setValue]=useState(0);
+      const opts=Array.from({length:24},(_,i)=>({value:i+1,label:'Entity '+String(i+1).padStart(2,'0')}));
+      return <form data-entity style={{width:270,marginTop:125}} onSubmit={e=>{e.preventDefault();window.entitySubmit=true}}>
+        <EntityPicker value={value} onChange={v=>{window.entityPicked=v;setValue(v)}} config={{
+          kind:'probe',empty:0,searchPlaceholder:'Find entity',emptyResult:'Missing entity',mode:'server',
+          resolve:async v=>opts.find(x=>x.value===v),
+          load:async q=>{await new Promise(r=>setTimeout(r,200));if(q==='bad'){if(!window.entityRetried){window.entityRetried=true;throw Error('offline')}return opts.slice(-1)}return opts.filter(x=>x.label.includes(q))}
+        }}/>
+      </form>;
+    }
     import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
     import {FormProvider,useForm} from 'react-hook-form';
     import {EntryPage} from 'components/public-site/entry-page';
@@ -502,6 +514,7 @@ const { outputFiles } = await build({
         </div>:
         mode==='long-comments'?<TaskComments taskId={1002}/>:
         mode==='comments'?<TaskComments taskId={1001}/>:
+        mode==='entity'?<TestEntity/>:
         mode==='date-fields'?<div data-date-fields className="flex flex-col items-start gap-2">
           <DueField label="due" canWrite onChange={noop}/>
           <DueField label="start" row canWrite onChange={noop}/>
@@ -2364,6 +2377,47 @@ for (const engine of [webkit, chromium]) {
       await activate(confirmation.getByRole('button', { name: 'cancel', exact: true }));
       await confirmation.waitFor({ state: 'hidden' });
       assert.equal(await p.locator('[id^="comment-"]').count(), 35);
+      {
+        const originalViewport = p.viewportSize();
+        await p.setViewportSize({ width, height: 320 });
+        await p.evaluate(() => window.show('entity'));
+        const search = p.getByRole('combobox', { name: 'Find entity' });
+        await activate(search);
+        const results = p.getByRole('listbox', { name: 'Find entity' });
+        const lastOption = results.getByRole('option', { name: 'Entity 24' });
+        await lastOption.waitFor({ state: 'attached' });
+        const panel = p.getByRole('dialog').filter({ has: results });
+        const bounds = await panel.boundingBox();
+        assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 321, JSON.stringify(bounds));
+        assert.equal((await search.boundingBox()).height, hasTouch ? 44 : 32);
+        assert.ok((await lastOption.boundingBox()).height >= (hasTouch ? 44 : 32));
+        await search.press('ArrowUp');
+        await p.waitForFunction(() => {
+          const selected = document.getElementById(document.activeElement.getAttribute('aria-activedescendant'));
+          if (!selected) return false;
+          const r = selected.getBoundingClientRect();
+          return selected.contains(document.elementFromPoint(r.x + 5, r.y + r.height / 2));
+        });
+        await search.press('Enter');
+        await panel.waitFor({ state: 'hidden' });
+        assert.equal(await p.evaluate(() => window.entityPicked), 24);
+        await activate(p.getByRole('button', { name: 'clear link' }));
+        await search.fill('bad');
+        await search.press('Enter');
+        const retry = p.getByRole('button', { name: 'Retry' });
+        await retry.waitFor();
+        assert.equal(await p.getByText('Missing entity').count(), 0);
+        await activate(retry);
+        await results.getByRole('option', { name: 'Entity 24' }).waitFor();
+        await search.fill('absent');
+        await p.getByText('Missing entity').waitFor();
+        await search.fill('03');
+        const match = results.getByRole('option', { name: 'Entity 03' });
+        await match.waitFor();
+        await activate(match);
+        assert.deepEqual(await p.evaluate(() => [window.entityPicked, !!window.entitySubmit]), [3, false]);
+        await p.setViewportSize(originalViewport);
+      }
       await p.evaluate(() => window.show('date-fields'));
       const dates = p.locator('[data-date-fields]');
       const due = dates.getByRole('button', { name: 'due · none', exact: true });
