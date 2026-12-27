@@ -79,7 +79,7 @@ const CALENDAR_VIEW = 'calendar';
 type RailView = '' | typeof CLOSED_VIEW | typeof CALENDAR_VIEW;
 // Boards block (owner 18.12, mockup CwfwsBQ98E5B7c8xRUh31T «boards block» A): no frame, one size
 // and case, the current board filled ink.
-const RAIL_ROW = 'min-h-7 px-2 [@media(pointer:coarse)]:min-h-11';
+const RAIL_ROW = 'min-h-8 px-2 [@media(pointer:coarse)]:min-h-11';
 const RAIL_ROW_ON = 'bg-textColor !text-bgColor [&_*]:!text-bgColor [&_span]:font-normal';
 const SHEET_ROW_ON = 'bg-textColor text-bgColor [&_*]:!text-bgColor';
 /** The phone select's last line opens the new-board field instead of choosing a board. */
@@ -655,7 +655,7 @@ export function Tasks() {
                   variant='default'
                   aria-label='new board'
                   onClick={startAdding}
-                  className='flex size-5 items-center justify-center text-labelColor [@media(pointer:coarse)]:size-11 hover:text-textColor'
+                  className='flex size-8 items-center justify-center text-labelColor [@media(pointer:coarse)]:size-11 hover:text-textColor'
                 >
                   <Glyph name='plus' className='size-3.5' />
                 </Button>
@@ -669,7 +669,7 @@ export function Tasks() {
                 onSubmit={submitNewBoard}
                 onCancel={stopEditingBoard}
                 row
-                className='min-h-7'
+                className='min-h-8'
               />
             )}
             <SortableBoards ids={boardIds} onReorder={reorderBoards.mutate}>
@@ -685,7 +685,7 @@ export function Tasks() {
                     onSubmit={submitRename}
                     onCancel={stopEditingBoard}
                     row
-                    className='min-h-7'
+                    className='min-h-8'
                   />
                 ) : (
                   <SortableBoardRow
@@ -994,7 +994,7 @@ export function Tasks() {
                       variant='default'
                       aria-label='rename board'
                       onClick={() => startRenaming(true)}
-                      className='max-w-full cursor-text whitespace-normal [overflow-wrap:anywhere] border-b border-dashed border-transparent font-bold [@media(pointer:coarse)]:min-h-11 hover:border-labelColor'
+                      className='ui-hit max-w-full cursor-text whitespace-normal [overflow-wrap:anywhere] border-b border-dashed border-transparent font-bold hover:border-labelColor'
                     >
                       {activeName}
                     </Button>

@@ -13,12 +13,13 @@ import { Link } from 'react-router-dom';
 import { WorkspaceAvatar, WorkspaceTag } from './workspace-avatar';
 import { AddDoor, Button, CheckIcon, ChevronDownIcon, GenericPopover, Loader } from 'ui';
 
-const ROW = 'flex w-full min-w-0 items-center gap-2.5 px-2 py-1 text-left min-h-8 max-lg:min-h-11';
+const ROW =
+  'ui-hit flex w-full min-w-0 items-center gap-2.5 px-2 py-1 text-left min-h-8 max-lg:min-h-11';
 // the mockup's `+ new workspace`: a row of the list (its size and height), the `+` in the marks'
 // column and the noun under the names (the door draws the `+` as text, about 7px at this size)
 // (from the keyboard it inks like under the pointer)
 const DOOR = cn(
-  'mt-1 min-h-8 gap-4 py-1 pl-3.5 text-textBaseSize tracking-normal max-lg:min-h-11',
+  'ui-hit mt-1 min-h-8 gap-4 py-1 pl-3.5 text-textBaseSize tracking-normal max-lg:min-h-11',
   'focus-visible:border-textColor focus-visible:text-textColor',
 );
 const FRESH_MS = 20 * 60_000;
@@ -153,7 +154,7 @@ export function TeamSwitch({
         to={ROUTES.main}
         onClick={close}
         aria-label={`home, ${name || slug}`}
-        className='group flex h-10 min-w-0 items-center gap-2 pl-2.5 [@media(pointer:coarse)]:h-11'
+        className='group flex h-9 min-w-0 items-center gap-2 pl-2.5 [@media(pointer:coarse)]:h-11'
       >
         <WorkspaceAvatar size={24} preview={preview} />
         <span className='truncate font-bold group-hover:underline'>{name || slug}</span>

@@ -1,3 +1,4 @@
+import { NAV_ACTION } from './nav-dropdown-menu';
 import { useInbox, useInboxAllowed } from 'components/managers/tasks/inbox/inbox-data';
 import { HOME_INBOX, ROUTES } from 'constants/routes';
 import { cn } from 'lib/utility';
@@ -41,13 +42,7 @@ export function InboxLink({ icon = false, onClick }: { icon?: boolean; onClick?:
       </Link>
     );
   return (
-    <Button
-      asChild
-      className={cn(
-        'flex items-center gap-1 px-2 underline-offset-2 transition-colors hover:underline hover:opacity-70',
-        pathname === ROUTES.inbox && 'underline',
-      )}
-    >
+    <Button asChild className={cn(NAV_ACTION, pathname === ROUTES.inbox && 'underline')}>
       <Link to={ROUTES.inbox} aria-label={unread ? `inbox, ${unread} unread` : 'inbox'}>
         inbox
         {unread > 0 && (

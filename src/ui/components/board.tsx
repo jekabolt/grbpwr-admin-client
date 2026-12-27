@@ -107,7 +107,7 @@ const ADD_DOOR_SHAPE = {
   /** Empty slot with the same hatch and label plate as Placeholder. */
   tile: 'flex shrink-0 flex-col items-center justify-center gap-1 text-center',
   /** Word-sized, in a header lane next to column names. */
-  inline: 'flex w-fit shrink-0 items-center self-start whitespace-nowrap px-2 py-px',
+  inline: 'ui-hit flex w-fit shrink-0 items-center self-start whitespace-nowrap px-2 py-px',
 } as const;
 
 export type AddDoorShape = keyof typeof ADD_DOOR_SHAPE;

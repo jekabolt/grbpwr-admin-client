@@ -5,6 +5,9 @@ import { isActiveRoute, type NavGroup } from 'constants/routes';
 import { cn } from 'lib/utility';
 import { Link, useLocation } from 'react-router-dom';
 
+export const NAV_ACTION =
+  'ui-hit flex min-h-9 items-center gap-1 whitespace-nowrap px-2 text-textBaseSize underline-offset-2 transition-opacity hover:underline hover:opacity-70';
+
 interface NavDropdownMenuProps {
   groups: NavGroup[];
   // Which edge the dropdown panels align to. Left-bar groups open from their left
@@ -56,10 +59,7 @@ export function NavDropdownMenu({
                   <Link
                     to={item.route}
                     aria-current={groupActive ? 'page' : undefined}
-                    className={cn(
-                      'block px-2 py-1 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:content-center text-textBaseSize whitespace-nowrap underline-offset-2 transition-opacity hover:underline hover:opacity-70',
-                      groupActive && 'underline',
-                    )}
+                    className={cn(NAV_ACTION, groupActive && 'underline')}
                   >
                     {item.label}
                   </Link>
@@ -71,7 +71,7 @@ export function NavDropdownMenu({
             <NavigationMenu.Item key={group.label} className='relative'>
               <NavigationMenu.Trigger
                 className={cn(
-                  'group flex items-center gap-1 px-2 py-1 [@media(pointer:coarse)]:min-h-11 text-textBaseSize whitespace-nowrap cursor-pointer',
+                  'group ui-hit flex min-h-9 cursor-pointer items-center gap-1 whitespace-nowrap px-2 text-textBaseSize',
                   // Hover matches the bar's logo/logout language (opacity), so the
                   // underline is reserved to mean "this section is open or active".
                   'underline-offset-4 transition-opacity hover:opacity-70',
@@ -96,7 +96,7 @@ export function NavDropdownMenu({
                     pointer travels down from the trigger, and drops it clear of the
                     bar's bottom edge. */}
                 <div className='pt-2'>
-                  <ul className='flex min-w-40 flex-col border border-borderColor bg-bgColor py-1'>
+                  <ul className='flex max-h-[calc(100dvh-5rem)] min-w-40 flex-col overflow-y-auto overscroll-contain border border-borderColor bg-bgColor py-1'>
                     {group.items.map((item) => {
                       const itemActive = isActiveRoute(pathname, item.route);
                       return (
@@ -106,7 +106,7 @@ export function NavDropdownMenu({
                               to={item.route}
                               aria-current={itemActive ? 'page' : undefined}
                               className={cn(
-                                'block whitespace-nowrap px-3 py-2 text-textBaseSize transition-colors',
+                                'ui-hit flex min-h-8 items-center whitespace-nowrap px-3 py-2 text-textBaseSize transition-colors',
                                 'hover:bg-textColor hover:text-bgColor',
                                 // Keyboard focus inverts like hover, plus an inset ring so it
                                 // stays visible on the already-inverted active row.

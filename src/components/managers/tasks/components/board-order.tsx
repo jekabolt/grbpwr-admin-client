@@ -104,7 +104,7 @@ export function SortableBoardRow({
             'flex shrink-0 cursor-grab touch-none items-center justify-center text-labelColor select-none [-webkit-touch-callout:none]',
             phone
               ? 'min-h-12 w-11 pl-2'
-              : 'w-3 opacity-0 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:opacity-100 group-hover:opacity-100 focus-visible:opacity-100',
+              : 'ui-hit opacity-0 [@media(pointer:coarse)]:opacity-100 group-hover:opacity-100 focus-visible:opacity-100',
           )}
         >
           <DotsHorizontalIcon aria-hidden className='rotate-90' width={14} height={14} />
