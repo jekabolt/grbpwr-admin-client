@@ -95,7 +95,10 @@ export function useLibraryItems(
     [limit],
   );
 
-  const { fetchNextPage, refetch } = query;
+  const { fetchNextPage: fetchPage, refetch } = query;
+  // A second month jump and the scroll sentinel can request the same page.
+  // Share the in-flight request so the callers cannot repeatedly cancel each other.
+  const fetchNextPage = useCallback(() => fetchPage({ cancelRefetch: false }), [fetchPage]);
   const fetchUntil = useCallback(
     async (offset: number) => {
       let loaded = (pages?.length ?? 0) * limit;
@@ -103,7 +106,9 @@ export function useLibraryItems(
       while (more && loaded <= offset) {
         const res = await fetchNextPage();
         if (res.isError) return;
-        loaded = (res.data?.pages.length ?? 0) * limit;
+        const next = (res.data?.pages.length ?? 0) * limit;
+        if (next <= loaded) return;
+        loaded = next;
         more = !!res.hasNextPage;
       }
     },
