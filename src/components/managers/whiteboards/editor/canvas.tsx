@@ -712,7 +712,9 @@ export function Canvas({
     return [
       { label: 'Back to whiteboards', run: () => navigate(ROUTES.whiteboards) },
       'divider',
-      { label: 'Actions…', keys: '⌘K', run: () => setActions(true), disabled: !writable },
+      writable
+        ? { label: 'Actions…', keys: '⌘K', run: () => setActions(true) }
+        : { label: 'Find', keys: '⌘F', run: () => setFinding(true) },
       'divider',
       {
         label: 'Edit',
@@ -1989,6 +1991,7 @@ export function Canvas({
         className={cn(
           'absolute inset-0 cursor-default',
           !renamingSection &&
+            !finding &&
             !boardMenu &&
             !actions &&
             'hidden group-has-[[aria-haspopup=dialog][aria-expanded=true]]/board:block',
