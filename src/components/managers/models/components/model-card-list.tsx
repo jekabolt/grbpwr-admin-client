@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState, type ChangeEvent, type MouseEvent } from 
 import { useInView } from 'react-intersection-observer';
 import { useNavigate } from 'react-router-dom';
 import {
+  Loader,
   Button,
   Close,
   ConfirmationModal,
@@ -130,11 +131,7 @@ export function ModelCardList() {
       </div>
 
       {isLoading ? (
-        <div className='flex justify-center py-20'>
-          <Text variant='inactive' className='animate-pulse'>
-            loading models…
-          </Text>
-        </div>
+        <Tiles min={160} loading />
       ) : models.length === 0 ? (
         <div className='flex justify-center py-20'>
           <Text variant='inactive' className='uppercase'>
@@ -242,7 +239,7 @@ export function ModelCardList() {
 
       {hasNextPage && (
         <div ref={ref} className='flex justify-center py-4'>
-          {isFetchingNextPage && <Text variant='inactive'>loading more…</Text>}
+          {isFetchingNextPage && <Loader />}
         </div>
       )}
 

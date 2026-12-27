@@ -2,7 +2,7 @@ import { markToastBeingRead, useSnackBarStore } from 'lib/stores/store';
 import { NotifySev, Toast } from 'lib/stores/store-types';
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Close } from 'ui';
+import { Button, Close, Progress } from 'ui';
 
 const TOAST_MS: Record<NotifySev, number | null> = { ok: 3000, warn: 8000, error: 8000, job: null };
 const TOAST_MS_WITH_ACTION = 12000;
@@ -257,15 +257,12 @@ function ToastRow({
         </div>
         {twoLines ? <div className='break-words leading-4'>{second}</div> : null}
         {sev === 'job' ? (
-          <div aria-hidden='true' className='relative mt-1 h-0.5 overflow-hidden bg-bgColor/20'>
-            {progress === undefined ? (
-              <span className='absolute inset-y-0 left-0 w-1/3 animate-[toastShuttle_1.2s_linear_infinite] bg-bgColor motion-reduce:animate-none' />
-            ) : (
-              <span
-                className='absolute inset-0 origin-left bg-bgColor transition-transform duration-300 ease-out motion-reduce:transition-none'
-                style={{ transform: `scaleX(${Math.min(1, Math.max(0, progress))})` }}
-              />
-            )}
+          <div aria-hidden='true' className='mt-1'>
+            <Progress
+              reverse
+              className='h-0.5'
+              value={progress === undefined ? undefined : progress * 100}
+            />
           </div>
         ) : null}
       </div>

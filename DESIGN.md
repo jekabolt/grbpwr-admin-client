@@ -226,7 +226,7 @@ components:
 | placeholderClass           | Hatched «empty here» surface       | `src/ui/components/placeholder.tsx`         | tone: default\|error                                                                                                                                                                                                                                                            | [view](/ui-kit#placeholderClass)           |
 | PlusIcon                   | Icon set                           | `src/ui/icons/index.ts`                     | —                                                                                                                                                                                                                                                                               | [view](/ui-kit#PlusIcon)                   |
 | PopoverContent             | Anchored popover shell             | `src/ui/components/popover.tsx`             | —                                                                                                                                                                                                                                                                               | [view](/ui-kit#PopoverContent)             |
-| Progress                   | Determinate 4px progress rail      | `src/ui/components/progress.tsx`            | —                                                                                                                                                                                                                                                                               | [view](/ui-kit#Progress)                   |
+| Progress                   | Progress with or without a total   | `src/ui/components/progress.tsx`            | —                                                                                                                                                                                                                                                                               | [view](/ui-kit#Progress)                   |
 | RangeCalendar              | Portalled date field               | `src/ui/components/date-picker.tsx`         | —                                                                                                                                                                                                                                                                               | [view](/ui-kit#RangeCalendar)              |
 | RatioGlyph                 | Aspect ratio drawn as rect         | `src/ui/components/ratio-glyph.tsx`         | —                                                                                                                                                                                                                                                                               | [view](/ui-kit#RatioGlyph)                 |
 | ResetIcon                  | Icon set                           | `src/ui/icons/index.ts`                     | —                                                                                                                                                                                                                                                                               | [view](/ui-kit#ResetIcon)                  |
@@ -739,7 +739,14 @@ shows a lifecycle as words and `›`, not as a percentage.
 ### Repeated and transient surfaces
 
 - `Tiles` / `Tile` are the auto-fill visual picker. Tile corner/menu marks come from
-  `TILE_CORNER` and `TILE_QUIET`.
+  `TILE_CORNER` and `TILE_QUIET`. Use the same `min` with `loading` for the first page of cards.
+  A track can shrink to the container width in a narrow pane.
+- Use `Loader` for an unknown wait, including pagination below an existing list. Use `Progress`
+  for work in a tile, an upload, or a job. Pass `value` only for measured percentages, and omit it
+  for indeterminate work. Both share the same 2px compact track and respect reduced motion.
+  Use the 4px default for a standalone percentage. Label the operation when its context is unclear.
+- Use `Button loading` while a command runs. Keep its label and icon mounted to reserve the width.
+  For a receipt, pass `done` in all states so the widest of the action and receipt sets the size.
 - `Placeholder` marks empty space with the hatch; its `label` lands on the plate by itself. A
   caller that paints the surface on its own button (`PLACEHOLDER_SURFACE` + `placeholderClass()`)
   wraps its words in `placeholderClass({ part: 'plate' })`. `SkeletonLine`, `SkeletonRows`, and

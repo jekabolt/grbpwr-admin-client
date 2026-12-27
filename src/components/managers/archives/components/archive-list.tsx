@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useInView } from 'react-intersection-observer';
-import { Text } from 'ui';
+import { Loader, SkeletonBlocks, Text } from 'ui';
 import { ArchiveItem } from './archvie-item';
 import { useInfiniteArchives } from './useArchiveQuery';
 
@@ -31,11 +31,11 @@ export function ListArchive({ onCountChange }: ListArchiveProps) {
 
   if (isLoading) {
     return (
-      <div className='flex justify-center py-20'>
-        <Text variant='inactive' className='animate-pulse'>
-          loading timeline…
-        </Text>
-      </div>
+      <SkeletonBlocks
+        count={4}
+        height={160}
+        className='grid grid-cols-2 gap-4 lg:grid-cols-4 2xl:grid-cols-6'
+      />
     );
   }
 
@@ -60,11 +60,7 @@ export function ListArchive({ onCountChange }: ListArchiveProps) {
 
       {hasNextPage && (
         <div ref={ref} className='flex justify-center py-4'>
-          {isFetchingNextPage && (
-            <Text variant='inactive' className='animate-pulse'>
-              loading more…
-            </Text>
-          )}
+          {isFetchingNextPage && <Loader />}
         </div>
       )}
     </div>

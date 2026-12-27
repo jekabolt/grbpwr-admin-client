@@ -351,19 +351,10 @@ export type ItemMenuActions = {
 
 const ROUND = { borderRadius: '50%' } as const;
 
-/** A 2px rail that creeps toward 90% while the zip link is made (the contract gives no progress). */
 function ZipRail() {
-  const [value, setValue] = useState(8);
-  useEffect(() => {
-    const start = Date.now();
-    const t = window.setInterval(() => {
-      setValue(8 + 82 * (1 - Math.exp(-(Date.now() - start) / 1500)));
-    }, 150);
-    return () => window.clearInterval(t);
-  }, []);
   return (
-    <span className='block w-full py-1' aria-label='zipping'>
-      <Progress value={value} className='h-0.5' />
+    <span className='block w-full py-1'>
+      <Progress label='Preparing archive' className='h-0.5' />
     </span>
   );
 }

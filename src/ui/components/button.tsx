@@ -238,7 +238,8 @@ export function Button({
   const doneLabel = typeof done === 'string' ? done : 'saved';
 
   const renderContent = () => {
-    if (hasDone && !loading) {
+    const label = () => {
+      if (!hasDone) return children;
       // All three share one grid cell: the widest sets the width, so nothing jumps. The sizer always
       // holds the done word; the live span only gets it when done, so the change is announced.
       return (
@@ -257,30 +258,27 @@ export function Button({
           </span>
         </span>
       );
-    }
-    if (!loading) return children;
+    };
+    if (!loading) return label();
 
+    const reverse = loadingReverse || variant === 'secondary' || variant === 'main';
     if (loadingType === 'overlay') {
       return (
-        <Loader type={loadingType} reverse={loadingReverse}>
-          {children}
+        <Loader type={loadingType} reverse={reverse}>
+          {label()}
         </Loader>
       );
     }
 
-    const shouldReverseLoader = variant === 'secondary' || variant === 'main';
-    const loader = <Loader type={loadingType} reverse={shouldReverseLoader} />;
-    if (typeof children !== 'string' && typeof children !== 'number') return loader;
-
-    // Keep the label's intrinsic width and accessible name through the request.
+    // Keep the same label, including icons and the done sizer, during the request.
     return (
       <>
-        <span className='opacity-0'>{children}</span>
+        <span className='opacity-0'>{label()}</span>
         <span
           aria-hidden
           className='pointer-events-none absolute inset-0 flex items-center justify-center'
         >
-          {loader}
+          <Loader type={loadingType} reverse={reverse} />
         </span>
       </>
     );

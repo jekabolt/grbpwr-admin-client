@@ -80,7 +80,7 @@ export { Pill } from './components/pill';
 export { Placeholder, PLACEHOLDER_SURFACE, placeholderClass } from './components/placeholder';
 /** @primitive Anchored popover shell */
 export { default as GenericPopover, PopoverContent } from './components/popover';
-/** @primitive Determinate 4px progress rail */
+/** @primitive Progress with or without a total */
 export { Progress } from './components/progress';
 /** @primitive Aspect ratio drawn as rect */
 export { RatioGlyph } from './components/ratio-glyph';

@@ -79,11 +79,7 @@ export function Whiteboards() {
 
   // The very first visit: no whiteboard anywhere, so filters have nothing to narrow — one big door.
   const nothingYet =
-    archived.data?.length === 0 &&
-    !isLoading &&
-    whiteboards.length === 0 &&
-    scope === 'all' &&
-    !search;
+    archived.data?.length === 0 && whiteboards.length === 0 && scope === 'all' && !search;
 
   return (
     <div className='flex w-full flex-col gap-gutter pb-10'>
@@ -96,7 +92,9 @@ export function Whiteboards() {
       <Text component='p' variant='label' size='micro'>
         Whiteboards are saved only in this browser on this device.
       </Text>
-      {nothingYet ? (
+      {isLoading ? (
+        <Tiles min={220} loading />
+      ) : nothingYet ? (
         writable ? (
           <AddDoor
             shape='tile'
@@ -177,7 +175,7 @@ export function Whiteboards() {
               </div>
             ))}
           </Tiles>
-          {!isLoading && whiteboards.length === 0 && (
+          {whiteboards.length === 0 && (
             <Text size='micro' variant='label'>
               {scope === 'archived' ? 'Nothing archived.' : 'No whiteboard matches.'}
             </Text>

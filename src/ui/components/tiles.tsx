@@ -1,4 +1,5 @@
 import Text from './text';
+import { SkeletonBlocks } from './skeleton';
 import { cn } from 'lib/utility';
 import { TILE_PRESS } from './tile-skin';
 
@@ -6,16 +7,18 @@ import { TILE_PRESS } from './tile-skin';
 export function Tiles({
   children,
   min = 96,
+  loading = false,
   className,
 }: {
-  children: React.ReactNode;
+  children?: React.ReactNode;
+  loading?: boolean;
   min?: number;
   className?: string;
 }) {
   return (
     <div
       // `[&>*]:min-w-0` НЕСУЩЕЕ, а не уборка. Дорожка здесь `minmax(Npx, 1fr)`, то есть её
-      // минимум — ФИКСИРОВАННЫЕ N пикселей, и от контента она расти не умеет. А у грид-элемента
+      // минимум ограничен шириной контейнера, и от контента она расти не умеет. А у грид-элемента
       // `min-width: auto`, то есть он не умеет быть уже своего min-content, и у обрезаемой строки
       // (`truncate` = `white-space: nowrap`) min-content — это ВСЁ название целиком. Элемент
       // вылезает из своей дорожки и ложится ПОВЕРХ соседней плитки, а обрезка при этом не
@@ -25,9 +28,12 @@ export function Tiles({
       // (полка выкроек вешает на него drag&drop), и тогда грид-элемент — эта обёртка, до которой
       // классам самой плитки не дотянуться.
       className={`grid gap-2 [&>*]:min-w-0 ${className ?? ''}`}
-      style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${min}px, 1fr))` }}
+      style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${min}px), 1fr))` }}
+      aria-busy={loading || undefined}
     >
-      {children}
+      {loading
+        ? Array.from({ length: 4 }, (_, i) => <SkeletonBlocks key={i} count={1} height={192} />)
+        : children}
     </div>
   );
 }

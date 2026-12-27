@@ -7,7 +7,7 @@ import { notify } from 'lib/stores/store';
 import { useEffect, useRef, useState } from 'react';
 import { useInView } from 'react-intersection-observer';
 import { useSearchParams } from 'react-router-dom';
-import { Text } from 'ui';
+import { Loader, Tiles, Text } from 'ui';
 import { BatchActionBar } from './batch-action-bar';
 import { ProductGrid } from './product-grid';
 import { SelectionToolbar } from './selection-toolbar';
@@ -171,21 +171,11 @@ export function InfinityScroll({
         />
       )}
       {hasMore && items.length > 0 && (
-        <div ref={ref} className='flex justify-center py-6' style={{ minHeight: '80px' }}>
-          {isLoading && (
-            <Text variant='inactive' className='animate-pulse'>
-              loading more…
-            </Text>
-          )}
+        <div ref={ref} className='flex justify-center py-4'>
+          {isLoading && <Loader />}
         </div>
       )}
-      {initialLoading && items.length === 0 && (
-        <div className='flex justify-center py-20'>
-          <Text variant='inactive' className='animate-pulse'>
-            loading products…
-          </Text>
-        </div>
-      )}
+      {initialLoading && items.length === 0 && <Tiles min={160} loading />}
     </div>
   );
 }
