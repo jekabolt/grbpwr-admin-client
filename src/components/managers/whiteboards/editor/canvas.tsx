@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useId,
   useMemo,
   useRef,
@@ -60,7 +61,7 @@ import { BoardFind } from './find';
 import { BoardActions } from './actions';
 import { useShortcutsSheet } from './shortcuts';
 import { BoardTimer } from '../objects/timer';
-import { TableEditor, tableChrome } from '../objects/table';
+import { TableEditor } from '../objects/table';
 import {
   fillArea,
   sharedFill,
@@ -1183,6 +1184,13 @@ export function Canvas({
   const tableCells =
     tableItem?.table && cellArea
       ? {
+          edit:
+            active?.id !== tableItem.id
+              ? () => {
+                  setTableEntry(undefined);
+                  startEditing(tableItem.id);
+                }
+              : undefined,
           menu: active?.id === tableItem.id ? (at: Point) => tableMenu.current?.(at) : undefined,
           fill: sharedFill(tableItem.table, cellArea),
           paint: (hex: string) => changeTable((t) => fillArea(t, cellArea, hex)),
@@ -1193,8 +1201,28 @@ export function Canvas({
               : undefined,
         }
       : undefined;
+  // The height changes as editing commands wrap. Keep the selection controls between
+  // the top bars and dock even when an object lies against an edge or fills the view.
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const [barHeight, setBarHeight] = useState(54);
+  const selectionKey = selected.join();
+  useLayoutEffect(() => {
+    const bar = toolbarRef.current;
+    if (!bar) return;
+    const measure = () => setBarHeight(bar.offsetHeight);
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    measure();
+    return () => observer.disconnect();
+  }, [selectionKey, writable]);
+  const topLimit = cam.size.width < 1280 ? 134 : 70;
+  const bottomLimit = cam.size.height - (cam.size.width < 768 ? 118 : 70) - barHeight;
+  const top = frame ? worldToScreen(camera, frame).y : 0;
+  const above = top - 48 - barHeight;
+  const below = top + (frame?.height ?? 0) * camera.zoom + 48;
+  const preferBelow =
+    above < topLimit && (below <= bottomLimit || topLimit - above > below - bottomLimit);
   const toolbarAt = frame && {
-    // On compact canvases the two edge margins cannot fit side by side.
     x:
       cam.size.width < 768
         ? cam.size.width / 2
@@ -1202,9 +1230,7 @@ export function Canvas({
             Math.max(worldToScreen(camera, { x: frame.x + frame.width / 2, y: 0 }).x, 360),
             cam.size.width - 360,
           ),
-    ...(worldToScreen(camera, frame).y < 136
-      ? { y: worldToScreen(camera, { x: 0, y: frame.y + frame.height }).y + 40, below: true }
-      : { y: worldToScreen(camera, frame).y - 40, below: false }),
+    y: Math.max(topLimit, Math.min(preferBelow ? below : above, bottomLimit)),
   };
 
   // The readout follows the cursor; with the cursor off the canvas it shows the view's centre.
@@ -1781,42 +1807,6 @@ export function Canvas({
                 />
               </foreignObject>
             )}
-            {active?.kind === 'table' && active.table && (
-              // Wider than the table by the editor's reach, so its pills and dots are not clipped.
-              <foreignObject
-                x={active.x - tableChrome(camera.zoom)}
-                y={active.y - tableChrome(camera.zoom)}
-                width={active.width + 2 * tableChrome(camera.zoom)}
-                height={active.height + 2 * tableChrome(camera.zoom)}
-              >
-                <TableEditor
-                  key={active.id}
-                  item={active}
-                  zoom={camera.zoom}
-                  at={tableEntry}
-                  report={setTableArea}
-                  menuRef={tableMenu}
-                  close={() => setEditing(null)}
-                  save={(table) =>
-                    doc.commit(
-                      doc.current.current.map((o) =>
-                        o.id === active.id && o.table
-                          ? {
-                              ...o,
-                              table,
-                              // Keep any scale the frame was given: a line resized in the
-                              // editor grows the table by that much on the board.
-                              width: (o.width * tableSize(table).width) / tableSize(o.table).width,
-                              height:
-                                (o.height * tableSize(table).height) / tableSize(o.table).height,
-                            }
-                          : o,
-                      ),
-                    )
-                  }
-                />
-              </foreignObject>
-            )}
             {cropping && (
               <ImageCrop
                 key={cropping.id}
@@ -1869,6 +1859,42 @@ export function Canvas({
         </BoardZoom.Provider>
       </svg>
 
+      {/* A positioned HTML grid inside a transformed SVG foreignObject paints at the wrong
+          origin in WebKit. Give the editor the same camera as the SVG in screen space. */}
+      {active?.kind === 'table' && active.table && (
+        <div
+          className='absolute left-0 top-0 origin-top-left'
+          style={{
+            transform: `translate(${worldToScreen(camera, active).x}px, ${worldToScreen(camera, active).y}px) scale(${camera.zoom})`,
+          }}
+        >
+          <TableEditor
+            key={active.id}
+            item={active}
+            zoom={camera.zoom}
+            at={tableEntry}
+            report={setTableArea}
+            menuRef={tableMenu}
+            close={() => setEditing(null)}
+            save={(table) =>
+              doc.commit(
+                doc.current.current.map((o) =>
+                  o.id === active.id && o.table
+                    ? {
+                        ...o,
+                        table,
+                        // Keep any scale the frame was given: a line resized in the
+                        // editor grows the table by that much on the board.
+                        width: (o.width * tableSize(table).width) / tableSize(o.table).width,
+                        height: (o.height * tableSize(table).height) / tableSize(o.table).height,
+                      }
+                    : o,
+                ),
+              )
+            }
+          />
+        </div>
+      )}
       <div
         data-testid='whiteboard-readout'
         className='pointer-events-none absolute bottom-2 left-2 max-lg:hidden border border-borderColor bg-bgColor px-1.5 py-0.5 text-nano text-labelColor'
@@ -1939,18 +1965,16 @@ export function Canvas({
       )}
       {writable && selection.length > 0 && toolbarAt && (
         <div
-          key={selected.join()}
-          className={cn(
-            'absolute w-max max-w-[calc(100%-1rem)] -translate-x-1/2',
-            !toolbarAt.below && '-translate-y-full',
-          )}
+          key={selectionKey}
+          ref={toolbarRef}
+          className='absolute w-max max-w-[calc(100%-1rem)] -translate-x-1/2'
           style={{ left: toolbarAt.x, top: toolbarAt.y }}
           onPointerDown={(e) => e.stopPropagation()}
         >
           <ContextToolbar
             items={selection.filter((o) => !o.locked)}
             single={single?.locked && single.kind !== 'section' ? undefined : single}
-            below={toolbarAt.below || toolbarAt.y < 320}
+            below={toolbarAt.y + barHeight / 2 < cam.size.height / 2}
             change={(kinds, patch, gesture) =>
               doc.commit(
                 doc.current.current.map((o) =>

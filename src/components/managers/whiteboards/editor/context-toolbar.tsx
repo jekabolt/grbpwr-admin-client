@@ -233,6 +233,7 @@ export function ContextToolbar({
   loadingGraded: boolean;
   /** The single selected table: its chosen cells' colour, and Merge when several are chosen. */
   cells?: {
+    edit?: () => void;
     menu?: (at: { x: number; y: number }) => void;
     fill: string | undefined;
     paint: (hex: string) => void;
@@ -448,6 +449,12 @@ export function ContextToolbar({
         />,
       ),
     );
+    if (cells.edit)
+      groups.push(
+        <Button variant='secondary' size='sm' onClick={cells.edit}>
+          Edit table
+        </Button>,
+      );
     if (cells.menu)
       groups.push(
         <Button

@@ -144,7 +144,6 @@ export function TableEditor({
   const xs = edges(table.widths, sx),
     ys = edges(table.heights, sy);
   const u = 1 / zoom;
-  const margin = 72 * u;
   const cellAt = (p: Point): Cell => [
     Math.max(0, Math.min(rows - 1, ys.findIndex((y) => y > p.y - item.y) - 1)),
     Math.max(0, Math.min(cols - 1, xs.findIndex((x) => x > p.x - item.x) - 1)),
@@ -446,6 +445,7 @@ export function TableEditor({
           { label: 'Clear cells', keys: '⌫', run: () => save(clearArea(table, area)) },
         ];
     return [
+      ...(!lines ? [{ label: 'Edit cell', run: () => setWriting(true) }, 'divider' as const] : []),
       { label: 'Select row', run: () => pickLine('row', r, false, false) },
       { label: 'Select column', run: () => pickLine('col', c, false, false) },
       'divider',
@@ -488,7 +488,7 @@ export function TableEditor({
       aria-colcount={cols}
       tabIndex={0}
       className='relative outline-none'
-      style={{ margin, width: item.width, height: item.height }}
+      style={{ width: item.width, height: item.height }}
       onKeyDown={key}
       onCopy={onCopy}
       onCut={onCopy}
@@ -716,6 +716,3 @@ export function TableEditor({
     </div>
   );
 }
-
-/** How far the editor reaches past the table for its pills and dots, in board units. */
-export const tableChrome = (zoom: number) => 72 / zoom;
