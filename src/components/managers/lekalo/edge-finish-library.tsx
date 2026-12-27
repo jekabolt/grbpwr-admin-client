@@ -10,7 +10,7 @@ import { FinishNumberSetting } from './finish-number-setting';
 import {
   SeamIcon,
   type SeamKind as DesignSeamKind,
-} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/design/seam-icons';
+} from 'components/managers/tech-card/components/design/seam-icons';
 
 type EdgeKind = ShirtEdgeFinish['kind'];
 type EdgeGroup = 'Hems' | 'Edge finishes' | 'Bindings & bands' | 'Casings' | 'Pattern';

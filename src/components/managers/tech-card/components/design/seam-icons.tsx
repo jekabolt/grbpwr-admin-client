@@ -1,7 +1,7 @@
-import type { JSX } from 'react';
+import { createContext, useContext, type JSX } from 'react';
 import type { common_TechCardSeamClass } from 'api/proto-http/admin';
 import { findPantone } from 'components/managers/tech-card/components/pantone-swatches';
-import { ACCENT_FILL_OPACITY, LINE, LINE_EMPHASIS } from 'ui';
+import { ACCENT_FILL_OPACITY, LINE, LINE_EMPHASIS, LINE_HAIRLINE } from 'ui';
 
 /** Open-edge finish keys added by 90-EDGES; their decision lines use `edge:` instead of `seam:`. */
 export const EDGE_KINDS = [
@@ -415,6 +415,8 @@ function bandOf(d: string): string {
 }
 
 const area = { ...LINE, fill: 'currentColor', fillOpacity: ACCENT_FILL_OPACITY };
+const SeamLinework = createContext(false);
+const hairline = { ...LINE, strokeWidth: LINE_HAIRLINE };
 const thread = { ...LINE, strokeWidth: LINE_EMPHASIS };
 const threadDot = { fill: 'currentColor', stroke: 'none' };
 /** Thread end where the needle went through; ≤ 1.5 tile units once scaled. */
@@ -422,25 +424,28 @@ const DOT_R = 2.5;
 
 /** One ply of fabric along a centreline. */
 function Ply({ d }: { d: string }): JSX.Element {
-  return <path {...area} d={bandOf(d)} />;
+  const fine = useContext(SeamLinework);
+  return fine ? <path {...hairline} d={d} /> : <path {...area} d={bandOf(d)} />;
 }
 
 function NeedleV({ x, y1, y2 }: { x: number; y1: number; y2: number }): JSX.Element {
+  const dot = useContext(SeamLinework) ? 1.3 : DOT_R;
   return (
     <>
-      <path {...thread} d={`M${x} ${y1} V${y2}`} />
-      <circle {...threadDot} cx={x} cy={y1} r={DOT_R} />
-      <circle {...threadDot} cx={x} cy={y2} r={DOT_R} />
+      <Thread d={`M${x} ${y1} V${y2}`} />
+      <circle {...threadDot} cx={x} cy={y1} r={dot} />
+      <circle {...threadDot} cx={x} cy={y2} r={dot} />
     </>
   );
 }
 
 function NeedleH({ y, x1, x2 }: { y: number; x1: number; x2: number }): JSX.Element {
+  const dot = useContext(SeamLinework) ? 1.3 : DOT_R;
   return (
     <>
-      <path {...thread} d={`M${x1} ${y} H${x2}`} />
-      <circle {...threadDot} cx={x1} cy={y} r={DOT_R} />
-      <circle {...threadDot} cx={x2} cy={y} r={DOT_R} />
+      <Thread d={`M${x1} ${y} H${x2}`} />
+      <circle {...threadDot} cx={x1} cy={y} r={dot} />
+      <circle {...threadDot} cx={x2} cy={y} r={dot} />
     </>
   );
 }
@@ -476,7 +481,8 @@ function Overlock({
     }
     d += ` Q${x - sign * 5} ${y - amp} ${x - sign * 5} ${y} Q${x - sign * 5} ${y + amp} ${x} ${y + amp}`;
   }
-  return <path {...thread} d={d} />;
+  const fine = useContext(SeamLinework);
+  return <path {...(fine ? hairline : thread)} d={d} />;
 }
 
 /** Binding folded round a raw edge ending at (x, y): a ply band whose two legs touch the edge's
@@ -515,19 +521,23 @@ function Strip({
   width: number;
   height: number;
 }): JSX.Element {
-  return <rect {...area} x={x} y={y} width={width} height={height} rx={1} />;
+  const fine = useContext(SeamLinework);
+  return <rect {...(fine ? hairline : area)} x={x} y={y} width={width} height={height} rx={1} />;
 }
 
 function Cord({ x, y, radius = 7 }: { x: number; y: number; radius?: number }): JSX.Element {
-  return <circle {...area} cx={x} cy={y} r={radius} />;
+  const fine = useContext(SeamLinework);
+  return <circle {...(fine ? hairline : area)} cx={x} cy={y} r={radius} />;
 }
 
 function Thread({ d }: { d: string }): JSX.Element {
-  return <path {...thread} d={d} />;
+  const fine = useContext(SeamLinework);
+  return <path {...(fine ? hairline : thread)} d={d} />;
 }
 
 // Plies: ply 1 comes from the left, ply 2 from the right; the seam line between them is x = 60.
 function SeamGlyph({ kind }: { kind: SeamKind }): JSX.Element {
+  const fine = useContext(SeamLinework);
   const plainOpen = (
     <>
       <Ply d='M4 16 H49 Q55 16 55 22 V36 Q55 42 49 42 H26' />
@@ -664,7 +674,7 @@ function SeamGlyph({ kind }: { kind: SeamKind }): JSX.Element {
         <>
           <Ply d='M4 18 H88 Q98 18 98 28 Q98 38 88 38 H40' />
           <Thread d='M46 38 L52 24 L58 38 L64 24 L70 38' />
-          <circle {...threadDot} cx={52} cy={20} r={DOT_R} />
+          <circle {...threadDot} cx={52} cy={20} r={fine ? 1.3 : DOT_R} />
         </>
       );
     case 'sm_hem_cover':
@@ -680,7 +690,7 @@ function SeamGlyph({ kind }: { kind: SeamKind }): JSX.Element {
       return (
         <>
           <Ply d='M4 26 H84' />
-          <path {...LINE} d='M88 21 L92 26 L88 31' />
+          <path {...(fine ? hairline : LINE)} d='M88 21 L92 26 L88 31' />
         </>
       );
     case 'sm_hem_bound':
@@ -771,6 +781,7 @@ export function SeamIcon({
   className,
   size = 64,
   band = false,
+  linework = false,
 }: {
   kind: SeamKind;
   className?: string;
@@ -778,6 +789,7 @@ export function SeamIcon({
   /** Crop to the drawn band (y 12–52): a cross-section is wide and flat, a square frame wastes
    *  its height — option chips use the band so the icon reads big without a tall chip. */
   band?: boolean;
+  linework?: boolean;
 }): JSX.Element {
   return (
     <svg
@@ -791,7 +803,9 @@ export function SeamIcon({
       className={className}
     >
       <g transform='translate(0 12) scale(.5333333333)'>
-        <SeamGlyph kind={kind} />
+        <SeamLinework.Provider value={linework}>
+          <SeamGlyph kind={kind} />
+        </SeamLinework.Provider>
       </g>
     </svg>
   );

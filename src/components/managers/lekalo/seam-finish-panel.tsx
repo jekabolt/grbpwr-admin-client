@@ -7,7 +7,7 @@ import { FinishCategoryTabs } from './finish-category-tabs';
 import {
   SeamIcon,
   type SeamKind as DesignSeamKind,
-} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/design/seam-icons';
+} from 'components/managers/tech-card/components/design/seam-icons';
 
 export function SeamFinishIcon() {
   return (

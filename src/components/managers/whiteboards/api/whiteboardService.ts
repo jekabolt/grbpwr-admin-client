@@ -61,7 +61,19 @@ function readAll(): StoredBoard[] {
 }
 
 function writeAll(rows: StoredBoard[]) {
-  localStorage.setItem(STORE_KEY, JSON.stringify(rows));
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(rows));
+  } catch (error) {
+    if (
+      (error instanceof Error || error instanceof DOMException) &&
+      error.name === 'QuotaExceededError'
+    ) {
+      throw new Error(
+        'Board storage is full in this browser. Free up space or try a smaller image.',
+      );
+    }
+    throw error;
+  }
 }
 
 function notFound(uuid: string): Error {
