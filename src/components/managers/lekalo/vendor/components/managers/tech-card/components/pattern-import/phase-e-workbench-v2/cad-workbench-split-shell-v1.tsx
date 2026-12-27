@@ -660,6 +660,12 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
     };
   }, [compactFittingLayout, workspaceControlsAtBottom, fixedWorkspaceControls]);
 
+  // The size/colour selector and the view switches must reserve space together
+  // when the selector cannot sit to the left of the centred dock.
+  const stackStartAction =
+    fixedWorkspaceControls && compactFittingLayout && workspaceControlsAtBottom &&
+    !dockedPanel && availableWidth !== null && availableWidth < 768;
+
   // Wrap by purpose so the mannequin action stays beside Techpack on narrow screens.
   const viewRow = 'flex max-w-full flex-wrap items-stretch justify-center gap-1 [&>*]:min-h-6 [@media(pointer:coarse)]:[&>*]:min-h-11 [@media(pointer:coarse)]:[&>*]:min-w-11';
   const workspaceViewControls = (
@@ -1106,7 +1112,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
               {workspaceOverlay}
             </div>
           )}
-          {workspaceStartAction && (
+          {workspaceStartAction && !stackStartAction && (
             <div className={dockedPanel
               ? 'absolute bottom-[calc(42%+0.5rem)] left-2 z-20 @min-[63rem]:bottom-2'
               : 'absolute bottom-32 left-2 z-20 md:bottom-2'}>{workspaceStartAction}</div>
@@ -1126,6 +1132,9 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
       {compactFittingLayout && workspaceControlsAtBottom && fixedWorkspaceControls && createPortal(
         <div ref={viewDockRef} data-fixed-workspace-controls=''
           className='fixed bottom-2 left-1/2 z-40 w-max max-w-[calc(100%-1rem)] -translate-x-1/2 border border-borderColor bg-bgColor p-1'>
+          {stackStartAction && workspaceStartAction && (
+            <div className='mb-1 flex min-w-0 justify-center'>{workspaceStartAction}</div>
+          )}
           {workspaceViewControls}
         </div>,
         document.body,

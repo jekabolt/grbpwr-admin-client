@@ -101,12 +101,14 @@ const { outputFiles } = await build({
       return <BoardZoom zoom={zoom} onStep={d=>setZoom(z=>z+d/4)} onReset={()=>setZoom(1)} onFit={()=>setZoom(0.5)}/>;
     }
     import {ViewerZoom} from 'components/shared/media-viewer/media-viewer-panels';
+    import {CatalogStateBadge,CatalogCommerceTags} from 'components/managers/products-catalog/components/state-treatment';
+    import {ShirtColorwayMenu} from 'components/managers/lekalo/colorways';
     import {CadWorkbenchStudioRailsV1} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-studio-rails-v1';
     import {useCanvasSpecs} from 'components/managers/lekalo/canvas-specs';
     import {UnifiedTranslationFields} from 'components/shared/translation/unified-translation-fields';
     const productFields=[{name:'name',label:'Name'},{name:'description',type:'textarea',label:'Description',maxLength:2000}];
     import {useLayoutEffect, useRef} from 'react';
-    import {SurfacePomMarks, positionSurfaceMarks, layoutPatternPomMarks, PatternPomMark} from 'components/managers/lekalo/pom-annotations';
+    import {SurfacePomMarks, positionSurfaceMarks, layoutPatternPomMarks, createSheetPomLayout, PatternPomMark} from 'components/managers/lekalo/pom-annotations';
     function PomTest(){
       const overlay=useRef(null);
       const [edge, place]=useState([1,1]);
@@ -121,6 +123,24 @@ const { outputFiles } = await build({
         const view=overlay.current.parentElement.getBoundingClientRect();
         positionSurfaceMarks(overlay.current,marks,([x,y])=>[x,y],view,'callout:1',undefined,undefined,endpoints);
       });
+      // Separate local coordinate systems, one shared anchor on screen.
+      const sheet = createSheetPomLayout([
+        {pieceId:'front',transform:{toDisplay:p=>p,toSource:p=>p},
+          entries:[{pom:{id:'front',code:'F'},points:[{x:80,y:40}]}]},
+        {pieceId:'back',transform:{
+          toDisplay:p=>({x:100-p.y,y:30+p.x}),
+          toSource:p=>({x:p.y-30,y:100-p.x}),
+        },entries:[{pom:{id:'back',code:'B'},points:[{x:10,y:20}]}]},
+      ]);
+      window.sheetGap=[1,2,1].map(unit=>{
+        const front=sheet('front',unit)[0].offset,back=sheet('back',unit)[0].offset;
+        return Math.hypot(back.y-front.x,-back.x-front.y);
+      });
+      window.sheetEdges = [
+        sheet('front',1,{x:0,y:-35,w:200,h:160})[0].offset.y,
+        sheet('front',1,{x:0,y:-205,w:200,h:160})[0].offset.y,
+        sheet('front',1)[0].offset.y,
+      ];
       const entries=layoutPatternPomMarks(Array.from(marks.values(), ({pom})=>({
         pom,points:[{x:130,y:-90},{x:160,y:-110}]
       })),1);
@@ -200,7 +220,15 @@ const { outputFiles } = await build({
         label,pieceId:String(i),focusable:i!==4,statusLabel:i===3?'Status'.repeat(8):'×1'
       }));
       const empty={options:[],value:null};
-      return <CadWorkbenchStudioRailsV1 workspaceHeader={{left:null,center:null,right:null}}
+      return <CadWorkbenchStudioRailsV1 reviewOperations={<span/>} workspaceHeader={{
+          left:<><h1 className="min-w-0 truncate">{'Shirt '.repeat(60)}</h1>
+            <PlacementActions part="file" file={[]}/>
+            <div className="col-span-full row-start-2 flex shrink-0 gap-1 @max-[42rem]/studio:[&>button]:flex-1">
+              <Button size="xs">Pattern Making</Button><Button size="xs">Finishing</Button>
+            </div></>,
+          center:<PlacementActions part="history" undo={noop} redo={noop} file={[]}/>,
+          right:<Button size="xs" variant="secondary">Export</Button>,
+        }}
         hideMannequinControls reviewOnly shellProps={{desktop:null,mannequin:null,operationsPanel:null}}
         data={{designName:'Shirt',form:{pieces,selectedPieceKeys,mannequin:empty,mannequinVisible:false},specs:{size:empty,operations:null},seams:[]}}
         actions={{onSelectPiece:(key,{toggle})=>update(prev=>!toggle?[key]:prev.includes(key)?prev.filter(k=>k!==key):[...prev,key])}}/>;
@@ -455,6 +483,8 @@ const { outputFiles } = await build({
         mannequin={<FittingBar clearBottomDock tool="select" settings={
           <ShirtStageSettingsMenu settings={defaultStageSettings} update={noop} showStage onShowStage={noop}/>
         }><Button variant="main" size="xs">Play</Button></FittingBar>}
+        workspaceStartAction={<ShirtColorwayMenu size="M" sizes={['M']} onChange={noop}
+          value={{current:'one',choices:[{id:'one',name:'Ш'.repeat(64)}]}}/>}
         workspaceViewAction={<><Button variant="secondary" size="xs">Techpack</Button>
           <ShirtMannequinSettingsMenu settings={defaultStageSettings} update={noop} showBody onShowBody={noop}/></>}
         /></div>:typeof mode==='number'?<Photos key={mode} count={mode}/>:
@@ -494,6 +524,14 @@ const { outputFiles } = await build({
         mode==='broken-preview'?<BrokenPreviewTest/>:
         mode==='translation'?<TranslationTest/>:
         mode==='grain'?<GrainTest/>:
+        mode==='catalog-markers'?<div className="w-32">
+          {['DRAFT','HIDDEN','ARCHIVED','ACTIVE'].map(status=><div key={status} data-catalog-status>
+            <CatalogStateBadge status={'COLORWAY_LIFECYCLE_STATUS_'+status}/>
+          </div>)}
+          <div className="flex flex-wrap gap-1" data-commerce-tags>
+            <CatalogCommerceTags product={{display:{merchandising:{salePercentage:{value:'25'},preorder:'2999-01-01'}},soldOut:true}}/>
+          </div>
+        </div>:
         mode==='rails'?<RailTest/>:
         mode==='disclosure'?<DisclosureCheck/>:
         mode==='moving-panel'?<SwitchTest/>:
@@ -703,6 +741,18 @@ for (const engine of [webkit, chromium]) {
       const stage = p.getByText('Stage', { exact: true });
       const fitting = await stage.boundingBox();
       const dock = await group.boundingBox();
+      const shade = p.getByRole('button', { name: /Ш+.*Size M/ });
+      await shade.waitFor();
+      const geometry = await shade.evaluate((n) => {
+        const a = n.getBoundingClientRect();
+        const size = n.lastElementChild.getBoundingClientRect();
+        return [a.x, a.right, a.y, a.bottom, size.right <= a.right, n.contains(document.elementFromPoint(a.x+a.width/2,a.y+a.height/2))];
+      });
+      assert.ok(geometry[0] >= 0 && geometry[1] <= width && geometry[4] && geometry[5], JSON.stringify(geometry));
+      if (width < 768) {
+        assert.ok(fitting.y + fitting.height <= geometry[2] - 4, JSON.stringify({ fitting, geometry }));
+        assert.ok(geometry[3] <= dock.y - 4);
+      }
       assert.ok(fitting.y + fitting.height <= dock.y - 4);
       if (hasTouch) assert.ok(fitting.height >= 44);
       await activate(stage);
@@ -782,9 +832,54 @@ for (const engine of [webkit, chromium]) {
       await activate(boardZoom.getByRole('button', { name: /fit/i }));
       await activate(boardZoom.getByText('50%'));
       await boardZoom.getByText('100%').waitFor();
-      await p.evaluate(() => window.show('rails'));
+      {
+        await p.evaluate(() => window.show('catalog-markers'));
+        const markers = p.locator('[data-catalog-status]');
+        await markers.first().waitFor();
+        const states = await markers.evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const badge = node.firstElementChild;
+            if (!badge) return null;
+            const style = getComputedStyle(badge);
+            return [
+              badge.textContent.trim(), badge.querySelectorAll('svg').length,
+              badge.offsetHeight, style.borderRadius, style.backgroundColor, style.color,
+              node.scrollWidth - node.clientWidth,
+            ];
+          }),
+        );
+        assert.equal(states.length, 4);
+        assert.equal(states[3], null);
+        const visible = states.slice(0, 3);
+        assert.deepEqual(visible.map(([text]) => text), ['draft', 'hidden', 'archived']);
+        assert.equal(new Set(visible.map((row) => row[4])).size, 3);
+        for (const [, icons, height, radius, bg, fg, spill] of visible) {
+          assert.equal(icons, 1);
+          assert.equal(height, visible[0][2]);
+          assert.equal(radius, '0px');
+          assert.notEqual(bg, fg);
+          assert.equal(spill, 0);
+        }
+        const trade = p.locator('[data-commerce-tags] > span');
+        assert.deepEqual(await trade.allTextContents(), ['-25%', 'preorder', 'sold out']);
+        assert.ok(await trade.evaluateAll((tags) =>
+          tags.every((tag) => tag.offsetHeight === tags[0].offsetHeight && getComputedStyle(tag).borderRadius === '0px'),
+        ));
+        await p.evaluate(() => window.show('rails'));
+        await p.locator('[data-cad-studio-rails]').waitFor();
+        const studioHeader = p.locator('header[aria-label="Workbench document"]');
+        await studioHeader.waitFor({ timeout: 3500 });
+        const missed = await studioHeader.locator('button').evaluateAll((buttons) =>
+          buttons.flatMap((button) => {
+            const b = button.getBoundingClientRect();
+            return button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) &&
+              b.left >= 0 && b.right <= innerWidth && button.scrollWidth <= button.clientWidth + 1
+              ? [] : [[button.textContent, b.x, b.y, b.width, b.height]];
+          }),
+        );
+        assert.deepEqual(missed, []);
+      }
       const patterns = p.getByRole('list', { name: 'Patterns' });
-      await p.locator('[data-cad-studio-rails]').waitFor();
       if (width < 1200) await activate(p.getByRole('button', { name: 'Design tools', exact: true }));
       await patterns.waitFor();
       const checks = patterns.getByRole('checkbox');
@@ -844,6 +939,10 @@ for (const engine of [webkit, chromium]) {
       }
       await p.evaluate(() => window.show('pom-marks'));
       await p.waitForSelector('[data-pom-in-3d]');
+      const separation = await p.evaluate(() => window.sheetGap);
+      const [belowTools, aboveDock, withoutBounds] = await p.evaluate(() => window.sheetEdges);
+      assert.ok(belowTools >= checkSize / 2 + 5 && aboveDock <= -checkSize / 2 - 5 && withoutBounds === 0);
+      assert.ok(separation.every((gap) => gap >= checkSize + 4), JSON.stringify(separation));
       for (const edge of [[1,1],[99,1],[99,99],[1,99],[50,50]]) {
         const targets=await p.evaluate(async edge=>{
           window.placePom(edge);

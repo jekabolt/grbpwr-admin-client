@@ -452,7 +452,7 @@ import { initialFittingMesh, selectFittingMesh, type ShirtFittingMesh } from './
 import {
   PatternPomMark,
   SurfacePomMarks,
-  layoutPatternPomMarks,
+  createSheetPomLayout,
   positionSurfaceMarks,
   type PomSurfaceEndpoint,
   type PomSurfaceMark,
@@ -14793,9 +14793,21 @@ function ShirtWorkbench({
     </Button>
   );
 
+  // Keep the tool strip out of the pattern on narrow sheets. Popovers render
+  // in a portal, so scrolling the strip does not clip the open tool.
+  const toolsClass =
+    'pointer-events-auto flex max-w-full flex-wrap gap-1 border border-borderColor bg-bgColor p-1 @max-[42rem]:flex-nowrap @max-[42rem]:overflow-x-auto @max-[42rem]:overscroll-x-contain @max-[42rem]:[&>*]:shrink-0';
+  const sheetMarks = createSheetPomLayout(
+    pieceRows.map((piece) => ({
+      pieceId: piece.identity.pieceId,
+      transform: cadTablePieceRigidTransformV1(piece),
+      entries: visiblePomPaths.get(piece.identity.pieceId)?.filter(({ pom }) => showsAnnotation(pom.id)) ?? [],
+    })),
+    activeAnnotation,
+  );
   const patternTools = (
     <div
-      className={`pointer-events-auto flex max-w-full flex-wrap gap-1 border border-borderColor bg-bgColor p-1 ${
+      className={`${toolsClass} ${
         allowanceOpen ? '@max-[40rem]:[&>*:not([data-allowance-launcher])]:hidden' : ''
       }`}
       role='toolbar'
@@ -15961,7 +15973,7 @@ function ShirtWorkbench({
     <div
       role='toolbar'
       aria-label='Finishing tools'
-      className='pointer-events-auto flex max-w-full flex-wrap items-center gap-1 border border-borderColor bg-bgColor p-1'
+      className={toolsClass + ' items-center'}
     >
       <ShirtCanvasTool
         label='Pick'
@@ -17877,6 +17889,8 @@ function ShirtWorkbench({
                   type='button'
                   size='xs'
                   variant='underline'
+                  className='min-w-0 max-w-full truncate'
+                  title={`${techCardEntry.cardName} · ${techCardEntry.slotLabel}`}
                   onClick={() =>
                     navigate(
                       `${ROUTES.singleTechCard.replace(':id', String(techCardEntry.techCardId))}?tab=patterns`,
@@ -17886,7 +17900,7 @@ function ShirtWorkbench({
                   {techCardEntry.cardName} · {techCardEntry.slotLabel}
                 </Button>
               ) : (
-                <Text component='h1' size='control' className='font-bold'>
+                <Text component='h1' size='control' className='min-w-0 truncate font-bold'>
                   {designName} · {fixture.projection.sizeToken}
                 </Text>
               )}
@@ -17982,7 +17996,7 @@ function ShirtWorkbench({
               <div
                 role='group'
                 aria-label='Editing workspace'
-                className={'flex shrink-0 gap-1' + touchPanel}
+                className={'col-span-full row-start-2 flex shrink-0 gap-1 @max-[42rem]/studio:[&>button]:flex-1' + touchPanel}
               >
                 <Button
                   type='button'
@@ -20464,7 +20478,7 @@ function ShirtWorkbench({
                       return false;
                     }}
                     directPan={canvasPan}
-                    pieceForeground={(pieceId, unit, layer) => {
+                    pieceForeground={(pieceId, unit, layer, labelBox) => {
                       const fall = layer === 'labels' ? collarFall.overlay(pieceId, unit) : null;
                       const buttons =
                         finishing && layer === 'labels' ? (
@@ -20497,14 +20511,9 @@ function ShirtWorkbench({
                         !gradeLengthsOpen &&
                         !allowanceTool &&
                         !(canShowFoldedDarts && dartPreviews.has(pieceId));
-                      const annotations = layoutPatternPomMarks(
-                        pickingGeometry || dartTool.mode || chestActive || capCanvasActive
-                          ? []
-                          : visiblePomPaths
-                              .get(pieceId)
-                              ?.filter(({ pom }) => showsAnnotation(pom.id)) ?? [],
-                        unit,
-                        activeAnnotation,
+                      const annotations = (pickingGeometry || dartTool.mode || chestActive || capCanvasActive
+                        ? []
+                        : sheetMarks(pieceId, unit, labelBox)
                       ).map(({ pom, points, offset, partIndex }, index) => (
                         <PatternPomMark
                           key={pom.id + ':' + index}
