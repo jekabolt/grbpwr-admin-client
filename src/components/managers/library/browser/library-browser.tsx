@@ -697,6 +697,33 @@ export function LibraryBrowser({
     const el = tiles().find((e) => e.getBoundingClientRect().bottom > top);
     return monthIndex.monthAt(el ? Number(el.dataset.offset) : 0);
   };
+  // The initial jump is clamped to the loaded grid. Once the requested tile
+  // mounts, align it below the toolbar unless the user has moved on.
+  const pendingMonth = useRef<number | null>(null);
+  useEffect(() => {
+    const cancel = () => {
+      pendingMonth.current = null;
+    };
+    if (!scroller || view === 'list' || sort !== 'new') return cancel;
+    const events = ['pointerdown', 'wheel', 'keydown', 'touchmove'] as const;
+    for (const event of events) document.addEventListener(event, cancel, true);
+    return () => {
+      cancel();
+      for (const event of events) document.removeEventListener(event, cancel, true);
+    };
+  }, [filter, sort, scroller, view]);
+  useEffect(() => {
+    const offset = pendingMonth.current;
+    if (offset === null || !scroller) return;
+    if (list.isError) {
+      pendingMonth.current = null;
+      return;
+    }
+    const tile = gridRef.current?.querySelector<HTMLElement>(`[data-offset="${offset}"]`);
+    if (!tile) return;
+    pendingMonth.current = null;
+    scroller.scrollTop += tile.getBoundingClientRect().top - viewTop() - insetTop;
+  }, [items, scroller, viewTop, insetTop, list.isError]);
   const offsetToScrollTop = (offset: number) => {
     const els = tiles();
     if (!els.length || !scroller) return 0;
@@ -2113,6 +2140,7 @@ export function LibraryBrowser({
           offsetToScrollTop={offsetToScrollTop}
           onJump={(year, month) => {
             const off = monthIndex.offsetOf(year, month);
+            pendingMonth.current = off !== null && off >= items.length ? off : null;
             if (off !== null) void list.fetchUntil(off);
           }}
           insetTop={insetTop}
