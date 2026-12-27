@@ -667,6 +667,9 @@ implement this. Feature-local row helpers follow the same rule but are not primi
   plate automatically. Row and inline actions keep their plain background. Keep file slots
   keyboard accessible and preserve their drop targets. Registration and settings share the solid
   square `LogoPicker`.
+- In fitting photo strips use the same dimensions for every photo and the `AddDoor` tile.
+  Use 64 × 80 px for a mouse and 72 × 96 px for touch. Keep the full `Close` target
+  inside the top right of the active tile, clear of its centre and the neighbouring photo.
 - **Badges stay inside their tile.** A warning on a tile fits the tile; it never overflows the
   frame.
 - **The output is visible.** If a block builds something that gets printed or sent to a factory
@@ -701,6 +704,9 @@ A `Pill` is read-only; a `Chip` is interactive.
 - `Chip` rests on `bgColor` with a `borderColor` frame and `labelColor` text. Selection fills
   `textColor`; `error` and `attention` use their semantic tokens. `quiet` removes the frame for
   block and group headers.
+- A removable `Chip` uses the shared `Close` control. Give the label its own focus stop
+  only when it has an action. Keep the 32 px mouse or 44 px touch target inside the frame.
+  Long text truncates before the remove control. Enter and Space remove only that item.
 
 ### Inputs and Selects
 

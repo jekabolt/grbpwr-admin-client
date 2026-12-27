@@ -47,6 +47,7 @@ type DrawingTool = 'pin' | 'label' | 'dim' | 'arc' | 'polygon' | 'ink';
 type ToolSelection = DrawingTool | 'none';
 
 type Gesture = {
+  pin?: HTMLButtonElement | null;
   mediaId: number;
   tool: DrawingTool;
   start: ShapePoint;
@@ -302,6 +303,8 @@ function DrawingShape({
   );
 }
 
+const PHOTO_TILE = 'h-20 w-16 shrink-0 [@media(pointer:coarse)]:h-24 [@media(pointer:coarse)]:w-18';
+
 function PhotoThumbnail({
   media,
   index,
@@ -319,7 +322,7 @@ function PhotoThumbnail({
 }) {
   const url = thumbnailUrl(media);
   return (
-    <div ref={activeRef} className='relative h-15 w-12 shrink-0 md:h-20 md:w-16'>
+    <div ref={activeRef} className={cn('relative', PHOTO_TILE)}>
       <Button
         type='button'
         aria-label={`photo ${index + 1}`}
@@ -357,10 +360,9 @@ function PhotoThumbnail({
       </Button>
       {current && onRemove && (
         <Close
-          size='sm'
           aria-label={`remove photo ${index + 1}`}
           onClick={onRemove}
-          className='absolute right-0 top-0 bg-bgColor'
+          className='absolute right-0 top-0 bg-bgColor bg-clip-content'
         />
       )}
     </div>
@@ -589,13 +591,11 @@ export function PhotoStage() {
   }, []);
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (
-      !currentMediaId ||
-      (event.pointerType === 'mouse' && event.button !== 0) ||
-      (event.target as HTMLElement).closest('button')
-    ) {
-      return;
-    }
+    if (!currentMediaId || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    // A leader, line or curve may start at an existing marker. Capture the drag
+    // on the photo but keep a tap on the marker available for selection.
+    const pin = (event.target as Element).closest('button');
+    if (pin && (readOnly || moving || !tool || tool === 'pin')) return;
     const point = pointFromPointer(event);
     if (!point) return;
 
@@ -626,7 +626,7 @@ export function PhotoStage() {
       return;
     }
     event.currentTarget.setPointerCapture(event.pointerId);
-    setLiveGesture({ mediaId: currentMediaId, tool, start: point, points: [point] });
+    setLiveGesture({ mediaId: currentMediaId, tool, start: point, points: [point], pin });
   };
 
   const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -717,7 +717,12 @@ export function PhotoStage() {
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
-    if (!mark) return;
+    if (!mark) {
+      if (active.pin && point && distance(active.start, point) <= MIN_DRAG_DISTANCE) {
+        active.pin.click();
+      }
+      return;
+    }
     setPendingMark(mark);
     focusComposer();
   };
@@ -936,7 +941,7 @@ export function PhotoStage() {
               showVideos={false}
               saveSelectedMedia={addMedia}
               trigger={
-                <AddDoor shape='tile' className='h-15 w-16 shrink-0 md:h-20'>
+                <AddDoor shape='tile' className={PHOTO_TILE}>
                   photo
                 </AddDoor>
               }
