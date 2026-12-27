@@ -30,9 +30,11 @@ import {
 } from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-operation-navigation-v1';
 import type { PatternImportDxfPhaseECadWorkbenchObjectPieceV1 } from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-object-sidebar-v1';
 import {
+  MIN_SPLIT_TRACK_WIDTH,
   PatternImportDxfPhaseECadWorkbenchSplitShellV1,
   type PatternImportDxfPhaseECadWorkbenchSplitShellPropsV1,
 } from './cad-workbench-split-shell-v1';
+import { WorkbenchDivider } from './workbench-divider';
 
 type Choice<T> = Readonly<{ value: T; label: string; swatchCss?: string; disabled?: boolean }>;
 type Selection<T> = Readonly<{ value: T | null; options: readonly Choice<T>[] }>;
@@ -594,7 +596,9 @@ export function CadWorkbenchStudioRailsV1({
   const toolsRef = useRef<HTMLElement>(null);
   const summaryRef = useRef<HTMLElement>(null);
   const pendingFocus = useRef<Rail | null>(null);
-  const [docked, setDocked] = useState(false);
+  const [rootWidth, setRootWidth] = useState(0);
+  const docked = rootWidth >= DOCK_MIN_WIDTH;
+  const [widths, setWidths] = useState({ tools: 180, summary: 288, assembly: 288 });
   const [dockedOpen, setDockedOpen] = useState({ tools: true, summary: true });
   const [overlay, setOverlay] = useState<Rail | null>(null);
   const [view, setView] = useState<StudioView>('form');
@@ -625,7 +629,7 @@ export function CadWorkbenchStudioRailsV1({
         );
       }
       wasDocked = next;
-      setDocked(next);
+      setRootWidth(root.clientWidth);
       root.style.setProperty('--cad-studio-toolbar-height', `${toolbar.offsetHeight}px`);
     };
     measure();
@@ -680,9 +684,20 @@ export function CadWorkbenchStudioRailsV1({
     if (!open) (compact ? panelTrigger : rail === 'tools' ? toolsTriggerRef : summaryTriggerRef).current?.focus();
   }
 
+  // A wider rail must not push Both into the automatic single-view fallback.
+  // Recompute the limits on a window resize without losing the user's preferred widths.
+  const rightKey = showAssembly && reviewOperations ? 'assembly' : 'summary';
+  const space = docked ? rootWidth - MIN_SPLIT_TRACK_WIDTH : rootWidth - 32;
+  const leftWidth = Math.min(widths.tools, space - (docked && summaryOpen ? 240 : 0));
+  const rightWidth = Math.min(widths[rightKey], space - (docked && toolsOpen ? leftWidth : 0));
+
   function renderRail(rail: Rail, children: ReactNode) {
     const tools = rail === 'tools';
     const isOpen = tools ? toolsOpen : summaryOpen;
+    const resizable = Boolean(workspaceHeader && rootWidth >= 640);
+    const key = tools ? 'tools' : rightKey;
+    const width = tools ? leftWidth : rightWidth;
+    const otherWidth = tools ? (summaryOpen ? rightWidth : 0) : (toolsOpen ? leftWidth : 0);
     const railId = `${id}-${rail}`;
     return (
       <aside
@@ -692,8 +707,10 @@ export function CadWorkbenchStudioRailsV1({
         aria-labelledby={`${railId}-title`}
         tabIndex={-1}
         data-cad-studio-rail={rail}
+        style={resizable ? { width } : undefined}
         className={cn(
           'min-h-0 shrink-0 bg-bgColor',
+          docked && 'relative',
           tools
             ? cn('left-0 border-r border-borderColor', workspaceHeader ? 'w-45' : 'w-56')
             : cn('right-0 border-l border-borderColor', workspaceHeader ? 'w-72' : 'w-64'),
@@ -728,6 +745,18 @@ export function CadWorkbenchStudioRailsV1({
               )}
             </header>
             {children}
+            {resizable && (
+              <WorkbenchDivider
+                label={'Resize ' + (key === 'assembly' ? 'Assembly Order' : RAIL_LABEL[rail])}
+                className={cn('absolute inset-y-0 h-full', tools ? '-right-px' : '-left-px')}
+                reverse={!tools}
+                min={tools ? 180 : 240}
+                max={space - (docked ? otherWidth : 0)}
+                value={width}
+                onResize={(next) => setWidths((previous) => ({ ...previous, [key]: Math.round(next) }))}
+                onCollapseMin={() => changeRail(rail, false)}
+              />
+            )}
           </div>
         )}
       </aside>

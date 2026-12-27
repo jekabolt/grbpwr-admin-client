@@ -505,6 +505,12 @@ const { outputFiles } = await build({
         </fieldset>:
         mode==='columns'||mode==='artifacts'?<Paging mode={mode}/>:
         mode==='months'?<MonthList/>:
+        mode==='docked-pack'?<div style={{height:700}}>
+          <Shell compactFittingLayout workspaceControlsAtBottom fixedWorkspaceControls defaultViewMode="desktop-only"
+            desktop={<div>Pattern canvas</div>} mannequin={null} operationsPanel={null}
+            dockWorkspaceOverlay resizableWorkspaceOverlay workspaceOverlay={<div>Measurements</div>}
+            onCloseWorkspaceOverlay={()=>window.packClosed=true}/>
+        </div>:
         mode==='pattern-options'?<div style={{height:700}}><Shell compactFittingLayout workspaceControlsAtBottom fixedWorkspaceControls defaultViewMode='desktop-only' desktop={<div>Pattern canvas</div>} mannequin={<div>Preview stage</div>} operationsPanel={<div>Steps</div>}/></div>:
         mode==='note'?<NoteCase/>:
         mode==='ranges'?<div className='grid gap-1 p-stack' data-ranges="">
@@ -924,6 +930,27 @@ for (const engine of [webkit, chromium]) {
         assert.ok(await trade.evaluateAll((tags) =>
           tags.every((tag) => tag.offsetHeight === tags[0].offsetHeight && getComputedStyle(tag).borderRadius === '0px'),
         ));
+        if (width >= 1200) {
+          await p.evaluate(() => window.show('docked-pack'));
+          const pack = p.getByRole('separator', { name: 'Resize Tech Pack panel' });
+          await pack.waitFor();
+          const box = await pack.boundingBox();
+          const x = box.x + box.width / 2;
+          const y = box.y + box.height / 2;
+          if (hasTouch) {
+            assert.ok(await pack.evaluate((n) => {
+              const r = n.getBoundingClientRect();
+              return [-21, 21].every((dx) =>
+                n.contains(document.elementFromPoint(r.x + r.width / 2 + dx, r.y + r.height / 2)),
+              );
+            }));
+          }
+          await p.mouse.move(x, y);
+          await p.mouse.down();
+          await p.mouse.move(width - 100, y, { steps: 6 });
+          await p.mouse.up();
+          assert.equal(await p.evaluate(() => window.packClosed), true);
+        }
         await p.evaluate(() => window.show('rails'));
         await p.locator('[data-cad-studio-rails]').waitFor();
         const studioHeader = p.locator('header[aria-label="Workbench document"]');
@@ -996,6 +1023,36 @@ for (const engine of [webkit, chromium]) {
           }),
         );
         assert.deepEqual(missed, []);
+        if (width >= 1200) {
+          const divider = p.getByRole('separator', { name: 'Resize Design tools' });
+          const bounds = await divider.boundingBox();
+          const x = bounds.x + bounds.width / 2;
+          const y = bounds.y + bounds.height / 2;
+          if (hasTouch) {
+            assert.ok(await divider.evaluate((n) => {
+              const r = n.getBoundingClientRect();
+              return [-21, 21].every((dx) =>
+                n.contains(document.elementFromPoint(r.x + dx, r.y + r.height / 2)),
+              );
+            }));
+          }
+          await p.mouse.move(x, y);
+          await p.mouse.down();
+          await p.mouse.move(x + 60, y, { steps: 4 });
+          await p.mouse.up();
+          assert.equal(await divider.getAttribute('aria-valuenow'), '240');
+          await divider.press('ArrowLeft');
+          assert.equal(await divider.getAttribute('aria-valuenow'), '216');
+          await p.mouse.move(x + 36, y);
+          await p.mouse.down();
+          await p.mouse.move(x - 85, y, { steps: 5 });
+          await p.mouse.up();
+          await divider.waitFor({ state: 'hidden' });
+          await activate(studioHeader.getByRole('button', { name: 'Design tools' }));
+          await divider.waitFor();
+          assert.equal(await divider.getAttribute('aria-valuenow'), '216');
+          await divider.press('Home');
+        }
       }
       const patterns = p.getByRole('list', { name: 'Patterns' });
       const panels = p.getByRole('button', { name: 'Pattern tools and panels' });
