@@ -1,5 +1,5 @@
 import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
-import { useState, type ComponentProps, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { ConfirmationModal } from 'ui';
 import type { LibraryItem, LibraryKind, LibraryRef, LibrarySourceKey, RefKey } from '../api/types';
 import { LibraryBrowser } from '../browser/library-browser';
@@ -10,6 +10,7 @@ export type LibraryPickerProps = Pick<
   | 'trigger'
   | 'triggerRef'
   | 'onCloseAutoFocus'
+  | 'onEscapeKeyDown'
   | 'headerActions'
   | 'dock'
   | 'hideCancel'
@@ -96,6 +97,21 @@ export function LibraryPicker({
 }: LibraryPickerProps) {
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const phone = useMediaQuery(PHONE_QUERY);
+  const reviewing = !!review;
+  const gridScroll = useRef(0);
+  useLayoutEffect(() => {
+    if (!scrollEl) return;
+    if (reviewing) {
+      scrollEl.scrollTop = 0;
+      return;
+    }
+    scrollEl.scrollTop = gridScroll.current;
+    const rememberScroll = () => {
+      gridScroll.current = scrollEl.scrollTop;
+    };
+    scrollEl.addEventListener('scroll', rememberScroll);
+    return () => scrollEl.removeEventListener('scroll', rememberScroll);
+  }, [scrollEl, reviewing]);
 
   return (
     <ConfirmationModal

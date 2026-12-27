@@ -310,6 +310,11 @@ const { outputFiles } = await build({
           ))}
           <Select name="custom-size" placeholder="custom size" items={[{value:'S',label:'S'}]}/>
         </div>:
+        mode.startsWith('attachments-mixed')?<FilePicker key={mode} selected={Array.from({length:64},(_,i)=>i+1)}
+          fileName={id=>'Ш'.repeat(100)+'-'+id+'.dxf'} mediaIds={[90,91,92,93]}
+          mediaName={id=>'Image-'+id} folderIds={[330]}
+          onDone={ids=>window.files=ids} onDoneMedia={ids=>window.media=ids}
+          onDoneFolders={ids=>window.folders=ids} onClose={()=>window.show('stack')}/>:
         mode==='attachments'?<FilePicker selected={Array.from({length:65},(_,i)=>i+1)}
           fileName={id=>'Ш'.repeat(100)+'-'+id+'.dxf'} mediaIds={[90,91,92,93]}
           onDone={ids=>window.files=ids} onDoneMedia={ids=>window.media=ids} onClose={noop}/>:
@@ -1151,7 +1156,7 @@ for (const engine of [webkit, chromium]) {
         await p.getByRole('button', { name: 'Move pin', exact: true }).waitFor();
         assert.ok(await p.evaluate(() => !window.pendingMark));
       }
-      if (width === 1032 || width === 375) {
+      if ([1032, 375, 320].includes(width)) {
         await p.evaluate(() => window.show('attachments'));
         const review = p.getByRole('button', { name: 'review selected (69)', exact: true });
         await activate(review);
@@ -1181,6 +1186,44 @@ for (const engine of [webkit, chromium]) {
           Array.from({ length: 64 }, (_, i) => i + 1),
         );
         assert.deepEqual(await p.evaluate(() => window.media), [90, 91, 92, 93]);
+        await p.evaluate(() => window.show('attachments-mixed'));
+        await activate(review);
+        const searchSelected = p.getByLabel('search selected attachments');
+        const clearSelected = p.getByRole('button', { name: 'clear selection (69)' });
+        await searchSelected.fill('ш-61.DXF');
+        assert.equal(await remove.count(), 1);
+        assert.equal(await clearSelected.count(), 0);
+        await searchSelected.fill('image-92');
+        assert.equal(await remove.count(), 1);
+        await searchSelected.fill('330');
+        assert.equal(await remove.count(), 1);
+        await searchSelected.fill('nothing-selected-like-this');
+        await p.getByText('No matching attachments.').waitFor();
+        await p.keyboard.press('Escape');
+        await clearSelected.waitFor();
+        assert.equal(await remove.count(), 69);
+        await activate(clearSelected);
+        const detach = p.getByRole('button', { name: 'detach all', exact: true });
+        await detach.waitFor();
+        assert.equal(await remove.count(), 0);
+        await activate(p.getByRole('button', { name: 'undo', exact: true }));
+        assert.equal(await remove.count(), 69);
+        await activate(clearSelected);
+        await activate(p.getByRole('button', { name: 'cancel', exact: true }));
+        await dialog.waitFor({ state: 'hidden' });
+        assert.deepEqual(
+          await p.evaluate(() => [window.files.length, window.media.length, window.folders]),
+          [64, 4, undefined],
+        );
+        await p.evaluate(() => window.show('attachments-mixed-reopen'));
+        await activate(review);
+        await activate(clearSelected);
+        await activate(detach);
+        assert.deepEqual(await p.evaluate(() => [window.files, window.media, window.folders]), [
+          [],
+          [],
+          [],
+        ]);
       }
       await p.evaluate(() => window.show('library-path'));
       const pathRoot = p.locator('[data-library-path]');
