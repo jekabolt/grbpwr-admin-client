@@ -226,16 +226,18 @@ const { outputFiles } = await build({
         label,pieceId:String(i),focusable:i!==4,statusLabel:i===3?'Status'.repeat(8):'×1'
       }));
       const empty={options:[],value:null};
+      const compact=innerWidth<768;
       return <CadWorkbenchStudioRailsV1 reviewOperations={<span/>} workspaceHeader={{
-          left:<><h1 className="min-w-0 truncate">{'Shirt '.repeat(60)}</h1>
-            <PlacementActions part="file" file={[]}/>
-            <div className="col-span-full row-start-2 flex shrink-0 gap-1 @max-[42rem]/studio:[&>button]:flex-1">
-              <Button size="xs">Pattern Making</Button><Button size="xs">Finishing</Button>
-            </div></>,
+          compact,mode:'Pattern',
+          left:<>{!compact&&<h1 className="min-w-0 truncate">{'Shirt '.repeat(60)}</h1>}
+            <PlacementActions part="file" file={[]}/></>,
+          modes:<div className="flex shrink-0 gap-1" role="group">
+            <Button variant="main" size="xs">Pattern Making</Button><Button variant="secondary" size="xs">Finishing</Button>
+          </div>,
           center:<PlacementActions part="history" undo={noop} redo={noop} file={[]}/>,
           right:<Button size="xs" variant="secondary">Export</Button>,
         }}
-        hideMannequinControls reviewOnly shellProps={{desktop:null,mannequin:null,operationsPanel:null}}
+        hideMannequinControls reviewOnly shellProps={{desktop:null,mannequin:null,operationsPanel:null,workspaceControlsAtBottom:true,fixedWorkspaceControls:true,rulerInCanvasTools:true}}
         data={{designName:'Shirt',form:{pieces,selectedPieceKeys,mannequin:empty,mannequinVisible:false},specs:{size:empty,operations:null},seams:[]}}
         actions={{onSelectPiece:(key,{toggle})=>update(prev=>!toggle?[key]:prev.includes(key)?prev.filter(k=>k!==key):[...prev,key])}}/>;
     }
@@ -741,6 +743,7 @@ for (const engine of [webkit, chromium]) {
       );
       await p.goto('https://workspace.test/');
       await p.addStyleTag({ content: css });
+      await p.addStyleTag({ path: 'src/components/managers/lekalo/canvas-seam-style.css' });
       for (const file of ['site', 'public-pages'])
         await p.addStyleTag({ path: 'src/components/public-site/' + file + '.css' });
       await p.addScriptTag({ content: outputFiles[0].text });
@@ -924,6 +927,27 @@ for (const engine of [webkit, chromium]) {
         await p.locator('[data-cad-studio-rails]').waitFor();
         const studioHeader = p.locator('header[aria-label="Workbench document"]');
         await studioHeader.waitFor({ timeout: 3500 });
+        if (width < 768) {
+          const viewMenu = studioHeader.getByRole('button', { name: 'View and size' });
+          await viewMenu.waitFor();
+          assert.equal(await p.locator('[data-fixed-workspace-controls],[data-cad-layout-menu]').count(), 0);
+          const commands = await studioHeader.locator('button').evaluateAll((buttons) =>
+            buttons.map((b) => {
+              const r = b.getBoundingClientRect();
+              return [r.y, r.height, b.scrollWidth <= b.clientWidth + 1];
+            }),
+          );
+          assert.equal(commands.length, 5);
+          assert.equal(new Set(commands.map(([y]) => y)).size, 1, JSON.stringify(commands));
+          assert.ok(commands.every(([,height,fits]) => height === 36 && fits), JSON.stringify(commands));
+          await activate(viewMenu);
+          const views = p.getByRole('group', { name: 'Workspace view' });
+          await views.waitFor();
+          assert.equal(await views.getByRole('button', {name:'Both'}).count(), 0);
+          await activate(views.getByRole('button', {name:'Fitting'}));
+          await views.waitFor({state:'hidden'});
+          assert.equal((await viewMenu.innerText()).trim(),'3D');
+        }
         const missed = await studioHeader.locator('button').evaluateAll((buttons) =>
           buttons.flatMap((button) => {
             const b = button.getBoundingClientRect();
@@ -935,6 +959,8 @@ for (const engine of [webkit, chromium]) {
         assert.deepEqual(missed, []);
       }
       const patterns = p.getByRole('list', { name: 'Patterns' });
+      const panels = p.getByRole('button', { name: 'Pattern tools and panels' });
+      if (width < 768) await activate(panels);
       if (width < 1200) await activate(p.getByRole('button', { name: 'Design tools', exact: true }));
       await patterns.waitFor();
       const checks = patterns.getByRole('checkbox');

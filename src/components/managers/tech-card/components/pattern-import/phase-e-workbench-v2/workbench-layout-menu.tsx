@@ -65,6 +65,40 @@ const views = [
   ['mannequin-only', 'Mannequin'],
 ] as const;
 
+export function WorkbenchRulerUnits({
+  unit,
+  setUnit,
+  inline = false,
+}: NonNullable<LayoutMenuProps['ruler']> & { inline?: boolean }) {
+  return (
+    <>
+      {!inline && (
+        <Text component='p' size='micro' variant='label' className='mb-1 uppercase'>
+          Ruler unit
+        </Text>
+      )}
+      <div
+        role='group'
+        aria-label={inline ? 'Measure units' : 'Ruler unit'}
+        className='grid grid-cols-3 gap-1'
+      >
+        {(['mm', 'cm', 'in'] as const).map((value) => (
+          <Button
+            type='button'
+            size={inline ? 'xs' : 'sm'}
+            key={value}
+            variant={unit === value ? 'main' : 'secondary'}
+            aria-pressed={unit === value}
+            onClick={() => setUnit(value)}
+          >
+            {value}
+          </Button>
+        ))}
+      </div>
+    </>
+  );
+}
+
 export function WorkbenchLayoutMenu({
   editingLocked,
   canSplit,
@@ -136,25 +170,7 @@ export function WorkbenchLayoutMenu({
       }
     >
       {ruler ? (
-        <>
-          <Text component='p' size='micro' variant='label' className='mb-1 uppercase'>
-            Ruler unit
-          </Text>
-          <div role='group' aria-label='Ruler unit' className='grid grid-cols-3 gap-1'>
-            {(['mm', 'cm', 'in'] as const).map((unit) => (
-              <Button
-                type='button'
-                size='sm'
-                key={unit}
-                variant={ruler.unit === unit ? 'main' : 'secondary'}
-                aria-pressed={ruler.unit === unit}
-                onClick={() => ruler.setUnit(unit)}
-              >
-                {unit}
-              </Button>
-            ))}
-          </div>
-        </>
+        <WorkbenchRulerUnits {...ruler} />
       ) : (
         <>
           <Text component='p' size='micro' variant='label' className='mb-1 uppercase'>

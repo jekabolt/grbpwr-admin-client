@@ -1,4 +1,5 @@
-import { formatPatternImportDxfPhaseEMeasurementValueV1 as formatLength, type PatternImportDxfPhaseEMeasurementUnitV1 as MeasurementUnit } from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/measurement-units-v1';
+import { WorkbenchRulerUnits } from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/workbench-layout-menu';
+import { patternImportDxfPhaseEMillimetresPerUnitV1 as millimetresPerUnit, formatPatternImportDxfPhaseEMeasurementValueV1 as formatLength, type PatternImportDxfPhaseEMeasurementUnitV1 as MeasurementUnit } from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/measurement-units-v1';
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type PointerEvent } from 'react';
 import { CheckboxCommon, Select, Button, Input, Text } from 'ui';
 import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
@@ -144,7 +145,7 @@ export function useCanvasMeasure(
   useEffect(() => {
     if (namingPom) pomName.current?.focus({ preventScroll: true });
   }, [namingPom]);
-  const format = (mm: number) => Number((mm / (unit === 'cm' ? 10 : 25.4)).toFixed(2)) + ' ' + unit;
+  const format = (mm: number) => Number((mm / millimetresPerUnit(unit)).toFixed(2)) + ' ' + unit;
 
   function reset() {
     setFreePoint(false);
@@ -549,14 +550,7 @@ export function useCanvasMeasure(
       {points.length >= 2 ? 'Save as POM' : 'Point of Measure'}
     </Button>
     {!!points.length && <Button type='button' size='xs' variant='underline' onClick={clear}>Clear</Button>}
-    <div role='group' aria-label='Measure units' className='flex gap-1'>
-      {(['cm', 'in'] as const).map((value) => (
-        <Button key={value} type='button' size='xs' variant={unit === value ? 'main' : 'secondary'}
-          aria-pressed={unit === value} onClick={() => { setUnit(value); setCopyState(''); }}>
-          {value}
-        </Button>
-      ))}
-    </div>
+    <WorkbenchRulerUnits inline unit={unit} setUnit={(value) => { setUnit(value); setCopyState(''); }} />
     {copyState && <span role='status'>{copyState}</span>}
     {spans.length > 1 && (
       <ol aria-label='Measured stretches' className='m-0 flex basis-full list-none flex-wrap gap-2 border-t border-hairline pt-1'>

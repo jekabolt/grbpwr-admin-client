@@ -164,7 +164,7 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
           'h-full px-2.5 print:pt-0',
           team && pathname === ROUTES.me
             ? 'pt-18 lg:pt-20'
-            : '[--shell-offset:6.5rem] pt-(--shell-offset)',
+            : '[--shell-offset:4rem] lg:[@media(min-height:30rem)]:[--shell-offset:6.5rem] pt-(--shell-offset)',
         )}
       >
         {gate === 'missing' ? (

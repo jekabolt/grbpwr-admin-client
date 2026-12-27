@@ -26,6 +26,7 @@ import { makeShirtTechPack, techPackSections, type TechPackSection } from './exp
 import { shirtExportChecks, shirtProjectImageChecks, type ShirtExportCheck, type ShirtExportOutput, type ShirtExportTarget } from './export-readiness';
 
 export type ShirtExportMenuProps = Readonly<{
+  inFileMenu?: boolean;
   fixture: ShirtFixture;
   /** Supply the exact bytes that were accepted by prepareLekaloShirtFixture. */
   source?: ShirtDxfSource;
@@ -59,6 +60,7 @@ type ExportTab = (typeof EXPORT_TABS)[number]['value'];
 const views = ['front', 'back', 'left', 'right'] as const;
 
 export function ShirtExportMenu({
+  inFileMenu,
   fixture,
   source,
   project,
@@ -277,14 +279,14 @@ export function ShirtExportMenu({
       triggerProps={{
         type: 'button',
         className: buttonVariants({
-          variant: 'secondary',
+          variant: inFileMenu ? 'underline' : 'secondary',
           size: 'xs',
-          className: 'inline-flex min-h-6 items-center gap-1.5',
+          className: inFileMenu ? 'min-h-11 text-left' : 'inline-flex min-h-6 items-center gap-1.5',
         }),
       }}
       openElement={
         <>
-          <DownloadIcon width={12} height={12} aria-hidden />
+          {!inFileMenu && <DownloadIcon width={12} height={12} aria-hidden />}
           Export
         </>
       }

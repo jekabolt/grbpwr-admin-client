@@ -12,7 +12,8 @@ import {
   CheckboxCommon,
   Close,
   GroupLabel,
-  LayersIcon,
+  GenericPopover,
+  ChevronDownIcon,
   Pill,
   Row,
   Select,
@@ -89,7 +90,14 @@ export type CadWorkbenchStudioRailsPropsV1 = Readonly<{
     'compactFittingLayout' | 'objectSidebar'
   >;
   className?: string;
-  workspaceHeader?: Readonly<{ left: ReactNode; center: ReactNode; right: ReactNode }>;
+  workspaceHeader?: Readonly<{
+    left: ReactNode;
+    center: ReactNode;
+    right: ReactNode;
+    compact?: boolean;
+    mode?: string;
+    modes?: ReactNode;
+  }>;
   formTools?: ReactNode;
   specsTools?: ReactNode;
   selectedSummary?: ReactNode;
@@ -593,6 +601,10 @@ export function CadWorkbenchStudioRailsV1({
   const requestedLibrary = useRef<typeof libraryRequest>(undefined);
   const focusedLibrary = useRef<typeof libraryRequest>(undefined);
   const [showAssembly, setShowAssembly] = useState(false);
+  const compact = Boolean(workspaceHeader?.compact);
+  const [panelsOpen, setPanelsOpen] = useState(false);
+  const panelTrigger = useRef<HTMLButtonElement>(null);
+  const [viewSlot, setViewSlot] = useState<HTMLDivElement | null>(null);
   const globalHeaderRef = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {
@@ -665,7 +677,7 @@ export function CadWorkbenchStudioRailsV1({
     pendingFocus.current = open ? rail : null;
     if (docked) setDockedOpen((current) => ({ ...current, [rail]: open }));
     else setOverlay(open ? rail : null);
-    if (!open) (rail === 'tools' ? toolsTriggerRef : summaryTriggerRef).current?.focus();
+    if (!open) (compact ? panelTrigger : rail === 'tools' ? toolsTriggerRef : summaryTriggerRef).current?.focus();
   }
 
   function renderRail(rail: Rail, children: ReactNode) {
@@ -725,7 +737,7 @@ export function CadWorkbenchStudioRailsV1({
   const writeActions: CadWorkbenchStudioRailsActionsV1 = workspace.editingLocked ? {} : actions;
 
   const railToggles = (
-    <div className='flex items-center gap-1 @max-[42rem]/studio:mr-auto @max-[42rem]/studio:max-w-[calc(100%-5.5rem)]'>
+    <div className={compact ? 'grid gap-1' : 'flex items-center gap-1'}>
       <Button
         ref={toolsTriggerRef}
         variant={toolsOpen ? 'main' : 'secondary'}
@@ -752,7 +764,7 @@ export function CadWorkbenchStudioRailsV1({
           changeRail('summary', showAssembly || !summaryOpen);
         }}
       >
-        {reviewOnly ? <LayersIcon width={14} height={14} aria-hidden /> : 'Design Summary'}
+        {reviewOnly && !compact ? 'Summary' : 'Design Summary'}
       </Button>
       {reviewOperations && (
         <Button
@@ -786,16 +798,69 @@ export function CadWorkbenchStudioRailsV1({
         <header
           ref={globalHeaderRef}
           aria-label='Workbench document'
-          className='relative z-20 grid min-h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_auto] grid-flow-row-dense items-center gap-1 border-b border-borderColor bg-bgColor px-2 py-1 @min-[42rem]/studio:grid-cols-[1fr_auto_1fr] @min-[42rem]/studio:gap-2'
+          data-cad-document-bar=''
+          className={cn(
+            'relative z-20 flex shrink-0 items-center gap-1 border-b border-borderColor bg-bgColor py-1',
+            compact
+              ? 'ui-command-strip justify-center px-1 [&_button]:px-1 [&>h1]:mr-auto [&>h1]:pl-1'
+              : 'min-h-14 flex-wrap justify-between gap-2 px-2',
+          )}
         >
-          <div className='contents min-w-0 flex-wrap items-center gap-2 @min-[42rem]/studio:flex'>
-            {workspaceHeader.left}
-          </div>
-          {workspaceHeader.center}
-          <div className='col-span-full flex min-w-0 flex-wrap items-center justify-end gap-1 @min-[42rem]/studio:col-auto @min-[42rem]/studio:gap-2 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11'>
-            {railToggles}
-            {workspaceHeader.right}
-          </div>
+          {compact ? (
+            <>
+              {workspaceHeader.left}
+              <GenericPopover
+                noTail
+                open={panelsOpen}
+                onOpenChange={setPanelsOpen}
+                className='w-72 max-w-[calc(100vw-1rem)]'
+                triggerRef={panelTrigger}
+                triggerProps={{ asChild: true }}
+                contentProps={{
+                  'aria-label': 'Editing modes and panels',
+                  sideOffset: 4,
+                  onCloseAutoFocus: (event) => {
+                    if (overlay) event.preventDefault();
+                  },
+                }}
+                openElement={
+                  <Button
+                    size='xs'
+                    variant={panelsOpen || overlay ? 'main' : 'secondary'}
+                    className='flex items-center justify-center gap-1'
+                    aria-label={workspaceHeader.mode + ' tools and panels'}
+                  >
+                    {workspaceHeader.mode}
+                    <ChevronDownIcon aria-hidden className='size-3' />
+                  </Button>
+                }
+              >
+                <div
+                  className='grid gap-2 [&_button]:min-h-11 [&_[role=group]>button]:flex-1'
+                  onClick={(event) => {
+                    if (event.target instanceof Element && event.target.closest('button')) setPanelsOpen(false);
+                  }}
+                >
+                  {workspaceHeader.modes}
+                  {railToggles}
+                </div>
+              </GenericPopover>
+              <div ref={setViewSlot} />
+              {workspaceHeader.center}
+            </>
+          ) : (
+            <>
+              <div className='flex min-w-0 flex-wrap items-center gap-2'>
+                {workspaceHeader.left}
+                {workspaceHeader.modes}
+              </div>
+              {workspaceHeader.center}
+              <div className='flex min-w-0 flex-wrap items-center justify-end gap-2 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11'>
+                {railToggles}
+                {workspaceHeader.right}
+              </div>
+            </>
+          )}
         </header>
       )}
       <div className='flex min-h-0 min-w-0 flex-1 overflow-hidden'>
@@ -862,6 +927,7 @@ export function CadWorkbenchStudioRailsV1({
         >
           <PatternImportDxfPhaseECadWorkbenchSplitShellV1
             {...workspace}
+            viewSlot={compact ? viewSlot : null}
             operationsPanel={reviewOperations ? null : workspace.operationsPanel}
             compactFittingLayout
             fittingTools={
