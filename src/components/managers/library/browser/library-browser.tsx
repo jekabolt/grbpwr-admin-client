@@ -1553,7 +1553,7 @@ export function LibraryBrowser({
         onChange={setFilter}
         facets={facets}
         items={items}
-        showAccess={false}
+        showAccess={showAccess}
         showTags={showTags}
         sort={sort}
         onSort={setSort}

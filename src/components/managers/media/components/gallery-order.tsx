@@ -192,7 +192,7 @@ export function useReorder(onMove: (from: number, to: number) => void): ReorderA
 }
 
 const ICON_BUTTON =
-  'flex size-4 shrink-0 items-center justify-center text-micro leading-none text-labelColor hover:text-textColor disabled:text-borderColor disabled:hover:text-borderColor';
+  'flex min-h-8 flex-1 items-center justify-center text-micro leading-none text-labelColor hover:text-textColor disabled:text-borderColor disabled:hover:text-borderColor';
 
 /**
  * Подвал плитки: ручка, номер, стрелки, форма кадра и удаление.
@@ -209,6 +209,7 @@ export function TileFooter({
   reorder,
   onMove,
   onRemove,
+  disabled,
   unit = 'frame',
   removeTitle = 'remove from the form; the file itself stays in the library',
 }: {
@@ -216,69 +217,86 @@ export function TileFooter({
   count: number;
   width?: number;
   height?: number;
-  /** Нет — порядок в этой галерее не меняется (ручка и стрелки не рисуются). */
+  /** Optional drag handle. onMove also supports keyboard and touch without drag. */
   reorder?: ReorderApi;
   onMove?: (from: number, to: number) => void;
   onRemove?: () => void;
   /** Как галерея зовёт свою единицу: «кадр», «эскиз». Уходит в подписи для чтения с экрана. */
   unit?: string;
+  disabled?: boolean;
   removeTitle?: string;
 }) {
   const ratio = calculateAspectRatio(width, height);
+  const movable = onMove && count > 1;
   return (
-    <div className='flex items-center gap-1 border-t border-hairline px-1 py-0.5'>
-      {reorder && onMove && count > 1 && (
-        <span
-          {...reorder.handleProps(index)}
-          aria-hidden='true'
-          title='drag to reorder'
-          className='flex size-4 shrink-0 cursor-grab items-center justify-center text-micro leading-none text-labelColor active:cursor-grabbing'
+    <div className='flex flex-wrap items-center gap-x-1 border-t border-hairline'>
+      <div
+        className={cn(
+          'flex min-w-0 max-w-full items-center gap-1',
+          (reorder || onRemove || !movable) && 'flex-auto',
+        )}
+      >
+        {reorder && movable && (
+          <span
+            {...(disabled ? {} : reorder.handleProps(index))}
+            aria-hidden='true'
+            title='drag to reorder'
+            className='ui-hit flex size-8 shrink-0 cursor-grab select-none items-center justify-center text-micro leading-none text-labelColor active:cursor-grabbing'
+          >
+            ⠿
+          </span>
+        )}
+        <Text
+          size='nano'
+          variant='label'
+          component='span'
+          className={cn('shrink-0 tabular-nums', !reorder && 'pl-1')}
         >
-          ⠿
-        </span>
-      )}
-      <Text size='nano' variant='label' component='span' className='shrink-0 tabular-nums'>
-        {index + 1}
-      </Text>
-      {reorder && onMove && count > 1 && (
-        <>
+          {index + 1}
+        </Text>
+        {width && height ? (
+          <span className='ml-auto flex min-w-0 items-center gap-1 overflow-hidden text-labelColor'>
+            <RatioGlyph width={width} height={height} size={10} />
+            {isKnownAspectRatio(ratio) && (
+              <Text size='nano' variant='label' component='span' className='truncate tabular-nums'>
+                {ratio}
+              </Text>
+            )}
+          </span>
+        ) : null}
+        {onRemove && (
+          <Close
+            aria-label={`remove ${unit} ${index + 1}`}
+            disabled={disabled}
+            title={removeTitle}
+            className='ml-auto'
+            onClick={onRemove}
+          />
+        )}
+      </div>
+      {movable && (
+        <div className='flex grow'>
           <Button
-            type='button'
+            variant='surface'
             aria-label={`move ${unit} ${index + 1} earlier`}
             title='earlier in the display order'
-            disabled={index === 0}
+            disabled={disabled || index === 0}
             onClick={() => onMove(index, index - 1)}
             className={ICON_BUTTON}
           >
             ←
           </Button>
           <Button
-            type='button'
+            variant='surface'
             aria-label={`move ${unit} ${index + 1} later`}
             title='later in the display order'
-            disabled={index === count - 1}
+            disabled={disabled || index === count - 1}
             onClick={() => onMove(index, index + 1)}
             className={ICON_BUTTON}
           >
             →
           </Button>
-        </>
-      )}
-      <span className='ml-auto flex min-w-0 items-center gap-1 text-labelColor'>
-        <RatioGlyph width={width} height={height} size={10} />
-        {isKnownAspectRatio(ratio) && (
-          <Text size='nano' variant='label' component='span' className='tabular-nums'>
-            {ratio}
-          </Text>
-        )}
-      </span>
-      {onRemove && (
-        <Close
-          size='sm'
-          aria-label={`remove ${unit} ${index + 1}`}
-          title={removeTitle}
-          onClick={onRemove}
-        />
+        </div>
       )}
     </div>
   );

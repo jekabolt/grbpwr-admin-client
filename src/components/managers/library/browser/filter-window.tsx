@@ -39,7 +39,7 @@ const SECTION_NAME: Record<SectionKey, string> = {
 /** Row geometry per surface. `lead` puts a sub-heading's text where the value labels start. */
 const GEO = {
   desk: {
-    row: 'h-7 px-3 [@media(pointer:coarse)]:h-11',
+    row: 'h-8 px-3 [@media(pointer:coarse)]:h-11',
     lead: 'pl-6.5',
     grp: 'h-10 pt-3',
     search: 'h-8 pl-12.5 pr-3 [@media(pointer:coarse)]:h-11',
@@ -474,7 +474,7 @@ export function FilterWindow({
         variant='default'
         disabled={!anySet}
         onClick={() => onChange({ ...clearWindow(filter), topicIds: [] })}
-        className='text-control text-labelColor disabled:text-borderColor disabled:opacity-100 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11'
+        className='ui-hit min-h-8 text-control text-labelColor disabled:text-borderColor disabled:opacity-100'
       >
         clear
       </Button>

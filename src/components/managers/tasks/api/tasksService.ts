@@ -172,7 +172,7 @@ function mapTemplate(t: wire_TaskTemplate | undefined): TaskTemplate {
 
 // ---------------------------------------------------------------------------
 // Media cache — the form's attachment picker needs thumbnails for media_ids it
-// just added (before a re-fetch), and MediaAttachments resolves ids → thumbs.
+// just added (before a re-fetch), and orderedMedia resolves ids → thumbs.
 // Seeded from every server read (Task.media) and from picks in the picker.
 // ---------------------------------------------------------------------------
 const mediaCache = new Map<number, TaskMedia>();
@@ -180,11 +180,8 @@ const mediaCache = new Map<number, TaskMedia>();
 export function rememberMedia(items: TaskMedia[]) {
   for (const m of items) if (m.id) mediaCache.set(m.id, m);
 }
-export function resolveMedia(ids: number[]): TaskMedia[] {
-  return ids.map((id) => mediaCache.get(id)).filter((m): m is TaskMedia => Boolean(m));
-}
 /**
- * То же самое, но БЕЗ отсева нерезолвленных: неизвестный id остаётся на своём месте, с одним лишь
+ * Порядок вложений сохраняется даже без миниатюры, неизвестный id остаётся на своём месте, с одним лишь
  * номером. Нужно везде, где важна ПОЗИЦИЯ вложения в карточке — ссылки в тексте (`task-text.tsx`)
  * называют вложение его номером, и выпавшая из середины строка сдвинула бы все номера за ней.
  */

@@ -277,7 +277,7 @@ const { outputFiles } = await build({
       return <TaskSearchField value={query} onChange={setQuery} onClear={()=>setQuery('')}/>;
     }
     import {RelatedTasks} from 'components/managers/tasks/components/related-tasks';
-    import {MediaAttachments} from 'components/managers/tasks/components/media-attachments';
+    import {moveItem} from 'components/managers/media/components/gallery-order';
     import {Chip, VoiceRecorder} from 'ui';
     function Dictation({align}) {
       const [phase,setPhase] = useState('idle');
@@ -539,13 +539,13 @@ const { outputFiles } = await build({
         </div>:mode==='task-controls'?<div>
           <TaskSearch/>
           <RelatedTasks techCardId={7}/>
-          <MediaAttachments hideSlot value={[101,102,103]} onChange={v=>window.reordered=v}/>
+          <AttachmentTiles taskId={3} media={[101,102,103].map(id=>({id}))} files={[]} annotations={[]}
+            onOpenMedia={()=>{}} onMoveMedia={(from,to)=>window.reordered=moveItem([101,102,103],from,to)}/>
           <Chip onClick={noop}>filter</Chip>
           <p>Copy this description</p>
           <Input aria-label="editable" defaultValue="editable"/>
           <Textarea aria-label="comment" rows={3} autoGrow={false} defaultValue="Copy this comment"/>
           <label>Apply to size<CheckboxCommon onChange={next=>window.changed=next}/></label>
-          <Button variant="surface" className="absolute left-0 top-[700px] size-11" aria-label="place marker">+</Button>
           <Select native aria-label="native size"><option>S</option><option>M</option></Select>
           {[undefined, 'sm', 'lg'].map(size => (
             <div key={size || 'default'} data-command-pair="" className="flex gap-2">
@@ -555,6 +555,9 @@ const { outputFiles } = await build({
             </div>
           ))}
           <Select name="custom-size" placeholder="custom size" items={[{value:'S',label:'S'}]}/>
+          <div className="relative">
+            <Button variant="surface" className="absolute left-0 top-[700px] size-11" aria-label="place marker">+</Button>
+          </div>
         </div>:
         mode.startsWith('attachments-mixed')?<FilePicker key={mode} selected={Array.from({length:64},(_,i)=>i+1)}
           fileName={id=>'Ш'.repeat(100)+'-'+id+'.dxf'} mediaIds={[90,91,92,93]}
@@ -2161,6 +2164,23 @@ for (const engine of [webkit, chromium]) {
         await activate(cancel);
         await mic.waitFor();
       }
+      {
+        await p.evaluate(()=>window.show('attachments-mixed-filter'));
+        const filterButton=p.getByRole('button',{name:/^filter\b/i}).first();
+        await activate(filterButton);
+        await activate(p.getByText('more',{exact:true}).filter({visible:true}).last());
+        const publicRow=p.getByRole('button',{name:/^public\b/i}).last();
+        const privateRow=p.getByRole('button',{name:/^private\b/i}).last();
+        await activate(publicRow);await p.waitForTimeout(380);
+        assert.equal(await publicRow.getAttribute('aria-pressed'),'true');
+        await activate(privateRow);
+        assert.equal(await publicRow.getAttribute('aria-pressed'),'false');
+        assert.equal(await privateRow.getAttribute('aria-pressed'),'true');
+        const rect=await privateRow.boundingBox();
+        assert.ok(rect.height>=(hasTouch?44:32));
+        await p.keyboard.press('Escape');
+        await p.getByRole('button',{name:'review selected (69)',exact:true}).waitFor();
+      }
       if ([1032, 375, 320].includes(width)) {
         await p.evaluate(() => window.show('attachments'));
         const review = p.getByRole('button', { name: 'review selected (69)', exact: true });
@@ -2555,6 +2575,7 @@ for (const engine of [webkit, chromium]) {
           selection: getComputedStyle(e).userSelect || getComputedStyle(e).webkitUserSelect,
         }));
         assert.equal(selection, 'none');
+        if (!hasTouch && control === arrow) assert.ok(w >= 24 && h >= 24);
         if (hasTouch && (control === linked || control === arrow)) {
           assert.ok(w >= 44 && h >= 44, JSON.stringify({ width, w, h }));
         }

@@ -1,3 +1,4 @@
+import { TileFooter } from 'components/managers/media/components/gallery-order';
 import { useQueryClient } from '@tanstack/react-query';
 import type { LibraryFile, LibraryFolder } from 'api/proto-http/admin';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
@@ -10,7 +11,7 @@ import { ROUTES, SECTION } from 'constants/routes';
 import { workspacePath } from 'lib/host';
 import { notify } from 'lib/stores/store';
 import { useCallback, useRef, useState } from 'react';
-import { AddDoor, Button, Close, Media, Placeholder, Progress, Tile, Tiles } from 'ui';
+import { AddDoor, Button, Close, Media, Placeholder, Progress, Text, Tile, Tiles } from 'ui';
 import type { TaskMedia, TaskMediaAnnotations } from '../api/types';
 import { annotationsOf, NotesMark, viewerKindOf } from '../components/task-media-viewer';
 import { FileQuickView } from 'components/managers/files/note/file-quick-view';
@@ -47,7 +48,7 @@ import {
  * строчными, как у соседних блоков задачи. Импортированная плитка `FileTile` остаётся русской:
  * она чужая и живёт по правилам своего раздела.
  */
-/** The tile's × sits in its top-right corner, the same mark the task form puts on an attachment. */
+/** Keep the full remove target inside its own tile. */
 const REMOVE =
   'absolute right-0 top-0 z-20 bg-textColor bg-clip-content text-bgColor hover:no-underline';
 
@@ -70,6 +71,7 @@ export function AttachmentTiles({
   onOpenViewerFile,
   onAddMedia,
   addDisabled,
+  onMoveMedia,
   onRemoveMedia,
   onRemoveFile,
   onRemoveFolder,
@@ -106,6 +108,7 @@ export function AttachmentTiles({
   onAddMedia?: () => void;
   addDisabled?: boolean;
   /** × on a media tile: takes it off the task by its position. No prop — no cross (no write right). */
+  onMoveMedia?: (from: number, to: number) => void;
   onRemoveMedia?: (index: number) => void;
   /** × on a file tile: takes the file off the task; the file stays in the library. */
   onRemoveFile?: (id: number) => void;
@@ -211,6 +214,11 @@ export function AttachmentTiles({
 
   return (
     <div className='flex flex-col gap-2'>
+      {onMoveMedia && media.length > 1 && (
+        <Text size='nano' variant='label' component='span'>
+          the first attachment becomes the card cover
+        </Text>
+      )}
       {/* 130, а не 190 как на холсте раздела: колонка задачи вдвое уже страницы файлов, и на
           190 в ряд встают три плитки вместо четырёх. Четыре — это обещание самой раскладки:
           вложения к задаче смотрят «сколько их и что это», а не читают по одному. */}
@@ -224,7 +232,7 @@ export function AttachmentTiles({
           const openable = !!(m.fullSize || m.thumbnail);
           const notes = annotationsOf(annotations, m.id ?? 0).length;
           return (
-            // КЛЮЧ С ПОЗИЦИЕЙ, как в форме правки (`media-attachments.tsx`): один и тот же
+            // КЛЮЧ С ПОЗИЦИЕЙ: один и тот же
             // media_id может прийти с провода дважды, и одинаковые ключи React'а перепутали бы
             // плитки местами — а позиция здесь ещё и адрес кадра в просмотрщике.
             <div
@@ -270,6 +278,15 @@ export function AttachmentTiles({
                   </span>
                 )}
               </Button>
+              {onMoveMedia && media.length > 1 && (
+                <TileFooter
+                  index={i}
+                  count={media.length}
+                  unit='attachment'
+                  onMove={onMoveMedia}
+                  disabled={addDisabled}
+                />
+              )}
               {onRemoveMedia && (
                 <Close
                   aria-label={`remove media ${i + 1}`}
