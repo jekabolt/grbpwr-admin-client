@@ -116,6 +116,12 @@ const { outputFiles } = await build({
     import {useNotchMarkTool} from 'components/managers/lekalo/notch-mark-tool';
     import {ShirtGradeLengthPanel} from 'components/managers/lekalo/grade-length-panel';
     import {CollarUnitPanel} from 'components/managers/lekalo/collar-unit-panel';
+    import {DeleteDialog} from 'components/managers/library/browser/dialogs';
+    function BatchCase({busy}){
+      const files=Array.from({length:busy?12:1},(_,i)=>({file:{},ref:{id:i+1},name:'Shared-'+'w'.repeat(82)+'-'+(i+1)+'.jpg'}));
+      return <DeleteDialog open items={files} busy={busy} processed={busy?6:0} incomplete={!busy}
+        onOpenChange={noop} onDelete={items=>window.retry=items.map(x=>x.ref.id)}/>;
+    }
     function Grades(){
       const edge={kind:'outline',key:'4',label:'Edge 4',mm:300};
       const rows=['34','36','38','40','42','44','46','48'].map((size,i)=>({size,mm:300+i}));
@@ -228,6 +234,7 @@ const { outputFiles } = await build({
           </div>
           <Input type="range" disabled aria-label="Disabled"/>
         </div>:
+        mode==='delete-busy'||mode==='delete-retry'?<BatchCase busy={mode==='delete-busy'}/>:
         mode==='busy'?<div>
           <div data-loading=""><Loader/></div>
           <Progress value={52}/>
@@ -492,6 +499,22 @@ for (const engine of [webkit, chromium]) {
         await rows.nth(1).waitFor();
         assert.equal(await rows.first().locator('th').count(), 2);
         assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
+        await p.evaluate(() => window.show('delete-busy'));
+        const deletion = p.getByRole('dialog').last();
+        const progress = deletion.getByRole('progressbar', { name: 'Items processed · 6 of 12' });
+        await progress.waitFor();
+        assert.equal(await progress.getAttribute('aria-valuenow'), '50');
+        assert.equal(await progress.evaluate((n) => getComputedStyle(n).borderRadius), '0px');
+        assert.ok(await deletion.getByRole('button', { name: /deleting/i }).isDisabled());
+        await p.keyboard.press('Escape');
+        assert.equal(await progress.count(), 1);
+        await p.evaluate(() => window.show('delete-retry'));
+        await deletion.getByRole('alert').waitFor();
+        const retry = deletion.getByRole('button', { name: 'retry delete 1', exact: true });
+        await retry.waitFor();
+        assert.ok(await deletion.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+        await activate(retry);
+        assert.deepEqual(await p.evaluate(() => window.retry), [1]);
         await p.evaluate(() => window.show('ranges'));
         const range = p.getByRole('slider', { name: 'Width' });
         await range.waitFor();

@@ -5,6 +5,7 @@ import { useSharedIds } from 'components/managers/files/shared/useShared';
 import { formatBytes } from 'components/managers/files/utils/format';
 import {
   downloadMediaOriginals,
+  mediaKeys,
   useDeleteManyMedia,
 } from 'components/managers/media/utils/useMediaQuery';
 import { useIsMobile } from 'components/managers/media/utils/useIsMobile';
@@ -446,7 +447,7 @@ export function LibraryBrowser({
   const [processed, setProcessed] = useState(0);
   const deleting = useRef(false);
   const deleteMedia = useDeleteManyMedia(setProcessed);
-  const { deleteFile } = useFilesMutations();
+  const { deleteFile, invalidate: refreshFiles } = useFilesMutations({ deferDeleteRefresh: true });
 
   useEffect(() => {
     onItemsChange?.(items);
@@ -727,6 +728,7 @@ export function LibraryBrowser({
     : undefined;
   const [moving, setMoving] = useState<{ folder?: FolderNode } | null>(null);
   const [sharing, setSharing] = useState<FolderNode | null>(null);
+  const [deleteIncomplete, setDeleteIncomplete] = useState(false);
   const [deletingItems, setDeletingItems] = useState<LibraryItem[] | null>(null);
   const [busy, setBusy] = useState(false);
   /** Bulk `make public`: files done of the run's total; null when nothing runs. */
@@ -770,6 +772,7 @@ export function LibraryBrowser({
   const remove = async (going: LibraryItem[]) => {
     if (deleting.current || !going.length) return;
     deleting.current = true;
+    setDeleteIncomplete(false);
     setBusy(true);
     setProcessed(0);
     const removed = new Set<string>();
@@ -797,12 +800,14 @@ export function LibraryBrowser({
         return !ref || !removed.has(refKey(ref));
       });
       setDeletingItems(remaining.length ? remaining : null);
+      setDeleteIncomplete(remaining.length > 0);
       if (remaining.length) emit(remaining.flatMap((item) => refOf(item) ?? []));
       else exitSelect();
       deleting.current = false;
       setBusy(false);
       setProcessed(0);
-      void invalidateLibrary(qc);
+      refreshFiles();
+      void qc.invalidateQueries({ queryKey: mediaKeys.all });
       showMessage(
         remaining.length
           ? `deleted ${removed.size} · ${remaining.length} kept`
@@ -2160,7 +2165,13 @@ export function LibraryBrowser({
             items={deletingItems ?? []}
             processed={processed}
             busy={busy}
-            onOpenChange={(next) => !next && setDeletingItems(null)}
+            incomplete={deleteIncomplete}
+            onOpenChange={(next) => {
+              if (!next) {
+                setDeletingItems(null);
+                setDeleteIncomplete(false);
+              }
+            }}
             onDelete={(going) => void remove(going)}
           />
           <DeleteFolderDialog

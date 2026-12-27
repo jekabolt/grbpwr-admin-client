@@ -1,7 +1,7 @@
 import { FileName } from 'components/managers/files/components/file-name';
 import { formatBytes } from 'components/managers/files/utils/format';
 import { useState } from 'react';
-import { ConfirmationModal, FoldCaret, SideRailItem, Text } from 'ui';
+import { ConfirmationModal, FoldCaret, Progress, SideRailItem, Text } from 'ui';
 import { KIND_WORD, type LibraryItem } from '../api/types';
 import { type FolderNode, flattenTree, subtreeIds } from '../hooks/useLibraryFolders';
 import { deepCount } from './folders';
@@ -84,6 +84,7 @@ export function MoveDialog({
 export function DeleteDialog({
   open,
   processed = 0,
+  incomplete = false,
   items,
   busy,
   onOpenChange,
@@ -92,6 +93,7 @@ export function DeleteDialog({
   open: boolean;
   items: LibraryItem[];
   processed?: number;
+  incomplete?: boolean;
   busy?: boolean;
   onOpenChange: (open: boolean) => void;
   onDelete: (items: LibraryItem[]) => void;
@@ -106,7 +108,13 @@ export function DeleteDialog({
       }}
       cancelDisabled={busy}
       title={`delete ${going.length}`}
-      confirmLabel={busy ? `deleting · ${processed} / ${going.length}` : `delete ${going.length}`}
+      confirmLabel={
+        busy
+          ? `deleting · ${processed} / ${going.length}`
+          : incomplete
+            ? `retry delete ${going.length}`
+            : `delete ${going.length}`
+      }
       confirmDisabled={!going.length || busy}
       onConfirm={() => onDelete(going)}
       closeOnConfirm={false}
@@ -115,12 +123,16 @@ export function DeleteDialog({
       width='sm'
     >
       {busy && (
-        <progress
-          aria-label='Items processed'
-          className='w-full'
-          value={processed}
-          max={going.length}
+        <Progress
+          label={`Items processed · ${processed} of ${going.length}`}
+          value={going.length ? (processed * 100) / going.length : undefined}
         />
+      )}
+      {incomplete && !busy && (
+        <p role='alert' className='text-small text-error'>
+          Could not confirm deletion of {going.length === 1 ? 'this item' : 'these items'}. Only the
+          items below will be retried.
+        </p>
       )}
       {going.some((i) => i.media) && (
         <Text component='p' size='micro' variant='label'>
