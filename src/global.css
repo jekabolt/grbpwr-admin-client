@@ -886,12 +886,31 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
   }
 }
 
-/* Dense editor bars reserve real space for each command. Popovers are portalled
-   outside the bar and keep the standard touch target. */
-@media (pointer: coarse) and ((width < 48rem) or (height < 30rem)) {
+/* Compact menu commands occupy their own layout space. Keep the 44px floor
+   on standalone form controls, calendar cells and large visual pickers. */
+@media (width < 48rem), (height < 30rem) {
+  :root {
+    --menu-row: 32px;
+  }
+
   .ui-command-strip :where(button, [role='button']) {
-    min-height: calc(var(--spacing) * 9);
-    min-width: calc(var(--spacing) * 9);
+    min-height: var(--menu-row);
+    min-width: var(--menu-row);
+  }
+
+  /* Drawing tools need room for a glyph and a submenu chevron. */
+  .ui-command-strip[role='toolbar'] :where(button) {
+    min-height: 36px;
+    min-width: 36px;
+  }
+
+  :where([data-popover-scroll], [role='menu'], .nav-dropdown, .workspace-navigation)
+    :where(button, a.ui-hit, [role='menuitem'], [role='radio'], [role='button'], [role='switch'] ~ label):not(
+      :where([role='combobox'], .rdp-root *, [role='grid'] *, [data-pantone-shade], .size-8, .size-9, .size-10)
+    ),
+  :where([role='listbox']) :where([role='option']),
+  :where([data-popover-scroll]) label:where(:has(> button[role='checkbox'])) {
+    min-height: var(--menu-row);
   }
 }
 

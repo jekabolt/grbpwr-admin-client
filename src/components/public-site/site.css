@@ -213,7 +213,7 @@
 
   .lk-site .lk-header .lk-nav-links a {
     padding-inline: 0;
-    min-height: 48px;
+    min-height: var(--menu-row, 48px);
     justify-content: space-between;
     border-top: 1px solid var(--lk-rule);
   }

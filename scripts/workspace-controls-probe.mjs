@@ -799,7 +799,7 @@ for (const engine of [webkit, chromium]) {
         assert.ok(geometry[3] <= dock.y - 4);
       }
       assert.ok(fitting.y + fitting.height <= dock.y - 4);
-      if (hasTouch) assert.ok(fitting.height >= 44);
+      if (hasTouch) assert.equal(fitting.height, width < 768 ? 32 : 44);
       await activate(stage);
       await p.getByText('Background', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
@@ -810,6 +810,7 @@ for (const engine of [webkit, chromium]) {
       const disclosure = p.locator('summary').first();
       await disclosure.waitFor();
       const checkSize = hasTouch ? 44 : 32;
+      const menuSize = hasTouch && width >= 768 ? 44 : 32;
       for (const field of await p.locator('summary,button[aria-label="Copy to clipboard"]').all()) {
         const r = await field.boundingBox();
         assert.ok(r.width >= checkSize && r.height >= checkSize, JSON.stringify(r));
@@ -939,7 +940,7 @@ for (const engine of [webkit, chromium]) {
           );
           assert.equal(commands.length, 5);
           assert.equal(new Set(commands.map(([y]) => y)).size, 1, JSON.stringify(commands));
-          assert.ok(commands.every(([,height,fits]) => height === 36 && fits), JSON.stringify(commands));
+          assert.ok(commands.every(([,height,fits]) => height === 32 && fits), JSON.stringify(commands));
           await activate(viewMenu);
           const views = p.getByRole('group', { name: 'Workspace view' });
           await views.waitFor();
@@ -1518,7 +1519,7 @@ for (const engine of [webkit, chromium]) {
         const menu = p.getByRole('button', { name: 'table actions' });
         await activate(menu);
         const addRow = p.getByRole('button', { name: '+ row', exact: true });
-        if (hasTouch) assert.ok((await addRow.boundingBox()).height >= 44);
+        if (hasTouch) assert.equal((await addRow.boundingBox()).height, menuSize);
         await activate(addRow);
         await p.locator('.md-table tr:nth-child(2)').waitFor();
         await activate(menu);
@@ -1874,6 +1875,7 @@ for (const engine of [webkit, chromium]) {
           );
           const last = child.getByRole('menuitem').last();
           await last.scrollIntoViewIfNeeded();
+          assert.equal((await last.boundingBox()).height, height < 480 ? 32 : menuSize);
           await last.click({ trial: true, timeout: 2500 });
           await p.keyboard.press('ArrowLeft');
           await view.waitFor({ timeout: 3000 });
@@ -1934,7 +1936,7 @@ for (const engine of [webkit, chromium]) {
           const required = matchMedia('(pointer:coarse)').matches ? 44 : 32;
           return [...root.querySelectorAll('button,input,div')].filter(el=>
             el.scrollWidth>el.clientWidth+1 || (el.matches('button,input') &&
-            (el.offsetHeight<required || getComputedStyle(el).borderRadius!=='0px'))
+            (el.offsetHeight<(el.matches('button') && innerWidth < 768 ? 32 : required) || getComputedStyle(el).borderRadius!=='0px'))
           ).map(el=>[el.tagName,el.offsetHeight,el.scrollWidth-el.clientWidth]);
         });
         assert.deepEqual(problems,[]);
@@ -2623,9 +2625,10 @@ for (const engine of [webkit, chromium]) {
         await activate(trigger);
         const search = p.locator('[data-combobox-input]');
         const options = p.getByRole('option');
-        for (const element of [trigger, search, options.first()]) {
-          assert.equal((await element.boundingBox()).height, hasTouch ? 44 : 32);
+        for (const element of [trigger, search]) {
+          assert.equal((await element.boundingBox()).height, checkSize);
         }
+        assert.equal((await options.first().boundingBox()).height, menuSize);
         await search.press('ArrowUp');
         await checkActive(search, options.last());
         await search.fill('Name');
@@ -2643,7 +2646,7 @@ for (const engine of [webkit, chromium]) {
         assert.equal(await people.count(), 10);
         if (hasTouch) {
           assert.ok((await search.boundingBox()).height >= 44);
-          assert.ok((await people.first().boundingBox()).height >= 44);
+          assert.ok((await people.first().boundingBox()).height >= menuSize);
         }
         await search.press('ArrowUp');
         await p.waitForFunction(() => document.querySelector('[role="listbox"]')?.scrollTop > 0);
@@ -2751,7 +2754,7 @@ for (const engine of [webkit, chromium]) {
         const bounds = await panel.boundingBox();
         assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 321, JSON.stringify(bounds));
         assert.equal((await search.boundingBox()).height, hasTouch ? 44 : 32);
-        assert.ok((await lastOption.boundingBox()).height >= (hasTouch ? 44 : 32));
+        assert.ok((await lastOption.boundingBox()).height >= 32);
         await search.press('ArrowUp');
         await p.waitForFunction(() => {
           const selected = document.getElementById(document.activeElement.getAttribute('aria-activedescendant'));
@@ -3028,7 +3031,7 @@ for (const engine of [webkit, chromium]) {
       await activate(linked);
       const openBoard = p.getByRole('link', { name: 'open board' });
       await openBoard.waitFor();
-      if (hasTouch) assert.ok((await openBoard.boundingBox()).height >= 44);
+      if (hasTouch) assert.equal((await openBoard.boundingBox()).height, menuSize);
       await p.evaluate(() => window.show('csv'));
       const modal = p.getByRole('dialog');
       const submit = modal.getByRole('button', { name: /^import$/i });
@@ -3127,7 +3130,7 @@ for (const engine of [webkit, chromium]) {
           const misses=await nav.evaluate(el=>['.workspace-portrait','.workspace-name','.workspace-navigation .workspace-row','.workspace-toggle','.workspace-tools button'].filter(selector=>{
             const n=el.querySelector(selector);
             const r=n.getBoundingClientRect();
-            return r.width<44||r.height<44||[r.top+2,r.top+r.height/2,r.bottom-2].some(y=>!n.contains(document.elementFromPoint(r.left+r.width/2,y)));
+            return r.width<44||r.height<(n.matches('.workspace-row')?32:44)||[r.top+2,r.top+r.height/2,r.bottom-2].some(y=>!n.contains(document.elementFromPoint(r.left+r.width/2,y)));
           }));
           console.log('workspace',w,h,misses);
           assert.deepEqual(misses, []);

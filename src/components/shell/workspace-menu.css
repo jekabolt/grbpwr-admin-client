@@ -16,7 +16,8 @@
   --gutter: 16px;
   --travel: cubic-bezier(0.22, 1, 0.32, 1);
   --duration: 310ms;
-  --expanded: min(calc(68px + var(--rows) * 44px), calc(100dvh - 16px));
+  /* Leave room for the portrait, name and both profile links beside a short list. */
+  --expanded: min(max(268px, 68px + var(--rows) * var(--menu-row, 44px)), 100dvh - 16px);
   height: 48px;
   transition: height var(--duration) var(--travel);
   -webkit-tap-highlight-color: transparent;
@@ -133,7 +134,7 @@
   justify-content: space-between;
   cursor: pointer;
   width: 100%;
-  height: 44px;
+  min-height: var(--menu-row, 44px);
   padding: 0 8px;
 }
 .workspace-row:is(:hover, :focus-visible) {

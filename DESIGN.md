@@ -587,7 +587,8 @@ minimum on a fine pointer. On touch, reserve at least 44 × 44 px for each comma
 xs, interactive chips and clickable tiles. Passive pills and labels keep their content height.
 
 For persistent editor bars below 768 px wide or 480 px high, apply
-`ui-command-strip` to the row. Use 36 × 36 px touch targets, 4 px gaps, 4 px inner
+`ui-command-strip` to the row. Use a 32 px minimum for commands,
+36 × 36 px for drawing tools with flyouts, 4 px gaps, 4 px inner
 padding and square corners. Keep the document controls on one line. Use text for
 File, the current mode, the current view and history. Put drawing icons in the
 scrollable tool strip and keep display settings visible at the end. Use the existing
@@ -597,12 +598,15 @@ mannequin actions. Hide unavailable split view and remove the bottom dock in
 this layout. Use the same single-row layout in narrow tablet windows under
 960 px with 44 px targets. From 480 px wide show the title beside the commands.
 At 960 px and above with enough height, retain the dock and 44 px targets.
-Menus, form controls and primary page actions retain 44 px touch targets.
+Use the shared `--menu-row` minimum of 32 px for mobile menus, submenus,
+navigation links, popover commands, switch rows and list options. Keep 4 px
+between adjacent outlined commands. Let long labels grow vertically. Preserve
+44 px touch targets for form fields, calendar dates and primary page actions.
 Leave 8 px between the mobile header and the content.
 
 In the workspace header, align navigation triggers, the workspace name, search and
 links with the existing 36 px Inbox and project actions. Give them a 44 px minimum
-on touch. Keep menu rows at least 32 px for a mouse and 44 px on touch. Let long
+on touch. Keep menu rows at least 32 px for a mouse or phone and 44 px for a tablet. Let long
 menus scroll inside the available viewport.
 
 Keep the shared target when the pointer changes. Avoid resetting a control’s minimum
