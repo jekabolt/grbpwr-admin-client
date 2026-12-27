@@ -16622,9 +16622,6 @@ function ShirtWorkbench({
   const documentTitle = techCardEntry
     ? `${techCardEntry.cardName} · ${techCardEntry.slotLabel}`
     : `${designName} · ${fixture.projection.sizeToken}`;
-  const modeClass = compactCommands
-    ? undefined
-    : 'border-b-2 border-transparent px-2 hover:bg-pageBg aria-pressed:border-textColor aria-pressed:font-bold disabled:opacity-40';
   const documentStatus = (
     <>
       {serverState === 'saved' && (
@@ -17948,39 +17945,9 @@ function ShirtWorkbench({
         }
         workspaceHeader={{
           compact: compactCommands,
-          mode: finishing ? 'Finish' : 'Pattern',
-          modes: (
-            <div
-              role='group'
-              aria-label='Editing workspace'
-              className={'flex shrink-0 gap-1' + touchPanel}
-            >
-              <Button
-                type='button'
-                size='xs'
-                variant={!compactCommands ? 'simpleReverse' : !finishing ? 'main' : 'secondary'}
-                aria-pressed={!finishing}
-                disabled={toolUnavailable}
-                className={modeClass}
-                aria-label='Pattern Making'
-                onClick={() => setWorkspace(false)}
-              >
-                Pattern Making
-              </Button>
-              <Button
-                type='button'
-                size='xs'
-                variant={!compactCommands ? 'simpleReverse' : finishing ? 'main' : 'secondary'}
-                aria-pressed={finishing}
-                disabled={toolUnavailable}
-                className={modeClass}
-                aria-label='Finishing'
-                onClick={() => setWorkspace(true)}
-              >
-                Finishing
-              </Button>
-            </div>
-          ),
+          finishing,
+          onModeChange: setWorkspace,
+          modeDisabled: toolUnavailable,
           document: (
             <>
               <CadWorkbenchFittingActionsV1

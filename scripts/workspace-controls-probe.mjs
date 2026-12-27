@@ -221,6 +221,7 @@ const { outputFiles } = await build({
       </div>
     }
     function RailTest(){
+      const [finishing,setFinishing]=useState(false);
       const [selectedPieceKeys,update]=useState([]);
       const pieces=['BP','FR','SL','Long'.repeat(32),'Locked'].map((label,i)=>({
         label,pieceId:String(i),focusable:i!==4,statusLabel:i===3?'Status'.repeat(8):'×1'
@@ -228,12 +229,9 @@ const { outputFiles } = await build({
       const empty={options:[],value:null};
       const compact=innerWidth<768;
       return <CadWorkbenchStudioRailsV1 reviewOperations={<span/>} workspaceHeader={{
-          compact,mode:'Pattern',
+          compact,finishing,onModeChange:setFinishing,
           document:<PlacementActions desktop={!compact} part="file" fileTitle={'Shirt'.repeat(60)+' · M'}
             file={[{label:'Open',run:()=>window.fileAction='open'}]}/>,
-          modes:<div className="flex shrink-0 gap-1" role="group">
-            <Button variant="main" size="xs">Pattern Making</Button><Button variant="secondary" size="xs">Finishing</Button>
-          </div>,
           history:<PlacementActions desktop={!compact} part="history" undo={noop} redo={noop} file={[]}/>,
           actions:<Button size="xs" variant="secondary">Export</Button>,
         }}
@@ -974,6 +972,19 @@ for (const engine of [webkit, chromium]) {
           assert.ok(Math.abs(row[8][0] - row[7][1] - 25) < 0.1);
           assert.ok(row[3][0] >= row[2][1] + 11 && row[5][0] >= row[4][1] + 11);
           if (width >= 1200) assert.ok(Math.abs((row[3][0] + row[4][1]) / 2 - width / 2) < 1);
+          const modes = studioHeader.getByRole('group', { name: 'Editing workspace' });
+          for (const name of ['Finishing', 'Pattern Making']) {
+            const tab = modes.getByRole('button', { name });
+            if (hasTouch) await tab.tap();
+            else await tab.click();
+            assert.equal(await tab.getAttribute('aria-pressed'), 'true');
+            assert.equal(await modes.locator('[aria-pressed=true]').count(), 1);
+            assert.deepEqual(await tab.evaluate((el) => {
+              const css = getComputedStyle(el);
+              return [css.borderTopWidth, css.borderLeftWidth, css.borderRightWidth,
+                css.borderBottomWidth, css.borderBottomColor === css.color];
+            }), ['0px', '0px', '0px', '2px', true]);
+          }
           for (const name of ['Undo', 'Redo']) {
             const control = studioHeader.getByRole('button', { name, exact: true });
             assert.equal(await control.locator('[data-glyph=' + name.toLowerCase() + ']').count(), 1);

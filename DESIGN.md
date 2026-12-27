@@ -855,8 +855,8 @@ Leave 8 px between the site navigation and the editor on all screens. The canvas
 uses the rest of the viewport down to the dock. Keep the document bar in one row.
 Use compact controls in windows narrower than
 960 px or shorter than 480 px. On desktop keep the document menu and the mirrored
-Undo and Redo glyphs together on the left. Center the two editing modes at 1200 px
-and above when space permits. Below that, place them after history. Underline the
+Undo and Redo glyphs together on the left. Center the two editing modes whenever space
+permits. Shift them only as far as the panel controls require. Underline the
 active mode and use pageBg for open panels. Keep panel toggles and export on the
 right. Use control text in sentence case and trailing chevrons for menus. Keep
 4 px within groups, 12 px on each side of a divider,
