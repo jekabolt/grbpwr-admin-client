@@ -33,7 +33,7 @@ export function Frame({
           width={item.width}
           height={item.height}
           fill='none'
-          className='stroke-(--fj-select)'
+          className='stroke-highlightColor'
           vectorEffect='non-scaling-stroke'
           pointerEvents='none'
         />

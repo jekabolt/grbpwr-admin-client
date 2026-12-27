@@ -1,8 +1,7 @@
 import { Button } from 'ui';
 import { MAX_ZOOM, MIN_ZOOM } from '../model/camera';
 
-const BUTTON =
-  'h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 rounded-(--fj-radius-small) px-2 text-(--fj-ink) hover:bg-(--fj-hover) press:bg-(--fj-line) press:text-(--fj-ink) disabled:opacity-40 disabled:hover:bg-transparent';
+const BUTTON = 'min-w-8 px-1';
 
 export function ZoomControl({
   zoom,
@@ -19,10 +18,12 @@ export function ZoomControl({
     <div
       role='group'
       aria-label='Zoom'
-      className='absolute bottom-3 right-3 max-xl:bottom-auto max-xl:top-18 flex h-12 items-center gap-0.5 rounded-(--fj-radius) bg-(--fj-surface) px-2 shadow-(--fj-elevation-200)'
+      className='absolute bottom-2 right-2 max-xl:bottom-auto max-xl:top-18 flex items-center gap-1 border border-borderColor bg-bgColor p-1'
       onPointerDown={(e) => e.stopPropagation()}
     >
       <Button
+        variant='secondary'
+        size='sm'
         className={BUTTON}
         aria-label='Zoom out'
         disabled={zoom <= MIN_ZOOM}
@@ -31,13 +32,17 @@ export function ZoomControl({
         −
       </Button>
       <Button
-        className={`${BUTTON} min-w-12 text-center`}
+        variant='secondary'
+        size='sm'
+        className={`${BUTTON} min-w-14 text-center`}
         title='Zoom to 100% (Shift+0)'
         onClick={onReset}
       >
         {Math.round(zoom * 100)}%
       </Button>
       <Button
+        variant='secondary'
+        size='sm'
         className={BUTTON}
         aria-label='Zoom in'
         disabled={zoom >= MAX_ZOOM}
@@ -45,9 +50,11 @@ export function ZoomControl({
       >
         +
       </Button>
-      <span aria-hidden className='mx-1 h-6 w-px bg-(--fj-line)' />
+      <span aria-hidden className='mx-1 h-6 w-px bg-borderColor' />
       <Button
-        className={`${BUTTON} text-micro uppercase tracking-label`}
+        variant='secondary'
+        size='sm'
+        className={`${BUTTON} px-2`}
         title='Zoom to fit (Shift+1)'
         onClick={onFit}
       >

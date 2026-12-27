@@ -760,12 +760,13 @@ with internal rules, not a stack of separately framed cards.
 
 ### Whiteboard editor
 
-The board editor (`src/components/managers/whiteboards`) copies FigJam's chrome by the owner's
-decision of 22 Dec 2026: rounded floating pills and toolbar, elevation, a dark context toolbar
-over the selection, FigJam's selection blue and accent violet. Its values live in
-`whiteboards/figjam.css`, scoped to the editor root; fonts and icons stay ours, and primitives
-still come only from `ui`. The rest of the admin is unaffected. `design-lint.config.mjs` turns
-the colour, radius and shadow rules off for that folder only.
+Use the application controls in Whiteboards. Keep toolbars white, square and flat on pageBg,
+with a borderColor frame. Give menus a textColor frame. Group controls with a 4 px gap and
+4 px bar inset. Use Button secondary for icon tools and main for the active tool. Keep each
+icon button 32 px square with a mouse and 44 px on touch. Wrap the dock at narrow widths.
+Use the shared Tooltip, Close and Input. Keep document colours in artwork, previews and
+swatches. Selection guides use highlightColor. The editor follows the same design checks
+as the rest of the app.
 
 ## 6. Print documents
 

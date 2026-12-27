@@ -2,6 +2,7 @@ import { useId, type ReactNode } from 'react';
 import type { Point } from '../model/camera';
 import {
   boardPaints,
+  tapePaints,
   highlighterPaints,
   isConnector,
   strokeWidths,
@@ -43,65 +44,69 @@ export function TapePattern({ id, tape, size = 16 }: { id: string; tape: Tape; s
   const body: Record<Tape, ReactNode> = {
     Grid: (
       <>
-        <rect width={s} height={s} fill='#f1e6ff' />
-        <path d={`M0 ${s / 2}H${s}M${s / 2} 0V${s}`} stroke='#a259ff' strokeWidth={s / 16} />
+        <rect width={s} height={s} fill={tapePaints.Grid.paper} />
+        <path
+          d={`M0 ${s / 2}H${s}M${s / 2} 0V${s}`}
+          stroke={tapePaints.Grid.ink}
+          strokeWidth={s / 16}
+        />
       </>
     ),
     Confetti: (
       <>
-        <rect width={s} height={s} fill='#ffffff' />
+        <rect width={s} height={s} fill={tapePaints.Confetti.paper} />
         <path
           d='M2 3l3 2M10 2l2 3M4 11l3-1M11 10l3 2'
           transform={`scale(${s / 16})`}
-          stroke='#f24822'
+          stroke={tapePaints.Confetti.ink}
           strokeWidth={1.4}
         />
         <path
           d='M7 6l2-1M2 14l2-1M13 6l1 2'
           transform={`scale(${s / 16})`}
-          stroke='#3dadff'
+          stroke={tapePaints.Confetti.accent}
           strokeWidth={1.4}
         />
       </>
     ),
     Checks: (
       <>
-        <rect width={s} height={s} fill='#ffffff' />
+        <rect width={s} height={s} fill={tapePaints.Checks.paper} />
         <path
           d={`M0 0h${s / 2}v${s / 2}H0zM${s / 2} ${s / 2}h${s / 2}v${s / 2}h-${s / 2}z`}
-          fill='#5551ff'
+          fill={tapePaints.Checks.ink}
         />
       </>
     ),
     Night: (
       <>
-        <rect width={s} height={s} fill='#1f2a44' />
-        <circle cx={s / 4} cy={s / 4} r={s / 16} fill='#ffe299' />
-        <circle cx={(s * 3) / 4} cy={(s * 5) / 8} r={s / 12} fill='#ffffff' />
+        <rect width={s} height={s} fill={tapePaints.Night.paper} />
+        <circle cx={s / 4} cy={s / 4} r={s / 16} fill={tapePaints.Night.ink} />
+        <circle cx={(s * 3) / 4} cy={(s * 5) / 8} r={s / 12} fill={tapePaints.Night.accent} />
       </>
     ),
     Stripes: (
       <>
-        <rect width={s} height={s} fill='#d7ff6b' />
+        <rect width={s} height={s} fill={tapePaints.Stripes.paper} />
         <path
           d={`M0 ${s}L${s} 0M${-s / 2} ${s / 2}L${s / 2} ${-s / 2}M${s / 2} ${(s * 3) / 2}L${(s * 3) / 2} ${s / 2}`}
-          stroke='#14ae5c'
+          stroke={tapePaints.Stripes.ink}
           strokeWidth={s / 6}
         />
       </>
     ),
     Dots: (
       <>
-        <rect width={s} height={s} fill='#ffa8db' />
-        <circle cx={s / 2} cy={s / 2} r={s / 6} fill='#ffffff' />
+        <rect width={s} height={s} fill={tapePaints.Dots.paper} />
+        <circle cx={s / 2} cy={s / 2} r={s / 6} fill={tapePaints.Dots.ink} />
       </>
     ),
     Waves: (
       <>
-        <rect width={s} height={s} fill='#874fff' />
+        <rect width={s} height={s} fill={tapePaints.Waves.paper} />
         <path
           d={`M0 ${s / 2}q${s / 4} -${s / 4} ${s / 2} 0t${s / 2} 0`}
-          stroke='#dcccff'
+          stroke={tapePaints.Waves.ink}
           strokeWidth={s / 10}
           fill='none'
         />
@@ -109,8 +114,8 @@ export function TapePattern({ id, tape, size = 16 }: { id: string; tape: Tape; s
     ),
     Kraft: (
       <>
-        <rect width={s} height={s} fill='#e8c9a0' />
-        <path d={`M0 ${s / 3}H${s}`} stroke='#d4ad7c' strokeWidth={s / 10} />
+        <rect width={s} height={s} fill={tapePaints.Kraft.paper} />
+        <path d={`M0 ${s / 3}H${s}`} stroke={tapePaints.Kraft.ink} strokeWidth={s / 10} />
       </>
     ),
   };
@@ -189,7 +194,7 @@ export function DrawingView(props: ViewProps) {
         <path
           d={d}
           fill='none'
-          className='stroke-(--fj-select)'
+          className='stroke-highlightColor'
           vectorEffect='non-scaling-stroke'
           pointerEvents='none'
         />

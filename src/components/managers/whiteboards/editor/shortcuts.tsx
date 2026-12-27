@@ -1,9 +1,8 @@
 import { Fragment, useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { Button, Close } from 'ui';
-import { cn } from 'lib/utility';
 
-// FigJam's keyboard shortcuts sheet: a dark band under the canvas (the canvas shrinks, the dock
+// FigJam's keyboard shortcuts sheet: a panel under the canvas (the canvas shrinks, the dock
 // rides above it), tabs along its top, three columns of rows with key caps. Rows use FigJam's
 // wording where we have the same command, plus the keys only our board has. Keys are written
 // with Mac glyphs, caps split by spaces, alternatives by " & " (shown as "and").
@@ -181,11 +180,7 @@ export const useShortcutsSheet = create<{ open: boolean; toggle: () => void }>((
 export function OpenShortcuts() {
   const { open, toggle } = useShortcutsSheet();
   return (
-    <Button
-      aria-expanded={open}
-      onClick={toggle}
-      className='text-small underline [@media(pointer:coarse)]:min-h-11'
-    >
+    <Button aria-expanded={open} onClick={toggle} variant={open ? 'main' : 'secondary'} size='sm'>
       Shortcuts
     </Button>
   );
@@ -200,7 +195,7 @@ function Keys({ keys }: { keys: string }) {
           {alt.split(' ').map((cap, j) => (
             <kbd
               key={j}
-              className='flex h-5.5 min-w-5.5 items-center justify-center rounded-xs border border-(--fj-on-dark-muted) px-1 text-small'
+              className='flex h-5.5 min-w-5.5 items-center justify-center border border-borderColor bg-pageBg px-1 text-small'
             >
               {mac ? cap : PC[cap] ?? cap}
             </kbd>
@@ -232,48 +227,46 @@ export function ShortcutsSheet({ writable }: { writable: boolean }) {
     <section
       role='dialog'
       aria-label='Keyboard shortcuts'
-      className='flex h-60 shrink-0 flex-col bg-(--fj-dark) text-small text-(--fj-surface)'
+      className='flex h-60 max-h-[45dvh] shrink-0 flex-col border-t border-textColor bg-bgColor text-small text-textColor'
       onKeyDown={(e) => {
         if (e.key === 'Escape') toggle();
       }}
     >
-      <div className='flex border-b border-(--fj-dark-hover)'>
-        <div role='tablist' aria-label='Shortcut groups' className='mx-auto flex'>
+      <div className='flex items-center gap-1 border-b border-borderColor bg-pageBg p-1'>
+        <div
+          role='tablist'
+          aria-label='Shortcut groups'
+          className='mx-auto flex min-w-0 gap-1 overflow-x-auto overscroll-contain'
+        >
           {tabs.map((name) => (
             <Button
               key={name}
               role='tab'
               aria-selected={name === shown}
               onClick={() => setTab(name)}
-              className={cn(
-                'h-9.5 border-x border-transparent px-6 text-(--fj-on-dark-muted) hover:text-(--fj-surface)',
-                name === shown &&
-                  '-mb-px border-(--fj-dark-hover) bg-(--fj-dark) text-(--fj-surface)',
-              )}
+              variant={name === shown ? 'main' : 'secondary'}
+              size='sm'
+              className='shrink-0'
             >
               {name}
             </Button>
           ))}
         </div>
-        <Close
-          aria-label='Close keyboard shortcuts'
-          onClick={toggle}
-          className='size-9.5 text-(--fj-on-dark-muted) hover:text-(--fj-surface) hover:no-underline'
-        />
+        <Close aria-label='Close keyboard shortcuts' onClick={toggle} />
       </div>
       <div role='tabpanel' aria-label={shown} className='min-h-0 flex-1 overflow-auto'>
         {/* Columns fill top to bottom, as FigJam's do; a group title stays with its first row.
             The scroll lives outside, so the columns balance instead of spilling sideways. */}
-        <div className='mx-auto max-w-5xl columns-3 gap-x-16 px-6 py-3'>
+        <div className='mx-auto max-w-5xl columns-1 sm:columns-2 lg:columns-3 gap-x-gutter px-block py-stack'>
           {TABS[shown].map((group, i) => (
             <Fragment key={i}>
               {group.title && (
-                <h3 className='break-after-avoid pt-3 text-(--fj-on-dark-muted)'>{group.title}</h3>
+                <h3 className='break-after-avoid pt-3 text-labelColor'>{group.title}</h3>
               )}
               {group.rows.map(([label, keys]) => (
                 <div
                   key={label}
-                  className='flex h-10 break-inside-avoid items-center justify-between gap-4'
+                  className='flex min-h-10 flex-wrap break-inside-avoid items-center justify-between gap-1'
                 >
                   <span>{label}</span>
                   <Keys keys={keys} />

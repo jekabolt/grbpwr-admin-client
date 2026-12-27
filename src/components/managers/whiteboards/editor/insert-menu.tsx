@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { cn } from 'lib/utility';
+
 import { Button, Input } from 'ui';
 import { normaliseLink } from '../model/objects';
 
@@ -9,11 +9,11 @@ import { normaliseLink } from '../model/objects';
 type Entry = { name: string; hint: string; icon: ReactNode; run: () => void };
 
 const ROW =
-  'ui-hit flex w-full items-center gap-3 rounded-(--fj-radius-small) p-1.5 text-left text-(--fj-ink) hover:bg-(--fj-hover) press:bg-(--fj-line) press:text-(--fj-ink)';
+  'ui-hit flex w-full items-center gap-2 p-1.5 text-left text-textColor hover:bg-pageBg press:bg-pageBg press:text-textColor';
 
 function Tile({ children }: { children: ReactNode }) {
   return (
-    <span className='flex size-8 shrink-0 items-center justify-center rounded-(--fj-radius-small) border border-(--fj-line)'>
+    <span className='flex size-8 shrink-0 items-center justify-center border border-borderColor'>
       <svg
         aria-hidden
         width='16'
@@ -118,13 +118,9 @@ export function InsertMenu({
         aria-expanded={open}
         disabled={!writable}
         onClick={() => (open ? close() : setOpen(true))}
-        className={cn(
-          // FigJam's "+" is the one round, grey-filled button on the bar.
-          'ui-hit ml-1 flex size-8 items-center justify-center rounded-full disabled:opacity-40',
-          open
-            ? 'bg-(--fj-accent) text-(--fj-surface) press:bg-(--fj-accent-pressed) press:text-(--fj-surface)'
-            : 'bg-(--fj-hover) text-(--fj-ink) hover:bg-(--fj-line) press:bg-(--fj-line) press:text-(--fj-ink)',
-        )}
+        variant={open ? 'main' : 'secondary'}
+        size='sm'
+        className='flex size-8 items-center justify-center p-0'
       >
         <svg aria-hidden width='18' height='18' viewBox='0 0 16 16' stroke='currentColor'>
           <path d='M8 2.5v11M2.5 8h11' strokeWidth='1.2' />
@@ -134,7 +130,7 @@ export function InsertMenu({
         <div
           role='dialog'
           aria-label='More'
-          className='absolute bottom-full right-0 mb-3 grid max-h-[60dvh] w-72 max-md:max-w-full gap-0.5 overflow-y-auto overscroll-contain max-md:left-0 max-md:mx-auto rounded-(--fj-radius) bg-(--fj-surface) p-2 shadow-(--fj-elevation-400)'
+          className='absolute bottom-full right-0 z-10 mb-2 grid max-h-[60dvh] w-72 max-md:max-w-full gap-0.5 overflow-y-auto overscroll-contain max-md:left-0 max-md:mx-auto border border-textColor bg-bgColor p-1'
           onKeyDown={(e: KeyboardEvent) => {
             // Typing here must not reach the board's single-key shortcuts.
             e.stopPropagation();
@@ -149,7 +145,7 @@ export function InsertMenu({
                 if (href) done(() => link(href));
               }}
             >
-              <label className='grid gap-1 text-small text-(--fj-ink)'>
+              <label className='grid gap-1 text-small text-textColor'>
                 Paste a link
                 <Input
                   autoFocus
@@ -159,11 +155,7 @@ export function InsertMenu({
                   onChange={(e: ChangeEvent<HTMLInputElement>) => setAddress(e.target.value)}
                 />
               </label>
-              <Button
-                type='submit'
-                disabled={!href}
-                className='ui-hit h-8 rounded-(--fj-radius-small) bg-(--fj-accent) px-3 text-small text-(--fj-surface) disabled:opacity-40 press:bg-(--fj-accent-pressed) press:text-(--fj-surface)'
-              >
+              <Button type='submit' disabled={!href} variant='main' size='sm'>
                 Add link
               </Button>
             </form>
@@ -173,7 +165,7 @@ export function InsertMenu({
                 <Tile>{entry.icon}</Tile>
                 <span className='grid'>
                   <span className='text-small'>{entry.name}</span>
-                  <span className='text-micro text-(--fj-ink-muted)'>{entry.hint}</span>
+                  <span className='text-micro text-labelColor'>{entry.hint}</span>
                 </span>
               </Button>
             ))

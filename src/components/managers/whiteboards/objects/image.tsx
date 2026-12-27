@@ -62,7 +62,7 @@ export function ImageView({ item, editing, selected }: ViewProps) {
           width={item.width + pad * 2}
           height={item.height + pad * 2}
           rx={4}
-          className='fill-(--fj-surface) stroke-(--fj-line)'
+          className='fill-bgColor stroke-borderColor'
           strokeWidth={1}
           vectorEffect='non-scaling-stroke'
           style={{ filter: 'drop-shadow(0 1px 3px rgb(0 0 0 / 0.1))' }}
@@ -80,7 +80,7 @@ export function ImageView({ item, editing, selected }: ViewProps) {
           y={item.y}
           width={item.width}
           height={item.height}
-          className='pointer-events-none fill-none stroke-(--fj-select)'
+          className='pointer-events-none fill-none stroke-highlightColor'
           vectorEffect='non-scaling-stroke'
         />
       )}

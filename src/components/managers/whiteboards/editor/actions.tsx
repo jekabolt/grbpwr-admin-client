@@ -132,33 +132,21 @@ export function BoardActions({
       ref={panel}
       role='dialog'
       aria-label='Actions'
-      className='absolute inset-x-0 bottom-full mb-2 flex h-[min(340px,60vh)] flex-col rounded-(--fj-radius) bg-(--fj-surface) p-2 text-small text-(--fj-ink) shadow-(--fj-elevation-400)'
+      className='absolute inset-x-0 bottom-full z-10 mb-2 flex h-80 max-h-[55dvh] flex-col bg-bgColor p-2 text-small text-textColor border border-textColor'
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === 'Escape') close();
       }}
     >
-      <div className='flex h-8 shrink-0 items-center gap-2 [@media(pointer:coarse)]:h-11 rounded-(--fj-radius-small) bg-(--fj-hover) px-2'>
-        <svg
-          aria-hidden
-          width='16'
-          height='16'
-          viewBox='0 0 16 16'
-          fill='none'
-          stroke='currentColor'
-          className='shrink-0 text-(--fj-ink-muted)'
-        >
-          <circle cx='7' cy='7' r='4.5' />
-          <path d='M10.5 10.5L14 14' />
-        </svg>
+      <div className='relative flex shrink-0 items-center'>
         <Input
           name='quick-action'
           aria-label='Search actions'
           inputMode='search'
-          placeholder='search'
+          placeholder='search actions'
           autoFocus
           value={query}
-          className='h-8 flex-1 border-0 bg-transparent p-0'
+          className='flex-1 pr-11'
           onChange={(e: ChangeEvent<HTMLInputElement>) => {
             search(e.target.value);
             highlight(0);
@@ -169,7 +157,7 @@ export function BoardActions({
           <Close
             aria-label='Clear search'
             onClick={() => search('')}
-            className='text-(--fj-ink-muted)'
+            className='absolute right-0'
           />
         )}
       </div>
@@ -178,7 +166,11 @@ export function BoardActions({
           ([title, rows]) =>
             rows.length > 0 && (
               <div key={title} role='group' aria-label={title || 'Results'}>
-                {title && <p className='px-2 pb-1 pt-3 text-nano text-(--fj-ink-muted)'>{title}</p>}
+                {title && (
+                  <p className='px-2 pb-1 pt-3 text-micro uppercase tracking-label text-labelColor'>
+                    {title}
+                  </p>
+                )}
                 {rows.map((row) => (
                   <Button
                     key={row.label}
@@ -188,22 +180,22 @@ export function BoardActions({
                     onPointerEnter={() => !row.disabled && highlight(enabled.indexOf(row))}
                     onClick={() => run(row)}
                     className={cn(
-                      'flex h-8 w-full items-center gap-2 [@media(pointer:coarse)]:h-11 rounded-(--fj-radius-small) px-2 text-left disabled:text-(--fj-ink-muted) disabled:opacity-60',
-                      row === current && 'bg-(--fj-hover)',
+                      'flex min-h-8 w-full items-center gap-2 [@media(pointer:coarse)]:h-11 px-2 text-left disabled:text-labelColor disabled:opacity-60',
+                      row === current && 'bg-pageBg',
                     )}
                   >
                     <span aria-hidden className='w-4 shrink-0'>
                       {row.checked ? '✓' : ''}
                     </span>
                     <span className='flex-1'>{row.label}</span>
-                    {row.keys && <span className='text-(--fj-ink-muted)'>{row.keys}</span>}
+                    {row.keys && <span className='text-labelColor'>{row.keys}</span>}
                   </Button>
                 ))}
               </div>
             ),
         )}
         {words.length > 0 && !found.length && (
-          <p className='px-2 py-3 text-(--fj-ink-muted)'>No results</p>
+          <p className='px-2 py-3 text-labelColor'>No results</p>
         )}
       </div>
     </div>

@@ -11,21 +11,21 @@ export function LinkView({ item, selected }: ViewProps) {
   return (
     <g transform={`translate(${item.x} ${item.y})`} data-object={item.id} aria-label='link'>
       <foreignObject width={item.width} height={item.height} pointerEvents='none'>
-        <div className='flex h-full flex-col justify-center gap-1 overflow-hidden rounded-(--fj-radius-small) border border-(--fj-line) bg-(--fj-surface) px-3 shadow-(--fj-elevation-200)'>
-          <span className='truncate font-bold text-(--fj-ink)'>{site}</span>
+        <div className='flex h-full flex-col justify-center gap-1 overflow-hidden border border-borderColor bg-bgColor px-3'>
+          <span className='truncate font-bold text-textColor'>{site}</span>
           {href ? (
             <a
               href={href}
               target='_blank'
               rel='noopener noreferrer'
-              className='pointer-events-auto truncate text-small text-(--fj-ink-muted) underline'
+              className='pointer-events-auto truncate text-small text-labelColor underline'
               // Opening the page must not also start a drag of the card.
               onPointerDown={(e) => e.stopPropagation()}
             >
               {href}
             </a>
           ) : (
-            <span className='text-small text-(--fj-ink-muted)'>Not a web address</span>
+            <span className='text-small text-labelColor'>Not a web address</span>
           )}
         </div>
       </foreignObject>
@@ -34,7 +34,7 @@ export function LinkView({ item, selected }: ViewProps) {
           width={item.width}
           height={item.height}
           fill='none'
-          className='stroke-(--fj-select)'
+          className='stroke-highlightColor'
           vectorEffect='non-scaling-stroke'
           pointerEvents='none'
         />

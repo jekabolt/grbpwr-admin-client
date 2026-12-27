@@ -88,7 +88,7 @@ export function Whiteboards() {
   return (
     <div className='flex w-full flex-col gap-gutter pb-10'>
       <SectionHeader
-        className='mb-0 [&_h3]:normal-case [&_h3]:tracking-normal'
+        className='mb-0'
         title='whiteboards'
         action={<HeaderCount n={whiteboards.length} noun='whiteboard' />}
       />
@@ -113,20 +113,21 @@ export function Whiteboards() {
       ) : (
         <>
           <Toolbar>
-            <label className='flex items-center gap-1.5'>
+            <label className='flex min-w-0 max-w-full items-center gap-1'>
               <Text size='micro' variant='label' tracking='label' className='uppercase'>
                 search
               </Text>
               <Input
-                type='text'
+                inputMode='search'
+                aria-label='Search whiteboards'
                 name='whiteboard-search'
-                placeholder='title'
+                placeholder='search by title'
                 value={search}
                 onChange={(e: ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
-                className='w-56 [@media(pointer:coarse)]:min-h-11'
+                className='w-56'
               />
             </label>
-            <ChipRow className='[@media(pointer:coarse)]:[&_button]:min-h-11'>
+            <ChipRow className='[&_button]:min-h-8'>
               {SCOPES.map((s) => (
                 <Chip
                   key={s}
