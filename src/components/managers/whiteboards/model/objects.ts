@@ -6,7 +6,7 @@ import { sectionDefaults } from '../objects/section';
 import { drawingDefaults } from '../objects/drawing';
 import { codeDefaults } from '../objects/code';
 import { tableDefaults } from '../objects/table/defaults';
-import { stampDefaults } from '../objects/stamp';
+import { stampDefaults } from './stamps';
 import { commentDefaults } from '../objects/comment';
 import { mindmapDefaults } from '../objects/mindmap';
 import { imageDefaults } from '../objects/image';
@@ -223,6 +223,7 @@ export type BoardObject = Rect & {
   alt?: string;
   parentNode?: string;
   timer?: TimerData;
+  monsterStamp?: string;
   points?: Point[];
   drawing?: DrawingTool;
   table?: TableData;

@@ -313,7 +313,7 @@ const { outputFiles } = await build({
       const [tool,choose]=useState('select');
       const [stampPanel,onStampPanel]=useState(null);
       const [menu,open]=useState(null);
-      const [style,update]=useState({marker:{stroke:'#000',strokeWidth:3},highlighter:{stroke:'#fff',strokeWidth:4},tape:'Grid',sticky:'Blue',shape:'Rectangle',shapeFill:'#fff',stamp:'👍'});
+      const [style,update]=useState({marker:{stroke:'#000',strokeWidth:3},highlighter:{stroke:'#fff',strokeWidth:4},tape:'Grid',sticky:'Blue',shape:'Rectangle',shapeFill:'#fff',stamp:'thumbs-up'});
       return <div className='relative h-dvh'>
         <Button size="sm" onClick={e=>open(menu ? null : {x:innerWidth-24,y:innerHeight-32,trigger:e.currentTarget})}>Open board menu</Button>
         <div className='mx-2 flex justify-center'>
@@ -1845,14 +1845,18 @@ for (const engine of [webkit, chromium]) {
         const stamps = p.getByRole('menu', { name: 'Stamps' });
         await stamps.waitFor();
         await checkButtons(stamps);
-        await activate(stamps.getByRole('menuitem', { name: 'Dot' }));
+        assert.equal(await stamps.getByRole('menuitem').count(), 18);
+        const reaction = stamps.getByRole('menuitem', { name: 'Question' });
+        await activate(reaction);
         await stamps.waitFor({ state: 'hidden' });
         await activate(tools.getByRole('button', { name: 'Stamp', exact: true }));
+        await reaction.waitFor();
+        assert.equal(await reaction.getAttribute('aria-pressed'), 'true');
+        assert.equal(await reaction.evaluate(n => getComputedStyle(n).backgroundColor), 'rgb(255, 255, 255)');
         await activate(stamps.getByRole('menuitem', { name: 'Emoji stamps' }));
         const stickers = p.getByRole('dialog', { name: 'Sticker library' });
         await stickers.waitFor();
-        // The six-column grid replaces a three-column grid. Wait for Popper
-        // to position the wider panel before checking every button centre.
+        // Wait for Popper to position the library before checking button centres.
         await p.waitForFunction(() => {
           const box = document.querySelector('[aria-label="Sticker library"]')?.getBoundingClientRect();
           return box && box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;

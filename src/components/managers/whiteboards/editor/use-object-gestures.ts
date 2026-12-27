@@ -16,11 +16,13 @@ import {
   withChildren,
 } from '../model/objects';
 import { textSize } from '../model/text';
+import { reactToStamp } from '../objects/stamp-motion';
 import { fittedHeight, withFontSize } from './text-fit';
 import type { useObjectDocument } from './use-object-document';
 
 type Gesture = {
   pointer: number;
+  stampTap?: { art: SVGGElement; x: number; y: number };
   mode: 'box' | 'move' | 'resize' | 'rotate';
   start: Point;
   base: BoardObject[];
@@ -96,7 +98,8 @@ export function useObjectGestures(
     const corner = target.closest('[data-resize]')?.getAttribute('data-resize') as Handle | null;
     const rotate = !!target.closest('[data-rotate]');
     const resize = !!corner || rotate;
-    const id = target.closest('[data-object]')?.getAttribute('data-object');
+    const object = target.closest('[data-object]');
+    const id = object?.getAttribute('data-object');
     const base = doc.current.current;
     let ids = resize ? selected : [];
     if (id) {
@@ -118,9 +121,14 @@ export function useObjectGestures(
     select(!id && !resize && e.shiftKey ? selected : ids);
     const mode = rotate ? 'rotate' : resize ? 'resize' : id ? 'move' : 'box';
     if (mode !== 'box' && (!writable || !movable.length)) return;
+    const art =
+      hit?.kind === 'stamp' && mode === 'move' && !e.shiftKey && !e.altKey
+        ? object?.querySelector<SVGGElement>('[data-stamp-art]')
+        : null;
     e.currentTarget.setPointerCapture(e.pointerId);
     active.current = {
       pointer: e.pointerId,
+      stampTap: art ? { art, x: e.clientX, y: e.clientY } : undefined,
       mode,
       start: point,
       base,
@@ -223,6 +231,10 @@ export function useObjectGestures(
   function move(e: PointerEvent<SVGSVGElement>, point: Point) {
     if (active.current?.pointer !== e.pointerId) return;
     const drag = active.current;
+    if (drag.stampTap) {
+      if (isStampTap(drag.stampTap, e)) return;
+      drag.stampTap = undefined;
+    }
     drag.uniform = e.shiftKey;
     if (e.altKey && drag.mode === 'move' && drag.base === doc.current.current)
       drag.duplicate = true;
@@ -241,7 +253,9 @@ export function useObjectGestures(
     const g = active.current;
     if (g?.pointer !== e.pointerId) return;
     if (cancel) return cancelGesture();
-    if (g.mode !== 'box' || point.x !== g.start.x || point.y !== g.start.y) {
+    if (g.stampTap && isStampTap(g.stampTap, e)) {
+      reactToStamp(g.stampTap.art);
+    } else if (g.mode !== 'box' || point.x !== g.start.x || point.y !== g.start.y) {
       const next = update(point);
       if (next) {
         doc.preview(doc.current.current);
@@ -252,4 +266,9 @@ export function useObjectGestures(
     setBox(null);
   }
   return { active, box, begin, move, end, cancelGesture };
+}
+
+// Ignore tiny finger movements in screen pixels, independent of board zoom.
+function isStampTap(start: Point, e: PointerEvent<SVGSVGElement>) {
+  return Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4;
 }
