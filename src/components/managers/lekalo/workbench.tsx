@@ -16635,7 +16635,20 @@ function ShirtWorkbench({
       {deleteReason || 'Delete piece'}
     </Tooltip>
   );
-  const pieceActions = !finishing &&
+  // A seam, mark or measurement can keep its parent piece selected.
+  // Never offer to delete that piece while the child owns the action area.
+  const pieceCommandsAvailable =
+    !seamActionsOpen &&
+    !seamLengthCheckOpen &&
+    !connectionCard &&
+    !buttonPairPanel &&
+    !trueCurveDraft &&
+    !bindingTool.active &&
+    !calloutPlacement &&
+    !movingPom &&
+    !(display.measurements && activePom);
+  const pieceActions = pieceCommandsAvailable &&
+    !finishing &&
     !allowanceOpen &&
     !gradeLengthsOpen &&
     !capCanvasActive &&
@@ -16712,7 +16725,7 @@ function ShirtWorkbench({
       </Button>
     </PieceToolbar>
   );
-  const selectionNavigation = !pieceActions && focusActions && (
+  const selectionNavigation = pieceCommandsAvailable && !pieceActions && focusActions && (
     <div
       role='group'
       aria-label='Selected pattern pieces'
