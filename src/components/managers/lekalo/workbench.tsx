@@ -507,7 +507,7 @@ import {
   CanvasSeamLayer,
   CanvasSeamPicker,
   CanvasSeamTrace,
-  finishingSeamDetailZoom,
+  patternDetailZoom,
   previewCanvasSeamConnections,
   useCanvasSeamReview,
   type CanvasSeamHit,
@@ -20457,7 +20457,7 @@ function ShirtWorkbench({
                       return false;
                     }}
                     directPan={canvasPan}
-                    pieceForeground={(pieceId, unit, layer, labelBox) => {
+                    pieceForeground={(pieceId, unit, layer, zoom, labelBox) => {
                       const fall = layer === 'labels' ? collarFall.overlay(pieceId, unit) : null;
                       const buttons =
                         finishing && layer === 'labels' ? (
@@ -20490,7 +20490,7 @@ function ShirtWorkbench({
                         !gradeLengthsOpen &&
                         !allowanceTool &&
                         !(canShowFoldedDarts && dartPreviews.has(pieceId));
-                      const annotations = (pickingGeometry || dartTool.mode || chestActive || capCanvasActive
+                      const annotations = (zoom < patternDetailZoom || pickingGeometry || dartTool.mode || chestActive || capCanvasActive
                         ? []
                         : sheetMarks(pieceId, unit, labelBox)
                       ).map(({ pom, points, offset, partIndex }, index) => (
@@ -20963,7 +20963,7 @@ function ShirtWorkbench({
                         !collarUnitOpen &&
                         markTool.mode !== 'notch' &&
                         (!finishing || !focusedSeam) &&
-                        ((!narrowViewport && !finishing) || zoom >= finishingSeamDetailZoom);
+                        zoom >= patternDetailZoom;
                       const seamSpans =
                         !capTrace &&
                         (finishing || seamLengthCheckOpen) &&

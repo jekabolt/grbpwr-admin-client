@@ -14,6 +14,10 @@ const paper = 'var(--color-bgColor)';
 const accent = 'var(--color-highlightColor)';
 const markerWidth = (code: string, size: number) => Math.max(size, code.length * 8 + 14);
 
+// Label ink stays compact. Layout and hit testing still use the full pointer target.
+const badgeSize = 20;
+const badgeWidth = (code: string) => Math.max(badgeSize, code.length * 8 + 8);
+
 type MarkBox = { x: number; y: number; halfWidth: number; halfHeight: number };
 function fits(box: MarkBox, occupied: MarkBox[]) {
   return occupied.every((other) =>
@@ -164,6 +168,7 @@ export function PatternPomMark({
   const path = points.map(({ x, y }) => `${x},${-y}`).join(' ');
   const size = targetSize();
   const halfWidth = markerWidth(pom.code, size) / 2;
+  const width = badgeWidth(pom.code);
   const note = callout ? undefined : value;
   return (
     <g
@@ -275,7 +280,7 @@ export function PatternPomMark({
           aria-label={`${pom.code} · ${pom.name}`}
           aria-pressed={selected}
           role='button'
-          className={`touch-none outline-none focus-visible:[&>rect]:stroke-[3] ${selected && onMove ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
+          className={`touch-none outline-none focus-visible:[&>rect:last-of-type]:stroke-[3] ${selected && onMove ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
           tabIndex={0}
           onKeyDown={(event) => {
             const arrows: Record<string, ShirtPoint> = {
@@ -298,9 +303,9 @@ export function PatternPomMark({
         >
           <title>{selected && onMove ? `${pom.name} · Drag or use arrow keys to move` : pom.name}</title>
           <rect x={-halfWidth} y={-size / 2} width={2 * halfWidth} height={size}
-            fill={selected ? accent : paper} />
-          <rect x={-halfWidth + 1} y={-size / 2 + 1} width={2 * halfWidth - 2} height={size - 2}
-            fill={selected ? accent : paper} stroke={selected ? paper : accent} strokeWidth={2}
+            fill='transparent' pointerEvents='all' />
+          <rect x={-width / 2 + 0.5} y={-badgeSize / 2 + 0.5} width={width - 1} height={badgeSize - 1}
+            fill={selected ? accent : paper} stroke={accent} strokeWidth={1}
             vectorEffect='non-scaling-stroke' />
           <text
             aria-hidden='true'
@@ -319,7 +324,7 @@ export function PatternPomMark({
           <g
             aria-hidden='true'
             pointerEvents='none'
-            transform={`translate(${offset.x} ${offset.y - size / 2 - 14})`}
+            transform={`translate(${offset.x} ${offset.y - badgeSize / 2 - 14})`}
           >
             <rect
               x={-note.length * 3.25 - 6}
@@ -651,16 +656,20 @@ export function SurfacePomMarks<T extends PomSurfaceEndpoint>({
           <div key={id} data-pom-projected={id} style={{ visibility: 'hidden' }}
             className={`group absolute -translate-x-1/2 -translate-y-1/2 ${active ? 'z-10' : ''}`}>
             <Button variant='surface' data-pom-in-3d={id}
-              style={{ width: markerWidth(pom.code, targetSize()) }}
+              style={{ width: markerWidth(pom.code, targetSize()), height: targetSize() }}
               aria-label={`3D · ${pom.code} · ${pom.name}`} aria-pressed={active} title={pom.name}
-              className={
-                'pointer-events-auto grid min-h-8 min-w-8 place-items-center whitespace-nowrap border-2 px-1 text-textBaseSize leading-none font-bold outline-offset-2 ' +
-                (active ? 'border-bgColor bg-highlightColor text-bgColor ring-2 ring-highlightColor ' :
-                  'border-highlightColor bg-bgColor text-highlightColor ring-1 ring-bgColor ') +
-                'group-data-[pom-hidden-side]:border-dashed group-data-[pom-hidden-side]:bg-bgColor group-data-[pom-hidden-side]:text-highlightColor'
-              }
+              className='pointer-events-auto grid place-items-center outline-offset-2'
               onClick={() => onSelect(id)}>
-              {pom.code}
+              <span
+                style={{ width: badgeWidth(pom.code), height: badgeSize }}
+                className={
+                  'pointer-events-none grid place-items-center whitespace-nowrap border border-highlightColor text-textBaseSize leading-none font-bold ' +
+                  (active ? 'bg-highlightColor text-bgColor ' : 'bg-bgColor text-highlightColor ') +
+                  'group-data-[pom-hidden-side]:border-dashed group-data-[pom-hidden-side]:bg-bgColor group-data-[pom-hidden-side]:text-highlightColor'
+                }
+              >
+                {pom.code}
+              </span>
             </Button>
             {active && (
               <span data-pom-caption='' className='absolute bottom-full left-1/2 mb-1.5 flex w-max max-w-32 -translate-x-1/2 flex-col items-center  border border-bgColor bg-textColor px-1.5 py-0.5 text-center text-micro text-bgColor [margin-left:var(--pom-caption-offset,0)] group-data-[pom-caption-below]:top-full group-data-[pom-caption-below]:bottom-auto group-data-[pom-caption-below]:mt-1.5 group-data-[pom-caption-below]:mb-0'>

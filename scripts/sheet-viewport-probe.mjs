@@ -42,7 +42,7 @@ for (const engine of [webkit, chromium]) {
   try {
     const page = await browser.newPage({ hasTouch: true, viewport: { width: 720, height: 720 } });
     await page.setContent(
-      '<style>body{margin:0}svg{width:530px;height:530px;touch-action:none}</style><div id="root"></div>',
+      '<style>body{margin:0;font-family:FeatureMono,sans-serif}svg{width:530px;height:530px;touch-action:none}</style><div id="root"></div>',
     );
     await page.addScriptTag({ content: outputFiles[0].text });
     const show = async (tool, keyboardView) =>
@@ -63,6 +63,9 @@ for (const engine of [webkit, chromium]) {
       await page.mouse.up();
     };
     await show('box');
+    assert.ok(await page.locator('[data-sheet-viewport]').evaluate(
+      (sheet) => getComputedStyle(sheet).fontFamily === getComputedStyle(document.body).fontFamily,
+    ));
     await drag(415, 115, 115, 415);
     const boxes = await events();
     assert.ok(boxes.length > 1);

@@ -629,7 +629,6 @@ export function LayoutEditor({
               fill={bad ? BAD : INK}
               textAnchor='middle'
               dominantBaseline='central'
-              fontFamily='monospace'
               transform={`rotate(${plan.box.angleDeg} ${plan.box.cx} ${plan.box.cy})`}
             >
               {plan.text}
@@ -799,7 +798,6 @@ export function LayoutEditor({
           ref={svgRef}
           xmlns='http://www.w3.org/2000/svg'
           viewBox={`${view.x} ${view.y} ${vw} ${vh}`}
-          fontFamily='monospace'
           className={`absolute inset-0 h-full w-full touch-none ${panning ? 'cursor-grabbing' : 'cursor-grab'}`}
           onPointerDown={(e) => {
             // Сюда доходит всё, кроме нажатия на деталь в режиме правки (та гасит событие).
