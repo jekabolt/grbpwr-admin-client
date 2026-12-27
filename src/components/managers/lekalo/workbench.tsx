@@ -66,6 +66,7 @@ import {
 import { PatternImportDxfPhaseECadTableDraftOperationsPanelV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-draft-operations-panel-v1';
 import {
   activatePatternImportDxfPhaseECadTableZeroCanvasPieceV1,
+  movePatternImportDxfPhaseECadTableZeroCanvasSessionV1,
   patternImportDxfPhaseECadTableZeroKeyboardMoveDeltaV1,
   PatternImportDxfPhaseECadTableZeroConnectCanvasV1,
   useCadTableZeroCanvasOwner,
@@ -239,7 +240,6 @@ import {
   fitPatternImportDxfPhaseECadTablePieceBoundsV1,
   patternImportDxfPhaseECadTablePieceKeyV1,
   selectPatternImportDxfPhaseECadTablePiecesV1,
-  translateSelectedPatternImportDxfPhaseECadTablePiecesV1,
   cadTablePieceRigidTransformV1,
 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 import {
@@ -746,6 +746,7 @@ import {
   inheritCutTablePlacements,
   storedTablePlacements,
   tableLayoutStorageKey,
+  type ShirtTablePlacement,
 } from './table-layout-storage';
 import { ShirtCatalogPicker, estimateFabricPreset, useWorkspaceModels } from './catalog-picker';
 import {
@@ -3073,6 +3074,58 @@ function ShirtWorkbench({
             fixture.sheetLayers ? fixture : undefined,
           ),
   });
+  // Keep only the moved keys. Undo must follow the current table after a
+  // geometry edit and leave the user's current selection and viewport alone.
+  const recordTableMove = useValueHistory<readonly ShirtTablePlacement[]>(
+    designHistory.record,
+    (key, changes) => {
+      const byKey = new Map(changes.map((row) => [row.key, row]));
+      if (key !== tableLayoutKey) {
+        const saved = storedTablePlacements(key);
+        wsLocal.setItem(key, JSON.stringify(saved.map((row) => byKey.get(row.key) ?? row)));
+        return;
+      }
+      table?.update((session) => ({
+        ...session,
+        layout: {
+          ...session.layout,
+          pieces: session.layout.pieces.map((piece) => {
+            const row = byKey.get(piece.identity.key);
+            return row ? { ...piece, offsetMm: { x: row.x, y: row.y } } : piece;
+          }),
+        },
+      }));
+    },
+  );
+
+  function moveTablePiece(key: string, delta: { x: number; y: number }) {
+    if (!table) return;
+    const { session } = table;
+    const next = movePatternImportDxfPhaseECadTableZeroCanvasSessionV1(
+      session,
+      key,
+      delta,
+      lockedPieceIds,
+    );
+    const before = session.layout.pieces;
+    const after = next.layout.pieces;
+    const moved = after.filter((piece, i) =>
+      piece.offsetMm.x !== before[i].offsetMm.x || piece.offsetMm.y !== before[i].offsetMm.y,
+    );
+    if (!moved.length) return;
+    if (!session.layout.selectedPieceKeys.includes(key)) {
+      table.update((current) =>
+        activatePatternImportDxfPhaseECadTableZeroCanvasPieceV1(current, key, false),
+      );
+    }
+    const keys = new Set(moved.map(({ identity }) => identity.key));
+    recordTableMove(
+      tableLayoutKey,
+      readTablePlacements(before.filter(({ identity }) => keys.has(identity.key))),
+      readTablePlacements(moved),
+    );
+  }
+
   const tablePieces = table?.session.layout.pieces;
   const canvasTable = useCheckLengthTable(
     table,
@@ -9734,7 +9787,9 @@ function ShirtWorkbench({
         replacedPieces.set(pieceId, [...(replacedPieces.get(pieceId) ?? []), child]);
     }
     const layoutParents =
-      tablePieces?.filter(({ identity }) => replacedPieces.has(identity.pieceId)) ?? [];
+      tablePieces?.filter(({ identity }) =>
+        replacedPieces.has(identity.pieceId) || next.removed.includes(identity.pieceId),
+      ) ?? [];
     const cutLayoutBefore = readTablePlacements(layoutParents);
     const cutLayoutAfter = layoutParents.flatMap((parent) => {
       const children = replacedPieces.get(parent.identity.pieceId);
@@ -14066,15 +14121,10 @@ function ShirtWorkbench({
           event.key,
           event.shiftKey,
         );
-        if (delta)
-          table?.update((session) => ({
-            ...session,
-            layout: translateSelectedPatternImportDxfPhaseECadTablePiecesV1(
-              session.layout,
-              delta,
-              lockedPieceIds,
-            ),
-          }));
+        const movable = pieceRows.find(
+          ({ identity }) => selectedKeys.includes(identity.key) && !lockedPieceIds.has(identity.pieceId),
+        );
+        if (delta && movable) moveTablePiece(movable.identity.key, delta);
         else handled = false;
       } else if (
         !locked &&
@@ -20466,6 +20516,7 @@ function ShirtWorkbench({
                     compactReview
                     showRulers={false}
                     directManipulation
+                    onPieceMove={moveTablePiece}
                     onDirectDragPreview={(svg, keys) => {
                       const previewSeams = previewCanvasSeamConnections(svg, keys);
                       return (delta) => {

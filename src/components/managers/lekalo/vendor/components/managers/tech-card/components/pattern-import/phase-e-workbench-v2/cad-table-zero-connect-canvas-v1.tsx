@@ -121,6 +121,7 @@ export type PatternImportDxfPhaseECadTableZeroConnectCanvasPropsV1 = Readonly<{
   showRulers?: boolean;
   useToolbox?: boolean;
   directManipulation?: boolean;
+  onPieceMove?: (pieceKey: string, deltaMm: PtMm) => void;
   onDirectDragPreview?: (
     svg: SVGSVGElement,
     pieceKeys: ReadonlySet<string>,
@@ -477,6 +478,7 @@ function CadTableZeroCanvas({
   showRulers = true,
   useToolbox,
   directManipulation,
+  onPieceMove,
   onDirectDragPreview,
   onTablePick,
   notchDisplay,
@@ -508,6 +510,12 @@ function CadTableZeroCanvas({
   );
   const displayUnit = usePatternImportDxfPhaseECadWorkbenchMeasurementUnitV1()?.unit ?? 'mm';
   const { session: tableSession, update: setTableSession } = owner;
+  function movePiece(pieceKey: string, deltaMm: PtMm) {
+    if (onPieceMove) return onPieceMove(pieceKey, deltaMm);
+    setTableSession((current) =>
+      movePatternImportDxfPhaseECadTableZeroCanvasSessionV1(current, pieceKey, deltaMm, lockedPieceIds),
+    );
+  }
   const { layout, viewportBounds } = tableSession;
   const [activeTool, setActiveTool] = useState<'select' | 'lasso' | 'pan' | 'move' | 'connect'>(
     'select',
@@ -893,11 +901,7 @@ function CadTableZeroCanvas({
               preview?.(delta);
             };
           }}
-          onMove={(pieceKey, deltaMm) => {
-            setTableSession((current) =>
-              movePatternImportDxfPhaseECadTableZeroCanvasSessionV1(current, pieceKey, deltaMm, lockedPieceIds),
-            );
-          }}
+          onMove={movePiece}
         >
           {({ box, unit, zoom, labelBox }) => (
             <>
@@ -967,14 +971,7 @@ function CadTableZeroCanvas({
                       );
                       if (!deltaMm) return;
                       event.preventDefault();
-                      setTableSession((current) =>
-                        movePatternImportDxfPhaseECadTableZeroCanvasSessionV1(
-                          current,
-                          pieceLayout.identity.key,
-                          deltaMm,
-                          lockedPieceIds,
-                        ),
-                      );
+                      movePiece(pieceLayout.identity.key, deltaMm);
                     }}
                   >
                     {materialRings.length ? (
