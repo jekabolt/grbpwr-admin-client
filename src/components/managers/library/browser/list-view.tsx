@@ -40,7 +40,8 @@ const columns = (phone: boolean) =>
 const contentSpan = (phone: boolean) => (phone ? 'col-span-2' : 'col-span-4');
 
 function indent(level: number, phone: boolean): CSSProperties {
-  return { paddingLeft: level * (phone ? 12 : 16) + 22 };
+  // Leave room for the name and the disclosure control even inside a deeply nested folder.
+  return { marginLeft: Math.min(level, phone ? 3 : 8) * (phone ? 12 : 16) };
 }
 
 /** The folder tab reduced to the same 14px box as a file thumbnail. */
@@ -97,7 +98,10 @@ function FolderListRow({
           if (!phone && !tapped.current) onOpen();
         }}
       >
-        <span className='flex min-w-0 items-center gap-1.5' style={indent(level, phone)}>
+        <span
+          className='flex min-w-0 items-center gap-1.5 pl-5.5 [@media(pointer:coarse)]:pl-11'
+          style={indent(level, phone)}
+        >
           <FolderListIcon color={node.color} />
           <SystemFolderMark role={node.systemRole} />
           <span className='truncate'>{node.name}</span>
@@ -115,8 +119,9 @@ function FolderListRow({
       <Button
         variant='default'
         aria-label={`${open ? 'close' : 'open'} ${node.name}`}
-        className='absolute inset-y-0 left-1 my-auto flex size-5 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-7 items-center justify-center border-0 p-0 text-labelColor hover:text-textColor'
-        style={{ marginLeft: level * (phone ? 12 : 16) }}
+        className='absolute inset-y-0 left-1 my-auto flex size-5 [@media(pointer:coarse)]:size-11 items-center justify-center border-0 p-0 text-labelColor hover:text-textColor'
+        aria-expanded={open}
+        style={indent(level, phone)}
         onClick={onToggle}
       >
         <span aria-hidden className='text-control leading-none'>
@@ -155,7 +160,10 @@ function FileListRow({
         className={`grid h-full w-full grid-cols-subgrid items-center border-0 text-left normal-case ${contentSpan(phone)}`}
         onClick={onOpen}
       >
-        <span className='flex min-w-0 items-center gap-1.5' style={indent(level, phone)}>
+        <span
+          className='flex min-w-0 items-center gap-1.5 pl-5.5 [@media(pointer:coarse)]:pl-11'
+          style={indent(level, phone)}
+        >
           <span className='block size-3.5 shrink-0 overflow-hidden border border-borderColor bg-pageBg'>
             <ItemPicture item={item} load />
           </span>

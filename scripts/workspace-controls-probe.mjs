@@ -24,6 +24,7 @@ const { outputFiles } = await build({
     import {EntryPage} from 'components/public-site/entry-page';
     import {useCamera} from 'components/managers/whiteboards/editor/use-camera';
     import {useRef} from 'react';
+    import {Headline} from 'components/managers/library/browser/headline';
     import {LibraryToolbar} from 'components/managers/library/browser/library-toolbar';
     import {EMPTY_FILTER} from 'components/managers/library/api/types';
     import {TaskSearchField} from 'components/managers/tasks/components/task-search';
@@ -179,6 +180,11 @@ const { outputFiles } = await build({
           <DateRangePicker period="custom" compareMode="previous" onPeriodChange={noop} onCompareModeChange={noop} />
         </div>:
         mode==='placement-actions'?<PlacementActions file={[]} part="history" undo={()=>window.undo=true} redo={()=>window.redo=true}/>:
+        mode==='library-path'?<div data-library-path>
+          <Headline loc={2} byId={new Map([[1,{id:1,name:'A'.repeat(120)}],[2,{id:2,parentId:1,name:'Б'.repeat(120)}]])}
+            phone={innerWidth<960} renaming={false} onGo={v=>window.pathTarget=v}/>
+          <Input aria-label="below path"/>
+        </div>:
         mode==='library-toolbar'?<div data-library-toolbar>
           <LibraryToolbar phone={innerWidth<640} filter={EMPTY_FILTER} onChange={noop} search="" onSearch={noop}
             sort="new" onSort={noop} view="grid" onView={noop} items={[]} onUpload={noop}
@@ -743,6 +749,21 @@ for (const engine of [webkit, chromium]) {
         );
         assert.deepEqual(await p.evaluate(() => window.media), [90, 91, 92, 93]);
       }
+      await p.evaluate(() => window.show('library-path'));
+      const pathRoot = p.locator('[data-library-path]');
+      const currentFolder = pathRoot.locator('h1');
+      await currentFolder.waitFor();
+      const pathBox = await currentFolder.boundingBox();
+      const below = await pathRoot.locator('input').boundingBox();
+      assert.ok(
+        pathBox.x >= 0 && pathBox.x < width / 2 && pathBox.y + pathBox.height <= below.y,
+        JSON.stringify(pathBox),
+      );
+      assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
+      const parentFolder = pathRoot.locator('button').last();
+      assert.ok((await parentFolder.boundingBox()).height >= (hasTouch ? 44 : 24));
+      await activate(parentFolder);
+      assert.equal(await p.evaluate(() => window.pathTarget), 1);
       await p.evaluate(() => window.show('library-toolbar'));
       const libraryBar = p.locator('[data-library-toolbar]');
       await libraryBar.getByRole('button', { name: 'add', exact: true }).waitFor();
@@ -755,12 +776,24 @@ for (const engine of [webkit, chromium]) {
       assert.equal(peers.length, 5);
       assert.ok(
         peers.every(
-          (r) =>
-            r.height === (hasTouch ? 44 : 32) && r.y === peers[0].y && r.x + r.width <= width + 1,
+          (r) => r.height === (hasTouch ? 44 : 32) && r.x >= 0 && r.x + r.width <= width + 1,
         ),
         JSON.stringify(peers),
       );
-      assert.ok(peers[0].width >= 60);
+      assert.ok(peers[0].width >= 96, JSON.stringify(peers));
+      const actions = peers.slice(1);
+      assert.ok(
+        actions.every((r) => r.y === actions[0].y),
+        JSON.stringify(peers),
+      );
+      if (width === 320) {
+        assert.ok(
+          peers[0].y + peers[0].height < actions[0].y,
+          'narrow folder search gets its own row',
+        );
+      } else {
+        assert.equal(peers[0].y, actions[0].y);
+      }
       await p.evaluate(() => window.show('task-controls'));
       const linked = p.getByLabel('linked tasks', { exact: true });
       const arrow = p.getByLabel('move attachment 2 earlier');
