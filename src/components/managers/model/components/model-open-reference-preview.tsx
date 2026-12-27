@@ -3772,6 +3772,15 @@ function ModelOpenReferenceFullBodyPreviewEditor<Pose extends object>({
           : 'h-[42vh] min-h-80 max-h-[32rem] border border-hairline';
   const waitingForStage =
     editor.autoBuildInitial && !workbench && !card && resolution.ok && updateStatus !== 'error';
+  // The standalone form has no header for status. Keep one visible line
+  // while building: the measurement result will occupy that line when ready.
+  const showInitialStatus =
+    editor.autoBuildInitial &&
+    !workbench &&
+    !card &&
+    !headerOwned &&
+    !displayedBuilt &&
+    resolution.ok;
   const stagePlaceholder = waitingForStage ? (
     <Placeholder className={stageClassName} aria-hidden />
   ) : null;
@@ -4019,7 +4028,9 @@ function ModelOpenReferenceFullBodyPreviewEditor<Pose extends object>({
             component='p'
             size='micro'
             className={
-              editor.minimalViewportUi || bodyDisplayMessage || workbench ? 'sr-only' : undefined
+              (editor.minimalViewportUi && !showInitialStatus) || bodyDisplayMessage || workbench
+                ? 'sr-only'
+                : undefined
             }
             variant={status === 'error' ? 'errorLabel' : 'label'}
             role={bodyDisplayMessage ? undefined : status === 'error' ? 'alert' : 'status'}
@@ -4031,7 +4042,7 @@ function ModelOpenReferenceFullBodyPreviewEditor<Pose extends object>({
             {bodyDisplayMessage ??
               (updateStatus === 'building' && displayedBuilt
                 ? `Updating pose; showing preview ${editor.label(appliedPose ?? editor.neutralPose)} until ready.`
-                : updateStatus === 'building'
+                : updateStatus === 'building' || (showInitialStatus && updateStatus === 'idle')
                   ? 'Building the measurement-driven full-body preview.'
                   : updateStatus === 'error' && displayedBuilt
                     ? `Pose update failed: ${updateError} Previous preview remains visible.`

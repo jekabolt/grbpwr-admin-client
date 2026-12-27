@@ -610,7 +610,14 @@ describe('model open-reference preview', () => {
           headerOwned={headerOwned}
         />,
       );
-    expect(initial(false)).toContain('h-[62vh]');
+    const standalone = initial(false);
+    expect(standalone).toContain('h-[62vh]');
+    expect(standalone).toContain('Building the measurement-driven full-body preview.');
+    const status = (markup: string) =>
+      markup.match(/<p[^>]*data-testid="model-open-reference-preview-status"[^>]*>/)?.[0];
+    expect(status(standalone)).toBeDefined();
+    expect(status(standalone)).not.toContain('sr-only');
+    expect(status(initial(true))).toContain('sr-only');
     expect(initial(true)).toContain('aspect-[6/5]');
   });
 
