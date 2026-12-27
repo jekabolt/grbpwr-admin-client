@@ -53,11 +53,7 @@ export function SheetView({
       open
     </Button>
   );
-  const close = taskFull && (
-    <Button size='xs' variant='secondary' disabled={busy} onClick={editor.requestClose}>
-      close
-    </Button>
-  );
+  const close = full && <Close disabled={busy} onClick={editor.requestClose} />;
 
   const edited =
     data?.lastEditedBy || data?.lastEditedAt
@@ -143,7 +139,7 @@ export function SheetView({
               save
             </Button>
           )}
-          <Close disabled={busy} onClick={editor.requestClose} />
+          {close}
         </Toolbar>
       ) : (
         <Toolbar sticky>

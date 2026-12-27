@@ -5,7 +5,7 @@ import { formatBytes } from 'components/managers/files/utils/format';
 import { usePasteFiles } from 'components/managers/media/utils/usePasteFiles';
 import { useEffect } from 'react';
 import type { SheetEditorSource } from './sheet-source';
-import { Button, Text, Toolbar, ToolbarSpacer } from 'ui';
+import { Button, Close, Text, Toolbar, ToolbarSpacer } from 'ui';
 import { useTaskFileContent } from '../../hooks/useTasks';
 import { FileContentViewer } from './file-content-viewer';
 import { taskFileViewOf } from './file-view';
@@ -124,9 +124,7 @@ function PlainViewer({
               </Button>
             )}
             <Dialog.Close asChild>
-              <Button size='xs' variant='secondary'>
-                close
-              </Button>
+              <Close />
             </Dialog.Close>
           </Toolbar>
         )}

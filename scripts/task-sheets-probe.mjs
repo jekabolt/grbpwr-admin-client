@@ -77,6 +77,10 @@ const table = {
     { section: 'files', access: 'ACCESS_LEVEL_WRITE' },
   ] } }),
   ListAccountSections: () => ({ sections: [] }),
+  ListLibraryItems: () => ({ items: state.library.map(file => ({
+    file, name: file.fileName, kind:'LIBRARY_KIND_DOCUMENT', ref:{source:'LIBRARY_SOURCE_FILE',id:file.id},
+  })), total: state.library.length }),
+  ListLibraryFolders: () => ({ folders: [] }),
   ListLibraryFiles: () => ({ files: state.library, total: state.library.length }),
   GetTaskFileContent: ({ fileId }) => {
     count('GetTaskFileContent');
@@ -98,6 +102,7 @@ const service = new Proxy({}, { get: (_t, k) => (typeof k === 'string'
   ? (r) => { try { return Promise.resolve((table[k] || (() => ({})))(r || {})); } catch (e) { return Promise.reject(e); } }
   : undefined) });
 export const adminService = service;
+export const abortableAdminService = () => service;
 export const authService = service;
 export const frontendService = service;
 export const requestHandler = () => Promise.reject(new Error('stub'));
@@ -253,7 +258,7 @@ await mount({
   await embed(0).locator('table').dblclick();
   await pause();
   ck(
-    (await page.locator('textarea[aria-label="task description"]').count()) === 0,
+    (await page.locator('[contenteditable=true][aria-label="task description"]').count()) === 0,
     'double click in a table does not open description edit',
   );
 }
@@ -460,28 +465,33 @@ await mount({
 
 // ─── Правка описания и вставка из окна файлов ─────────────────────────────────────────
 {
-  await page.locator('text=before').first().dblclick();
-  await pause(300);
-  const area = page.locator('textarea[aria-label="task description"]');
+  await word(page, 'edit description').click();
+  const area = page.locator('[contenteditable=true][aria-label="task description"]');
+  await area.waitFor({ timeout: 5000 });
   ck((await area.count()) === 1, 'description edit opens outside tables');
-  await area.evaluate((a) => a.setSelectionRange(6, 6));
-  await page.getByRole('button', { name: 'more formatting' }).click();
+  await area.focus();
+  await area.evaluate((el) => {
+    const node = el.querySelector('p')?.firstChild;
+    if (node?.textContent !== 'before') throw new Error('Missing first paragraph');
+    window.getSelection().collapse(node, 6);
+  });
   await pause();
-  const fileDoor = page.getByRole('button', { name: 'file', exact: true });
-  await fileDoor.first().click();
-  await pause(400);
+  await word(page, 'library').click();
+  await pause(500);
   const picker = page.getByRole('dialog');
-  await picker.getByText('brief.txt', { exact: false }).first().click();
+  await picker.getByText('brief.txt', { exact: false }).first().click({ timeout: 4500 });
   await pause();
   ck((await word(picker, 'as table').count()) === 0, 'other file has no as table');
-  ck((await word(picker, 'as link').count()) === 1, 'other file has as link');
+  ck((await word(picker, 'insert').count()) === 1, 'other file can be inserted');
+  await picker.getByText('brief.txt', { exact: false }).first().click({ timeout: 4500 });
   await shot('7-picker-other');
   await picker.getByText('loose.csv', { exact: false }).first().click();
   await pause();
   ck((await word(picker, 'as table').count()) === 1, 'table file offers as table');
+  ck((await word(picker, 'as link').count()) === 1, 'table can also be linked');
   await shot('8-picker-table');
   // Медленное прикрепление: окно держит описание закрытым, метка встанет туда, где был курсор.
-  const textBefore = await area.inputValue();
+  const textBefore = await area.innerText();
   await server((s) => {
     s.hold = new Promise((done) => (s.release = done));
   });
@@ -491,7 +501,7 @@ await mount({
   await pause(300);
   ck((await picker.count()) === 1, 'picker stays open while attaching');
   ck((await word(picker, 'as table').isDisabled()) === true, 'as table waits');
-  ck((await area.inputValue()) === textBefore, 'no token before attached');
+  ck((await area.innerText()) === textBefore, 'no token before attached');
   await server((s) => {
     s.release();
     s.hold = null;
@@ -499,28 +509,22 @@ await mount({
   await pause(500);
   ck((await picker.count()) === 0, 'picker closes once attached');
   ck(
-    (await area.inputValue()).startsWith(textBefore.slice(0, 6)),
+    (await area.innerText()).startsWith(textBefore.slice(0, 6)),
     'text before the cursor kept',
-    await area.inputValue(),
+    (await area.innerText()).slice(0, 50),
   );
-  ck(
-    (await area.inputValue()).includes('[[sheet:9]]'),
-    'token in the text',
-    await area.inputValue(),
-  );
-  ck(
-    (await area.inputValue()).split('\n').includes('[[sheet:9]]'),
-    'token on its own line',
-    await area.inputValue(),
-  );
+  await area.press('Control+Enter');
+  await area.waitFor({ state: 'hidden', timeout: 8500 });
   const up = await server((s) => s.updates[s.updates.length - 1]);
   ck(up?.fileIds.includes(9), 'file attached to the task', JSON.stringify(up?.fileIds));
-  await word(page.locator('body'), 'save')
-    .first()
-    .click()
-    .catch(() => {});
-  await pause(500);
   const description = await server((s) => s.task.description);
+  ck(description.startsWith('before'), 'saved text before cursor kept', description);
+  ck(description.split('\n').includes('[[sheet:9]]'), 'token on its own line', description);
+  ck(
+    description.indexOf('[[sheet:9]]') < description.indexOf('[[sheet:7]]'),
+    'token inserted at cursor',
+    description,
+  );
   ck(
     description.includes('[[sheet:9]]') && description.includes('[[sheet:7]]'),
     'tokens survive save',
