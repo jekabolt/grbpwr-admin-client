@@ -27,6 +27,7 @@ export function useCanvasSpecs(fixture: ShirtFixture, save: (mark: PatternMark) 
   const [mode, setMode] = useState<CanvasSpecMode>();
   const [pinScope, setPinScope] = useState<PatternMark['pinScope']>();
   const [areaPieceId, setAreaPieceId] = useState<string>();
+  const [snapGrainline, setSnapGrainline] = useState(false);
   const grainlinePreview = useRef<SVGPathElement>(null);
   const pinPreview = useRef<SVGPolylineElement>(null);
   const gesture = useRef<{
@@ -47,6 +48,7 @@ export function useCanvasSpecs(fixture: ShirtFixture, save: (mark: PatternMark) 
   function begin(next?: CanvasSpecMode, scope?: PatternMark['pinScope']) {
     gesture.current = undefined;
     setAreaPieceId(undefined);
+    setSnapGrainline(false);
     setMode(next);
     setPinScope(scope);
     setFirst(undefined);
@@ -114,7 +116,7 @@ export function useCanvasSpecs(fixture: ShirtFixture, save: (mark: PatternMark) 
     point: ShirtPoint,
     constrainDirection: boolean,
   ) {
-    if (!constrainDirection || first?.pieceId !== piece.pieceId) return point;
+    if (!(constrainDirection || snapGrainline) || first?.pieceId !== piece.pieceId) return point;
     const start = fromPieceFraction(piece, first.markPoint);
     const dx = point.x - start.x;
     const dy = point.y - start.y;
@@ -307,6 +309,8 @@ export function useCanvasSpecs(fixture: ShirtFixture, save: (mark: PatternMark) 
     updatePinArea,
     finishPinArea,
     grainlinePreview,
+    snapGrainline,
+    setSnapGrainline,
     clearGrainlinePreview,
     moveGrainline,
   };

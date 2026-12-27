@@ -70,6 +70,36 @@ const { outputFiles } = await build({
       return <BoardZoom zoom={zoom} onStep={d=>setZoom(z=>z+d/4)} onReset={()=>setZoom(1)} onFit={()=>setZoom(0.5)}/>;
     }
     import {ViewerZoom} from 'components/shared/media-viewer/media-viewer-panels';
+    import {CadWorkbenchStudioRailsV1} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-studio-rails-v1';
+    import {useCanvasSpecs} from 'components/managers/lekalo/canvas-specs';
+    function GrainTest(){
+      const [saved,save]=useState(null);
+      const vertices=[[0,0],[200,0],[200,200],[0,200]].map(([x,y])=>({pointMm:{x,y}}));
+      const piece={pieceId:'Front',cameraMm:{minX:0,maxX:200,minY:0,maxY:200},contours:[{vertices}]};
+      const controls=useCanvasSpecs({pieces:[piece]},save);
+      return <div onPointerDown={controls.pick} onPointerMove={controls.moveGrainline}>
+        <button onClick={()=>controls.begin('grainline')}>Start</button>
+        <button aria-pressed={controls.snapGrainline} onClick={()=>controls.setSnapGrainline(!controls.snapGrainline)}>Snap</button>
+        <svg data-grain width="200" height="200" style={{display:'block',touchAction:'none'}}>
+          <g data-cad-zero-connect-piece="Front" transform="translate(0,200)">
+            <rect y="-200" width="200" height="200"/>
+            <path ref={controls.grainlinePreview} pointerEvents="none"/>
+          </g>
+        </svg>
+        <output data-saved={JSON.stringify(saved?.points)}>{controls.error}</output>
+      </div>
+    }
+    function RailTest(){
+      const [selectedPieceKeys,update]=useState([]);
+      const pieces=['BP','FR','SL','Long'.repeat(32),'Locked'].map((label,i)=>({
+        label,pieceId:String(i),focusable:i!==4,statusLabel:i===3?'Status'.repeat(8):'×1'
+      }));
+      const empty={options:[],value:null};
+      return <CadWorkbenchStudioRailsV1 workspaceHeader={{left:null,center:null,right:null}}
+        hideMannequinControls reviewOnly shellProps={{desktop:null,mannequin:null,operationsPanel:null}}
+        data={{designName:'Shirt',form:{pieces,selectedPieceKeys,mannequin:empty,mannequinVisible:false},specs:{size:empty,operations:null},seams:[]}}
+        actions={{onSelectPiece:(key,{toggle})=>update(prev=>!toggle?[key]:prev.includes(key)?prev.filter(k=>k!==key):[...prev,key])}}/>;
+    }
     function DisclosureCheck(){
       const [scale, setScale]=useState(1);
       return <div style={{maxWidth:'280px'}}>
@@ -319,6 +349,8 @@ const { outputFiles } = await build({
           <div style={{width:175}}><Tiles min={220}><Tile name="Board"/></Tiles></div>
         </div>:
         mode==='board-zoom'?<BoardZoomTest/>:
+        mode==='grain'?<GrainTest/>:
+        mode==='rails'?<RailTest/>:
         mode==='disclosure'?<DisclosureCheck/>:
         mode==='moving-panel'?<SwitchTest/>:
         mode==='crop'?<CropTest/>:
@@ -592,6 +624,66 @@ for (const engine of [webkit, chromium]) {
       await activate(boardZoom.getByRole('button', { name: /fit/i }));
       await activate(boardZoom.getByText('50%'));
       await boardZoom.getByText('100%').waitFor();
+      await p.evaluate(() => window.show('rails'));
+      const patterns = p.getByRole('list', { name: 'Patterns' });
+      await p.locator('[data-cad-studio-rails]').waitFor();
+      if (width < 1200) await activate(p.getByRole('button', { name: 'Design tools', exact: true }));
+      await patterns.waitFor();
+      const checks = patterns.getByRole('checkbox');
+      const pieceLabels = patterns.getByRole('button');
+      assert.equal(await checks.count(), 4);
+      assert.equal(await pieceLabels.count(), 4);
+      assert.equal(await patterns.getByText('Locked').count(), 1);
+      const invalid = await patterns.evaluate((list, min) =>
+        [...list.querySelectorAll('button')].filter(el => el.offsetHeight < min ||
+          el.offsetWidth < min || el.scrollWidth > el.clientWidth + 1 ||
+          el.getBoundingClientRect().right > list.getBoundingClientRect().right + 1
+        ).map(el => [el.textContent, el.offsetWidth, el.offsetHeight]), checkSize);
+      assert.deepEqual(invalid, []);
+      const chosen = () => patterns.locator('button[aria-pressed=true]').count();
+      await activate(pieceLabels.first());
+      assert.equal(await chosen(), 1);
+      assert.ok(await checks.first().isChecked());
+      await activate(checks.nth(1));
+      assert.equal(await chosen(), 2);
+      await activate(checks.first());
+      assert.equal(await chosen(), 1);
+      assert.ok(await checks.nth(1).isChecked());
+      await activate(pieceLabels.nth(2));
+      assert.ok(await checks.nth(2).isChecked());
+      assert.equal(await chosen(), 1);
+      await checks.first().focus();
+      await p.keyboard.press('Space');
+      assert.equal(await chosen(), 2);
+      if (!hasTouch) {
+        await pieceLabels.nth(1).click({ modifiers: ['Shift'] });
+        assert.equal(await chosen(), 3);
+        await pieceLabels.nth(1).click({ modifiers: ['Control'] });
+        assert.equal(await chosen(), 2);
+      }
+      await p.evaluate(() => window.show('grain'));
+      const grain = p.locator('[data-grain]');
+      const startGrain = p.getByRole('button', { name: 'Start', exact: true });
+      const snap = p.getByRole('button', { name: 'Snap', exact: true });
+      const pickPoint = (x, y) => hasTouch
+        ? grain.tap({ position: { x, y } })
+        : grain.click({ position: { x, y } });
+      for (const constrained of [true, false]) {
+        await activate(startGrain);
+        await pickPoint(40, 80);
+        if (constrained) await activate(snap);
+        await pickPoint(160, 100);
+        const saved = JSON.parse(await p.locator('output').getAttribute('data-saved'));
+        assert.equal(await snap.getAttribute('aria-pressed'), 'false');
+        assert.ok(Math.abs(saved[1].y - saved[0].y - (constrained ? 0 : -0.1)) < 0.01);
+      }
+      if (!hasTouch) {
+        await activate(startGrain);
+        await pickPoint(40, 80);
+        await grain.click({ position: { x: 160, y: 100 }, modifiers: ['Shift'] });
+        const saved = JSON.parse(await p.locator('output').getAttribute('data-saved'));
+        assert.equal(saved[1].y, saved[0].y);
+      }
       await p.evaluate(() => window.show('moving-panel'));
       const callouts = p.getByRole('radio', { name: 'Callouts' });
       const panelChanges = p.locator('[data-switch]');

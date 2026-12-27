@@ -14806,8 +14806,9 @@ function ShirtWorkbench({
             <strong className='block'>
               Edit <kbd>V</kbd>
             </strong>
-            Drag a piece or its edge to move it. Shift-click adds to the selection. Use Edit contour
-            to move points, edit curves, or set a cut edge length.
+            Drag a piece or its edge to move it. Select multiple pieces with the checkboxes in
+            Tools → Form or Shift-click. Use Edit contour to move points, edit curves, or set a
+            cut edge length.
           </span>
         }
         active={
@@ -19949,7 +19950,7 @@ function ShirtWorkbench({
                       {(canvasSpecs.mode === 'pin' ||
                         canvasSpecs.mode === 'topstitch-edge' ||
                         constructionMarkModes.some((mode) => mode === canvasSpecs.mode)) && (
-                        <div className='pointer-events-auto flex items-center gap-2 border border-borderColor bg-bgColor p-2'>
+                        <div className='pointer-events-auto flex max-w-full flex-wrap items-center gap-2 border border-borderColor bg-bgColor p-2'>
                           <Text component='span' size='micro' role='status'>
                             {canvasSpecs.error ||
                               (canvasSpecs.mode === 'pin'
@@ -19957,18 +19958,30 @@ function ShirtWorkbench({
                                   ? 'Choose a pattern to hold in 3D.'
                                   : canvasSpecs.pinScope
                                     ? 'Drag over the mesh to hold that area in 3D.'
-                                    : 'Click the pattern to hold that point in 3D.'
+                                    : 'Pick a point on the pattern to hold it in 3D.'
                                 : canvasSpecs.mode === 'grainline'
                                   ? canvasSpecs.first
-                                    ? 'Pick the grainline end. Hold Shift to snap the angle.'
+                                    ? 'Pick the grainline end.'
                                     : 'Pick the grainline start.'
                                   : canvasSpecs.mode === 'drill'
                                     ? 'Pick a point on the piece.'
                                     : 'Pick an edge.')}
                           </Text>
+                          {canvasSpecs.mode === 'grainline' && (
+                            <Button
+                              type='button'
+                              size='sm'
+                              variant={canvasSpecs.snapGrainline ? 'main' : 'secondary'}
+                              aria-pressed={canvasSpecs.snapGrainline}
+                              title='Snap to 45° increments (Shift)'
+                              onClick={() => canvasSpecs.setSnapGrainline(!canvasSpecs.snapGrainline)}
+                            >
+                              Snap 45°
+                            </Button>
+                          )}
                           <Button
                             type='button'
-                            size='xs'
+                            size='sm'
                             variant='underline'
                             onClick={() => canvasSpecs.begin()}
                           >

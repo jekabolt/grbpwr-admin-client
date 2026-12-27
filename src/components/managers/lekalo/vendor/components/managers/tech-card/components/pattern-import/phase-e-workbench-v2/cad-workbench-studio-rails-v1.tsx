@@ -9,6 +9,7 @@ import {
 } from 'react';
 import {
   Button,
+  CheckboxCommon,
   Close,
   GroupLabel,
   LayersIcon,
@@ -201,63 +202,76 @@ function RailListItem({
   detail,
   selected,
   onClick,
-  onControlClick,
+  onToggleSelection,
   children,
 }: {
   label: string;
   detail?: ReactNode;
   selected: boolean;
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
-  onControlClick?: () => void;
+  onToggleSelection?: () => void;
   children?: ReactNode;
 }) {
   const className = cn(
-    'flex min-h-8 w-full items-center gap-2 px-1.5 py-1 text-left text-control',
+    'flex min-h-8 min-w-0 flex-1 items-center gap-2 px-1.5 py-1 text-left text-control',
     selected && 'bg-pageBg font-bold',
   );
   const content = (
     <>
       <span className='min-w-0 flex-1 [overflow-wrap:anywhere]'>{label}</span>
-      {detail !== undefined && <span className='shrink-0 text-labelColor'>{detail}</span>}
+      {detail !== undefined && (
+        <span className='max-w-1/2 shrink-0 text-labelColor [overflow-wrap:anywhere]'>
+          {detail}
+        </span>
+      )}
     </>
   );
 
   return (
     <li>
-      {onClick ? (
-        <Button
-          className={cn(
-            className,
-            'hover:bg-pageBg press:bg-pageBg press:text-textColor',
-          )}
-          onPointerUp={
-            onControlClick
-              ? (event: PointerEvent<HTMLButtonElement>) => {
-                  if (event.button === 0 && event.ctrlKey) onControlClick();
-                }
-              : undefined
-          }
-          onContextMenu={
-            onControlClick
-              ? (event: MouseEvent<HTMLButtonElement>) => {
-                  if (event.ctrlKey) event.preventDefault();
-                }
-              : undefined
-          }
-          onClick={
-            onControlClick
-              ? (event: MouseEvent<HTMLButtonElement>) => {
-                  if (!event.ctrlKey || !event.detail) onClick(event);
-                }
-              : onClick
-          }
-          aria-pressed={selected}
-        >
-          {content}
-        </Button>
-      ) : (
-        <div className={className}>{content}</div>
-      )}
+      <div className='flex min-w-0 items-center'>
+        {onToggleSelection && (
+          <CheckboxCommon
+            cell
+            checked={selected}
+            onChange={onToggleSelection}
+            aria-label={`Include ${label} in selection`}
+            className='min-h-8 w-8 shrink-0 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:w-11'
+          />
+        )}
+        {onClick ? (
+          <Button
+            variant='surface'
+            className={cn(className, 'hover:bg-pageBg press:bg-pageBg press:text-textColor')}
+            onPointerUp={
+              onToggleSelection
+                ? (event: PointerEvent<HTMLButtonElement>) => {
+                    if (event.button === 0 && event.ctrlKey) onToggleSelection();
+                  }
+                : undefined
+            }
+            onContextMenu={
+              onToggleSelection
+                ? (event: MouseEvent<HTMLButtonElement>) => {
+                    if (event.ctrlKey) event.preventDefault();
+                  }
+                : undefined
+            }
+            onClick={
+              onToggleSelection
+                ? (event: MouseEvent<HTMLButtonElement>) => {
+                    if (!event.ctrlKey || !event.detail) onClick(event);
+                  }
+                : onClick
+            }
+            aria-pressed={selected}
+          >
+            {content}
+          </Button>
+        ) : (
+          <div className={className}>{content}</div>
+        )}
+      </div>
       {children}
     </li>
   );
@@ -311,7 +325,7 @@ function FormFields({
                   (piece.quantity !== undefined ? `×${piece.quantity}` : undefined)
                 }
                 selected={form.selectedPieceKeys.includes(key)}
-                onControlClick={
+                onToggleSelection={
                   piece.focusable !== false && actions.onSelectPiece
                     ? () => actions.onSelectPiece?.(key, { toggle: true })
                     : undefined
