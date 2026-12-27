@@ -4,7 +4,7 @@ import {
   FinishSettingsDialog,
   useFinishFieldValidation,
 } from './finish-number-setting';
-import { FinishToolPicker, FinishToolMenuAction, FinishToolHint } from './finish-tool-picker';
+import { ToolHelp, FinishToolPicker, FinishToolMenuAction, FinishToolHint } from './finish-tool-picker';
 import { finishMaterialLabel, type FinishMaterial } from './finish-material';
 import {
   useCallback,
@@ -30,7 +30,6 @@ import {
   DotsHorizontalIcon,
   EnterFullScreenIcon,
   Input,
-  InfoCircledIcon,
   Pencil1Icon,
   Row,
   Select,
@@ -14859,7 +14858,7 @@ function ShirtWorkbench({
           if (!open) setShapeHelp(undefined);
         }}
         noTail
-        className='w-48'
+        className='w-56'
         triggerTooltip={shapeMenuOpen ? undefined : 'Shape'}
         openElement={
           <span className='relative flex items-center justify-center'>
@@ -14912,7 +14911,7 @@ function ShirtWorkbench({
             ] as const
           ).map(([shape, label, key, help]) => (
             <div key={shape}>
-              <div className='grid grid-cols-[minmax(0,1fr)_1.75rem_1.25rem] items-center gap-1'>
+              <div className='grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1'>
                 <Button
                   type='button'
                   size='xs'
@@ -14931,23 +14930,7 @@ function ShirtWorkbench({
                     {label}
                   </span>
                 </Button>
-                <Button
-                  type='button'
-                  size='xs'
-                  variant='default'
-                  aria-label={`Help for ${label}`}
-                  aria-expanded={shapeHelp === shape}
-                  className='grid! size-7 place-items-center p-0'
-                  onClick={() => setShapeHelp(shapeHelp === shape ? undefined : shape)}
-                >
-                  <InfoCircledIcon width={15} height={15} aria-hidden />
-                </Button>
-                <kbd
-                  className='justify-self-center border border-borderColor px-1 text-micro'
-                  aria-hidden
-                >
-                  {key}
-                </kbd>
+                <ToolHelp label={label} shortcut={key} expanded={shapeHelp === shape} onToggle={() => setShapeHelp(shapeHelp === shape ? undefined : shape)} />
               </div>
               {shapeHelp === shape && <p className='px-1.5 py-1.5 text-micro'>{help}</p>}
             </div>
@@ -14996,18 +14979,7 @@ function ShirtWorkbench({
         <div className='space-y-2' aria-label='Add point options'>
           <div className='flex items-center justify-between text-micro font-bold'>
             <span>Add point</span>
-            <Button
-              type='button'
-              size='xs'
-              variant='default'
-              aria-label='Help for Add point'
-              aria-expanded={pointHelp}
-              className='mr-auto ml-1 grid! size-6 place-items-center p-0'
-              onClick={() => setPointHelp((visible) => !visible)}
-            >
-              <InfoCircledIcon width={15} height={15} aria-hidden />
-            </Button>
-            <kbd aria-hidden>A</kbd>
+            <ToolHelp label='Add point' shortcut='A' expanded={pointHelp} onToggle={() => setPointHelp((visible) => !visible)} />
           </div>
           {pointHelp && (
             <Text component='p' size='micro'>
@@ -15254,7 +15226,7 @@ function ShirtWorkbench({
             ] as const
           ).map(([mode, label, key, help]) => (
             <div key={mode}>
-              <div className='grid grid-cols-[minmax(0,1fr)_1.75rem_1.25rem] items-center gap-1'>
+              <div className='grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1'>
                 <Button
                   type='button'
                   size='xs'
@@ -15275,23 +15247,7 @@ function ShirtWorkbench({
                     {label}
                   </span>
                 </Button>
-                <Button
-                  type='button'
-                  size='xs'
-                  variant='default'
-                  aria-label={`Help for ${label}`}
-                  aria-expanded={curveHelp === mode}
-                  className='grid! size-7 place-items-center p-0'
-                  onClick={() => setCurveHelp(curveHelp === mode ? undefined : mode)}
-                >
-                  <InfoCircledIcon width={15} height={15} aria-hidden />
-                </Button>
-                <kbd
-                  className='justify-self-center border border-borderColor px-1 text-micro'
-                  aria-hidden
-                >
-                  {key}
-                </kbd>
+                <ToolHelp label={label} shortcut={key} expanded={curveHelp === mode} onToggle={() => setCurveHelp(curveHelp === mode ? undefined : mode)} />
               </div>
               {curveHelp === mode && <p className='px-1.5 py-1.5 text-micro'>{help}</p>}
             </div>

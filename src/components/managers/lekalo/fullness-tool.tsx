@@ -1,5 +1,6 @@
+import { ToolHelp } from './finish-tool-picker';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent, type PointerEvent } from 'react';
-import { Select, Button, CheckIcon, InfoCircledIcon, Input, Text } from 'ui';
+import { Select, Button, CheckIcon, Input, Text } from 'ui';
 import { hitTestAddPoint, localAddPoint, pointOnAddPointSpan, type AddedPointHit, type CanvasBoundary } from './add-point-tool';
 import { closestOnPolyline } from 'lib/pattern-import/semantics/geom';
 import { mapCutSpanToSewing } from './authored-yoke';
@@ -75,11 +76,7 @@ export function FullnessMenu({ active, slashes, opening, shortcuts, onMode, onSl
           className='min-h-8 flex-1 normal-case! text-left!' onClick={() => onMode(mode)}>
           <span className='flex items-center gap-2'><FullnessIcon kind={mode} />{label}</span>
         </Button>
-        <Button type='button' size='xs' variant='default' aria-label={`Help for ${label}`} aria-expanded={help === mode}
-          className='grid! size-7 place-items-center p-0' onClick={() => setHelp(help === mode ? undefined : mode)}>
-          <InfoCircledIcon width={15} height={15} aria-hidden />
-        </Button>
-        {shortcuts && <kbd className='border border-borderColor px-1 text-micro'>{key}</kbd>}
+        <ToolHelp label={label} shortcut={shortcuts ? key : undefined} expanded={help === mode} onToggle={() => setHelp(help === mode ? undefined : mode)} />
       </div>
       {help === mode && <Text component='p' size='micro' className='px-1 pt-1'>{text}</Text>}
     </div>)}

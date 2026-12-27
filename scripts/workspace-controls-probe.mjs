@@ -102,6 +102,12 @@ const { outputFiles } = await build({
     }
     import {ViewerZoom} from 'components/shared/media-viewer/media-viewer-panels';
     import {CatalogStateBadge,CatalogCommerceTags} from 'components/managers/products-catalog/components/state-treatment';
+    import {DartMenu} from 'components/managers/lekalo/dart-tool';
+    import {ElasticMenu} from 'components/managers/lekalo/elastic-tool';
+    import {FullnessMenu} from 'components/managers/lekalo/fullness-tool';
+    import {SewMenu} from 'components/managers/lekalo/canvas-sewing';
+    import {CutMenu} from 'components/managers/lekalo/cut-tool';
+    import {DraftPointMenu} from 'components/managers/lekalo/draft-point-tool';
     import {ShirtColorwayMenu} from 'components/managers/lekalo/colorways';
     import {CadWorkbenchStudioRailsV1} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-studio-rails-v1';
     import {useCanvasSpecs} from 'components/managers/lekalo/canvas-specs';
@@ -524,6 +530,14 @@ const { outputFiles } = await build({
         mode==='broken-preview'?<BrokenPreviewTest/>:
         mode==='translation'?<TranslationTest/>:
         mode==='grain'?<GrainTest/>:
+        mode==='tool-help'?<div data-tool-help className="grid w-64 gap-2 p-2">
+          <DartMenu mode="edge" width={10} profile="straight" style="straight" onMode={noop} onStyle={noop} onWidth={noop} onProfile={noop}/>
+          <SewMenu onMode={noop}/>
+          <ElasticMenu onMode={noop}/>
+          <FullnessMenu shortcuts slashes="draw" onMode={noop} onSlashes={noop} onOpening={noop}/>
+          <CutMenu onMode={noop}/>
+          <DraftPointMenu onSheet={noop} onKind={noop} onGuidelines={noop}/>
+        </div>:
         mode==='return-actions'?<div className="flex flex-col items-start">
           <BackLink to="/whiteboards">whiteboards</BackLink>
           <BackLink onClick={()=>window.backActivated=true}>back</BackLink>
@@ -959,6 +973,26 @@ for (const engine of [webkit, chromium]) {
         await grain.click({ position: { x: 160, y: 100 }, modifiers: ['Shift'] });
         const saved = JSON.parse(await p.locator('output').getAttribute('data-saved'));
         assert.equal(saved[1].y, saved[0].y);
+      }
+      {
+        await p.evaluate(() => window.show('tool-help'));
+        const help = p.locator('[data-tool-help] button[aria-label^="Help for "]');
+        await help.first().waitFor();
+        const layout = await help.evaluateAll(nodes => nodes.map(n => {
+          const box = n.getBoundingClientRect();
+          const key = n.parentElement.querySelector('kbd')?.getBoundingClientRect();
+          const row = n.parentElement.parentElement;
+          return [n.ariaLabel, box.width, box.height, key ? key.left - box.right : null, row.scrollWidth - row.clientWidth];
+        }));
+        assert.ok(layout.length >= 9);
+        for (const [, w, h, gap, overflow] of layout) {
+          assert.ok(w === checkSize && h === checkSize && (gap === null || gap === 4) && overflow <= 1, JSON.stringify(layout));
+        }
+        const dart = p.getByRole('button', { name: 'Help for Fish-eye dart', exact: true });
+        await activate(dart);
+        assert.equal(await dart.getAttribute('aria-expanded'), 'true');
+        await activate(dart);
+        assert.equal(await dart.getAttribute('aria-expanded'), 'false');
       }
       await p.evaluate(() => window.show('pom-marks'));
       await p.waitForSelector('[data-pom-in-3d]');
@@ -1945,9 +1979,11 @@ for (const engine of [webkit, chromium]) {
       assert.deepEqual(await switchButton.locator(':scope > span').evaluate(n=>[n.offsetWidth,n.offsetHeight]), [24,12]);
       if (hasTouch) await switchButton.tap({position:{x:3,y:3}});
       else await switchButton.click({position:{x:3,y:3}});
+      await p.waitForFunction(() => window.switchCount === 1);
       await activate(p.getByText('Show on canvas',{exact:true}));
+      await p.waitForFunction(() => window.switchCount === 2);
       await switchButton.press('Space');
-      assert.equal(await p.evaluate(()=>window.switchCount), 3);
+      await p.waitForFunction(() => window.switchCount === 3);
       await p.evaluate(() => window.show('camera'));
       const camera = p.locator('#camera');
       await camera.waitFor();

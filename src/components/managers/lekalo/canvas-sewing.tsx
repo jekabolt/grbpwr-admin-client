@@ -1,5 +1,6 @@
+import { ToolHelp } from './finish-tool-picker';
 import { useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { Button, CheckIcon, InfoCircledIcon, Text } from 'ui';
+import { Button, CheckIcon, Text } from 'ui';
 import { hitTestAddPoint, type AddedPointHit } from './add-point-tool';
 import type { ShirtFixture, ShirtPoint } from './fixture';
 import {
@@ -43,11 +44,7 @@ export function SewMenu({ mode, onMode, children }: { mode: CanvasSewMode; onMod
     <div role='group' aria-label='Sew modes' className='space-y-1'>
       <div className='flex items-center gap-1 px-1'>
         <Text component='span' size='micro'>Sew</Text>
-        <Button type='button' size='xs' variant='default' aria-label='Help for Sew' aria-expanded={help}
-          className='grid! size-6 place-items-center p-0' onClick={() => setHelp((open) => !open)}>
-          <InfoCircledIcon width={14} height={14} aria-hidden />
-        </Button>
-        <kbd className='ml-auto border border-borderColor px-1 text-micro'>W</kbd>
+        <ToolHelp label='Sew' shortcut='W' expanded={help} onToggle={() => setHelp((open) => !open)} />
       </div>
       {options.map(([kind, label]) => (
         <Button key={kind} type='button' size='xs' variant={mode === kind ? 'main' : 'secondary'} aria-pressed={mode === kind}

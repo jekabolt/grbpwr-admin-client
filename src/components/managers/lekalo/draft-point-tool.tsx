@@ -1,3 +1,4 @@
+import { ToolHelp } from './finish-tool-picker';
 import { useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { Button, CheckIcon, DotsHorizontalIcon, EyeOpenIcon, Input, Select, Text, ToggleSwitch } from 'ui';
 import type { ShirtPoint } from './fixture';
@@ -118,14 +119,7 @@ export function DraftPointMenu({ kind, guidelines, onSheet, onKind, onGuidelines
     <div className='space-y-2' aria-label='Draft point options'>
       <div className='flex items-center justify-between gap-2 text-micro font-bold'>
         <span>Draft point</span>
-        <Button type='button' size='xs' variant='default' aria-label='Help for Draft point'
-          aria-expanded={help} className='mr-auto grid! size-6 place-items-center p-0' onClick={() => setHelp(!help)}>
-          <svg viewBox='0 0 18 18' width={15} height={15} fill='none' stroke='currentColor' strokeWidth='1.4' aria-hidden>
-            <circle cx={9} cy={9} r={7} />
-            <path d='M7 6.7a2 2 0 1 1 3.2 1.6c-.7.6-1.2.9-1.2 1.7M9 12.5h.01' strokeLinecap='round' />
-          </svg>
-        </Button>
-        <kbd aria-hidden>K</kbd>
+        <ToolHelp label='Draft point' shortcut='K' expanded={help} onToggle={() => setHelp(!help)} />
       </div>
       {help && <Text component='p' size='micro'>Tap the sheet to add a point. Drag to move it. Select a point and choose Point from here to build from it.</Text>}
       <Button type='button' size='xs' variant='secondary' className='min-h-8 w-full normal-case! text-left!' onClick={onSheet}>

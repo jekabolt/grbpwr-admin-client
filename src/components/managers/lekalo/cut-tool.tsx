@@ -1,5 +1,6 @@
+import { ToolHelp } from './finish-tool-picker';
 import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
-import { Button, InfoCircledIcon, Text } from 'ui';
+import { Button, Text } from 'ui';
 import { splitDraftCutPathV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/draft-cad-cut-geometry-executor-v1';
 import { inside } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
 import { localAddPoint, pointOnAddPointSpan, type AddedPointHit } from './add-point-tool';
@@ -42,10 +43,7 @@ export function CutMenu({ active, onMode }: { active?: CutMode; onMode: (mode: C
           aria-pressed={active === mode} onClick={() => onMode(mode)}>
           <span className='flex items-center gap-2 whitespace-nowrap'><CutIcon mode={mode} />{modes[mode]}</span>
         </Button>
-        {mode === 'cut' && <Button type='button' size='xs' variant='default' aria-label='Help for Cut' aria-expanded={help}
-          className='grid! size-7 place-items-center p-0' onClick={() => setHelp((open) => !open)}>
-          <InfoCircledIcon width={15} height={15} aria-hidden />
-        </Button>}
+        {mode === 'cut' && <ToolHelp label='Cut' expanded={help} onToggle={() => setHelp((open) => !open)} />}
       </div>
     ))}
     {help && <Text component='p' size='micro' className='px-1 pt-1'>Choose an internal line or start at an edge. Click inside the piece to add a bend or drag to curve it. Click the finishing edge to cut.</Text>}
