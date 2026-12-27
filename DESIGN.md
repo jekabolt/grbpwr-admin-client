@@ -416,7 +416,7 @@ token. Type roles such as title and label are compositions, not separate size to
 - Letter spacing comes from `tracking-pill`, `tracking-label`, `tracking-group`, or
   `tracking-section`. Outside `src/ui` and the print surface, do not write px font sizes or tracking
   by hand.
-- Uppercase marks short labels and controls. Sentences and hints remain sentence case.
+- Use uppercase for short control labels. Use sentence case for help text and descriptions.
 
 ## 4. Elevation
 
@@ -709,11 +709,20 @@ implement this. Feature-local row helpers follow the same rule but are not primi
 
 ### Buttons
 
+Button and menu commands have two permitted forms across the app and public site.
+Use UPPERCASE for toolbars, tabs, dialogs and editor commands. Use lowercase for
+navigation or a group of inline actions that already uses lowercase. Keep one
+case throughout a group, including loading, disabled and confirmation states.
+Never use title case or sentence case for a command. Use the existing Button
+size or text transform. Keep the underlying accessible name readable.
+Preserve the spelling of user content, filenames, units, document titles and codes
+when a control displays a value.
+
 Variant and size are independent. Choose one main action in a group. Use secondary for
 alternative commands, underline for inline actions, Close for dismissal, Chip for a choice
 and Pill for a status. `Button variant='surface'` owns interaction for a tile, marker or
 custom-shaped hit area. Its parent owns placement and size. Use the existing command variants
-for ordinary actions. Keep related actions together on wrap, including Techpack and Mannequin.
+for ordinary actions. Keep related actions together when the available width changes.
 
 - `main` uses a `textColor` fill, `bgColor` text, and a `textColor` frame. It inverts on hover.
 - `secondary` is transparent with a `borderColor` frame and `textColor` text. It fills
@@ -858,7 +867,10 @@ Use compact controls in windows narrower than
 Undo and Redo glyphs together on the left. Center the two editing modes whenever space
 permits. Shift them only as far as the panel controls require. Underline the
 active mode and use pageBg for open panels. Keep panel toggles and export on the
-right. Use control text in sentence case and trailing chevrons for menus. Keep
+right. Use PATTERN and FINISHING with matching uppercase panel commands.
+Preserve the sheet scale and position when changing modes. Anchor selected piece
+commands to the center of the whole toolbar and size the menu to its longest entry.
+Keep MANNEQUIN with the 3D playback controls. Use trailing chevrons for menus. Keep
 4 px within groups, 12 px on each side of a divider,
 8 px at the outer edges and 4 px above and below the controls. Use 32 px commands
 with a mouse and 44 px on touch. Only the title truncates.

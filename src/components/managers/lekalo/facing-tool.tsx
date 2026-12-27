@@ -86,6 +86,7 @@ export function useFacingTool({
   const [created, setCreated] = useState<CreatedFacing>();
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState('');
+  const pieceControl = useRef<HTMLSelectElement>(null);
   const edgeControl = useRef<HTMLSelectElement>(null);
   const compareControl = useRef<HTMLButtonElement>(null);
   const focusedResult = useRef<string>(null);
@@ -298,20 +299,30 @@ export function useFacingTool({
   const controls = draft ? (
     <form
       aria-label='Facing from edge'
-      className='flex min-h-0 min-w-0 flex-col text-micro'
+      className='ui-command-strip mx-auto flex min-h-0 w-full max-w-[48rem] min-w-0 flex-col text-control'
       onKeyDown={onEscape}
       onSubmit={(event) => {
         event.preventDefault();
         apply();
       }}
     >
-      <div className='grid min-h-0 items-start gap-x-3 gap-y-1.5 overflow-y-auto overscroll-contain px-2 py-1.5 @min-[36rem]:grid-cols-2'>
-        <strong className='col-span-full'>Facing from edge</strong>
-        <div className='grid grid-cols-2 gap-1.5'>
-          <label className='grid gap-0.5'>
+      <div className='grid min-h-0 gap-2 overflow-y-auto overscroll-contain p-2'>
+        <div className='flex items-center justify-between gap-2'>
+          <strong className='text-control'>Facing from edge</strong>
+          {edge && <span className='text-labelColor'>{mm(edge.lengthMm)}</span>}
+        </div>
+        <div
+          className={
+            edge
+              ? 'grid grid-cols-2 items-end gap-2 @min-[40rem]:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_7rem_7rem]'
+              : 'grid grid-cols-2 items-end gap-2'
+          }
+        >
+          <label className='grid min-w-0 gap-1'>
             Pattern piece
             <Select
               native
+              ref={pieceControl}
               className={fieldClass}
               value={draft.pieceId}
               onChange={(event) => {
@@ -328,152 +339,160 @@ export function useFacingTool({
               ))}
             </Select>
           </label>
-          <label className='grid gap-0.5'>
-            Source edge
-            <Select
-              native
-              ref={edgeControl}
-              className={fieldClass}
-              value={draft.edgeKey}
-              onChange={(event) => chooseEdge(event.currentTarget.value)}
-            >
-              <option value=''>Choose an edge</option>
-              {edges.map(({ reference, order, axis, lengthMm, curved, seamName }) => {
-                const edgeName =
-                  (reference.role === 'sewing-boundary' ? 'Sewing edge ' : 'Edge ') + order;
-                const description = seamName
-                  ? [seamName, edgeName, mm(lengthMm)]
-                  : [edgeName, curved ? 'Curved' : axis, mm(lengthMm)];
-                return (
-                  <option key={referenceKey(reference)} value={referenceKey(reference)}>
-                    {description.join(' · ')}
-                  </option>
-                );
-              })}
-            </Select>
-          </label>
-          <Button
-            type='button'
-            size='xs'
-            variant={picking ? 'main' : 'underline'}
-            className='col-span-2 min-h-8 justify-self-start normal-case!'
-            aria-pressed={picking}
-            disabled={!edges.length}
-            onClick={() => {
-              setError('');
-              setPicking((active) => !active);
-            }}
-          >
-            {picking ? 'Click a sewing edge' : 'Pick edge on pattern'}
-          </Button>
-        </div>
-        <div className='grid grid-cols-2 gap-1.5'>
-          <label className='grid gap-0.5'>
-            Facing width (mm)
-            <Input
-              className={fieldClass}
-              type='number'
-              min='1'
-              max='200'
-              step='any'
-              value={draft.width}
-              onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                change({ width: event.currentTarget.value })
-              }
-            />
-          </label>
-          <label className='grid gap-0.5'>
-            Seam allowance (mm)
-            <Input
-              className={fieldClass}
-              type='number'
-              min='0'
-              max='50'
-              step='any'
-              value={draft.allowance}
-              onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                change({ allowance: event.currentTarget.value })
-              }
-            />
-          </label>
-          <Button
-            type='button'
-            size='xs'
-            variant='underline'
-            className='col-span-2 min-h-8 justify-self-start normal-case!'
-            disabled={!edge}
-            aria-pressed={draft.side === 'outside'}
-            onClick={() => change({ side: draft.side === 'inside' ? 'outside' : 'inside' })}
-          >
-            Flip side
-          </Button>
-        </div>
-        <details className='col-span-full'>
-          <summary className='cursor-pointer py-1 underline'>Trim ends</summary>
-          <div className='grid grid-cols-2 gap-1.5 pb-1'>
-            <label className='grid gap-0.5'>
-              From start (mm)
-              <Input
+          {edges.length ? (
+            <label className='grid min-w-0 gap-1'>
+              Source edge
+              <Select
+                native
+                ref={edgeControl}
                 className={fieldClass}
-                type='number'
-                min='0'
-                step='any'
-                value={draft.trimStart}
-                onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                  change({ trimStart: event.currentTarget.value })
-                }
-              />
+                value={draft.edgeKey}
+                onChange={(event) => chooseEdge(event.currentTarget.value)}
+              >
+                <option value=''>Choose an edge</option>
+                {edges.map(({ reference, order, axis, lengthMm, curved, seamName }) => {
+                  const edgeName =
+                    (reference.role === 'sewing-boundary' ? 'Sewing edge ' : 'Edge ') + order;
+                  const description = seamName
+                    ? [seamName, edgeName, mm(lengthMm)]
+                    : [edgeName, curved ? 'Curved' : axis, mm(lengthMm)];
+                  return (
+                    <option key={referenceKey(reference)} value={referenceKey(reference)}>
+                      {description.join(' · ')}
+                    </option>
+                  );
+                })}
+              </Select>
             </label>
-            <label className='grid gap-0.5'>
-              From end (mm)
-              <Input
-                className={fieldClass}
-                type='number'
-                min='0'
-                step='any'
-                value={draft.trimEnd}
-                onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                  change({ trimEnd: event.currentTarget.value })
-                }
-              />
-            </label>
-          </div>
-        </details>
-      </div>
-      <div className='shrink-0 border-t border-hairline px-2 py-1.5'>
-        {(proposalError || !edges.length) && (
-          <p role='alert' className='pb-1'>
-            {proposalError || 'Verify the sewing contour of this piece to find an edge.'}
-          </p>
-        )}
-        <div className='flex flex-wrap items-center justify-between gap-1.5'>
-          {proposal?.geometry &&
-            measure(
-              proposal.geometry.sourceLengthMm,
-              proposal.geometry.matchingLengthMm,
-              proposal.geometry.source,
-              proposal.geometry.sewing.slice(0, proposal.geometry.source.length),
-            )}
-          <div className='ml-auto flex gap-1.5'>
+          ) : (
+            <p role='alert' className='self-center text-control'>
+              Verify this piece’s sewing contour or choose another piece.
+            </p>
+          )}
+          {edge && (
+            <>
+              <label className='grid min-w-0 gap-1'>
+                Width (mm)
+                <Input
+                  className={fieldClass}
+                  type='number'
+                  min='1'
+                  max='200'
+                  step='any'
+                  value={draft.width}
+                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                    change({ width: event.currentTarget.value })
+                  }
+                />
+              </label>
+              <label className='grid min-w-0 gap-1'>
+                Allowance (mm)
+                <Input
+                  className={fieldClass}
+                  type='number'
+                  min='0'
+                  max='50'
+                  step='any'
+                  value={draft.allowance}
+                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                    change({ allowance: event.currentTarget.value })
+                  }
+                />
+              </label>
+            </>
+          )}
+        </div>
+        {edges.length > 0 && (
+          <div className='flex flex-wrap items-start gap-1'>
             <Button
               type='button'
               size='xs'
-              variant='secondary'
-              className='min-h-8 normal-case!'
-              onClick={close}
+              variant={picking ? 'main' : 'secondary'}
+              className='min-h-8'
+              aria-pressed={picking}
+              onClick={() => {
+                setError('');
+                setPicking((active) => !active);
+              }}
             >
-              Cancel
+              {picking ? 'Pick on canvas…' : 'Pick on canvas'}
             </Button>
-            <Button
-              type='submit'
-              size='xs'
-              variant='main'
-              className='min-h-8 normal-case!'
-              disabled={!proposal?.geometry}
-            >
-              Create facing
-            </Button>
+            {edge && (
+              <>
+                <Button
+                  type='button'
+                  size='xs'
+                  variant={draft.side === 'outside' ? 'main' : 'secondary'}
+                  className='min-h-8'
+                  aria-pressed={draft.side === 'outside'}
+                  onClick={() => change({ side: draft.side === 'inside' ? 'outside' : 'inside' })}
+                >
+                  Flip side
+                </Button>
+                <details className='min-w-0'>
+                  <summary className='cursor-pointer py-1 text-control uppercase'>
+                    Trim ends
+                  </summary>
+                  <div className='grid grid-cols-2 gap-1.5 pb-1'>
+                    <label className='grid min-w-0 gap-1'>
+                      From start (mm)
+                      <Input
+                        className={fieldClass}
+                        type='number'
+                        min='0'
+                        step='any'
+                        value={draft.trimStart}
+                        onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                          change({ trimStart: event.currentTarget.value })
+                        }
+                      />
+                    </label>
+                    <label className='grid min-w-0 gap-1'>
+                      From end (mm)
+                      <Input
+                        className={fieldClass}
+                        type='number'
+                        min='0'
+                        step='any'
+                        value={draft.trimEnd}
+                        onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                          change({ trimEnd: event.currentTarget.value })
+                        }
+                      />
+                    </label>
+                  </div>
+                </details>
+              </>
+            )}
           </div>
+        )}
+        {proposalError && (
+          <p role='alert' className='text-error'>
+            {proposalError}
+          </p>
+        )}
+      </div>
+      <div className='flex shrink-0 flex-wrap items-center gap-1 border-t border-hairline px-2 py-1'>
+        {proposal?.geometry &&
+          measure(
+            proposal.geometry.sourceLengthMm,
+            proposal.geometry.matchingLengthMm,
+            proposal.geometry.source,
+            proposal.geometry.sewing.slice(0, proposal.geometry.source.length),
+          )}
+        <div className='ml-auto flex gap-1'>
+          <Button type='button' size='xs' variant='secondary' className='min-h-8' onClick={close}>
+            Cancel
+          </Button>
+          <Button
+            type='submit'
+            size='xs'
+            variant='main'
+            className='min-h-8'
+            disabled={!proposal?.geometry}
+          >
+            Create facing
+          </Button>
         </div>
       </div>
     </form>
@@ -490,12 +509,12 @@ export function useFacingTool({
           ref={compareControl}
           size='xs'
           variant='secondary'
-          className='min-h-8 normal-case!'
+          className='min-h-8'
           onClick={() => comparison && onFocusPair(comparison)}
         >
           Focus both edges
         </Button>
-        <Button size='xs' variant='main' className='min-h-8 normal-case!' onClick={close}>
+        <Button size='xs' variant='main' className='min-h-8' onClick={close}>
           Done
         </Button>
       </div>
@@ -511,7 +530,7 @@ export function useFacingTool({
     close,
     pick,
     controls,
-    focus: () => edgeControl.current?.focus({ preventScroll: true }),
+    focus: () => (edgeControl.current ?? pieceControl.current)?.focus({ preventScroll: true }),
     overlay: (id: string, unit: number) => {
       if (created && createdEdge && (id === created.pieceId || id === created.facingId))
         return (

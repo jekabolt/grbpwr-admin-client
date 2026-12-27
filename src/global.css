@@ -133,6 +133,38 @@ body {
   color: var(--color-textColor);
 }
 
+/* Only Patterns opts into viewport-fit=cover. Keep the document bar clear of
+   cutouts in both orientations, while the sheet can reach the lower edge. */
+@media screen {
+  html:has([data-editor-layout]) {
+    background-color: var(--color-pageBg);
+    --editor-top: env(safe-area-inset-top, 0px);
+    --editor-bottom: env(safe-area-inset-bottom, 0px);
+    --editor-left: calc(env(safe-area-inset-left, 0px) + 0.625rem);
+    --editor-right: calc(env(safe-area-inset-right, 0px) + 0.625rem);
+  }
+
+  :is(.workspace-menu, [data-workspace-header]):has(~ [data-editor-layout]) {
+    top: calc(var(--editor-top) + 0.5rem);
+    left: var(--editor-left);
+    right: var(--editor-right);
+  }
+
+  [data-editor-layout] {
+    --shell-offset: calc(4rem + var(--editor-top));
+    padding-left: var(--editor-left);
+    padding-right: var(--editor-right);
+  }
+
+  [data-editor-layout] :is([data-cad-studio-rail], [data-cad-operations-window]) {
+    padding-bottom: var(--editor-bottom);
+  }
+
+  body:has([data-editor-layout]) [data-fixed-workspace-controls] {
+    bottom: calc(0.5rem + var(--editor-bottom));
+  }
+}
+
 /* A FIXED BOTTOM DOCK OWNS THE BOTTOM OF THE VIEWPORT, SO EVERYTHING PINNED THERE MOVES UP.
    The dock (media upload queue) declares its height in --dock-bottom-h and sets data-dock-bottom on
    <body> while it stands. Its body padding-bottom only lifts what is in FLOW; a `sticky bottom-0`

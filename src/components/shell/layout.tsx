@@ -10,7 +10,7 @@ import { ADMIN_GROUP, ROUTES } from 'constants/routes';
 import { currentHost, isLekaloHost } from 'lib/host';
 import { cn } from 'lib/utility';
 import { useWorkspace } from 'lib/workspace/use-workspace';
-import { FC, ReactNode, useCallback, useRef, useState } from 'react';
+import { FC, ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { Button, HeaderNote, Pill } from 'ui';
 import { CommandPalette, PALETTE_KEY_HINT, useCommandPaletteShortcut } from './command-palette';
@@ -37,7 +37,21 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
   const lekalo = isLekaloHost();
   const team = currentHost().kind === 'team';
   const { pathname } = useLocation();
-  const patternEditor = useMatch(ROUTES.lekalo);
+  const patternEditor = Boolean(useMatch(ROUTES.lekalo));
+
+  // Extend only the editor behind Safari's controls. Restore the original
+  // viewport when navigating to a screen that expects automatic insets.
+  useLayoutEffect(() => {
+    if (!patternEditor) return;
+    const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    if (!viewport || viewport.content.includes('viewport-fit')) return;
+    const original = viewport.content;
+    viewport.content = original + ', viewport-fit=cover';
+    return () => {
+      viewport.content = original;
+    };
+  }, [patternEditor]);
+
   const title = lekalo ? workspace?.name || '' : 'grbpwr';
 
   const leaving = useRef(false);
@@ -68,6 +82,7 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
         />
       ) : (
         <div
+          data-workspace-header=''
           className={cn(
             'fixed inset-x-2.5 top-2 z-[var(--z-nav)] h-12 py-2 lg:gap-0 lg:px-5 lg:py-3 print:hidden',
             'flex items-center gap-1 whitespace-nowrap',
@@ -161,6 +176,7 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
         </div>
       )}
       <div
+        data-editor-layout={patternEditor ? '' : undefined}
         className={cn(
           'h-full px-2.5 print:pt-0',
           team && pathname === ROUTES.me

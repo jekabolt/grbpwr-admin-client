@@ -91,6 +91,10 @@ Each domain is a folder under `src/components/managers/`: `page` (analytics), `m
 
 ## Visual design
 
+Render button and menu commands in UPPERCASE or lowercase only across the app
+and public site. Never use sentence case or title case for an action. Use one
+case per group. Preserve user content, identifiers, units and document titles.
+
 Read [DESIGN.md](DESIGN.md) before changing UI. Use `/ui-kit` to inspect existing primitives
 and `yarn lint:design` to check the result. Follow the design guide's owner approval and
 commit marker requirements before adding anything under `src/ui`.

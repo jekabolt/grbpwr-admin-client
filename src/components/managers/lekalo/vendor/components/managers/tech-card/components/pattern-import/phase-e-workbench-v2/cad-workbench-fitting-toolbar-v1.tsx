@@ -1,10 +1,33 @@
-import { useId, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { Button, Chip, Input, Text } from 'ui';
+import {
+  useCallback,
+  useId,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import {
+  Button,
+  ChevronDownIcon,
+  CursorArrowIcon,
+  DotsHorizontalIcon,
+  GenericPopover,
+  HandIcon,
+  Input,
+  LayersIcon,
+  RotateCounterClockwiseIcon,
+  RulerSquareIcon,
+  Text,
+} from 'ui';
 
-const TOOLS = ['select', 'move', 'rotate'] as const;
+import type { FittingTool } from './cad-workbench-fitting-placement-v1';
+
+const TOOLS = [
+  { value: 'select', icon: CursorArrowIcon, label: 'Select', hint: 'Select a piece' },
+  { value: 'move', icon: HandIcon, label: 'Move', hint: 'Drag a piece across the view' },
+  { value: 'depth', icon: LayersIcon, label: 'Depth', hint: 'Drag up or down to change depth' },
+] as const;
 const AXES = ['x', 'y', 'z'] as const;
-const CAPTION = { select: 'Select', move: 'Move', rotate: 'Rotate' };
-type FittingTool = (typeof TOOLS)[number];
 type FittingAxis = (typeof AXES)[number];
 
 type Props = Readonly<{
@@ -13,7 +36,6 @@ type Props = Readonly<{
   axis: FittingAxis;
   onAxisChange: (axis: FittingAxis) => void;
   canTransform: boolean;
-  placementHeader?: ReactNode;
   hasUnsavedChanges?: boolean;
   precision?: {
     pieceLabel: string;
@@ -24,6 +46,8 @@ type Props = Readonly<{
   statusError?: boolean;
   children?: ReactNode;
   settings?: ReactNode;
+  options?: ReactNode;
+  mannequin?: ReactNode;
   selectionActions?: ReactNode;
   clearBottomDock?: boolean;
 }>;
@@ -34,17 +58,25 @@ export function CadWorkbenchFittingToolbarV1({
   axis,
   onAxisChange,
   canTransform,
-  placementHeader,
   hasUnsavedChanges,
   precision,
   status,
   statusError,
   children,
   settings,
+  options,
+  mannequin,
   selectionActions,
   clearBottomDock,
 }: Props) {
   const id = useId();
+  const [compact, setCompact] = useState(true);
+  const measure = useCallback((element: HTMLDivElement | null) => {
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setCompact(entry.contentRect.width < 600));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const unit = tool === 'rotate' ? '°' : 'mm';
   function commit(event: FocusEvent<HTMLInputElement>, index: 0 | 1 | 2, displayed: string) {
     const field = event.currentTarget;
@@ -69,107 +101,197 @@ export function CadWorkbenchFittingToolbarV1({
 
   return (
     <div className='pointer-events-none absolute inset-0 z-10' data-cad-fitting-toolbar=''>
-      {(canTransform || placementHeader) && (
-        <div
-          className={`pointer-events-auto absolute left-3 max-w-[calc(100%-1.5rem)] space-y-1 ${placementHeader ? 'top-12' : 'top-3'}`}
-        >
-          {placementHeader}
-          {canTransform && (
-            <div className='flex flex-wrap items-center gap-x-2 gap-y-1 border border-borderColor bg-bgColor px-2 py-1'>
-              {canTransform && (
-                <div role='group' aria-label='3D piece tools' className='flex items-center gap-0.5'>
-                  {TOOLS.map((value) => (
-                    <Chip
-                      key={value}
-                      className='min-h-7 justify-center'
-                      selected={tool === value}
-                      pressed={tool === value}
-                      title={
-                        value === 'move'
-                          ? 'Drag to move. Hold Shift to change depth.'
-                          : value === 'rotate'
-                            ? 'Drag around the selected axis. Hold Shift to roll.'
-                            : undefined
-                      }
-                      onClick={() => onToolChange(value)}
-                    >
-                      {CAPTION[value]}
-                    </Chip>
-                  ))}
-                </div>
-              )}
-              {tool === 'rotate' && canTransform && (
+      {canTransform && (
+        <div className='@container/arrange absolute inset-x-2 top-14 flex justify-center'>
+          <div
+            role='group'
+            aria-label='3D piece tools'
+            className='ui-command-strip pointer-events-auto flex max-w-full items-stretch gap-1 border border-borderColor bg-bgColor p-1 [&>button]:flex! [&>button]:items-center [&>button]:justify-center [&>button]:min-h-8 [&>button]:gap-1 [&>button]:text-control [&>button]:uppercase'
+          >
+            {TOOLS.map(({ value, label, icon: Icon, hint }) => (
+              <Button
+                key={value}
+                type='button'
+                size='xs'
+                variant={tool === value ? 'main' : 'secondary'}
+                aria-pressed={tool === value}
+                title={hint}
+                aria-label={label}
+                className='@max-[26rem]/arrange:w-8 @max-[26rem]/arrange:px-0!'
+                onClick={() => onToolChange(value)}
+              >
+                <Icon width={16} height={16} aria-hidden />
+                <span className='@max-[26rem]/arrange:hidden'>{label}</span>
+              </Button>
+            ))}
+            <GenericPopover
+              noTail
+              triggerProps={{ asChild: true }}
+              contentProps={{ side: 'bottom', 'aria-label': 'Rotation controls' }}
+              onOpenChange={(open) => {
+                if (open) onToolChange('rotate');
+              }}
+              openElement={
+                <Button
+                  type='button'
+                  size='xs'
+                  variant={tool === 'rotate' ? 'main' : 'secondary'}
+                  aria-pressed={tool === 'rotate'}
+                  aria-label='Rotate'
+                  title='Drag to rotate around the selected axis'
+                >
+                  <RotateCounterClockwiseIcon width={16} height={16} aria-hidden />
+                  <span className='@max-[26rem]/arrange:hidden'>Rotate</span>
+                  {axis.toUpperCase()}
+                  <ChevronDownIcon width={12} height={12} aria-hidden />
+                </Button>
+              }
+            >
+              <div className='grid gap-2'>
+                <Text component='span' size='micro'>
+                  Rotation axis
+                </Text>
                 <div
                   role='group'
                   aria-label='Drag rotation axis'
-                  className='flex items-center gap-0.5'
+                  className='grid grid-cols-3 gap-1'
                 >
                   {AXES.map((value) => (
-                    <Chip
+                    <Button
                       key={value}
-                      className='min-h-7 min-w-6 justify-center'
-                      selected={axis === value}
-                      pressed={axis === value}
+                      type='button'
+                      size='xs'
+                      variant={axis === value ? 'main' : 'secondary'}
+                      aria-pressed={axis === value}
                       aria-label={`Rotate around ${value.toUpperCase()}`}
+                      className='min-h-8'
                       onClick={() => onAxisChange(value)}
                     >
-                      {value}
-                    </Chip>
+                      {value.toUpperCase()}
+                    </Button>
                   ))}
                 </div>
-              )}
-            </div>
-          )}
-          {canTransform && precision && tool !== 'select' && (
-            <div
-              role='group'
-              aria-label={`Exact ${tool === 'rotate' ? 'rotation' : 'position'} for ${precision.pieceLabel}`}
-              className='flex flex-wrap items-center gap-x-2 gap-y-1 border border-borderColor bg-bgColor px-2 py-1'
-            >
-              <Text component='span' size='micro' className='font-bold'>
-                {precision.pieceLabel}
-              </Text>
-              {AXES.map((value, i) => {
-                const index = i as 0 | 1 | 2;
-                const displayed = String(Number(precision.values[index].toFixed(3)));
-                const name = `${id}-${value}`;
-                return (
-                  <div key={value} className='flex items-center gap-1'>
-                    <label htmlFor={name} className='text-micro font-bold uppercase'>
-                      {value}
-                    </label>
-                    <Input
-                      name={name}
-                      key={`${precision.pieceLabel}:${tool}:${displayed}`}
-                      type='number'
-                      step='any'
-                      defaultValue={displayed}
-                      aria-label={`${CAPTION[tool]} ${value.toUpperCase()} (${unit})`}
-                      className='w-16 tabular-nums'
-                      onBlur={(event: FocusEvent<HTMLInputElement>) =>
-                        commit(event, index, displayed)
-                      }
-                      onKeyDown={(event: KeyboardEvent<HTMLInputElement>) =>
-                        finish(event, displayed)
-                      }
-                    />
+                {precision ? (
+                  <div className='grid grid-cols-2 gap-1'>
+                    {[-15, 15].map((step) => (
+                      <Button
+                        key={step}
+                        type='button'
+                        size='xs'
+                        variant='secondary'
+                        className='min-h-8'
+                        onClick={() => {
+                          const index = AXES.indexOf(axis) as 0 | 1 | 2;
+                          precision.onChange(index, precision.values[index] + step);
+                        }}
+                      >
+                        {step > 0 ? '+' : '−'}15°
+                      </Button>
+                    ))}
                   </div>
-                );
-              })}
-              <Text component='span' size='micro' variant='label'>
-                {unit}
-              </Text>
-            </div>
-          )}
+                ) : (
+                  <Text component='span' size='micro'>
+                    Drag a piece to rotate it.
+                  </Text>
+                )}
+              </div>
+            </GenericPopover>
+            <GenericPopover
+              key={tool}
+              noTail
+              triggerProps={{ asChild: true }}
+              contentProps={{ side: 'bottom', align: 'end', 'aria-label': 'Exact transform' }}
+              openElement={
+                <Button
+                  type='button'
+                  size='xs'
+                  variant='secondary'
+                  disabled={!precision}
+                  className='w-8 px-0!'
+                  aria-label='Exact values'
+                  title={precision ? 'Exact values' : 'Select a piece and a transform first'}
+                >
+                  <RulerSquareIcon width={16} height={16} aria-hidden />
+                </Button>
+              }
+            >
+              {precision && (
+                <div className='grid gap-2'>
+                  <Text component='span' size='micro' className='break-words font-bold'>
+                    {precision.pieceLabel} · {tool === 'rotate' ? 'Rotation' : 'Position'} ({unit})
+                  </Text>
+                  {AXES.map((value, i) => {
+                    const index = i as 0 | 1 | 2;
+                    const displayed = String(Number(precision.values[index].toFixed(3)));
+                    const name = `${id}-${value}`;
+                    return (
+                      <label
+                        key={value}
+                        htmlFor={name}
+                        className='flex items-center gap-2 text-control'
+                      >
+                        {value.toUpperCase()}
+                        <Input
+                          name={name}
+                          key={`${precision.pieceLabel}:${displayed}`}
+                          type='number'
+                          step='any'
+                          defaultValue={displayed}
+                          aria-label={`${tool === 'rotate' ? 'Rotate' : 'Move'} ${value.toUpperCase()} (${unit})`}
+                          className='min-h-8 tabular-nums'
+                          onBlur={(event: FocusEvent<HTMLInputElement>) =>
+                            commit(event, index, displayed)
+                          }
+                          onKeyDown={(event: KeyboardEvent<HTMLInputElement>) =>
+                            finish(event, displayed)
+                          }
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </GenericPopover>
+          </div>
         </div>
       )}
       <div
-        className={`pointer-events-none absolute right-2 left-2 flex flex-col items-end gap-1 [&>*]:pointer-events-auto ${clearBottomDock ? 'bottom-[var(--cad-dock,3rem)]' : 'bottom-2'}`}
+        ref={measure}
+        className={`@container/playback pointer-events-none absolute right-2 left-2 flex flex-col items-center gap-1 [&>*]:pointer-events-auto ${clearBottomDock ? 'bottom-[var(--cad-dock,3rem)]' : 'bottom-2'}`}
       >
         {selectionActions}
-        <div className='ui-command-strip flex max-w-full flex-wrap items-stretch justify-end gap-1 border border-borderColor bg-bgColor p-1 [&>button]:min-h-8 [@media(pointer:coarse)]:[&>button]:min-h-11 [@media(pointer:coarse)]:[&>button]:min-w-11'>
+        <div
+          role='group'
+          aria-label='Fitting playback'
+          className='ui-command-strip flex max-w-full items-stretch justify-center gap-1 border border-borderColor bg-bgColor p-1 [&>button]:min-h-8 [&>button]:whitespace-nowrap [&>button:not([data-fitting-state])]:shrink-0'
+        >
           {children}
-          {settings}
+          {!compact && options}
+          {mannequin}
+          {compact ? (
+            <GenericPopover
+              noTail
+              triggerProps={{ asChild: true }}
+              contentProps={{ side: 'top', align: 'end', 'aria-label': 'Fitting settings' }}
+              openElement={
+                <Button
+                  size='xs'
+                  variant='secondary'
+                  aria-label='Fitting settings'
+                  className='grid size-8 place-items-center p-0'
+                >
+                  <DotsHorizontalIcon aria-hidden width={16} height={16} />
+                </Button>
+              }
+            >
+              <div className='grid grid-cols-2 gap-1 [&>button]:min-h-8 [&>button:nth-child(3):nth-last-child(3)]:col-span-2'>
+                {options}
+                {settings}
+              </div>
+            </GenericPopover>
+          ) : (
+            settings
+          )}
         </div>
         {(status || hasUnsavedChanges) && (
           <div className='flex flex-wrap gap-x-3 border border-borderColor bg-bgColor px-2 py-1'>

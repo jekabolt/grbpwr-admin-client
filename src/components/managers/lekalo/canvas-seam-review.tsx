@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type PointerEvent, type ReactNode } from 'react';
-import { GenericPopover, Button, Close, DotsHorizontalIcon, Select } from 'ui';
+import { GenericPopover, Button, Close, Select } from 'ui';
+import { CanvasSelectionBar, canvasCommandClass } from './canvas-bottom-panel';
 import {
   cadTablePieceRigidTransformV1,
   type PatternImportDxfPhaseECadTablePieceLayoutV1,
@@ -542,7 +543,7 @@ export function AllowancePressControl({
         name='allowance-press'
         aria-label='Allowance press'
         size='sm'
-        className='h-7! min-w-36 max-w-full [&_p]:normal-case!'
+        className='h-7! min-w-36 max-w-full'
         value={value ?? 'default'}
         items={items}
         disabled={disabled}
@@ -616,7 +617,6 @@ export function CanvasSeamActions({
   remove?: { label: string; run: () => void };
 }) {
   const ratio = review.seam.plannedRatio ?? 1;
-  const [moreOpen, setMoreOpen] = useState(false);
   const secondaryActions = [
     ...(toggleLock
       ? [
@@ -631,161 +631,123 @@ export function CanvasSeamActions({
     ...(unlink ? [{ label: 'Unlink M:N', run: unlink.run, reason: unlink.reason }] : []),
     ...(remove ? [remove] : []),
   ];
-  const actionClass = 'min-h-7 normal-case!';
-
   return (
     <div
       role='region'
       aria-label='Selected seam'
       data-canvas-seam-actions=''
       tabIndex={-1}
-      className='absolute inset-x-0 bottom-14 z-20 mx-auto w-[min(calc(100%-1rem),38rem)] border border-borderColor bg-bgColor text-micro'
+      className='z-20 w-[calc(100%-1rem)] min-w-0 text-control'
     >
-      <header className='flex min-h-9 items-center justify-between gap-3 px-3 py-1.5'>
-        <div className='flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1'>
-          <h3 className='min-w-0 break-words font-semibold'>
-            <span className='mr-1.5 text-labelColor'>{seamNumber(review.seam)}</span>{' '}
-            {review.seam.name}
-          </h3>
-          <SeamMatch review={review} compact />
+      {(measurements || allowancePress) && (
+        <div data-seam-details='' className='mx-auto mb-1 max-h-[25vh] max-w-[38rem] overflow-y-auto overscroll-contain border border-borderColor bg-bgColor'>
+          {measurements && <CanvasSeamLengths review={review} {...measurements} />}
+          {allowancePress && <div className='border-t border-hairline p-2'>{allowancePress}</div>}
         </div>
-        {dismiss && (
-          <Close
-            type='button'
-            size='sm'
-            title='Clear seam focus'
-            aria-label='Clear focus'
-            onClick={dismiss}
-          />
-        )}
-      </header>
-      {measurements && <CanvasSeamLengths review={review} {...measurements} />}
-      {allowancePress && <div className='border-t border-hairline px-3 py-2'>{allowancePress}</div>}
-      <div
-        role='group'
-        aria-label='Selected seam actions'
-        className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-hairline px-3 py-2'
-      >
-        <div className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5'>
-          <span className='text-labelColor'>Whole seam ease</span>
-          <Select
-            name='canvas-seam-ease'
-            aria-label='Seam ease plan'
-            size='sm'
-            className='h-7! w-36 [&_p]:normal-case!'
-            value={ratio === 1 ? 'same' : 'planned'}
-            items={[
-              { value: 'same', label: <span className='normal-case'>Same length</span> },
-              ...(ratio === 1
-                ? []
-                : [
-                    {
-                      value: 'planned',
-                      label: <span className='normal-case'>Ratio {ratio.toFixed(3)}</span>,
-                    },
-                  ]),
-              { value: 'current', label: <span className='normal-case'>Use current ease</span> },
-            ]}
-            onValueChange={(value) => {
-              if (value === 'same') changeRatio(1);
-              if (value === 'current' && review.lengths[0]! > 0)
-                changeRatio(review.lengths[1]! / review.lengths[0]!);
-            }}
-          />
-          {review.seam.equalLength && <span className='text-labelColor'>Length locked</span>}
-          {!!review.seam.sectionEase?.length && (
-            <span className='text-labelColor'>
-              {review.seam.sectionEase.length} section{' '}
-              {review.seam.sectionEase.length === 1 ? 'target' : 'targets'}
-            </span>
-          )}
-        </div>
-        <div className='ml-auto flex flex-wrap items-center justify-end gap-1.5'>
-          {walk && (
-            <Button
-              size='xs'
-              type='button'
-              variant='secondary'
-              className={actionClass}
-              data-walk-selected-seam=''
-              onClick={walk}
-            >
-              Walk seam
-            </Button>
-          )}
-          {trueCurves && (
-            <Button
-              size='xs'
-              type='button'
-              variant='secondary'
-              className={actionClass}
-              data-true-selected-seam=''
-              onClick={trueCurves}
-            >
-              True at seam
-            </Button>
-          )}
-          <Button
-            size='xs'
-            type='button'
-            variant='secondary'
-            className={actionClass}
-            onClick={edit}
-          >
-            Edit seam
-          </Button>
-          {secondaryActions.length > 0 && (
-            <GenericPopover
-              open={moreOpen}
-              onOpenChange={setMoreOpen}
-              noTail
-              contentProps={{
-                side: 'top',
-                align: 'end',
-                sideOffset: 4,
-                'aria-label': 'More seam actions',
+      )}
+      <CanvasSelectionBar
+        key={review.seam.id}
+        label='Selected seam actions'
+        name={review.seam.name || 'Seam ' + seamNumber(review.seam)}
+        status={
+          <span className='pr-2 text-micro uppercase'>
+            <SeamMatch review={review} compact />
+          </span>
+        }
+        settings={
+          <div className='mb-1 grid gap-1 border-b border-hairline pb-2'>
+            <span className='text-micro text-labelColor'>Whole seam ease</span>
+            <Select
+              name='canvas-seam-ease'
+              aria-label='Seam ease plan'
+              size='sm'
+              className='w-full'
+              value={ratio === 1 ? 'same' : 'planned'}
+              items={[
+                { value: 'same', label: 'SAME LENGTH' },
+                ...(ratio === 1
+                  ? []
+                  : [
+                      {
+                        value: 'planned',
+                        label: 'RATIO ' + ratio.toFixed(3),
+                      },
+                    ]),
+                { value: 'current', label: 'USE CURRENT EASE' },
+              ]}
+              onValueChange={(value) => {
+                if (value === 'same') changeRatio(1);
+                if (value === 'current' && review.lengths[0]! > 0)
+                  changeRatio(review.lengths[1]! / review.lengths[0]!);
               }}
-              triggerProps={{ asChild: true }}
-              openElement={
-                <Button
-                  size='xs'
-                  type='button'
-                  variant='secondary'
-                  className='grid! size-7 place-items-center p-0!'
-                  title='More seam actions'
-                  aria-label='More seam actions'
-                >
-                  <DotsHorizontalIcon width={16} height={16} />
-                </Button>
-              }
-            >
-              <ul className='grid gap-0.5'>
-                {secondaryActions.map((action) => {
-                  const reason = 'reason' in action ? action.reason : undefined;
-                  return (
-                    <li key={action.label}>
-                      <Button
-                        type='button'
-                        size='xs'
-                        variant='default'
-                        disabled={Boolean(reason)}
-                        className='min-h-7 w-full px-2 text-left normal-case! hover:bg-pageBg'
-                        onClick={() => {
-                          setMoreOpen(false);
-                          action.run();
-                        }}
-                      >
-                        {action.label}
-                      </Button>
-                      {reason && <p className='px-2 text-micro text-labelColor'>{reason}</p>}
-                    </li>
-                  );
-                })}
-              </ul>
-            </GenericPopover>
-          )}
-        </div>
-      </div>
+            />
+            {review.seam.equalLength && <span className='text-labelColor'>Length locked</span>}
+            {!!review.seam.sectionEase?.length && (
+              <span className='text-labelColor'>
+                {review.seam.sectionEase.length} section{' '}
+                {review.seam.sectionEase.length === 1 ? 'target' : 'targets'}
+              </span>
+            )}
+          </div>
+        }
+        menuActions={
+          <ul className='grid gap-0.5'>
+            {secondaryActions.map((action) => {
+              const reason = 'reason' in action ? action.reason : undefined;
+              return (
+                <li key={action.label}>
+                  <Button
+                    type='button'
+                    size='xs'
+                    variant='default'
+                    disabled={Boolean(reason)}
+                    className='min-h-8 w-full px-2 text-left text-control! hover:bg-pageBg'
+                    onClick={action.run}
+                  >
+                    {action.label}
+                  </Button>
+                  {reason && <p className='px-2 text-micro text-labelColor'>{reason}</p>}
+                </li>
+              );
+            })}
+          </ul>
+        }
+        otherActions={
+          <>
+            {walk && (
+              <Button
+                size='xs'
+                variant='default'
+                className={canvasCommandClass}
+                data-walk-selected-seam=''
+                onClick={walk}
+              >
+                Walk seam
+              </Button>
+            )}
+            {trueCurves && (
+              <Button
+                size='xs'
+                variant='default'
+                className={canvasCommandClass}
+                data-true-selected-seam=''
+                onClick={trueCurves}
+              >
+                True at seam
+              </Button>
+            )}
+          </>
+        }
+        trailing={
+          dismiss && (
+            <Close size='sm' title='Clear seam focus' aria-label='Clear focus' onClick={dismiss} />
+          )
+        }
+      >
+        <Button size='xs' variant='default' className={canvasCommandClass} onClick={edit}>
+          Edit seam
+        </Button>
+      </CanvasSelectionBar>
     </div>
   );
 }

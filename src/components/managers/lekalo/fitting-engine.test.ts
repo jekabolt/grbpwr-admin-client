@@ -13,35 +13,20 @@ describe('fitting engine selection', () => {
   });
 
   it('falls back when WebGPU or its adapter is unavailable', async () => {
-    await expect(resolveFittingEngine('gpu', undefined)).resolves.toEqual({
-      engine: 'fashioncraft',
-      status: 'fashioncraft fallback',
-    });
+    await expect(resolveFittingEngine('gpu', undefined)).resolves.toBe('fashioncraft');
     const missing = { requestAdapter: vi.fn().mockResolvedValue(null) } as unknown as GPU;
-    await expect(resolveFittingEngine('gpu', missing)).resolves.toEqual({
-      engine: 'fashioncraft',
-      status: 'fashioncraft fallback',
-    });
+    await expect(resolveFittingEngine('gpu', missing)).resolves.toBe('fashioncraft');
     const failed = {
       requestAdapter: vi.fn().mockRejectedValue(new Error('blocked')),
     } as unknown as GPU;
-    await expect(resolveFittingEngine('gpu', failed)).resolves.toEqual({
-      engine: 'fashioncraft',
-      status: 'fashioncraft fallback',
-    });
+    await expect(resolveFittingEngine('gpu', failed)).resolves.toBe('fashioncraft');
   });
 
   it('keeps an available gpu and does not probe explicit engines', async () => {
     const available = { requestAdapter: vi.fn().mockResolvedValue({}) } as unknown as GPU;
-    await expect(resolveFittingEngine('gpu', available)).resolves.toEqual({
-      engine: 'gpu',
-      status: '',
-    });
+    await expect(resolveFittingEngine('gpu', available)).resolves.toBe('gpu');
     const unused = { requestAdapter: vi.fn() } as unknown as GPU;
-    await expect(resolveFittingEngine('browser', unused)).resolves.toEqual({
-      engine: 'browser',
-      status: '',
-    });
+    await expect(resolveFittingEngine('browser', unused)).resolves.toBe('browser');
     expect(unused.requestAdapter).not.toHaveBeenCalled();
   });
 });

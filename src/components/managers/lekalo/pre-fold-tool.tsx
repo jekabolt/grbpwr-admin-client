@@ -336,7 +336,7 @@ export function usePreFold(
       </div>
       {!line ? (
         <span>
-          {error || (guides.length ? 'Select an internal line' : 'Draw an internal line in Pattern making to add a pre-fold.')}
+          {error || (guides.length ? 'Select an internal line' : 'Draw an internal line in Pattern to add a pre-fold.')}
         </span>
       ) : (
         <>

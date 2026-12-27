@@ -48,7 +48,7 @@ export function SewMenu({ mode, onMode, children }: { mode: CanvasSewMode; onMod
       </div>
       {options.map(([kind, label]) => (
         <Button key={kind} type='button' size='xs' variant={mode === kind ? 'main' : 'secondary'} aria-pressed={mode === kind}
-          className='min-h-8 w-full normal-case! text-left!' onClick={() => onMode(kind)}>
+          className='min-h-8 w-full text-left!' onClick={() => onMode(kind)}>
           <span className='flex items-center gap-2'>
             <SewIcon mode={kind} /><span className='grow'>{label}</span>
             {mode === kind && <CheckIcon width={14} height={14} aria-hidden />}

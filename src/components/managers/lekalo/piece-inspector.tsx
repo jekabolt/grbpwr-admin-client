@@ -1,14 +1,5 @@
-import { useCallback, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
-import {
-  Button,
-  ChevronDownIcon,
-  GenericPopover,
-  Input,
-  Select,
-  Text,
-  Tooltip,
-  TooltipProvider,
-} from 'ui';
+import { useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { Button, Input, Select, Text, Tooltip, TooltipProvider } from 'ui';
 import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import { isPatternSlotKey, shirtPatternSlots, type PatternSlotKey } from './pattern-slots';
 import { fuseWeights, type FuseWeight } from './reinforcement';
@@ -49,7 +40,7 @@ export function InspectorIcon({ kind }: { kind: Icon }) {
 export const pieceActionGrid =
   'grid min-h-8 w-full min-w-0 grid-cols-[1rem_minmax(0,1fr)_1rem] items-center gap-x-2 px-1!';
 export const pieceActionRow =
-  pieceActionGrid + ' text-left text-control! normal-case! hover:bg-pageBg';
+  pieceActionGrid + ' text-left text-control! hover:bg-pageBg';
 
 function commitOnEnter(event: KeyboardEvent<HTMLInputElement>) {
   if (event.key === 'Enter') event.currentTarget.blur();
@@ -57,85 +48,6 @@ function commitOnEnter(event: KeyboardEvent<HTMLInputElement>) {
     event.currentTarget.value = event.currentTarget.defaultValue;
     event.currentTarget.blur();
   }
-}
-
-export const pieceCommandClass =
-  'flex h-7 shrink-0 items-center justify-center whitespace-nowrap px-2 text-control! font-normal normal-case! leading-4 hover:bg-pageBg';
-
-const divider = <span aria-hidden className='h-4 w-px shrink-0 bg-hairline' />;
-
-// Follow the sheet width, including when a split pane is resized without a window resize.
-export function PieceToolbar({
-  name,
-  children,
-  otherActions,
-  focusActions,
-  deleteButton,
-}: {
-  name: string;
-  children: ReactNode;
-  otherActions: ReactNode;
-  focusActions: ReactNode;
-  deleteButton: ReactNode;
-}) {
-  const [compact, setCompact] = useState(true);
-  const [open, setOpen] = useState(false);
-  const measure = useCallback((node: HTMLDivElement | null) => {
-    if (!node) return;
-    const observer = new ResizeObserver(([entry]) => setCompact(entry.contentRect.width < 480));
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-
-  return (
-    <div
-      ref={measure}
-      className='pointer-events-none absolute inset-x-2 bottom-[var(--cad-dock,3rem)] z-10 flex justify-center'
-    >
-      <div
-        role='toolbar'
-        aria-label='Selected pattern piece'
-        className='ui-command-strip pointer-events-auto flex max-w-full items-center border border-borderColor bg-bgColor [&_button]:h-7'
-      >
-        <GenericPopover
-          noTail
-          open={open}
-          onOpenChange={setOpen}
-          triggerProps={{ asChild: true }}
-          openElement={
-            <Button
-              type='button'
-              size='xs'
-              variant='default'
-              title={name}
-              aria-label={name + ' actions'}
-              disabled={!compact && !focusActions}
-              className={pieceCommandClass + ' max-w-36 shrink! gap-1'}
-            >
-              <span className='truncate'>{name}</span>
-              <ChevronDownIcon width={12} height={12} aria-hidden className='shrink-0' />
-            </Button>
-          }
-          contentProps={{ side: 'top', align: 'start', 'aria-label': 'Piece actions' }}
-        >
-          <div
-            className='grid [&_button]:justify-start [&_button]:text-left'
-            onClick={(event) => {
-              if ((event.target as Element).closest('button:enabled')) setOpen(false);
-            }}
-          >
-            {compact && otherActions}
-            {focusActions}
-          </div>
-        </GenericPopover>
-        {divider}
-        {children}
-        {!compact && otherActions}
-        {divider}
-        {deleteButton}
-      </div>
-    </div>
-  );
 }
 
 export function ShirtPieceInspector({
@@ -503,7 +415,7 @@ export function ShirtPieceInspector({
               variant='underline'
               disabled={disabled}
               onClick={onDetach}
-              className='min-h-8 justify-self-start normal-case!'
+              className='min-h-8 justify-self-start'
             >
               Unlink lining shape
             </Button>

@@ -222,7 +222,7 @@ import {
 import { allowancePressSchema, updateSectionEase, type AllowancePress } from './seam-pressing';
 import { dividePrecisionMark, samplePrecisionMark } from './precision-pattern-curves';
 import { assertEdgeLengthHoles, edgeLengthSpan } from './edge-length';
-import { pieceCommandClass, PieceToolbar, ShirtPieceInspector } from './piece-inspector';
+import { ShirtPieceInspector } from './piece-inspector';
 import { ShirtSymmetryPanel } from './symmetry-panel';
 import { linkedPartner, syncSymmetryEdits, syncSymmetrySeams } from './symmetry';
 import { shirtPatternSlots } from './pattern-slots';
@@ -799,7 +799,7 @@ import {
   projectAllowance,
   type AllowanceProfile,
 } from './seam-allowance';
-import { defaultCanvasPanelHeight, touchPanel } from './canvas-bottom-panel';
+import { canvasCommandClass, CanvasSelectionBar, defaultCanvasPanelHeight, touchPanel } from './canvas-bottom-panel';
 import { AllowanceCanvasTargets } from './allowance-canvas-targets';
 import {
   AllowanceIcon,
@@ -2875,17 +2875,14 @@ function ShirtWorkbench({
   const [engine, setEngine] = useState<ShirtFittingEngine>(() =>
     requestedFittingEngine(window.location.search),
   );
-  const [engineStatus, setEngineStatus] = useState<'' | 'gpu check' | 'fashioncraft fallback'>(
-    () => (engine === 'gpu' ? 'gpu check' : ''),
-  );
+  const [checkingGpu, setCheckingGpu] = useState(engine === 'gpu');
   useEffect(() => {
     if (engine !== 'gpu') return;
     let current = true;
-    setEngineStatus('gpu check');
     void resolveFittingEngine(engine).then((resolved) => {
       if (!current) return;
-      setEngine(resolved.engine);
-      setEngineStatus(resolved.status);
+      setEngine(resolved);
+      setCheckingGpu(false);
     });
     return () => {
       current = false;
@@ -5462,7 +5459,7 @@ function ShirtWorkbench({
     url.searchParams.set('solver', value);
     window.history.replaceState(window.history.state, '', url);
     discardFitting();
-    setEngineStatus(value === 'gpu' ? 'gpu check' : '');
+    setCheckingGpu(value === 'gpu');
     setEngine(value as ShirtFittingEngine);
     setMessage('');
     setError(false);
@@ -14426,6 +14423,8 @@ function ShirtWorkbench({
     enteringFacing.current = drawingMenuOpen;
     facingEntryButton.current = trigger ?? null;
     selectCanvasTool();
+    clearSeamFocus();
+    setSelectedMarkId(undefined);
     setDrawingMenuOpen(false);
     setTechPackOpen(false);
     setViewMode('desktop-only');
@@ -14834,7 +14833,7 @@ function ShirtWorkbench({
         variant='secondary'
         disabled={disabled}
         title={hint}
-        className='min-h-7 w-full normal-case! text-left!'
+        className='min-h-7 w-full text-left!'
         onClick={run}
       >
         <span className='flex items-center gap-2'>
@@ -15078,7 +15077,7 @@ function ShirtWorkbench({
                       ? 'main'
                       : 'secondary'
                   }
-                  className='min-h-8 normal-case! text-left!'
+                  className='min-h-8 text-left!'
                   aria-label={label}
                   aria-keyshortcuts={key}
                   onClick={() => (shape === 'pen' ? beginOutline() : beginShape(shape))}
@@ -15160,7 +15159,7 @@ function ShirtWorkbench({
                 type='button'
                 size='xs'
                 variant={addPoint.kind === kind ? 'main' : 'secondary'}
-                className='min-h-7 w-full normal-case! text-left!'
+                className='min-h-7 w-full text-left!'
                 aria-pressed={addPoint.kind === kind}
                 onClick={() => {
                   addPoint.setKind(kind);
@@ -15183,7 +15182,7 @@ function ShirtWorkbench({
             type='button'
             variant='secondary'
             size='xs'
-            className='min-h-7 w-full normal-case! text-left!'
+            className='min-h-7 w-full text-left!'
             onClick={() => beginPrecision('divide', 'point')}
           >
             Divide equally
@@ -15266,7 +15265,7 @@ function ShirtWorkbench({
               key={mode}
               size='xs'
               variant={precision.mode === mode ? 'main' : 'secondary'}
-              className='min-h-7 w-full justify-start normal-case!'
+              className='min-h-7 w-full justify-start'
               onClick={() => beginPrecision(mode)}
             >
               {label}
@@ -15276,7 +15275,7 @@ function ShirtWorkbench({
             type='button'
             size='xs'
             variant={bindingTool.active ? 'main' : 'secondary'}
-            className='min-h-7 w-full justify-start normal-case!'
+            className='min-h-7 w-full justify-start'
             onClick={() => beginPointBinding()}
           >
             Link point
@@ -15286,7 +15285,7 @@ function ShirtWorkbench({
             size='xs'
             variant='secondary'
             disabled={!shoulderBalance.choices.length}
-            className='min-h-7 w-full justify-start normal-case!'
+            className='min-h-7 w-full justify-start'
             onClick={() => beginShoulderBalance()}
           >
             Shoulder balance
@@ -15296,7 +15295,7 @@ function ShirtWorkbench({
             size='xs'
             variant='secondary'
             disabled={!backWidth.available}
-            className='min-h-7 w-full justify-start normal-case!'
+            className='min-h-7 w-full justify-start'
             onClick={() => beginBackWidth()}
           >
             Local back width
@@ -15306,7 +15305,7 @@ function ShirtWorkbench({
               type='button'
               size='xs'
               variant='underline'
-              className='min-h-7 w-full justify-start normal-case!'
+              className='min-h-7 w-full justify-start'
               onClick={() => beginCollarUnit()}
             >
               Collar unit
@@ -15393,7 +15392,7 @@ function ShirtWorkbench({
                       ? 'main'
                       : 'secondary'
                   }
-                  className='min-h-8 normal-case! text-left!'
+                  className='min-h-8 text-left!'
                   aria-label={label}
                   aria-keyshortcuts={key}
                   onClick={() =>
@@ -15414,7 +15413,7 @@ function ShirtWorkbench({
             type='button'
             size='xs'
             variant={trueCurveDraft ? 'main' : 'secondary'}
-            className='min-h-8 w-full normal-case! text-left!'
+            className='min-h-8 w-full text-left!'
             onClick={() => beginCurveTruing()}
             disabled={!truingSeams.length}
           >
@@ -15449,7 +15448,7 @@ function ShirtWorkbench({
                         size='xs'
                         variant={mode === value ? 'main' : 'secondary'}
                         aria-pressed={mode === value}
-                        className='min-h-6 w-full normal-case! text-left!'
+                        className='min-h-6 w-full text-left!'
                         onClick={() => onChange(value)}
                       >
                         {name}
@@ -15469,7 +15468,7 @@ function ShirtWorkbench({
               role='switch'
               aria-checked={curvesTool.showComb}
               variant={curvesTool.showComb ? 'main' : 'secondary'}
-              className='min-h-7 w-full normal-case! text-left!'
+              className='min-h-7 w-full text-left!'
               onClick={() => curvesTool.setShowComb((visible) => !visible)}
             >
               <span className='flex items-center gap-2'>
@@ -15715,7 +15714,7 @@ function ShirtWorkbench({
               variant={internalDrawing.mode === mode ? 'main' : 'secondary'}
               aria-pressed={internalDrawing.mode === mode}
               disabled={!fixture.pieces.length}
-              className='min-h-7 w-full normal-case! text-left!'
+              className='min-h-7 w-full text-left!'
               onClick={() => runDrawingTool(mode)}
             >
               <span className='flex items-center gap-2'>
@@ -15729,7 +15728,7 @@ function ShirtWorkbench({
             size='xs'
             variant='secondary'
             disabled={!fixture.pieces.length}
-            className='min-h-7 w-full normal-case! text-left!'
+            className='min-h-7 w-full text-left!'
             onClick={() => beginFacingTool()}
           >
             <span className='flex items-center gap-2'>
@@ -15742,7 +15741,7 @@ function ShirtWorkbench({
               type='button'
               size='xs'
               variant={sewingContourPiece ? 'main' : 'secondary'}
-              className='min-h-7 w-full normal-case! text-left!'
+              className='min-h-7 w-full text-left!'
               onClick={() => {
                 beginInternalDrawing('polygon');
                 setSewingContourPiece(focusedPiece.pieceId);
@@ -15774,7 +15773,7 @@ function ShirtWorkbench({
                     : 'secondary'
                 }
                 aria-pressed={mode === 'notch' ? markTool.mode === mode : canvasSpecs.mode === mode}
-                className='min-h-7 w-full normal-case! text-left!'
+                className='min-h-7 w-full text-left!'
                 onClick={() => runDrawingTool(mode)}
               >
                 <span className='flex items-center gap-2'>
@@ -15825,7 +15824,7 @@ function ShirtWorkbench({
             >
               <span className='flex w-full items-center gap-2'>
                 <NotchMarkIcon mode={mode} />
-                <span className='grow text-left normal-case'>
+                <span className='grow text-left'>
                   {mode === 'notch' ? 'Notch' : 'Mark'}
                 </span>
                 <kbd>{mode === 'notch' ? 'N' : 'M'}</kbd>
@@ -16621,7 +16620,7 @@ function ShirtWorkbench({
             type='button'
             size='xs'
             variant='underline'
-            className='min-h-8 normal-case!'
+            className='min-h-8'
             onClick={() => beginMarkTool('notch', selectedPatternMark)}
           >
             Edit notch
@@ -16632,7 +16631,7 @@ function ShirtWorkbench({
             type='button'
             size='xs'
             variant='underline'
-            className='min-h-7 normal-case!'
+            className='min-h-7'
             onClick={() => focusConnection(activeZipField ? zipLinkPoints : notchLinkPoints)}
           >
             Focus pair
@@ -16642,7 +16641,7 @@ function ShirtWorkbench({
           type='button'
           size='xs'
           variant='underline'
-          className='min-h-7 normal-case!'
+          className='min-h-7'
           onClick={() => {
             setSelectedMarkId(undefined);
             setZipSelection(undefined);
@@ -16657,9 +16656,9 @@ function ShirtWorkbench({
     <>
       <Button
         type='button'
-        size='sm'
+        size='xs'
         variant='default'
-        className={pieceCommandClass}
+        className={canvasCommandClass}
         aria-label='Focus selection in 2D'
         onClick={focusSelectionIn2D}
       >
@@ -16667,9 +16666,9 @@ function ShirtWorkbench({
       </Button>
       <Button
         type='button'
-        size='sm'
+        size='xs'
         variant='default'
-        className={pieceCommandClass}
+        className={canvasCommandClass}
         aria-label='Focus selection in 3D'
         aria-keyshortcuts={viewMode === 'desktop-only' ? undefined : 'F'}
         title={
@@ -16716,6 +16715,7 @@ function ShirtWorkbench({
   );
   // A seam, mark or measurement can keep its parent piece selected.
   // Never offer to delete that piece while the child owns the action area.
+  const showSeamActions = seamActionsOpen && !facingTool.active && !bindingTool.active;
   const pieceCommandsAvailable =
     !seamActionsOpen &&
     !seamLengthCheckOpen &&
@@ -16755,17 +16755,18 @@ function ShirtWorkbench({
     !arranging &&
     !measuringSurface &&
     viewMode !== 'mannequin-only' && (
-    <PieceToolbar
+    <CanvasSelectionBar
+      label='Selected pattern piece'
       key={focusedPiece.pieceId}
       name={selectedPieceLabel ?? focusedPiece.pieceId}
-      focusActions={focusActions}
+      menuActions={focusActions}
       otherActions={
         <>
           <Button
             ref={facingQuickButton}
             type='button'
             size='xs'
-            className={pieceCommandClass}
+            className={canvasCommandClass}
             variant='default'
             disabled={toolUnavailable}
             onClick={(event: React.MouseEvent<HTMLButtonElement>) =>
@@ -16778,7 +16779,7 @@ function ShirtWorkbench({
             <Button
               type='button'
               size='xs'
-              className={pieceCommandClass}
+              className={canvasCommandClass}
               variant='default'
               disabled={toolUnavailable}
               onClick={() => beginButtonStand()}
@@ -16788,12 +16789,12 @@ function ShirtWorkbench({
           )}
         </>
       }
-      deleteButton={deleteAction}
+      trailing={deleteAction}
     >
       <Button
         type='button'
         size='xs'
-        className={pieceCommandClass + ' aria-pressed:bg-textColor aria-pressed:text-bgColor'}
+        className={canvasCommandClass + ' aria-pressed:bg-textColor aria-pressed:text-bgColor'}
         variant='default'
         disabled={running || importing}
         aria-pressed={editingCurve}
@@ -16802,7 +16803,7 @@ function ShirtWorkbench({
       >
         Edit contour
       </Button>
-    </PieceToolbar>
+    </CanvasSelectionBar>
   );
   const selectionNavigation = pieceCommandsAvailable && !pieceActions && focusActions && (
     <div
@@ -16823,6 +16824,30 @@ function ShirtWorkbench({
     </div>
   );
 
+  const mannequinMenu = (
+    <ShirtMannequinSettingsMenu
+      settings={stageSettings}
+      update={(change) => setStageSettings((value) => ({ ...value, ...change }))}
+      showBody={showBody}
+      onShowBody={setShowBody}
+      onEditPose={
+        pose.binding && !running && !importing && !poseEditing
+          ? editMannequinPose
+          : undefined
+      }
+      modelPicker={
+        <Select
+          name='mannequin-profile'
+          aria-label='Mannequin profile'
+          placeholder='Mannequin profile'
+          value={String(modelId)}
+          items={modelChoices}
+          disabled={running}
+          onValueChange={(id) => changeMannequin(Number(id))}
+        />
+      }
+    />
+  );
   const stageMenu = (
     <ShirtStageSettingsMenu
       settings={stageSettings}
@@ -17970,7 +17995,7 @@ function ShirtWorkbench({
                       type='button'
                       size='xs'
                       variant='secondary'
-                      className='justify-self-start normal-case!'
+                      className='justify-self-start'
                       disabled={running || importing || Boolean(pendingZipOpening)}
                       onClick={() => toggleOperationInFitting(seam)}
                     >
@@ -18475,7 +18500,7 @@ function ShirtWorkbench({
                       size='xs'
                       variant='secondary'
                       disabled={toolUnavailable}
-                      className='min-h-8 normal-case!'
+                      className='min-h-8'
                       onClick={() => beginCollarUnit(true)}
                     >
                       {collarUnitLinked ? 'Adjust collar unit' : 'Link collar unit'}
@@ -18969,7 +18994,6 @@ function ShirtWorkbench({
                       size='xs'
                       variant='underline'
                       disabled={running || importing}
-                      className='normal-case!'
                       onClick={() => {
                         selectCanvasTool();
                         const pair =
@@ -19208,28 +19232,6 @@ function ShirtWorkbench({
               >
                 Techpack
               </Button>
-              <ShirtMannequinSettingsMenu
-                settings={stageSettings}
-                update={(change) => setStageSettings((value) => ({ ...value, ...change }))}
-                showBody={showBody}
-                onShowBody={setShowBody}
-                onEditPose={
-                  pose.binding && !running && !importing && !poseEditing
-                    ? editMannequinPose
-                    : undefined
-                }
-                modelPicker={
-                  <Select
-                    name='mannequin-profile'
-                    placeholder='Mannequin profile'
-                    value={String(modelId)}
-                    items={modelChoices}
-                    disabled={running}
-                    onValueChange={(id) => changeMannequin(Number(id))}
-                  />
-                }
-              />
-              {compactCommands && viewMode !== 'desktop-only' && stageMenu}
             </>
           ),
           desktop: markMode ? (
@@ -19296,7 +19298,7 @@ function ShirtWorkbench({
                   ref={canvasSurface}
                   data-lekalo-finishing-canvas={finishing ? '' : undefined}
                   data-lekalo-seam-focus={focusedSeam ? '' : undefined}
-                  data-lekalo-seam-actions-open={seamActionsOpen ? '' : undefined}
+                  data-lekalo-seam-actions-open={showSeamActions ? '' : undefined}
                   data-lekalo-dart-inspector={dartTool.inspector ? '' : undefined}
                   data-lekalo-connection-active={
                     connectionCard || dockFastenerPair ? '' : undefined
@@ -19917,7 +19919,7 @@ function ShirtWorkbench({
                             type='button'
                             size='xs'
                             variant='secondary'
-                            className='min-h-8 normal-case!'
+                            className='min-h-8'
                             disabled={toolUnavailable}
                             onClick={() => beginPointBinding(selectedPatternMark, 'mark')}
                           >
@@ -19970,7 +19972,7 @@ function ShirtWorkbench({
                           type='button'
                           size='xs'
                           variant='secondary'
-                          className='pointer-events-auto normal-case! lg:hidden'
+                          className='pointer-events-auto lg:hidden'
                           onClick={() => editTrim(selectedPatternMark)}
                         >
                           Edit {selectedTrim}
@@ -20331,7 +20333,7 @@ function ShirtWorkbench({
                       dismiss={seamReview.dismissChoices}
                     />
                   )}
-                  {seamActionsOpen && walkSeam && seamWalk && walkSeamPlan ? (
+                  {showSeamActions && walkSeam && seamWalk && walkSeamPlan ? (
                     <SeamWalkPanel
                       key={walkSeam.id}
                       seam={walkSeam}
@@ -20391,7 +20393,7 @@ function ShirtWorkbench({
                       }
                     />
                   ) : (
-                    seamActionsOpen &&
+                    showSeamActions &&
                     seamReview.selected &&
                     seam && (
                       <CanvasSeamActions
@@ -20415,7 +20417,7 @@ function ShirtWorkbench({
                             />
                           ) : undefined
                         }
-                        dismiss={finishing ? clearSeamFocus : undefined}
+                        dismiss={clearSeamFocus}
                         changeRatio={(plannedRatio) =>
                           writeSeamReview({
                             plannedRatio,
@@ -20607,7 +20609,7 @@ function ShirtWorkbench({
                         }
                       }
                       const table = canvasSurface.current;
-                      if (!inspectSeams || !table) return false;
+                      if (!inspectSeams || !table || facingTool.active || bindingTool.active) return false;
                       const pointer = {
                         currentTarget: table,
                         target: event.target,
@@ -22366,7 +22368,11 @@ function ShirtWorkbench({
                       };
                     }}
                   />
-                  {pieceActions}
+                  {pieceActions && (
+                    <div className='pointer-events-none absolute inset-x-2 bottom-[var(--cad-dock,3rem)] z-10'>
+                      {pieceActions}
+                    </div>
+                  )}
                   {viewMode === 'desktop-only' &&
                     selectionNavigation &&
                     !bindingTool.active &&
@@ -22767,114 +22773,166 @@ function ShirtWorkbench({
                     {foldTool.preview}
                   </div>
                 )}
-                {canFreezePieces && !poseEditing && !insideGeometry && (
-                  <div className='absolute top-2 left-2 z-20'>
-                    <GenericPopover
-                      title='Freeze pieces'
-                      triggerProps={{
-                        className:
-                          'inline-flex min-h-8 items-center gap-1.5 border border-borderColor bg-bgColor px-2 text-micro font-medium',
-                        'aria-label': frozenPieces?.size
-                          ? `Freeze pieces, ${frozenPieces.size} frozen`
-                          : 'Freeze pieces',
-                      }}
-                      contentProps={{ side: 'bottom', align: 'start', sideOffset: 5 }}
-                      openElement={
-                        <>
-                          <svg
-                            aria-hidden
-                            className='size-3.5'
-                            viewBox='0 0 16 16'
-                            fill='none'
-                            stroke='currentColor'
-                            strokeLinecap='round'
-                          >
-                            <path d='M8 1.5v13m-5.6-9.75 11.2 6.5m0-6.5L2.4 11.25M6 3.5l2 2 2-2m-4 9 2-2 2 2' />
-                          </svg>
-                          {frozenPieces?.size ? `${frozenPieces.size} frozen` : 'Freeze'}
-                        </>
-                      }
-                    >
-                      <div className='grid min-w-52 gap-2'>
-                        <label className='grid gap-1 text-micro'>
-                          Piece
-                          <Select native
-                            value={freezeSelection}
-                            onChange={(event) => selectPiece(event.currentTarget.value)}
-                          >
-                            <option value='' disabled>
-                              Select a piece
-                            </option>
-                            {fixture.pieces
-                              .filter(({ pieceId }) => fittingPieceIds.has(pieceId))
-                              .map(({ pieceId }) => (
-                                <option key={pieceId} value={pieceId}>
-                                  {patternToolLabels.get(pieceId) ??
-                                    fixture.pieceDisplayNames.get(pieceId) ??
-                                    pieceId}
-                                  {frozenPieces?.has(pieceId) ? ' · Frozen' : ''}
-                                </option>
-                              ))}
-                          </Select>
-                        </label>
+                <div
+                  role='group'
+                  aria-label='3D view tools'
+                  className='ui-command-strip pointer-events-none absolute inset-x-2 top-2 z-20 flex flex-wrap items-start gap-1 [&>*]:pointer-events-auto [&>button]:shrink-0'
+                >
+                  {body && !poseEditing && !insideGeometry && !running && !acceptedCloth && (
+                    arranging ? (
+                      <>
                         <Button
                           type='button'
                           size='xs'
-                          variant={selectionFrozen ? 'secondary' : 'main'}
-                          className='justify-self-start normal-case!'
-                          disabled={!freezeSelection || freezePending}
-                          aria-busy={freezePending}
-                          onClick={() => void togglePieceFreeze(freezeSelection)}
+                          variant='main'
+                          className='min-h-8 text-control!'
+                          onClick={() => {
+                            if (draft.dirty && !save()) return;
+                            setArranging(false);
+                            draft.setTool('select');
+                          }}
                         >
-                          {selectionFrozen ? 'Unfreeze piece' : 'Freeze piece'}
+                          Done
                         </Button>
-                        <span role='status' className='text-micro'>
-                          {selectionFrozen
-                            ? 'Held in place. Other pieces can drape against it.'
-                            : 'Holds the selected piece in its current position.'}
-                        </span>
-                        {freezeError && (
-                          <span role='alert' className='text-micro'>
-                            {freezeError}
+                        <Button
+                          type='button'
+                          size='xs'
+                          variant='secondary'
+                          className='min-h-8 bg-bgColor text-control!'
+                          onClick={() => {
+                            draft.clear();
+                            draft.setTool('select');
+                            setArranging(false);
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        type='button'
+                        size='xs'
+                        variant='secondary'
+                        className='min-h-8 whitespace-nowrap bg-bgColor text-control!'
+                        aria-label='Arrange pattern pieces'
+                        onClick={() => {
+                          setArranging(true);
+                          draft.setTool('move');
+                        }}
+                      >
+                        <span>Arrange<span className='@max-[22rem]:sr-only'> pieces</span></span>
+                      </Button>
+                    )
+                  )}
+                  {canFreezePieces && !poseEditing && !insideGeometry && (
+                    <div className='shrink-0'>
+                      <GenericPopover
+                        title='Freeze pieces'
+                        triggerProps={{
+                          className:
+                            'inline-flex min-h-8 items-center gap-1.5 border border-borderColor bg-bgColor px-2 text-control uppercase',
+                          'aria-label': frozenPieces?.size
+                            ? `Freeze pieces, ${frozenPieces.size} frozen`
+                            : 'Freeze pieces',
+                        }}
+                        contentProps={{ side: 'bottom', align: 'start', sideOffset: 5 }}
+                        openElement={
+                          <>
+                            <svg
+                              aria-hidden
+                              className='size-3.5'
+                              viewBox='0 0 16 16'
+                              fill='none'
+                              stroke='currentColor'
+                              strokeLinecap='round'
+                            >
+                              <path d='M8 1.5v13m-5.6-9.75 11.2 6.5m0-6.5L2.4 11.25M6 3.5l2 2 2-2m-4 9 2-2 2 2' />
+                            </svg>
+                            {frozenPieces?.size ? `${frozenPieces.size} frozen` : 'Freeze'}
+                          </>
+                        }
+                      >
+                        <div className='grid min-w-52 gap-2'>
+                          <label className='grid gap-1 text-micro'>
+                            Piece
+                            <Select native
+                              value={freezeSelection}
+                              onChange={(event) => selectPiece(event.currentTarget.value)}
+                            >
+                              <option value='' disabled>
+                                Select a piece
+                              </option>
+                              {fixture.pieces
+                                .filter(({ pieceId }) => fittingPieceIds.has(pieceId))
+                                .map(({ pieceId }) => (
+                                  <option key={pieceId} value={pieceId}>
+                                    {patternToolLabels.get(pieceId) ??
+                                      fixture.pieceDisplayNames.get(pieceId) ??
+                                      pieceId}
+                                    {frozenPieces?.has(pieceId) ? ' · Frozen' : ''}
+                                  </option>
+                                ))}
+                            </Select>
+                          </label>
+                          <Button
+                            type='button'
+                            size='xs'
+                            variant={selectionFrozen ? 'secondary' : 'main'}
+                            className='justify-self-start'
+                            disabled={!freezeSelection || freezePending}
+                            aria-busy={freezePending}
+                            onClick={() => void togglePieceFreeze(freezeSelection)}
+                          >
+                            {selectionFrozen ? 'Unfreeze piece' : 'Freeze piece'}
+                          </Button>
+                          <span role='status' className='text-micro'>
+                            {selectionFrozen
+                              ? 'Held in place. Other pieces can drape against it.'
+                              : 'Holds the selected piece in its current position.'}
                           </span>
-                        )}
-                      </div>
-                    </GenericPopover>
-                  </div>
-                )}
-                {finishing && !insideGeometry && (
-                  <Button
-                    type='button'
-                    size='xs'
-                    variant='secondary'
-                    disabled={!canInspectAssembly}
-                    title={canInspectAssembly ? undefined : 'Run a fitting to inspect inside'}
-                    className='absolute top-2 right-24 z-20 min-h-8 border border-borderColor bg-bgColor normal-case!'
-                    onClick={() => openInsideAssembly()}
-                  >
-                    Inside view
-                  </Button>
-                )}
-                {!poseEditing && !insideGeometry && (
-                  <Button
-                    ref={fitMapButton}
-                    type='button'
-                    size='xs'
-                    variant={fitMapKind ? 'main' : 'secondary'}
-                    aria-expanded={Boolean(fitMapKind)}
-                    aria-controls={fitMapKind ? 'lekalo-fit-map' : undefined}
-                    className='absolute top-2 right-2 z-20 inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap border border-borderColor bg-bgColor normal-case! aria-expanded:bg-textColor aria-expanded:text-bgColor'
-                    onClick={() => {
-                      if (fitMapKind) closeFitMap();
-                      else {
-                        finishSurfaceMeasure();
-                        setFitMapKind('strain');
-                      }
-                    }}
-                  >
-                    <FitMapIcon /> Fit map
-                  </Button>
-                )}
+                          {freezeError && (
+                            <span role='alert' className='text-micro'>
+                              {freezeError}
+                            </span>
+                          )}
+                        </div>
+                      </GenericPopover>
+                    </div>
+                  )}
+                  {finishing && !insideGeometry && (
+                    <Button
+                      type='button'
+                      size='xs'
+                      variant='secondary'
+                      disabled={!canInspectAssembly}
+                      title={canInspectAssembly ? undefined : 'Run a fitting to inspect inside'}
+                      className='min-h-8 whitespace-nowrap bg-bgColor text-control!'
+                      onClick={() => openInsideAssembly()}
+                    >
+                      <span className="whitespace-nowrap">Inside<span className="@max-[22rem]:hidden"> view</span></span>
+                    </Button>
+                  )}
+                  {!poseEditing && !insideGeometry && (
+                    <Button
+                      ref={fitMapButton}
+                      type='button'
+                      size='xs'
+                      variant={fitMapKind ? 'main' : 'secondary'}
+                      aria-expanded={Boolean(fitMapKind)}
+                      aria-controls={fitMapKind ? 'lekalo-fit-map' : undefined}
+                      className='ml-auto inline-flex min-h-8 items-center justify-center gap-1.5 whitespace-nowrap bg-bgColor text-control! aria-expanded:bg-textColor aria-expanded:text-bgColor'
+                      onClick={() => {
+                        if (fitMapKind) closeFitMap();
+                        else {
+                          finishSurfaceMeasure();
+                          setFitMapKind('strain');
+                        }
+                      }}
+                    >
+                      <FitMapIcon /> <span className='@max-[22rem]:sr-only'>Fit map</span>
+                    </Button>
+                  )}
+                </div>
                 {!poseEditing && !insideGeometry && fitMapKind && (
                   <ShirtFitMapPanel
                     kind={fitMapKind}
@@ -23034,91 +23092,82 @@ function ShirtWorkbench({
                     axis={draft.axis}
                     onAxisChange={draft.setAxis}
                     canTransform={Boolean(arranging && body && !running && !acceptedCloth)}
-                    placementHeader={
-                      body &&
-                      !running &&
-                      !acceptedCloth &&
-                      (arranging ? (
-                        <div className='flex items-center justify-between gap-2 border border-borderColor bg-bgColor px-2 py-1'>
-                          <Text component='span' size='micro'>
-                            Arrange pieces
-                          </Text>
-                          <Button
-                            type='button'
-                            size='xs'
-                            variant='underline'
-                            onClick={() => {
-                              if (draft.dirty && !save()) return;
-                              setArranging(false);
-                              draft.setTool('select');
-                            }}
-                          >
-                            Done
-                          </Button>
-                          <Button
-                            type='button'
-                            size='xs'
-                            variant='underline'
-                            onClick={() => {
-                              draft.clear();
-                              draft.setTool('select');
-                              setArranging(false);
-                            }}
-                          >
-                            Cancel
-                          </Button>
-                        </div>
-                      ) : (
-                        <Button
-                          type='button'
-                          size='xs'
-                          variant='secondary'
-                          className='bg-bgColor'
-                          aria-label='Arrange pattern pieces'
-                          onClick={() => {
-                            setArranging(true);
-                            draft.setTool('move');
-                          }}
-                        >
-                          Arrange pieces
-                        </Button>
-                      ))
-                    }
                     hasUnsavedChanges={draft.dirty}
                     precision={
-                      selectedPlacement && selectedPieceLabel && draft.tool === 'rotate'
+                      selectedPlacement && selectedPieceLabel && draft.tool !== 'select'
                         ? {
                             pieceLabel: selectedPieceLabel,
-                            values: fittingPlacementRotationDegreesV1(selectedPlacement),
+                            values:
+                              draft.tool === 'rotate'
+                                ? fittingPlacementRotationDegreesV1(selectedPlacement)
+                                : [
+                                    selectedPlacement.translationM[0] * 1000,
+                                    selectedPlacement.translationM[1] * 1000,
+                                    selectedPlacement.translationM[2] * 1000,
+                                  ],
                             onChange: (index, value) =>
-                              draft.setExactAxis(selectedPlacement.pieceId, 'rotate', index, value),
+                              draft.setExactAxis(
+                                selectedPlacement.pieceId,
+                                draft.tool === 'rotate' ? 'rotate' : 'move',
+                                index,
+                                value,
+                              ),
                           }
                         : undefined
                     }
                     status={
                       error && !(assemblyShown && playFailure)
                         ? message
-                        : engineStatus
-                          ? engineStatus
-                          : running || playbackPaused || settlingCloth
+                        : running || playbackPaused || settlingCloth
+                          ? undefined
+                          : cachedFit
                             ? undefined
-                            : cachedFit
-                              ? undefined
-                              : !body
-                                ? 'Preparing mannequin…'
-                                : importing
-                                  ? 'Importing DXF…'
-                                  : !hasSewing
-                                    ? 'Add a seam to simulate'
-                                    : skippedSeams.size
-                                      ? skippedSeams.size +
-                                        (skippedSeams.size === 1
-                                          ? ' operation skipped'
-                                          : ' operations skipped')
-                                      : undefined
+                            : !body
+                              ? 'Preparing mannequin…'
+                              : importing
+                                ? 'Importing DXF…'
+                                : !hasSewing
+                                  ? 'Add a seam to simulate'
+                                  : skippedSeams.size
+                                    ? skippedSeams.size +
+                                      (skippedSeams.size === 1
+                                        ? ' operation skipped'
+                                        : ' operations skipped')
+                                    : undefined
                     }
                     statusError={error && !(assemblyShown && playFailure)}
-                    settings={compactCommands ? undefined : stageMenu}
+                    options={
+                      <>
+                        {(['fast', 'detailed'] as const).map((mesh) => (
+                          <Button
+                            key={mesh}
+                            type='button'
+                            size='xs'
+                            className='text-control!'
+                            variant={fittingMesh === mesh ? 'main' : 'secondary'}
+                            aria-pressed={fittingMesh === mesh}
+                            disabled={running && fittingMesh !== mesh}
+                            onClick={() => switchFittingMesh(mesh)}
+                          >
+                            {mesh}
+                          </Button>
+                        ))}
+                        {(acceptedCloth || running || arranging) && (
+                          <Button
+                            type='button'
+                            size='xs'
+                            variant='secondary'
+                            className='text-control!'
+                            aria-label='Initial layout'
+                            onClick={returnToInitialLayout}
+                          >
+                            initial layout
+                          </Button>
+                        )}
+                      </>
+                    }
+                    settings={stageMenu}
+                    mannequin={mannequinMenu}
                   >
                     <Button
                       size='xs'
@@ -23138,7 +23187,7 @@ function ShirtWorkbench({
                       size='xs'
                       variant='main'
                       className={
-                        'min-h-7 min-w-32 normal-case!' +
+                        'min-w-0 text-control!' +
                         (fittingStarting
                           ? ' disabled:bg-textColor! disabled:text-bgColor! disabled:cursor-wait!'
                           : '')
@@ -23146,7 +23195,7 @@ function ShirtWorkbench({
                       disabled={
                         playbackPending ||
                         fittingStarting ||
-                        engineStatus === 'gpu check' ||
+                        checkingGpu ||
                         (!running && (!body || importing || !hasSewing))
                       }
                       data-fitting-state={fittingLabel}
@@ -23193,38 +23242,9 @@ function ShirtWorkbench({
                             />
                           )}
                         </svg>
-                        {fittingLabel}
+                        <span className='truncate @max-[18rem]/playback:sr-only'>{fittingLabel}</span>
                       </span>
                     </Button>
-                    {(['fast', 'detailed'] as const).map((mesh) => (
-                      <Button
-                        key={mesh}
-                        type='button'
-                        size='xs'
-                        className={
-                          'min-h-7 normal-case!' +
-                          (mesh === 'detailed' ? ' w-20 overflow-hidden' : '')
-                        }
-                        variant={fittingMesh === mesh ? 'main' : 'secondary'}
-                        aria-pressed={fittingMesh === mesh}
-                        disabled={running && fittingMesh !== mesh}
-                        onClick={() => switchFittingMesh(mesh)}
-                      >
-                        {mesh}
-                      </Button>
-                    ))}
-                    {(acceptedCloth || running || arranging) && (
-                      <Button
-                        type='button'
-                        size='xs'
-                        variant='secondary'
-                        className='min-h-7 normal-case!'
-                        aria-label='Initial layout'
-                        onClick={returnToInitialLayout}
-                      >
-                        initial layout
-                      </Button>
-                    )}
                   </CadWorkbenchFittingToolbarV1>
                 )}
               </div>

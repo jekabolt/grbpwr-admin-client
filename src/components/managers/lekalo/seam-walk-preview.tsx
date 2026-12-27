@@ -109,7 +109,7 @@ export function SeamWalkPanel({
   const reviewEase = staleEase && (
     <div className='mt-1 flex flex-wrap items-center gap-x-2 gap-y-1'>
       <p role='alert'>Review targets with changed notch pairs or invalid lengths.</p>
-      {onClearStaleEase && <Button type='button' size='xs' variant='underline' className='min-h-7 normal-case!'
+      {onClearStaleEase && <Button type='button' size='xs' variant='underline' className='min-h-7'
         onClick={onClearStaleEase}>Clear invalid targets</Button>}
     </div>
   );
@@ -164,9 +164,9 @@ export function SeamWalkPanel({
                     min={Math.max(-500, 0.01 - sample.section.aMm)} max='500'
                     defaultValue={sample.section.easeMm ?? ''} required />
                 </label>
-                <Button type='submit' size='xs' variant='secondary' className='min-h-7 normal-case!'>Set ease</Button>
+                <Button type='submit' size='xs' variant='secondary' className='min-h-7'>Set ease</Button>
                 {sample.section.easeMm === undefined && (
-                  <Button type='button' size='xs' variant='underline' className='min-h-7 normal-case!'
+                  <Button type='button' size='xs' variant='underline' className='min-h-7'
                     disabled={Math.abs(sample.section.deltaMm) > 500}
                     onClick={() => {
                       onEase(sample.section.key, Number(sample.section.deltaMm.toFixed(2)));
@@ -174,7 +174,7 @@ export function SeamWalkPanel({
                     }}>Use measured</Button>
                 )}
                 {sample.section.easeMm !== undefined && (
-                  <Button type='button' size='xs' variant='underline' className='min-h-7 normal-case!'
+                  <Button type='button' size='xs' variant='underline' className='min-h-7'
                     onClick={() => {
                       onEase(sample.section.key, undefined);
                       easeInput.current?.focus({ preventScroll: true });
@@ -189,11 +189,11 @@ export function SeamWalkPanel({
               <p className='mt-1 text-labelColor'>Difference from planned ease {signedMm(sample.section.residualMm)}</p>}
           </div>
           <div className='flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-hairline px-3 py-2'>
-            <Button type='button' size='xs' variant='secondary' className='min-h-7 normal-case!'
+            <Button type='button' size='xs' variant='secondary' className='min-h-7'
               disabled={position <= 0} onClick={() => onStep(Math.ceil(position) - 1)}>Previous stop</Button>
             <SeamWalkSlider plan={plan} position={position} onStep={onStep}
               highlightedStop={highlightedStop} onHighlight={onHighlight} />
-            <Button type='button' size='xs' variant='secondary' className='min-h-7 normal-case!'
+            <Button type='button' size='xs' variant='secondary' className='min-h-7'
               disabled={position >= stations} onClick={() => onStep(Math.floor(position) + 1)}>Next stop</Button>
           </div>
         </>
