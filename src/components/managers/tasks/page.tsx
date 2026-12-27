@@ -13,6 +13,7 @@ import {
   CalloutBox,
   Chip,
   ChipRow,
+  Close,
   Section,
   SectionHeader,
   SideRail,
@@ -327,18 +328,12 @@ export function Tasks() {
     writable &&
     canDeleteBoard &&
     activeEntry && (
-      <Button
-        type='button'
-        variant='default'
+      <Close
         aria-label='delete board'
+        title='delete board'
         onClick={() => setDeletingBoard(activeEntry)}
-        className={cn(
-          'flex shrink-0 items-center justify-center text-error',
-          phone ? 'min-h-11 w-11' : 'size-7 [@media(pointer:coarse)]:size-11',
-        )}
-      >
-        <Glyph name='close' className='size-4' />
-      </Button>
+        className={cn('text-error', phone && 'size-11')}
+      />
     );
 
   // tskArchive v3 — archived is a filter, not a mode. On = include_archived so the

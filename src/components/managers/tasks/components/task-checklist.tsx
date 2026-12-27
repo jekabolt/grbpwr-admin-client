@@ -1,7 +1,7 @@
-import { useSingleSubmit } from '../hooks/useSingleSubmit';
+import { clearSubmittedDraft, useSingleSubmit } from '../hooks/useSingleSubmit';
 import { cn } from 'lib/utility';
 import { useState } from 'react';
-import { AddDoor, Button, Glyph, Input, Section, Text } from 'ui';
+import { AddDoor, Button, Close, Glyph, Input, Section, Text } from 'ui';
 import { TaskChecklistItem } from '../api/types';
 import {
   useAddChecklistItem,
@@ -49,7 +49,7 @@ export function TaskChecklist({
     if (!content || add.isPending) return;
     try {
       await add.mutateAsync(content);
-      setDraft('');
+      setDraft(clearSubmittedDraft(draft));
     } catch {
       /* snackbar shown by the mutation */
     }
@@ -106,16 +106,12 @@ export function TaskChecklist({
               </Text>
             </Button>
             {canWrite && (
-              <Button
-                type='button'
-                variant='default'
+              <Close
                 aria-label={`remove "${item.content}"`}
                 disabled={remove.isPending}
                 onClick={() => remove.mutate(item.id)}
-                className='flex min-h-11 w-11 shrink-0 items-center justify-center opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 sm:[@media(pointer:fine)]:min-h-8 sm:[@media(pointer:fine)]:w-8 [@media(hover:hover)]:opacity-0'
-              >
-                <Glyph name='close' className='size-4' />
-              </Button>
+                className='focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0'
+              />
             )}
           </li>
         ))}

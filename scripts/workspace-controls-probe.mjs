@@ -2395,6 +2395,14 @@ for (const engine of [webkit, chromium]) {
         assert.equal(await p.getByRole('link').count(), 28);
         assert.equal(await p.getByRole('button', { name: /^remove Same/ }).count(), 12);
         assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
+        for (const prefix of ['detach subtask ', 'remove Same', 'remove "']) {
+          const action=p.locator('button[aria-label^='+JSON.stringify(prefix)+']').first();
+          const rect=await action.evaluate(n=>{
+            const b=n.getBoundingClientRect(),card=n.closest('[role=link],li').getBoundingClientRect();
+            return [b.width,b.height,b.right<=card.right&&b.top>=card.top];
+          });
+          assert.deepEqual(rect,hasTouch?[44,44,true]:[32,32,true]);
+        }
         const labels = p.getByText(/^Same З+/);
         assert.equal(await labels.count(), 28);
         assert.ok(
@@ -2426,7 +2434,13 @@ for (const engine of [webkit, chromium]) {
         () => document.getElementById('comment-35').getBoundingClientRect().top < innerHeight,
       );
       assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
-      await activate(p.getByRole('button', { name: 'delete comment 35' }));
+      const removeLast=p.getByRole('button', { name: 'delete comment 35' });
+      const inside=await removeLast.evaluate(n=>{
+        const b=n.getBoundingClientRect(),row=n.closest('#comment-35').getBoundingClientRect();
+        return [b.width,b.height,b.top>=row.top&&b.right<=row.right&&b.bottom<=row.bottom];
+      });
+      assert.deepEqual(inside,hasTouch?[44,44,true]:[32,32,true]);
+      await activate(removeLast);
       const confirmation = p.getByRole('dialog');
       await confirmation.waitFor();
       const confirmationText = await confirmation.textContent();
