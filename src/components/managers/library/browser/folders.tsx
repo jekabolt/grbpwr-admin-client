@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useEffect,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -87,7 +88,10 @@ export function FolderNameInput({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const saving = useRef(false);
   const save = async () => {
+    // Enter and blur can arrive before React disables the field.
+    if (saving.current) return;
     const name = value.trim();
     if (!name || name === initial) {
       onCancel();
@@ -101,12 +105,14 @@ export function FolderNameInput({
       setError('Remove slashes and control characters');
       return;
     }
+    saving.current = true;
     setBusy(true);
     try {
       await onSave(name);
     } catch (e) {
       setError(folderErrorWord(e));
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };

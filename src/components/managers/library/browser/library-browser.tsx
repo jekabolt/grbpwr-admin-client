@@ -660,7 +660,24 @@ export function LibraryBrowser({
   const scroller: HTMLElement | null = page
     ? ((typeof document !== 'undefined' ? document.scrollingElement : null) as HTMLElement | null)
     : scrollEl ?? null;
-  const insetTop = page && phone ? SHELL_BAR : 0;
+  // A folder or an upload can add a second toolbar row. Keep month jumps below it.
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const [toolsBottom, setToolsBottom] = useState(SHELL_BAR);
+  useEffect(() => {
+    const tools = toolsRef.current;
+    if (!page || !tools) return;
+    const measure = () => {
+      const style = getComputedStyle(tools);
+      setToolsBottom(
+        style.position === 'sticky' ? parseFloat(style.top) + tools.offsetHeight : SHELL_BAR,
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(tools);
+    return () => observer.disconnect();
+  }, [page, phone]);
+  const insetTop = page ? toolsBottom : 0;
   const topHot = useDragAutoScroll(!!dragging, scroller);
   const monthIndex = useMonthIndex(months);
   const viewTop = useCallback(
@@ -1924,9 +1941,9 @@ export function LibraryBrowser({
     </div>
   );
 
-  // Fixed row height: the «all inside» count must not push the toolbar down when the view changes.
+  // Reserve a row for the count, but let long paths and rename errors push the toolbar down.
   const headline = (
-    <div className='flex h-6 min-w-0 items-center gap-1.5 [@media(pointer:coarse)]:h-11'>
+    <div className='flex min-h-6 min-w-0 items-center gap-1.5 [@media(pointer:coarse)]:min-h-11'>
       {page && !phone && (
         <Button
           variant='default'
@@ -1976,31 +1993,35 @@ export function LibraryBrowser({
   );
 
   const phoneStatus = bulk ? null : uploadStatus('h-11 shrink-0 px-2');
+  const stickyTools =
+    '[@media(pointer:coarse)]:sticky [@media(pointer:coarse)]:top-16 [@media(pointer:coarse)]:z-10 [@media(pointer:coarse)]:bg-pageBg';
   const phoneLayout = (
     <div className={`flex flex-col gap-2.5 ${bulk ? 'pb-20' : ''}`}>
       {(page || loc !== 'all') && headline}
       {page ? (
-        <LibraryToolbar
-          phone
-          filter={state.filter}
-          onChange={setFilter}
-          search={search}
-          onSearch={setSearch}
-          sort={sort}
-          onSort={setSort}
-          view={view}
-          onView={setView}
-          facets={facets}
-          items={items}
-          showTags={showTags}
-          showAccess={showAccess}
-          onUpload={canUpload ? openPicker : undefined}
-          onNewFolder={canNewFolder ? startNewFolder : undefined}
-          onNewNote={newNoteHere}
-          folder={folderActions}
-        >
-          {phoneStatus}
-        </LibraryToolbar>
+        <div ref={toolsRef} className={stickyTools}>
+          <LibraryToolbar
+            phone
+            filter={state.filter}
+            onChange={setFilter}
+            search={search}
+            onSearch={setSearch}
+            sort={sort}
+            onSort={setSort}
+            view={view}
+            onView={setView}
+            facets={facets}
+            items={items}
+            showTags={showTags}
+            showAccess={showAccess}
+            onUpload={canUpload ? openPicker : undefined}
+            onNewFolder={canNewFolder ? startNewFolder : undefined}
+            onNewNote={newNoteHere}
+            folder={folderActions}
+          >
+            {phoneStatus}
+          </LibraryToolbar>
+        </div>
       ) : (
         pickBar
       )}
@@ -2013,7 +2034,7 @@ export function LibraryBrowser({
     <div className='flex flex-col gap-2.5'>
       {(page || loc !== 'all') && headline}
       {page ? (
-        <div className='[@media(pointer:coarse)]:sticky [@media(pointer:coarse)]:top-16 [@media(pointer:coarse)]:z-10 [@media(pointer:coarse)]:bg-pageBg [@media(pointer:coarse)]:py-1'>
+        <div ref={toolsRef} className={`${stickyTools} [@media(pointer:coarse)]:py-1`}>
           {bulk ? selectionBar : libraryToolbar}
         </div>
       ) : (

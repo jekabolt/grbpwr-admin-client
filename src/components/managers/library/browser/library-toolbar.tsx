@@ -80,7 +80,7 @@ export function LibraryToolbar({
   const height = phone ? 'h-11' : 'h-8 [@media(pointer:coarse)]:h-11';
 
   return (
-    <Toolbar className={cn(!phone && 'flex-nowrap', phone && 'gap-1.5 px-2')}>
+    <Toolbar className={cn(!phone && 'flex-nowrap', phone && '@container gap-1.5 px-2')}>
       <Input
         type='text'
         value={search}
@@ -88,7 +88,11 @@ export function LibraryToolbar({
         inputMode='search'
         placeholder='search'
         aria-label='search'
-        className={cn(height, phone ? 'min-w-0 flex-1' : 'w-75 shrink-0')}
+        className={cn(
+          height,
+          phone ? 'min-w-0 flex-1' : 'w-75 shrink-0',
+          phone && folder && '@max-xs:basis-full',
+        )}
       />
       <FilterBox
         filter={filter}
