@@ -324,7 +324,7 @@ function RailStep({
             }}
             aria-current={selected}
             data-rail-step={index}
-            className='col-start-2 row-start-1 grid min-w-0 cursor-pointer grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-2 py-1 text-left'
+            className='col-start-2 row-start-1 grid min-h-8 min-w-0 cursor-pointer select-none touch-pan-y [@media(pointer:coarse)]:min-h-11 grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-2 py-1 text-left'
           >
             <StepIconCell index={index} />
             <Text size='control' component='span' className='w-6 shrink-0 tabular-nums'>

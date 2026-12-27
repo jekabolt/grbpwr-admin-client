@@ -5911,7 +5911,7 @@ function OperationEditor({
         </div>
       </div>
 
-      <div className='grid grid-cols-2 gap-2'>
+      <div className='@container/identity grid grid-cols-2 gap-2'>
         <ProducesBlock
           index={index}
           inputKeys={selectedPieceKeys}
@@ -5938,7 +5938,7 @@ function OperationEditor({
           />
         </div>
         <div
-          className='col-start-1 space-y-px'
+          className='col-span-2 col-start-1 space-y-px @min-[40rem]/identity:col-span-1'
           onFocusCapture={() => {
             zoneTouchedRef.current = true;
           }}
@@ -5950,7 +5950,7 @@ function OperationEditor({
             className={selectNoGrow}
           />
         </div>
-        <div className='grid grid-cols-2 gap-2'>
+        <div className='col-span-2 grid grid-cols-1 gap-2 @min-[20rem]/identity:grid-cols-2 @min-[40rem]/identity:col-span-1'>
           <StepTimeField name={`operations.${index}.smv`} label='time, min' />
           <StepTimeField
             name={`operations.${index}.seamToleranceMm`}
@@ -12122,7 +12122,7 @@ export function OperationsField({
             <div
               className={cn(
                 'w-full',
-                effectiveMode === 'list' && 'lg:sticky lg:top-36 lg:w-130 lg:shrink-0',
+                effectiveMode === 'list' && 'lg:sticky lg:top-36 lg:w-[min(44%,32.5rem)] lg:shrink-0',
               )}
             >
               {effectiveMode === 'schematic' ? (
@@ -12153,7 +12153,7 @@ export function OperationsField({
                   frozen={editorFrozen}
                 />
               ) : (
-                <div className='lg:max-h-[calc(100vh-16rem)] lg:overflow-y-auto'>
+                <div className='lg:max-h-[calc(100dvh-16rem)] lg:overflow-y-auto'>
                   <SequenceRail
                     fields={fields}
                     grouped={grouped}
@@ -12161,7 +12161,10 @@ export function OperationsField({
                     looseSteps={grouping.looseSteps}
                     standaloneSteps={grouping.standaloneSteps}
                     selectedIndex={selectedIndex}
-                    onSelect={(index) => setSelected(index)}
+                    onSelect={(index) => {
+                      if (window.matchMedia('(max-width: 63.999rem)').matches) pickStepInline(index);
+                      else setSelected(index);
+                    }}
                     errorIndices={errorIndices}
                     brokenSteps={brokenSteps}
                     problemIndices={problemIndices}

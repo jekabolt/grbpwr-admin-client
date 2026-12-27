@@ -89,7 +89,7 @@ export function HeaderWarnings({
           onKeyDown={onKeyDown}
           className={cn(
             HEADER_TEXT,
-            'cursor-pointer text-textColor underline-offset-2 hover:underline focus-visible:underline',
+            'inline-flex min-h-8 min-w-8 cursor-pointer select-none items-center justify-center text-textColor underline-offset-2 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 hover:underline focus-visible:underline',
             className,
           )}
         >
@@ -109,7 +109,7 @@ export function HeaderWarnings({
                   rel='noopener noreferrer'
                   aria-label={`${w.text}: ${w.action.label}`}
                   className={cn(
-                    'text-left underline-offset-2 hover:underline focus-visible:underline',
+                    'flex min-h-8 items-center text-left underline-offset-2 hover:underline focus-visible:underline [@media(pointer:coarse)]:min-h-11',
                     w.error && 'text-error',
                   )}
                   onClick={() => {
@@ -124,7 +124,7 @@ export function HeaderWarnings({
                   type='button'
                   aria-label={`${w.text}: ${w.action.label}`}
                   className={cn(
-                    'text-left underline-offset-2 hover:underline focus-visible:underline',
+                    'flex min-h-8 items-center text-left underline-offset-2 hover:underline focus-visible:underline [@media(pointer:coarse)]:min-h-11',
                     w.error && 'text-error',
                   )}
                   onClick={() => {

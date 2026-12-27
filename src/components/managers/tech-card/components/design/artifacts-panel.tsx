@@ -4031,7 +4031,7 @@ function PlateCorner({
       className={cn(
         TILE_CORNER,
         TILE_QUIET,
-        'py-px leading-none',
+        'inline-flex min-h-8 min-w-8 select-none items-center justify-center py-px leading-none [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11',
         dead ? 'cursor-not-allowed text-borderColor' : 'cursor-pointer',
       )}
     >
