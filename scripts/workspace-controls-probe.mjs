@@ -3127,6 +3127,7 @@ for (const engine of [webkit, chromium]) {
         for (const [w,h] of [[320,720],[740,320],[568,280],[690,240]]) {
           await p.setViewportSize({width:w,height:h});
           await p.waitForTimeout(580);
+          assert.equal((await nav.locator('.workspace-row').first().boundingBox()).height, 32);
           const misses=await nav.evaluate(el=>['.workspace-portrait','.workspace-name','.workspace-navigation .workspace-row','.workspace-toggle','.workspace-tools button'].filter(selector=>{
             const n=el.querySelector(selector);
             const r=n.getBoundingClientRect();
