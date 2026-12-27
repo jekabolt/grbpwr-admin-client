@@ -1872,7 +1872,6 @@ function WordsField({
         maxLength={SLOT_WORDS_MAX}
         disabled={disabled}
         rows={2}
-        autoGrow={false}
         placeholder={
           artwork
             ? 'embroidery'
@@ -1885,8 +1884,6 @@ function WordsField({
         onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
           onChange({ ...spec, words: e.target.value })
         }
-        style={{ minHeight: 44 }}
-        className='resize-y'
         data-fh-words=''
       />
     </div>

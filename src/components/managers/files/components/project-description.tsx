@@ -82,13 +82,12 @@ export function ProjectDescription({
     return (
       <div className='flex flex-col gap-1'>
         <Textarea
-          autoGrow={false}
           rows={7}
           value={draft}
           aria-label='project description'
           placeholder='what is being shot, for whom, and what lands in here'
           onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setDraft(e.target.value)}
-          className='max-w-[80ch] text-micro'
+          className='max-w-[80ch]'
         />
         <div className='flex flex-wrap items-center gap-2'>
           <Button

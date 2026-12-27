@@ -167,12 +167,11 @@ export function ProductCustomsSection({
 
       <div className='flex flex-col gap-1'>
         <Textarea
-          autoGrow={false}
           name='customs-description'
           rows={2}
           maxLength={2000}
           disabled={!canWrite}
-          className='resize-y disabled:opacity-60'
+          className='disabled:opacity-60'
           value={form.customsDescription}
           onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
             set('customsDescription', e.target.value)

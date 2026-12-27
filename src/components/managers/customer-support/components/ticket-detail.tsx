@@ -182,11 +182,9 @@ export function TicketDetail({ ticket, onClose }: TicketDetailProps) {
 
           <div className='flex flex-col gap-1'>
             <Textarea
-              autoGrow={false}
               value={internalNotes}
               onChange={(e) => setInternalNotes(e.target.value)}
               rows={4}
-              className='resize-none'
               placeholder='internal notes'
               aria-label='internal notes'
               title='internal notes'

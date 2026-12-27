@@ -663,8 +663,7 @@ export function LayEditor({
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
           />
           <Textarea
-            autoGrow={false}
-            className='min-h-11 w-full resize-y border border-borderColor bg-bgColor px-2 py-1 text-textBaseSize focus:border-textColor focus:outline-none'
+            aria-label='note'
             rows={2}
             placeholder='note'
             disabled={busy}

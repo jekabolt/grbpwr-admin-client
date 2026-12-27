@@ -83,9 +83,7 @@ export function TranslationField({ label, fieldPrefix, fieldName, maxLength }: P
     }
   }, [errors, fieldPrefix, fieldName, translations]);
 
-  const handleLanguageChange = (e: React.MouseEvent<HTMLButtonElement>, languageId: number) => {
-    e.preventDefault();
-
+  const handleLanguageChange = (languageId: number) => {
     // Save current value before switching languages
     if (currentInputValue !== undefined) {
       setValue(fieldNameWithIndex, currentInputValue, { shouldDirty: true });
@@ -136,18 +134,16 @@ export function TranslationField({ label, fieldPrefix, fieldName, maxLength }: P
         onLanguageChange={handleLanguageChange}
       />
 
-      <div className={`border-b ${errorMessage || over ? 'border-error' : 'border-borderColor'}`}>
-        <Input
-          name={fieldNameWithIndex}
-          value={currentInputValue}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleInputChange(e.target.value)}
-          onBlur={handleBlur}
-          placeholder={label.toLowerCase()}
-          aria-label={label.toLowerCase()}
-          title={label.toLowerCase()}
-          className='w-full border-none leading-4 bg-transparent'
-        />
-      </div>
+      <Input
+        name={fieldNameWithIndex}
+        value={currentInputValue}
+        onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleInputChange(e.target.value)}
+        onBlur={handleBlur}
+        placeholder={label.toLowerCase()}
+        aria-label={label.toLowerCase()}
+        title={label.toLowerCase()}
+        aria-invalid={Boolean(errorMessage || over)}
+      />
       {maxLength !== undefined && (
         <Text size='small' className={over ? 'block text-right text-error' : 'block text-right'}>
           {currentInputValue.length}/{maxLength}

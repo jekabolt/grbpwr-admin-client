@@ -282,7 +282,6 @@ export function ProductionRunModal({
 
         <div className='flex flex-col gap-1'>
           <Textarea
-            autoGrow={false}
             rows={2}
             value={d.notes}
             onChange={(e) => set({ notes: e.target.value })}

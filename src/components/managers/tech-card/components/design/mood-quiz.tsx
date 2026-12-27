@@ -1251,7 +1251,6 @@ function QuestionView({
               name={ownName}
               aria-label='own answer'
               placeholder='own answer'
-              autoGrow={false}
               rows={1}
               maxLength={500}
               value={text}
@@ -1262,7 +1261,8 @@ function QuestionView({
                 e.preventDefault();
                 send();
               }}
-              className='max-h-40 min-h-0 flex-1 resize-none [field-sizing:content]'
+              spareLines={0}
+              className='max-h-40 flex-1'
             />
           )}
           {showConfirm && (

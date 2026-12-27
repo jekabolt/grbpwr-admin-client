@@ -1051,8 +1051,8 @@ export function ProductionRunDetail() {
             automatically.
           </Text>
           <Textarea
-            autoGrow={false}
             rows={3}
+            aria-label='reason for the reversal (required)'
             placeholder='reason for the reversal (required)'
             value={reverseReason}
             onChange={(e) => setReverseReason(e.target.value)}

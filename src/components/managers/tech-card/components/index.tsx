@@ -3770,7 +3770,7 @@ export function TechCardForm({
         <div className='flex flex-wrap items-center gap-x-3 gap-y-2 px-2.5 py-2'>
           <BackLink to={ROUTES.techCards}>tech cards</BackLink>
           <div className='min-w-0'>
-            <Text variant='uppercase' className='truncate font-bold'>
+            <Text variant='uppercase' className='font-bold [overflow-wrap:anywhere]'>
               {styleNumber || (isEditMode ? 'tech card' : 'new tech card')}
               {name ? ` · ${name}` : ''}
             </Text>

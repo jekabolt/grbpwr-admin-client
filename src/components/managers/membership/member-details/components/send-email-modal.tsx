@@ -70,7 +70,6 @@ export function SendEmailModal({ open, onOpenChange, onSent, userId }: SendEmail
         <div className='flex flex-col gap-1'>
           <Textarea
             name='body'
-            autoGrow={false}
             value={body}
             onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setBody(e.target.value)}
             rows={5}

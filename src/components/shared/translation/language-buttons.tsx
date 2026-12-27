@@ -1,11 +1,10 @@
-import { Button, CheckIcon } from 'ui';
+import { Chip, ChipRow, CheckIcon } from 'ui';
 import { LANGUAGES } from 'constants/constants';
-import { cn } from 'lib/utility';
 
 type Props = {
   selectedLanguageId: number;
   isLanguageFilled: (languageId: number) => boolean;
-  onLanguageChange: (e: React.MouseEvent<HTMLButtonElement>, languageId: number) => void;
+  onLanguageChange: (languageId: number) => void;
   /** Highlight empty languages in red (use for strictly-required translation sets). */
   showRedBorderForUnfilled?: boolean;
 };
@@ -17,35 +16,24 @@ export function LanguageButtons({
   showRedBorderForUnfilled = false,
 }: Props) {
   return (
-    <div className='flex flex-wrap gap-1.5'>
+    <ChipRow>
       {LANGUAGES.map((language) => {
         const isFilled = isLanguageFilled(language.id);
         const isSelected = language.id === selectedLanguageId;
         return (
-          <Button
-            variant='surface'
+          <Chip
             key={language.id}
-            onClick={(e: React.MouseEvent<HTMLButtonElement>) => onLanguageChange(e, language.id)}
-            className={cn(
-              'flex items-center gap-1 border px-2 py-1 text-textBaseSize uppercase transition-colors cursor-pointer',
-              // base (unfilled, not selected)
-              'border-borderColor text-borderColor hover:text-textColor',
-              {
-                // selected
-                'border-textColor bg-textColor text-bgColor hover:text-bgColor': isSelected,
-                // filled, not selected
-                'border-borderColor text-textColor': isFilled && !isSelected,
-                // required-but-empty emphasis
-                'border-error text-error hover:border-error':
-                  showRedBorderForUnfilled && !isFilled && !isSelected,
-              },
-            )}
+            selected={isSelected}
+            pressed={isSelected}
+            tone={showRedBorderForUnfilled && !isFilled && !isSelected ? 'error' : 'default'}
+            className='min-h-8 w-11 px-1'
+            onClick={() => onLanguageChange(language.id)}
           >
-            {isFilled && <CheckIcon className='size-3 shrink-0' />}
+            {isFilled && <CheckIcon aria-hidden className='size-3 shrink-0' />}
             {language.code.toUpperCase()}
-          </Button>
+          </Chip>
         );
       })}
-    </div>
+    </ChipRow>
   );
 }

@@ -117,9 +117,7 @@ export function UnifiedTranslationFields({ fieldPrefix, fields, editMode = true 
     setFieldValues(newValues);
   }, [selectedLanguageId, actualTranslationIndex, fields, fieldPrefix, watch]);
 
-  const handleLanguageChange = (e: React.MouseEvent<HTMLButtonElement>, languageId: number) => {
-    e.preventDefault();
-
+  const handleLanguageChange = (languageId: number) => {
     fields.forEach((field) => {
       const fieldPath = `${fieldPrefix}.${actualTranslationIndex}.${field.name}`;
       const currentValue = fieldValues[field.name];
@@ -249,13 +247,12 @@ export function UnifiedTranslationFields({ fieldPrefix, fields, editMode = true 
           </Text>
         </div>
         {editMode && (
-          <div className='flex items-center gap-2'>
+          <div className='flex flex-wrap items-center gap-2'>
             <Button
               type='button'
               variant='secondary'
               onClick={handleCopyToAll}
               disabled={!hasAnyValue || isTranslating}
-              className='px-2 py-1'
             >
               copy {selectedLanguage?.code.toUpperCase()} → all
             </Button>
@@ -266,7 +263,6 @@ export function UnifiedTranslationFields({ fieldPrefix, fields, editMode = true 
               done={translateDone.on && 'translated'}
               disabled={!hasAnyValue || isTranslating}
               loading={isTranslating}
-              className='px-2 py-1'
             >
               translate {selectedLanguage?.code.toUpperCase()} → all
             </Button>
@@ -280,7 +276,7 @@ export function UnifiedTranslationFields({ fieldPrefix, fields, editMode = true 
         onLanguageChange={handleLanguageChange}
       />
 
-      <div className='space-y-4 pt-1'>
+      <div className='flex flex-col gap-2'>
         {fields.map((field) => {
           const fieldValue = fieldValues[field.name] || '';
           // The field names itself: its label is the placeholder, not a line above it.
@@ -315,7 +311,6 @@ export function UnifiedTranslationFields({ fieldPrefix, fields, editMode = true 
             return (
               <div key={field.name} className='space-y-1'>
                 <Textarea
-                  autoGrow={false}
                   value={fieldValue}
                   onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
                     handleFieldChange(field.name, e.target.value)
@@ -323,10 +318,7 @@ export function UnifiedTranslationFields({ fieldPrefix, fields, editMode = true 
                   placeholder={field.placeholder || name}
                   aria-label={name}
                   title={name}
-                  className={cn(
-                    'w-full border leading-4 bg-transparent resize-none min-h-25 focus:outline-none p-2',
-                    errorMessage || over ? 'border-error' : 'border-borderColor',
-                  )}
+                  aria-invalid={Boolean(errorMessage || over)}
                   rows={field.rows || 4}
                   readOnly={!editMode}
                 />
@@ -338,24 +330,17 @@ export function UnifiedTranslationFields({ fieldPrefix, fields, editMode = true 
 
           return (
             <div key={field.name} className='space-y-1'>
-              <div
-                className={cn(
-                  'border-b',
-                  errorMessage || over ? 'border-error' : 'border-borderColor',
-                )}
-              >
-                <Input
-                  value={fieldValue}
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                    handleFieldChange(field.name, e.target.value)
-                  }
-                  placeholder={field.placeholder || name}
-                  aria-label={name}
-                  title={name}
-                  className='w-full border-none leading-4 bg-transparent'
-                  readOnly={!editMode}
-                />
-              </div>
+              <Input
+                value={fieldValue}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                  handleFieldChange(field.name, e.target.value)
+                }
+                placeholder={field.placeholder || name}
+                aria-label={name}
+                title={name}
+                aria-invalid={Boolean(errorMessage || over)}
+                readOnly={!editMode}
+              />
               {count}
               {errorMessage && <Text variant='error'>{errorMessage}</Text>}
             </div>

@@ -696,7 +696,13 @@ A `Pill` is read-only; a `Chip` is interactive.
 - `Input`, `Select`, `Combobox` and `Textarea` share the field frame. Keep the 1px border,
   3px / 7px padding, 12px type and the same focus and error states. Standalone fields have
   a 32px minimum with a mouse and 44px on touch. Use compact rows only for a dense table or
-  inspector with its own interaction area. `Textarea` starts at 44px and grows by default.
+  inspector with its own interaction area.
+- Use `Textarea` for descriptions, translations and notes. It starts at a minimum of 44px,
+  keeps three spare lines and scrolls inside the field after 480px. For a compact composer,
+  use `spareLines={0}` and a height limit such as `max-h-30` in fittings. Reserve
+  `autoGrow={false}` for fixed geometry in cells, canvas objects and annotation strips.
+- Language selectors use `ChipRow` and 44px wide `Chip` controls. Reserve room for the check
+  so completing a translation keeps the next language under the same pointer position.
 - Use `Select native` for option elements, browser form submission and the system picker.
   Use `Select items` for rich options and `Combobox` for searchable lists. Keep multi-row
   selects at their native height. Set only layout constraints at the call site.
