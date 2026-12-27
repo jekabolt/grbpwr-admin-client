@@ -52,7 +52,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { Button, Glyph, type GlyphName, Input, Text, VoiceRecorder } from 'ui';
+import { Button, GenericPopover, Glyph, type GlyphName, Input, Text, VoiceRecorder } from 'ui';
 import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import { markdownExtensions, MdFileLink, MdImage, MdToken } from './extensions';
 import { useMentionSource } from './use-mention';
@@ -185,7 +185,7 @@ const CARET_CLEARANCE = 140;
 
 // Formatting stays together on the left. The microphone has its own slot at the right edge.
 const TOOL =
-  'relative flex h-10 min-w-0 max-w-11 flex-1 items-center justify-center md:h-8 md:max-w-9';
+  'relative flex h-8 min-w-0 max-w-9 flex-1 items-center justify-center [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:max-w-11';
 const TOOL_ON =
   'after:absolute after:bottom-1 after:left-1/2 after:h-px after:w-3.5 after:-translate-x-1/2 after:bg-textColor';
 const KEEP_FOCUS = {
@@ -262,7 +262,7 @@ export function MarkdownEditor({
   const [tableOpen, setTableOpen] = useState(false);
   const phone = useMediaQuery(PHONE_QUERY);
   /** На телефоне в правке полоса висит над клавиатурой, а не в поле (владелец 17.12). */
-  const docked = phone && (focused || linkHeld);
+  const docked = phone && (focused || linkHeld || tableOpen);
   const barRef = useRef<HTMLDivElement>(null);
   /* `fixed; bottom: 0` на iOS стоит ЗА клавиатурой: она сжимает только видимый вьюпорт. Низ
    * полосы ставится по видимому (`offsetTop + height`), как у ряда в format-bar. Пишется в узел:
@@ -286,7 +286,6 @@ export function MarkdownEditor({
   const [picker, setPicker] = useState<NoteFileInsert | null>(null);
   const openIntakeRef = useRef<(files: File[]) => void>(() => {});
   /** Рамка текста: от неё меряется угол клетки для «⋯» таблицы. */
-  const textBoxRef = useRef<HTMLDivElement>(null);
   const mention = useMentionSource();
 
   const extensions = useMemo(
@@ -467,7 +466,7 @@ export function MarkdownEditor({
         type: 'table',
         content: [
           row('tableHeader'),
-          ...Array.from({ length: Math.max(1, rows) }, () => row('tableCell')),
+          ...Array.from({ length: Math.max(0, rows) }, () => row('tableCell')),
         ],
       })
       .run();
@@ -518,7 +517,8 @@ export function MarkdownEditor({
             bullet: ed.isActive('bulletList'),
             ordered: ed.isActive('orderedList'),
             link: ed.isActive('link'),
-            table: ed.isActive('table'),
+            table: ed.isActive('tableHeader') || ed.isActive('tableCell'),
+            cellAlign: ed.getAttributes('tableCell').align ?? ed.getAttributes('tableHeader').align,
             heading: ed.isActive('heading'),
             quote: ed.isActive('blockquote'),
             code: ed.isActive('codeBlock') || ed.isActive('code'),
@@ -594,13 +594,13 @@ export function MarkdownEditor({
     <TokenRenderContext.Provider value={renderToken ?? null}>
       <FileTileRenderContext.Provider value={renderFileTile ?? null}>
         <div className='flex flex-col border border-borderColor bg-bgColor'>
-          <div ref={textBoxRef} className='relative'>
+          <div className='relative'>
             <EditorContent
               editor={editor}
               className={cn('min-h-24 px-3 py-2 text-textColor', PROSE, className)}
             />
             <MentionPopup ui={mention.ui} />
-            {st?.table && focused && <TableCellMenu editor={editor} boxRef={textBoxRef} />}
+
             {st?.empty && voice.phase !== 'transcribing' && placeholder && (
               <Text
                 size='small'
@@ -636,6 +636,16 @@ export function MarkdownEditor({
                 }}
               />
             )}
+            {toolbar === 'none' && st?.table && (focused || tableOpen) && (
+              <div className='flex justify-end border-t border-hairline'>
+                <TableCellMenu
+                  editor={editor}
+                  align={st.cellAlign}
+                  open={tableOpen}
+                  onOpenChange={setTableOpen}
+                />
+              </div>
+            )}
             {showTools && (
               <>
                 <div
@@ -645,9 +655,11 @@ export function MarkdownEditor({
                   )}
                 >
                   <div
+                    role='group'
+                    aria-label='Formatting'
                     inert={dictating}
                     className={cn(
-                      'flex min-w-0 flex-1 items-center motion-safe:transition-opacity motion-safe:duration-150',
+                      'flex min-w-0 flex-1 flex-wrap items-center motion-safe:transition-opacity motion-safe:duration-150',
                       dictating ? 'opacity-0' : 'delay-100',
                     )}
                   >
@@ -677,12 +689,21 @@ export function MarkdownEditor({
                         <Glyph name='folder' />
                       </Button>
                     )}
-                    <TableSizePicker
-                      cellClassName={TOOL}
-                      icon={<Glyph name='table' />}
-                      onPick={insertTable}
-                      onOpenChange={setTableOpen}
-                    />
+                    {st?.table ? (
+                      <TableCellMenu
+                        editor={editor}
+                        align={st.cellAlign}
+                        open={tableOpen}
+                        onOpenChange={setTableOpen}
+                      />
+                    ) : (
+                      <TableSizePicker
+                        cellClassName={TOOL}
+                        icon={<Glyph name='table' />}
+                        onPick={insertTable}
+                        onOpenChange={setTableOpen}
+                      />
+                    )}
                     {BLOCKS.map((t) => (
                       <Button
                         key={t.label}
@@ -878,65 +899,26 @@ function LinkBar({
 const ALIGNS: TableAlign[] = ['left', 'center', 'right'];
 
 const ALIGN_GLYPH: Record<TableAlign, string> = { left: '⇤', center: '↔', right: '⇥' };
-const MENU_W = 216;
 
-/**
- * Строение таблицы и выравнивание столбца — чёрный «⋯» в углу клетки с кареткой (владелец 17.12,
- * вариант «cell menu»): каретка в абзаце — его нет.
- */
+/** Use the table slot in the formatting bar. A large target over an editable cell hides its text. */
 function TableCellMenu({
   editor,
-  boxRef,
+  align,
+  open,
+  onOpenChange,
 }: {
   editor: Editor;
-  boxRef: RefObject<HTMLDivElement | null>;
+  align?: TableAlign;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-  // Меню под нижней клеткой уходило за низ экрана под липкую полосу: при открытии
-  // страница докручивается, чтобы меню целиком было над полосой.
-  useEffect(() => {
-    if (open) menuRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [open]);
-  const [at, setAt] = useState<{ top: number; right: number; width: number } | null>(null);
-  const [align, setAlign] = useState<TableAlign | null>(null);
-
-  useEffect(() => {
-    const box = boxRef.current;
-    if (!box) return;
-    const place = () => {
-      let cell: Element | null = null;
-      try {
-        const { node } = editor.view.domAtPos(editor.state.selection.from);
-        cell = (node instanceof Element ? node : node.parentElement)?.closest('td,th') ?? null;
-      } catch {
-        cell = null;
-      }
-      if (!cell || !box.contains(cell)) return setAt(null);
-      const c = cell.getBoundingClientRect();
-      const b = box.getBoundingClientRect();
-      setAt({ top: c.top - b.top, right: Math.max(0, b.right - c.right), width: b.width });
-      const a = editor.state.selection.$from.node(-1)?.attrs.align;
-      setAlign(ALIGNS.includes(a) ? a : null);
-    };
-    place();
-    editor.on('transaction', place);
-    box.addEventListener('scroll', place, true);
-    window.addEventListener('resize', place);
-    return () => {
-      editor.off('transaction', place);
-      box.removeEventListener('scroll', place, true);
-      window.removeEventListener('resize', place);
-    };
-  }, [editor, boxRef]);
-
-  if (!at) return null;
-
   const run = (cmd: (s: Editor['state'], d: Editor['view']['dispatch']) => boolean) => {
+    onOpenChange(false);
     cmd(editor.state, editor.view.dispatch);
     editor.commands.focus();
   };
   const alignCol = (a: TableAlign) => {
+    onOpenChange(false);
     const state = editor.state;
     let rect;
     try {
@@ -963,80 +945,65 @@ function TableCellMenu({
     { label: '− col', run: () => run(deleteColumn) },
   ];
   const cellCls =
-    'flex min-h-11 items-center justify-center border-hairline text-micro uppercase tracking-label hover:bg-pageBg md:min-h-8';
-  // Меню не вылезает за левый край рамки: у клетки у левого края оно прижимается к краю.
-  const menuRight = Math.max(0, Math.min(at.right - 1, at.width - MENU_W));
-
+    'flex min-h-8 items-center justify-center border-hairline text-micro uppercase tracking-label hover:bg-pageBg [@media(pointer:coarse)]:min-h-11';
   return (
-    <>
-      <Button
-        type='button'
-        variant='default'
-        aria-label='table'
-        aria-expanded={open}
-        {...KEEP_FOCUS}
-        onClick={() => setOpen((v) => !v)}
-        style={{ top: at.top + 3, right: at.right + 2 }}
-        className='absolute z-[1] flex size-7 items-center justify-center border border-textColor bg-textColor text-micro leading-none text-bgColor md:size-4.5'
-      >
-        ⋯
-      </Button>
-      {open && (
-        <div
-          ref={menuRef}
-          style={{
-            top: at.top + 24,
-            right: menuRight,
-            width: MENU_W,
-            scrollMarginBottom: CARET_CLEARANCE,
-          }}
-          className='absolute z-[4] grid grid-cols-2 border border-borderColor bg-bgColor'
-        >
-          {ops.map((o) => (
-            <Button
-              key={o.label}
-              type='button'
-              variant='default'
-              {...KEEP_FOCUS}
-              onClick={o.run}
-              className={cn(cellCls, 'border-b even:border-l')}
-            >
-              {o.label}
-            </Button>
-          ))}
-          <div className='col-span-2 flex'>
-            {ALIGNS.map((a) => (
-              <Button
-                key={a}
-                type='button'
-                variant='default'
-                aria-label={a}
-                aria-pressed={align === a}
-                {...KEEP_FOCUS}
-                onClick={() => alignCol(a)}
-                className={cn(
-                  cellCls,
-                  'flex-1 border-l first:border-l-0',
-                  align === a && 'bg-pageBg',
-                )}
-              >
-                {ALIGN_GLYPH[a]}
-              </Button>
-            ))}
-          </div>
+    <GenericPopover
+      title='table'
+      open={open}
+      onOpenChange={onOpenChange}
+      triggerProps={{
+        'aria-label': 'table actions',
+        className: cn(TOOL, 'bg-textColor text-bgColor'),
+        onMouseDown: KEEP_FOCUS.onMouseDown,
+      }}
+      contentProps={{ onCloseAutoFocus: (event) => event.preventDefault() }}
+      openElement={<Glyph name='table' />}
+    >
+      <div className='grid grid-cols-2'>
+        {ops.map((o) => (
           <Button
+            key={o.label}
             type='button'
             variant='default'
-            aria-label='delete table'
-            {...KEEP_FOCUS}
-            onClick={() => run(deleteTable)}
-            className={cn(cellCls, 'col-span-2 gap-1.5 border-t')}
+            onMouseDown={KEEP_FOCUS.onMouseDown}
+            onClick={o.run}
+            className={cn(cellCls, 'border-b even:border-l')}
           >
-            <Glyph name='close' className='size-3.5' />
-            table
+            {o.label}
           </Button>
+        ))}
+        <div className='col-span-2 flex'>
+          {ALIGNS.map((a) => (
+            <Button
+              key={a}
+              type='button'
+              variant='default'
+              aria-label={a}
+              aria-pressed={align === a}
+              onMouseDown={KEEP_FOCUS.onMouseDown}
+              onClick={() => alignCol(a)}
+              className={cn(
+                cellCls,
+                'flex-1 border-l first:border-l-0',
+                align === a && 'bg-pageBg',
+              )}
+            >
+              {ALIGN_GLYPH[a]}
+            </Button>
+          ))}
         </div>
-      )}
-    </>
+        <Button
+          type='button'
+          variant='default'
+          aria-label='delete table'
+          onMouseDown={KEEP_FOCUS.onMouseDown}
+          onClick={() => run(deleteTable)}
+          className={cn(cellCls, 'col-span-2 gap-1.5 border-t')}
+        >
+          <Glyph name='close' className='size-3.5' />
+          table
+        </Button>
+      </div>
+    </GenericPopover>
   );
 }

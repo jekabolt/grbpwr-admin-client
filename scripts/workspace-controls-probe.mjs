@@ -35,6 +35,11 @@ const { outputFiles } = await build({
     import {TaskChecklist} from 'components/managers/tasks/components/task-checklist';
     import {AssigneesPicker} from 'components/managers/tasks/components/assignees-picker';
     import {emptyTaskInsert} from 'components/managers/tasks/api/types';
+    import {MarkdownEditor} from 'components/shared/markdown-editor/markdown-editor';
+    function NoteCase(){
+      const [value,setValue]=useState('');
+      return <div className='p-3'><MarkdownEditor value={value} onChange={setValue} library toolbar="always" ariaLabel="note"/><output data-markdown={value}/></div>
+    }
     import {TaskComments} from 'components/managers/tasks/components/task-comments';
     import {TaskSearchField} from 'components/managers/tasks/components/task-search';
     import {ToolDock} from 'components/managers/whiteboards/editor/tool-dock';
@@ -193,6 +198,7 @@ const { outputFiles } = await build({
           <ShirtMannequinSettingsMenu settings={defaultStageSettings} update={noop} showBody onShowBody={noop}/></>}
         /></div>:typeof mode==='number'?<Photos key={mode} count={mode}/>:
         ['csv','block-draft','busy-dialog'].includes(mode)?<DialogCase key={mode} mode={mode}/>:
+        mode==='note'?<NoteCase/>:
         mode==='busy'?<div>
           <div data-loading=""><Loader/></div>
           <Progress value={52}/>
@@ -398,6 +404,64 @@ for (const engine of [webkit, chromium]) {
       await p.getByText('Edit pose', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
       {
+        await p.evaluate(() => window.show('note'));
+        const tableTool = p.getByRole('button', { name: 'table', exact: true });
+        await tableTool.waitFor();
+        const format = p.getByRole('group', { name: 'Formatting' });
+        if (hasTouch)
+          assert.deepEqual(
+            await format
+              .locator('button:visible')
+              .evaluateAll((ns) =>
+                ns
+                  .filter((n) => n.offsetWidth < 44 || n.offsetHeight < 44)
+                  .map((n) => [n.ariaLabel, n.offsetWidth, n.offsetHeight]),
+              ),
+            [],
+          );
+        await activate(tableTool);
+        const grid = p.getByRole('group', { name: 'Table size' });
+        await grid.waitFor();
+        const cells = grid.getByRole('button');
+        assert.equal(await cells.count(), 36);
+        const cellMin = hasTouch ? 44 : 24;
+        assert.ok(
+          await cells.evaluateAll(
+            (ns, min) => ns.every((n) => n.offsetHeight >= min && n.offsetWidth >= min),
+            cellMin,
+          ),
+        );
+        assert.ok(
+          await grid.evaluate(
+            (n) =>
+              n.getBoundingClientRect().right <= innerWidth && n.getBoundingClientRect().left >= 0,
+          ),
+        );
+        await activate(grid.getByRole('button', { name: '4 × 1' }));
+        const rows = p.locator('.md-table tr');
+        await rows.first().waitFor();
+        assert.equal(await rows.count(), 1);
+        assert.equal(await rows.first().locator('th').count(), 4);
+        const menu = p.getByRole('button', { name: 'table actions' });
+        await activate(menu);
+        const addRow = p.getByRole('button', { name: '+ row', exact: true });
+        if (hasTouch) assert.ok((await addRow.boundingBox()).height >= 44);
+        await activate(addRow);
+        await p.locator('.md-table tr:nth-child(2)').waitFor();
+        await activate(menu);
+        await activate(p.getByRole('button', { name: '+ col', exact: true }));
+        await p.locator('.md-table tr:nth-child(2) td:nth-child(5)').waitFor();
+        await activate(menu);
+        await activate(p.getByRole('button', { name: 'delete table' }));
+        await rows.first().waitFor({ state: 'detached' });
+        await activate(tableTool);
+        await cells.first().focus();
+        await p.keyboard.press('ArrowDown');
+        await p.keyboard.press('ArrowRight');
+        await p.keyboard.press('Enter');
+        await rows.nth(1).waitFor();
+        assert.equal(await rows.first().locator('th').count(), 2);
+        assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
         await p.evaluate(() => window.show('busy'));
         const region = p.locator('[data-loading]');
         await region.waitFor();
