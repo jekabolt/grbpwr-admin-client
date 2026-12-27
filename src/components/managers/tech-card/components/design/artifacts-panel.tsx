@@ -28,6 +28,7 @@ import type { EditHistory } from 'components/managers/tech-card/annotation/histo
 // больше не нужна (см. довод у `ArtifactsPanel`).
 import {
   AnnotationSurface,
+  FrameClose,
   noteArrowsOf,
   type AnnotationSurfaceProps,
   type NoteArrows,
@@ -47,7 +48,6 @@ import { AnnotationZoomDialog } from 'components/managers/tech-card/annotation/z
 import {
   Button,
   Chip,
-  Close,
   ConfirmationModal,
   GroupLabel,
   Toolbar,
@@ -3630,9 +3630,9 @@ export function PlateGrid({
                       </PlateCorner>
                     )}
                     {detachReason ? (
-                      <PlateClose label={`detach ${plate.name}`} reason={detachReason} />
+                      <FrameClose label={`detach ${plate.name}`} reason={detachReason} />
                     ) : (
-                      <PlateClose
+                      <FrameClose
                         label={`detach ${plate.name} — take this picture off the sheet; the callouts on it go with it`}
                         onPress={() => onDetach?.(plate)}
                       />
@@ -4037,38 +4037,5 @@ function PlateCorner({
     >
       {children}
     </span>
-  );
-}
-
-function PlateClose({
-  label,
-  onPress,
-  reason,
-}: {
-  label: string;
-  onPress?: () => void;
-  reason?: string;
-}) {
-  const dead = !!reason || !onPress;
-  return (
-    <Close
-      asChild
-      size='sm'
-      tabIndex={dead ? -1 : 0}
-      aria-disabled={dead || undefined}
-      aria-label={label}
-      title={reason ? `${label} — ${reason}` : label}
-      onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
-      onClick={(e: React.MouseEvent) => {
-        e.stopPropagation();
-        if (!dead) onPress?.();
-      }}
-      onKeyDown={(e: React.KeyboardEvent) => {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        e.preventDefault();
-        if (!dead) onPress?.();
-      }}
-      className={cn(TILE_QUIET, dead ? 'cursor-not-allowed text-borderColor' : 'cursor-pointer')}
-    />
   );
 }

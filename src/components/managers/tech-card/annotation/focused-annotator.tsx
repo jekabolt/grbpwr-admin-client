@@ -12,6 +12,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { ANNOTATION_EDITOR_H } from './editor';
 import {
   AnnotationSurface,
+  FrameClose,
   noteArrowsOf,
   type AnnotationEditorSlotOpts,
   type PenStyle,
@@ -29,7 +30,6 @@ import {
   PLACEHOLDER_SURFACE,
   placeholderClass,
   Text,
-  TILE_QUIET,
   Toolbar,
   ToolbarSpacer,
 } from 'ui';
@@ -1129,7 +1129,7 @@ export function FocusedAnnotator({
                     cornerSlot={
                       !readOnly ? (
                         <FrameClose
-                          ariaLabel={removeLabel?.(v, i) ?? `remove image ${i + 1}`}
+                          label={removeLabel?.(v, i) ?? `remove image ${i + 1}`}
                           onPress={() => handleRemoveMedia(v)}
                         />
                       ) : undefined
@@ -1466,40 +1466,4 @@ function EditorPanel({ focusToken, children }: { focusToken: number; children: R
     ref.current?.querySelector<HTMLElement>('textarea, input')?.focus();
   }, [focusToken]);
   return <div ref={ref}>{children}</div>;
-}
-
-// ---------------------------------------------------------------------------
-// A control floating on an image frame (remove). It has to swallow its own pointer
-// gestures, or the press underneath reaches the Stage's add-callout / pan handler.
-// ---------------------------------------------------------------------------
-
-function FrameClose({ ariaLabel, onPress }: { ariaLabel: string; onPress: () => void }) {
-  // НЕ `<Button>`, а span с ролью. Эта кнопка живёт внутри общего `<fieldset disabled>` выпущенной
-  // карточки, а у нативной кнопки под таким предком не стреляет `click` (замерено в Chromium:
-  // гасятся ровно `click` и `focus`). Единственный жест, которым мерку на плитке 300px вообще
-  // можно прочесть, — увеличение; сделать его мёртвым на подписанной карточке значило бы закрыть
-  // чтение там, где только чтение и осталось. Соседи по этой же роли — `annotation-canvas`
-  // и `operation-media-strip` — сделаны спанами по той же причине.
-  return (
-    <Close
-      asChild
-      size='sm'
-      tabIndex={0}
-      aria-label={ariaLabel}
-      title={ariaLabel}
-      onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
-      onClick={(e: React.MouseEvent) => {
-        e.stopPropagation();
-        onPress();
-      }}
-      onKeyDown={(e: React.KeyboardEvent) => {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        e.preventDefault();
-        onPress();
-      }}
-      // Кожа и правило появления — общие для всех плиток (`tile-skin.ts`): ✕ тихий, как у
-      // `PictureTile`, а не вечно видимый с инверсией на наведении.
-      className={cn(TILE_QUIET, 'cursor-pointer')}
-    />
-  );
 }

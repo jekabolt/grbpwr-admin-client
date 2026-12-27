@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { KeyboardEventHandler } from 'react';
+import { cn } from 'lib/utility';
 import { Button, Text } from 'ui';
 import { WorkbenchLayoutControl, WorkbenchLayoutMenu } from './workbench-layout-menu';
 
@@ -679,7 +680,11 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
 
             {mannequinVisible ? (
               <aside
-                className='h-full min-h-0 flex-1 overflow-hidden bg-pageBg'
+                className={cn(
+                  'h-full min-h-0 flex-1 overflow-hidden bg-pageBg',
+                  // Leave the coarse divider's 22 px hit area clear of the Front button.
+                  split && '[@media(pointer:coarse)]:[&_[data-cad-mannequin-view-toolbar]]:pl-6',
+                )}
                 data-cad-mannequin-zone=''
                 aria-label='Mannequin and sewn cloth preview'
                 style={{ minWidth: split ? MANNEQUIN_MIN_WIDTH : 0 }}

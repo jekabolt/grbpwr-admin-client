@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from 'lib/utility';
-import { Button, Chip, ChipRow, Placeholder, Text } from 'ui';
+import { Button, Chip, ChipRow, Close, Placeholder, Text, TILE_QUIET } from 'ui';
 import {
   Fragment,
   useCallback,
@@ -3688,5 +3688,39 @@ function Handles({
         );
       })}
     </>
+  );
+}
+
+// Picture and plate controls sit against a clipped frame. Keep the whole Close target
+// inside it and stop gestures before they reach the annotation canvas.
+export function FrameClose({
+  label,
+  onPress,
+  reason,
+}: {
+  label: string;
+  onPress?: () => void;
+  reason?: string;
+}) {
+  const dead = !!reason || !onPress;
+  return (
+    <Close
+      asChild
+      tabIndex={dead ? -1 : 0}
+      aria-disabled={dead || undefined}
+      aria-label={label}
+      title={reason ? `${label} — ${reason}` : label}
+      onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
+      onClick={(e: React.MouseEvent) => {
+        e.stopPropagation();
+        if (!dead) onPress?.();
+      }}
+      onKeyDown={(e: React.KeyboardEvent) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        if (!dead) onPress?.();
+      }}
+      className={cn(TILE_QUIET, dead ? 'cursor-not-allowed text-borderColor' : 'cursor-pointer')}
+    />
   );
 }

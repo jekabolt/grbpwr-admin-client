@@ -285,20 +285,25 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
 
 /* react-day-picker v9 — monochrome theme mapped to the design tokens. Squared
    corners, black selection, hairline "today", muted weekday/outside days. */
+/* The calendar can use all of the space measured by Radix. Its panel scrolls on short screens. */
+[data-popover-scroll]:has(> .rdp-root) {
+  max-height: none;
+}
 .rdp-root {
   --rdp-accent-color: var(--color-textColor);
   --rdp-accent-background-color: rgba(0, 0, 0, 0.06);
   --rdp-today-color: var(--color-textColor);
-  --day-size: min(2.1rem, calc((100vw - 2.5rem) / 7));
-  --rdp-day-width: var(--day-size);
+  --day-size: 2rem;
+  --day-width: min(var(--day-size), calc((100vw - 2.5rem) / 7));
+  --rdp-day-width: var(--day-width);
   --rdp-day-height: var(--day-size);
-  --rdp-day_button-width: var(--day-size);
+  --rdp-day_button-width: var(--day-width);
   --rdp-day_button-height: var(--day-size);
   --rdp-day_button-border-radius: 0;
   --rdp-selected-border: none;
   --rdp-outside-opacity: 1;
-  --rdp-nav_button-height: 1.75rem;
-  --rdp-nav_button-width: 1.75rem;
+  --rdp-nav_button-height: var(--day-size);
+  --rdp-nav_button-width: var(--day-size);
   margin: 0;
   color: var(--color-textColor);
   font-family: var(--font-family-sans);
@@ -883,8 +888,6 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
 
 @media (pointer: coarse) {
   .rdp-root {
-    --day-size: min(2.75rem, calc((100vw - 2.5rem) / 7));
-    --rdp-nav_button-height: 2.75rem;
-    --rdp-nav_button-width: 2.75rem;
+    --day-size: 2.75rem;
   }
 }
