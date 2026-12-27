@@ -4,7 +4,7 @@ const CONTROL_MESSAGES = {
   input: "Use Input from 'ui' instead of raw <input>.",
   checkbox: "Use CheckboxCommon from 'ui' instead of raw checkbox input.",
   switch: "Use ToggleSwitch from 'ui' instead of raw checkbox switch.",
-  select: "Use Select, Selector, or Combobox from 'ui' instead of raw <select>.",
+  select: "Use Select or Combobox from 'ui' instead of raw <select>.",
   textarea: "Use Textarea from 'ui' instead of raw <textarea>.",
 };
 

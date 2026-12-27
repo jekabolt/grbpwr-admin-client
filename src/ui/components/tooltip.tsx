@@ -36,7 +36,16 @@ export default function Tooltip({
 }: Props) {
   return (
     <TooltipPrimitive.Root delayDuration={delayDuration}>
-      <TooltipPrimitive.Trigger asChild>{trigger}</TooltipPrimitive.Trigger>
+      <TooltipPrimitive.Trigger
+        asChild
+        onFocus={(event) => {
+          // A dismissed popover restores focus to its button. On touch this
+          // can put a tooltip over the next row. Retain keyboard focus hints.
+          if (!event.currentTarget.matches(':focus-visible')) event.preventDefault();
+        }}
+      >
+        {trigger}
+      </TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
           side={side}

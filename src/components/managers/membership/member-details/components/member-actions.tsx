@@ -9,7 +9,7 @@ import {
   CalloutBox,
   Input,
   Section,
-  Selector,
+  Select,
   Text,
   useDoneFlash,
 } from 'ui';
@@ -80,11 +80,11 @@ export function MemberActions({ member }: { member: Member }) {
             <Text>{formatTierLabel(member.currentTier, member.currentTierDisplay)}</Text>
           </span>
           <Text variant='inactive'>&rarr;</Text>
-          <Selector
-            label='New tier'
-            options={TIER_OPTIONS}
+          <Select
+            name='New tier'
+            items={TIER_OPTIONS}
             value={newTier}
-            onChange={(v: string) => {
+            onValueChange={(v: string) => {
               setOverrideError(null);
               setNewTier(v as TierCode);
             }}
@@ -128,11 +128,11 @@ export function MemberActions({ member }: { member: Member }) {
           Status (active ↔ frozen)
         </Text>
         <div className='flex flex-wrap gap-2 items-center'>
-          <Selector
-            label='Status'
-            options={TOGGLEABLE_STATUS_OPTIONS}
+          <Select
+            name='Status'
+            items={TOGGLEABLE_STATUS_OPTIONS}
             value={status}
-            onChange={(v: string) => setStatusValue(v)}
+            onValueChange={(v: string) => setStatusValue(v)}
             disabled={isErased || member.status === 'deleted'}
           />
           <Button

@@ -55,7 +55,7 @@ import {
   HeaderNote,
   HeaderNoteTone,
   Row,
-  Selector,
+  Select,
   Text,
   EmptyCell,
 } from 'ui';
@@ -742,10 +742,10 @@ export function MarkerApplyHint({
               Список идёт ПО РАНГУ (норма → свой колорвей → свежесть), неприменимые подписаны. */}
           {lineMarkers.length > 1 && (
             <div className='max-w-xl'>
-              <Selector
-                label='marker'
+              <Select
+                name='marker'
                 value={chosen.id ?? 0}
-                options={ranked.map((m) => {
+                items={ranked.map((m) => {
                   const c = consumptionCm(m);
                   return {
                     value: m.id ?? 0,
@@ -758,7 +758,7 @@ export function MarkerApplyHint({
                     }${pieceSetChanged(m) ? ' · piece set changed' : ''}`,
                   };
                 })}
-                onChange={(v: string | number) => {
+                onValueChange={(v: string | number) => {
                   setMarkerId(Number(v));
                   // Площади посчитаны против конкретной раскладки: для другой они не проверены.
                   setAreas(null);

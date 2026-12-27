@@ -211,6 +211,7 @@ const { outputFiles } = await build({
     function BoardControls(){
       const image={kind:'image',id:'dxf',dxfSource:{name:'front-panel-with-a-very-long-production-filename.dxf',rul:{name:'front-panel-with-a-very-long-production-filename.rul'}}};
       const [tool,choose]=useState('select');
+      const [stampPanel,onStampPanel]=useState(null);
       const [menu,open]=useState(false);
       const [style,update]=useState({marker:{stroke:'#000',strokeWidth:3},highlighter:{stroke:'#fff',strokeWidth:4},tape:'Grid',sticky:'Blue',shape:'Rectangle',shapeFill:'#fff',stamp:'👍'});
       return <div className='relative h-dvh'>
@@ -220,7 +221,7 @@ const { outputFiles } = await build({
         </div>
         {menu&&<BoardMenu label="Board" at={{x:innerWidth-24,y:innerHeight-32}} close={()=>open(false)}
           items={[{label:'View',items:[{label:'Fit board',run:noop}]}]}/>}
-        <ToolDock tool={tool} writable onTool={choose} style={style} setStyle={patch=>update({...style,...patch})} author="Editor" onActions={noop} onEmoji={noop}>
+        <ToolDock tool={tool} writable onTool={choose} style={style} setStyle={patch=>update({...style,...patch})} author="Editor" onActions={noop} stampPanel={stampPanel} onStampPanel={onStampPanel}>
           <InsertMenu writable mindmap={noop} code={noop} timer={noop} media={noop} library={noop} link={noop}/>
         </ToolDock>
       </div>
@@ -1361,6 +1362,19 @@ for (const engine of [webkit, chromium]) {
         await checkButtons(stamps);
         await activate(stamps.getByRole('menuitem', { name: 'Dot' }));
         await stamps.waitFor({ state: 'hidden' });
+        await activate(tools.getByRole('button', { name: 'Stamp', exact: true }));
+        await activate(stamps.getByRole('menuitem', { name: 'Emoji stamps' }));
+        const stickers = p.getByRole('dialog', { name: 'Sticker library' });
+        await stickers.waitFor();
+        // The six-column grid replaces a three-column grid. Wait for Popper
+        // to position the wider panel before checking every button centre.
+        await p.waitForFunction(() => {
+          const box = document.querySelector('[aria-label="Sticker library"]')?.getBoundingClientRect();
+          return box && box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
+        });
+        await checkButtons(stickers);
+        await activate(stickers.getByRole('button', { name: '🙌' }));
+        await stickers.waitFor({ state: 'hidden' });
         for (const target of ['Marker', 'Sticky note', 'Shapes and connectors']) {
           await activate(tools.getByRole('button', { name: target, exact: true }));
           await tools.locator('[role=toolbar]').waitFor();

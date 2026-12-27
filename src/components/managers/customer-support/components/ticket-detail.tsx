@@ -6,7 +6,7 @@ import {
 import { ROUTES } from 'constants/routes';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Input, Textarea, Button, GroupLabel, Row, Section, Selector, Text, EmptyCell } from 'ui';
+import { Input, Textarea, Button, GroupLabel, Row, Section, Select, Text, EmptyCell } from 'ui';
 import { formatDateShort } from '../../orders-catalog/components/utility';
 import {
   formatPriorityLabel,
@@ -129,11 +129,11 @@ export function TicketDetail({ ticket, onClose }: TicketDetailProps) {
                 <Text>{formatStatusLabel(currentTicket.status)}</Text>
               </span>
               <Text variant='inactive'>&rarr;</Text>
-              <Selector
-                label='Status'
-                options={STATUS_OPTIONS}
+              <Select
+                name='Status'
+                items={STATUS_OPTIONS}
                 value={status}
-                onChange={(v: string) => setStatus(v as common_SupportTicketStatus)}
+                onValueChange={(v: string) => setStatus(v as common_SupportTicketStatus)}
               />
               {statusChanged && (
                 <Button
@@ -159,11 +159,11 @@ export function TicketDetail({ ticket, onClose }: TicketDetailProps) {
                 <Text>{formatPriorityLabel(currentTicket.priority)}</Text>
               </span>
               <Text variant='inactive'>&rarr;</Text>
-              <Selector
-                label='Priority'
-                options={PRIORITY_OPTIONS}
+              <Select
+                name='Priority'
+                items={PRIORITY_OPTIONS}
                 value={priority}
-                onChange={(v: string) => setPriority(v as common_SupportTicketPriority)}
+                onValueChange={(v: string) => setPriority(v as common_SupportTicketPriority)}
               />
             </div>
           </div>

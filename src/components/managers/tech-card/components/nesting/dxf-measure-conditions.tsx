@@ -21,7 +21,7 @@
 // из него выводится и норма строки, и серверная оценка снизу.
 import { useMemo, useState } from 'react';
 import { useWatch, type Control } from 'react-hook-form';
-import { Input, CalloutBox, Selector, Text } from 'ui';
+import { Input, CalloutBox, Select, Text } from 'ui';
 import { useWorkshopSettings } from '../../../workshop/useWorkshopSettings';
 import type { TechCardFormData } from '../schema';
 import { clampSeamAllowanceMm, engineCmToMm, MAX_SEAM_ALLOWANCE_MM } from './allowance-units';
@@ -215,16 +215,16 @@ export function DxfMeasureConditionsFields({ state }: { state: DxfMeasureState }
       )}
 
       {f.layers.length > 1 && (
-        <Selector
-          label='contour layer'
+        <Select
+          name='contour layer'
           value={state.layer}
-          options={f.layers.map((o) => ({
+          items={f.layers.map((o) => ({
             value: o.layer,
             label: `layer ${o.layer || '—'} · pieces ${o.pieces}${
               o.checked > 0 ? ` · graded ${o.graded}/${o.checked}` : ''
             }${layerAllowanceLabel(o) ? ` · ${layerAllowanceLabel(o)}` : ''}`,
           }))}
-          onChange={(v: string | number) => {
+          onValueChange={(v: string | number) => {
             f.setLayer(String(v));
             f.setSeamInput('');
           }}

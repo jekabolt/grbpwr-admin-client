@@ -8,7 +8,7 @@ import {
   CalloutBox,
   ConfirmationModal,
   Input,
-  Selector,
+  Select,
   Text,
   ToggleSwitch,
   GroupLabel,
@@ -633,7 +633,7 @@ type FieldProps = {
 };
 
 // One catalog field. Amount inputs sanitize to 2-decimal EUR strings (sanitizeDecimal), number
-// inputs to bare digits; supplier renders the shared Selector plus the inline "+ new supplier".
+// inputs to bare digits; supplier renders the shared Select plus the inline "+ new supplier".
 function WizardFieldControl({
   field,
   value,
@@ -663,11 +663,11 @@ function WizardFieldControl({
         <Text variant='inactive' size='small'>
           {field.label}
         </Text>
-        <Selector
-          label={field.label}
-          options={field.options}
+        <Select
+          name={field.label}
+          items={field.options}
           value={String(value ?? '')}
-          onChange={(v: string) => onChange(v)}
+          onValueChange={(v: string) => onChange(v)}
         />
         {hint && (
           <Text size='small' variant='label'>
@@ -690,12 +690,11 @@ function WizardFieldControl({
           {field.label}
         </Text>
         <div className='flex flex-wrap items-center gap-3'>
-          <Selector
-            label='supplier'
-            options={supplierOptions}
+          <Select
+            name='supplier'
+            items={supplierOptions}
             value={value ? String(value) : 'none'}
-            onChange={(v: string) => onChange(v)}
-            compact
+            onValueChange={(v: string) => onChange(v)}
           />
           <Button variant='underline' onClick={onNewSupplier}>
             <Text size='small'>+ new supplier</Text>

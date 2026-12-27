@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 // Hidden on purpose: the kit shows only what new screens may use.
-const LEGACY = new Set(['Selector', 'FieldsGroupContainer', 'Overlay', 'Loader', 'SegmentedField']);
+const LEGACY = new Set(['FieldsGroupContainer', 'Overlay', 'Loader', 'SegmentedField']);
 
 /** Component exports of the barrel: PascalCase values, minus types, helpers, CONSTANTS, legacy. */
 function barrelComponents(): string[] {

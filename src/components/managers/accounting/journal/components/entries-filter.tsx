@@ -1,5 +1,5 @@
 import { AcctAccount } from 'api/proto-http/admin';
-import { Button, Input, Selector, Text } from 'ui';
+import { Button, Input, Select, Text } from 'ui';
 import { ACCT_SOURCE_TYPES } from '../../utils/constants';
 
 export type JournalFilterState = {
@@ -77,13 +77,12 @@ export function EntriesFilter({ filters, accounts, isLoading, onChange, onAllTim
         <Text variant='inactive' size='small'>
           account
         </Text>
-        <Selector
-          label='account'
-          options={accountOptions}
+        <Select
+          name='account'
+          items={accountOptions}
           value={filters.accountCode ?? 'all'}
-          onChange={(v: string) => onChange({ accountCode: v === 'all' ? undefined : v })}
+          onValueChange={(v: string) => onChange({ accountCode: v === 'all' ? undefined : v })}
           disabled={isLoading}
-          compact
         />
       </div>
 
@@ -91,13 +90,12 @@ export function EntriesFilter({ filters, accounts, isLoading, onChange, onAllTim
         <Text variant='inactive' size='small'>
           source
         </Text>
-        <Selector
-          label='source'
-          options={SOURCE_OPTIONS}
+        <Select
+          name='source'
+          items={SOURCE_OPTIONS}
           value={filters.sourceType ?? 'all'}
-          onChange={(v: string) => onChange({ sourceType: v === 'all' ? undefined : v })}
+          onValueChange={(v: string) => onChange({ sourceType: v === 'all' ? undefined : v })}
           disabled={isLoading}
-          compact
         />
       </div>
 

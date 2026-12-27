@@ -232,7 +232,11 @@ export function useCamera(
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     // Keep toolbar presses out of pan mode while still letting popovers see outside presses.
     const target = e.target as Element;
-    if (!e.currentTarget.contains(target) || target.closest('[role="toolbar"]')) return;
+    if (
+      !e.currentTarget.contains(target) ||
+      target.closest('[role="toolbar"],[data-dismiss-tools]')
+    )
+      return;
     // The middle button pans with any tool, as in every canvas editor.
     if (!(panning && e.button === 0) && e.button !== 1) return;
     e.preventDefault();
