@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useInView } from 'react-intersection-observer';
 import { Link, useNavigate } from 'react-router-dom';
-import { Media, Text, EmptyCell } from 'ui';
+import { Loader, SkeletonBlocks, Media, Text, EmptyCell } from 'ui';
 import { useInfiniteFittings } from './useFittingQuery';
 import { formatFittingDate, statusLabel, verdictLabel } from './utils';
 
@@ -32,11 +32,7 @@ export function FittingsReadonlyList({ productId, modelId }: Props) {
   const showModel = !modelId;
 
   if (isLoading) {
-    return (
-      <Text variant='inactive' className='animate-pulse'>
-        loading fittings…
-      </Text>
-    );
+    return <SkeletonBlocks count={3} />;
   }
 
   if (fittings.length === 0) {
@@ -198,8 +194,8 @@ export function FittingsReadonlyList({ productId, modelId }: Props) {
       </div>
 
       {hasNextPage && (
-        <div ref={ref} className='flex justify-center py-3'>
-          {isFetchingNextPage && <Text variant='inactive'>loading more…</Text>}
+        <div ref={ref} className='flex justify-center py-4'>
+          {isFetchingNextPage && <Loader />}
         </div>
       )}
     </div>

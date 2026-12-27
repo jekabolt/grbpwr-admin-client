@@ -55,7 +55,14 @@ function uploadSub(p: PendingUpload) {
 /** A file on its way, in the grid: the picture frame, a 2px rail under it, the state. */
 export function UploadTile(props: UploadProps) {
   const { upload } = props;
-  const rail = upload.state === 'done' ? 100 : upload.state === 'fail' ? 0 : upload.progress * 100;
+  const rail =
+    upload.state === 'done'
+      ? 100
+      : upload.state === 'fail' || upload.state === 'wait'
+        ? 0
+        : upload.exact
+          ? upload.progress * 100
+          : undefined;
   return (
     <Tile
       media={

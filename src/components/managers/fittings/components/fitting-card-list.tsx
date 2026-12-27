@@ -8,7 +8,7 @@ import { notify } from 'lib/stores/store';
 import { useEffect, useState } from 'react';
 import { useInView } from 'react-intersection-observer';
 import { useNavigate } from 'react-router-dom';
-import { Close, ConfirmationModal, Pill, Placeholder, Text, Tile, Tiles } from 'ui';
+import { Loader, Close, ConfirmationModal, Pill, Placeholder, Text, Tile, Tiles } from 'ui';
 import { FittingTitle } from './fitting-title';
 import { useDeleteFitting, useInfiniteFittings } from './useFittingQuery';
 import { useModelsByIds, useSamplesByIds, useTechCardsByIds } from './useResolvers';
@@ -89,11 +89,7 @@ export function FittingCardList() {
   return (
     <div className='flex flex-col gap-4'>
       {isLoading ? (
-        <div className='flex justify-center py-20'>
-          <Text variant='inactive' className='animate-pulse'>
-            loading fittings…
-          </Text>
-        </div>
+        <Tiles min={160} loading />
       ) : fittings.length === 0 ? (
         <div className='flex justify-center py-20'>
           <Text variant='inactive' className='uppercase'>
@@ -177,7 +173,7 @@ export function FittingCardList() {
 
       {hasNextPage && (
         <div ref={ref} className='flex justify-center py-4'>
-          {isFetchingNextPage && <Text variant='inactive'>loading more…</Text>}
+          {isFetchingNextPage && <Loader />}
         </div>
       )}
 

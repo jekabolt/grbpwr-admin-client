@@ -156,7 +156,9 @@ export function ItemThumb({
         <span className={`relative block w-full bg-pageBg ${busy ? 'opacity-50' : ''}`}>
           <ItemPicture item={item} load={load} />
           {/* The upload tile's rail: one request, no byte count (see `UploadTile`). */}
-          {replacing && <Progress value={10} className='absolute inset-x-0 bottom-0 h-0.5' />}
+          {replacing && (
+            <Progress label='Replacing file' className='absolute inset-x-0 bottom-0 h-0.5' />
+          )}
           {mark && (
             <Pill
               tone='warn'

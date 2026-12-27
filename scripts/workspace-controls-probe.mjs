@@ -28,7 +28,7 @@ const { outputFiles } = await build({
     import {LibraryToolbar} from 'components/managers/library/browser/library-toolbar';
     import {EMPTY_FILTER} from 'components/managers/library/api/types';
     import {DueField} from 'components/managers/tasks/task-detail/inline-fields';
-    import {DatePicker,DateRangePicker as FilterDates} from 'ui';
+    import {DatePicker,DateRangePicker as FilterDates,Loader,Progress,Tiles,Tile} from 'ui';
     import {accountsKeys} from 'components/managers/accounts/utils/hooks';
     import {tasksKeys} from 'components/managers/tasks/hooks/useTasks';
     import {TaskRelations,BlockerMark} from 'components/managers/tasks/components/task-relations';
@@ -193,6 +193,17 @@ const { outputFiles } = await build({
           <ShirtMannequinSettingsMenu settings={defaultStageSettings} update={noop} showBody onShowBody={noop}/></>}
         /></div>:typeof mode==='number'?<Photos key={mode} count={mode}/>:
         ['csv','block-draft','busy-dialog'].includes(mode)?<DialogCase key={mode} mode={mode}/>:
+        mode==='busy'?<div>
+          <div data-loading=""><Loader/></div>
+          <Progress value={52}/>
+          <div><Button variant="main" size="sm" done={false}>go</Button>
+          <Button variant="main" size="sm" done={false} loading>go</Button>
+          <Button variant="main" size="sm" done>go</Button></div>
+          <div><Button variant="secondary" size="sm"><span>Long action</span></Button>
+          <Button variant="secondary" size="sm" loading><span>Long action</span></Button></div>
+          <div><Button variant="main" size="sm" loading loadingType="overlay">Apply</Button></div>
+          <div style={{width:175}}><Tiles min={220}><Tile name="Board"/></Tiles></div>
+        </div>:
         mode==='whiteboard'?<BoardControls/>:
         mode==='command-sizes'?<div className="p-stack">
           <div className="flex flex-wrap gap-1" data-compact="">
@@ -387,6 +398,36 @@ for (const engine of [webkit, chromium]) {
       await p.getByText('Edit pose', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
       {
+        await p.evaluate(() => window.show('busy'));
+        const region = p.locator('[data-loading]');
+        await region.waitFor();
+        const loadingState = () =>
+          region.evaluate((el) => ({
+            active: el.getAnimations({ subtree: true }).length,
+            track: el.querySelector('[role=progressbar]')?.getBoundingClientRect().height || 0,
+            motion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+          }));
+        const loading = await loadingState();
+        const sizes = await p
+          .locator('button')
+          .evaluateAll((nodes) => nodes.map((el) => [el.offsetWidth, el.offsetHeight]));
+        const tileWidth = await p
+          .getByText('Board', { exact: true })
+          .evaluate((el) => el.parentElement.offsetWidth);
+        console.log('loader', engine.name(), width, JSON.stringify({ loading, sizes, tileWidth }));
+        assert.ok(loading.active > 0 && loading.track >= 2);
+        assert.equal(await p.getByRole('progressbar', { name: 'Loading' }).count(), 1);
+        assert.equal(await p.locator('[role="progressbar"][aria-valuenow="52"]').count(), 1);
+        assert.deepEqual(sizes[0], sizes[1]);
+        assert.deepEqual(sizes[1], sizes[2]);
+        assert.deepEqual(sizes[3], sizes[4]);
+        assert.equal(tileWidth, 175);
+        assert.equal(await p.locator('button[aria-busy=true]:disabled').count(), 3);
+        assert.equal(await p.getByRole('button', { name: 'Long action', exact: true }).count(), 2);
+        await p.emulateMedia({ reducedMotion: 'reduce' });
+        await p.waitForFunction(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
+        assert.equal((await loadingState()).active, 0);
+        await p.emulateMedia({ reducedMotion: 'no-preference' });
         await p.evaluate(() => window.show('whiteboard'));
         const tools = p.getByRole('toolbar', { name: 'Tools', exact: true });
         await tools.waitFor();

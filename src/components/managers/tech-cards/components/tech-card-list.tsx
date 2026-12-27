@@ -20,6 +20,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useInView } from 'react-intersection-observer';
 import { useSearchParams } from 'react-router-dom';
 import {
+  Loader,
   Button,
   Close,
   Chip,
@@ -405,11 +406,7 @@ export function TechCardList() {
       </Toolbar>
 
       {isLoading ? (
-        <div className='flex justify-center py-20'>
-          <Text variant='label' className='animate-pulse uppercase'>
-            loading tech cards…
-          </Text>
-        </div>
+        <Tiles min={140} loading />
       ) : isError ? (
         <div className='flex justify-center py-20'>
           <Text variant='label' className='uppercase'>
@@ -469,11 +466,7 @@ export function TechCardList() {
 
       {hasNextPage && (
         <div ref={ref} className='flex justify-center py-4'>
-          {isFetchingNextPage && (
-            <Text size='micro' variant='label' className='uppercase'>
-              loading more…
-            </Text>
-          )}
+          {isFetchingNextPage && <Loader />}
         </div>
       )}
 

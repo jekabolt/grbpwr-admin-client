@@ -4577,7 +4577,7 @@ export function PatternsField({
             )}
           </span>
         </div>
-        {rowUploading && <Progress value={62} className='mt-1 h-0.5' />}
+        {rowUploading && <Progress label='Uploading pattern' className='mt-1 h-0.5' />}
         {feedback?.kind === 'noop' && (
           <Text size='nano' component='p' className='mt-0.5 tabular-nums'>
             same file
@@ -5054,7 +5054,9 @@ export function PatternsField({
         >
           <SheetThumb index={dxfIndex} scopeKey={key} className='h-full w-full' />
           <SlotStateOverlay state={slotState} />
-          {flight && <Progress value={62} className='absolute inset-x-0 bottom-0 h-0.5' />}
+          {flight && (
+            <Progress label='Uploading pattern' className='absolute inset-x-0 bottom-0 h-0.5' />
+          )}
         </div>
       ) : (
         <div className='relative'>
@@ -5070,7 +5072,9 @@ export function PatternsField({
             className='h-21 w-full'
           />
           <SlotStateOverlay state={slotState} />
-          {flight && <Progress value={62} className='absolute inset-x-0 bottom-0 h-0.5' />}
+          {flight && (
+            <Progress label='Uploading pattern' className='absolute inset-x-0 bottom-0 h-0.5' />
+          )}
         </div>
       );
     const openVersion = (event: React.MouseEvent) => {
