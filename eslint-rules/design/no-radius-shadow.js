@@ -1,9 +1,11 @@
 import { classTokens, classValueVisitors } from './class-values.js';
 
 function prohibited(token) {
-  const utility = token.split(':').at(-1)?.replace(/^!/u, '');
+  // A colon inside an arbitrary property or fallback value belongs to the utility.
+  const utility = token.split(/:(?![^\[]*\])/u).at(-1)?.replace(/^!|!$/gu, '');
   if (!utility || utility === 'rounded-none' || utility === 'shadow-none') return false;
   return (
+    /^\[border(?:-[a-z]+)*-radius:(?!0(?:px)?\]$)/u.test(utility) ||
     utility === 'rounded' ||
     utility.startsWith('rounded-') ||
     utility === 'shadow' ||
@@ -28,6 +30,6 @@ export default {
           });
         });
       }
-    });
+    }, context.sourceCode);
   },
 };

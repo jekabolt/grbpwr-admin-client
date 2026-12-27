@@ -816,6 +816,15 @@ with a 4 px gap and 32 px square targets on desktop, 44 px on touch. Keep the
 group together as the toolbar wraps. Put the optional percent between them.
 Keep fit and reset view beside the group. Use ViewerAction on the dark stage.
 
+### Library colour menu
+
+Use square swatches in the shared item menu for files, folders and bulk selections.
+Place the clear action first, followed by the seven colours in storage order. Use an
+eight-column grid with a 4 px gap and 32 px rows for a mouse. On touch use four
+columns and two 44 px rows even in landscape. Keep the whole palette in view.
+Use the same pressed outline for the clear action and the colours. Keep small round
+metadata dots beside file names. Use Chip with onRemove for tags.
+
 ### Whiteboard editor
 
 Use the application controls in Whiteboards. Keep toolbars white, square and flat on pageBg,
@@ -827,7 +836,9 @@ folder, link and code tools. Keep previews of shapes, line types and strokes tie
 drawing model. Use the shared Tooltip, Close and Input. Use GenericPopover with anchorToToolbar and noTail
 for panels above a wrapped toolbar. Keep document colours in artwork, previews and
 swatches. Selection guides use highlightColor. The editor follows the same design checks
-as the rest of the app.
+as the rest of the app. Keep square corners in normal, selected and pressed
+states, including the add button and palette triggers. Rounded rectangles and
+ellipses remain available as drawing tools.
 
 Use BoardMenu for commands on the canvas, selection and table. Keep an 8 px
 viewport inset. In narrow or short windows and on touchscreens, show one
