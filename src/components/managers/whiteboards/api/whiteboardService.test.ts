@@ -40,3 +40,17 @@ it.each(['{', '{}', '[null]', ''])('preserves unreadable browser storage %j', as
   await expect(boards.AddWhiteboard({ title: 'Test' })).rejects.toThrow();
   expect(stored).toBe(value);
 });
+
+it('keeps the previous revision when browser storage is full and accepts a retry', async () => {
+  const { uuid } = await boards.AddWhiteboard({ title: 'Test' });
+  const obj = { kind: 'sticky', id: 's' } as BoardObject;
+  const before = stored;
+  const write = vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => {
+    throw new DOMException('Full', 'QuotaExceededError');
+  });
+  await expect(boards.SaveWhiteboardDocument(uuid, [obj], 0)).rejects.toThrow(/storage is full/i);
+  expect(stored).toBe(before);
+  await boards.SaveWhiteboardDocument(uuid, [obj], 0);
+  expect(await boards.GetWhiteboardDocument(uuid)).toEqual({ objects: [obj], revision: 1 });
+  write.mockRestore();
+});

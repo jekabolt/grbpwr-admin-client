@@ -1,6 +1,7 @@
 import { type ChangeEvent, type KeyboardEvent, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
+import { SnackBar } from 'components/shell/snackbar';
 import { ROUTES, SECTION } from 'constants/routes';
 import { BackLink, Input, Loader, Pill, Text } from 'ui';
 import { UNTITLED, Whiteboard } from '../api/types';
@@ -70,6 +71,10 @@ export function WhiteboardEditor() {
         />
       )}
       <ShortcutsSheet writable={writable} />
+      {/* The full-screen editor lives outside Layout. Reserve the dock height for notifications. */}
+      <div className='[--dock-bottom-h:4rem] max-md:[--dock-bottom-h:7rem]'>
+        <SnackBar />
+      </div>
       <header className='pointer-events-none absolute top-2 right-2'>
         {whiteboard && (
           <div className={HEADER_BAR}>
@@ -90,7 +95,7 @@ function TitleField({ whiteboard, writable }: { whiteboard: Whiteboard; writable
   const commit = () => {
     const next = draft.trim();
     if (next === whiteboard.title) return setDraft(next);
-    rename.mutate(next);
+    rename.mutate(next, { onError: () => setDraft(whiteboard.title) });
   };
 
   return (

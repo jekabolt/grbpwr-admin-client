@@ -6,13 +6,28 @@
 //
 // Y is flipped in the numbers (`vy`), not by a group transform, for the reason PieceSheet gives:
 // a transform would mirror every label too.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import type { BoxMm, PtMm } from 'lib/pattern-import/types';
 import { cn } from 'lib/utility';
 
 export type ViewBox = { x: number; y: number; w: number; h: number };
-export type ViewTool = 'pan' | 'point' | 'lasso' | 'box' | 'marquee' | 'move';
-export type ViewModifiers = Readonly<{ shiftKey: boolean }>;
+export type SheetKeyboardView = Readonly<{
+  action: 'focus' | 'in' | 'out';
+  bounds?: BoxMm;
+  paddingRatio?: number;
+  sequence: number;
+}>;
+
+export type ViewTool = 'pan' | 'point' | 'lasso' | 'box' | 'marquee' | 'move' | 'direct';
+export type ViewModifiers = Readonly<{ shiftKey: boolean; toggle?: boolean }>;
+
+export function hasSheetSelectionModifier(event: {
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+}) {
+  return event.shiftKey || event.ctrlKey || event.metaKey;
+}
 
 export const vy = (y: number) => -y;
 export const ptsAttr = (pts: readonly PtMm[]) => pts.map((p) => `${p.x},${vy(p.y)}`).join(' ');
@@ -83,6 +98,30 @@ export function resolveSheetViewportUnit(boxWidthMm: number, viewportWidthPx: nu
   return safeBoxWidth / safeViewportWidth;
 }
 
+export function canvasHandleRadius(unit: number, preferredMm: number): number {
+  return Math.min(3 * unit, Math.max(1.6 * unit, preferredMm));
+}
+
+export function spacedCanvasPoints(
+  points: readonly PtMm[],
+  indices: readonly number[],
+  minimumMm: number,
+): ReadonlySet<number> {
+  const accepted = new Set<number>();
+  for (const index of indices) {
+    const point = points[index];
+    if (!point) continue;
+    if (
+      [...accepted].some(
+        (other) => Math.hypot(point.x - points[other]!.x, point.y - points[other]!.y) < minimumMm,
+      )
+    )
+      continue;
+    accepted.add(index);
+  }
+  return accepted;
+}
+
 export function SheetViewport({
   bbox,
   tool = 'pan',
@@ -91,24 +130,34 @@ export function SheetViewport({
   onLasso,
   onBox,
   onMove,
+  onDirectDragStart,
   className,
   children,
   focus,
   reveal,
   fitRequest = 0,
+  keyboardView,
 }: {
   bbox: BoxMm;
+  keyboardView?: SheetKeyboardView;
   tool?: ViewTool;
   /** Pointer released without dragging. Lasso clicks include the existing sheet-space point. */
-  onPick?: (key: string, modifiers: ViewModifiers & Readonly<{ pointMm?: PtMm }>) => void;
+  onPick?: (
+    key: string,
+    modifiers: ViewModifiers & Readonly<{ pointMm?: PtMm }>,
+    event?: PointerEvent<SVGSVGElement>,
+    pressedTarget?: EventTarget,
+  ) => void;
   /** 'point' tool: a click on the sheet, in mm. */
   onPoint?: (pt: PtMm) => void;
   /** 'lasso' and 'marquee' tools report a closed selection polygon in mm. */
   onLasso?: (pts: PtMm[], modifiers: ViewModifiers) => void;
+  /** 'box' reports normalized bounds during the drag, then once with done on release. */
+  onBox?: (b: BoxMm, done: boolean) => void;
   /** 'move' tool: incremental, finite millimetre delta for the keyed SVG element being dragged. */
   onMove?: (key: string, deltaMm: PtMm, modifiers: ViewModifiers) => void;
-  /** 'box' tool: the box being dragged, in mm — on every move, and once more with `done` on release. */
-  onBox?: (b: BoxMm, done: boolean) => void;
+  /** A direct drag paints a temporary SVG transform and commits its total delta on release. */
+  onDirectDragStart?: (key: string, svg: SVGSVGElement) => (deltaMm: PtMm | null) => void;
   className?: string;
   /** Zoom to this box when it changes (e.g. the selected piece). null = leave the view alone. */
   focus?: BoxMm | null;
@@ -119,7 +168,7 @@ export function SheetViewport({
   reveal?: BoxMm | null;
   /** Reset to the complete fitted sheet whenever this caller-owned request changes. */
   fitRequest?: number;
-  children: (v: { box: ViewBox; unit: number }) => ReactNode;
+  children: (v: { box: ViewBox; unit: number; zoom: number }) => ReactNode;
 }) {
   const rawFit = boxOf(bbox, 0.03);
   const [view, setView] = useState<ViewBox | null>(null);
@@ -139,24 +188,41 @@ export function SheetViewport({
   );
   const svgRef = useRef<SVGSVGElement | null>(null);
   const gesture = useRef<{
+    pointerId: number;
     px: number;
     py: number;
     box: ViewBox;
     key: string;
+    pressedTarget: EventTarget;
+    directPiece: boolean;
+    stopTracking?: () => void;
     moved: boolean;
-    shiftKey: boolean;
+    modifiers: ViewModifiers;
+    region: boolean;
+    drawRegion: PtMm[];
+    origin?: PtMm;
+    preview?: ReturnType<NonNullable<typeof onDirectDragStart>>;
+    scale?: number;
     lastPx: number;
     lastPy: number;
   } | null>(null);
+  type Gesture = NonNullable<typeof gesture.current>;
+  const moveCallback = useRef(onMove);
+  moveCallback.current = onMove;
+  useEffect(() => () => gesture.current?.stopTracking?.(), []);
+
   const [panning, setPanning] = useState(false);
-  const [lasso, setLassoState] = useState<PtMm[] | null>(null);
-  // The ref is what pointerup reads: events can arrive faster than renders, and a closure over
-  // the state would end the lasso a few points short (or empty).
-  const lassoRef = useRef<PtMm[] | null>(null);
-  const setLasso = (v: PtMm[] | null) => {
-    lassoRef.current = v;
-    setLassoState(v);
-  };
+  const selectionPolygon = useRef<SVGPolygonElement>(null);
+
+  function paintSelection(points: PtMm[]) {
+    const polygon = selectionPolygon.current;
+    polygon?.setAttribute('points', ptsAttr(points));
+    polygon?.setAttribute('visibility', points.length > 1 ? 'visible' : 'hidden');
+  }
+
+  function boxSelection(a: PtMm, b: PtMm): PtMm[] {
+    return [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }];
+  }
 
   useEffect(() => {
     const svg = svgRef.current;
@@ -204,6 +270,30 @@ export function SheetViewport({
   useEffect(() => {
     if (fitRequest > 0) setView(null);
   }, [fitRequest]);
+
+  useEffect(() => {
+    if (!keyboardView) return;
+    if (keyboardView.action === 'focus') {
+      setView(
+        keyboardView.bounds ? boxOf(keyboardView.bounds, keyboardView.paddingRatio ?? 0.25) : null,
+      );
+      return;
+    }
+    const factor = keyboardView.action === 'in' ? 1 / 1.15 : 1.15;
+    setView((view) => {
+      const current = view ?? fit;
+      const w = clampSheetViewportWidth(current.w * factor, fit.w);
+      const h = (current.h * w) / current.w;
+      return {
+        x: current.x + (current.w - w) / 2,
+        y: current.y + (current.h - h) / 2,
+        w,
+        h,
+      };
+    });
+    // The effect runs once per keyboard command. Resizing must not replay it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keyboardView]);
 
   const metricsOf = (b: ViewBox) => {
     const svg = svgRef.current;
@@ -254,24 +344,89 @@ export function SheetViewport({
   }, [fit.w]);
 
   const end = () => {
+    const previous = gesture.current;
     gesture.current = null;
+    previous?.stopTracking?.();
+    previous?.preview?.(null);
+    paintSelection([]);
     setPanning(false);
   };
 
-  const boxStart = useRef<PtMm | null>(null);
-  const boxTo = (p: PtMm, done: boolean) => {
-    const a = boxStart.current;
-    if (!a) return;
+  function reportBox(a: PtMm, b: PtMm, done: boolean) {
     onBox?.(
       {
-        minX: Math.min(a.x, p.x),
-        minY: Math.min(a.y, p.y),
-        maxX: Math.max(a.x, p.x),
-        maxY: Math.max(a.y, p.y),
+        minX: Math.min(a.x, b.x),
+        minY: Math.min(a.y, b.y),
+        maxX: Math.max(a.x, b.x),
+        maxY: Math.max(a.y, b.y),
       },
       done,
     );
-  };
+  }
+
+  function pastSlop(st: Gesture, x: number, y: number) {
+    return Math.abs(x - st.px) + Math.abs(y - st.py) >= DRAG_SLOP;
+  }
+
+  function movePiece(st: Gesture, x: number, y: number, svg: SVGSVGElement) {
+    if (!st.key || !st.scale) return;
+    if (!st.moved && st.directPiece) st.preview = onDirectDragStart?.(st.key, svg);
+    st.moved = true;
+    if (st.preview) {
+      st.preview({ x: (x - st.px) / st.scale, y: (st.py - y) / st.scale });
+    } else {
+      moveCallback.current?.(
+        st.key,
+        { x: (x - st.lastPx) / st.scale, y: (st.lastPy - y) / st.scale },
+        st.modifiers,
+      );
+    }
+    st.lastPx = x;
+    st.lastPy = y;
+  }
+
+  function finishPiece(st: Gesture, x: number, y: number) {
+    end();
+    if (!st.scale || (!st.moved && !pastSlop(st, x, y))) return;
+    // The release can arrive past the last delivered move, even before the first move.
+    const fromX = st.preview ? st.px : st.lastPx;
+    const fromY = st.preview ? st.py : st.lastPy;
+    const delta = { x: (x - fromX) / st.scale, y: (fromY - y) / st.scale };
+    if (delta.x || delta.y) moveCallback.current?.(st.key, delta, st.modifiers);
+  }
+
+  function trackPieceOutsideViewport(st: Gesture, svg: SVGSVGElement) {
+    const doc = svg.ownerDocument;
+    const matches = (event: globalThis.PointerEvent) =>
+      gesture.current === st && event.pointerId === st.pointerId;
+    const outside = (event: globalThis.PointerEvent) => !event.composedPath().includes(svg);
+    const move = (event: globalThis.PointerEvent) => {
+      if (!matches(event) || !outside(event)) return;
+      if (!(event.buttons & 1)) finishPiece(st, st.lastPx, st.lastPy);
+      else if (st.moved || pastSlop(st, event.clientX, event.clientY))
+        movePiece(st, event.clientX, event.clientY, svg);
+    };
+    const up = (event: globalThis.PointerEvent) => {
+      if (matches(event) && outside(event)) finishPiece(st, event.clientX, event.clientY);
+    };
+    const cancel = (event: globalThis.PointerEvent) => {
+      if (matches(event) && outside(event)) end();
+    };
+    const blur = () => {
+      if (gesture.current === st) finishPiece(st, st.lastPx, st.lastPy);
+    };
+    doc.addEventListener('pointermove', move, true);
+    doc.addEventListener('pointerup', up, true);
+    doc.addEventListener('pointercancel', cancel, true);
+    doc.defaultView?.addEventListener('blur', blur);
+    return () => {
+      doc.removeEventListener('pointermove', move, true);
+      doc.removeEventListener('pointerup', up, true);
+      doc.removeEventListener('pointercancel', cancel, true);
+      doc.defaultView?.removeEventListener('blur', blur);
+    };
+  }
+
   const unit = resolveSheetViewportUnit(box.w, viewportSize?.width ?? FALLBACK_VIEWPORT_WIDTH_PX);
   const selectsRegion = tool === 'lasso' || tool === 'marquee';
   const cursor =
@@ -295,108 +450,129 @@ export function SheetViewport({
       data-sheet-viewport-unit={unit}
       fontFamily='monospace'
       className={cn('block h-full w-full touch-none select-none bg-bgColor', cursor, className)}
+      onContextMenu={(event) => {
+        if (tool !== 'direct' || !event.ctrlKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       onPointerDown={(e) => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 || gesture.current) return;
         const key = (e.target as Element).closest?.('[data-key]')?.getAttribute('data-key') ?? '';
-        if (selectsRegion) {
-          const p = toMm(e.clientX, e.clientY, box);
-          if (p) setLasso([p]);
+        const direct = tool === 'direct';
+        const modified = direct && hasSheetSelectionModifier(e);
+        const region = selectsRegion || (modified && !key);
+        const origin =
+          region || tool === 'box' ? toMm(e.clientX, e.clientY, box) ?? undefined : undefined;
+        // A pointer selection is painted on the pattern, without focusing its SVG bounding box.
+        if (direct && key) {
+          e.preventDefault();
+          const focused = e.currentTarget.ownerDocument.activeElement;
+          if (focused instanceof HTMLElement || focused instanceof SVGElement) focused.blur();
         }
-        if (tool === 'box') boxStart.current = toMm(e.clientX, e.clientY, box);
-        gesture.current = {
+        const st: Gesture = {
+          pointerId: e.pointerId,
           px: e.clientX,
           py: e.clientY,
           box,
           key,
+          pressedTarget: e.target,
+          directPiece: direct && !!key && !region,
           moved: false,
-          shiftKey: e.shiftKey,
+          modifiers: { shiftKey: e.shiftKey, toggle: modified },
+          region,
+          origin,
+          drawRegion: origin ? [origin] : [],
           lastPx: e.clientX,
           lastPy: e.clientY,
+          scale: metricsOf(box)?.scale,
         };
+        gesture.current = st;
+        if (st.directPiece) st.stopTracking = trackPieceOutsideViewport(st, e.currentTarget);
         e.currentTarget.setPointerCapture(e.pointerId);
       }}
       onPointerMove={(e) => {
         const st = gesture.current;
-        if (!st) return;
+        if (st?.pointerId !== e.pointerId) return;
         const dx = e.clientX - st.px;
         const dy = e.clientY - st.py;
-        if (selectsRegion) {
-          const p = toMm(e.clientX, e.clientY, st.box);
-          if (tool === 'marquee') {
-            if (!st.moved && Math.abs(dx) + Math.abs(dy) < DRAG_SLOP) return;
-            const origin = lassoRef.current?.[0];
-            if (origin && p)
-              setLasso([origin, { x: p.x, y: origin.y }, p, { x: origin.x, y: p.y }]);
-          } else if (p) setLasso([...(lassoRef.current ?? []), p]);
-          st.moved = true;
-          return;
-        }
         if (tool === 'box') {
+          const point = toMm(e.clientX, e.clientY, st.box);
+          if (st.origin && point && (st.moved || dx || dy)) {
+            st.moved = true;
+            reportBox(st.origin, point, false);
+          }
+          return;
+        }
+        if (st.directPiece && !(e.buttons & 1)) {
+          finishPiece(st, st.lastPx, st.lastPy);
+          return;
+        }
+        if (!st.moved && !pastSlop(st, e.clientX, e.clientY)) return;
+        if (st.region) {
           const p = toMm(e.clientX, e.clientY, st.box);
-          if (p) boxTo(p, false);
+          if (!p) return;
+          if (tool !== 'lasso' && st.origin) st.drawRegion = boxSelection(st.origin, p);
+          else st.drawRegion.push(p);
+          paintSelection(st.drawRegion);
           st.moved = true;
           return;
         }
-        if (tool === 'move') {
-          if (!st.key) return;
-          if (!st.moved) {
-            if (Math.abs(dx) + Math.abs(dy) < DRAG_SLOP) return;
-            st.moved = true;
-          }
-          const m = metricsOf(st.box);
-          if (!m) return;
-          const moveDx = e.clientX - st.lastPx;
-          const moveDy = e.clientY - st.lastPy;
-          st.lastPx = e.clientX;
-          st.lastPy = e.clientY;
-          onMove?.(
-            st.key,
-            { x: moveDx / m.scale, y: -moveDy / m.scale },
-            { shiftKey: st.shiftKey },
-          );
+        if (tool === 'move' || st.directPiece) {
+          movePiece(st, e.clientX, e.clientY, e.currentTarget);
           return;
         }
         if (!st.moved) {
-          if (Math.abs(dx) + Math.abs(dy) < DRAG_SLOP) return;
           st.moved = true;
           st.key = '';
           setPanning(true);
         }
-        const m = metricsOf(st.box);
-        if (!m) return;
-        setView({ ...st.box, x: st.box.x - dx / m.scale, y: st.box.y - dy / m.scale });
+        if (st.scale)
+          setView({ ...st.box, x: st.box.x - dx / st.scale, y: st.box.y - dy / st.scale });
       }}
       onPointerUp={(e) => {
         const st = gesture.current;
-        if (selectsRegion) {
-          const done = lassoRef.current;
-          if (done && done.length >= 3)
-            onLasso?.(done, { shiftKey: gesture.current?.shiftKey ?? false });
-          else
-            onPick?.(gesture.current?.key ?? '', {
-              shiftKey: gesture.current?.shiftKey ?? false,
-              pointMm: done?.[0],
-            });
-          setLasso(null);
-        } else if (tool === 'box') {
-          const p = toMm(e.clientX, e.clientY, st?.box ?? box);
-          if (p && st?.moved) boxTo(p, true);
-          boxStart.current = null;
-        } else if (st && !st.moved) {
-          if (st.key && onPick) onPick(st.key, { shiftKey: st.shiftKey });
-          else if (tool === 'point') {
-            const p = toMm(e.clientX, e.clientY, st.box);
-            if (p) onPoint?.(p);
-          } else if (!st.key) onPick?.('', { shiftKey: st.shiftKey });
+        if (st?.pointerId !== e.pointerId) return;
+        const endPoint = toMm(e.clientX, e.clientY, st.box) ?? undefined;
+        const releasePastSlop = pastSlop(st, e.clientX, e.clientY);
+        if (tool === 'box') {
+          end();
+          if (st.origin && endPoint && (st.moved || releasePastSlop))
+            reportBox(st.origin, endPoint, true);
+          return;
+        }
+        if (
+          !st.region &&
+          st.key &&
+          (st.directPiece || tool === 'move') &&
+          st.scale &&
+          (st.moved || releasePastSlop)
+        ) {
+          finishPiece(st, e.clientX, e.clientY);
+          return;
         }
         end();
+        if (st.region && (st.moved || (tool !== 'lasso' && releasePastSlop))) {
+          const points =
+            tool !== 'lasso' && st.origin && endPoint
+              ? boxSelection(st.origin, endPoint)
+              : st.drawRegion;
+          if (points.length >= 3) onLasso?.(points, st.modifiers);
+        } else if (!st.moved) {
+          if (!st.key && tool === 'point') {
+            if (endPoint) onPoint?.(endPoint);
+          } else onPick?.(st.key, { ...st.modifiers, pointMm: endPoint }, e, st.pressedTarget);
+        }
       }}
-      onPointerCancel={() => {
-        setLasso(null);
-        boxStart.current = null;
-        end();
+      onPointerCancel={(e) => {
+        if (gesture.current?.pointerId === e.pointerId) end();
       }}
-      onDoubleClick={() => setView(null)}
+      onLostPointerCapture={(e) => {
+        const st = gesture.current;
+        if (e.target !== e.currentTarget || st?.pointerId !== e.pointerId) return;
+        // A piece keeps tracking through the document until release or cancellation.
+        if (!st.directPiece) end();
+      }}
+      onDoubleClick={tool === 'direct' ? undefined : () => setView(null)}
     >
       <rect
         data-sheet-viewport-hit-surface=''
@@ -406,19 +582,19 @@ export function SheetViewport({
         height={box.h}
         fill='var(--color-bgColor)'
       />
-      {children({ box, unit })}
-      {lasso && lasso.length > 1 && (
-        <polygon
-          points={ptsAttr(lasso)}
-          fill={SHEET_INK.blue}
-          fillOpacity={0.06}
-          stroke={SHEET_INK.blue}
-          strokeWidth={1.2}
-          strokeDasharray={`${unit * 6} ${unit * 4}`}
-          vectorEffect='non-scaling-stroke'
-          pointerEvents='none'
-        />
-      )}
+      {children({ box, unit, zoom: fit.w / box.w })}
+      <polygon
+        ref={selectionPolygon}
+        data-sheet-selection-preview=''
+        visibility='hidden'
+        fill={SHEET_INK.blue}
+        fillOpacity={0.06}
+        stroke={SHEET_INK.blue}
+        strokeWidth={1.2}
+        strokeDasharray='6 4'
+        vectorEffect='non-scaling-stroke'
+        pointerEvents='none'
+      />
     </svg>
   );
 }
