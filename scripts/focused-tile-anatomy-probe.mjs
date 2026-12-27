@@ -174,8 +174,8 @@ const check = (name, ok, detail = '') => {
 };
 
 const browser = await chromium.launch();
-try {
-  const ctx = await browser.newContext({ viewport: { width: 1000, height: 900 } });
+async function openBoard(hasTouch) {
+  const ctx = await browser.newContext({ hasTouch, viewport: { width: 1000, height: 900 } });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => check('page error', false, e.message));
   await ctx.route('http://probe.local/**', (route) =>
@@ -186,6 +186,28 @@ try {
   await page.addScriptTag({ content: bundle });
   await page.waitForSelector('[data-probe="board"] [data-rail-view="11"]');
   await page.waitForTimeout(300);
+  return { ctx, page };
+}
+
+async function checkCorners(page, selector, target) {
+  const result = await page.$eval(
+    selector,
+    (el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      const hits = [1, width - 2].every((dx) =>
+        [1, height - 2].every((dy) => el.contains(document.elementFromPoint(x + dx, y + dy))),
+      );
+      return { width, height, hits, radius: getComputedStyle(el).borderRadius };
+    },
+  );
+  check(
+    `Remove picture owns all four corners at ${target}px`,
+    result.width === target && result.height === target && result.hits && result.radius === '0px',
+    JSON.stringify(result),
+  );
+}
+try {
+  const { ctx, page } = await openBoard(false);
   const state = () => page.$eval('#state', (el) => JSON.parse(el.textContent));
 
   const T = '[data-probe="board"] [data-rail-view="11"]';
@@ -339,7 +361,13 @@ try {
     JSON.stringify(ev) === '["pick:pick:11"]',
     JSON.stringify(ev),
   );
+  await page.hover(T);
+  await page.waitForTimeout(250);
+  await checkCorners(page, SEL.remove, 32);
   await ctx.close();
+  const touch = await openBoard(true);
+  await checkCorners(touch.page, SEL.remove, 44);
+  await touch.ctx.close();
 } finally {
   await browser.close();
 }
