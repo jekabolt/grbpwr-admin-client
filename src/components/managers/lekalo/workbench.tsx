@@ -1,3 +1,4 @@
+import { useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import { wsLocal } from 'lib/workspace/storage';
 import {
   FinishNumberSetting,
@@ -78,6 +79,7 @@ import {
   usePatternImportDxfPhaseECadMannequinPoseSessionV1,
 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-mannequin-model-picker-v1';
 import { CAD_WORKBENCH_SEAM_SIDE_COLORS } from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-seam-colors-v1';
+import { WorkbenchRulerUnits } from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/workbench-layout-menu';
 import type { PatternImportDxfPhaseECadWorkbenchViewModeV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-split-shell-v1';
 import { CadWorkbenchStudioRailsV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-studio-rails-v1';
 import type {
@@ -2708,6 +2710,8 @@ function ShirtWorkbench({
     source: 'precision',
     focusPending: false,
   });
+  const compactCommands = useMediaQuery('(width < 60rem), (height < 30rem)');
+  const titleInFile = useMediaQuery('(width < 30rem)');
   const [narrowViewport, setNarrowViewport] = useState(
     () => matchMedia('(max-width: 639px)').matches,
   );
@@ -14792,10 +14796,55 @@ function ShirtWorkbench({
     </Button>
   );
 
-  // Keep the tool strip out of the pattern on narrow sheets. Popovers render
-  // in a portal, so scrolling the strip does not clip the open tool.
+  // The display menu stays reachable while the tools scroll on narrow sheets.
   const toolsClass =
-    'pointer-events-auto flex max-w-full flex-wrap gap-1 border border-borderColor bg-bgColor p-1 @max-[42rem]:flex-nowrap @max-[42rem]:overflow-x-auto @max-[42rem]:overscroll-x-contain @max-[42rem]:[&>*]:shrink-0';
+    'flex min-w-0 flex-wrap gap-1 @max-[56rem]:flex-nowrap @max-[56rem]:overflow-x-auto @max-[56rem]:overscroll-x-contain @max-[56rem]:[&>*]:shrink-0';
+  const displayMenu = (
+    <ShirtCanvasToolMenu
+      label={finishing ? 'View options' : 'Show'}
+      icon={<CanvasDisplayIcon />}
+      active={false}
+      disabled={!finishing && toolUnavailable}
+      open={displayMenuOpen}
+      onOpenChange={setDisplayMenuOpen}
+      width='w-56'
+    >
+      {finishing ? (
+        <FinishViewMenu
+          display={display}
+          view={finishView}
+          unit={canvasUnits}
+          checkingLengths={seamLengthCheckOpen}
+          onDisplay={changeCanvasDisplay}
+          onView={setFinishView}
+          onUnit={setCanvasUnits}
+          fittingSeamPairs={
+            viewMode === 'desktop-only'
+              ? undefined
+              : {
+                  visible: showAllSeams,
+                  onChange: (visible) => setSeamMode(visible ? 'all' : 'none'),
+                }
+          }
+        />
+      ) : (
+        <div className='grid gap-3'>
+          <div><WorkbenchRulerUnits unit={canvasUnits} setUnit={setCanvasUnits} /></div>
+          <CanvasDisplayMenu
+            value={display}
+            onChange={changeCanvasDisplay}
+            checkingLengths={seamLengthCheckOpen || gradeLengthsOpen}
+            zoomForDetails={narrowViewport}
+            seamPairs={{
+              visible: showAllSeams,
+              onChange: (visible) => setSeamMode(visible ? 'all' : 'none'),
+            }}
+          />
+          <CanvasAnnotationSwitches value={display} onChange={changeCanvasDisplay} />
+        </div>
+      )}
+    </ShirtCanvasToolMenu>
+  );
   const sheetMarks = createSheetPomLayout(
     pieceRows.map((piece) => ({
       pieceId: piece.identity.pieceId,
@@ -14806,11 +14855,10 @@ function ShirtWorkbench({
   );
   const patternTools = (
     <div
+      key='pattern'
       className={`${toolsClass} ${
         allowanceOpen ? '@max-[40rem]:[&>*:not([data-allowance-launcher])]:hidden' : ''
       }`}
-      role='toolbar'
-      aria-label='Canvas tools'
     >
       <ShirtCanvasTool
         label='Edit'
@@ -15866,29 +15914,6 @@ function ShirtWorkbench({
         disabled={toolUnavailable}
         onClick={() => setFinishLibrary('Waistbands')}
       />
-      <ShirtCanvasToolMenu
-        label='Show'
-        icon={<CanvasDisplayIcon />}
-        active={false}
-        disabled={toolUnavailable}
-        open={displayMenuOpen}
-        onOpenChange={setDisplayMenuOpen}
-        width='w-56'
-      >
-        <div className='grid gap-3'>
-          <CanvasDisplayMenu
-            value={display}
-            onChange={changeCanvasDisplay}
-            checkingLengths={seamLengthCheckOpen || gradeLengthsOpen}
-            zoomForDetails={narrowViewport}
-            seamPairs={{
-              visible: showAllSeams,
-              onChange: (visible) => setSeamMode(visible ? 'all' : 'none'),
-            }}
-          />
-          <CanvasAnnotationSwitches value={display} onChange={changeCanvasDisplay} />
-        </div>
-      </ShirtCanvasToolMenu>
     </div>
   );
 
@@ -15926,10 +15951,9 @@ function ShirtWorkbench({
     boning: 'Draw the channel. Press Enter to finish.',
   }[reinforcementMode];
 
-  const canvasTools = finishing ? (
+  const finishingTools = (
     <div
-      role='toolbar'
-      aria-label='Finishing tools'
+      key='finishing'
       className={toolsClass + ' items-center'}
     >
       <ShirtCanvasTool
@@ -16243,33 +16267,6 @@ function ShirtWorkbench({
           )
         }
       />
-      <ShirtCanvasToolMenu
-        label='View options'
-        icon={<CanvasDisplayIcon />}
-        active={false}
-        disabled={false}
-        open={displayMenuOpen}
-        onOpenChange={setDisplayMenuOpen}
-        width='w-56'
-      >
-        <FinishViewMenu
-          display={display}
-          view={finishView}
-          unit={canvasUnits}
-          checkingLengths={seamLengthCheckOpen}
-          onDisplay={changeCanvasDisplay}
-          onView={setFinishView}
-          onUnit={setCanvasUnits}
-          fittingSeamPairs={
-            viewMode === 'desktop-only'
-              ? undefined
-              : {
-                  visible: showAllSeams,
-                  onChange: (visible) => setSeamMode(visible ? 'all' : 'none'),
-                }
-          }
-        />
-      </ShirtCanvasToolMenu>
       <ShirtCanvasTool
         label='Fit'
         icon={FitPatternIcon}
@@ -16320,8 +16317,16 @@ function ShirtWorkbench({
         <FinishColourKey />
       </ShirtCanvasToolMenu>
     </div>
-  ) : gradeLengthsOpen ? null : (
-    patternTools
+  );
+  const canvasTools = (finishing || !gradeLengthsOpen) && (
+    <div
+      role='toolbar'
+      aria-label={finishing ? 'Finishing tools' : 'Canvas tools'}
+      className='ui-command-strip pointer-events-auto flex max-w-full items-start gap-1 border border-borderColor bg-bgColor p-1'
+    >
+      {finishing ? finishingTools : patternTools}
+      {displayMenu}
+    </div>
   );
 
   function withCanvasTools(editor: ReactNode) {
@@ -16594,6 +16599,122 @@ function ShirtWorkbench({
         Focus 3D
       </Button>
     </div>
+  );
+
+  const stageMenu = (
+    <ShirtStageSettingsMenu
+      settings={stageSettings}
+      update={(change) => setStageSettings((value) => ({ ...value, ...change }))}
+      showStage={showStage}
+      onShowStage={setShowStage}
+      annotationControls={
+        viewMode === 'mannequin-only' && (
+          <CanvasAnnotationSwitches
+            value={display}
+            onChange={changeCanvasDisplay}
+            only3D
+          />
+        )
+      }
+    />
+  );
+  const documentTitle = techCardEntry ? (
+    <Button
+      type='button'
+      size='xs'
+      variant='underline'
+      className='min-w-0 max-w-full truncate'
+      title={`${techCardEntry.cardName} · ${techCardEntry.slotLabel}`}
+      onClick={() =>
+        navigate(
+          `${ROUTES.singleTechCard.replace(':id', String(techCardEntry.techCardId))}?tab=patterns`,
+        )
+      }
+    >
+      {techCardEntry.cardName} · {techCardEntry.slotLabel}
+    </Button>
+  ) : (
+    <Text component='h1' size='control' className='min-w-0 truncate font-bold'>
+      {designName} · {fixture.projection.sizeToken}
+    </Text>
+  );
+  const documentStatus = (
+    <>
+      {serverState === 'saved' && (
+        <Text component='span' size='micro' variant='label'>
+          saved
+        </Text>
+      )}
+      {serverState === 'saving' && (
+        <Text component='span' size='micro' variant='label'>
+          saving
+        </Text>
+      )}
+      {serverState === 'conflict' && remoteProject?.id && (
+        <Button
+          type='button'
+          size='xs'
+          variant='underline'
+          onClick={() => void openRemoteProject(remoteProject.id!)}
+        >
+          reload
+        </Button>
+      )}
+      {compareRunners && (
+        <div className='w-32 shrink-0'>
+          <Select
+            size='sm'
+            name='solver'
+            placeholder='Fitting engine'
+            value={engine}
+            className='w-32'
+            items={fittingEngineItems}
+            onValueChange={selectFittingEngine}
+            disabled={running}
+          />
+        </div>
+      )}
+      {techCardEntry && doneRefusal && (
+        <Text component='span' role='alert' size='micro' variant='errorLabel'>
+          {doneRefusal}
+        </Text>
+      )}
+      {techCardEntry && (
+        <Button
+          type='button'
+          size='xs'
+          variant='main'
+          loading={serverState === 'saving'}
+          disabled={importing || running}
+          onClick={() => void finishTechCardPattern()}
+        >
+          done
+        </Button>
+      )}
+    </>
+  );
+  const exportMenu = (
+    <ShirtExportMenu
+      inFileMenu={compactCommands}
+      fixture={fixture}
+      source={source}
+      project={project}
+      acceptedCloth={fittedGarmentView}
+      flatStitches={flatStitches}
+      flatFitting={running ? undefined : acceptedCloth}
+      fittingRunning={running}
+      hasSewing={hasSewing}
+      onInspect={inspectExportIssue}
+      captureImage={
+        body && viewMode !== 'desktop-only'
+          ? async (request) => {
+              if (!captureRef.current)
+                throw new Error('Wait for the 3D workspace to load.');
+              return captureRef.current(request);
+            }
+          : undefined
+      }
+    />
   );
 
   return (
@@ -17839,30 +17960,50 @@ function ShirtWorkbench({
           />
         }
         workspaceHeader={{
+          compact: compactCommands,
+          mode: finishing ? 'Finish' : 'Pattern',
+          modes: (
+            <div
+              role='group'
+              aria-label='Editing workspace'
+              className={'flex shrink-0 gap-1' + touchPanel}
+            >
+              <Button
+                type='button'
+                size='xs'
+                variant={!finishing ? 'main' : 'secondary'}
+                aria-pressed={!finishing}
+                disabled={toolUnavailable}
+                aria-label='Pattern Making'
+                onClick={() => setWorkspace(false)}
+              >
+                Pattern Making
+              </Button>
+              <Button
+                type='button'
+                size='xs'
+                variant={finishing ? 'main' : 'secondary'}
+                aria-pressed={finishing}
+                disabled={toolUnavailable}
+                aria-label='Finishing'
+                onClick={() => setWorkspace(true)}
+              >
+                Finishing
+              </Button>
+            </div>
+          ),
           left: (
             <>
-              {techCardEntry ? (
-                <Button
-                  type='button'
-                  size='xs'
-                  variant='underline'
-                  className='min-w-0 max-w-full truncate'
-                  title={`${techCardEntry.cardName} · ${techCardEntry.slotLabel}`}
-                  onClick={() =>
-                    navigate(
-                      `${ROUTES.singleTechCard.replace(':id', String(techCardEntry.techCardId))}?tab=patterns`,
-                    )
-                  }
-                >
-                  {techCardEntry.cardName} · {techCardEntry.slotLabel}
-                </Button>
-              ) : (
-                <Text component='h1' size='control' className='min-w-0 truncate font-bold'>
-                  {designName} · {fixture.projection.sizeToken}
-                </Text>
-              )}
+              {!titleInFile && documentTitle}
               <CadWorkbenchFittingActionsV1
                 part='file'
+                fileAction={compactCommands && (
+                  <>
+                    {titleInFile && documentTitle}
+                    {documentStatus}
+                    {exportMenu}
+                  </>
+                )}
                 file={[
                   {
                     label: 'save',
@@ -17950,32 +18091,6 @@ function ShirtWorkbench({
                   { label: 'Keyboard shortcuts', run: () => setShowShortcuts(true) },
                 ]}
               />
-              <div
-                role='group'
-                aria-label='Editing workspace'
-                className={'col-span-full row-start-2 flex shrink-0 gap-1 @max-[42rem]/studio:[&>button]:flex-1' + touchPanel}
-              >
-                <Button
-                  type='button'
-                  size='xs'
-                  variant={!finishing ? 'main' : 'secondary'}
-                  aria-pressed={!finishing}
-                  disabled={toolUnavailable}
-                  onClick={() => setWorkspace(false)}
-                >
-                  Pattern Making
-                </Button>
-                <Button
-                  type='button'
-                  size='xs'
-                  variant={finishing ? 'main' : 'secondary'}
-                  aria-pressed={finishing}
-                  disabled={toolUnavailable}
-                  onClick={() => setWorkspace(true)}
-                >
-                  Finishing
-                </Button>
-              </div>
             </>
           ),
           center: (
@@ -17988,77 +18103,8 @@ function ShirtWorkbench({
           ),
           right: (
             <>
-              {serverState === 'saved' && (
-                <Text component='span' size='micro' variant='label'>
-                  saved
-                </Text>
-              )}
-              {serverState === 'saving' && (
-                <Text component='span' size='micro' variant='label'>
-                  saving
-                </Text>
-              )}
-              {serverState === 'conflict' && remoteProject?.id && (
-                <Button
-                  type='button'
-                  size='xs'
-                  variant='underline'
-                  onClick={() => void openRemoteProject(remoteProject.id!)}
-                >
-                  reload
-                </Button>
-              )}
-              {compareRunners && (
-                <div className='w-32 shrink-0'>
-                  <Select
-                    size='sm'
-                    name='solver'
-                    placeholder='Fitting engine'
-                    value={engine}
-                    className='w-32'
-                    items={fittingEngineItems}
-                    onValueChange={selectFittingEngine}
-                    disabled={running}
-                  />
-                </div>
-              )}
-              {techCardEntry && doneRefusal && (
-                <Text component='span' role='alert' size='micro' variant='errorLabel'>
-                  {doneRefusal}
-                </Text>
-              )}
-              {techCardEntry && (
-                <Button
-                  type='button'
-                  size='xs'
-                  variant='main'
-                  loading={serverState === 'saving'}
-                  disabled={importing || running}
-                  onClick={() => void finishTechCardPattern()}
-                >
-                  done
-                </Button>
-              )}
-              <ShirtExportMenu
-                fixture={fixture}
-                source={source}
-                project={project}
-                acceptedCloth={fittedGarmentView}
-                flatStitches={flatStitches}
-                flatFitting={running ? undefined : acceptedCloth}
-                fittingRunning={running}
-                hasSewing={hasSewing}
-                onInspect={inspectExportIssue}
-                captureImage={
-                  body && viewMode !== 'desktop-only'
-                    ? async (request) => {
-                        if (!captureRef.current)
-                          throw new Error('Wait for the 3D workspace to load.');
-                        return captureRef.current(request);
-                      }
-                    : undefined
-                }
-              />
+              {documentStatus}
+              {exportMenu}
             </>
           ),
         }}
@@ -18796,6 +18842,8 @@ function ShirtWorkbench({
         shellProps={{
           viewMode,
           measurementUnit: canvasUnits,
+          onMeasurementUnitChange: setCanvasUnits,
+          rulerInCanvasTools: true,
           onViewModeChange: (mode) => {
             if (mode === 'desktop-only' && insideAssembly) setInsideAssembly(undefined);
             if (mode === 'mannequin-only') setSeamWalk(undefined);
@@ -19037,6 +19085,7 @@ function ShirtWorkbench({
                   />
                 }
               />
+              {compactCommands && viewMode !== 'desktop-only' && stageMenu}
             </>
           ),
           desktop: markMode ? (
@@ -19699,7 +19748,7 @@ function ShirtWorkbench({
                   <div
                     data-lekalo-canvas-tools=''
                     className={
-                      'pointer-events-none absolute top-12 left-9 right-2 z-20 flex' + touchPanel +
+                      'pointer-events-none absolute top-2 inset-x-2 z-20 flex' + touchPanel +
                       (!compactTruing && curveTruingPanel ? ' bottom-[var(--cad-dock,3rem)]' : '')
                     }
                   >
@@ -22926,23 +22975,7 @@ function ShirtWorkbench({
                                       : undefined
                     }
                     statusError={error && !(assemblyShown && playFailure)}
-                    settings={
-                      <ShirtStageSettingsMenu
-                        settings={stageSettings}
-                        update={(change) => setStageSettings((value) => ({ ...value, ...change }))}
-                        showStage={showStage}
-                        onShowStage={setShowStage}
-                        annotationControls={
-                          viewMode === 'mannequin-only' && (
-                            <CanvasAnnotationSwitches
-                              value={display}
-                              onChange={changeCanvasDisplay}
-                              only3D
-                            />
-                          )
-                        }
-                      />
-                    }
+                    settings={compactCommands ? undefined : stageMenu}
                   >
                     <Button
                       size='xs'

@@ -14,7 +14,7 @@ import {
 } from 'react';
 import type { KeyboardEventHandler } from 'react';
 import { createPortal } from 'react-dom';
-import { Button, Text } from 'ui';
+import { Button, ChevronDownIcon, GenericPopover, Text } from 'ui';
 import { WorkbenchLayoutControl, WorkbenchLayoutMenu } from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/workbench-layout-menu';
 
 import type { PatternImportDxfPhaseEMeasurementUnitV1 } from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/measurement-units-v1';
@@ -307,6 +307,8 @@ export type PatternImportDxfPhaseECadWorkbenchSplitShellPropsV1 = Readonly<{
   fittingTools?: ReactNode;
   workspaceControlsAtBottom?: boolean;
   fixedWorkspaceControls?: boolean;
+  rulerInCanvasTools?: boolean;
+  viewSlot?: HTMLDivElement | null;
   keepMannequinMounted?: boolean;
   workspaceOverlay?: ReactNode;
   dockWorkspaceOverlay?: boolean;
@@ -364,6 +366,8 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
   fittingTools,
   workspaceControlsAtBottom = false,
   fixedWorkspaceControls = false,
+  rulerInCanvasTools = false,
+  viewSlot,
   keepMannequinMounted = false,
   workspaceOverlay,
   dockWorkspaceOverlay = false,
@@ -643,10 +647,19 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
 
   // The dock can wrap at narrow widths. Leave one gap above its actual top edge.
   const viewDockRef = useRef<HTMLDivElement>(null);
+  const [viewOpen, setViewOpen] = useState(false);
+  useLayoutEffect(() => {
+    setViewOpen(false);
+  }, [viewSlot, fullscreenOverlay, dockedPanel]);
   useLayoutEffect(() => {
     const dock = viewDockRef.current;
     const shell = shellRef.current;
-    if (!dock || !shell) return;
+    if (!shell) return;
+    if (viewSlot) {
+      shell.style.setProperty('--cad-dock', '8px');
+      return () => { shell.style.removeProperty('--cad-dock'); };
+    }
+    if (!dock) return;
     const measure = () => {
       const bottom = parseFloat(getComputedStyle(dock).bottom) || 0;
       shell.style.setProperty('--cad-dock', `${Math.ceil(dock.getBoundingClientRect().height + bottom * 2)}px`);
@@ -658,7 +671,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
       observer.disconnect();
       shell.style.removeProperty('--cad-dock');
     };
-  }, [compactFittingLayout, workspaceControlsAtBottom, fixedWorkspaceControls]);
+  }, [compactFittingLayout, workspaceControlsAtBottom, fixedWorkspaceControls, viewSlot]);
 
   // The size/colour selector and the view switches must reserve space together
   // when the selector cannot sit to the left of the centred dock.
@@ -672,10 +685,10 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
     <div
       role='group'
       aria-label='Workspace view'
-      className='flex flex-wrap items-stretch justify-center gap-1'
+      className={viewSlot ? 'grid gap-1' : 'flex flex-wrap items-stretch justify-center gap-1'}
     >
-      <div className={viewRow}>
-        {FITTING_VIEWS.map(({ mode, label, title }) => (
+      <div className={viewSlot ? 'grid auto-cols-fr grid-flow-col gap-1' : viewRow}>
+        {FITTING_VIEWS.filter(({ mode }) => mode !== 'split' || canSplit || !viewSlot).map(({ mode, label, title }) => (
           <WorkbenchLayoutControl
             key={mode}
             editingLocked={editingLocked}
@@ -685,7 +698,10 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
             aria-label={workspaceControlsAtBottom ? label : undefined}
             disabled={mode === 'split' && !canSplit}
             title={mode === 'split' && !canSplit ? 'Both views need a wider workspace' : title}
-            onClick={() => setViewMode(mode)}
+            onClick={() => {
+              setViewOpen(false);
+              setViewMode(mode);
+            }}
           >
             {workspaceControlsAtBottom && mode === 'desktop-only'
               ? '2D'
@@ -695,7 +711,9 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
           </WorkbenchLayoutControl>
         ))}
       </div>
-      {workspaceViewAction && <div className={viewRow}>{workspaceViewAction}</div>}
+      {workspaceViewAction && (
+        <div className={viewSlot ? 'grid grid-cols-2 gap-1' : viewRow}>{workspaceViewAction}</div>
+      )}
     </div>
   );
 
@@ -806,7 +824,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
               ))}
             </div>
           ) : null}
-          {(!compactFittingLayout || desktopVisible || operationsPanel) && (
+          {(!compactFittingLayout || (desktopVisible && !rulerInCanvasTools) || operationsPanel) && (
             <WorkbenchLayoutMenu
               editingLocked={editingLocked}
               view={viewMode}
@@ -1112,7 +1130,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
               {workspaceOverlay}
             </div>
           )}
-          {workspaceStartAction && !stackStartAction && (
+          {workspaceStartAction && !stackStartAction && !viewSlot && (
             <div className={dockedPanel
               ? 'absolute bottom-[calc(42%+0.5rem)] left-2 z-20 @min-[63rem]:bottom-2'
               : 'absolute bottom-32 left-2 z-20 md:bottom-2'}>{workspaceStartAction}</div>
@@ -1129,7 +1147,32 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
           )}
         </div>
       </section>
-      {compactFittingLayout && workspaceControlsAtBottom && fixedWorkspaceControls && createPortal(
+      {viewSlot ? createPortal(
+        <GenericPopover
+          noTail
+          open={viewOpen}
+          onOpenChange={setViewOpen}
+          triggerProps={{ asChild: true }}
+          contentProps={{ 'aria-label': 'View and size', align: 'center', sideOffset: 4 }}
+          openElement={
+            <Button
+              size='xs'
+              variant={viewOpen || workspaceOverlay ? 'main' : 'secondary'}
+              className='flex items-center justify-center gap-1'
+              aria-label='View and size'
+            >
+              {workspaceOverlay ? 'Pack' : split ? 'Both' : desktopVisible ? '2D' : '3D'}
+              <ChevronDownIcon aria-hidden className='size-3' />
+            </Button>
+          }
+        >
+          <div className='grid gap-1 [&_button]:min-h-11 [&_button]:min-w-0'>
+            {workspaceViewControls}
+            {workspaceStartAction}
+          </div>
+        </GenericPopover>,
+        viewSlot,
+      ) : compactFittingLayout && workspaceControlsAtBottom && fixedWorkspaceControls && createPortal(
         <div ref={viewDockRef} data-fixed-workspace-controls=''
           className='fixed bottom-2 left-1/2 z-40 w-max max-w-[calc(100%-1rem)] -translate-x-1/2 border border-borderColor bg-bgColor p-1'>
           {stackStartAction && workspaceStartAction && (

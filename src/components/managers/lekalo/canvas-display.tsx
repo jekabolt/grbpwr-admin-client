@@ -1,6 +1,11 @@
 import { wsLocal } from 'lib/workspace/storage';
 import { useEffect, useState } from 'react';
-import { Button, ToggleSwitch } from 'ui';
+import { ToggleSwitch } from 'ui';
+import { WorkbenchRulerUnits } from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/workbench-layout-menu';
+import {
+  patternImportDxfPhaseEMillimetresPerUnitV1 as millimetresPerUnit,
+  type PatternImportDxfPhaseEMeasurementUnitV1 as CanvasUnits,
+} from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/measurement-units-v1';
 import { foldDartOutline } from './dart-fold';
 import { signedArea } from 'lib/pattern-import/write/geom';
 import { ptsAttr } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
@@ -16,7 +21,7 @@ const initialCanvasDisplay = {
 export type CanvasDisplay = typeof initialCanvasDisplay;
 const initialFinishView = { stitches: true, allowances: true, seamPairs: true, seamNumbers: true };
 export type FinishView = typeof initialFinishView;
-export type CanvasUnits = 'cm' | 'in';
+export type { CanvasUnits };
 
 type CanvasViewOptions = {
   display: CanvasDisplay;
@@ -48,7 +53,7 @@ function readCanvasViewOptions(): CanvasViewOptions {
     return {
       display: restoreToggles(initialCanvasDisplay, saved?.display),
       finishView: restoreToggles(initialFinishView, saved?.finishView),
-      unit: saved?.unit === 'in' ? 'in' : 'cm',
+      unit: saved?.unit === 'in' || saved?.unit === 'mm' ? saved.unit : 'cm',
     };
   } catch {
     return initialViewOptions;
@@ -74,7 +79,7 @@ export function useCanvasViewOptions() {
 }
 
 export const canvasLength = (mm: number, unit: CanvasUnits, digits = 1) =>
-  (mm / (unit === 'cm' ? 10 : 25.4)).toFixed(digits) + ' ' + unit;
+  (mm / millimetresPerUnit(unit)).toFixed(digits) + ' ' + unit;
 const labels: readonly [keyof CanvasDisplay, string][] = [
   ['lengths', 'Show lengths'], ['seams', 'Seam differences'], ['text', 'Show text'],
   ['allowance', 'Show seam allowance'], ['closedDarts', 'Close darts'], ['form', 'Show the form'],
@@ -139,12 +144,7 @@ export function FinishViewMenu({ display, view, unit, onDisplay, onView, onUnit,
   checkingLengths?: boolean;
 }) {
   return <div className='grid gap-3 p-1'>
-    <div role='group' aria-label='Canvas units' className='flex items-center justify-between gap-1'>
-      <span className='mr-auto text-micro text-labelColor'>Canvas units</span>
-      {(['cm', 'in'] as const).map((value) => <Button key={value} type='button' size='xs'
-        variant={unit === value ? 'main' : 'secondary'} aria-pressed={unit === value}
-        onClick={() => onUnit(value)}>{value === 'cm' ? 'cm' : 'inch'}</Button>)}
-    </div>
+    <div><WorkbenchRulerUnits unit={unit} setUnit={onUnit} /></div>
     <CanvasAnnotationSwitches value={display} onChange={onDisplay} />
     <p className='border-t border-hairline pt-2 text-micro font-bold'>Pattern</p>
     <CanvasDisplayMenu value={display} onChange={onDisplay} hideCutContour zoomForDetails />

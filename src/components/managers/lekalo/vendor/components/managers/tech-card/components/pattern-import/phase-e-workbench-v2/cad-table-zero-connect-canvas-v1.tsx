@@ -384,7 +384,11 @@ function patternFitClearance(svg: SVGSVGElement) {
   const toolbar = svg.closest('[data-cad-zero-connect-canvas-v1]')?.parentElement
     ?.querySelector(':scope > [data-lekalo-canvas-tools] [role="toolbar"]');
   const covered = toolbar ? toolbar.getBoundingClientRect().bottom - svg.getBoundingClientRect().top : 0;
-  return { top: Math.max(touch ? 56 : 40, covered + 8), bottom: dock + (touch ? 108 : 72), labelBottom: dock };
+  // In landscape the fixed two-row reserve would move the top of the fitted
+  // pattern under the tools. Limit it to the room left by the visible strip.
+  const top = Math.max(touch ? 56 : 40, covered + 8);
+  const bottom = Math.min(dock + (touch ? 108 : 72), Math.max(dock, svg.clientHeight * 0.4 - top));
+  return { top, bottom, labelBottom: dock };
 }
 
 /** A rendered cloth hit may select only the same exact saved row/size in the open table. */

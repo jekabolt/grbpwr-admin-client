@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ROUTES } from 'constants/routes';
-import { GenericPopover, Button, Text } from 'ui';
+import { GenericPopover, Button, buttonVariants, ChevronDownIcon, Text } from 'ui';
 
 type Action = Readonly<{ label: string; run: () => void; disabled?: boolean }>;
 
@@ -11,8 +11,10 @@ export function CadWorkbenchFittingActionsV1({
   redo,
   children,
   part = 'all',
+  fileAction,
 }: Readonly<{
   part?: 'file' | 'history' | 'all';
+  fileAction?: ReactNode;
   file: readonly Action[];
   undo?: () => void;
   redo?: () => void;
@@ -30,17 +32,22 @@ export function CadWorkbenchFittingActionsV1({
           open={open}
           onOpenChange={setOpen}
           openElement={
-            <Text component='span' size='micro'>
-              File
-            </Text>
+            <>
+              File <ChevronDownIcon aria-hidden className='size-3' />
+            </>
           }
           triggerProps={{
-            className: 'border border-borderColor bg-bgColor px-2 select-none',
+            className: buttonVariants({
+              size: 'xs',
+              variant: open ? 'main' : 'secondary',
+              className: 'flex items-center justify-center gap-1',
+            }),
             'aria-label': 'File actions',
           }}
           noTail
         >
           <div className='flex flex-col items-stretch gap-1'>
+            {fileAction}
             {file.map(({ label, run, disabled }) => (
               <Button
                 key={label}
@@ -63,7 +70,7 @@ export function CadWorkbenchFittingActionsV1({
         <>
           <Button
             size='xs'
-            variant='underline'
+            variant='secondary'
             disabled={!undo}
             onClick={undo}
             title='Undo placement edit'
@@ -72,7 +79,7 @@ export function CadWorkbenchFittingActionsV1({
           </Button>
           <Button
             size='xs'
-            variant='underline'
+            variant='secondary'
             disabled={!redo}
             onClick={redo}
             title='Redo placement edit'

@@ -11,12 +11,25 @@
   flex-direction: column;
 }
 
-/* Give the fitted sheet its own space between the floating layout controls. */
+/* Leave the full sheet height available on short landscape screens. */
+@media (height < 30rem) {
+  [data-lekalo-local-shirt] [role='toolbar'].ui-command-strip > div {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  [data-lekalo-local-shirt] [role='toolbar'].ui-command-strip > div > * {
+    flex-shrink: 0;
+  }
+}
+
+/* Give the fitted sheet its own space below the tools. */
 :is([data-lekalo-finishing-canvas], [data-lekalo-seam-actions-open]) > [data-lekalo-canvas-tools] {
   position: relative;
   inset: auto;
   flex: none;
-  padding: 40px 8px 0 36px;
+  padding: 8px 8px 0;
 }
 
 :is([data-lekalo-finishing-canvas], [data-lekalo-seam-actions-open])
