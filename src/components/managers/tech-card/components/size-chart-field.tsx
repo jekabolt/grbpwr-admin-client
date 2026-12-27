@@ -67,6 +67,7 @@ import {
 import { SizeChartPictureEditor, type SizeChartSketch } from './size-chart-picture';
 import { type TechCardFormData } from './schema';
 import { COMMIT_ORDER, useTechCardStaging } from './useTechCardStaging';
+import { HorizontalPaging } from './horizontal-paging';
 import { usePatternChart } from './use-pattern-chart';
 
 const STAGING_KEY = 'sizeChart';
@@ -188,6 +189,7 @@ export function SizeChartField({
     [techCard?.resolvedTechnicalMedia],
   );
 
+  const [sizeTable, setSizeTable] = useState<HTMLDivElement | null>(null);
   const [cells, setCells] = useState<ChartCellDraft[]>([]);
   const [savedCells, setSavedCells] = useState<ChartCellDraft[]>([]);
   const [points, setPoints] = useState<ChartPointDraft[]>([]);
@@ -1217,156 +1219,320 @@ export function SizeChartField({
     <div className='@container flex min-w-0 flex-col gap-2.5'>
       {header}
       <div
-        className='grid grid-cols-[minmax(0,1fr)_minmax(18.75rem,27.5rem)] items-start gap-gutter @max-[50rem]:grid-cols-1 @max-[50rem]:gap-2'
+        className='grid grid-cols-[minmax(0,1fr)_minmax(18.75rem,min(40%,27.5rem))] items-start gap-gutter @max-[50rem]:grid-cols-1 @max-[50rem]:gap-2'
         onMouseLeave={() => {
           setActivePointId(null);
           setActiveFreeLinePosition(null);
         }}
       >
-        <DataTable className='[&_td]:h-8 [&_td]:align-middle'>
-          <thead>
-            <tr>
-              <th>#</th>
-              <th data-align='left'>point</th>
-              {editing && <th>±</th>}
-              {ordered.map((sizeId) => (
-                <th
-                  key={sizeId}
-                  className={cn(String(sizeId) !== mobileSize && '@max-[50rem]:hidden')}
-                >
-                  <Button
-                    type='button'
-                    variant='underline'
-                    size='xs'
-                    className={cn(
-                      String(sizeId) === mobileSize && 'text-highlightColor no-underline',
-                    )}
-                    onClick={() => setMobileSize(String(sizeId))}
+        <div className='flex min-w-0 flex-col gap-1'>
+          <HorizontalPaging viewport={sizeTable} label='size columns' />
+          <DataTable scrollRef={setSizeTable} className='[&_td]:h-8 [&_td]:align-middle'>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th data-align='left'>point</th>
+                {editing && <th>±</th>}
+                {ordered.map((sizeId) => (
+                  <th
+                    key={sizeId}
+                    className={cn(String(sizeId) !== mobileSize && '@max-[50rem]:hidden')}
                   >
-                    {formatSizeName(sizeById.get(sizeId) ?? `#${sizeId}`)}
-                  </Button>
-                </th>
-              ))}
-              {editing && !pattern.hasPatterns && <th>step</th>}
-              <th data-align='left'>shop</th>
-              {editing && <th aria-label='remove' />}
-            </tr>
-          </thead>
-          <tbody>
-            {points.map((point) => {
-              const name = humanName(measurementById.get(point.measurementNameId) ?? '');
-              const freeLine = freeLineByMeasurementId.get(point.measurementNameId);
-              const review = reviewByPoint.get(point.measurementNameId);
-              const activeRow = activePointId === point.measurementNameId;
-              return (
-                <FragmentRows key={point.measurementNameId}>
+                    <Button
+                      type='button'
+                      variant='underline'
+                      size='xs'
+                      className={cn(
+                        String(sizeId) === mobileSize && 'text-highlightColor no-underline',
+                      )}
+                      onClick={() => setMobileSize(String(sizeId))}
+                    >
+                      {formatSizeName(sizeById.get(sizeId) ?? `#${sizeId}`)}
+                    </Button>
+                  </th>
+                ))}
+                {editing && !pattern.hasPatterns && <th>step</th>}
+                <th data-align='left'>shop</th>
+                {editing && <th aria-label='remove' />}
+              </tr>
+            </thead>
+            <tbody>
+              {points.map((point) => {
+                const name = humanName(measurementById.get(point.measurementNameId) ?? '');
+                const freeLine = freeLineByMeasurementId.get(point.measurementNameId);
+                const review = reviewByPoint.get(point.measurementNameId);
+                const activeRow = activePointId === point.measurementNameId;
+                return (
+                  <FragmentRows key={point.measurementNameId}>
+                    <tr
+                      data-row={point.position}
+                      className={cn(
+                        'cursor-default transition-colors [&>td]:transition-colors',
+                        activeRow && '[&>td]:bg-pageBg',
+                      )}
+                      onMouseEnter={() => {
+                        setActivePointId(point.measurementNameId);
+                        setActiveFreeLinePosition(null);
+                      }}
+                      onClick={(event) => {
+                        if ((event.target as HTMLElement).closest('input,button')) return;
+                        setActivePointId(point.measurementNameId);
+                        setActiveFreeLinePosition(null);
+                      }}
+                    >
+                      <td>{point.position}</td>
+                      <td data-align='left'>
+                        {freeLine ? (
+                          <Select
+                            name={`size-chart-line-point-${freeLine.position}`}
+                            value={String(point.measurementNameId)}
+                            placeholder='Point'
+                            items={measurementOptions.map((option) => ({
+                              ...option,
+                              disabled:
+                                option.value !== point.measurementNameId &&
+                                points.some(
+                                  (candidate) => candidate.measurementNameId === option.value,
+                                ),
+                            }))}
+                            onValueChange={(value) =>
+                              changeFreeLineMeasurement(
+                                freeLine.position,
+                                point.measurementNameId,
+                                Number(value),
+                              )
+                            }
+                            readOnly={!editing || !canEdit}
+                            size='sm'
+                            className='min-w-32'
+                          />
+                        ) : (
+                          name || <EmptyCell />
+                        )}
+                      </td>
+                      {editing && (
+                        <td className='w-14'>
+                          <Input
+                            name={`size-chart-tolerance-${point.measurementNameId}`}
+                            inputMode='decimal'
+                            value={point.tolPlusCm}
+                            onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                              if (!MEASURE.test(event.target.value)) return;
+                              setPoints((previous) =>
+                                previous.map((candidate) =>
+                                  candidate.measurementNameId === point.measurementNameId
+                                    ? {
+                                        ...candidate,
+                                        tolMinusCm: event.target.value,
+                                        tolPlusCm: event.target.value,
+                                      }
+                                    : candidate,
+                                ),
+                              );
+                              markDirty(`tolerance:${point.measurementNameId}`);
+                            }}
+                            className='min-w-12 text-right'
+                            disabled={!canEdit}
+                          />
+                        </td>
+                      )}
+                      {ordered.map((sizeId) => {
+                        const value = stored(cells, sizeId, point.measurementNameId);
+                        const changed = !!review?.cells.some((cell) => cell.sizeId === sizeId);
+                        return (
+                          <td
+                            key={sizeId}
+                            className={cn(
+                              'min-w-16',
+                              String(sizeId) !== mobileSize && '@max-[50rem]:hidden',
+                              !editing && changed && 'text-error',
+                              !editing && canEdit && 'cursor-pointer',
+                            )}
+                            onClick={
+                              !editing && canEdit && !saving
+                                ? () => {
+                                    setFocusCell(`size-chart-${point.measurementNameId}-${sizeId}`);
+                                    setEditing(true);
+                                  }
+                                : undefined
+                            }
+                          >
+                            {editing ? (
+                              <Input
+                                name={`size-chart-${point.measurementNameId}-${sizeId}`}
+                                inputMode='decimal'
+                                value={value}
+                                onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                                  if (MEASURE.test(event.target.value))
+                                    setCell(sizeId, point.measurementNameId, event.target.value);
+                                }}
+                                className='min-w-14 text-right'
+                                disabled={!canEdit}
+                              />
+                            ) : value ? (
+                              oneDecimal(value)
+                            ) : (
+                              <EmptyCell />
+                            )}
+                          </td>
+                        );
+                      })}
+                      {editing && !pattern.hasPatterns && (
+                        <td className='w-14'>
+                          <Input
+                            name={`size-chart-step-${point.measurementNameId}`}
+                            inputMode='decimal'
+                            value={steps.get(point.measurementNameId) ?? ''}
+                            onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                              if (STEP.test(event.target.value))
+                                setStep(point.measurementNameId, event.target.value);
+                            }}
+                            className='min-w-12 text-right'
+                            disabled={!canEdit || basePos < 0}
+                          />
+                        </td>
+                      )}
+                      <td data-align='left'>
+                        {editing ? (
+                          <CheckboxCommon
+                            name={`size-chart-shop-${point.measurementNameId}`}
+                            checked={point.inShop}
+                            onChange={(checked) => {
+                              setPoints((previous) =>
+                                previous.map((candidate) =>
+                                  candidate.measurementNameId === point.measurementNameId
+                                    ? { ...candidate, inShop: checked }
+                                    : candidate,
+                                ),
+                              );
+                              markDirty(`shop:${point.measurementNameId}`);
+                            }}
+                            disabled={!canEdit}
+                          />
+                        ) : point.inShop ? (
+                          '✓'
+                        ) : null}
+                      </td>
+                      {editing && (
+                        <td data-align='left'>
+                          {freeLine && (
+                            <Close
+                              size='sm'
+                              aria-label='Remove line'
+                              onClick={() =>
+                                removeFreeLine(freeLine.position, point.measurementNameId)
+                              }
+                              disabled={!canEdit}
+                            />
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                    {reviewOpen && review && (
+                      <tr>
+                        <td />
+                        <td colSpan={visibleColumns - 1} data-align='left'>
+                          <div className='flex flex-col gap-1 py-1 text-control text-labelColor'>
+                            {review.cells.length ? (
+                              review.cells.map((change) => (
+                                <div
+                                  key={change.sizeId}
+                                  className='flex flex-wrap items-baseline gap-x-3'
+                                >
+                                  <span>{formatSizeName(sizeById.get(change.sizeId) ?? '')}</span>
+                                  <span>saved {oneDecimal(change.saved)}</span>
+                                  <span className='text-error'>
+                                    pattern {oneDecimal(change.pattern)}
+                                  </span>
+                                </div>
+                              ))
+                            ) : (
+                              <span className='text-error'>stale</span>
+                            )}
+                            <div className='flex items-center gap-3'>
+                              <Button
+                                type='button'
+                                variant='underline'
+                                size='xs'
+                                onClick={() => keepPoint(point.measurementNameId)}
+                              >
+                                keep saved
+                              </Button>
+                              {review.cells.length > 0 && (
+                                <Button
+                                  type='button'
+                                  variant='underline'
+                                  size='xs'
+                                  onClick={() => takePoint(point.measurementNameId)}
+                                >
+                                  use pattern
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </FragmentRows>
+                );
+              })}
+              {unpickedFreeLines.map((line, lineIndex) => {
+                const activeRow = activeFreeLinePosition === line.position;
+                return (
                   <tr
-                    data-row={point.position}
+                    key={`free:${line.position}`}
                     className={cn(
                       'cursor-default transition-colors [&>td]:transition-colors',
                       activeRow && '[&>td]:bg-pageBg',
                     )}
                     onMouseEnter={() => {
-                      setActivePointId(point.measurementNameId);
-                      setActiveFreeLinePosition(null);
-                    }}
-                    onClick={(event) => {
-                      if ((event.target as HTMLElement).closest('input,button')) return;
-                      setActivePointId(point.measurementNameId);
-                      setActiveFreeLinePosition(null);
+                      setActivePointId(null);
+                      setActiveFreeLinePosition(line.position);
                     }}
                   >
-                    <td>{point.position}</td>
+                    <td>{points.length + lineIndex + 1}</td>
                     <td data-align='left'>
-                      {freeLine ? (
-                        <Select
-                          name={`size-chart-line-point-${freeLine.position}`}
-                          value={String(point.measurementNameId)}
-                          placeholder='Point'
-                          items={measurementOptions.map((option) => ({
-                            ...option,
-                            disabled:
-                              option.value !== point.measurementNameId &&
-                              points.some(
-                                (candidate) => candidate.measurementNameId === option.value,
-                              ),
-                          }))}
-                          onValueChange={(value) =>
-                            changeFreeLineMeasurement(
-                              freeLine.position,
-                              point.measurementNameId,
-                              Number(value),
-                            )
-                          }
-                          readOnly={!editing || !canEdit}
-                          size='sm'
-                          className='min-w-32'
-                        />
-                      ) : (
-                        name || <EmptyCell />
-                      )}
+                      <Select
+                        name={`size-chart-line-point-${line.position}`}
+                        value={undefined}
+                        placeholder='Point'
+                        items={measurementOptions.map((option) => ({
+                          ...option,
+                          disabled: points.some((point) => point.measurementNameId === option.value),
+                        }))}
+                        onValueChange={(value) => assignFreeLine(line.position, Number(value))}
+                        readOnly={!editing || !canEdit}
+                        size='sm'
+                        className='min-w-32'
+                      />
                     </td>
                     {editing && (
-                      <td className='w-14'>
-                        <Input
-                          name={`size-chart-tolerance-${point.measurementNameId}`}
-                          inputMode='decimal'
-                          value={point.tolPlusCm}
-                          onChange={(event: ChangeEvent<HTMLInputElement>) => {
-                            if (!MEASURE.test(event.target.value)) return;
-                            setPoints((previous) =>
-                              previous.map((candidate) =>
-                                candidate.measurementNameId === point.measurementNameId
-                                  ? {
-                                      ...candidate,
-                                      tolMinusCm: event.target.value,
-                                      tolPlusCm: event.target.value,
-                                    }
-                                  : candidate,
-                              ),
-                            );
-                            markDirty(`tolerance:${point.measurementNameId}`);
-                          }}
-                          className='min-w-12 text-right'
-                          disabled={!canEdit}
-                        />
+                      <td>
+                        <EmptyCell />
                       </td>
                     )}
                     {ordered.map((sizeId) => {
-                      const value = stored(cells, sizeId, point.measurementNameId);
-                      const changed = !!review?.cells.some((cell) => cell.sizeId === sizeId);
+                      const value = pendingLineValues[line.position]?.[sizeId] ?? '';
                       return (
                         <td
                           key={sizeId}
                           className={cn(
                             'min-w-16',
                             String(sizeId) !== mobileSize && '@max-[50rem]:hidden',
-                            !editing && changed && 'text-error',
-                            !editing && canEdit && 'cursor-pointer',
                           )}
-                          onClick={
-                            !editing && canEdit && !saving
-                              ? () => {
-                                  setFocusCell(`size-chart-${point.measurementNameId}-${sizeId}`);
-                                  setEditing(true);
-                                }
-                              : undefined
-                          }
                         >
                           {editing ? (
                             <Input
-                              name={`size-chart-${point.measurementNameId}-${sizeId}`}
+                              name={`size-chart-free-${line.position}-${sizeId}`}
                               inputMode='decimal'
                               value={value}
                               onChange={(event: ChangeEvent<HTMLInputElement>) => {
                                 if (MEASURE.test(event.target.value))
-                                  setCell(sizeId, point.measurementNameId, event.target.value);
+                                  setPendingLineCell(line.position, sizeId, event.target.value);
                               }}
                               className='min-w-14 text-right'
                               disabled={!canEdit}
                             />
-                          ) : value ? (
-                            oneDecimal(value)
                           ) : (
                             <EmptyCell />
                           )}
@@ -1374,190 +1540,29 @@ export function SizeChartField({
                       );
                     })}
                     {editing && !pattern.hasPatterns && (
-                      <td className='w-14'>
-                        <Input
-                          name={`size-chart-step-${point.measurementNameId}`}
-                          inputMode='decimal'
-                          value={steps.get(point.measurementNameId) ?? ''}
-                          onChange={(event: ChangeEvent<HTMLInputElement>) => {
-                            if (STEP.test(event.target.value))
-                              setStep(point.measurementNameId, event.target.value);
-                          }}
-                          className='min-w-12 text-right'
-                          disabled={!canEdit || basePos < 0}
-                        />
+                      <td>
+                        <EmptyCell />
                       </td>
                     )}
                     <td data-align='left'>
-                      {editing ? (
-                        <CheckboxCommon
-                          name={`size-chart-shop-${point.measurementNameId}`}
-                          checked={point.inShop}
-                          onChange={(checked) => {
-                            setPoints((previous) =>
-                              previous.map((candidate) =>
-                                candidate.measurementNameId === point.measurementNameId
-                                  ? { ...candidate, inShop: checked }
-                                  : candidate,
-                              ),
-                            );
-                            markDirty(`shop:${point.measurementNameId}`);
-                          }}
-                          disabled={!canEdit}
-                        />
-                      ) : point.inShop ? (
-                        '✓'
-                      ) : null}
+                      <EmptyCell />
                     </td>
                     {editing && (
                       <td data-align='left'>
-                        {freeLine && (
-                          <Close
-                            size='sm'
-                            aria-label='Remove line'
-                            onClick={() =>
-                              removeFreeLine(freeLine.position, point.measurementNameId)
-                            }
-                            disabled={!canEdit}
-                          />
-                        )}
+                        <Close
+                          size='sm'
+                          aria-label='Remove line'
+                          onClick={() => removeFreeLine(line.position, 0)}
+                          disabled={!canEdit}
+                        />
                       </td>
                     )}
                   </tr>
-                  {reviewOpen && review && (
-                    <tr>
-                      <td />
-                      <td colSpan={visibleColumns - 1} data-align='left'>
-                        <div className='flex flex-col gap-1 py-1 text-control text-labelColor'>
-                          {review.cells.length ? (
-                            review.cells.map((change) => (
-                              <div
-                                key={change.sizeId}
-                                className='flex flex-wrap items-baseline gap-x-3'
-                              >
-                                <span>{formatSizeName(sizeById.get(change.sizeId) ?? '')}</span>
-                                <span>saved {oneDecimal(change.saved)}</span>
-                                <span className='text-error'>
-                                  pattern {oneDecimal(change.pattern)}
-                                </span>
-                              </div>
-                            ))
-                          ) : (
-                            <span className='text-error'>stale</span>
-                          )}
-                          <div className='flex items-center gap-3'>
-                            <Button
-                              type='button'
-                              variant='underline'
-                              size='xs'
-                              onClick={() => keepPoint(point.measurementNameId)}
-                            >
-                              keep saved
-                            </Button>
-                            {review.cells.length > 0 && (
-                              <Button
-                                type='button'
-                                variant='underline'
-                                size='xs'
-                                onClick={() => takePoint(point.measurementNameId)}
-                              >
-                                use pattern
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </FragmentRows>
-              );
-            })}
-            {unpickedFreeLines.map((line, lineIndex) => {
-              const activeRow = activeFreeLinePosition === line.position;
-              return (
-                <tr
-                  key={`free:${line.position}`}
-                  className={cn(
-                    'cursor-default transition-colors [&>td]:transition-colors',
-                    activeRow && '[&>td]:bg-pageBg',
-                  )}
-                  onMouseEnter={() => {
-                    setActivePointId(null);
-                    setActiveFreeLinePosition(line.position);
-                  }}
-                >
-                  <td>{points.length + lineIndex + 1}</td>
-                  <td data-align='left'>
-                    <Select
-                      name={`size-chart-line-point-${line.position}`}
-                      value={undefined}
-                      placeholder='Point'
-                      items={measurementOptions.map((option) => ({
-                        ...option,
-                        disabled: points.some((point) => point.measurementNameId === option.value),
-                      }))}
-                      onValueChange={(value) => assignFreeLine(line.position, Number(value))}
-                      readOnly={!editing || !canEdit}
-                      size='sm'
-                      className='min-w-32'
-                    />
-                  </td>
-                  {editing && (
-                    <td>
-                      <EmptyCell />
-                    </td>
-                  )}
-                  {ordered.map((sizeId) => {
-                    const value = pendingLineValues[line.position]?.[sizeId] ?? '';
-                    return (
-                      <td
-                        key={sizeId}
-                        className={cn(
-                          'min-w-16',
-                          String(sizeId) !== mobileSize && '@max-[50rem]:hidden',
-                        )}
-                      >
-                        {editing ? (
-                          <Input
-                            name={`size-chart-free-${line.position}-${sizeId}`}
-                            inputMode='decimal'
-                            value={value}
-                            onChange={(event: ChangeEvent<HTMLInputElement>) => {
-                              if (MEASURE.test(event.target.value))
-                                setPendingLineCell(line.position, sizeId, event.target.value);
-                            }}
-                            className='min-w-14 text-right'
-                            disabled={!canEdit}
-                          />
-                        ) : (
-                          <EmptyCell />
-                        )}
-                      </td>
-                    );
-                  })}
-                  {editing && !pattern.hasPatterns && (
-                    <td>
-                      <EmptyCell />
-                    </td>
-                  )}
-                  <td data-align='left'>
-                    <EmptyCell />
-                  </td>
-                  {editing && (
-                    <td data-align='left'>
-                      <Close
-                        size='sm'
-                        aria-label='Remove line'
-                        onClick={() => removeFreeLine(line.position, 0)}
-                        disabled={!canEdit}
-                      />
-                    </td>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-        </DataTable>
+                );
+              })}
+            </tbody>
+          </DataTable>
+        </div>
 
         <div className='sticky top-4 order-none @max-[50rem]:static @max-[50rem]:order-first'>
           <SizeChartPictureEditor

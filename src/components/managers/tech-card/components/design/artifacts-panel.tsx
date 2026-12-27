@@ -41,6 +41,7 @@ import {
   placePurpose,
   sectionLetter,
 } from 'components/managers/tech-card/annotation/purpose';
+import { HorizontalPaging } from '../horizontal-paging';
 import { AnnotationToolbar } from 'components/managers/tech-card/annotation/toolbar';
 import { AnnotationZoomDialog } from 'components/managers/tech-card/annotation/zoom-dialog';
 import {
@@ -3356,7 +3357,8 @@ export function PlateGrid({
    */
   halo?: boolean;
 }) {
-  return (
+  const [strip, setStrip] = useState<HTMLDivElement | null>(null);
+  const plates = (
     // ОДНА РАСКЛАДКА, ДВА РЕЖИМА, И РАЗНИЦА РОВНО В ПЕРЕНОСЕ.
     //
     // Ширину плиты диктует сам снимок (высота задана, пропорции его собственные), поэтому колонка
@@ -3371,6 +3373,7 @@ export function PlateGrid({
     // друг друга нечему, а `items-stretch` по умолчанию держит ряд ровным, если высота вдруг
     // разойдётся, — то есть ошибка станет видна, а не замаскируется.
     <div
+      ref={setStrip}
       className={cn(
         'flex gap-2',
         layout === 'strip' ? 'flex-nowrap overflow-x-auto pb-1' : 'flex-wrap',
@@ -3749,6 +3752,12 @@ export function PlateGrid({
       )}
     </div>
   );
+  return (
+    <div className='flex min-w-0 flex-col gap-1'>
+      {layout === 'strip' && <HorizontalPaging viewport={strip} label='artifacts' />}
+      {plates}
+    </div>
+  );
 }
 
 /**
@@ -4022,7 +4031,7 @@ function PlateCorner({
       className={cn(
         TILE_CORNER,
         TILE_QUIET,
-        'py-px leading-none',
+        'inline-flex min-h-8 min-w-8 select-none items-center justify-center py-px leading-none [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11',
         dead ? 'cursor-not-allowed text-borderColor' : 'cursor-pointer',
       )}
     >

@@ -6,7 +6,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ComponentProps,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -14,6 +13,7 @@ import {
 } from 'react';
 import type { KeyboardEventHandler } from 'react';
 import { Button, Text } from 'ui';
+import { WorkbenchLayoutControl, WorkbenchLayoutMenu } from './workbench-layout-menu';
 
 import type { PatternImportDxfPhaseEMeasurementUnitV1 } from './measurement-units-v1';
 
@@ -28,47 +28,6 @@ export type PatternImportDxfPhaseECadWorkbenchOperationsModeV1 =
   | 'docked'
   | 'floating'
   | 'collapsed';
-
-type LayoutControlProps = ComponentProps<typeof Button> & {
-  editingLocked: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-};
-
-function WorkbenchLayoutControl({
-  editingLocked,
-  disabled,
-  onClick,
-  children,
-  ...appearance
-}: LayoutControlProps) {
-  if (!editingLocked)
-    return (
-      <Button {...appearance} type='button' disabled={disabled} onClick={onClick}>
-        {children}
-      </Button>
-    );
-
-  // The form fieldset locks native edit controls. Layout actions only change this view.
-  const activate = disabled ? undefined : onClick;
-  return (
-    <Button {...appearance} asChild>
-      <span
-        role='button'
-        aria-disabled={disabled || undefined}
-        tabIndex={disabled ? -1 : 0}
-        onClick={activate}
-        onKeyDown={(event: ReactKeyboardEvent<HTMLSpanElement>) => {
-          if (!activate || event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return;
-          event.preventDefault();
-          activate();
-        }}
-      >
-        {children}
-      </span>
-    </Button>
-  );
-}
 
 type MeasurementUnitContextV1 = Readonly<{
   unit: PatternImportDxfPhaseEMeasurementUnitV1;
@@ -367,7 +326,6 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
   const contentRef = useRef<HTMLDivElement | null>(null);
   const sidebarRef = useRef<HTMLDivElement | null>(null);
   const splitTrackRef = useRef<HTMLDivElement | null>(null);
-  const layoutMenuRef = useRef<HTMLDetailsElement | null>(null);
   const floatingOperationsRef = useRef<HTMLElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const [requestedViewMode, setViewMode] =
@@ -634,116 +592,17 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
               ))}
             </div>
           ) : null}
-          <details ref={layoutMenuRef} className='group relative z-40' data-cad-layout-menu=''>
-            <summary className='flex h-7 cursor-pointer list-none items-center gap-1 px-2 text-micro font-bold marker:hidden hover:bg-pageBg'>
-              Layout
-              <span aria-hidden className='text-labelColor'>
-                ▾
-              </span>
-            </summary>
-            <div className='absolute right-0 top-[calc(100%+0.25rem)] w-56 border border-borderColor bg-bgColor p-2'>
-              <Text component='p' size='micro' variant='label' className='mb-1 uppercase'>
-                Workspace
-              </Text>
-              <div className='grid grid-cols-1 gap-1' aria-label='Workbench focus mode'>
-                <WorkbenchLayoutControl
-                  editingLocked={editingLocked}
-                  size='xs'
-                  variant='default'
-                  className={
-                    viewMode === 'desktop-only' ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg'
-                  }
-                  aria-pressed={viewMode === 'desktop-only'}
-                  onClick={() => {
-                    setViewMode('desktop-only');
-                    layoutMenuRef.current?.removeAttribute('open');
-                  }}
-                >
-                  2D table
-                </WorkbenchLayoutControl>
-                <WorkbenchLayoutControl
-                  editingLocked={editingLocked}
-                  size='xs'
-                  variant='default'
-                  className={viewMode === 'split' ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg'}
-                  aria-pressed={viewMode === 'split'}
-                  disabled={!canSplit}
-                  onClick={() => {
-                    setViewMode('split');
-                    layoutMenuRef.current?.removeAttribute('open');
-                  }}
-                >
-                  2D table + mannequin
-                </WorkbenchLayoutControl>
-                <WorkbenchLayoutControl
-                  editingLocked={editingLocked}
-                  size='xs'
-                  variant='default'
-                  className={
-                    viewMode === 'mannequin-only' ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg'
-                  }
-                  aria-pressed={viewMode === 'mannequin-only'}
-                  onClick={() => {
-                    setViewMode('mannequin-only');
-                    layoutMenuRef.current?.removeAttribute('open');
-                  }}
-                >
-                  Mannequin
-                </WorkbenchLayoutControl>
-              </div>
-              <Text component='p' size='micro' variant='label' className='mt-3 mb-1 uppercase'>
-                Assembly Order panel
-              </Text>
-              <div className='grid grid-cols-1 gap-1' aria-label='Assembly Order window mode'>
-                <WorkbenchLayoutControl
-                  editingLocked={editingLocked}
-                  size='xs'
-                  variant='default'
-                  className={
-                    operationsMode === 'docked' ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg'
-                  }
-                  aria-pressed={operationsMode === 'docked'}
-                  onClick={() => {
-                    setOperationsMode('docked');
-                    setCompactDockOpen(true);
-                    layoutMenuRef.current?.removeAttribute('open');
-                  }}
-                >
-                  Docked
-                </WorkbenchLayoutControl>
-                <WorkbenchLayoutControl
-                  editingLocked={editingLocked}
-                  size='xs'
-                  variant='default'
-                  className={
-                    operationsMode === 'floating' ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg'
-                  }
-                  aria-pressed={operationsMode === 'floating'}
-                  onClick={() => {
-                    setOperationsMode('floating');
-                    layoutMenuRef.current?.removeAttribute('open');
-                  }}
-                >
-                  Floating
-                </WorkbenchLayoutControl>
-                <WorkbenchLayoutControl
-                  editingLocked={editingLocked}
-                  size='xs'
-                  variant='default'
-                  className={
-                    operationsMode === 'collapsed' ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg'
-                  }
-                  aria-pressed={operationsMode === 'collapsed'}
-                  onClick={() => {
-                    setOperationsMode('collapsed');
-                    layoutMenuRef.current?.removeAttribute('open');
-                  }}
-                >
-                  Collapsed
-                </WorkbenchLayoutControl>
-              </div>
-            </div>
-          </details>
+          <WorkbenchLayoutMenu
+            editingLocked={editingLocked}
+            view={viewMode}
+            canSplit={canSplit}
+            setView={setViewMode}
+            operations={operationsMode}
+            setOperations={(mode) => {
+              setOperationsMode(mode);
+              if (mode === 'docked') setCompactDockOpen(true);
+            }}
+          />
         </header>
 
         <div
@@ -777,7 +636,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
               <Button
                 type='button'
                 variant='default'
-                className='group relative z-10 w-px shrink-0 cursor-col-resize touch-none bg-borderColor before:absolute before:-inset-x-2 [@media(pointer:coarse)]:before:-inset-x-3 before:inset-y-0'
+                className='group relative z-10 w-px shrink-0 cursor-col-resize touch-none bg-borderColor before:absolute before:-inset-x-2 [@media(pointer:coarse)]:before:-inset-x-5.5 before:inset-y-0'
                 role='separator'
                 aria-label='Resize 2D and mannequin zones'
                 aria-orientation='vertical'
@@ -837,7 +696,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
               <Button
                 type='button'
                 variant='default'
-                className='group relative z-10 w-px shrink-0 cursor-col-resize touch-none bg-borderColor before:absolute before:-inset-x-2 [@media(pointer:coarse)]:before:-inset-x-3 before:inset-y-0'
+                className='group relative z-10 w-px shrink-0 cursor-col-resize touch-none bg-borderColor before:absolute before:-inset-x-2 [@media(pointer:coarse)]:before:-inset-x-5.5 before:inset-y-0'
                 aria-label='Resize Assembly Order window'
                 aria-orientation='vertical'
                 onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) =>

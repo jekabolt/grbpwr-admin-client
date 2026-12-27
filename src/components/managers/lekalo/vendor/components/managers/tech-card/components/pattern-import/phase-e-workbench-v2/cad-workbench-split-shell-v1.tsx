@@ -7,7 +7,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ComponentProps,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -16,6 +15,7 @@ import {
 import type { KeyboardEventHandler } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Text } from 'ui';
+import { WorkbenchLayoutControl, WorkbenchLayoutMenu } from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/workbench-layout-menu';
 
 import type { PatternImportDxfPhaseEMeasurementUnitV1 } from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/measurement-units-v1';
 
@@ -36,63 +36,19 @@ const FITTING_VIEWS = [
   {
     mode: 'desktop-only',
     label: 'Pattern',
-    legacyLabel: '2D table',
     title: 'Show the 2D pattern table',
   },
   {
     mode: 'split',
     label: 'Both',
-    legacyLabel: '2D table + mannequin',
     title: 'Show the 2D table and 3D fitting',
   },
   {
     mode: 'mannequin-only',
     label: 'Fitting',
-    legacyLabel: 'Mannequin',
     title: 'Show 3D fitting',
   },
 ] as const;
-
-type LayoutControlProps = ComponentProps<typeof Button> & {
-  editingLocked: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-};
-
-function WorkbenchLayoutControl({
-  editingLocked,
-  disabled,
-  onClick,
-  children,
-  ...appearance
-}: LayoutControlProps) {
-  if (!editingLocked)
-    return (
-      <Button {...appearance} type='button' disabled={disabled} onClick={onClick}>
-        {children}
-      </Button>
-    );
-
-  // The form fieldset locks native edit controls. Layout actions only change this view.
-  const activate = disabled ? undefined : onClick;
-  return (
-    <Button {...appearance} asChild>
-      <span
-        role='button'
-        aria-disabled={disabled || undefined}
-        tabIndex={disabled ? -1 : 0}
-        onClick={activate}
-        onKeyDown={(event: ReactKeyboardEvent<HTMLSpanElement>) => {
-          if (!activate || event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return;
-          event.preventDefault();
-          activate();
-        }}
-      >
-        {children}
-      </span>
-    </Button>
-  );
-}
 
 type MeasurementUnitContextV1 = Readonly<{
   unit: PatternImportDxfPhaseEMeasurementUnitV1;
@@ -433,7 +389,6 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
   const contentRef = useRef<HTMLDivElement | null>(null);
   const sidebarRef = useRef<HTMLDivElement | null>(null);
   const splitTrackRef = useRef<HTMLDivElement | null>(null);
-  const layoutMenuRef = useRef<HTMLDetailsElement | null>(null);
   const layoutControlsRef = useRef<HTMLElement | null>(null);
   const floatingOperationsRef = useRef<HTMLElement | null>(null);
   const operationsDrawerRef = useRef<HTMLElement | null>(null);
@@ -846,147 +801,26 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
             </div>
           ) : null}
           {(!compactFittingLayout || desktopVisible || operationsPanel) && (
-            <details ref={layoutMenuRef} className='group relative z-40' data-cad-layout-menu=''>
-              <summary className='flex h-7 cursor-pointer list-none items-center gap-1 px-2 text-micro font-bold marker:hidden hover:bg-pageBg'>
-                {compactFittingLayout ? 'Options' : 'Layout'}
-                <span aria-hidden className='text-labelColor'>
-                  ▾
-                </span>
-              </summary>
-              <div className={`absolute top-[calc(100%+0.25rem)] w-56 border border-borderColor bg-bgColor p-2 ${fixedWorkspaceControls ? 'left-0' : 'right-0'}`}>
-                {compactFittingLayout ? (
-                  <>
-                    <Text component='p' size='micro' variant='label' className='mb-1 uppercase'>
-                      Ruler unit
-                    </Text>
-                    <div className='flex items-center gap-1' role='group' aria-label='Ruler unit'>
-                      {(['mm', 'cm', 'in'] as const).map((unit) => (
-                        <WorkbenchLayoutControl
-                          key={unit}
-                          editingLocked={editingLocked}
-                          size='xs'
-                          variant={measurementUnit === unit ? 'main' : 'secondary'}
-                          aria-pressed={measurementUnit === unit}
-                          onClick={() => setMeasurementUnit(unit)}
-                        >
-                          {unit}
-                        </WorkbenchLayoutControl>
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <Text component='p' size='micro' variant='label' className='mb-1 uppercase'>
-                      Workspace
-                    </Text>
-                    <div className='grid grid-cols-1 gap-1' aria-label='Workbench focus mode'>
-                      {FITTING_VIEWS.map(({ mode, legacyLabel }) => (
-                        <WorkbenchLayoutControl
-                          key={mode}
-                          editingLocked={editingLocked}
-                          size='xs'
-                          variant='default'
-                          className={
-                            viewMode === mode ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg'
-                          }
-                          aria-pressed={viewMode === mode}
-                          disabled={mode === 'split' && !canSplit}
-                          onClick={() => {
-                            setViewMode(mode);
-                            layoutMenuRef.current?.removeAttribute('open');
-                          }}
-                        >
-                          {legacyLabel}
-                        </WorkbenchLayoutControl>
-                      ))}
-                    </div>
-                  </>
-                )}
-                {operationsPanel && (
-                  <>
-                    <Text
-                      component='p'
-                      size='micro'
-                      variant='label'
-                      className='mt-3 mb-1 uppercase'
-                    >
-                      Assembly Order panel
-                    </Text>
-                    <div className='grid grid-cols-1 gap-1' aria-label='Assembly Order window mode'>
-                      {compactFittingLayout && (
-                        <WorkbenchLayoutControl
-                          editingLocked={editingLocked}
-                          size='xs'
-                          variant='default'
-                          className={
-                            drawerOperations ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg'
-                          }
-                          aria-pressed={drawerOperations}
-                          onClick={() => {
-                            setOperationsMode('drawer');
-                            layoutMenuRef.current?.removeAttribute('open');
-                          }}
-                        >
-                          Right panel
-                        </WorkbenchLayoutControl>
-                      )}
-                      <WorkbenchLayoutControl
-                        editingLocked={editingLocked}
-                        size='xs'
-                        variant='default'
-                        className={
-                          operationsMode === 'docked'
-                            ? 'bg-textColor text-bgColor'
-                            : 'hover:bg-pageBg'
-                        }
-                        aria-pressed={operationsMode === 'docked'}
-                        onClick={() => {
-                          setOperationsMode('docked');
-                          setCompactDockOpen(true);
-                          layoutMenuRef.current?.removeAttribute('open');
-                        }}
-                      >
-                        Docked
-                      </WorkbenchLayoutControl>
-                      <WorkbenchLayoutControl
-                        editingLocked={editingLocked}
-                        size='xs'
-                        variant='default'
-                        className={
-                          operationsMode === 'floating'
-                            ? 'bg-textColor text-bgColor'
-                            : 'hover:bg-pageBg'
-                        }
-                        aria-pressed={operationsMode === 'floating'}
-                        onClick={() => {
-                          setOperationsMode('floating');
-                          layoutMenuRef.current?.removeAttribute('open');
-                        }}
-                      >
-                        Floating
-                      </WorkbenchLayoutControl>
-                      <WorkbenchLayoutControl
-                        editingLocked={editingLocked}
-                        size='xs'
-                        variant='default'
-                        className={
-                          operationsMode === 'collapsed'
-                            ? 'bg-textColor text-bgColor'
-                            : 'hover:bg-pageBg'
-                        }
-                        aria-pressed={operationsMode === 'collapsed'}
-                        onClick={() => {
-                          setOperationsMode('collapsed');
-                          layoutMenuRef.current?.removeAttribute('open');
-                        }}
-                      >
-                        Collapsed
-                      </WorkbenchLayoutControl>
-                    </div>
-                  </>
-                )}
-              </div>
-            </details>
+            <WorkbenchLayoutMenu
+              editingLocked={editingLocked}
+              view={viewMode}
+              canSplit={canSplit}
+              setView={setViewMode}
+              operations={operationsMode}
+              setOperations={
+                operationsPanel
+                  ? (mode) => {
+                      setOperationsMode(mode);
+                      if (mode === 'docked') setCompactDockOpen(true);
+                    }
+                  : undefined
+              }
+              ruler={
+                compactFittingLayout ? { unit: measurementUnit, setUnit: setMeasurementUnit } : undefined
+              }
+              openDrawer={compactFittingLayout ? () => setOperationsMode('drawer') : undefined}
+              align={fixedWorkspaceControls ? 'start' : 'end'}
+            />
           )}
         </header>
 
@@ -1032,7 +866,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
               <Button
                 type='button'
                 variant='default'
-                className='group relative z-10 w-px shrink-0 cursor-col-resize bg-borderColor before:absolute before:-inset-x-2 before:inset-y-0'
+                className='group relative z-10 w-px shrink-0 cursor-col-resize bg-borderColor before:absolute before:-inset-x-2 [@media(pointer:coarse)]:before:-inset-x-5.5 before:inset-y-0'
                 role='separator'
                 aria-label='Resize 2D and mannequin zones'
                 aria-orientation='vertical'
@@ -1094,7 +928,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
               <Button
                 type='button'
                 variant='default'
-                className='group relative z-10 w-px shrink-0 cursor-col-resize bg-borderColor before:absolute before:-inset-x-2 before:inset-y-0'
+                className='group relative z-10 w-px shrink-0 cursor-col-resize bg-borderColor before:absolute before:-inset-x-2 [@media(pointer:coarse)]:before:-inset-x-5.5 before:inset-y-0'
                 aria-label='Resize Assembly Order window'
                 aria-orientation='vertical'
                 onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) =>
@@ -1244,7 +1078,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
               aria-valuemin={320} aria-valuemax={workspaceOverlaySize.maximum}
               aria-valuenow={workspaceOverlaySize.measured}
               title='Drag to resize Tech Pack'
-              className='group relative z-20 hidden w-1 shrink-0 cursor-col-resize bg-borderColor before:absolute before:-inset-x-2 before:inset-y-0 @min-[63rem]:block'
+              className='group relative z-20 hidden w-1 shrink-0 cursor-col-resize bg-borderColor before:absolute before:-inset-x-2 [@media(pointer:coarse)]:before:-inset-x-5.5 before:inset-y-0 @min-[63rem]:block'
               onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) => beginDrag('workspace-overlay', event)}
               onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}
               onLostPointerCapture={clearLostPointerCapture}

@@ -26,7 +26,6 @@ const COUNT_TONE = {
 
 const GRID_COLUMNS = { 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-4' } as const;
 const TOUCH_TAP_SLOP_PX = 10;
-const TOUCH_CLICK_DEDUPE_MS = 1_000;
 
 /**
  * Exclusive view switch — the non-form counterpart of `SegmentedField`.
@@ -82,7 +81,6 @@ export function ViewSwitch<T extends string>({
     startY: number;
     moved: boolean;
   } | null>(null);
-  const committedTouch = useRef<{ value: T; at: number } | null>(null);
   // Клавиатурный вход в группу — ровно один сегмент, и он обязан существовать всегда. Если
   // текущее значение ни одному не соответствует (чужая запись в предпочтениях, снятый вид),
   // табом в полосу было бы не попасть вовсе — тогда вход берёт первый сегмент.
@@ -152,7 +150,14 @@ export function ViewSwitch<T extends string>({
               off
                 ? undefined
                 : (event) => {
-                    if (event.pointerType !== 'touch') return;
+                    if (event.pointerType !== 'touch') {
+                      touchPointer.current = null;
+                      return;
+                    }
+                    if (!event.isPrimary) {
+                      if (touchPointer.current) touchPointer.current.moved = true;
+                      return;
+                    }
                     touchPointer.current = {
                       pointerId: event.pointerId,
                       value: o.value,
@@ -184,39 +189,19 @@ export function ViewSwitch<T extends string>({
               off
                 ? undefined
                 : (event) => {
-                    if (
-                      event.pointerType === 'touch' &&
-                      touchPointer.current?.pointerId === event.pointerId
-                    )
-                      touchPointer.current = null;
+                    const touch = touchPointer.current;
+                    if (touch?.pointerId === event.pointerId) touch.moved = true;
                   }
             }
-            onPointerUp={
-              off
-                ? undefined
-                : (event) => {
-                    if (event.pointerType !== 'touch') return;
-                    const active = touchPointer.current;
-                    if (active?.pointerId === event.pointerId) touchPointer.current = null;
-                    if (
-                      !active ||
-                      active.pointerId !== event.pointerId ||
-                      active.value !== o.value ||
-                      active.moved
-                    )
-                      return;
-                    committedTouch.current = { value: o.value, at: Date.now() };
-                    onChange(o.value);
-                  }
-            }
+            // Changing the view on pointerup moves the target before the browser
+            // dispatches its click. In Techpack that click can hit a canvas tool.
             onClick={
               off
                 ? undefined
-                : () => {
-                    const touch = committedTouch.current;
-                    committedTouch.current = null;
-                    if (touch?.value === o.value && Date.now() - touch.at <= TOUCH_CLICK_DEDUPE_MS)
-                      return;
+                : (event) => {
+                    const touch = touchPointer.current;
+                    touchPointer.current = null;
+                    if (event.detail && touch && (touch.moved || touch.value !== o.value)) return;
                     onChange(o.value);
                   }
             }

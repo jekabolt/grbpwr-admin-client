@@ -52,6 +52,22 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 
 export type Handle = 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se';
 
+// Leave room in the centre to pan even when the frame is smaller than three targets.
+// Grow the corners outwards and narrow only the strip between them.
+export function cropTarget(box: Rect, handle: Handle, zoom: number): Rect {
+  const size = 44 / zoom;
+  function axis(origin: number, length: number, low: string, high: string) {
+    const inset = Math.min(size / 2, length / 4);
+    if (handle.includes(low)) return [origin + inset - size, size];
+    if (handle.includes(high)) return [origin + length - inset, size];
+    const span = Math.min(size, length / 2);
+    return [origin + (length - span) / 2, span];
+  }
+  const [x, width] = axis(box.x, box.width, 'w', 'e');
+  const [y, height] = axis(box.y, box.height, 'n', 's');
+  return { x, y, width, height };
+}
+
 /** Drags one edge or corner of the box; the box never leaves the picture. */
 export function resizeCrop(box: Rect, full: Rect, handle: Handle, dx: number, dy: number): Rect {
   let { x, y } = box;

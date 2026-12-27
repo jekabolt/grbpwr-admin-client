@@ -127,7 +127,7 @@ export function DraftPointMenu({ kind, guidelines, onSheet, onKind, onGuidelines
         </Button>
         <kbd aria-hidden>K</kbd>
       </div>
-      {help && <Text component='p' size='micro'>Click the sheet to add a point. Drag a point to move it. Right-click a point to build from it.</Text>}
+      {help && <Text component='p' size='micro'>Tap the sheet to add a point. Drag to move it. Select a point and choose Point from here to build from it.</Text>}
       <Button type='button' size='xs' variant='secondary' className='min-h-8 w-full normal-case! text-left!' onClick={onSheet}>
         <span className='flex items-center gap-2'>
           <svg viewBox='0 0 18 18' width={16} height={16} fill='none' stroke='currentColor' strokeWidth='1.4' strokeLinejoin='round' aria-hidden>
@@ -346,7 +346,7 @@ export function useDraftPoint(
   const controls = active && <>
     {!sheets.length && !context && <Text component='p' size='micro'
       className='pointer-events-none absolute bottom-44 left-9 z-10 md:bottom-12 border border-borderColor bg-bgColor px-2 py-1'>
-      Create a draft sheet from the menu, or right-click the table.
+      Choose New draft sheet in the Draft point menu.
     </Text>}
     {error && <Text component='p' size='micro' role='alert' className='absolute top-36 left-9 z-20 border border-borderColor bg-bgColor px-2 py-1'>{error}</Text>}
     {form && formSheet && formPoint ? (

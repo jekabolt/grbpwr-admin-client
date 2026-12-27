@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useMonthIndex, type ScrubMonth } from '../hooks/use-month-index';
+import { Button } from './button';
 import { Drawer } from './drawer';
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -18,7 +19,6 @@ export function scrubLabel(year: number, month: number) {
   return `${MONTHS[month - 1] ?? '—'} ${year}`;
 }
 
-const PILL_H = 28;
 const GUTTER = 8; // pill travel stops this far from the viewport's top and bottom
 const EDGE = 6; // pill's distance from the right edge
 const GRAB_SHIFT = 64; // grabbed pill slides left so the thumb does not cover the date
@@ -161,6 +161,7 @@ function Scrubber({
     on: false,
     grab: false,
     dragging: false,
+    pointer: -1,
     hideT: 0,
     cur: '',
     shown: '',
@@ -177,6 +178,7 @@ function Scrubber({
     const pill = pillRef.current;
     if (!pill) return;
     const still = reducedMotion();
+    pill.tabIndex = s.on ? 0 : -1;
     pill.style.opacity = s.on ? '1' : '0';
     pill.style.pointerEvents = s.on ? 'auto' : 'none';
     pill.style.transform = !s.on
@@ -195,6 +197,7 @@ function Scrubber({
     window.clearTimeout(s.hideT);
     if (!s.dragging && !live.current.sheetOpen) {
       s.hideT = window.setTimeout(() => {
+        if (pillRef.current?.matches(':focus-visible')) return;
         s.on = false;
         paint();
       }, delay);
@@ -239,7 +242,9 @@ function Scrubber({
   const travel = () => {
     const { insetTop: it, insetBottom: ib } = live.current;
     const v = viewportOf(scrollEl, it, ib);
-    return { v, min: v.top + GUTTER, max: Math.max(v.top + GUTTER, v.bottom - PILL_H - GUTTER) };
+    const min = v.top + GUTTER;
+    const height = pillRef.current?.offsetHeight ?? 0;
+    return { v, min, max: Math.max(min, v.bottom - height - GUTTER) };
   };
 
   /** Reposition + relabel; false when there is nothing to scroll. */
@@ -247,7 +252,11 @@ function Scrubber({
     const pill = pillRef.current;
     if (!pill) return false;
     const room = scrollEl.scrollHeight - scrollEl.clientHeight;
-    if (room <= 0) return false;
+    if (room <= 0) {
+      s.on = false;
+      paint();
+      return false;
+    }
     const top = scrollEl.scrollTop;
     const { v, min, max } = travel();
     const box = fixedBox(host);
@@ -297,7 +306,8 @@ function Scrubber({
   }, [months, labelAt]);
 
   const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (live.current.sheetOpen) return;
+    if (live.current.sheetOpen || s.dragging || !e.isPrimary || e.button !== 0) return;
+    s.pointer = e.pointerId;
     s.dragging = true;
     s.moved = false;
     s.downY = e.clientY;
@@ -316,7 +326,7 @@ function Scrubber({
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (!s.dragging) return;
+    if (!s.dragging || s.pointer !== e.pointerId) return;
     if (Math.abs(e.clientY - s.downY) > TAP_PX) s.moved = true;
     const { min, max } = travel();
     const top = Math.min(max, Math.max(min, e.clientY - s.grabDy));
@@ -327,8 +337,10 @@ function Scrubber({
 
   // The pill slides left on grab, so the browser's synthesized click lands on whatever tile was
   // under the finger. Eat that one click.
-  const swallowNextClick = () => {
+  const swallowNextClick = (up: React.PointerEvent<HTMLButtonElement>) => {
+    const { clientX, clientY } = up;
     const eat = (ev: MouseEvent) => {
+      if (!ev.detail || Math.hypot(ev.clientX - clientX, ev.clientY - clientY) > TAP_PX) return;
       ev.preventDefault();
       ev.stopPropagation();
     };
@@ -342,13 +354,15 @@ function Scrubber({
     setSheet(at ?? { year: 0, month: 0 });
   };
 
-  const release = () => {
-    if (!s.dragging) return;
+  const release = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!s.dragging || s.pointer !== e.pointerId) return;
+    const cancelled = e.type !== 'pointerup';
     s.dragging = false;
-    swallowNextClick();
+    s.pointer = -1;
+    if (!cancelled) swallowNextClick(e);
     s.grab = false;
     live.current.onDragStateChange?.(false);
-    const tap = !s.moved && Date.now() - s.downT < TAP_MS;
+    const tap = !cancelled && !s.moved && Date.now() - s.downT < TAP_MS;
     if (tap && !live.current.disabledJump && index.total > 0) {
       paint();
       openSheet();
@@ -377,15 +391,20 @@ function Scrubber({
   return (
     <>
       {createPortal(
-        <button
+        <Button
+          variant='surface'
           ref={pillRef}
           type='button'
           aria-label='jump to month'
-          className='fixed top-0 z-[var(--z-dock)] flex h-7 touch-none flex-col overflow-hidden bg-textColor px-2.5 py-[5px] text-control tracking-label text-bgColor tabular-nums select-none'
+          className='fixed top-0 z-[var(--z-dock)] flex h-11 min-w-11 touch-none flex-col justify-center overflow-hidden bg-textColor px-2.5 text-control tracking-label text-bgColor tabular-nums select-none'
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={release}
           onPointerCancel={release}
+          onLostPointerCapture={release}
+          onBlur={() => {
+            if (s.on && !live.current.sheetOpen) show();
+          }}
           onClick={(e) => {
             // keyboard activation only; touch taps are handled on pointerup
             if (e.detail === 0 && !disabledJump && index.total > 0) openSheet();
@@ -395,7 +414,7 @@ function Scrubber({
             ref={rollRef}
             className='leading-[18px] whitespace-nowrap text-right will-change-[opacity,transform]'
           />
-        </button>,
+        </Button>,
         host,
       )}
       <Drawer
@@ -415,13 +434,14 @@ function Scrubber({
                 const count = counts.get(`${year}-${month}`) ?? 0;
                 const cur = sheet?.year === year && sheet.month === month;
                 return (
-                  <button
+                  <Button
+                    variant='surface'
                     key={name}
                     type='button'
                     disabled={count === 0}
                     onClick={() => jump(year, month)}
                     className={cn(
-                      '-mr-px -mb-px grid gap-0.5 border border-hairline px-1 py-2 text-left text-control',
+                      '-mr-px -mb-px grid min-h-11 gap-0.5 border border-hairline px-1 py-2 text-left text-control',
                       cur ? 'bg-textColor text-bgColor' : 'bg-bgColor text-textColor',
                       'disabled:text-borderColor',
                     )}
@@ -435,7 +455,7 @@ function Scrubber({
                     >
                       {count || '—'}
                     </small>
-                  </button>
+                  </Button>
                 );
               })}
             </div>

@@ -103,7 +103,7 @@ const ADD_DOOR_SKIN_LOWER = ADD_DOOR_SKIN.replace('uppercase ', '');
 
 const ADD_DOOR_SHAPE = {
   /** Full-width row under a list (or the list's first row when it is empty). */
-  row: 'flex w-full items-center bg-bgColor px-2 py-3 text-left',
+  row: 'flex w-full items-center bg-bgColor px-2 py-3 text-left [@media(pointer:coarse)]:min-h-11',
   /** Empty slot with the same hatch and label plate as Placeholder. */
   tile: 'flex shrink-0 flex-col items-center justify-center gap-1 text-center',
   /** Word-sized, in a header lane next to column names. */

@@ -196,6 +196,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
   const [parts, setParts] = useState('4');
   const [error, setError] = useState('');
   const [result, setResult] = useState('');
+  const [pickRange, setPickRange] = useState(false);
   const [rangeStart, setRangeStart] = useState<PrecisionPoint>();
   const [otherRange, setOtherRange] = useState<PrecisionLine>();
   const picker = useRef<HTMLElement>(null);
@@ -233,12 +234,13 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
     clearTargets();
   }
 
-  function clearTargets() {
+  function clearTargets(retainMode = false) {
     setLine(undefined);
     setSelection([]);
     setHoverLine(undefined);
     setHoverPoint(undefined);
     setRangeStart(undefined);
+    setPickRange(retainMode && pickingRange);
     setOtherRange(undefined);
     setError('');
     setResult('');
@@ -346,6 +348,8 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
 
   function activate(target: PrecisionLine) {
     setLine(target);
+    setPickRange(false);
+    setRangeStart(undefined);
     const { piece, a, b, boundary } = target.hit;
     if (boundary) {
       setSide(signedArea(boundary.points) >= 0 ? 'left' : 'right');
@@ -386,33 +390,14 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
     event.stopPropagation();
     setError('');
     setResult('');
-    const corners = mode === 'align' || Boolean(rangeStart) || event.shiftKey;
+    const corners = pickingPoints || event.shiftKey;
     const hit = locate(event, corners);
     if (!hit) {
       setError(corners ? 'Choose a visible point.' : 'Choose a visible line.');
       return true;
     }
     if (corners) {
-      const point = pointOn(hit);
-      if (!point) {
-        setError('Choose a visible point.');
-      } else if (mode === 'align') {
-        togglePoint(point);
-      } else if (rangeStart) {
-        const [picked, alternate] = rangeLines(rangeStart, point) ?? [];
-        if (!picked) setError('Choose a different point on the same outline.');
-        else {
-          activate(picked);
-          setOtherRange(alternate);
-          setRangeStart(undefined);
-        }
-      } else if (!point.hit.mark) {
-        setLine(undefined);
-        setOtherRange(undefined);
-        setRangeStart(point);
-      } else {
-        activate(lineOn(hit));
-      }
+      pickPoint(pointOn(hit));
     } else {
       activate(lineOn(hit));
       setOtherRange(undefined);
@@ -420,9 +405,35 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
     return true;
   }
 
+  const pickingRange = pickRange || !!rangeStart;
+  const pickingPoints = mode === 'align' || pickingRange;
+
+  function pickPoint(point?: PrecisionPoint) {
+    if (!point) {
+      setError('Choose a visible point.');
+    } else if (mode === 'align') {
+      togglePoint(point);
+    } else if (rangeStart) {
+      const [picked, alternate] = rangeLines(rangeStart, point) ?? [];
+      if (!picked) setError('Choose a different point on the same outline.');
+      else {
+        activate(picked);
+        setOtherRange(alternate);
+        setListedChoice('');
+      }
+    } else if (!point.hit.mark) {
+      setLine(undefined);
+      setOtherRange(undefined);
+      setListedChoice('');
+      setRangeStart(point);
+    } else {
+      activate(lineOn(point.hit));
+    }
+  }
+
   function move(event: PointerEvent<HTMLDivElement>) {
     if (!mode || event.buttons) return false;
-    const usePoints = mode === 'align' || Boolean(rangeStart) || event.shiftKey;
+    const usePoints = pickingPoints || event.shiftKey;
     const hit = locate(event, usePoints);
     const point = hit && usePoints ? pointOn(hit) : undefined;
     setHoverPoint(point);
@@ -551,7 +562,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
   const corners = listedGeometry?.boundary ? seamCornerIndices(listedGeometry.points) : [];
   const cornerSet = new Set(corners);
   const listedEdges =
-    pieceInList && listedGeometry && mode !== 'align'
+    pieceInList && listedGeometry && !pickingPoints
       ? listedGeometry.boundary && corners.length >= 2
         ? corners.map((index, i) =>
             outlineRange(
@@ -568,7 +579,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
       : [];
   const selectedIndex = listedChoice === '' ? -1 : Number(listedChoice);
   const listedPoint =
-    pieceInList && listedGeometry && mode === 'align' && listedGeometry.points[selectedIndex]
+    pieceInList && listedGeometry && pickingPoints && listedGeometry.points[selectedIndex]
       ? pointOn(sourceHit(pieceInList, listedGeometry, selectedIndex, true))
       : undefined;
   const pointPicked =
@@ -590,7 +601,10 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
   };
   const geometryList = mode && (
     <details open={listOpen} onToggle={(event) => setListOpen(event.currentTarget.open)}>
-      <summary ref={picker} className='min-h-7 cursor-pointer py-1 underline'>
+      <summary
+        ref={picker}
+        className='min-h-8 cursor-pointer select-none py-1 underline [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3'
+      >
         Pick from list
       </summary>
       <div className='grid gap-1.5 border-l border-hairline pl-2'>
@@ -605,7 +619,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
               setListedPiece(id);
               setListedSource('');
               setListedChoice('');
-              clearTargets();
+              clearTargets(true);
               if (id) keyboard.focusPiece(id);
             }}
           >
@@ -627,7 +641,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
               onChange={(event) => {
                 setListedSource(event.currentTarget.value);
                 setListedChoice('');
-                clearTargets();
+                clearTargets(true);
               }}
             >
               <option value=''>Choose a contour or line</option>
@@ -642,7 +656,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
         {listedGeometry && (
           <div className='flex flex-wrap items-end gap-1.5'>
             <label className='grid min-w-0 flex-1 gap-0.5'>
-              {mode === 'align' ? 'Point' : 'Edge'}
+              {pickingPoints ? 'Point' : 'Edge'}
               <Select
                 native
                 className={selectClass}
@@ -651,7 +665,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
                   const value = event.currentTarget.value;
                   setListedChoice(value);
                   const index = value === '' ? -1 : Number(value);
-                  if (mode === 'align') {
+                  if (pickingPoints) {
                     const hit =
                       index < 0 ? undefined : sourceHit(pieceInList!, listedGeometry, index, true);
                     setHoverPoint(hit && pointOn(hit));
@@ -660,8 +674,8 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
                   }
                 }}
               >
-                <option value=''>{mode === 'align' ? 'Choose a point' : 'Choose an edge'}</option>
-                {mode === 'align' ? (
+                <option value=''>{pickingPoints ? 'Choose a point' : 'Choose an edge'}</option>
+                {pickingPoints ? (
                   <>
                     {corners.length > 0 && (
                       <optgroup label='Corners'>
@@ -691,18 +705,26 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
               size='xs'
               variant='secondary'
               className='min-h-8 normal-case!'
-              disabled={mode === 'align' ? !listedPoint : !listedEdges[selectedIndex]}
+              disabled={pickingPoints ? !listedPoint : !listedEdges[selectedIndex]}
               onClick={() => {
                 setError('');
                 setResult('');
-                if (listedPoint) togglePoint(listedPoint);
+                if (listedPoint) pickPoint(listedPoint);
                 else if (listedEdges[selectedIndex]) {
                   activate(listedEdges[selectedIndex]!);
                   setOtherRange(undefined);
                 }
               }}
             >
-              {mode === 'align' ? (pointPicked ? 'Remove point' : 'Add point') : 'Use edge'}
+              {pickingRange
+                ? rangeStart
+                  ? 'Use end'
+                  : 'Use start'
+                : mode === 'align'
+                  ? pointPicked
+                    ? 'Remove point'
+                    : 'Add point'
+                  : 'Use edge'}
             </Button>
           </div>
         )}
@@ -730,6 +752,20 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
     >
       <div className='flex flex-wrap items-center justify-between gap-2'>
         <strong>{heading}</strong>
+        {mode !== 'align' && (
+          <Button
+            size='sm'
+            variant={pickingRange ? 'main' : 'secondary'}
+            aria-pressed={pickingRange}
+            onClick={() => {
+              clearTargets();
+              setListedChoice('');
+              setPickRange(!pickingRange);
+            }}
+          >
+            Two points
+          </Button>
+        )}
         <Button
           type='button'
           size='xs'
@@ -752,7 +788,9 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
             ? `${line.label} · ${millimeters(length)}`
             : rangeStart
               ? 'Choose the other endpoint on the same outline.'
-              : 'Click a line. Shift-click two points for a curve.'}
+              : pickRange
+                ? 'Choose the first point on the outline.'
+                : 'Pick a line or use Two points for a curve.'}
         </p>
       )}
       {geometryList}

@@ -89,6 +89,24 @@ export function fitSheetViewportBoxToAspect(
   return { ...box, y: box.y - (height - box.h) / 2, h: height };
 }
 
+// Fit the drawing within the exposed area, then extend the SVG viewBox to
+// include the overlaid controls. The full surface remains available for pan.
+// A tool opening must not move a piece under the user's finger.
+export function fitSheetWithClearance(
+  box: ViewBox,
+  width: number,
+  height: number,
+  top: number,
+  bottom: number,
+): ViewBox {
+  if (!width || !height || (!top && !bottom)) return fitSheetViewportBoxToAspect(box, width, height);
+  const scale = Math.min(1, (height * 0.4) / (top + bottom));
+  const usable = height - (top + bottom) * scale;
+  const inner = fitSheetViewportBoxToAspect(box, width, usable);
+  const unit = inner.h / usable;
+  return { ...inner, y: inner.y - top * scale * unit, h: height * unit };
+}
+
 export function resolveSheetViewportUnit(boxWidthMm: number, viewportWidthPx: number): number {
   const safeBoxWidth = Number.isFinite(boxWidthMm) && boxWidthMm > 0 ? boxWidthMm : 1;
   const safeViewportWidth =
@@ -136,6 +154,7 @@ export function SheetViewport({
   focus,
   reveal,
   fitRequest = 0,
+  fitClearance,
   keyboardView,
 }: {
   bbox: BoxMm;
@@ -168,6 +187,7 @@ export function SheetViewport({
   reveal?: BoxMm | null;
   /** Reset to the complete fitted sheet whenever this caller-owned request changes. */
   fitRequest?: number;
+  fitClearance?: (svg: SVGSVGElement) => { top: number; bottom: number };
   children: (v: { box: ViewBox; unit: number; zoom: number }) => ReactNode;
 }) {
   const rawFit = boxOf(bbox, 0.03);
@@ -175,11 +195,15 @@ export function SheetViewport({
   const [viewportSize, setViewportSize] = useState<Readonly<{
     width: number;
     height: number;
+    top: number;
+    bottom: number;
   }> | null>(null);
-  const fit = fitSheetViewportBoxToAspect(
+  const fit = fitSheetWithClearance(
     rawFit,
     viewportSize?.width ?? 0,
     viewportSize?.height ?? 0,
+    viewportSize?.top ?? 0,
+    viewportSize?.bottom ?? 0,
   );
   const box = fitSheetViewportBoxToAspect(
     view ?? fit,
@@ -230,10 +254,12 @@ export function SheetViewport({
     const measure = () => {
       const rect = svg.getBoundingClientRect();
       if (!(rect.width > 0) || !(rect.height > 0)) return;
+      const { top = 0, bottom = 0 } = fitClearance?.(svg) ?? {};
       setViewportSize((current) =>
-        current?.width === rect.width && current.height === rect.height
+        current?.width === rect.width && current.height === rect.height &&
+        current.top === top && current.bottom === bottom
           ? current
-          : Object.freeze({ width: rect.width, height: rect.height }),
+          : Object.freeze({ width: rect.width, height: rect.height, top, bottom }),
       );
     };
     measure();
@@ -244,7 +270,7 @@ export function SheetViewport({
     const observer = new ResizeObserver(measure);
     observer.observe(svg);
     return () => observer.disconnect();
-  }, []);
+  }, [fitClearance]);
 
   const focusKey = focus ? `${focus.minX}|${focus.minY}|${focus.maxX}|${focus.maxY}` : '';
   useEffect(() => {

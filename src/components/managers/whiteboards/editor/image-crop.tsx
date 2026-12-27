@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type PointerEvent } from 'react';
 import type { Rect } from '../model/camera';
-import { cropTo, fullImage, panImage, resizeCrop, type Handle } from '../model/image';
+import { cropTarget, cropTo, fullImage, panImage, resizeCrop, type Handle } from '../model/image';
 import type { BoardObject } from '../model/objects';
 import { Picture, Window } from '../objects/image';
 
@@ -29,37 +29,64 @@ export function ImageCrop({
   commit: (patch: Partial<BoardObject>) => void;
 }) {
   const clip = useId();
-  const start = useRef<{ x: number; y: number; box: Rect; full: Rect; handle?: Handle } | null>(
-    null,
-  );
+  const start = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    box: Rect;
+    full: Rect;
+    handle?: Handle;
+  } | null>(null);
   const [draft, setDraft] = useState<{ box: Rect; full: Rect } | null>(null);
   const box = draft?.box ?? item;
   const full = draft?.full ?? fullImage(item);
   const u = 1 / zoom;
 
   const down = (handle?: Handle) => (e: PointerEvent<SVGElement>) => {
-    if (e.button !== 0) return;
     e.stopPropagation();
+    if (e.button !== 0 || !e.isPrimary || start.current) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    start.current = { x: e.clientX, y: e.clientY, box, full, handle };
+    start.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, box, full, handle };
   };
-  const move = (e: PointerEvent<SVGElement>) => {
+  const position = (e: PointerEvent<SVGElement>) => {
     const from = start.current;
-    if (!from) return;
+    if (!from || e.pointerId !== from.pointerId) return;
     const dx = (e.clientX - from.x) * u;
     const dy = (e.clientY - from.y) * u;
-    setDraft(
-      from.handle
-        ? { box: resizeCrop(from.box, from.full, from.handle, dx, dy), full: from.full }
-        : { box: from.box, full: panImage(from.box, from.full, dx, dy) },
-    );
+    return from.handle
+      ? { box: resizeCrop(from.box, from.full, from.handle, dx, dy), full: from.full }
+      : { box: from.box, full: panImage(from.box, from.full, dx, dy) };
   };
-  const up = () => {
-    if (start.current && draft) commit(cropTo(draft.box, draft.full));
+  const move = (e: PointerEvent<SVGElement>) => {
+    const next = position(e);
+    if (next) setDraft(next);
+  };
+  const cancel = (e: PointerEvent<SVGElement>) => {
+    if (start.current?.pointerId !== e.pointerId) return;
     start.current = null;
     setDraft(null);
   };
-  const events = { onPointerMove: move, onPointerUp: up, onLostPointerCapture: up };
+  const up = (e: PointerEvent<SVGElement>) => {
+    const next = position(e);
+    const from = start.current;
+    if (!next || !from) return;
+    cancel(e);
+    if (
+      next.box.x !== from.box.x ||
+      next.box.y !== from.box.y ||
+      next.box.width !== from.box.width ||
+      next.box.height !== from.box.height ||
+      next.full.x !== from.full.x ||
+      next.full.y !== from.full.y
+    )
+      commit(cropTo(next.box, next.full));
+  };
+  const events = {
+    onPointerMove: move,
+    onPointerUp: up,
+    onPointerCancel: cancel,
+    onLostPointerCapture: cancel,
+  };
 
   const at = (handle: Handle) => ({
     x: box.x + (handle.includes('w') ? 0 : handle.includes('e') ? box.width : box.width / 2),
@@ -89,14 +116,14 @@ export function ImageCrop({
       {HANDLES.map((handle) => {
         const p = at(handle);
         const corner = handle.length === 2;
-        // Corners are FigJam's brackets, edges its short bars.
+        const unit = Math.min(u, box.width / 48, box.height / 48);
         const sx = handle.includes('w') ? 1 : -1;
         const sy = handle.includes('n') ? 1 : -1;
         const d = corner
-          ? `M${p.x} ${p.y + sy * 12 * u}V${p.y}H${p.x + sx * 12 * u}`
+          ? `M${p.x} ${p.y + sy * 12 * unit}V${p.y}H${p.x + sx * 12 * unit}`
           : handle === 'n' || handle === 's'
-            ? `M${p.x - 8 * u} ${p.y}h${16 * u}`
-            : `M${p.x} ${p.y - 8 * u}v${16 * u}`;
+            ? `M${p.x - 8 * unit} ${p.y}h${16 * unit}`
+            : `M${p.x} ${p.y - 8 * unit}v${16 * unit}`;
         return (
           <g
             key={handle}
@@ -106,17 +133,12 @@ export function ImageCrop({
             onPointerDown={down(handle)}
             {...events}
           >
-            <rect
-              x={p.x - 10 * u}
-              y={p.y - 10 * u}
-              width={20 * u}
-              height={20 * u}
-              className='fill-transparent'
-            />
+            <rect {...cropTarget(box, handle, zoom)} className='fill-transparent' />
             <path
               d={d}
               className='fill-none stroke-highlightColor'
-              strokeWidth={4 * u}
+              pointerEvents='none'
+              strokeWidth={4 * unit}
               strokeLinecap='square'
             />
           </g>

@@ -376,6 +376,14 @@ export function activatePatternImportDxfPhaseECadTableZeroCanvasPieceV1(
   });
 }
 
+// Keep two rows of measurement controls and the persistent view switch clear.
+// Use a stable allowance so the first and second picks use the same coordinates.
+function patternFitClearance(svg: SVGSVGElement) {
+  const dock = parseFloat(getComputedStyle(svg).getPropertyValue('--cad-dock')) || 0;
+  const touch = window.matchMedia('(pointer: coarse)').matches;
+  return { top: touch ? 56 : 40, bottom: dock + (touch ? 108 : 72) };
+}
+
 /** A rendered cloth hit may select only the same exact saved row/size in the open table. */
 export function selectCadTableAcceptedClothPieceV1(
   session: PatternImportDxfPhaseECadTableZeroCanvasSessionV1,
@@ -796,6 +804,7 @@ function CadTableZeroCanvas({
         )}
         <SheetViewport
           bbox={viewportBounds}
+          fitClearance={directManipulation ? patternFitClearance : undefined}
           tool={
             activeTool === 'select'
               ? directManipulation

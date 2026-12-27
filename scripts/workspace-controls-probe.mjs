@@ -36,12 +36,53 @@ const { outputFiles } = await build({
     import {AssigneesPicker} from 'components/managers/tasks/components/assignees-picker';
     import {emptyTaskInsert} from 'components/managers/tasks/api/types';
     import {MarkdownEditor} from 'components/shared/markdown-editor/markdown-editor';
+    import {HorizontalPaging} from 'components/managers/tech-card/components/horizontal-paging';
+    import {DataTable} from 'ui';
+    function Paging({mode}){
+      const [viewport, setViewport] = useState(null);
+      return <div data-paging style={{width:'95vw'}}>
+        <HorizontalPaging viewport={viewport} label={mode} frozenColumn={mode==='columns'}/>
+        {mode==='columns'
+          ? <DataTable scrollRef={setViewport}><tbody><tr>{Array.from({length:18},(_,i)=><td key={i}><div style={{width:80}}>XL</div></td>)}</tr></tbody></DataTable>
+          : <div data-rail ref={setViewport} className='flex gap-2 overflow-x-auto'>{Array.from({length:7},(_,i)=><div key={i} style={{minWidth:230}}>picture</div>)}</div>}
+      </div>
+    }
+    import {DateScrubber} from 'ui';
+    const months=[{year:2026,month:12,count:12},{year:2026,month:11,count:10}];
+    function MonthList(){
+      const [list,setList]=useState(null);
+      return <div data-month-list ref={setList} style={{width:'100%',height:350,overflowY:'auto'}}>
+        <div style={{height:2200}}>library</div>
+        <DateScrubber scrollEl={list} months={months} labelAt={(y)=>months[y>=1200?1:0]}
+          offsetToScrollTop={(i)=>i*100}/>
+      </div>
+    }
     function NoteCase(){
       const [value,setValue]=useState('');
       return <div className='p-3'><MarkdownEditor value={value} onChange={setValue} library toolbar="always" ariaLabel="note"/><output data-markdown={value}/></div>
     }
     import {TaskComments} from 'components/managers/tasks/components/task-comments';
     import {TaskSearchField} from 'components/managers/tasks/components/task-search';
+    import {ViewSwitch} from 'ui';
+    function SwitchTest() {
+      const [value,setValue] = useState('a');
+      const [count,increment] = useState(0);
+      return <div data-changes={count} data-switch={value}>
+        <button style={{position:'absolute',inset:0}} onClick={()=>increment(c=>c+100)}>Behind</button>
+        <div style={{position:'relative',width:'fit-content',marginTop:value==='a'?0:170}}>
+          <ViewSwitch label="Moving panel" options={[{label:'Overview',value:'a'},{label:'Callouts',value:'b'}]}
+            value={value} onChange={v=>{increment(c=>c+1);setValue(v)}}/>
+        </div>
+      </div>
+    }
+    import {ImageCrop} from 'components/managers/whiteboards/editor/image-crop';
+    function CropTest(){
+      const [item,save]=useState({id:'i',kind:'image',imageSrc:mediaUrl,x:55,y:65,width:200,height:160,edits:0});
+      return <svg width="300" height="300" style={{touchAction:'none'}} data-crop-edits={item.edits} data-crop-width={item.width}
+        onPointerDownCapture={e=>window.cropPointer=e.pointerId}>
+        <ImageCrop item={item} zoom={1} commit={next=>save(old=>({...old,...next,edits:old.edits+1}))}/>
+      </svg>
+    }
     import {ToolDock} from 'components/managers/whiteboards/editor/tool-dock';
     import {InsertMenu} from 'components/managers/whiteboards/editor/insert-menu';
     import {BoardMenu} from 'components/managers/whiteboards/editor/board-menu';
@@ -82,6 +123,7 @@ const { outputFiles } = await build({
     import {EditRowItem} from 'components/managers/fitting/components/edit-row';
     import {FittingWorkspaceContext} from 'components/managers/fitting/components/workspace';
     import {ShirtMannequinSettingsMenu,defaultStageSettings} from 'components/managers/lekalo/stage-settings';
+    import {PatternImportDxfPhaseECadWorkbenchSplitShellV1 as TechShell} from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-split-shell-v1';
     import {PatternImportDxfPhaseECadWorkbenchSplitShellV1 as Shell} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-split-shell-v1';
     import {DateRangePicker} from 'components/managers/page/components/DateRangePicker';
     import {Swatch} from 'components/managers/tech-card/components/design/render/field-row';
@@ -231,6 +273,12 @@ const { outputFiles } = await build({
         /></div>:typeof mode==='number'?<Photos key={mode} count={mode}/>:
         ['csv','block-draft','busy-dialog'].includes(mode)?<DialogCase key={mode} mode={mode}/>:
         mode==='voice-end'||mode==='voice-center'?<div data-voice-position={mode.slice(6)}><Dictation align={mode.slice(6)} key={mode}/></div>:
+        mode==='layout'||mode==='layout-locked'?<fieldset data-layout-mode={mode} disabled={mode==='layout-locked'} style={{height:700,minWidth:0}}>
+          <TechShell key={mode} editingLocked={mode==='layout-locked'} defaultOperationsMode='collapsed' desktop={<div>Pattern canvas</div>} mannequin={<div>Preview stage</div>} operationsPanel={<div>Steps</div>}/>
+        </fieldset>:
+        mode==='columns'||mode==='artifacts'?<Paging mode={mode}/>:
+        mode==='months'?<MonthList/>:
+        mode==='pattern-options'?<div style={{height:700}}><Shell compactFittingLayout workspaceControlsAtBottom fixedWorkspaceControls defaultViewMode='desktop-only' desktop={<div>Pattern canvas</div>} mannequin={<div>Preview stage</div>} operationsPanel={<div>Steps</div>}/></div>:
         mode==='note'?<NoteCase/>:
         mode==='ranges'?<div className='grid gap-1 p-stack' data-ranges="">
           <Input type="range" min={0} max={100} defaultValue={50} aria-label="Width" className='w-full'/>
@@ -252,6 +300,8 @@ const { outputFiles } = await build({
           <div><Button variant="main" size="sm" loading loadingType="overlay">Apply</Button></div>
           <div style={{width:175}}><Tiles min={220}><Tile name="Board"/></Tiles></div>
         </div>:
+        mode==='moving-panel'?<SwitchTest/>:
+        mode==='crop'?<CropTest/>:
         mode==='whiteboard'?<BoardControls/>:
         mode==='command-sizes'?<div className="p-stack">
           <div className="flex flex-wrap gap-1" data-compact="">
@@ -451,6 +501,196 @@ for (const engine of [webkit, chromium]) {
       await activate(group.getByText('Mannequin', { exact: true }));
       await p.getByText('Edit pose', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
+      await p.evaluate(() => window.show('moving-panel'));
+      const callouts = p.getByRole('radio', { name: 'Callouts' });
+      const panelChanges = p.locator('[data-switch]');
+      await activate(callouts);
+      await p.waitForTimeout(100);
+      assert.equal(await panelChanges.getAttribute('data-switch'), 'b');
+      assert.equal(await panelChanges.getAttribute('data-changes'), '1');
+      await callouts.focus();
+      await p.keyboard.press('ArrowLeft');
+      assert.equal(await panelChanges.getAttribute('data-switch'), 'a');
+      assert.equal(await panelChanges.getAttribute('data-changes'), '2');
+      if (hasTouch) {
+        const pointer = {
+          pointerType: 'touch',
+          pointerId: 6,
+          isPrimary: true,
+          clientX: 10,
+          clientY: 20,
+        };
+        await callouts.dispatchEvent('pointerdown', pointer);
+        await callouts.dispatchEvent('pointermove', { ...pointer, clientY: 65 });
+        await callouts.dispatchEvent('pointerup', pointer);
+        await callouts.dispatchEvent('click', { detail: 1 });
+        assert.equal(await panelChanges.getAttribute('data-changes'), '2');
+        await activate(callouts);
+        assert.equal(await panelChanges.getAttribute('data-changes'), '3');
+      }
+      await p.evaluate(() => window.show('crop'));
+      const crop = p.locator('[data-crop-edits]');
+      await crop.waitFor();
+      const grips = crop.getByRole('button');
+      assert.equal(await grips.count(), 8);
+      for (const handle of await grips.all()) {
+        const { x, y, width: w, height: h } = await handle.boundingBox();
+        assert.equal(w, 44);
+        assert.equal(h, 44);
+        assert.equal(
+          await handle.evaluate(
+            (el, { x, y }) => document.elementFromPoint(x + 22, y + 22)?.parentElement === el,
+            { x, y },
+          ),
+          true,
+        );
+      }
+      const topLeft = crop.getByRole('button', { name: 'Crop nw' });
+      const { x: cx, y: cy } = await topLeft.boundingBox();
+      const begin = { x: cx + 4, y: cy + 4 };
+      const end = { x: begin.x + 30, y: begin.y + 20 };
+      const dragCrop = async (cancel) => {
+        if (hasTouch && engine === chromium) {
+          const c = await p.context().newCDPSession(p);
+          const send = (type, touchPoints) =>
+            c.send('Input.dispatchTouchEvent', { type, touchPoints });
+          await send('touchStart', [begin]);
+          await send('touchMove', [end]);
+          await send(cancel ? 'touchCancel' : 'touchEnd', []);
+          await c.detach();
+        } else {
+          await p.mouse.move(begin.x, begin.y);
+          await p.mouse.down();
+          await p.mouse.move(end.x, end.y, { steps: 4 });
+          if (cancel) await topLeft.evaluate((el) => el.releasePointerCapture(window.cropPointer));
+          await p.mouse.up();
+        }
+      };
+      await dragCrop(true);
+      assert.equal(await crop.getAttribute('data-crop-edits'), '0');
+      await activate(topLeft);
+      assert.equal(await crop.getAttribute('data-crop-edits'), '0');
+      await dragCrop(false);
+      await p.locator('[data-crop-edits="1"]').waitFor({ timeout: 3000 });
+      assert.equal(await crop.getAttribute('data-crop-width'), '170');
+      if (hasTouch) {
+        await p.evaluate(() => window.show('months'));
+        const list = p.locator('[data-month-list]');
+        const month = p.getByRole('button', { name: 'jump to month' });
+        await month.waitFor();
+        assert.equal(await month.getAttribute('tabindex'), '-1');
+        await list.evaluate((n) => {
+          n.scrollTop = n.scrollHeight;
+        });
+        await p.waitForFunction(
+          () => document.querySelector('[aria-label="jump to month"]')?.style.opacity === '1',
+        );
+        await month.getByText('nov 2026').waitFor();
+        const b = await month.boundingBox();
+        const area = await list.boundingBox();
+        assert.ok(b.height >= 44 && b.width >= 44 && b.y + b.height <= area.y + area.height);
+        await month.evaluate((n) => {
+          const init = { pointerId: 7, isPrimary: true, clientY: 165, bubbles: true };
+          n.dispatchEvent(new PointerEvent('pointerdown', init));
+          n.dispatchEvent(new PointerEvent('pointercancel', init));
+        });
+        assert.equal(await p.getByRole('dialog').count(), 0);
+        await activate(month);
+        const drawer = p.getByRole('dialog');
+        await drawer.waitFor();
+        const december = drawer.getByRole('button', { name: /^dec/i });
+        assert.ok((await december.boundingBox()).height >= 44);
+        await activate(december);
+        await drawer.waitFor({ state: 'hidden' });
+        assert.equal(await list.evaluate((n) => n.scrollTop), 0);
+      }
+      for (const mode of ['columns', 'artifacts']) {
+        await p.evaluate((mode) => window.show(mode), mode);
+        const box = p.locator('[data-paging]');
+        await box.waitFor();
+        const previous = box.getByRole('button', { name: /Previous/ });
+        const more = box.getByRole('button', { name: /Show more/ });
+        const rail = box.locator('[data-rail],div:has(> table)').first();
+        const at = () => rail.evaluate((n) => [n.scrollLeft, n.clientWidth, n.scrollWidth]);
+        assert.equal(await previous.isDisabled(), true);
+        await more.waitFor();
+        const rect = await more.boundingBox();
+        if (hasTouch) assert.ok(rect.width >= 44 && rect.height >= 44);
+        assert.equal(await more.evaluate((n) => getComputedStyle(n).borderRadius), '0px');
+        await activate(more);
+        await p.waitForFunction(() => !document.querySelector('[data-paging] button').disabled);
+        assert.ok((await at())[0] > 0);
+        await rail.evaluate((n) => {
+          n.scrollLeft = n.scrollWidth;
+        });
+        await p.waitForFunction(
+          () => document.querySelectorAll('[data-paging] button')[1].disabled,
+        );
+        await activate(previous);
+        await p.waitForFunction(
+          () => !document.querySelectorAll('[data-paging] button')[1].disabled,
+        );
+        await box.evaluate((n) => {
+          n.style.width = '2000px';
+        });
+        await previous.waitFor({ state: 'hidden' });
+        await box.evaluate((n) => {
+          n.style.width = '';
+        });
+        await more.waitFor();
+        assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
+      }
+      for (const mode of ['pattern-options', 'layout', 'layout-locked']) {
+        await p.evaluate((mode) => window.show(mode), mode);
+        const compact = mode === 'pattern-options';
+        if (!compact) await p.locator('[data-layout-mode=' + mode + ']').waitFor();
+        const title = compact ? 'Options' : 'Layout';
+        const trigger = p.getByRole('button', { name: title, exact: true });
+        await trigger.waitFor();
+        assert.ok((await trigger.boundingBox()).height >= (hasTouch ? 44 : 32));
+        const dlg = p.getByRole('dialog', { name: title, exact: true });
+        if (mode === 'layout-locked') await trigger.press('Enter');
+        else await activate(trigger);
+        await dlg.waitFor();
+        assert.ok(
+          await dlg.evaluate((n) => {
+            const b = n.getBoundingClientRect();
+            return (
+              b.left >= 0 &&
+              b.top >= 0 &&
+              b.right <= innerWidth &&
+              b.bottom <= innerHeight &&
+              n.scrollWidth <= n.clientWidth + 1
+            );
+          }),
+        );
+        if (compact) {
+          const cm = dlg.getByRole('button', { name: 'cm', exact: true });
+          await activate(cm);
+          assert.equal(await cm.getAttribute('aria-pressed'), 'true');
+          await p.keyboard.press('Escape');
+        } else {
+          await activate(dlg.getByRole('button', { name: '2D table', exact: true }));
+          await p.getByText('Pattern canvas', { exact: true }).waitFor();
+          await p.getByText('Preview stage', { exact: true }).waitFor({ state: 'hidden' });
+          if (width >= 1032 && mode === 'layout') {
+            await activate(trigger);
+            await activate(dlg.getByRole('button', { name: '2D table + mannequin', exact: true }));
+            const divider = p.getByRole('separator', { name: 'Resize 2D and mannequin zones' });
+            await divider.waitFor();
+            if (hasTouch)
+              assert.ok(
+                await divider.evaluate((n) => {
+                  const b = n.getBoundingClientRect();
+                  return [b.left - 21, b.left + 21].every((x) =>
+                    n.contains(document.elementFromPoint(x, b.top + b.height / 2)),
+                  );
+                }),
+              );
+          }
+        }
+        await dlg.waitFor({ state: 'hidden' });
+      }
       {
         await p.evaluate(() => window.show('note'));
         const tableTool = p.getByRole('button', { name: 'table', exact: true });

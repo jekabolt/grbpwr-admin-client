@@ -12454,11 +12454,14 @@ function ShirtWorkbench({
       const active = isShirtDraftProject(next)
         ? next
         : { ...next, size: imported.projection.sizeToken, card: imported.sheetLayers?.card };
-      await writeActivePatternSource(active);
+      const resumeId = await writeActivePatternSource(active);
       const url = new URL(window.location.href);
-      if (url.searchParams.get('project') === sampleProject) {
-        url.searchParams.delete('project');
-        window.history.replaceState(window.history.state, '', url);
+      if (url.searchParams.get('project') === sampleProject) url.searchParams.delete('project');
+      if (!url.searchParams.has('project') && !url.searchParams.has('techCard')) {
+        // The import, new and staged entry actions have been consumed. Reload
+        // this tab into the same local source without changing a fresh visit.
+        for (const key of ['new', 'entry', 'import']) url.searchParams.delete(key);
+        window.history.replaceState({ ...window.history.state, lekaloSourceId: resumeId }, '', url);
       }
       discardFitting();
       if (sourceFixture.sha256 !== imported.sha256) setGradeSelection([]);
@@ -14131,7 +14134,9 @@ function ShirtWorkbench({
       shoulderBalance.active ||
       backWidth.active,
   );
-  const canShowFoldedDarts = !(
+  // Edge and point tools own taps on the outline. A measurement or callout
+  // over the same point would otherwise open Techpack instead of editing it.
+  const pickingGeometry = Boolean(
     editingPattern ||
     editingCurve ||
     finishTool ||
@@ -14149,7 +14154,10 @@ function ShirtWorkbench({
     curvesTool.mode ||
     trueCurveDraft ||
     internalDrawing.mode ||
-    walkPattern.active ||
+    walkPattern.active,
+  );
+  const canShowFoldedDarts = !(
+    pickingGeometry ||
     canvasSpecs.mode ||
     focusedGrade ||
     arranging ||
@@ -15219,7 +15227,7 @@ function ShirtWorkbench({
                 'french',
                 'French curve',
                 'F',
-                'Pick the start and end on one piece. Add points to shape it. Shift-click adds a tangent guide. Press Enter to apply it or O to reverse the span.',
+                'Pick two ends on one piece. Add points to shape the curve. Use Tangent guide for the next point, Reverse span to change sides, then Apply curve.',
               ],
               [
                 'curve',
@@ -15704,8 +15712,8 @@ function ShirtWorkbench({
         disabled={toolUnavailable}
         help={
           <span className='block max-w-56'>
-            Measure <kbd>T</kbd>. Click two points. Shift-click adds a point. Press O to measure
-            around the other side of a contour.
+            Measure <kbd>T</kbd>. Pick two points. Use Extend line to add another point or
+            Other way round to follow the other side of a contour.
           </span>
         }
         onClick={() => beginMeasure()}
@@ -20474,11 +20482,7 @@ function ShirtWorkbench({
                         !allowanceTool &&
                         !(canShowFoldedDarts && dartPreviews.has(pieceId));
                       const annotations = layoutPatternPomMarks(
-                        markTool.mode === 'notch' ||
-                          shoulderBalance.active ||
-                          backWidth.active ||
-                          chestActive ||
-                          capCanvasActive
+                        pickingGeometry || dartTool.mode || chestActive || capCanvasActive
                           ? []
                           : visiblePomPaths
                               .get(pieceId)
@@ -23150,12 +23154,12 @@ type LoadedWorkbench = Readonly<{
   construction: ReturnType<typeof readShirtConstructionEdits>;
 }>;
 
-async function loadInitialWorkbench(fresh = false): Promise<LoadedWorkbench> {
+async function loadInitialWorkbench(fresh = false, resumeId?: string): Promise<LoadedWorkbench> {
   // A direct sample link leaves the last active project untouched.
   const openSampleLink =
     new URLSearchParams(window.location.search).get('project') === sampleProject;
   const saved =
-    fresh || openSampleLink ? undefined : await readActivePatternSource().catch(() => undefined);
+    fresh || openSampleLink ? undefined : await readActivePatternSource(resumeId).catch(() => undefined);
   const document: ActivePatternSource = openSampleLink
     ? { ...(await loadShirtSampleFiles()), archiveId: sampleProject }
     : saved ?? {
@@ -23182,10 +23186,12 @@ export function LekaloWorkbench() {
   useEffect(() => {
     let active = true;
     const params = new URLSearchParams(window.location.search);
+    const id = window.history.state?.lekaloSourceId;
+    const resumeId = typeof id === 'string' && id ? id : undefined;
     const fresh =
-      params.size === 0 ||
+      (!resumeId && params.size === 0) ||
       ['new', 'project', 'entry', 'import', 'techCard'].some((key) => params.has(key));
-    void loadInitialWorkbench(fresh)
+    void loadInitialWorkbench(fresh, resumeId)
       .then((value) => {
         if (active) setLoaded(value);
       })

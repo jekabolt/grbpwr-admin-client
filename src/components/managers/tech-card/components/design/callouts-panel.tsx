@@ -20,7 +20,7 @@ import {
  * ═══ ПАНЕЛЬ CALLOUTS — ОДНА ОБОЛОЧКА НА МУДБОРД И ЛИСТ ARTIFACTS (T14, R15) ═════════════════════
  *
  * Владелец, 04.10: «в artefacts the sheet сделать так что бы колаут блок тоже мог колапсится как в
- * мудборде». Механизм — разделитель в шве, полоска 28px, шеврон в шапке, жест ширины, перенос фокуса
+ * мудборде». Механизм — разделитель в шве, полоска 32px (44px на сенсорном экране), шеврон в шапке, жест ширины, перенос фокуса
  * за дверью, предпочтения на пользователя — жил внутри `MoodBoard`; здесь он вынесен целиком и без
  * правок, чтобы лист получил ТОТ ЖЕ орган, а не копию, которая разойдётся первой же правкой.
  * Хук (`useCalloutsPanel`) держит состояние и жест, компонент (`CalloutsPanel`) рисует разделитель
@@ -129,7 +129,7 @@ export function useCalloutsPanel({
      Владелец: панель указаний занимала 340px всегда — и на пустой доске тоже. Теперь:
        · ширину тянут разделителем между доской и панелью (влево — шире), ←/→ на фокусе — по 16px;
          пол 240, потолок — меньшее из 720 и 60% ряда: доске всегда остаётся место;
-       · шеврон в шапке сворачивает панель в полоску 28px с повёрнутой подписью `callouts · N`;
+       · шеврон в шапке сворачивает панель в полоску 32px (44px на сенсорном экране) с повёрнутой подписью `callouts · N`;
          вся полоска — одна дверь обратно;
        · без предпочтения пустая доска держит панель свёрнутой, а первое указание раскрывает её
          само (`calloutsCollapsed`); явный клик пишет предпочтение, и число больше не решает.
@@ -206,7 +206,7 @@ export function useCalloutsPanel({
      Подгляда по наведению (O-52) больше нет: наведение на полоску и на шов меняет только курсор.
      Ширину ведёт ОДИН жест, и начинают его две ручки — разделитель в шве (от `lg` он стоит и при
      открытой панели, и при свёрнутой) и сама полоска. Ширина идёт за рукой, `w = w0 + (x0 − x)`,
-     где `w0` — нарисованная ширина (у полоски 28). Ниже `CALLOUTS_COLLAPSE_BELOW` панель
+     где `w0` — нарисованная ширина (у полоски 32 или 44). Ниже `CALLOUTS_COLLAPSE_BELOW` панель
      сворачивается прямо под рукой, от него — открыта шириной `clamp(w)`, то есть не уже пола.
      Предпочтение пишется по ходу: `collapsed` — на пересечении порога, `w` — только открытая
      ширина; на отпускании писать нечего.
@@ -248,7 +248,7 @@ export function useCalloutsPanel({
     id: number;
     x: number;
     y: number;
-    /** Нарисованная ширина в начале жеста: у полоски 28. */
+    /** Нарисованная ширина в начале жеста: у полоски 32 или 44. */
     w: number;
     /** Сторона порога, на которой жест держит панель, — рендер отстаёт от потока `pointermove`. */
     open: boolean;
@@ -461,7 +461,7 @@ export function CalloutsPanel({
           hidden={!open}
           {...data('-resize')}
           data-dragging={dragging || undefined}
-          className='group relative hidden w-2 shrink-0 cursor-col-resize touch-none select-none self-stretch lg:-mx-4 lg:block'
+          className='group relative hidden w-2 shrink-0 cursor-col-resize touch-pan-y select-none self-stretch before:absolute before:inset-y-0 before:-inset-x-2 lg:-mx-4 lg:block'
           onPointerDown={(e) => grab(e, false)}
           onPointerMove={follow}
           onPointerUp={release}
@@ -511,7 +511,7 @@ export function CalloutsPanel({
         ⚠ ВОЛНА 25.09: ПАНЕЛЬ БОЛЬШЕ НЕ РАЗМОНТИРУЕТСЯ СВЁРТКОЙ ДОСКИ — прячется атрибутом, как
         DESCRIPTION и черновик ниже (`hidden` побеждает любой `display`, preflight). Состояние
         меню (выбранная строка, взвод «+ point», просьба фокуса) переживает сворачивание. Ширина
-        — CSS-переменной `--cw` на обёртке, от `lg`; свёрнутая панель — полоска 28px.
+        — CSS-переменной `--cw` на обёртке, от `lg`; свёрнутая панель — полоска 32px (44px на сенсорном экране).
 
         O-52 (26.09): СВЁРНУТАЯ ОБЁРТКА РОСТОМ С РЯД (`self-stretch`), то есть с доску рядом:
         полоска стоит вровень с блоком доски сверху и снизу. Открытая панель — прежняя: липкая,
@@ -523,7 +523,7 @@ export function CalloutsPanel({
         {...data('')}
         data-collapsed={collapsed || undefined}
         style={{ '--cw': `${panelW}px` } as React.CSSProperties}
-        className={cn('min-w-0 lg:shrink-0', collapsed ? 'lg:w-7 lg:self-stretch' : openClassName)}
+        className={cn('min-w-0 lg:shrink-0', collapsed ? 'lg:w-8 lg:self-stretch lg:[@media(pointer:coarse)]:w-11' : openClassName)}
       >
         {collapsed && (
           /* СВЁРНУТАЯ ПАНЕЛЬ — ОДНА ДВЕРЬ ЦЕЛИКОМ, как свёрнутый блок `Section`: имя, число и
@@ -554,8 +554,8 @@ export function CalloutsPanel({
             aria-label={`expand the ${label} panel${count != null ? ` · ${count} ${where}` : ''}`}
             {...data('-strip')}
             className={cn(
-              'group flex w-full cursor-pointer items-center justify-between gap-2 border border-borderColor bg-bgColor px-block py-stack text-left lg:relative lg:h-full lg:flex-col lg:justify-center lg:px-0 lg:py-8',
-              resizable && 'lg:cursor-col-resize lg:touch-none',
+              'group flex min-h-8 w-full cursor-pointer select-none items-center justify-between [@media(pointer:coarse)]:min-h-11 gap-2 border border-borderColor bg-bgColor px-block py-stack text-left lg:relative lg:h-full lg:flex-col lg:justify-center lg:px-0 lg:py-8',
+              resizable && 'lg:cursor-col-resize lg:touch-pan-y',
             )}
           >
             <Text
@@ -631,7 +631,7 @@ export function PanelCollapseDoor({
       aria-controls={panelId}
       aria-label={`collapse the ${label} panel`}
       {...{ [`data-${tag}-callouts-collapse`]: '' }}
-      className='group cursor-pointer px-1'
+      className='group inline-flex min-h-8 min-w-8 cursor-pointer select-none items-center justify-center px-1 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11'
     >
       <Arrow
         aria-hidden

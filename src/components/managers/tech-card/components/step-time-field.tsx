@@ -4,7 +4,7 @@ import { parseDecimalNumber, sanitizeDecimal } from 'utils/decimal';
 
 const STEP = 0.1;
 const SHIFT_STEP = 1;
-const STEPPER = 'absolute inset-y-px z-10 w-6 text-labelColor hover:text-textColor';
+const STEPPER = 'absolute inset-y-0 z-10 w-8 select-none text-labelColor hover:text-textColor [@media(pointer:coarse)]:w-11';
 
 /**
  * One step of the field, in the form's own string. An empty field going down stays empty: nothing
@@ -50,9 +50,8 @@ export function StepTimeField({
             <FormLabel>{label}</FormLabel>
             <div className='relative'>
               <Button
-                tabIndex={-1}
                 aria-label={`less ${what}`}
-                className={`${STEPPER} left-px`}
+                className={`${STEPPER} left-0`}
                 onClick={(e: React.MouseEvent) => step(-1, e.shiftKey)}
               >
                 −
@@ -63,7 +62,7 @@ export function StepTimeField({
                   {...field}
                   value={field.value ?? ''}
                   placeholder={empty === undefined ? undefined : String(empty)}
-                  className='px-6 text-center tabular-nums'
+                  className='px-8 text-center tabular-nums [@media(pointer:coarse)]:px-11'
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                     field.onChange(sanitizeDecimal(e.target.value))
                   }
@@ -79,9 +78,8 @@ export function StepTimeField({
                 />
               </FormControl>
               <Button
-                tabIndex={-1}
                 aria-label={`more ${what}`}
-                className={`${STEPPER} right-px`}
+                className={`${STEPPER} right-0`}
                 onClick={(e: React.MouseEvent) => step(1, e.shiftKey)}
               >
                 +
