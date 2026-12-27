@@ -40,7 +40,7 @@ export function InspectorIcon({ kind }: { kind: Icon }) {
 export const pieceActionGrid =
   'grid min-h-8 w-full min-w-0 grid-cols-[1rem_minmax(0,1fr)_1rem] items-center gap-x-2 px-1!';
 export const pieceActionRow =
-  pieceActionGrid + ' text-left text-control! normal-case! hover:bg-pageBg';
+  pieceActionGrid + ' text-left text-control! hover:bg-pageBg';
 
 function commitOnEnter(event: KeyboardEvent<HTMLInputElement>) {
   if (event.key === 'Enter') event.currentTarget.blur();
@@ -415,7 +415,7 @@ export function ShirtPieceInspector({
               variant='underline'
               disabled={disabled}
               onClick={onDetach}
-              className='min-h-8 justify-self-start normal-case!'
+              className='min-h-8 justify-self-start'
             >
               Unlink lining shape
             </Button>

@@ -14833,7 +14833,7 @@ function ShirtWorkbench({
         variant='secondary'
         disabled={disabled}
         title={hint}
-        className='min-h-7 w-full normal-case! text-left!'
+        className='min-h-7 w-full text-left!'
         onClick={run}
       >
         <span className='flex items-center gap-2'>
@@ -15077,7 +15077,7 @@ function ShirtWorkbench({
                       ? 'main'
                       : 'secondary'
                   }
-                  className='min-h-8 normal-case! text-left!'
+                  className='min-h-8 text-left!'
                   aria-label={label}
                   aria-keyshortcuts={key}
                   onClick={() => (shape === 'pen' ? beginOutline() : beginShape(shape))}
@@ -15159,7 +15159,7 @@ function ShirtWorkbench({
                 type='button'
                 size='xs'
                 variant={addPoint.kind === kind ? 'main' : 'secondary'}
-                className='min-h-7 w-full normal-case! text-left!'
+                className='min-h-7 w-full text-left!'
                 aria-pressed={addPoint.kind === kind}
                 onClick={() => {
                   addPoint.setKind(kind);
@@ -15182,7 +15182,7 @@ function ShirtWorkbench({
             type='button'
             variant='secondary'
             size='xs'
-            className='min-h-7 w-full normal-case! text-left!'
+            className='min-h-7 w-full text-left!'
             onClick={() => beginPrecision('divide', 'point')}
           >
             Divide equally
@@ -15265,7 +15265,7 @@ function ShirtWorkbench({
               key={mode}
               size='xs'
               variant={precision.mode === mode ? 'main' : 'secondary'}
-              className='min-h-7 w-full justify-start normal-case!'
+              className='min-h-7 w-full justify-start'
               onClick={() => beginPrecision(mode)}
             >
               {label}
@@ -15275,7 +15275,7 @@ function ShirtWorkbench({
             type='button'
             size='xs'
             variant={bindingTool.active ? 'main' : 'secondary'}
-            className='min-h-7 w-full justify-start normal-case!'
+            className='min-h-7 w-full justify-start'
             onClick={() => beginPointBinding()}
           >
             Link point
@@ -15285,7 +15285,7 @@ function ShirtWorkbench({
             size='xs'
             variant='secondary'
             disabled={!shoulderBalance.choices.length}
-            className='min-h-7 w-full justify-start normal-case!'
+            className='min-h-7 w-full justify-start'
             onClick={() => beginShoulderBalance()}
           >
             Shoulder balance
@@ -15295,7 +15295,7 @@ function ShirtWorkbench({
             size='xs'
             variant='secondary'
             disabled={!backWidth.available}
-            className='min-h-7 w-full justify-start normal-case!'
+            className='min-h-7 w-full justify-start'
             onClick={() => beginBackWidth()}
           >
             Local back width
@@ -15305,7 +15305,7 @@ function ShirtWorkbench({
               type='button'
               size='xs'
               variant='underline'
-              className='min-h-7 w-full justify-start normal-case!'
+              className='min-h-7 w-full justify-start'
               onClick={() => beginCollarUnit()}
             >
               Collar unit
@@ -15392,7 +15392,7 @@ function ShirtWorkbench({
                       ? 'main'
                       : 'secondary'
                   }
-                  className='min-h-8 normal-case! text-left!'
+                  className='min-h-8 text-left!'
                   aria-label={label}
                   aria-keyshortcuts={key}
                   onClick={() =>
@@ -15413,7 +15413,7 @@ function ShirtWorkbench({
             type='button'
             size='xs'
             variant={trueCurveDraft ? 'main' : 'secondary'}
-            className='min-h-8 w-full normal-case! text-left!'
+            className='min-h-8 w-full text-left!'
             onClick={() => beginCurveTruing()}
             disabled={!truingSeams.length}
           >
@@ -15448,7 +15448,7 @@ function ShirtWorkbench({
                         size='xs'
                         variant={mode === value ? 'main' : 'secondary'}
                         aria-pressed={mode === value}
-                        className='min-h-6 w-full normal-case! text-left!'
+                        className='min-h-6 w-full text-left!'
                         onClick={() => onChange(value)}
                       >
                         {name}
@@ -15468,7 +15468,7 @@ function ShirtWorkbench({
               role='switch'
               aria-checked={curvesTool.showComb}
               variant={curvesTool.showComb ? 'main' : 'secondary'}
-              className='min-h-7 w-full normal-case! text-left!'
+              className='min-h-7 w-full text-left!'
               onClick={() => curvesTool.setShowComb((visible) => !visible)}
             >
               <span className='flex items-center gap-2'>
@@ -15714,7 +15714,7 @@ function ShirtWorkbench({
               variant={internalDrawing.mode === mode ? 'main' : 'secondary'}
               aria-pressed={internalDrawing.mode === mode}
               disabled={!fixture.pieces.length}
-              className='min-h-7 w-full normal-case! text-left!'
+              className='min-h-7 w-full text-left!'
               onClick={() => runDrawingTool(mode)}
             >
               <span className='flex items-center gap-2'>
@@ -15728,7 +15728,7 @@ function ShirtWorkbench({
             size='xs'
             variant='secondary'
             disabled={!fixture.pieces.length}
-            className='min-h-7 w-full normal-case! text-left!'
+            className='min-h-7 w-full text-left!'
             onClick={() => beginFacingTool()}
           >
             <span className='flex items-center gap-2'>
@@ -15741,7 +15741,7 @@ function ShirtWorkbench({
               type='button'
               size='xs'
               variant={sewingContourPiece ? 'main' : 'secondary'}
-              className='min-h-7 w-full normal-case! text-left!'
+              className='min-h-7 w-full text-left!'
               onClick={() => {
                 beginInternalDrawing('polygon');
                 setSewingContourPiece(focusedPiece.pieceId);
@@ -15773,7 +15773,7 @@ function ShirtWorkbench({
                     : 'secondary'
                 }
                 aria-pressed={mode === 'notch' ? markTool.mode === mode : canvasSpecs.mode === mode}
-                className='min-h-7 w-full normal-case! text-left!'
+                className='min-h-7 w-full text-left!'
                 onClick={() => runDrawingTool(mode)}
               >
                 <span className='flex items-center gap-2'>
@@ -15824,7 +15824,7 @@ function ShirtWorkbench({
             >
               <span className='flex w-full items-center gap-2'>
                 <NotchMarkIcon mode={mode} />
-                <span className='grow text-left normal-case'>
+                <span className='grow text-left'>
                   {mode === 'notch' ? 'Notch' : 'Mark'}
                 </span>
                 <kbd>{mode === 'notch' ? 'N' : 'M'}</kbd>
@@ -16620,7 +16620,7 @@ function ShirtWorkbench({
             type='button'
             size='xs'
             variant='underline'
-            className='min-h-8 normal-case!'
+            className='min-h-8'
             onClick={() => beginMarkTool('notch', selectedPatternMark)}
           >
             Edit notch
@@ -16631,7 +16631,7 @@ function ShirtWorkbench({
             type='button'
             size='xs'
             variant='underline'
-            className='min-h-7 normal-case!'
+            className='min-h-7'
             onClick={() => focusConnection(activeZipField ? zipLinkPoints : notchLinkPoints)}
           >
             Focus pair
@@ -16641,7 +16641,7 @@ function ShirtWorkbench({
           type='button'
           size='xs'
           variant='underline'
-          className='min-h-7 normal-case!'
+          className='min-h-7'
           onClick={() => {
             setSelectedMarkId(undefined);
             setZipSelection(undefined);
@@ -17995,7 +17995,7 @@ function ShirtWorkbench({
                       type='button'
                       size='xs'
                       variant='secondary'
-                      className='justify-self-start normal-case!'
+                      className='justify-self-start'
                       disabled={running || importing || Boolean(pendingZipOpening)}
                       onClick={() => toggleOperationInFitting(seam)}
                     >
@@ -18500,7 +18500,7 @@ function ShirtWorkbench({
                       size='xs'
                       variant='secondary'
                       disabled={toolUnavailable}
-                      className='min-h-8 normal-case!'
+                      className='min-h-8'
                       onClick={() => beginCollarUnit(true)}
                     >
                       {collarUnitLinked ? 'Adjust collar unit' : 'Link collar unit'}
@@ -18994,7 +18994,6 @@ function ShirtWorkbench({
                       size='xs'
                       variant='underline'
                       disabled={running || importing}
-                      className='normal-case!'
                       onClick={() => {
                         selectCanvasTool();
                         const pair =
@@ -19920,7 +19919,7 @@ function ShirtWorkbench({
                             type='button'
                             size='xs'
                             variant='secondary'
-                            className='min-h-8 normal-case!'
+                            className='min-h-8'
                             disabled={toolUnavailable}
                             onClick={() => beginPointBinding(selectedPatternMark, 'mark')}
                           >
@@ -19973,7 +19972,7 @@ function ShirtWorkbench({
                           type='button'
                           size='xs'
                           variant='secondary'
-                          className='pointer-events-auto normal-case! lg:hidden'
+                          className='pointer-events-auto lg:hidden'
                           onClick={() => editTrim(selectedPatternMark)}
                         >
                           Edit {selectedTrim}
@@ -22879,7 +22878,7 @@ function ShirtWorkbench({
                             type='button'
                             size='xs'
                             variant={selectionFrozen ? 'secondary' : 'main'}
-                            className='justify-self-start normal-case!'
+                            className='justify-self-start'
                             disabled={!freezeSelection || freezePending}
                             aria-busy={freezePending}
                             onClick={() => void togglePieceFreeze(freezeSelection)}

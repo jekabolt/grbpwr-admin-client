@@ -543,7 +543,7 @@ export function AllowancePressControl({
         name='allowance-press'
         aria-label='Allowance press'
         size='sm'
-        className='h-7! min-w-36 max-w-full [&_p]:normal-case!'
+        className='h-7! min-w-36 max-w-full'
         value={value ?? 'default'}
         items={items}
         disabled={disabled}
@@ -661,19 +661,19 @@ export function CanvasSeamActions({
               name='canvas-seam-ease'
               aria-label='Seam ease plan'
               size='sm'
-              className='w-full [&_p]:normal-case!'
+              className='w-full'
               value={ratio === 1 ? 'same' : 'planned'}
               items={[
-                { value: 'same', label: <span className='normal-case'>Same length</span> },
+                { value: 'same', label: 'SAME LENGTH' },
                 ...(ratio === 1
                   ? []
                   : [
                       {
                         value: 'planned',
-                        label: <span className='normal-case'>Ratio {ratio.toFixed(3)}</span>,
+                        label: 'RATIO ' + ratio.toFixed(3),
                       },
                     ]),
-                { value: 'current', label: <span className='normal-case'>Use current ease</span> },
+                { value: 'current', label: 'USE CURRENT EASE' },
               ]}
               onValueChange={(value) => {
                 if (value === 'same') changeRatio(1);

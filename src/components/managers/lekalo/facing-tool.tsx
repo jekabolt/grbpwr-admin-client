@@ -509,12 +509,12 @@ export function useFacingTool({
           ref={compareControl}
           size='xs'
           variant='secondary'
-          className='min-h-8 normal-case!'
+          className='min-h-8'
           onClick={() => comparison && onFocusPair(comparison)}
         >
           Focus both edges
         </Button>
-        <Button size='xs' variant='main' className='min-h-8 normal-case!' onClick={close}>
+        <Button size='xs' variant='main' className='min-h-8' onClick={close}>
           Done
         </Button>
       </div>

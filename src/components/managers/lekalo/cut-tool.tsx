@@ -39,7 +39,7 @@ export function CutMenu({ active, onMode }: { active?: CutMode; onMode: (mode: C
   return <div role='group' aria-label='Cut options' className='space-y-1'>
     {(['cut', 'cut-only', 'shoulder', 'armhole'] as const).map((mode) => (
       <div key={mode} className='flex items-center gap-1'>
-        <Button type='button' size='xs' variant={active === mode ? 'main' : 'secondary'} className='min-h-8 flex-1 normal-case! text-left!'
+        <Button type='button' size='xs' variant={active === mode ? 'main' : 'secondary'} className='min-h-8 flex-1 text-left!'
           aria-pressed={active === mode} onClick={() => onMode(mode)}>
           <span className='flex items-center gap-2 whitespace-nowrap'><CutIcon mode={mode} />{modes[mode]}</span>
         </Button>

@@ -641,7 +641,6 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
     fixedWorkspaceControls && compactFittingLayout && workspaceControlsAtBottom &&
     !dockedPanel && availableWidth !== null && availableWidth < 768;
 
-  // Wrap by purpose so the mannequin action stays beside Techpack on narrow screens.
   const viewRow = 'flex max-w-full flex-wrap items-stretch justify-center gap-1 [&>*]:min-h-6 [@media(pointer:coarse)]:[&>*]:min-h-11 [@media(pointer:coarse)]:[&>*]:min-w-11';
   const workspaceViewControls = (
     <div
@@ -674,7 +673,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
         ))}
       </div>
       {workspaceViewAction && (
-        <div className={viewSlot ? 'grid grid-cols-2 gap-1' : viewRow}>{workspaceViewAction}</div>
+        <div className={viewSlot ? 'grid auto-cols-fr grid-flow-col gap-1' : viewRow}>{workspaceViewAction}</div>
       )}
     </div>
   );

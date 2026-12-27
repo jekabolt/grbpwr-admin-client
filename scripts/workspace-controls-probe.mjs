@@ -496,11 +496,12 @@ const { outputFiles } = await build({
       {mode==='view'?<div style={{height:'90vh'}}><Shell compactFittingLayout workspaceControlsAtBottom fixedWorkspaceControls defaultViewMode='mannequin-only'
         mannequin={<FittingBar clearBottomDock tool="select" settings={
           <ShirtStageSettingsMenu settings={defaultStageSettings} update={noop} showStage onShowStage={noop}/>
-        }><Button variant="main" size="xs">Play</Button></FittingBar>}
+        } mannequin={<ShirtMannequinSettingsMenu settings={defaultStageSettings} update={noop} showBody onShowBody={noop}/>}>
+          <Button variant="main" size="xs">Play</Button>
+        </FittingBar>}
         workspaceStartAction={<ShirtColorwayMenu size="M" sizes={['M']} onChange={noop}
           value={{current:'one',choices:[{id:'one',name:'Ш'.repeat(64)}]}}/>}
-        workspaceViewAction={<><Button variant="secondary" size="xs">Techpack</Button>
-          <ShirtMannequinSettingsMenu settings={defaultStageSettings} update={noop} showBody onShowBody={noop}/></>}
+        workspaceViewAction={<Button variant="secondary" size="xs">Techpack</Button>}
         /></div>:typeof mode==='number'?<Photos key={mode} count={mode}/>:
         ['csv','block-draft','busy-dialog'].includes(mode)?<DialogCase key={mode} mode={mode}/>:
         mode==='voice-end'||mode==='voice-center'?<div data-voice-position={mode.slice(6)}><Dictation align={mode.slice(6)} key={mode}/></div>:
@@ -774,15 +775,10 @@ for (const engine of [webkit, chromium]) {
         }),
       );
       console.log(engine.name(), width, sizes.map((s) => s.width + 'x' + s.height).join(' '));
-      assert.equal(sizes.length, 5);
+      assert.equal(sizes.length, 4);
       assert.equal(new Set(sizes.map((s) => s.style)).size, 1, JSON.stringify(sizes));
       assert.equal(new Set(sizes.map((s) => s.height)).size, 1);
-      if (width >= 375) assert.equal(new Set(sizes.map((s) => s.y)).size, 1);
-      if (width === 320) {
-        assert.equal(sizes[0].y, sizes[2].y);
-        assert.equal(sizes[3].y, sizes[4].y);
-        assert.ok(sizes[3].y > sizes[2].y);
-      }
+      assert.equal(new Set(sizes.map((s) => s.y)).size, 1);
       for (const s of sizes) {
         assert.ok(s.x >= 0 && s.right <= width && s.height >= (hasTouch ? 44 : 24));
         if (hasTouch) assert.ok(s.width >= 44);
@@ -794,7 +790,12 @@ for (const engine of [webkit, chromium]) {
         return parseFloat(shell.style.getPropertyValue('--cad-dock')) >= bar.offsetHeight + 16;
       });
       const stage = p.getByText('Stage', { exact: true });
-      const fitting = await stage.boundingBox();
+      const playback = p.getByRole('group', {name: 'Fitting playback'});
+      const settings = playback.getByRole('button', {name: 'Fitting settings'});
+      const mannequin = playback.getByText('Mannequin', {exact: true});
+      const fitting = await mannequin.boundingBox();
+      assert.equal(await group.getByText('Mannequin', {exact: true}).count(), 0);
+      assert.equal(await settings.isVisible(), width < 600);
       const dock = await group.boundingBox();
       const shade = p.getByRole('button', { name: /Ш+.*Size M/ });
       await shade.waitFor();
@@ -810,10 +811,12 @@ for (const engine of [webkit, chromium]) {
       }
       assert.ok(fitting.y + fitting.height <= dock.y - 4);
       if (hasTouch) assert.equal(fitting.height, width < 768 ? 32 : 44);
+      if (width < 600) await activate(settings);
       await activate(stage);
       await p.getByText('Background', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
-      await activate(group.getByText('Mannequin', { exact: true }));
+      if (width < 600) await p.keyboard.press('Escape');
+      await activate(mannequin);
       await p.getByText('Edit pose', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
       await p.evaluate(() => window.show('disclosure'));
@@ -978,6 +981,10 @@ for (const engine of [webkit, chromium]) {
           assert.ok(Math.abs(row[8][0] - row[7][1] - 25) < 0.1);
           assert.ok(row[3][0] >= row[2][1] + 11 && row[5][0] >= row[4][1] + 11);
           if (width >= 1200) assert.ok(Math.abs((row[3][0] + row[4][1]) / 2 - width / 2) < 1);
+          const controls = await studioHeader.locator('button').evaluateAll(nodes =>
+            nodes.slice(3).map(n => getComputedStyle(n).textTransform),
+          );
+          assert.ok(controls.every(value => value === 'uppercase'), JSON.stringify(controls));
           const modes = studioHeader.getByRole('group', { name: 'Editing workspace' });
           for (const name of ['Finishing', 'Pattern']) {
             const tab = modes.getByRole('button', { name });
