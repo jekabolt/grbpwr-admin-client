@@ -602,7 +602,7 @@ export function useFileTasks(fileId: number, enabled = true) {
  * `invalidateQueries(filesKeys.all)` оставлял бы карточку задачи со старым именем и старым
  * набором тем — той же половинчатостью, из-за которой вторая инвалидация и появилась.
  * `deleteFile` тем более: удалённый файл обязан пропасть и из вложений. */
-export function useFilesMutations() {
+export function useFilesMutations({ deferDeleteRefresh = false } = {}) {
   const qc = useQueryClient();
   const invalidate = () => invalidateFileViews(qc);
 
@@ -618,7 +618,8 @@ export function useFilesMutations() {
     // как причину, по которой удаление не вышло.
     retry: 0,
     mutationFn: filesService.deleteFile,
-    onSuccess: invalidate,
+    // The library batch refreshes all affected queries once in its finally block.
+    onSuccess: deferDeleteRefresh ? undefined : invalidate,
   });
   // `createTopic` здесь больше нет: тему заводят либо экраном тем (`topicsService.create`),
   // либо попутно — списком `newTopics` в самом сохранении файла. Мутация-сирота осталась от
