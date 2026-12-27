@@ -14809,7 +14809,7 @@ function ShirtWorkbench({
 
   // The display menu stays reachable while the tools scroll on narrow sheets.
   const toolsClass =
-    'flex min-w-0 gap-1 overflow-x-auto overscroll-x-contain [&>*]:shrink-0';
+    'flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain overscroll-y-none touch-pan-x touch-pinch-zoom [&>*]:shrink-0 [&_button]:translate-y-0';
   const displayMenu = (
     <ShirtCanvasToolMenu
       label={finishing ? 'View options' : 'Show'}

@@ -379,6 +379,96 @@ export function SheetViewport({
     setPanning(false);
   };
 
+  // A second finger takes ownership before a drawing tool in an ancestor can
+  // consume the pointer. Neither release should pick a piece or finish an edit.
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const doc = svg.ownerDocument;
+    type Contact = globalThis.PointerEvent;
+    const fingers = new Map<number, Contact>();
+    let pinching = false;
+    let canceling: Contact | undefined;
+    const pair = () => {
+      const [a, b] = fingers.values();
+      return {
+        x: (a.clientX + b.clientX) / 2,
+        y: (a.clientY + b.clientY) / 2,
+        distance: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
+      };
+    };
+    let start: { point: ReturnType<typeof pair>; box: ViewBox; rect: DOMRect } | undefined;
+    const resetPair = () => {
+      start = fingers.size === 2
+        ? { point: pair(), box: boxRef.current, rect: svg.getBoundingClientRect() }
+        : undefined;
+    };
+    const stop = (e: Contact) => {
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+    };
+    const down = (e: Contact) => {
+      if (e.pointerType !== 'touch' || !e.composedPath().includes(svg)) return;
+      fingers.set(e.pointerId, e);
+      if (fingers.size < 2) return;
+      stop(e);
+      if (!pinching) {
+        pinching = true;
+        const [first] = fingers.values();
+        // Cancel a captured handle or a tool preview just as a system interruption would.
+        canceling = new PointerEvent('pointercancel', {
+          bubbles: true, pointerId: first.pointerId, pointerType: 'touch',
+          clientX: first.clientX, clientY: first.clientY, isPrimary: first.isPrimary,
+        });
+        first.target?.dispatchEvent(canceling);
+        canceling = undefined;
+        end();
+      }
+      resetPair();
+    };
+    const move = (e: Contact) => {
+      if (!fingers.has(e.pointerId)) return;
+      fingers.set(e.pointerId, e);
+      if (!pinching) return;
+      stop(e);
+      if (!start) return;
+      const { point, rect, box: initial } = start;
+      if (!rect.width || !rect.height) return;
+      const next = pair();
+      const w = clampSheetViewportWidth(initial.w * point.distance / next.distance, fit.w);
+      const h = initial.h * (w / initial.w);
+      // Keep the sheet point under the moving midpoint, including at the zoom limits.
+      setView({
+        x: initial.x + ((point.x - rect.left) * initial.w - (next.x - rect.left) * w) / rect.width,
+        y: initial.y + ((point.y - rect.top) * initial.h - (next.y - rect.top) * h) / rect.height,
+        w, h,
+      });
+    };
+    const up = (e: Contact) => {
+      if (e === canceling || !fingers.delete(e.pointerId) || !pinching) return;
+      stop(e);
+      resetPair();
+      if (!fingers.size) pinching = false;
+    };
+    const clear = () => {
+      fingers.clear();
+      pinching = false;
+      start = undefined;
+    };
+    doc.addEventListener('pointerdown', down, true);
+    doc.addEventListener('pointermove', move, true);
+    doc.addEventListener('pointerup', up, true);
+    doc.addEventListener('pointercancel', up, true);
+    doc.defaultView?.addEventListener('blur', clear);
+    return () => {
+      doc.removeEventListener('pointerdown', down, true);
+      doc.removeEventListener('pointermove', move, true);
+      doc.removeEventListener('pointerup', up, true);
+      doc.removeEventListener('pointercancel', up, true);
+      doc.defaultView?.removeEventListener('blur', clear);
+    };
+  }, [fit.w]);
+
   function reportBox(a: PtMm, b: PtMm, done: boolean) {
     onBox?.(
       {
