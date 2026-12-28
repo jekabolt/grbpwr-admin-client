@@ -105,11 +105,17 @@ export function Fields({
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const fresh = useRef(true);
   const item = pad === undefined ? undefined : items[pad];
+  const canAdvance = pad !== undefined && items[1 - pad] && !items[1 - pad]?.disabled;
+  function hidePad() {
+    if (pad !== undefined) inputs.current[pad]?.blur();
+    onPad();
+  }
   function press(key: string) {
     if (!item || pad === undefined) return;
     const value = item.value.replace(',', '.');
     if (key === 'Next') {
-      inputs.current[1 - pad]?.focus({ preventScroll: true });
+      if (canAdvance) inputs.current[1 - pad]?.focus({ preventScroll: true });
+      else hidePad();
       return;
     }
     let text = fresh.current ? '' : value;
@@ -182,13 +188,7 @@ export function Fields({
             <Command label='Switch keypad side' onClick={flip}>
               <ArrowRightIcon className={right ? 'rotate-180' : ''} />
             </Command>
-            <Command
-              label='Hide keypad'
-              onClick={() => {
-                inputs.current[pad]?.blur();
-                onPad();
-              }}
-            >
+            <Command label='Hide keypad' onClick={hidePad}>
               <ChevronDownIcon />
             </Command>
           </div>
@@ -215,7 +215,6 @@ export function Fields({
                 type='button'
                 key={key}
                 variant='surface'
-                disabled={key === 'Next' && (!items[1 - pad] || items[1 - pad]?.disabled)}
                 className={
                   'min-h-11 border border-borderColor tabular-nums disabled:opacity-30 ' +
                   (key === 'Next'
@@ -226,7 +225,7 @@ export function Fields({
                 }
                 onClick={() => press(key)}
               >
-                {key === 'Next' ? items[1 - pad]?.label ?? 'Next' : key}
+                {key === 'Next' ? (canAdvance ? items[1 - pad]?.label : 'done') : key}
               </Button>
             ))}
           </div>

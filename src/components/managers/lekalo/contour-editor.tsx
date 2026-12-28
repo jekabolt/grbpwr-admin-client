@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+  type KeyboardEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   Input,
@@ -1227,6 +1235,54 @@ export function ShirtPieceHandles({
     else if (pending || gesture.current) cancel();
   }, [indexById]);
 
+  // A fitted piece can leave less room than a dimension label at either edge.
+  // Read the settled labels together, then move them in their own SVG coordinates.
+  useLayoutEffect(() => {
+    const layer = group.current;
+    if (!layer || draft?.cursor || !selection.ids.length) return;
+    const labels = Array.from(layer.querySelectorAll('text'));
+    if (!labels.length || !layer.ownerSVGElement) return;
+    const bounds = layer.ownerSVGElement.getBoundingClientRect();
+    const occupied: DOMRect[] = [];
+    for (const label of labels) label.removeAttribute('transform');
+    const offsets = labels.map((label) => {
+      const box = label.getBoundingClientRect();
+      const matrix = label.getScreenCTM();
+      if (
+        !matrix ||
+        !box.width ||
+        box.right < bounds.left ||
+        box.left > bounds.right ||
+        box.bottom < bounds.top ||
+        box.top > bounds.bottom
+      )
+        return;
+      const left = Math.max(bounds.left + 5, Math.min(box.left, bounds.right - box.width - 5));
+      const minY = bounds.top + 5,
+        maxY = bounds.bottom - box.height - 5;
+      const y = Math.max(minY, Math.min(box.top, maxY));
+      const step = box.height + 4;
+      const top =
+        [y, y - step, y + step, y - 2 * step, y + 2 * step].find(
+          (t) =>
+            t >= minY &&
+            t <= maxY &&
+            occupied.every(
+              (b) =>
+                left > b.right + 3 ||
+                left + box.width < b.left - 3 ||
+                t > b.bottom + 2 ||
+                t + box.height < b.top - 2,
+            ),
+        ) ?? y;
+      occupied.push(new DOMRect(left, top, box.width, box.height));
+      return new DOMPoint(left - box.left, top - box.top, 0, 0).matrixTransform(matrix.inverse());
+    });
+    offsets.forEach((offset, i) => {
+      if (offset && (offset.x || offset.y))
+        labels[i]!.setAttribute('transform', 'translate(' + offset.x + ' ' + offset.y + ')');
+    });
+  });
   const sourcePoints = vertices.map((v) => v.pointMm);
   const pts = (keys: string[]) =>
     coords(keys.map((k) => positions[indexOf(k)]).filter((p): p is Point => !!p));

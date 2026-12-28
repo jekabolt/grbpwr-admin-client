@@ -591,6 +591,15 @@ try {
       await page.setViewportSize({ width, height });
       await press(/^Fit piece$/i);
       await check('draft-' + width);
+      const labels = await page.locator('[data-shirt-inline-edit] text').evaluateAll((nodes) =>
+        nodes
+          .filter((n) => /^[AB] ·/.test(n.textContent))
+          .map((n) => {
+            const b = n.getBoundingClientRect();
+            return b.left >= 0 && b.right <= innerWidth;
+          }),
+      );
+      assert.deepEqual(labels, [true, true], 'Both range dimensions fit at ' + width);
       assert.ok(await button(/^Cancel$/i).isEnabled(), 'Preserve the draft at width ' + width);
     }
     await press(/^Cancel$/i);
@@ -605,7 +614,8 @@ try {
       const pad = tools.locator('[data-contour-keypad]');
       await pad.getByRole('button', { name: '4', exact: true }).tap();
       await check('compact-keypad');
-      await pad.getByRole('button', { name: 'Hide keypad' }).tap();
+      await pad.getByRole('button', { name: 'done' }).tap();
+      assert.equal(await pad.count(), 0);
     } else await offset.fill('4');
     const displacement = async () => {
       const p = await pos();
