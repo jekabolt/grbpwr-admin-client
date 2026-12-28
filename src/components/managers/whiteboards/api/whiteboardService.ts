@@ -15,6 +15,8 @@ import {
   WhiteboardDocument,
 } from './types';
 
+export class WhiteboardConflict extends Error {}
+
 const STORE_KEY = 'whiteboards:v1';
 
 // The real RPCs read the author from the JWT. Locally the hook tells the adapter who is calling,
@@ -103,7 +105,9 @@ export const whiteboardService = {
   async SaveWhiteboardDocument(uuid: string, objects: BoardObject[], revision: number) {
     const saved = patch(uuid, (row) => {
       if ((row.revision ?? 0) !== revision)
-        throw new Error('Board changed in another tab. Reload to continue.');
+        throw new WhiteboardConflict(
+          'Board changed in another tab. Save a copy to keep both versions.',
+        );
       return { ...row, objects, revision: revision + 1, updatedAt: now(), updatedBy: localActor };
     });
     return { revision: saved.revision!, updatedAt: saved.updatedAt, updatedBy: saved.updatedBy };
@@ -124,7 +128,7 @@ export const whiteboardService = {
     return metadata(found);
   },
 
-  async AddWhiteboard(insert: WhiteboardInsert): Promise<Whiteboard> {
+  async AddWhiteboard(insert: WhiteboardInsert, initial?: BoardObject[]): Promise<Whiteboard> {
     const at = now();
     const row: Whiteboard = {
       uuid: uuidv4(),
@@ -135,8 +139,10 @@ export const whiteboardService = {
       updatedAt: at,
       archivedAt: '',
     };
-    writeAll([row, ...readAll()]);
-    return row;
+    // Recovery copies must never leave an empty board behind on quota failure.
+    const stored = initial ? { ...row, objects: initial, revision: 1 } : row;
+    writeAll([stored, ...readAll()]);
+    return metadata(stored);
   },
 
   async UpdateWhiteboard(uuid: string, insert: WhiteboardInsert): Promise<Whiteboard> {

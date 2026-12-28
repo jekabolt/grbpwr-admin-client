@@ -1,7 +1,12 @@
 import { worldToScreen, type Camera } from '../model/camera';
 import { along } from '../model/connectors';
 import { useBlockCaret } from './use-block-caret';
-import { useRef, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  type ChangeEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { Textarea } from 'ui';
 import { MentionPopup } from 'components/shared/markdown-editor/mention';
 import { fitText } from './text-fit';
@@ -65,6 +70,21 @@ export function ObjectTextEditor({
       : assignSections([...rows, updated], new Set([item.id]));
     doc.commit(next, textGroup.current, updated);
   }
+  // Keep the empty field alive while the user is replacing text. Some canvas
+  // gestures unmount it before blur. Fold removal into the same typing undo step.
+  const { current, commit } = doc;
+  useLayoutEffect(() => {
+    if (!plain) return;
+    const group = textGroup.current;
+    return () => {
+      const rows = current.current;
+      if (rows.some((o) => o.id === active.id && o.text === ''))
+        commit(
+          rows.filter((o) => o.id !== active.id),
+          group,
+        );
+    };
+  }, [active.id, plain, current]);
   function finish() {
     doc.flushText();
     close();
@@ -142,7 +162,7 @@ export function ObjectTextEditor({
             plainPaste.current = (e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyV';
             const mod = e.ctrlKey || e.metaKey,
               field = e.currentTarget;
-            if (mod && e.altKey && ['KeyL', 'KeyT', 'KeyR'].includes(e.code)) {
+            if (mod && e.altKey && !e.shiftKey && ['KeyL', 'KeyT', 'KeyR'].includes(e.code)) {
               e.preventDefault();
               changeSelected({
                 alignment: e.code === 'KeyL' ? 'left' : e.code === 'KeyR' ? 'right' : 'center',

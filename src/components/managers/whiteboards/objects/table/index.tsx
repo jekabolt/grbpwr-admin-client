@@ -125,7 +125,9 @@ export function TableEditor({
   close,
   report,
   menuRef,
+  undo,
 }: {
+  undo: (redo: boolean) => void;
   menuRef?: Ref<(at: MenuAnchor) => void>;
   item: BoardObject;
   zoom: number;
@@ -274,6 +276,13 @@ export function TableEditor({
         e.preventDefault();
         step(e.shiftKey ? -1 : 1);
       }
+      return;
+    }
+    if (mod && !e.altKey && e.code === 'KeyZ') {
+      e.preventDefault();
+      // A restored table can have fewer lines. Keep only the clamped cell focus.
+      setLines(null);
+      undo(e.shiftKey);
       return;
     }
     const dy = Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp'),

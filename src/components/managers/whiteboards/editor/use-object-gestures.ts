@@ -149,6 +149,7 @@ export function useObjectGestures(
     }
     // Objects in a section with hidden contents are out of the marquee's reach.
     const hidden = hiddenContents(base);
+    ids = ids.filter((key) => !hidden.has(key));
     const roots = new Set(ids.filter((key) => e.altKey || !base.find((o) => o.id === key)?.locked));
     const members = resize ? roots : withChildren(base, roots);
     const movable = base.filter((o) => members.has(o.id));
