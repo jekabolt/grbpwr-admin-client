@@ -97,6 +97,7 @@ function mirrorEdit(
         vertexId: reverse ? last! : first,
         endVertexId: reverse ? first : last,
         dx: -move.dx,
+        offsets: move.offsets?.map(({ vertexId, dx, dy }) => ({ vertexId: targetId(vertexId), dx: -dx, dy })),
         curveControl: reverse && move.curveControl
           ? move.curveControl === 'startControl' ? 'endControl' : 'startControl'
           : move.curveControl,

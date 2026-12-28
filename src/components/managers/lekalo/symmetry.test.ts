@@ -1,3 +1,5 @@
+import { contourMove } from './contour-geometry';
+import { reviewContour } from './contour-review';
 import { beforeAll, expect, it } from 'vitest';
 import { readShirtDraftProject } from './draft-project';
 import type { ShirtFixture } from './fixture';
@@ -58,6 +60,17 @@ it('keeps mirrored edited endpoints and supports edits from either part', () => 
   expect(next.a?.widthMm).toBe(165);
   expect(symmetryMatch(applyShirtPieceEdits(base, next).pieces[0]!,
     applyShirtPieceEdits(base, next).pieces[2]!)).toBeDefined();
+});
+
+it('previews both linked panels for a grouped contour move', () => {
+  const shape = { name: 'Body', ...shirtPieceDimensions(base.pieces[0]!), moves: [contourMove([
+    { vertexId: 'a:cut:0', dx: -8, dy: 5 }, { vertexId: 'a:cut:1', dx: -3, dy: 2 },
+  ])] };
+  const edits = syncSymmetryEdits(base, state.symmetryLinks!, {}, { a: shape }, 'a');
+  const next = applyShirtPieceEdits(base, edits);
+  expect(symmetryMatch(next.pieces[0]!, next.pieces[2]!)).toBeDefined();
+  const review = reviewContour(base, next, 'a', new Set());
+  expect(review.pieces.has(aMirror)).toBe(true);
 });
 
 it('adds the corresponding point to the other outline and retains existing station IDs', () => {
