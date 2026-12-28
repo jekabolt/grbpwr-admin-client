@@ -640,14 +640,7 @@ export function ContextToolbar({
       control(
         'fill',
         'Color',
-        compact && fill ? (
-          <span
-            className='size-4 rounded-full border border-borderColor'
-            style={{ backgroundColor: fill }}
-          />
-        ) : (
-          <PaintSample color={fill} />
-        ),
+        <PaintSample color={fill} />,
         <div className='grid gap-2'>
           {!!shapeItems.length && (
             <Segment
