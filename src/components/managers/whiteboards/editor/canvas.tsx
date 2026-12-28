@@ -1,3 +1,6 @@
+import { ConnectorHandles, Magnet } from '../objects/connector';
+import { route, snapAt } from '../model/connectors';
+import { v4 as uuidv4 } from 'uuid';
 import { mindMapEdges, edgeInView } from '../model/mindmap';
 import { ContextToolbar } from './context-toolbar';
 import { arrange, layoutUnits, sortStickies, type Arrangement } from '../model/arrange';
@@ -18,7 +21,7 @@ import { ROUTES } from 'constants/routes';
 import { notifyFailure } from 'components/shared/notify-failure';
 import { cn } from 'lib/utility';
 import { Button, RotateCounterClockwiseIcon, TrashIcon } from 'ui';
-import { useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
+import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import {
   FIT_PADDING,
   gridStep,
@@ -44,7 +47,7 @@ import {
   markerPaints,
   strokeWidths,
   assignSections,
-  anchorAt,
+  type DrawingTool,
   duplicateItems,
   withChildren,
   hiddenContents,
@@ -59,6 +62,7 @@ import {
   type TableData,
   isConnector,
   isFreehand,
+  resizeMode,
   tapeChoices,
   turns,
 } from '../model/objects';
@@ -82,7 +86,7 @@ import { placement, placementKind, ToolPreview } from './tool-preview';
 import { BoardZoom } from '../objects/section';
 import { SectionTitleEditor } from './section-title';
 import { textSizes, toggleMark } from '../model/text';
-import { fitSticky, withFontSize } from './text-fit';
+import { fitSticky, fitText, withFontSize } from './text-fit';
 import { LibraryPicker } from 'components/managers/library/picker/library-picker';
 import type { LibraryItem, LibraryRef } from 'components/managers/library/api/types';
 import { FileCardModal } from 'components/managers/files/components/file-card-modal';
@@ -204,10 +208,17 @@ export function Canvas({
   // A lone connector has no box in FigJam: it is reshaped by its ends.
   const loneConnector =
     movable.length === 1 && movable[0].kind === 'drawing' && isConnector(movable[0].drawing);
-  const handleFrame = loneConnector ? null : turnedHandles ?? movableFrame;
+  const mode =
+    movable.length === 1
+      ? resizeMode(movable[0])
+      : movable.some((o) => ['scale', 'paper'].includes(resizeMode(o)))
+        ? 'scale'
+        : 'free';
+  const handleFrame = mode === 'fixed' ? null : turnedHandles ?? movableFrame;
   // FigJam turns a set when anything in it turns; the rest is carried round square to the board.
   // A section is left out: its contents would stay behind.
   const canTurn = movable.some(turns) && !movable.some((o) => o.kind === 'section');
+  const phone = useMediaQuery(PHONE_QUERY);
   const touch = useMediaQuery('(pointer: coarse)');
   const cam = useCamera(viewport, allBounds, frame, writable);
   const viewCenter = () =>
@@ -225,7 +236,13 @@ export function Canvas({
     viewCenter,
   );
   const gesture = useObjectGestures(doc, selected, select, author);
-  const active = writable ? doc.objects.find((o) => o.id === editing && !o.locked) : undefined;
+  const [emptyText, setEmptyText] = useState<BoardObject>();
+  const textStart = useRef<Point | null>(null);
+  const [textBox, setTextBox] = useState<BoardObject>();
+  const active = writable
+    ? doc.objects.find((o) => o.id === editing && !o.locked) ??
+      (emptyText?.id === editing ? emptyText : undefined)
+    : undefined;
   const single = selection.length === 1 ? selection[0] : undefined;
   const cropping = active?.kind === 'image' ? active : undefined;
   const startEditing = (id: string) => {
@@ -254,12 +271,18 @@ export function Canvas({
   const dropKind = placementKind(cam.tool);
   const [tableDraft, setTableDraft] = useState<BoardObject | null>(null);
   const tableStart = useRef<Point | null>(null);
+  const connectorStyle = useRef<Pick<BoardObject, 'stroke' | 'strokeWidth' | 'strokeStyle'>>({});
   const drawing = useDrawing(
     doc.objects,
     author,
+    cam.camera.zoom,
     (item) => {
       const rows = doc.current.current;
-      doc.commit(assignSections([...rows, item], new Set([item.id])));
+      const next = rows.some((o) => o.id === item.id)
+        ? rows.map((o) => (o.id === item.id ? item : o))
+        : [...rows, item];
+      if (doc.commit(assignSections(next, new Set([item.id]))) && isConnector(item.drawing))
+        select([item.id]);
     },
     (hit) => {
       cam.setTool('select');
@@ -379,7 +402,7 @@ export function Canvas({
       const y = peers.length ? Math.max(...peers.map((o) => o.y + o.height)) + 24 : item.y;
       insert({
         ...item,
-        id: crypto.randomUUID(),
+        id: uuidv4(),
         groupId: undefined,
         text: '',
         marks: undefined,
@@ -393,7 +416,7 @@ export function Canvas({
     const gap = item.kind === 'shape' ? 144 : item.kind === 'sticky' ? 64 : 24;
     const next = {
       ...item,
-      id: crypto.randomUUID(),
+      id: uuidv4(),
       groupId: undefined,
       text: '',
       marks: undefined,
@@ -413,8 +436,8 @@ export function Canvas({
             { x: 1, y: 0 },
           ],
           sectionId: item.sectionId,
-          startAnchor: { id: item.id, x: 1, y: 0.5 },
-          endAnchor: { id: next.id, x: 0, y: 0.5 },
+          startAnchor: { id: item.id, x: 0.5, y: 0.5, magnet: 'auto' },
+          endAnchor: { id: next.id, x: 0.5, y: 0.5, magnet: 'auto' },
         },
       ]);
     } else insert(fitSticky(next));
@@ -509,8 +532,7 @@ export function Canvas({
       doc.commit(reorder(doc.current.current, selectedIds, forward, end));
     },
     group() {
-      if (selection.filter((o) => !o.locked).length > 1)
-        changeSelected({ groupId: crypto.randomUUID() });
+      if (selection.filter((o) => !o.locked).length > 1) changeSelected({ groupId: uuidv4() });
     },
     ungroup() {
       const groups = new Set(selection.map((o) => o.groupId).filter(Boolean));
@@ -966,7 +988,7 @@ export function Canvas({
         return;
       }
       const selectedMovable = items.filter((o) => ids.has(o.id) && !o.locked);
-      const keyPlaces = cam.tool === 'line' || cam.tool === 'elbow' || cam.tool === 'stamp';
+      const keyPlaces = isConnector(cam.tool) || cam.tool === 'stamp';
       if (writable && keyPlaces && !mod && !e.altKey) {
         const p = keyboardPoint ?? viewCenter();
         const dx = Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft'),
@@ -977,29 +999,26 @@ export function Canvas({
           setKeyboardPoint({ x: p.x + dx * step, y: p.y + dy * step });
           return;
         }
-        if (e.key === 'Enter' || (lineStart && e.key === 'Escape')) {
+        if (e.key === 'Enter') {
           e.preventDefault();
           if (cam.tool === 'stamp') place('stamp', p);
           else if (!lineStart) setLineStart(p);
           else {
-            const a = lineStart,
-              b = p,
-              x = Math.min(a.x, b.x),
-              y = Math.min(a.y, b.y),
-              width = Math.max(1, Math.abs(b.x - a.x)),
-              height = Math.max(1, Math.abs(b.y - a.y));
-            const item: BoardObject = {
-              ...createObject('drawing', { x, y }, author),
-              width,
-              height,
-              drawing: cam.tool === 'elbow' ? 'elbow' : 'line',
-              startAnchor: anchorAt(items, a),
-              endAnchor: anchorAt(items, b),
-              points: (cam.tool === 'elbow' ? [a, { x: b.x, y: a.y }, b] : [a, b]).map((v) => ({
-                x: (v.x - x) / width,
-                y: (v.y - y) / height,
-              })),
-            };
+            const reach = 15 / cam.camera.zoom;
+            const startAnchor = snapAt(items, lineStart, reach);
+            const item = route(
+              {
+                ...createObject('drawing', lineStart, author),
+                ...connectorStyle.current,
+                drawing: cam.tool as DrawingTool,
+                startAnchor,
+                endAnchor: snapAt(items, p, reach, false, startAnchor?.id),
+              },
+              items,
+              lineStart,
+              p,
+            );
+            if (Math.hypot(lineStart.x - p.x, lineStart.y - p.y) * cam.camera.zoom < 4) return;
             doc.commit(assignSections([...items, item], new Set([item.id])));
             select([item.id]);
             setLineStart(null);
@@ -1011,6 +1030,8 @@ export function Canvas({
       if (e.key === 'Escape') {
         drawing.cancel();
         setLineStart(null);
+        textStart.current = null;
+        setTextBox(undefined);
         setKeyboardPoint(null);
         setStampPanel(false);
         sectionStart.current = null;
@@ -1341,6 +1362,10 @@ export function Canvas({
       </span>
     );
 
+  const magnetHost =
+    drawing.snap &&
+    (isConnector(cam.tool) || drawing.preview) &&
+    doc.objects.find((o) => o.id === drawing.snap?.id);
   const showPreview =
     writable &&
     hovering &&
@@ -1358,12 +1383,12 @@ export function Canvas({
   const inkSelection = movable.length > 0 && movable.every(isFreehand);
   const cornerSize = (inkSelection ? 12 : 8) / camera.zoom;
   const sideGrips =
-    !inkSelection &&
+    mode !== 'scale' &&
     handleFrame &&
     writable &&
     !active &&
     SIDES.map((side) => {
-      if (single?.kind === 'sticky' && (side === 'n' || side === 's')) return null;
+      if ((mode === 'paper' || mode === 'width') && (side === 'n' || side === 's')) return null;
       const f = handleFrame;
       if (touch)
         return (
@@ -1390,6 +1415,17 @@ export function Canvas({
         />
       );
     });
+
+  const zoomControl = (
+    <ZoomControl
+      inline={phone}
+      history={touch && writable && !active ? doc : undefined}
+      zoom={camera.zoom}
+      onStep={cam.zoomStep}
+      onReset={() => cam.zoomTo(1)}
+      onFit={cam.fit}
+    />
+  );
 
   return (
     <div
@@ -1519,10 +1555,16 @@ export function Canvas({
         }
         aria-label='Whiteboard objects'
         data-board-surface=''
-        onPointerLeave={() => setHovering(false)}
+        onPointerLeave={() => {
+          setHovering(false);
+          drawing.clearSnap();
+        }}
         onPointerDownCapture={(e) => {
           setHovering(false);
-          if (cam.startTouch(e)) gesture.cancelGesture();
+          if (cam.startTouch(e)) {
+            gesture.cancelGesture();
+            drawing.cancel();
+          }
         }}
         onContextMenu={(e) => {
           if (!writable || typing(e.target)) return;
@@ -1552,6 +1594,24 @@ export function Canvas({
         onPointerDown={(e) => {
           if (cam.panning || e.button !== 0 || !e.isPrimary || typing(e.target)) return;
           setEditing(null);
+          const target = e.target as Element;
+          if (
+            writable &&
+            loneConnector &&
+            single &&
+            (cam.tool === 'select' || isConnector(cam.tool))
+          ) {
+            const handle =
+              target.closest('[data-connector-handle]')?.getAttribute('data-connector-handle') ??
+              (target.closest('[data-connector-label]') &&
+              target.closest('[data-object]')?.getAttribute('data-object') === single.id
+                ? 'label'
+                : null);
+            if (handle) {
+              drawing.reshape(e, single, point(e), handle);
+              return;
+            }
+          }
           if (
             writable &&
             drawing.begin(
@@ -1562,7 +1622,9 @@ export function Canvas({
                 ? dock[cam.tool]
                 : cam.tool === 'tape'
                   ? { tape: dock.tape }
-                  : {},
+                  : isConnector(cam.tool)
+                    ? connectorStyle.current
+                    : {},
             )
           ) {
             select([]);
@@ -1576,6 +1638,23 @@ export function Canvas({
             erasing.current = { pointer: e.pointerId, group: Symbol() };
             e.currentTarget.setPointerCapture(e.pointerId);
             eraseAt(e.clientX, e.clientY);
+            return;
+          }
+          if (writable && cam.tool === 'text') {
+            e.preventDefault();
+            const p = point(e);
+            textStart.current = p;
+            setTextBox({
+              ...createObject('text', p, author),
+              fontSize: 24,
+              x: p.x - 8,
+              y: p.y - 25,
+              width: 32,
+              height: 50,
+              autoWidth: true,
+            });
+            e.currentTarget.setPointerCapture(e.pointerId);
+            select([]);
             return;
           }
           if (writable && cam.tool === 'table') {
@@ -1605,7 +1684,22 @@ export function Canvas({
             return;
           }
           if (drawing.update(e, point(e), false)) return;
+          if (writable && isConnector(cam.tool) && !cam.panning && !e.buttons)
+            drawing.magnet(e, point(e));
           setHovering(e.pointerType !== 'touch' && e.buttons === 0 && !typing(e.target));
+          if (textStart.current && textBox) {
+            const from = textStart.current,
+              to = point(e),
+              width = Math.abs(from.x - to.x);
+            const autoWidth = width * camera.zoom < 6;
+            setTextBox({
+              ...textBox,
+              x: (autoWidth ? from.x : Math.min(from.x, to.x)) - 8,
+              width: autoWidth ? 32 : Math.max(48, width + 16),
+              autoWidth,
+            });
+            return;
+          }
           const from = tableStart.current;
           if (from) {
             const end = point(e);
@@ -1641,6 +1735,16 @@ export function Canvas({
             return;
           }
           if (drawing.update(e, point(e), true)) return;
+          if (textStart.current && textBox) {
+            const draft = fitText(textBox);
+            setEmptyText(draft);
+            setEditing(draft.id);
+            select([draft.id]);
+            cam.setTool('select');
+            textStart.current = null;
+            setTextBox(undefined);
+            return;
+          }
           if (tableStart.current && tableDraft) {
             insert(tableDraft);
             tableStart.current = null;
@@ -1663,6 +1767,8 @@ export function Canvas({
         }}
         onPointerCancel={(e) => {
           drawing.cancel();
+          textStart.current = null;
+          setTextBox(undefined);
           tableStart.current = null;
           setTableDraft(null);
           sectionStart.current = null;
@@ -1725,15 +1831,17 @@ export function Canvas({
                 className='cursor-move fill-transparent'
               />
             )}
-            {visibleObjects.map((item) => (
-              <ObjectView
-                key={item.id}
-                item={item}
-                editing={item.id === active?.id}
-                selected={selection.length === 1 && selectedIds.has(item.id)}
-              />
-            ))}
-            {keyboardPoint && ['line', 'elbow', 'stamp'].includes(cam.tool) && (
+            {visibleObjects.map((item) =>
+              drawing.preview?.id === item.id ? null : (
+                <ObjectView
+                  key={item.id}
+                  item={item}
+                  editing={item.id === active?.id}
+                  selected={selection.length === 1 && selectedIds.has(item.id)}
+                />
+              ),
+            )}
+            {keyboardPoint && (isConnector(cam.tool) || cam.tool === 'stamp') && (
               <circle
                 cx={keyboardPoint.x}
                 cy={keyboardPoint.y}
@@ -1784,8 +1892,37 @@ export function Canvas({
                     }}
                   />
                 ))}
+            {magnetHost && drawing.snap && (
+              <Magnet
+                item={magnetHost}
+                snap={drawing.snap}
+                zoom={camera.zoom}
+                preview={drawing.preview}
+              />
+            )}
+            {writable &&
+              loneConnector &&
+              single &&
+              !active &&
+              !drawing.preview &&
+              (cam.tool === 'select' || isConnector(cam.tool)) && (
+                <ConnectorHandles item={single} zoom={camera.zoom} touch={touch} />
+              )}
             {drawing.preview && (
               <ObjectView item={drawing.preview} selected={false} editing={false} />
+            )}
+            {textBox && !textBox.autoWidth && (
+              <rect
+                x={textBox.x}
+                y={textBox.y}
+                width={textBox.width}
+                height={textBox.height}
+                fill='none'
+                className='stroke-highlightColor'
+                vectorEffect='non-scaling-stroke'
+                strokeDasharray='4 3'
+                pointerEvents='none'
+              />
             )}
             {dragPlacement && (
               <ToolPreview
@@ -1797,7 +1934,7 @@ export function Canvas({
                 centered
               />
             )}
-            {showPreview && cam.tool !== 'table' && (
+            {showPreview && !magnetHost && cam.tool !== 'table' && (
               <ToolPreview tool={cam.tool} at={at} dock={dock} author={author} zoom={camera.zoom} />
             )}
             {cam.tool === 'table' && writable && (tableDraft || showPreview) && (
@@ -1877,40 +2014,56 @@ export function Canvas({
                       style={{ cursor: ROTATE_CURSOR }}
                     />
                   ))}
-                {CORNERS.map((corner) => (
-                  <g
-                    key={corner}
-                    data-resize={corner}
-                    aria-label={`Resize selection from the ${corner} corner`}
-                  >
-                    {touch && (
+                {mode === 'width'
+                  ? (['w', 'e'] as const).map((side) => (
                       <rect
-                        {...handleTarget(handleFrame, corner, camera.zoom)}
-                        className='fill-transparent'
+                        key={side}
+                        x={handleFrame.x + (side === 'e' ? handleFrame.width : 0) - 3 / camera.zoom}
+                        y={handleFrame.y + handleFrame.height / 2 - 7 / camera.zoom}
+                        width={6 / camera.zoom}
+                        height={14 / camera.zoom}
+                        rx={2 / camera.zoom}
+                        pointerEvents='none'
+                        className='fill-bgColor stroke-highlightColor'
+                        vectorEffect='non-scaling-stroke'
                       />
-                    )}
-                    <rect
-                      x={
-                        handleFrame.x + (corner[1] === 'e' ? handleFrame.width : 0) - cornerSize / 2
-                      }
-                      y={
-                        handleFrame.y +
-                        (corner[0] === 's' ? handleFrame.height : 0) -
-                        cornerSize / 2
-                      }
-                      width={cornerSize}
-                      height={cornerSize}
-                      strokeWidth={inkSelection ? 2 : 1}
-                      className={cn(
-                        'fill-bgColor stroke-highlightColor',
-                        corner === 'nw' || corner === 'se'
-                          ? 'cursor-nwse-resize'
-                          : 'cursor-nesw-resize',
-                      )}
-                      vectorEffect='non-scaling-stroke'
-                    />
-                  </g>
-                ))}
+                    ))
+                  : CORNERS.map((corner) => (
+                      <g
+                        key={corner}
+                        data-resize={corner}
+                        aria-label={`Resize selection from the ${corner} corner`}
+                      >
+                        {touch && (
+                          <rect
+                            {...handleTarget(handleFrame, corner, camera.zoom)}
+                            className='fill-transparent'
+                          />
+                        )}
+                        <rect
+                          x={
+                            handleFrame.x +
+                            (corner[1] === 'e' ? handleFrame.width : 0) -
+                            cornerSize / 2
+                          }
+                          y={
+                            handleFrame.y +
+                            (corner[0] === 's' ? handleFrame.height : 0) -
+                            cornerSize / 2
+                          }
+                          width={cornerSize}
+                          height={cornerSize}
+                          strokeWidth={inkSelection ? 2 : 1}
+                          className={cn(
+                            'fill-bgColor stroke-highlightColor',
+                            corner === 'nw' || corner === 'se'
+                              ? 'cursor-nwse-resize'
+                              : 'cursor-nesw-resize',
+                          )}
+                          vectorEffect='non-scaling-stroke'
+                        />
+                      </g>
+                    ))}
               </g>
             )}
             {active?.kind === 'timer' && active.timer && (
@@ -1934,38 +2087,40 @@ export function Canvas({
                 }
               />
             )}
-            {active && !['table', 'timer', 'image', 'section'].includes(active.kind) && (
-              // A turned object is edited in place, turned with it.
-              <g transform={turn(active)}>
-                <ObjectTextEditor
-                  next={(backward) => {
-                    const siblings = doc.current.current.filter(
-                      (o) =>
-                        o.sectionId === active.sectionId &&
-                        !o.locked &&
-                        !['timer', 'drawing', 'image', 'table', 'stamp'].includes(o.kind),
-                    );
-                    if (!siblings.length) return;
-                    const index = siblings.findIndex((o) => o.id === active.id);
-                    const next =
-                      siblings[(index + (backward ? -1 : 1) + siblings.length) % siblings.length];
-                    select([next.id]);
-                    startEditing(next.id);
-                    cam.reveal(next);
-                  }}
-                  key={active.id}
-                  active={active}
-                  doc={doc}
-                  quickCreate={quickCreate}
-                  changeSelected={changeSelected}
-                  close={() => setEditing(null)}
-                />
-              </g>
-            )}
           </g>
         </BoardZoom.Provider>
       </svg>
 
+      {/* WebKit misplaces positioned fields in transformed SVG foreignObjects. */}
+      {active && !['table', 'timer', 'image', 'section'].includes(active.kind) && (
+        <ObjectTextEditor
+          camera={camera}
+          next={(backward) => {
+            const siblings = doc.current.current.filter(
+              (o) =>
+                o.sectionId === active.sectionId &&
+                !o.locked &&
+                !['timer', 'drawing', 'image', 'table', 'stamp'].includes(o.kind),
+            );
+            if (!siblings.length) return;
+            const index = siblings.findIndex((o) => o.id === active.id);
+            const next =
+              siblings[(index + (backward ? -1 : 1) + siblings.length) % siblings.length];
+            select([next.id]);
+            startEditing(next.id);
+            cam.reveal(next);
+          }}
+          key={active.id}
+          active={active}
+          doc={doc}
+          quickCreate={quickCreate}
+          changeSelected={changeSelected}
+          close={() => {
+            setEditing(null);
+            setEmptyText(undefined);
+          }}
+        />
+      )}
       {renamingSection && (
         <SectionTitleEditor
           key={active.id}
@@ -2032,7 +2187,7 @@ export function Canvas({
         )}
       />
       <div
-        className='ui-command-strip absolute top-2 left-2 flex items-center gap-2 border border-borderColor bg-bgColor p-1 max-md:right-2'
+        className='ui-command-strip absolute top-2 left-2 flex items-center gap-2 border border-borderColor bg-bgColor py-1 pr-4 max-md:right-2 max-sm:gap-1 max-sm:pr-3 sm:max-md:pl-1'
         role='toolbar'
         aria-label='Board'
       >
@@ -2054,7 +2209,7 @@ export function Canvas({
             );
           }}
           size='sm'
-          className='grid aspect-square shrink-0 place-items-center p-0 hover:bg-pageBg aria-expanded:bg-pageBg'
+          className='grid size-10 shrink-0 place-items-center p-0 hover:bg-pageBg aria-expanded:bg-pageBg md:w-12'
         >
           <svg
             aria-hidden
@@ -2069,6 +2224,7 @@ export function Canvas({
           </svg>
         </Button>
         {title}
+        {phone && zoomControl}
       </div>
       {boardMenu && (
         <BoardMenu
@@ -2097,19 +2253,25 @@ export function Canvas({
         !renamingSection &&
         (single?.kind !== 'stamp' || touchActions) &&
         selection.length > 0 &&
+        !drawing.preview &&
         toolbarAt && (
           <div
-            key={selectionKey}
+            key={`toolbar-${selectionKey}`}
             ref={toolbarRef}
             className='absolute w-max max-w-[calc(100%-1rem)] -translate-x-1/2'
             style={{ left: toolbarAt.x, top: toolbarAt.y }}
           >
             <ContextToolbar
+              editLabel={() => single && startEditing(single.id)}
               touchActions={touchActions}
               items={selection.filter((o) => !o.locked)}
               single={single?.locked && single.kind !== 'section' ? undefined : single}
               below={toolbarAt.y + barHeight / 2 < cam.size.height / 2}
-              change={(kinds, patch, gesture) =>
+              change={(kinds, patch, gesture) => {
+                if (single && isConnector(single.drawing)) {
+                  for (const key of ['stroke', 'strokeWidth', 'strokeStyle'] as const)
+                    if (key in patch) Object.assign(connectorStyle.current, { [key]: patch[key] });
+                }
                 doc.commit(
                   doc.current.current.map((o) =>
                     selectedIds.has(o.id) && !o.locked && kinds.includes(o.kind)
@@ -2117,8 +2279,8 @@ export function Canvas({
                       : o,
                   ),
                   gesture,
-                )
-              }
+                );
+              }}
               edit={(rewrite) =>
                 doc.commit(
                   doc.current.current.map((o) =>
@@ -2259,13 +2421,7 @@ export function Canvas({
           Show all objects
         </Button>
       )}
-      <ZoomControl
-        history={touch && writable && !active ? doc : undefined}
-        zoom={camera.zoom}
-        onStep={cam.zoomStep}
-        onReset={() => cam.zoomTo(1)}
-        onFit={cam.fit}
-      />
+      {!phone && zoomControl}
     </div>
   );
 }

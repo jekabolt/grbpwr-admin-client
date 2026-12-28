@@ -93,6 +93,24 @@ export async function checkWhiteboardInk(page, snapshot = async () => {}) {
       await expect(current).toHaveCSS('border-top-width', '0px');
       await expect(current.locator('svg')).toHaveCount(1);
     };
+    const checkHeader = async (mobile) => {
+      const header = page.getByRole('toolbar', { name: 'Board', exact: true });
+      const bounds = await header.boundingBox();
+      const icon = await header
+        .locator('[aria-label="Main menu"] svg path')
+        .evaluate((node) => node.getBoundingClientRect().x);
+      const title = await header.locator('input[name="whiteboard-title"]').boundingBox();
+      const last = mobile ? await header.getByRole('button', { name: /^fit$/i }).boundingBox() : title;
+      const left = icon - bounds.x;
+      const right = bounds.x + bounds.width - last.x - last.width;
+      expect(Math.abs(left - right)).toBeLessThan(1);
+      if (mobile) {
+        expect(title.width).toBeGreaterThanOrEqual(72);
+        expect(title.x + title.width).toBeLessThan(last.x);
+        expect(Math.abs(title.y + title.height / 2 - last.y - last.height / 2)).toBeLessThan(1);
+      }
+    };
+    await checkHeader(touch);
     const history = page.getByRole('group', { name: 'History' });
     const back = history.getByRole('button', { name: 'Undo' });
     const forward = history.getByRole('button', { name: 'Redo' });
@@ -107,6 +125,7 @@ export async function checkWhiteboardInk(page, snapshot = async () => {}) {
           return r && r.x >= 0 && r.x + r.width <= 320;
         })
         .toBe(true);
+      await checkHeader(true);
       await page.setViewportSize({ width: w, height: 844 });
     } else await expect(history).toHaveCount(0);
     await tap('Marker');
@@ -451,6 +470,9 @@ export async function checkWhiteboardInk(page, snapshot = async () => {}) {
     // Keep the full wide card visible even on a 390px screen.
     await pick(touch ? 15 : 420, 272);
     const field = page.getByRole('textbox', { name: 'Object text' });
+    await expect(field).toHaveValue('');
+    await expect(field).toHaveAttribute('placeholder', /@mention/);
+    await expect(field).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await field.fill('Fit check');
     await field.press('Escape');
     const note = page.locator('[data-object][aria-label=sticky]');

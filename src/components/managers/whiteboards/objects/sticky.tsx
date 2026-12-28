@@ -1,8 +1,9 @@
+import { stickyStrip } from '../model/text';
 import { usePeopleDirectory } from 'components/people/directory';
 import { HANDLE } from 'components/shared/markdown-editor/mention';
 import { Frame, Caption, type ViewProps } from './frame';
 import { colors } from '../model/objects';
-export const stickyDefaults = () => ({ width: 240, height: 240 });
+export const stickyDefaults = () => ({ width: 240, height: 240, fontSize: 14 });
 function MentionedCaption(props: Parameters<typeof Caption>[0]) {
   const { byHandle } = usePeopleDirectory();
   const { item } = props;
@@ -19,7 +20,7 @@ function MentionedCaption(props: Parameters<typeof Caption>[0]) {
 export function StickyView(props: ViewProps) {
   const Body = !props.editing && props.item.text.includes('@') ? MentionedCaption : Caption;
   const { width: w, height: h, color, author, authorHidden } = props.item;
-  const fold = Math.min(24, w / 8, h / 8);
+  const fold = stickyStrip(props.item);
   const paper = (
     <g fill={colors[color]} style={{ filter: 'drop-shadow(0 2px 3px rgb(0 0 0 / 0.12))' }}>
       <path d={`M0 0H${w}V${h - fold}l${-fold} ${fold}H0Z`} />
@@ -34,7 +35,7 @@ export function StickyView(props: ViewProps) {
         footer={
           !authorHidden && (
             <small
-              className='mt-auto max-w-full truncate pt-2 text-micro opacity-60'
+              className='mt-auto max-w-full truncate pt-2 text-micro text-textColor/60'
               style={{ paddingRight: fold }}
             >
               {author}

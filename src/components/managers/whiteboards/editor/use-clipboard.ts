@@ -1,3 +1,4 @@
+import { fitText } from './text-fit';
 import { useCallback, useEffect } from 'react';
 import { z } from 'zod';
 import {
@@ -19,6 +20,13 @@ import { typing } from './use-camera';
 
 const mime = 'application/x-grbpwr-whiteboard';
 const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
+const anchor = z.object({
+  id: z.string(),
+  x: z.number(),
+  y: z.number(),
+  magnet: z.enum(['auto', 'side', 'pin']).optional(),
+});
+const cap = z.enum(['None', 'Arrow', 'Triangle', 'Circle', 'Diamond']);
 const object = z.object({
   id: z.string(),
   kind: z.enum([
@@ -41,6 +49,7 @@ const object = z.object({
   width: z.number().positive(),
   height: z.number().positive(),
   text: z.string(),
+  autoWidth: z.boolean().optional(),
   monsterStamp: z.string().max(64).optional(),
   stampLook: z.object({ color: hex, cut: z.string().max(32).optional() }).optional(),
   imageSrc: z
@@ -82,8 +91,12 @@ const object = z.object({
   textColor: hex.optional(),
   fillOpacity: z.number().min(0).max(1).optional(),
   strokeStyle: z.enum(['Solid', 'Dashed', 'Dotted', 'None']).optional(),
-  startAnchor: z.object({ id: z.string(), x: z.number(), y: z.number() }).optional(),
-  endAnchor: z.object({ id: z.string(), x: z.number(), y: z.number() }).optional(),
+  startAnchor: anchor.optional(),
+  endAnchor: anchor.optional(),
+  startCap: cap.optional(),
+  endCap: cap.optional(),
+  bend: z.object({ x: z.number(), y: z.number() }).optional(),
+  labelPosition: z.number().min(0).max(1).optional(),
   points: z.array(z.object({ x: z.number(), y: z.number() })).optional(),
   drawing: z.enum(['line', 'elbow', 'curve', 'plain', 'marker', 'highlighter', 'tape']).optional(),
   strokeWidth: z.number().positive().max(200).optional(),
@@ -192,7 +205,10 @@ export function useBoardClipboard(
         // A pasted address becomes a link card, as in FigJam; any other text stays text.
         const href = normaliseLink(text);
         copies = [
-          { ...createObject(href ? 'link' : 'text', center(), author), text: href ?? text },
+          fitText({
+            ...createObject(href ? 'link' : 'text', center(), author),
+            text: href ?? text,
+          }),
         ];
       }
       e.preventDefault();

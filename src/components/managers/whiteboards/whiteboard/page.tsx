@@ -98,7 +98,7 @@ function TitleField({ whiteboard, writable }: { whiteboard: Whiteboard; writable
             requestAnimationFrame(() => el.blur());
           }
         }}
-        className='w-60 max-w-full'
+        className='w-full max-md:h-9 md:w-60 md:max-w-full'
       />
     </label>
   );

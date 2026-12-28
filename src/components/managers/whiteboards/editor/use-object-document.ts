@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 import { notifyFailure } from 'components/shared/notify-failure';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Whiteboard, WhiteboardDocument } from '../api/types';
@@ -20,11 +20,24 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
   const pending = useRef(Promise.resolve());
   const generation = useRef(0);
 
-  const save = (next: BoardObject[]) => {
-    if (!writable) return false;
-    const objects = resolveConnections(next);
-    current.current = objects;
-    preview(objects);
+  // A typing burst changes the live view immediately. Only its last snapshot
+  // needs serializing, even when the user leaves the board before the pause.
+  const scheduled = useRef<{ timer: number; write: () => void } | null>(null);
+  const flushText = useCallback(() => {
+    const job = scheduled.current;
+    if (!job) return;
+    clearTimeout(job.timer);
+    scheduled.current = null;
+    job.write();
+  }, []);
+  useEffect(() => {
+    window.addEventListener('pagehide', flushText);
+    return () => {
+      window.removeEventListener('pagehide', flushText);
+      flushText();
+    };
+  }, [flushText]);
+  const persist = (objects: BoardObject[]) => {
     const batch = generation.current;
     pending.current = pending.current.then(async () => {
       if (batch !== generation.current) return;
@@ -43,6 +56,8 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
         );
         void qc.invalidateQueries({ queryKey: [...whiteboardKeys.all, 'list'] });
       } catch (error) {
+        if (scheduled.current) clearTimeout(scheduled.current.timer);
+        scheduled.current = null;
         generation.current++;
         past.current = [];
         future.current = [];
@@ -54,14 +69,36 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
         notifyFailure('WHITEBOARD', 'Changes could not be saved.', error);
       }
     });
-    return true;
   };
+  function save(next: BoardObject[], typing?: BoardObject) {
+    if (!writable) return false;
+    if (scheduled.current) clearTimeout(scheduled.current.timer);
+    scheduled.current = null;
+    // Text inside a fixed box cannot move an endpoint. A growing text layer
+    // only matters when it actually owns an anchor.
+    const before = typing && current.current.find((o) => o.id === typing.id);
+    const sameBox =
+      before && typing && before.width === typing.width && before.height === typing.height;
+    const unconnected =
+      typing?.kind === 'text' &&
+      !next.some((o) => o.startAnchor?.id === typing.id || o.endAnchor?.id === typing.id);
+    const objects = sameBox || unconnected ? next : resolveConnections(next);
+    current.current = objects;
+    preview(objects);
+    if (typing)
+      scheduled.current = {
+        timer: window.setTimeout(flushText, 220),
+        write: () => persist(objects),
+      };
+    else persist(objects);
+    return true;
+  }
 
   const lastGroup = useRef<symbol | undefined>(undefined);
-  function commit(next: BoardObject[], group?: symbol) {
+  function commit(next: BoardObject[], group?: symbol, typing?: BoardObject) {
     const before = current.current;
     if (before === next) return true;
-    if (!save(next)) return false;
+    if (!save(next, typing)) return false;
     if (!group || group !== lastGroup.current) past.current = [...past.current.slice(-99), before];
     lastGroup.current = group;
     future.current = [];
@@ -82,5 +119,5 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
       setCanRedo(future.current.length > 0);
     }
   }
-  return { current, objects, preview, commit, undo, canUndo, canRedo };
+  return { current, objects, preview, commit, flushText, undo, canUndo, canRedo };
 }

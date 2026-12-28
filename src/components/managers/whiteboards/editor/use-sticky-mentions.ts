@@ -4,8 +4,7 @@ import { useMentionPeople } from 'components/shared/markdown-editor/use-mention'
 
 // The textarea sits in a zoomed SVG. Measure the wrapped text in local units,
 // then convert the caret to viewport coordinates for the shared people popup.
-function caret(field: HTMLTextAreaElement) {
-  const rect = field.getBoundingClientRect();
+export function localCaret(field: HTMLTextAreaElement) {
   const mirror = document.createElement('div');
   const css = getComputedStyle(field);
   Object.assign(mirror.style, {
@@ -14,7 +13,11 @@ function caret(field: HTMLTextAreaElement) {
     left: 0,
     top: 0,
     width: field.clientWidth + 'px',
-    font: css.font,
+    fontFamily: css.fontFamily,
+    fontSize: css.fontSize,
+    fontWeight: css.fontWeight,
+    fontStyle: css.fontStyle,
+    wordSpacing: css.wordSpacing,
     lineHeight: css.lineHeight,
     letterSpacing: css.letterSpacing,
     whiteSpace: 'pre-wrap',
@@ -26,11 +29,20 @@ function caret(field: HTMLTextAreaElement) {
   marker.textContent = field.value.slice(field.selectionStart) || '\u200b';
   mirror.append(marker);
   document.body.append(mirror);
-  const left =
-    rect.left + ((marker.offsetLeft - field.scrollLeft) * rect.width) / field.offsetWidth;
-  const top = rect.top + ((marker.offsetTop - field.scrollTop) * rect.height) / field.offsetHeight;
+  const left = marker.offsetLeft - field.scrollLeft;
+  const height = parseFloat(css.lineHeight) || parseFloat(css.fontSize) * 1.4;
+  const top = Math.round(marker.offsetTop / height) * height - field.scrollTop;
   mirror.remove();
-  return { left, top };
+  return { left, top, height };
+}
+
+function caret(field: HTMLTextAreaElement) {
+  const pos = localCaret(field);
+  const rect = field.getBoundingClientRect();
+  return {
+    left: rect.left + (pos.left * rect.width) / field.offsetWidth,
+    top: rect.top + (pos.top * rect.height) / field.offsetHeight,
+  };
 }
 
 export function useStickyMentions(enabled: boolean) {

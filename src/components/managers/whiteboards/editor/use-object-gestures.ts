@@ -1,7 +1,6 @@
 import type { PointerEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { resizeFrame, scaleDrawing, type Handle, type Point, type Rect } from '../model/camera';
-import { cropTo, fullImage, resizeCrop } from '../model/image';
 import { marqueeHits } from 'components/managers/tech-card/components/canvas-view';
 import {
   BoardObject,
@@ -12,6 +11,8 @@ import {
   hiddenContents,
   isFreehand,
   outline,
+  resolveConnections,
+  resizeMode,
   turnPoint,
   turns,
   withChildren,
@@ -59,7 +60,7 @@ const angle = (p: Point, c: Point) => (Math.atan2(p.y - c.y, p.x - c.x) * 180) /
 // The minimum for cards would stretch it when dragging along the other axis.
 const minimumSize = (o: BoardObject) => (o.kind === 'drawing' ? 1 : 32);
 
-/** The type grows with the box, as a FigJam sticky's and text's do from a corner. */
+/** Scaling the paper also scales its type. */
 const scaleType = (o: BoardObject, next: BoardObject) =>
   withFontSize(
     next,
@@ -69,16 +70,21 @@ const scaleType = (o: BoardObject, next: BoardObject) =>
 
 /**
  * One object resized from a handle in its own, possibly turned, frame. FigJam's per-kind rules:
- * text sides set the wrap width and corners scale the type, a sticky scales with its text,
+ * text sides set the wrap width, a sticky scales with its text,
  * sticky sides toggle formats, corners scale the note; the rest follow the handle.
  */
 function resizeOne(o: BoardObject, corner: Handle, dx: number, dy: number, shift: boolean) {
   const turned = o.rotation ?? 0;
   const local = turnPoint({ x: dx, y: dy }, { x: 0, y: 0 }, -turned);
   const side = corner.length === 1;
-  if (o.kind === 'text' && side && (corner === 'n' || corner === 's')) return o;
-  const uniform =
-    shift || o.kind === 'stamp' || (o.kind === 'text' && !side) || (o.kind === 'image' && !side);
+  const mode = resizeMode(o);
+  if (
+    mode === 'fixed' ||
+    (mode === 'width' && corner !== 'w' && corner !== 'e') ||
+    (mode === 'scale' && side)
+  )
+    return o;
+  const uniform = mode === 'scale' || (shift && mode === 'free');
   let next: BoardObject;
   if (o.kind === 'sticky') {
     if (side) return corner === 'w' || corner === 'e' ? resizeStickySide(o, corner === 'w', dx) : o;
@@ -95,13 +101,10 @@ function resizeOne(o: BoardObject, corner: Handle, dx: number, dy: number, shift
   }
   if (isFreehand(o)) {
     next = { ...o, ...scaleDrawing(o, corner, local.x, local.y) };
-  } else if (o.kind === 'image' && side) {
-    // A lone picture's side crops it; the picture itself stays put.
-    next = { ...o, ...cropTo(resizeCrop(o, fullImage(o), corner, local.x, local.y), fullImage(o)) };
   } else {
     next = { ...o, ...resizeFrame(o, corner, local.x, local.y, uniform, minimumSize(o)) };
-    if (o.kind === 'text' && !side) next = scaleType(o, next);
-    else if (o.kind === 'text') next = { ...next, height: fittedHeight(next) };
+    if (o.kind === 'text')
+      next = { ...next, autoWidth: false, height: fittedHeight({ ...next, autoWidth: false }) };
   }
   // The handle's opposite stays put on the board: move the centre along the turned frame.
   const moved = turnPoint(
@@ -152,6 +155,13 @@ export function useObjectGestures(
     select(!id && !resize && e.shiftKey ? selected : ids);
     const mode = rotate ? 'rotate' : resize ? 'resize' : id || movingFrame ? 'move' : 'box';
     if (mode !== 'box' && (!writable || !movable.length)) return;
+    if (
+      !e.altKey &&
+      mode === 'move' &&
+      movable.length === 1 &&
+      (hit?.startAnchor || hit?.endAnchor)
+    )
+      return;
     const art =
       hit?.kind === 'stamp' && mode === 'move' && !e.shiftKey && !e.altKey
         ? object?.querySelector<SVGGElement>('[data-stamp-art]')
@@ -267,11 +277,7 @@ export function useObjectGestures(
     }
     // A set scales as one box; it keeps its proportions when any member must.
     const side = g.corner.length === 1;
-    const uniform =
-      g.uniform ||
-      resized.some(
-        (o) => o.kind === 'sticky' || o.kind === 'stamp' || (o.kind === 'image' && !side),
-      );
+    const uniform = g.uniform || resized.some((o) => ['paper', 'scale'].includes(resizeMode(o)));
     if (g.mode === 'move' || !f)
       return g.base.map((o) => (g.ids.has(o.id) ? { ...o, x: o.x + dx, y: o.y + dy } : o));
     const ink = resized.every(isFreehand);
@@ -295,12 +301,22 @@ export function useObjectGestures(
       if (!g.ids.has(o.id)) return o;
       // Scale about the centre, so a turned member keeps its place inside the box.
       const c = centre(o);
-      const min = ink ? 0 : minimumSize(o);
-      const width = Math.max(min, o.width * sx);
+      const min = isFreehand(o) ? 0 : minimumSize(o);
+      const mode = resizeMode(o);
+      const width = mode === 'fixed' ? o.width : Math.max(min, o.width * sx);
       const note = o.kind === 'sticky' ? scaleType(o, { ...o, width }) : null;
-      const height = note?.height ?? Math.max(min, o.height * sy);
+      const height =
+        mode === 'fixed'
+          ? o.height
+          : mode === 'width'
+            ? o.kind === 'text'
+              ? fittedHeight({ ...o, width, autoWidth: false })
+              : o.height
+            : note?.height ??
+              (mode === 'scale' ? (o.height * width) / o.width : Math.max(min, o.height * sy));
       return {
         ...(note ?? o),
+        ...(o.kind === 'text' ? { autoWidth: false } : {}),
         x: r.x + (c.x - f.x) * sx - width / 2,
         y: r.y + (c.y - f.y) * sy - height / 2,
         width,
@@ -330,7 +346,7 @@ export function useObjectGestures(
     if (e.altKey && drag.mode === 'move' && drag.base === doc.current.current)
       drag.duplicate = true;
     const next = update(point);
-    if (next) doc.preview(next);
+    if (next) doc.preview(resolveConnections(next));
   }
   function cancelGesture() {
     const g = active.current;

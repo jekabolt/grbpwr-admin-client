@@ -82,12 +82,30 @@ export function ToolPreview({
       tool === 'ellipse' ? 'Ellipse' : dock.shape,
       centered,
     );
-    if (kind === 'text') draft.text = 'Text';
+
     if (kind === 'code') draft.text = '</>';
     if (kind === 'comment') draft.text = 'Comment';
     return draft;
   }, [tool, dock, author, centered]);
   if (tool === 'hand' || tool === 'select') return null;
+  if (tool === 'text')
+    return (
+      <g
+        pointerEvents='none'
+        aria-hidden
+        data-tool-preview='text'
+        transform={`translate(${at.x} ${at.y})`}
+      >
+        <path
+          d='M-3 -13H3M0 -13V13M-3 13H3'
+          strokeWidth={1.5 / zoom}
+          className='stroke-highlightColor'
+        />
+        <text x={7} y={8} fontSize={24} className='fill-textColor/40'>
+          Type here
+        </text>
+      </g>
+    );
   return (
     <g
       aria-hidden
