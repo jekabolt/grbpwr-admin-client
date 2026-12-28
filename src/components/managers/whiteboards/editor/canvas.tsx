@@ -1,5 +1,6 @@
 import { ConnectorHandles, Magnet } from '../objects/connector';
-import { route, snapAt } from '../model/connectors';
+import { propertyPosition } from './board-layout';
+import { along, route, snapAt } from '../model/connectors';
 import { v4 as uuidv4 } from 'uuid';
 import { mindMapEdges, edgeInView } from '../model/mindmap';
 import { ContextToolbar } from './context-toolbar';
@@ -10,7 +11,7 @@ import {
   type CSSProperties,
   type ReactNode,
   useEffect,
-  useLayoutEffect,
+  useCallback,
   useId,
   useMemo,
   useRef,
@@ -86,7 +87,7 @@ import { placement, placementKind, ToolPreview } from './tool-preview';
 import { BoardZoom } from '../objects/section';
 import { SectionTitleEditor } from './section-title';
 import { textSizes, toggleMark } from '../model/text';
-import { fitSticky, fitText, withFontSize } from './text-fit';
+import { fitText, withFontSize } from './text-fit';
 import { LibraryPicker } from 'components/managers/library/picker/library-picker';
 import type { LibraryItem, LibraryRef } from 'components/managers/library/api/types';
 import { FileCardModal } from 'components/managers/files/components/file-card-modal';
@@ -218,7 +219,7 @@ export function Canvas({
   // FigJam turns a set when anything in it turns; the rest is carried round square to the board.
   // A section is left out: its contents would stay behind.
   const canTurn = movable.some(turns) && !movable.some((o) => o.kind === 'section');
-  const phone = useMediaQuery(PHONE_QUERY);
+  const inlineZoom = useMediaQuery(PHONE_QUERY + ', (max-height: 480px)');
   const touch = useMediaQuery('(pointer: coarse)');
   const cam = useCamera(viewport, allBounds, frame, writable);
   const viewCenter = () =>
@@ -293,6 +294,17 @@ export function Canvas({
       );
     },
   );
+  function showTap(item: BoardObject) {
+    const root = viewport.current;
+    if (!root) return;
+    const dock = root.querySelector('.whiteboard-dock');
+    const bottom = (dock?.querySelector('.dock-sticky') ?? dock)?.getBoundingClientRect().top;
+    const limit =
+      bottom == null ? cam.size.height - 104 : bottom - root.getBoundingClientRect().top;
+    // History collapses while editing a note, but stays above a selected table.
+    const y = headerLimit(item.kind === 'table') + (item.kind === 'table' ? 70 : 60);
+    cam.revealInsertion(item, { x: 20, y, width: cam.size.width - 40, height: limit - 16 - y });
+  }
   function insert(item: BoardObject, additions: BoardObject[] = []) {
     const items = doc.current.current;
     // A new section takes in whatever lies inside it, even inside a larger section.
@@ -391,7 +403,9 @@ export function Canvas({
         return;
       }
     }
-    insert(placement(kind, point, author, dock, shape, centered));
+    const item = placement(kind, point, author, dock, shape, centered);
+    if (touch && (kind === 'sticky' || kind === 'table' || kind === 'comment')) showTap(item);
+    insert(item);
   }
   function quickCreate(item: BoardObject, sibling = false) {
     if (item.kind === 'mindmap') {
@@ -400,17 +414,19 @@ export function Canvas({
         (o) => o.kind === 'mindmap' && o.parentNode === parentNode,
       );
       const y = peers.length ? Math.max(...peers.map((o) => o.y + o.height)) + 24 : item.y;
-      insert({
-        ...item,
-        id: uuidv4(),
-        groupId: undefined,
-        text: '',
-        marks: undefined,
-        author,
-        parentNode,
-        x: sibling ? item.x : item.x + item.width + 80,
-        y,
-      });
+      insert(
+        fitText({
+          ...item,
+          id: uuidv4(),
+          groupId: undefined,
+          text: '',
+          marks: undefined,
+          author,
+          parentNode,
+          x: sibling ? item.x : item.x + item.width + 80,
+          y,
+        }),
+      );
       return;
     }
     const gap = item.kind === 'shape' ? 144 : item.kind === 'sticky' ? 64 : 24;
@@ -440,7 +456,7 @@ export function Canvas({
           endAnchor: { id: next.id, x: 0.5, y: 0.5, magnet: 'auto' },
         },
       ]);
-    } else insert(fitSticky(next));
+    } else insert(fitText(next));
   }
   const [gridOrder, setGridOrder] = useState<string[]>([]);
   const [gridSelection, setGridSelection] = useState<string[]>([]);
@@ -1263,7 +1279,6 @@ export function Canvas({
       : undefined;
   // The height changes as editing commands wrap. Keep the selection controls between
   // the top bars and dock even when an object lies against an edge or fills the view.
-  const toolbarRef = useRef<HTMLDivElement>(null);
   const [{ width: barWidth, height: barHeight, dockInset }, setBarSize] = useState({
     width: 0,
     height: 54,
@@ -1271,8 +1286,9 @@ export function Canvas({
   });
   const selectionKey = selected.join();
   const renamingSection = active?.kind === 'section';
-  useLayoutEffect(() => {
-    const bar = toolbarRef.current;
+  // A new text layer has a selection before it has a toolbar. The same
+  // toolbar unmounts while reshaping a connector, without changing its id.
+  const toolbarRef = useCallback((bar: HTMLDivElement | null) => {
     if (!bar) return;
     const dock = viewport.current?.querySelector<HTMLElement>('.whiteboard-dock');
     const measure = () => {
@@ -1290,11 +1306,12 @@ export function Canvas({
     if (dock) observer.observe(dock);
     measure();
     return () => observer.disconnect();
-  }, [selectionKey, writable, renamingSection, gesture.showActions]);
-  const topLimit = cam.size.width < 1280 ? 134 : 70;
-  const bottomLimit = cam.size.height - dockInset - barHeight;
-  const halfBar = barWidth / 2 + 8;
-  const top = frame ? worldToScreen(camera, frame).y : 0;
+  }, []);
+  function headerLimit(history: boolean) {
+    if (inlineZoom) return touch && history && cam.size.width < 480 ? 116 : 66;
+    return cam.size.width < 1280 ? 134 : 70;
+  }
+  const topLimit = headerLimit(!active);
   // Keep the bar close, with room for resize targets and the rotation grip.
   const rotating = canTurn && !active && handleFrame;
   const clearance =
@@ -1303,17 +1320,40 @@ export function Canvas({
       : rotating
         ? 20
         : 12;
-  const above = top - clearance - barHeight;
-  const below = top + (frame?.height ?? 0) * camera.zoom + clearance;
-  const preferBelow =
-    above < topLimit && (below <= bottomLimit || topLimit - above > below - bottomLimit);
-  const toolbarAt = frame && {
-    x: Math.min(
-      Math.max(worldToScreen(camera, { x: frame.x + frame.width / 2, y: 0 }).x, halfBar),
-      cam.size.width - halfBar,
-    ),
-    y: Math.max(topLimit, Math.min(preferBelow ? below : above, bottomLimit)),
+  const label = loneConnector && single?.text ? worldToScreen(camera, along(single).point) : null;
+  const screenFrame = frame && {
+    ...worldToScreen(camera, frame),
+    width: frame.width * camera.zoom,
+    height: frame.height * camera.zoom,
   };
+  if (screenFrame && single?.kind === 'section' && !single.sectionId && camera.zoom >= 1 / 3) {
+    screenFrame.y -= 32;
+    screenFrame.height += 32;
+  }
+  // Wrap section actions into the spare column beside a tall frame rather
+  // than covering its title or the objects directly below it.
+  const sideRoom =
+    screenFrame && single?.kind === 'section' && cam.size.height <= 480
+      ? Math.floor(
+          Math.max(screenFrame.x, cam.size.width - screenFrame.x - screenFrame.width) -
+            clearance -
+            8,
+        )
+      : 0;
+  const toolbarAt =
+    screenFrame &&
+    propertyPosition(
+      screenFrame,
+      { width: barWidth, height: barHeight },
+      {
+        x: 8,
+        y: topLimit,
+        width: cam.size.width - 16,
+        height: cam.size.height - dockInset - topLimit,
+      },
+      loneConnector && touch ? 24 : clearance,
+      label ? { y: label.y - 20 * camera.zoom, height: 40 * camera.zoom } : undefined,
+    );
 
   const touchActions = gesture.showActions &&
     movableFrame &&
@@ -1418,7 +1458,7 @@ export function Canvas({
 
   const zoomControl = (
     <ZoomControl
-      inline={phone}
+      inline={inlineZoom}
       history={touch && writable && !active ? doc : undefined}
       zoom={camera.zoom}
       onStep={cam.zoomStep}
@@ -1746,6 +1786,13 @@ export function Canvas({
             return;
           }
           if (tableStart.current && tableDraft) {
+            const start = tableStart.current,
+              end = point(e);
+            if (
+              e.pointerType === 'touch' &&
+              Math.hypot(end.x - start.x, end.y - start.y) * camera.zoom < 6
+            )
+              showTap(tableDraft);
             insert(tableDraft);
             tableStart.current = null;
             setTableDraft(null);
@@ -2066,15 +2113,6 @@ export function Canvas({
                     ))}
               </g>
             )}
-            {active?.kind === 'timer' && active.timer && (
-              <foreignObject x={active.x} y={active.y} width={active.width} height={active.height}>
-                <BoardTimer
-                  close={() => setEditing(null)}
-                  data={active.timer}
-                  save={(timer) => changeSelected({ timer })}
-                />
-              </foreignObject>
-            )}
             {cropping && (
               <ImageCrop
                 key={cropping.id}
@@ -2094,6 +2132,7 @@ export function Canvas({
       {/* WebKit misplaces positioned fields in transformed SVG foreignObjects. */}
       {active && !['table', 'timer', 'image', 'section'].includes(active.kind) && (
         <ObjectTextEditor
+          pan={cam.pan}
           camera={camera}
           next={(backward) => {
             const siblings = doc.current.current.filter(
@@ -2132,6 +2171,22 @@ export function Canvas({
       )}
       {/* A positioned HTML grid inside a transformed SVG foreignObject paints at the wrong
           origin in WebKit. Give the editor the same camera as the SVG in screen space. */}
+      {active?.kind === 'timer' && active.timer && (
+        <div
+          className='absolute left-0 top-0 origin-top-left'
+          style={{
+            width: active.width,
+            height: active.height,
+            transform: `translate(${worldToScreen(camera, active).x}px, ${worldToScreen(camera, active).y}px) scale(${camera.zoom})`,
+          }}
+        >
+          <BoardTimer
+            close={() => setEditing(null)}
+            data={active.timer}
+            save={(timer) => changeSelected({ timer })}
+          />
+        </div>
+      )}
       {active?.kind === 'table' && active.table && (
         <div
           className='absolute left-0 top-0 origin-top-left'
@@ -2224,7 +2279,7 @@ export function Canvas({
           </svg>
         </Button>
         {title}
-        {phone && zoomControl}
+        {inlineZoom && zoomControl}
       </div>
       {boardMenu && (
         <BoardMenu
@@ -2259,7 +2314,11 @@ export function Canvas({
             key={`toolbar-${selectionKey}`}
             ref={toolbarRef}
             className='absolute w-max max-w-[calc(100%-1rem)] -translate-x-1/2'
-            style={{ left: toolbarAt.x, top: toolbarAt.y }}
+            style={{
+              left: toolbarAt.x,
+              top: toolbarAt.y,
+              maxWidth: sideRoom >= 132 ? sideRoom : undefined,
+            }}
           >
             <ContextToolbar
               editLabel={() => single && startEditing(single.id)}
@@ -2421,7 +2480,7 @@ export function Canvas({
           Show all objects
         </Button>
       )}
-      {!phone && zoomControl}
+      {!inlineZoom && zoomControl}
     </div>
   );
 }

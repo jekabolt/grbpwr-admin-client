@@ -5,6 +5,7 @@ import { stickyStrip, textSizes, textStyle } from '../model/text';
 function measureText(item: BoardObject, width: number) {
   const probe = document.createElement('div');
   probe.className = 'whitespace-pre-wrap break-words text-reading';
+  if (item.kind === 'code') probe.classList.add('font-mono');
   Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', width: `${width}px` });
   const { fontSize, lineHeight } = textStyle(item);
   if (fontSize) probe.style.fontSize = fontSize + 'px';
@@ -20,7 +21,15 @@ function measureText(item: BoardObject, width: number) {
   probe.remove();
   return { height, width: measured };
 }
-export function fitText(item: BoardObject) {
+export const isTextCard = (item: BoardObject) =>
+  item.kind === 'code' || item.kind === 'comment' || item.kind === 'mindmap';
+
+export function fitText(item: BoardObject): BoardObject {
+  if (isTextCard(item)) {
+    const border = item.kind === 'comment' ? 2 : 0;
+    const height = item.text ? measureText(item, Math.max(1, item.width - 16 - border)).height : 0;
+    return { ...item, height: Math.max(48, height + 16 + border) };
+  }
   if (item.kind !== 'text') return fitSticky(item);
   const size = measureText(item, item.width - 16);
   return {
@@ -70,7 +79,7 @@ export function resizeStickySide(item: BoardObject, west: boolean, dx: number) {
 export function fittedHeight(item: BoardObject) {
   if (item.kind === 'text')
     return measureText({ ...item, autoWidth: false }, item.width - 16).height + 16;
-  return fitSticky(item).height;
+  return fitText(item).height;
 }
 
 /** The object at a new text size, refitted; S is the default and is not stored. */

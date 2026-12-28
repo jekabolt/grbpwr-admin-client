@@ -79,12 +79,16 @@ export function BoardTimer({
         </span>
       )}
       {save && (
-        <Button variant='simpleReverse' onClick={toggle}>
+        <Button className='min-h-10 px-2' variant='simpleReverse' onClick={toggle}>
           {data.endsAt && remaining ? 'Pause' : 'Start'}
         </Button>
       )}
       {save && data.endsAt && (
-        <Button variant='simpleReverse' onClick={() => save({ seconds: data.seconds })}>
+        <Button
+          className='min-h-10 px-2'
+          variant='simpleReverse'
+          onClick={() => save({ seconds: data.seconds })}
+        >
           Reset
         </Button>
       )}

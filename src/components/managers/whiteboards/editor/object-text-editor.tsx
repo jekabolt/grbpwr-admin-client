@@ -19,6 +19,7 @@ import {
 import type { useObjectDocument } from './use-object-document';
 
 export function ObjectTextEditor({
+  pan,
   camera,
   active,
   doc,
@@ -27,6 +28,7 @@ export function ObjectTextEditor({
   close,
   next,
 }: {
+  pan: (dx: number, dy: number) => void;
   camera: Camera;
   active: BoardObject;
   doc: ReturnType<typeof useObjectDocument>;
@@ -37,11 +39,12 @@ export function ObjectTextEditor({
 }) {
   const sticky = active.kind === 'sticky';
   const mentions = useStickyMentions(sticky);
-  const { field: inputRef, block } = useBlockCaret(sticky);
+  const { field: inputRef, block } = useBlockCaret(sticky, pan);
   const label = active.kind === 'drawing' ? along(active).point : undefined;
   const shape = active.kind === 'shape';
   const centered = shape || !!label;
-  const top = sticky ? stickyStrip(active) + 8 : 8;
+  const inset = active.kind === 'comment' ? 9 : 8;
+  const top = sticky ? stickyStrip(active) + inset : inset;
   const style = {
     ...textStyle(active),
     color: active.textColor,
@@ -77,7 +80,7 @@ export function ObjectTextEditor({
     doc.commit(doc.current.current.map((o) => (o.id === item.id ? { ...o, marks } : o)));
   }
   const origin = worldToScreen(camera, active);
-  const x = label ? label.x - active.x - 100 : shape ? active.width * 0.2 : 8;
+  const x = label ? label.x - active.x - 100 : shape ? active.width * 0.2 : inset;
   const y = label ? label.y - active.y - 20 : top;
   const w = active.width / 2,
     h = active.height / 2;
@@ -91,10 +94,10 @@ export function ObjectTextEditor({
             ? active.width * 0.6
             : plain && active.autoWidth && !active.text
               ? 180
-              : Math.max(1, active.width - 16),
+              : Math.max(1, active.width - 2 * inset),
         height: label
           ? 40
-          : Math.max(24, active.height - top - 8 - (sticky && !active.authorHidden ? 24 : 0)),
+          : Math.max(24, active.height - top - inset - (sticky && !active.authorHidden ? 24 : 0)),
         transform: `translate(${origin.x}px,${origin.y}px) scale(${camera.zoom}) translate(${w}px,${h}px) rotate(${active.rotation ?? 0}deg) translate(${x - w}px,${y - h}px)`,
       }}
     >
@@ -111,7 +114,7 @@ export function ObjectTextEditor({
           }
           value={active.text}
           style={style}
-          className={`w-full min-h-0 resize-none border-0 p-0 text-reading placeholder:text-current/40 ${centered ? 'field-sizing-content h-auto max-h-full' : 'h-full'} ${label ? 'bg-bgColor' : 'bg-transparent'}`}
+          className={`w-full min-h-0 resize-none border-0 p-0 text-reading ${active.kind === 'code' ? 'font-mono' : ''} placeholder:text-current/40 ${centered ? 'field-sizing-content h-auto max-h-full' : 'h-full'} ${label ? 'bg-bgColor' : 'bg-transparent'}`}
           onBlur={finish}
           onSelect={(e) => mentions.refresh(e.currentTarget)}
           wrap={plain && active.autoWidth ? 'off' : 'soft'}

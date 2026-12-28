@@ -1,3 +1,4 @@
+import { fitText } from './text-fit';
 import * as Popover from '@radix-ui/react-popover';
 import { useRef, useState, type ChangeEvent } from 'react';
 import { NameWithSuffix } from 'components/managers/files/components/file-name';
@@ -36,7 +37,9 @@ export function BoardFind({
       items.map((o) => {
         if (o.locked) return o;
         const text = o.text.replace(pattern, () => replacement);
-        return text === o.text ? o : { ...o, text, marks: adjustMarks(o.text, text, o.marks) };
+        return text === o.text
+          ? o
+          : fitText({ ...o, text, marks: adjustMarks(o.text, text, o.marks) });
       }),
     );
   }

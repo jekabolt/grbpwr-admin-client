@@ -541,7 +541,7 @@ export function ContextToolbar({
   if (single?.kind === 'section' && section) {
     const { stroke } = sectionColors(single);
     groups.push(
-      <span className='flex items-center gap-1'>
+      <span className='flex max-w-full flex-wrap items-center justify-center gap-1'>
         {control(
           'section',
           'Section color',
@@ -568,7 +568,7 @@ export function ContextToolbar({
           </div>,
         )}
       </span>,
-      <span className='flex items-center gap-1'>
+      <span className='flex max-w-full flex-wrap items-center justify-center gap-1'>
         {iconButton('Rename section', 'rename', section.rename)}
         {iconButton(
           single.contentsHidden ? 'Show contents' : 'Hide contents',
