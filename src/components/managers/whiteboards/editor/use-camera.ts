@@ -197,7 +197,7 @@ export function useCamera(
   // A second finger owns the gesture until both fingers lift, with every tool.
   const fingers = useRef(new Map<number, Point>());
   const pinching = useRef(false);
-  const startTouch = (e: PointerEvent<SVGSVGElement>) => {
+  const startTouch = (e: PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== 'touch' || typing(e.target)) return false;
     const points = fingers.current;
     points.set(e.pointerId, local(e.clientX, e.clientY));

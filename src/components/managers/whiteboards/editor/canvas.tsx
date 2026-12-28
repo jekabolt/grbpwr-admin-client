@@ -267,6 +267,7 @@ export function Canvas({
   // Where the double-click that opened a table landed, and which of its cells are chosen.
   const [tableEntry, setTableEntry] = useState<Point | undefined>();
   const tableMenu = useRef<((at: MenuAnchor) => void) | null>(null);
+  const cancelTableDrag = useRef<(() => void) | null>(null);
   const [tableArea, setTableArea] = useState<Area | null>(null);
   const sectionStart = useRef<Point | null>(null);
   const [sectionRect, setSectionRect] = useState<BoardObject | null>(null);
@@ -1365,6 +1366,25 @@ export function Canvas({
   const gridColumns = grid?.table?.widths.length;
   const { size, revealInsertion } = cam;
   const { current: savedObjects } = doc;
+  const previousSize = useRef(size);
+  useLayoutEffect(() => {
+    const before = previousSize.current;
+    previousSize.current = size;
+    if (
+      !touch ||
+      active ||
+      !frame ||
+      (size.width === before.width && size.height === before.height)
+    )
+      return;
+    if (!intersects(frame, visibleWorld(camera, size)))
+      revealInsertion(frame, {
+        x: 16,
+        y: topLimit + barHeight + 20,
+        width: size.width - 32,
+        height: size.height - topLimit - barHeight - dockInset - 28,
+      });
+  }, [size, touch, active, frame, camera, revealInsertion, topLimit, barHeight, dockInset]);
   // Reframe on structural changes only. Following every cell edit or manual
   // resize would undo a deliberate user pan or interfere with a drag.
   useLayoutEffect(() => {
@@ -1412,6 +1432,7 @@ export function Canvas({
       : 0;
   const toolbarAt =
     screenFrame &&
+    (!touch || active || visibleObjects.some((item) => selectedIds.has(item.id))) &&
     propertyPosition(
       screenFrame,
       { width: barWidth, height: barHeight },
@@ -1549,7 +1570,19 @@ export function Canvas({
       )}
       {...cam.handlers}
       onPointerDownCapture={(e) => {
-        if (!(e.target as Element).closest('[data-touch-actions]')) gesture.dismissActions();
+        const target = e.target as Element;
+        if (!target.closest('[data-touch-actions]')) gesture.dismissActions();
+        // Table controls and draggable dock buttons live outside the SVG.
+        // Track the first contact there too so a second one can take over.
+        if (
+          target.closest('[data-board-surface], [data-table-editor], [data-dock-drag]') &&
+          cam.startTouch(e)
+        ) {
+          cancelTableDrag.current?.();
+          dragTool.abort();
+          gesture.cancelGesture();
+          cancelToolGesture();
+        }
       }}
       onDragOver={(e) => {
         if (writable && e.dataTransfer.types.includes('Files')) e.preventDefault();
@@ -1672,10 +1705,6 @@ export function Canvas({
           // Collapse inline trays without swallowing the first stroke or placement.
           setHiddenTray(cam.tool);
           setHovering(false);
-          if (cam.startTouch(e)) {
-            gesture.cancelGesture();
-            cancelToolGesture();
-          }
         }}
         onContextMenu={(e) => {
           if (!writable || typing(e.target)) return;
@@ -2264,6 +2293,7 @@ export function Canvas({
       )}
       {active?.kind === 'table' && active.table && (
         <div
+          data-table-editor=''
           className='absolute left-0 top-0 origin-top-left'
           style={{
             transform: `translate(${worldToScreen(camera, active).x}px, ${worldToScreen(camera, active).y}px) scale(${camera.zoom})`,
@@ -2275,6 +2305,10 @@ export function Canvas({
             zoom={camera.zoom}
             at={tableEntry}
             report={setTableArea}
+            cancelRef={cancelTableDrag}
+            onGrow={(item) =>
+              revealInsertion(item, tableEditArea(size, topLimit, dockInset, barHeight))
+            }
             menuRef={tableMenu}
             undo={doc.undo}
             close={() => setEditing(null)}
@@ -2502,7 +2536,7 @@ export function Canvas({
           if (picked.length) select([]);
           gesture.dismissActions();
         }}
-        drag={dragTool}
+        drag={dragTool.bind}
         writable={writable}
         tool={cam.tool}
         onTool={(t) => {

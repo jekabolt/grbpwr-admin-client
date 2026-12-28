@@ -138,7 +138,10 @@ export function ObjectTextEditor({
           style={style}
           className={`w-full min-h-0 resize-none border-0 p-0 text-reading ${active.kind === 'code' ? 'font-mono' : ''} placeholder:text-current/40 ${centered ? 'field-sizing-content h-auto max-h-full' : 'h-full'} ${label ? 'bg-bgColor' : 'bg-transparent'}`}
           onBlur={(e) => {
-            if (e.relatedTarget instanceof HTMLInputElement && e.relatedTarget.name === 'text-size')
+            if (
+              e.relatedTarget instanceof HTMLInputElement &&
+              ['text-size', 'text-link', 'board-hex', 'board-hue'].includes(e.relatedTarget.name)
+            )
               return;
             finish();
           }}
