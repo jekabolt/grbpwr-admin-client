@@ -163,7 +163,7 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
     const unconnected =
       typing?.kind === 'text' &&
       !next.some((o) => o.startAnchor?.id === typing.id || o.endAnchor?.id === typing.id);
-    const objects = sameBox || unconnected ? next : resolveConnections(next);
+    const objects = sameBox || unconnected ? next : resolveConnections(next, current.current);
     current.current = objects;
     preview(objects);
     if (typing)

@@ -1,3 +1,5 @@
+import { useContext } from 'react';
+import { BoardZoom } from './section';
 import { Frame, Caption, type ViewProps } from './frame';
 import { boardPaints, type Shape } from '../model/objects';
 export const shapePaths: Record<Shape, string> = {
@@ -44,31 +46,43 @@ export const shapeNames: Partial<Record<Shape, string>> = {
 export const shapeDefaults = () => ({ width: 176, height: 176 });
 export function ShapeView(props: ViewProps) {
   const { item } = props;
-  const { width, height } = item;
+  const { width } = item;
   return (
     <Frame {...props}>
-      <svg width={width} height={height} viewBox='0 0 100 100' preserveAspectRatio='none'>
-        <path
-          d={shapePaths[item.shape]}
-          style={{
-            fill: item.fill ?? boardPaints.White,
-            fillOpacity: item.fillOpacity,
-            stroke: item.strokeStyle === 'None' ? 'none' : item.stroke ?? boardPaints['Dark gray'],
-            // A non-scaling stroke is drawn in screen pixels; the canvas zoom brings it back to
-            // the 4 board units FigJam uses, so the outline thickens with the shape on zoom.
-            strokeWidth: 'calc(4px * var(--board-zoom, 1))',
-            strokeDasharray:
-              item.strokeStyle === 'Dashed'
-                ? '6 4'
-                : item.strokeStyle === 'Dotted'
-                  ? '1 3'
-                  : undefined,
-          }}
-          vectorEffect='non-scaling-stroke'
-        />
-      </svg>
-      <Caption {...props} inset={width * 0.2} className='justify-center text-center' />
+      <ShapeGeometry item={item} />
+      {item.text && (
+        <Caption {...props} inset={width * 0.2} className='justify-center text-center' />
+      )}
     </Frame>
+  );
+}
+
+// Only shape outlines need the zoom correction. Inheriting it from the SVG
+// root invalidates styles on every sticker, text run and table cell on pinch.
+function ShapeGeometry({ item }: Pick<ViewProps, 'item'>) {
+  const { width, height } = item;
+  const zoom = useContext(BoardZoom);
+  return (
+    <svg width={width} height={height} viewBox='0 0 100 100' preserveAspectRatio='none'>
+      <path
+        d={shapePaths[item.shape]}
+        style={{
+          fill: item.fill ?? boardPaints.White,
+          fillOpacity: item.fillOpacity,
+          stroke: item.strokeStyle === 'None' ? 'none' : item.stroke ?? boardPaints['Dark gray'],
+          // A non-scaling stroke is drawn in screen pixels; the canvas zoom brings it back to
+          // the 4 board units FigJam uses, so the outline thickens with the shape on zoom.
+          strokeWidth: 4 * zoom,
+          strokeDasharray:
+            item.strokeStyle === 'Dashed'
+              ? '6 4'
+              : item.strokeStyle === 'Dotted'
+                ? '1 3'
+                : undefined,
+        }}
+        vectorEffect='non-scaling-stroke'
+      />
+    </svg>
   );
 }
 

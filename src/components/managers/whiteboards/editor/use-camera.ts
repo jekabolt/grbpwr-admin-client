@@ -245,7 +245,7 @@ export function useCamera(
     setDragging(true);
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    setCursor(local(e.clientX, e.clientY));
+    if (e.pointerType !== 'touch') setCursor(local(e.clientX, e.clientY));
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     const dx = e.clientX - d.last.x;
