@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import type { ShirtFixture } from './fixture';
-import { importedOutlineCurves } from './imported-outline-curves';
+import { handleMove } from './contour-geometry';
+import { gripsAtStation, importedOutlineCurves } from './imported-outline-curves';
 import { isShirtPieceEdit, mapShirtPiece } from './piece-edits';
 import { assertPatternOutline } from './workspace-pieces';
 
@@ -83,4 +84,29 @@ it('keeps dense DXF stations but rejects a new collapsed edge or crossing', () =
   expect(() => assertPatternOutline(collapsed, sampled)).toThrow();
   const crossed = sampled.map((point, index) => (index === 2 ? { x: -5, y: 45 } : point));
   expect(() => assertPatternOutline(crossed, sampled)).toThrow();
+});
+
+it('refits both sides of a selected interior station without changing the wrapped span or moving the anchor', () => {
+  const source = outline();
+  const curves = importedOutlineCurves(source, source);
+  const local = gripsAtStation(source, source, curves, 'v:28');
+  expect(local).toHaveLength(5);
+  expect(local[3]?.endId).toBe('v:28');
+  expect(local[4]?.startId).toBe('v:28');
+  expect(local[4]?.endId).toBe('v:0');
+  const curve = local[4]!;
+  const delta = handleMove(
+    source.contours[0].vertices,
+    [
+      {
+        curve,
+        handle: 'startControl',
+        to: { x: curve.startControl.x + 1, y: curve.startControl.y },
+      },
+    ],
+    false,
+  );
+  expect(delta.offsets?.map((o) => o.vertexId)).toEqual(['v:29', 'v:30', 'v:31']);
+  expect(curves).toHaveLength(4);
+  expect(gripsAtStation(source, source, curves, 'v:31')).toEqual(curves);
 });

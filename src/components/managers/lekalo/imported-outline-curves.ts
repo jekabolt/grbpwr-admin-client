@@ -227,3 +227,28 @@ export function displayedOutlineCurves(
     return result ? [result] : [];
   });
 }
+
+// Refit both sides of an interior DXF station for this selection only. Retain
+// the source arc parameter used by handleMove and never insert a new station.
+export function gripsAtStation(
+  original: Piece,
+  displayed: Piece,
+  curves: readonly WorkspaceOutlineCurve[],
+  key: string,
+) {
+  const vertices = original.contours[0].vertices;
+  const index = vertices.findIndex((v) => v.vertexId === key);
+  if (index < 0) return curves;
+  const positions = new Map(displayed.contours[0].vertices.map((v) => [v.vertexId, v.pointMm]));
+  return curves.flatMap((curve) => {
+    const a = vertices.findIndex((v) => v.vertexId === curve.startId);
+    const b = vertices.findIndex((v) => v.vertexId === curve.endId);
+    const n = vertices.length;
+    if (a < 0 || b < 0 || (index - a + n) % n >= (b - a + n) % n || a === index) return [curve];
+    const left = boundaryStations(original, a, index),
+      right = boundaryStations(original, index, b);
+    const first = left && curveBetween(left, positions, true);
+    const second = right && curveBetween(right, positions, true);
+    return first && second ? [first, second] : [curve];
+  });
+}

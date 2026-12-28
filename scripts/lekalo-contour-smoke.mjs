@@ -4,7 +4,7 @@ import { chromium, webkit } from '@playwright/test';
 import { createServer } from 'vite';
 
 const server = await createServer({
-  server: { host: '127.0.0.1', port: 0, watch: null },
+  server: { host: '127.0.0.1', port: 0, watch: null, hmr: false },
   plugins: [
     {
       name: 'contour-smoke',
@@ -25,7 +25,7 @@ const server = await createServer({
     },
   ],
 });
-let browser;
+let browser, activePage;
 try {
   await server.listen();
   const url = new URL('?project=sample', server.resolvedUrls.local[0]);
@@ -38,7 +38,11 @@ try {
         ? { viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true }
         : { viewport: { width: 1440, height: 900 } },
     );
-    page.on('pageerror', (e) => errors.push(e.message));
+    activePage = page;
+    page.on('pageerror', (e) => {
+      console.error(e.message);
+      errors.push(e.message);
+    });
     page.setDefaultTimeout(30000);
     await page.route('**/*', (route) => {
       const target = new URL(route.request().url());
@@ -70,6 +74,18 @@ try {
         await edit.click();
       }
       await point.waitFor();
+      await page.waitForFunction(
+        () =>
+          document.querySelector('[data-shirt-edit-contour]')?.getBoundingClientRect().height > 400,
+      );
+      assert.equal(await page.locator('[data-lekalo-canvas-tools]:visible').count(), 0);
+      assert.equal(
+        await page
+          .locator('[data-contour-focus]')
+          .evaluate((n) => n.clientWidth === innerWidth && n.clientHeight === innerHeight),
+        true,
+      );
+      console.log('Entered', touch ? 'touch' : 'desktop');
       return { x, y };
     };
     const body = await enter();
@@ -78,6 +94,136 @@ try {
   async function center(el) {
     const b = await el.boundingBox();
     return { x: b.x + b.width / 2, y: b.y + b.height / 2, id: 1 };
+  }
+  async function layout(touch) {
+    const { page, point, tools, button, outline } = await editor(touch);
+    const shape = await outline();
+    const prefix = touch ? 'tablet' : 'desktop';
+    const snap = async (name) => {
+      await page.screenshot({ path: 'test-results/contour/' + prefix + '-' + name + '.png' });
+      const footer = tools.locator('footer');
+      assert.ok(
+        await footer.evaluate(
+          (n) =>
+            n.scrollWidth <= n.clientWidth && n.getBoundingClientRect().bottom <= innerHeight + 1,
+        ),
+      );
+      console.log(prefix, name);
+    };
+    const tap = async ({ x, y }) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+    const press = async (name) => (touch ? button(name).tap() : button(name).click());
+    await snap('entry');
+    await tap(await center(point));
+    await snap('point');
+    await press(/^Position$/i);
+    await tools
+      .locator('[data-contour-panel]')
+      .getByRole('button', { name: /^Move$/i })
+      .click();
+    const input = tools.locator('footer input').first();
+    if (touch) {
+      await input.tap();
+      const pad = tools.locator('[data-contour-keypad]');
+      await pad.waitFor();
+      const key = async (name) => pad.getByRole('button', { name, exact: true }).tap();
+      await key('2');
+      await key('.');
+      await key('5');
+      assert.equal(await input.inputValue(), '2.5');
+      await key('±');
+      await key('+0.1');
+      assert.equal(await input.inputValue(), '-2.4');
+      await snap('keypad');
+      await key('ΔY');
+      await key('1');
+      assert.equal(await tools.locator('footer input').nth(1).inputValue(), '1');
+      await key('Switch keypad side');
+      await key('Hide keypad');
+    } else await input.fill('2.5');
+    await press(/^Range$/i);
+    await input.fill('9999');
+    await button(/^Max$/).waitFor();
+    assert.ok(await button(/^Apply$/i).isDisabled());
+    await press(/^Max$/);
+    await press(/^A = B$/);
+    await input.fill('60');
+    await button(/^Seam changes$/i).waitFor();
+    await snap('range');
+    await press(/^Seam changes$/i);
+    await snap('seams');
+    await press(/^Cancel$/);
+    assert.equal(await outline(), shape);
+    await press(/^Actions$/i);
+    await press(/^Curve handles$/i);
+    await input.fill('45');
+    await tools.locator('footer input').nth(1).fill('18');
+    await snap('angle');
+    await press(/^cancel$/i);
+    assert.equal(await outline(), shape);
+
+    await tap(await center(page.locator('[data-contour-index="13"]')));
+    await tools.locator('[data-contour-picker]').waitFor();
+    await snap('pick');
+    if (touch)
+      await tools
+        .locator('[data-contour-picker]')
+        .getByRole('button', { name: /P14\b/ })
+        .first()
+        .tap();
+    else {
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+    }
+    assert.equal(await outline(), shape);
+    await snap('picked');
+    const anchor = await center(page.locator('[data-contour-point][aria-pressed=true]').first());
+    await page.mouse.move(anchor.x, anchor.y);
+    for (let i = 0; i < 11; i++) {
+      await page.mouse.wheel(0, -100);
+      await page.waitForTimeout(70);
+    }
+    await press(/^Actions$/i);
+    await press(/^Curve handles$/i);
+    assert.ok((await page.locator('[data-draft-curve-handle]').count()) >= 2);
+    await tools.locator('footer input').nth(1).fill('28');
+    await snap('armhole');
+    await press(/^cancel$/i);
+    assert.equal(await outline(), shape);
+    await press(/^Range$/i);
+    if (!touch) {
+      await page.keyboard.press('b');
+      assert.ok(
+        await tools
+          .locator('footer input')
+          .nth(1)
+          .evaluate((n) => n === document.activeElement),
+      );
+      await page.keyboard.press('a');
+      assert.ok(await input.evaluate((n) => n === document.activeElement));
+    }
+    await input.fill('15');
+    await tools.locator('footer input').nth(1).fill('25');
+    await press(/^Move$/i);
+    await input.fill('6');
+    await press(/^Range$/i);
+    await snap('armhole-range');
+    await press(/^cancel$/i);
+    await press(/^Locked piece$/i);
+    await tools.locator('[data-contour-panel=pieces] button').first().click();
+    await snap('switch');
+    if (touch) {
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await press(/^Fit piece$/i);
+      await snap('portrait');
+      const marker = page.locator('[data-contour-point]:visible').first();
+      await tap(await center(marker));
+      if (await tools.locator('[data-contour-picker]').count())
+        await tools.locator('[data-contour-picker] button[aria-pressed=true]').tap();
+      await tools.locator('footer input').first().tap();
+      await tools.locator('[data-contour-keypad]').waitFor();
+      await snap('portrait-input');
+    }
+    await page.close();
   }
   async function desktop() {
     const { page, point, other, edge, transform, outline, edit, tools, button, enter, body } =
@@ -102,16 +248,22 @@ try {
     const start = await pointX();
     const a = await center(point),
       e = await center(edge);
-    assert.deepEqual(await drag(body, 24, 12), [initial, initial]);
+    assert.deepEqual(await drag(await center(page.locator('[data-contour-box-surface]')), 24, 12), [
+      initial,
+      initial,
+    ]);
     await page.keyboard.press('ArrowDown');
     assert.equal(await transform(), initial);
     assert.ok((await outline()) === shape);
-    await point.click();
+    await mouse.click(a.x, a.y);
     for (let i = 0; i < 3; i++) await page.keyboard.down('ArrowRight');
     await page.keyboard.up('ArrowRight');
     assert.ok(Math.abs((await pointX()) - start - 3) < 0.01);
     await undo();
-    await other.click({ modifiers: ['Shift'] });
+    await page.keyboard.down('Shift');
+    const b = await center(other);
+    await mouse.click(b.x, b.y);
+    await page.keyboard.up('Shift');
     await button(/^chain$/i).click();
     await button(/^reverse$/i).click();
     await button(/^cancel$/i).click();
@@ -119,25 +271,31 @@ try {
     assert.ok((await outline()) === shape);
     assert.deepEqual(await drag(a, 4, -3), [initial, initial]);
     assert.ok((await outline()) !== shape);
+    await button(/^apply$/i).click();
     await undo();
     await page.keyboard.down('Alt');
     assert.deepEqual(await drag(e, 4, -2), [initial, initial]);
     await page.keyboard.up('Alt');
     assert.ok((await outline()) !== shape);
+    await button(/^apply$/i).click();
     await undo();
     await mouse.click(a.x, a.y, { button: 'right' });
     await button(/^smooth$/i).click();
     assert.ok((await outline()) !== shape, await tools.innerText());
+    await button(/^apply$/i).click();
     await undo();
     await mouse.click(a.x, a.y, { button: 'right' });
     await button(/^corner$/i).click();
     const handle = page.locator('[data-draft-curve-handle]').first();
+    await button(/^actions$/i).click();
     await button(/^lock tangent$/i).click();
     await drag(await center(handle), 4, 3);
     assert.ok((await outline()) !== shape, await tools.innerText());
+    await button(/^apply$/i).click();
     await undo();
     await mouse.click(a.x, a.y, { button: 'right' });
-    await button(/^move$/i).click();
+    await page.keyboard.press('Escape');
+    await button(/^position$/i).click();
     await button(/absolute coordinates/i).click();
     const input = tools.locator('input').first();
     await input.fill(String(start + 2));
@@ -151,11 +309,15 @@ try {
     assert.ok((await outline()) !== shape);
     assert.ok(Math.abs(Number(await input.inputValue()) - length - 2) < 0.01);
     await undo();
+    await mouse.dblclick(e.x, e.y);
+    await page.locator('[data-contour-point*=":point:"]').first().waitFor();
+    assert.equal((await outline()).split(' ').length, shape.split(' ').length + 1);
+    await undo();
     await mouse.move(a.x, a.y);
     await mouse.down();
     await mouse.move(a.x + 6, a.y - 3, { steps: 4 });
     await page.keyboard.press('4');
-    await tools.getByText('Distance (mm)').waitFor();
+    await tools.getByLabel('Distance (mm)', { exact: true }).waitFor();
     await page.keyboard.press('Enter');
     await mouse.up();
     assert.ok(Math.abs((await pointX()) - start - (4 * 2) / Math.sqrt(5)) < 0.01);
@@ -177,10 +339,11 @@ try {
     await page.reload({ waitUntil: 'commit' });
     await enter();
     assert.ok(saved === (await outline()), 'Reopen 106 saved moves');
-    await point.click();
+    const again = await center(point);
+    await mouse.click(again.x, again.y);
     await page.keyboard.press('ArrowRight');
     assert.ok(saved !== (await outline()));
-    await edit.click();
+    await button(/Back to pattern/i).click();
     await point.waitFor({ state: 'detached' });
     assert.notEqual((await drag(body, 24, 12))[1], initial);
     await page.keyboard.press('Control+z');
@@ -203,19 +366,42 @@ try {
       b = await center(other),
       e = await center(edge);
     await tap(a);
-    await button(/^multi$/i).tap();
+    await tools
+      .locator('header')
+      .getByRole('button', { name: /^(Select|Multi)$/i })
+      .tap();
+    await tools
+      .locator('[data-contour-panel=select]')
+      .getByRole('button', { name: /^multi$/i })
+      .tap();
     await tap(b);
     await button(/^chain$/i).waitFor();
-    await button(/^multi$/i).tap();
+    await tools
+      .locator('header')
+      .getByRole('button', { name: /^(Select|Multi)$/i })
+      .tap();
+    await tools
+      .locator('[data-contour-panel=select]')
+      .getByRole('button', { name: /^multi$/i })
+      .tap();
     await button(/^cancel$/i).tap();
     // WebKit supports touchscreen taps. Multi-finger events below need Chromium CDP.
     if (useWebKit) {
       await tap(a);
       await button(/^range$/i).tap();
+      await button(/^range$/i).tap();
+      await tools.locator('[data-contour-panel=range]').waitFor();
       await button(/^point only$/i).tap();
       await button(/^move$/i).tap();
+      await button(/^position$/i).tap();
+      await tools
+        .locator('[data-contour-panel]')
+        .getByRole('button', { name: /^Move$/i })
+        .tap();
       await tools.locator('input').first().fill('2');
+      await button(/^seam changes$/i).tap();
       await tools.locator('[data-contour-seams]').waitFor();
+      await button(/^seam changes$/i).tap();
       await button(/^apply$/i).tap();
       assert.ok((await outline()) !== shape);
       assert.equal(await transform(), initial);
@@ -246,30 +432,55 @@ try {
       await button(/^notch$/i).waitFor();
       await send('touchEnd');
     };
+
     await drag(a);
+    await button(/^seam changes$/i).tap();
     await tools.locator('[data-contour-seams]').waitFor();
+    await button(/^seam changes$/i).tap();
+    await button(/^move$/i).tap();
     await button(/^distance$/i).tap();
     await tools.locator('input').first().fill('4');
     await button(/^cancel$/i).tap();
     assert.ok((await outline()) === shape);
+    const currentPoint = await center(point);
+    assert.ok(
+      Math.hypot(currentPoint.x - a.x, currentPoint.y - a.y) < 1,
+      'Toolbar taps must not reset the camera',
+    );
     await send('touchStart', a);
     await send('touchMove', { ...a, x: a.x + 8 });
+    await tools.locator('[data-contour-lens]').waitFor();
     await send('touchStart', { ...a, x: a.x + 8 }, { ...b, id: 2 });
     await send('touchEnd');
     assert.ok((await outline()) === shape);
     assert.equal(await page.locator('[data-contour-original]').count(), 0);
-    await hold(e);
+
+    await hold(await center(edge));
     await button(/^set length$/i).tap();
     await tools.locator('[data-shirt-edge-length]').waitFor();
+    await button(/^length$/i).tap();
     await button(/^normal$/i).tap();
-    await drag(e);
+    await drag(await center(edge));
     await button(/^apply$/i).tap();
     assert.ok((await outline()) !== shape);
     assert.equal(await transform(), initial);
     const before = (await outline()).split(' ').length;
     const target = await center(edge);
-    await tap(target);
-    await tap(target);
+    // Keep the 100 ms inter-tap gap independent of how long a busy CI
+    // renderer takes to acknowledge each dispatch.
+    const start = Date.now() / 1000 - 0.22;
+    for (const offset of [0, 0.16]) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [target],
+        timestamp: start + offset,
+      });
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchEnd',
+        touchPoints: [],
+        timestamp: start + offset + 0.06,
+      });
+    }
     await page.locator('[data-contour-point*=":point:"]').first().waitFor();
     assert.equal((await outline()).split(' ').length, before + 1);
     await hold(await center(point));
@@ -283,9 +494,19 @@ try {
     );
     console.log('Touch selection, distance, cancel, pinch, hold, normal, split and notch passed');
   }
-  if (!useWebKit) await desktop();
+  if (!useWebKit && !process.argv.includes('--touch-only')) await desktop();
   await tablet();
+  if (process.argv.includes('--layout')) {
+    await layout(true);
+    await layout(false);
+  }
   assert.deepEqual(errors, []);
+} catch (e) {
+  if (activePage && !activePage.isClosed()) {
+    console.error(await activePage.locator('[data-contour-tools]').allInnerTexts());
+    await activePage.screenshot({ path: 'test-results/contour-error.png' });
+  }
+  throw e;
 } finally {
   await browser?.close();
   await server.close();

@@ -1,0 +1,297 @@
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { Button, Input, ChevronDownIcon, ArrowRightIcon } from 'ui';
+import type { ShirtPoint } from './fixture';
+import { coords } from './contour-review';
+import './contour-focus.css';
+
+// Keep the running SVG and its camera mounted. A manual popover takes the
+// existing surface out of clipping containers, including the split 2D/3D view.
+export function useContourSurface(canvas: HTMLDivElement | null) {
+  useLayoutEffect(() => {
+    if (!canvas) return;
+    canvas.dataset.contourFocus = '';
+    if (canvas.showPopover) {
+      canvas.popover = 'manual';
+      canvas.showPopover();
+    }
+    const siblings: HTMLElement[] = [];
+    for (
+      let node: HTMLElement | null = canvas;
+      node && node !== document.body;
+      node = node.parentElement
+    ) {
+      for (const other of Array.from(node.parentElement?.children ?? [])) {
+        if (other !== node && other instanceof HTMLElement && !other.inert) {
+          other.inert = true;
+          siblings.push(other);
+        }
+      }
+    }
+    return () => {
+      for (const other of siblings) other.inert = false;
+      if (canvas.matches('[popover]')) {
+        canvas.hidePopover();
+        canvas.removeAttribute('popover');
+      }
+      delete canvas.dataset.contourFocus;
+    };
+  }, [canvas]);
+}
+
+export function Command({
+  children,
+  pressed,
+  onClick,
+  disabled,
+  label,
+  menu,
+  main,
+}: {
+  children: ReactNode;
+  pressed?: boolean;
+  onClick: () => void;
+  disabled?: boolean;
+  label?: string;
+  menu?: boolean;
+  main?: boolean;
+}) {
+  return (
+    <Button
+      type='button'
+      className={
+        'flex min-h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-2 text-small disabled:opacity-40 [@media(any-pointer:coarse)]:min-h-11 [@media(any-pointer:coarse)]:min-w-11 ' +
+        (main
+          ? 'w-24 border border-textColor bg-textColor text-bgColor disabled:border-borderColor disabled:bg-pageBg disabled:text-labelColor'
+          : pressed
+            ? 'bg-highlightColor/10 text-highlightColor'
+            : 'hover:bg-pageBg')
+      }
+      variant='surface'
+      aria-pressed={pressed}
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {children}
+      {menu && <ChevronDownIcon />}
+    </Button>
+  );
+}
+
+export type NumberField = {
+  label: string;
+  value: string;
+  update: (s: string) => void;
+  unit?: string;
+  disabled?: boolean;
+  invalid?: boolean;
+};
+export function Fields({
+  items,
+  pad,
+  onPad,
+  touch,
+  right,
+  flip,
+}: {
+  items: NumberField[];
+  pad?: number;
+  onPad: (n?: number) => void;
+  touch: boolean;
+  right: boolean;
+  flip: () => void;
+}) {
+  const inputs = useRef<(HTMLInputElement | null)[]>([]);
+  const fresh = useRef(true);
+  const item = pad === undefined ? undefined : items[pad];
+  function press(key: string) {
+    if (!item || pad === undefined) return;
+    const value = item.value.replace(',', '.');
+    if (key === 'Next') {
+      inputs.current[1 - pad]?.focus({ preventScroll: true });
+      return;
+    }
+    let text = fresh.current ? '' : value;
+    if (key === '±') text = value.startsWith('-') ? value.slice(1) : '-' + value;
+    else if (key === '⌫') text = text.slice(0, -1);
+    else if (key === '+0.1' || key === '−0.1')
+      text = String(Number(((Number(value) || 0) + (key[0] === '+' ? 0.1 : -0.1)).toFixed(3)));
+    else if (key === '.') {
+      if (text.includes('.')) return;
+      text = (text || '0') + '.';
+    } else text += key;
+    fresh.current = false;
+    item.update(text);
+  }
+  return (
+    <>
+      {items.map(({ label, value, update, disabled, invalid, unit = 'mm' }, i) => (
+        <label
+          key={label}
+          className={
+            'relative flex shrink-0 items-center border text-micro ' +
+            (invalid
+              ? 'border-error'
+              : pad === i
+                ? 'border-highlightColor'
+                : 'border-borderColor focus-within:border-textColor')
+          }
+        >
+          <span className='pointer-events-none absolute left-2 text-labelColor'>{label}</span>
+          <Input
+            ref={(el: HTMLInputElement | null) => {
+              inputs.current[i] = el;
+            }}
+            value={value}
+            inputMode={touch ? 'none' : 'decimal'}
+            disabled={disabled}
+            aria-invalid={invalid}
+            aria-label={label + ' (' + unit + ')'}
+            className={
+              'border-0 pr-2 text-right text-small tabular-nums [@media(any-pointer:coarse)]:min-h-11 ' +
+              (label.length > 2 ? 'w-32 pl-12' : 'w-26 pl-6')
+            }
+            onFocus={(e) => {
+              e.currentTarget.select();
+              fresh.current = true;
+              if (touch) onPad(i);
+            }}
+            onChange={(e) => {
+              fresh.current = false;
+              update(e.currentTarget.value);
+            }}
+          />
+        </label>
+      ))}
+      {item && !item.disabled && pad !== undefined && (
+        <div
+          data-contour-keypad=''
+          className={
+            'absolute bottom-full mb-2 w-76 border border-borderColor bg-bgColor p-2 ' +
+            (right ? 'right-2' : 'left-2')
+          }
+          onPointerDown={(e) => e.preventDefault()}
+        >
+          <div className='mb-1 flex items-center'>
+            <strong className='mr-auto px-1 tabular-nums'>
+              {item.label === '°' ? 'Angle' : item.label} · {item.value || '0'} {item.unit ?? 'mm'}
+            </strong>
+            <Command label='Switch keypad side' onClick={flip}>
+              <ArrowRightIcon className={right ? 'rotate-180' : ''} />
+            </Command>
+            <Command
+              label='Hide keypad'
+              onClick={() => {
+                inputs.current[pad]?.blur();
+                onPad();
+              }}
+            >
+              <ChevronDownIcon />
+            </Command>
+          </div>
+          <div className='grid grid-cols-4 gap-1'>
+            {[
+              '7',
+              '8',
+              '9',
+              '⌫',
+              '4',
+              '5',
+              '6',
+              '+0.1',
+              '1',
+              '2',
+              '3',
+              '−0.1',
+              '±',
+              '0',
+              '.',
+              'Next',
+            ].map((key, i) => (
+              <Button
+                type='button'
+                key={key}
+                variant='surface'
+                disabled={key === 'Next' && (!items[1 - pad] || items[1 - pad]?.disabled)}
+                className={
+                  'min-h-11 border border-borderColor tabular-nums disabled:opacity-30 ' +
+                  (key === 'Next'
+                    ? 'bg-highlightColor/10 text-highlightColor'
+                    : i % 4 === 3
+                      ? 'bg-pageBg'
+                      : 'hover:bg-pageBg')
+                }
+                onClick={() => press(key)}
+              >
+                {key === 'Next' ? items[1 - pad]?.label ?? 'Next' : key}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function DetailView({
+  points,
+  center,
+  scale,
+  marks,
+  focus,
+  guide,
+}: {
+  points: ShirtPoint[];
+  center: ShirtPoint;
+  scale: number;
+  marks: { p: ShirtPoint; name: string }[];
+  focus?: number;
+  guide?: ShirtPoint;
+}) {
+  return (
+    <svg viewBox='-130 -58 260 116' className='w-full bg-pageBg' aria-hidden='true'>
+      <g transform={'scale(' + scale + ') translate(' + -center.x + ' ' + center.y + ')'}>
+        <polygon
+          points={coords(points)}
+          fill='var(--color-bgColor)'
+          stroke='var(--color-highlightColor)'
+          vectorEffect='non-scaling-stroke'
+          strokeWidth='2'
+        />
+      </g>
+      {guide && (
+        <line
+          x1={(guide.x - center.x) * scale}
+          y1={(center.y - guide.y) * scale}
+          x2={0}
+          y2={0}
+          stroke='var(--color-highlightColor)'
+          strokeDasharray='3 2'
+        />
+      )}
+      {marks.map(({ p, name }, i) => (
+        <g
+          key={i}
+          transform={'translate(' + (p.x - center.x) * scale + ' ' + (center.y - p.y) * scale + ')'}
+        >
+          <circle
+            r={i === focus ? 6 : 4}
+            fill={i === focus ? 'var(--color-highlightColor)' : 'var(--color-bgColor)'}
+            stroke='var(--color-highlightColor)'
+          />
+          <text
+            y={p.y < center.y ? 18 : -10}
+            textAnchor='middle'
+            fill='var(--color-textColor)'
+            stroke='var(--color-bgColor)'
+            strokeWidth='3'
+            paintOrder='stroke'
+          >
+            {name}
+          </text>
+        </g>
+      ))}
+    </svg>
+  );
+}
