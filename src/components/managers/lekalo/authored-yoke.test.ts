@@ -1,10 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { pairFacingToYoke, prepareAuthoredYoke, type Point } from './authored-yoke';
+import { nearest, pairFacingToYoke, path, prepareAuthoredYoke, type Point } from './authored-yoke';
 
 const points = (...coordinates: [number, number][]): Point[] =>
   coordinates.map(([x, y]) => ({ x, y }));
 
 describe('authored yoke sewing', () => {
+  it('preserves projection, arc and first-segment ties on dense closed contours', () => {
+    const curve = path(
+      Array.from({ length: 400 }, (_, i) => {
+        const t = (i * Math.PI) / 200;
+        return { x: 70 * Math.cos(t), y: 30 * Math.sin(t * 3) };
+      }),
+      true,
+    );
+    for (let i = 0; i < 80; i++) {
+      const point = { x: ((i * 43) % 161) - 80, y: ((i * 11) % 81) - 40 };
+      const expected = curve.segments
+        .map((segment) => nearest(point, { segments: [segment], length: curve.length }))
+        .reduce((a, b) => (a.distanceMm <= b.distanceMm ? a : b));
+      expect(nearest(point, curve)).toEqual(expected);
+    }
+    const square = path(points([0, 0], [10, 0], [10, 10], [0, 10]), true);
+    expect(nearest({ x: 5, y: 5 }, square).arcMm).toBe(5);
+  });
+
   it('keeps the allowance and one free return with two independently sewn roots', () => {
     const yoke = {
       cutStations: points([0, -10], [50, -10], [100, -10]),
