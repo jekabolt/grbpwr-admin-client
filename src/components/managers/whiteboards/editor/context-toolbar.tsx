@@ -795,7 +795,7 @@ export function ContextToolbar({
         'size',
         'Text size',
         <span className='min-w-6 tabular-nums'>{sizeName ?? size ?? <EmptyCell />}</span>,
-        <div className='ui-command-strip grid w-[min(25rem,calc(100vw-2.25rem))] grid-cols-6 min-[460px]:grid-cols-[repeat(6,minmax(0,1fr))_3.5rem_2.75rem] gap-1'>
+        <div className='ui-command-strip grid w-[min(25rem,calc(100vw-2.25rem))] grid-cols-6 sm:grid-cols-[repeat(6,minmax(0,1fr))_3.5rem_2.75rem] gap-1'>
           {Object.entries(textSizes).map(([name, n]) => (
             <Button
               key={name}
@@ -816,7 +816,7 @@ export function ContextToolbar({
             name='text-size'
             inputMode='numeric'
             enterKeyHint='done'
-            className='col-span-5 px-1 text-center tabular-nums min-[460px]:col-span-1'
+            className='col-span-5 px-1 text-center tabular-nums sm:col-span-1'
             onFocus={(e) => e.currentTarget.select()}
             aria-label='Custom text size'
             min={1}
