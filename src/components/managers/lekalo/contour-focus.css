@@ -1,0 +1,109 @@
+[data-contour-focus] {
+  --contour-bar: 3.25rem;
+  position: fixed !important;
+  inset: 0;
+  z-index: 100;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: calc(var(--contour-bar) + env(safe-area-inset-top)) 0
+    calc(var(--contour-bar) + env(safe-area-inset-bottom));
+  background: var(--color-bgColor);
+  color: var(--color-textColor);
+  overflow: hidden;
+  border: 0;
+}
+@media (any-pointer: coarse) {
+  [data-contour-focus] {
+    --contour-bar: 4.125rem;
+  }
+}
+[data-contour-focus] > :not([data-cad-zero-connect-canvas-v1], [data-contour-tools]) {
+  display: none !important;
+}
+[data-contour-focus] [data-cad-zero-connect-piece]:not(:has([data-shirt-inline-edit])),
+[data-contour-focus] [data-cad-zero-connect-piece-foreground] {
+  display: none;
+}
+[data-contour-focus]
+  [data-cad-zero-connect-piece][data-cad-zero-connect-piece-selected]
+  > [data-cad-zero-connect-material] {
+  fill: var(--color-pageBg);
+  fill-opacity: 0.75;
+  stroke: none;
+}
+[data-contour-focus]
+  [data-cad-zero-connect-piece]
+  > :not(:has([data-shirt-inline-edit]), [data-shirt-inline-edit]) {
+  pointer-events: none;
+}
+[data-contour-tools] {
+  --inset-left: max(0.625rem, env(safe-area-inset-left));
+  --inset-right: max(0.625rem, env(safe-area-inset-right));
+}
+[data-contour-tools] > header,
+[data-contour-tools] > footer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  height: var(--contour-bar);
+  padding-inline: var(--inset-left) var(--inset-right);
+  gap: 0.25rem;
+  background: var(--color-bgColor);
+  border-color: var(--color-borderColor);
+  pointer-events: auto;
+}
+[data-contour-tools] > header {
+  top: env(safe-area-inset-top);
+  border-bottom-width: 1px;
+}
+[data-contour-tools] > footer {
+  bottom: env(safe-area-inset-bottom);
+  border-top-width: 1px;
+}
+[data-contour-panel] {
+  pointer-events: auto;
+  position: absolute;
+  bottom: calc(var(--contour-bar) + env(safe-area-inset-bottom) + 0.5rem);
+  max-height: calc(100% - 2 * var(--contour-bar) - 1rem);
+  max-width: calc(100% - 1.5rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--color-bgColor);
+  border: 1px solid var(--color-borderColor);
+  padding: 0.375rem;
+}
+[data-contour-panel] > button {
+  width: 100%;
+  justify-content: flex-start;
+}
+[data-contour-panel][data-top] {
+  top: calc(var(--contour-bar) + env(safe-area-inset-top) + 0.5rem);
+  bottom: auto;
+}
+
+[data-contour-focus]
+  [data-cad-zero-connect-piece]
+  > [data-cad-zero-connect-contour-role='cut-boundary'] {
+  display: none;
+}
+[data-contour-focus]
+  [data-cad-zero-connect-piece]
+  > [data-cad-zero-connect-contour-role='sewing-boundary'] {
+  stroke: var(--color-labelColor);
+  stroke-width: 1;
+}
+[data-contour-focus] [data-cad-zero-connect-piece]:has([data-contour-peer]) {
+  display: inline;
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+[data-contour-focus] [data-cad-zero-connect-notch] {
+  stroke: var(--color-error);
+  stroke-width: 2;
+}

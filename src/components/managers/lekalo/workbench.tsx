@@ -2794,6 +2794,7 @@ function ShirtWorkbench({
   const [shapeMenuOpen, setShapeMenuOpen] = useState(false);
   const [shapeHelp, setShapeHelp] = useState<CanvasShape | 'pen'>();
   const [curvePieceId, setCurvePieceId] = useState<string>();
+  const beforeContour = useRef<SheetKeyboardView['bounds']>(undefined);
   const canvasSurface = useRef<HTMLDivElement>(null);
   const fittingPlayButton = useRef<HTMLButtonElement>(null);
   const fittingViewport = useRef<HTMLDivElement>(null);
@@ -13626,6 +13627,7 @@ function ShirtWorkbench({
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
+      if (editingCurve) return;
       if (event.defaultPrevented || event.isComposing || event.altKey) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('dialog[open]')) return;
@@ -14820,7 +14822,12 @@ function ShirtWorkbench({
   function activateCurveTool() {
     if (!focusedPiece) return;
     selectCanvasTool();
+    const box = canvasSurface.current?.querySelector<SVGSVGElement>('svg[data-sheet-viewport]')?.viewBox.baseVal;
+    beforeContour.current = box && {
+      minX: box.x, maxX: box.x + box.width, minY: -box.y - box.height, maxY: -box.y,
+    };
     setCurvePieceId(focusedPiece.pieceId);
+    focusPatternPieces(new Set([focusedPiece.pieceId]), 0.1);
     if (editingCurve)
       canvasSurface.current
         ?.querySelector<SVGElement>('[data-contour-point]')
@@ -19495,6 +19502,12 @@ function ShirtWorkbench({
                     }
                   }}
                   onDoubleClickCapture={(event) => {
+                    // Contour insertion is handled on pointer-up. A double tap on
+                    // the keypad must not reset the sheet camera or close the tool.
+                    if (editingCurve) {
+                      event.stopPropagation();
+                      return;
+                    }
                     if (
                       (fusingZone || finishTool === 'stitch-line' || finishTool === 'boning') &&
                       internalDrawing.draft
@@ -19543,6 +19556,7 @@ function ShirtWorkbench({
                     dartTool.clearHover();
                   }}
                   onPointerMoveCapture={(event) => {
+                    if (editingCurve) return;
                     if (!canvasPan && (precision.move(event) || walkPattern.move(event))) return;
                     if (inspectSeams && !event.buttons) seamReview.move(event);
                     if (
@@ -20546,6 +20560,7 @@ function ShirtWorkbench({
                       };
                     }}
                     onTablePick={(event, pressedTarget) => {
+                      if (editingCurve) return true;
                       const surface = canvasSurface.current;
                       if (measure.authoringPom && surface) {
                         return measure.pick({
@@ -20649,7 +20664,7 @@ function ShirtWorkbench({
                       finishingPick.clear();
                       return false;
                     }}
-                    directPan={canvasPan}
+                    directPan={canvasPan || editingCurve}
                     pieceForeground={(pieceId, unit, layer, zoom, labelBox) => {
                       const fall = layer === 'labels' ? collarFall.overlay(pieceId, unit) : null;
                       const buttons =
@@ -20821,7 +20836,7 @@ function ShirtWorkbench({
                     keyboardView={keyboardView}
                     backdrop={
                       <>
-                        {display.form &&
+                        {display.form && !editingCurve &&
                           table &&
                           !dockedTechPack &&
                           !allowancePieceId &&
@@ -20926,6 +20941,7 @@ function ShirtWorkbench({
                     pieceFeatures={allowancePieceId ? undefined : displayedPieceFeatures}
                     lockedPieceIds={tableMovementLocks}
                     showPieceQuantity={
+                      !editingCurve &&
                       !chestActive &&
                       !finishing &&
                       !checkedSeam &&
@@ -20935,7 +20951,7 @@ function ShirtWorkbench({
                       markTool.mode !== 'notch'
                     }
                     pieceCutSlotLabels={cutSlotLabels}
-                    notchDisplay={{
+                    notchDisplay={editingCurve ? undefined : {
                       showAllowance: display.allowance && (!finishing || finishView.allowances),
                       resolveId: notchCanvasId,
                       pieceLabel: (pieceId) => patternToolLabels.get(pieceId),
@@ -20945,14 +20961,15 @@ function ShirtWorkbench({
                     }}
                     hiddenPieceFeatureLayers={
                       new Set([
-                        ...(display.text &&
+                        ...(editingCurve ? ['seamAllowance'] as const : []),
+                        ...(!editingCurve && display.text &&
                         !checkedSeam &&
                         !(seamLengthCheckOpen && fixture.sheetLayers) &&
                         !facingTool.active &&
                         !shoulderBalance.active
                           ? []
                           : (['pieceLabel', 'materialLabel', 'textMarks'] as const)),
-                        ...(chestActive ||
+                        ...(editingCurve || chestActive ||
                         checkedSeam ||
                         walkSeam ||
                         capCanvasActive ||
@@ -22006,6 +22023,28 @@ function ShirtWorkbench({
                             !canvasSpecs.mode &&
                             !arranging ? (
                               <ShirtPieceHandles
+                                key={pieceId}
+                                pieces={pieceRows.flatMap(({ identity }) => {
+                                  const id = identity.pieceId;
+                                  return baseFixture.pieces.some((p) => p.pieceId === id)
+                                    ? [{ id, label: patternToolLabels.get(id) ?? fixture.pieceDisplayNames.get(id) ?? id }]
+                                    : [];
+                                })}
+                                onPiece={(id) => {
+                                  selectPiece(id);
+                                  setCurvePieceId(id);
+                                  focusPatternPieces(new Set([id]), 0.1);
+                                }}
+                                onExit={() => {
+                                  const bounds = beforeContour.current;
+                                  setKeyboardView((previous) => ({
+                                    action: 'focus', bounds, paddingRatio: 0, sequence: (previous?.sequence ?? 0) + 1,
+                                  }));
+                                  setCurvePieceId(undefined);
+                                }}
+                                undo={canStep(-1) ? () => stepHistory(-1) : undefined}
+                                redo={canStep(1) ? () => stepHistory(1) : undefined}
+                                onFit={() => focusPatternPieces(new Set([pieceId]), 0.1)}
                                 original={editSource}
                                 displayed={patternPiece}
                                 edit={currentEdit}

@@ -1,14 +1,22 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type PointerEvent,
-  type KeyboardEvent,
-  type ReactNode,
-} from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Button, Input, CheckboxCommon } from 'ui';
+import {
+  Input,
+  CheckboxCommon,
+  ArrowRightIcon,
+  CheckIcon,
+  ResetIcon,
+  EnterFullScreenIcon,
+  BorderDashedIcon,
+  DotsHorizontalIcon,
+} from 'ui';
+import {
+  Command,
+  Fields,
+  DetailView,
+  useContourSurface,
+  type NumberField,
+} from './contour-controls';
 import { dist } from 'lib/grade-map/geom';
 import { footOnSegment } from 'lib/pattern-import/semantics/geom';
 import { polylineLength } from 'lib/fusing-dxf/edge-runs';
@@ -21,7 +29,7 @@ import { edgeLengthSpan, type EdgeLengthAnchor } from './edge-length';
 import type { ShirtFixture, ShirtPoint } from './fixture';
 import type { WorkspaceOutlineCurve } from './workspace-pieces';
 import { type ShirtPieceEdit, mapShirtPiece } from './piece-edits';
-import { displayedOutlineCurves } from './imported-outline-curves';
+import { displayedOutlineCurves, gripsAtStation } from './imported-outline-curves';
 import {
   contourRuns,
   alongOutline,
@@ -58,6 +66,7 @@ type Hit =
   | { kind: 'box' };
 type Gesture = {
   hit: Hit;
+  started: number;
   pointerId: number;
   client: Point;
   from: Point;
@@ -71,7 +80,18 @@ type Gesture = {
   held?: boolean;
   timer?: number;
 };
-type Tab = 'move' | 'zone' | 'length' | 'actions' | 'pick';
+type Tab = 'move' | 'zone' | 'length' | 'curve';
+type Panel =
+  | 'actions'
+  | 'pick'
+  | 'select'
+  | 'pieces'
+  | 'motion'
+  | 'range'
+  | 'handle'
+  | 'mode'
+  | 'anchor'
+  | 'seams';
 type Draft = {
   proposal: Proposal;
   delta: Point;
@@ -79,6 +99,12 @@ type Draft = {
   grips?: { grip: CurveGrip; to: Point }[];
 };
 type Props = {
+  pieces: { id: string; label: string }[];
+  onPiece: (id: string) => void;
+  onFit: () => void;
+  onExit: () => void;
+  undo?: () => void;
+  redo?: () => void;
   original: Piece;
   displayed: Piece;
   edit: ShirtPieceEdit;
@@ -109,73 +135,13 @@ function local(client: Point, matrix: DOMMatrix) {
   const pt = new DOMPoint(client.x, client.y).matrixTransform(matrix);
   return { x: pt.x, y: -pt.y };
 }
-function Command({
-  children,
-  pressed,
-  onClick,
-  disabled,
-  label,
-}: {
-  children: ReactNode;
-  pressed?: boolean;
-  onClick: () => void;
-  disabled?: boolean;
-  label?: string;
-}) {
-  return (
-    <Button
-      type='button'
-      className='shrink-0 min-h-8 whitespace-nowrap uppercase [@media(any-pointer:coarse)]:min-h-11 [@media(any-pointer:coarse)]:min-w-11'
-      size='xs'
-      variant={pressed ? 'main' : 'secondary'}
-      aria-pressed={pressed}
-      aria-label={label}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      {children}
-    </Button>
-  );
-}
-function Field({
-  label,
-  value,
-  update,
-  sign = false,
-}: {
-  label: string;
-  value: string;
-  update: (x: string) => void;
-  sign?: boolean;
-}) {
-  return (
-    <div className='flex items-end'>
-      <label className='text-micro'>
-        {label}
-        <Input
-          type='text'
-          inputMode='decimal'
-          className='w-20 min-h-8 [@media(any-pointer:coarse)]:min-h-11'
-          value={value}
-          onFocus={(e: React.FocusEvent<HTMLInputElement>) => e.currentTarget.select()}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => update(e.currentTarget.value)}
-        />
-      </label>
-      {sign && (
-        <span className='hidden [@media(any-pointer:coarse)]:block'>
-          <Command
-            label={'Reverse ' + label}
-            onClick={() => update(value.startsWith('-') ? value.slice(1) : '-' + value)}
-          >
-            ±
-          </Command>
-        </span>
-      )}
-    </div>
-  );
-}
-
 export function ShirtPieceHandles({
+  pieces,
+  onPiece,
+  onFit,
+  onExit,
+  undo,
+  redo,
   original,
   displayed,
   edit,
@@ -191,6 +157,7 @@ export function ShirtPieceHandles({
   onNotch,
   onRound,
 }: Props) {
+  useContourSurface(canvas);
   const touch = useMediaQuery('(any-pointer: coarse)');
   const vertices = displayed.contours[0].vertices;
   const count = vertices.length;
@@ -212,7 +179,22 @@ export function ShirtPieceHandles({
   const [locked, setLocked] = useState(false);
   const [hover, setHover] = useState<Edge>();
   const [tab, setTab] = useState<Tab>('move');
-  const [top, setTop] = useState(false);
+  const [panel, setPanel] = useState<Panel>();
+  const [pad, setPad] = useState<number>();
+  const [right, setRight] = useState(false);
+  const [highlight, setHighlight] = useState(0);
+  const [addPick, setAddPick] = useState(false);
+  const [linked, setLinked] = useState(false);
+  const [beyond, setBeyond] = useState(false);
+  const [rangeText, setRangeText] = useState<Partial<Record<keyof Reach, string>>>({});
+  const [handleIndex, setHandleIndex] = useState(0);
+  const [polar, setPolar] = useState<{ length: string; angle: string }>();
+  const [baseline, setBaseline] = useState<{
+    reach: Reach;
+    single: boolean;
+    linked: boolean;
+    beyond: boolean;
+  }>();
   const [draft, setDraft] = useState<Draft>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -237,9 +219,15 @@ export function ShirtPieceHandles({
   const only = selection.ids.length === 1 ? vertices[first] : undefined;
   const ordered = !!(only || selection.chain || selection.edge);
   const limit = ordered && first >= 0 && last >= 0 ? zoneLimit(vertices, first, last) : 0;
+  const cornerIds = useMemo(
+    () => new Set([...runs.values()].flatMap((r) => [r.startId, r.endId])),
+    [runs],
+  );
+  const cap = initialReach(selection, limit);
+  const limits = beyond ? { before: limit, after: limit } : cap;
   const activeReach = {
-    before: Math.min(reach.before, limit),
-    after: Math.min(reach.after, limit),
+    before: Math.min(reach.before, limits.before),
+    after: Math.min(reach.after, limits.after),
   };
   const lengthPoints =
     selection.edge && edgeLengthSpan(vertices, selection.edge.startId, selection.edge.endId);
@@ -261,9 +249,16 @@ export function ShirtPieceHandles({
           : pointMm)
     );
   });
+  const controlCurves = useMemo(
+    () =>
+      only && !authored?.length
+        ? gripsAtStation(original, displayed, curves, only.vertexId)
+        : curves,
+    [original, displayed, curves, only, authored],
+  );
   const grips: CurveGrip[] = [];
   const allGrips: CurveGrip[] = [];
-  for (const curve of curves) {
+  for (const curve of controlCurves) {
     const a = indexOf(curve.startId),
       b = indexOf(curve.endId);
     if (a < 0 || b < 0) continue;
@@ -279,10 +274,6 @@ export function ShirtPieceHandles({
         grips.push(grip);
     }
   }
-  const cornerIds = useMemo(
-    () => new Set([...runs.values()].flatMap((r) => [r.startId, r.endId])),
-    [runs],
-  );
   const markers = useMemo(() => {
     if (raw || count <= 64) return new Set(vertices.map((_, i) => i));
     const priorities = vertices.flatMap(({ vertexId }, i) =>
@@ -310,14 +301,13 @@ export function ShirtPieceHandles({
   function range(a: string, b: string) {
     return edgeLengthSpan(vertices, a, b)?.map((v) => v.vertexId) ?? [];
   }
-  function initialReach(s: Selection): Reach {
+  function initialReach(s: Selection, ceiling?: number): Reach {
     const a = indexOf(s.ids[0] ?? ''),
       b = indexOf(s.ids.at(-1) ?? '');
     if (a < 0 || b < 0 || (s.ids.length > 1 && !s.edge && !s.chain)) return { before: 0, after: 0 };
-    const max = Math.min(
-      zoneLimit(vertices, a, b),
-      Math.max(12, Math.min(edit.widthMm, edit.heightMm) / 3),
-    );
+    const max =
+      ceiling ??
+      Math.min(zoneLimit(vertices, a, b), Math.max(12, Math.min(edit.widthMm, edit.heightMm) / 3));
     function stop(i: number, dir: number) {
       let d = 0;
       for (let n = 0; n < count && d < max; n++) {
@@ -331,6 +321,11 @@ export function ShirtPieceHandles({
     return { before: stop(a, -1), after: stop(b, 1) };
   }
   function clearDraft() {
+    setPanel(undefined);
+    setPad(undefined);
+    setPolar(undefined);
+    setRangeText({});
+    setBaseline(undefined);
     setDraft(undefined);
     setPending(false);
     setError('');
@@ -342,9 +337,18 @@ export function ShirtPieceHandles({
     arrow.current = undefined;
   }
   function choose(s: Selection, view: Tab = 'move') {
+    setLinked(false);
     clearDraft();
     setSelection(s);
+    setHandleIndex(0);
     setTab(view);
+    if (view === 'move' && s.ids.length === 1 && !normal) {
+      const p = vertices[indexOf(s.ids[0]!)]?.pointMm;
+      if (p) {
+        setAbsolute(true);
+        setTyped({ x: val(p.x), y: val(p.y) });
+      }
+    }
     setReach(initialReach(s));
   }
   function chooseHit(hit: Hit, additive = false, menu = false) {
@@ -356,12 +360,14 @@ export function ShirtPieceHandles({
           : [...selection.ids, hit.id]
         : [hit.id];
       s = { ids };
-      choose(s, menu ? 'actions' : 'move');
+      choose(s);
+      if (menu) setPanel('actions');
     } else if (hit.kind === 'edge') {
       const { edge } = hit;
       const ids = range(edge.startId, edge.endId);
       s = additive ? { ids: [...new Set([...selection.ids, ...ids])] } : { ids, edge };
-      choose(s, menu ? 'actions' : additive ? 'move' : 'length');
+      choose(s, additive ? 'move' : 'length');
+      if (menu) setPanel('actions');
     }
     return s;
   }
@@ -380,7 +386,7 @@ export function ShirtPieceHandles({
     }
   }
   function apply(next = draft) {
-    if (!next) return;
+    if (!next || (next === draft && (error || exact?.error))) return;
     release();
     guard(() => {
       prepare(next.proposal).apply();
@@ -388,7 +394,12 @@ export function ShirtPieceHandles({
       clearDraft();
     });
   }
-  function deltaDraft(s: Selection, delta: Point, perpendicular = false): Draft {
+  function deltaDraft(
+    s: Selection,
+    delta: Point,
+    perpendicular = false,
+    limitsOverride?: Reach,
+  ): Draft {
     const i = s.edge?.index ?? indexOf(s.ids[0]!);
     if (perpendicular && i >= 0) {
       const a = s.edge ? i : (i + count - 1) % count,
@@ -405,7 +416,12 @@ export function ShirtPieceHandles({
       vertices,
       s.ids,
       delta,
-      single ? { before: 0, after: 0 } : s.ids === selection.ids ? activeReach : initialReach(s),
+      limitsOverride ??
+        (single
+          ? { before: 0, after: 0 }
+          : s.ids === selection.ids
+            ? activeReach
+            : initialReach(s)),
     );
     return { proposal: { move }, delta };
   }
@@ -445,8 +461,17 @@ export function ShirtPieceHandles({
       two?.curve[two.handle] ??
       vertices[(i + (one.handle === 'startControl' ? -1 : 1) + count) % count]!.pointMm;
     const to = oppositeHandle(one.anchor, other, one.curve[one.handle]);
-    if (dist(to, one.curve[one.handle]) > 0.001)
-      prepare(curveDraft(one, to, false, true).proposal).apply();
+    if (dist(to, one.curve[one.handle]) > 0.001) {
+      setDraft(curveDraft(one, to, false, true));
+      setPending(true);
+      setHandleIndex(
+        Math.max(
+          0,
+          grips.findIndex((g) => g.curve === one.curve && g.handle === one.handle),
+        ),
+      );
+      setTab('curve');
+    }
     setSmooth(new Set(smooth).add(key));
   }
   function edgeAt(index: number, point?: Point): Edge {
@@ -468,12 +493,36 @@ export function ShirtPieceHandles({
       b = vertices[(edge.index + 1) % count]!.pointMm;
     return { x: a.x + (b.x - a.x) * edge.ratio, y: a.y + (b.y - a.y) * edge.ratio };
   }
+  function changeReach(next: Reach, off = false) {
+    setSingle(off);
+    setReach(next);
+    setError('');
+    setRangeText({});
+    if (draft && !draft.grips && !draft.proposal.target)
+      guard(() =>
+        setDraft(deltaDraft(selection, draft.delta, false, off ? { before: 0, after: 0 } : next)),
+      );
+  }
+  function changeSide(side: keyof Reach, text: string, link = linked) {
+    const value = num(text);
+    const max = link ? Math.min(limits.before, limits.after) : limits[side];
+    if (!Number.isFinite(value) || value < 0 || value > max + 0.0005) {
+      if (value > max)
+        changeReach(link ? { before: max, after: max } : { ...activeReach, [side]: max });
+      setError('Range ' + (side === 'before' ? 'A' : 'B') + ' · 0 – ' + val(max) + ' mm');
+    } else {
+      const n = Math.min(value, max);
+      changeReach(link ? { before: n, after: n } : { ...activeReach, [side]: n });
+    }
+    setRangeText({ [side]: text });
+  }
   function setVector(next: { x: string; y: string }) {
     setTyped(next);
     setDistance('');
     typedDirection.current = undefined;
     setDraft(undefined);
     setError('');
+    setPending(true);
     const origin = absolute && only ? only.pointMm : zero;
     const x = next.x ? num(next.x) - origin.x : 0,
       y = next.y ? num(next.y) - origin.y : 0;
@@ -485,6 +534,7 @@ export function ShirtPieceHandles({
   }
   function setTravel(text: string) {
     setDistance(text);
+    setPending(true);
     setDraft(undefined);
     setError('');
     const d = num(text),
@@ -500,6 +550,7 @@ export function ShirtPieceHandles({
   }
   function previewLength(text: string, fix = anchor, neighbors = keep) {
     setLength(text);
+    setPending(!!text);
     setAnchor(fix);
     setKeep(neighbors);
     setDraft(undefined);
@@ -540,10 +591,28 @@ export function ShirtPieceHandles({
     const side = target.getAttribute('data-contour-limit');
     if (side === 'before' || side === 'after') return [{ kind: 'zone', side }];
     const handle = target.getAttribute('data-grip');
-    if (handle !== null && grips[+handle]) return [{ kind: 'handle', grip: grips[+handle]! }];
     const tolerance = (isTouch ? 22 : 5) * unit;
+    if (handle !== null && grips[+handle]) {
+      // Overlapping finger targets must not make the selected anchor
+      // unreachable. Resolve this small cluster in material coordinates.
+      const nearest = grips.reduce((a, b) =>
+        dist(gripTo(a), point) <= dist(gripTo(b), point) ? a : b,
+      );
+      if (!only || dist(gripTo(nearest), point) < dist(only.pointMm, point))
+        return [{ kind: 'handle', grip: nearest }];
+    }
     const points = vertices
-      .flatMap((v, i) => (visible(i) && dist(v.pointMm, point) <= tolerance ? [v] : []))
+      .flatMap((v, i) => {
+        const d = dist(v.pointMm, point);
+        if (d > tolerance) return [];
+        if (visible(i)) return [v];
+        // Still expose unresolved pairs when ordinary DXF samples are hidden.
+        if (d > unit * (isTouch ? 7 : 3)) return [];
+        const close = [(i + count - 1) % count, (i + 1) % count].some(
+          (j) => dist(v.pointMm, vertices[j]!.pointMm) < Math.min(0.35, unit * 2),
+        );
+        return close || d <= Math.min(1.5 * unit, 0.35) ? [v] : [];
+      })
       .sort((a, b) => dist(a.pointMm, point) - dist(b.pointMm, point));
     const edges = vertices
       .map((v, i) => ({
@@ -560,6 +629,8 @@ export function ShirtPieceHandles({
       runsSeen.add(edge.startId);
     }
     if (!hits.length) return [{ kind: 'box' }];
+    if (points.length > 2 && hits.length > points.length)
+      hits.splice(2, 0, ...hits.splice(points.length, 1));
     // Preserve a direct hit on an edge even beside a generous touch target.
     if (
       points.length &&
@@ -567,32 +638,61 @@ export function ShirtPieceHandles({
       dist(points[0]!.pointMm, point) > (isTouch ? 10 : 4.5) * unit &&
       edges[0]!.d < 4 * unit
     )
-      hits.unshift(...hits.splice(points.length, 1));
+      hits.unshift(...hits.splice(Math.min(points.length, 2), 1));
     return hits;
   }
   function showMenu(hit: Hit) {
     if (hit.kind === 'point' || hit.kind === 'edge') chooseHit(hit, false, true);
-    else if (hit.kind === 'handle') setTab('actions');
+    else if (hit.kind === 'handle') {
+      setHandleIndex(grips.indexOf(hit.grip));
+      setTab('curve');
+      setPanel('mode');
+    }
   }
   function down(e: PointerEvent<SVGGElement>) {
     if (e.button !== 0 || gesture.current || !(e.target instanceof SVGElement)) return;
     e.stopPropagation();
     e.preventDefault();
-    if (pending && draft) {
-      setError('Apply or cancel the current preview first.');
+    setPanel(undefined);
+    setPad(undefined);
+    const zone = e.target.hasAttribute('data-contour-limit');
+    if (!zone && pending && draft) {
+      canvas?.focus({ preventScroll: true });
       return;
     }
-    if (pending || absolute || error) clearDraft();
+    if (!zone && (pending || error)) clearDraft();
     const matrix = e.currentTarget.getScreenCTM()?.inverse();
     if (!matrix) return;
     const client = { x: e.clientX, y: e.clientY },
       from = local(client, matrix);
     const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
-    const hits = findHits(from, e.target, isTouch),
-      hit = hits[0]!;
+    const hits = findHits(from, e.target, isTouch);
+    let hit = hits[0]!;
     const additive = e.shiftKey || multi;
     const area = canvas?.getBoundingClientRect();
-    if (area) setTop(client.y > area.top + area.height / 2);
+    if (area) setRight(client.x < area.left + area.width / 2);
+    if (hit.kind === 'point' && hits[1]?.kind === 'point') {
+      const chosen = hits.find((h) => h.kind === 'point' && h.id === only?.vertexId);
+      const near = dist(vertices[indexOf(hit.id)]!.pointMm, from);
+      if (!additive && chosen && only && dist(only.pointMm, from) <= near + unit) hit = chosen;
+      else if (
+        dist(vertices[indexOf(hits[1].id)]!.pointMm, from) <=
+        near + unit * (isTouch ? 6 : 2)
+      ) {
+        setChoices(hits);
+        setAddPick(additive);
+        setHighlight(0);
+        setPanel('pick');
+        canvas?.focus({ preventScroll: true });
+        return;
+      }
+    }
+    if (hit.kind === 'handle') {
+      setHandleIndex(grips.indexOf(hit.grip));
+      setTab('curve');
+    }
+    if (hit.kind === 'point' && tab === 'curve') setTab('move');
+    if (hit.kind === 'handle') setPolar(undefined);
     setChoices(hits);
     setHover(undefined);
     let s = selection;
@@ -626,6 +726,7 @@ export function ShirtPieceHandles({
     else canvas?.focus({ preventScroll: true });
     const g: Gesture = {
       hit,
+      started: e.timeStamp,
       client,
       from,
       pointerId: e.pointerId,
@@ -665,6 +766,13 @@ export function ShirtPieceHandles({
       setSelection(g.old);
     }
     clearDraft();
+    if (baseline) {
+      setReach(baseline.reach);
+      setSingle(baseline.single);
+      setLinked(baseline.linked);
+      setBeyond(baseline.beyond);
+    }
+    setTab(selection.edge ? 'length' : 'move');
     setHover(undefined);
     lastTap.current = undefined;
   }
@@ -674,6 +782,7 @@ export function ShirtPieceHandles({
     );
   }
   function moveLimit(side: keyof Reach, at: Point) {
+    const limit = linked ? Math.min(limits.before, limits.after) : limits[side];
     const distances = ringDistances(vertices),
       total = distances[count]!;
     const boundary = alongOutline(
@@ -694,10 +803,10 @@ export function ShirtPieceHandles({
         mm = d;
       }
     }
-    if (Number.isFinite(best)) setReach((r) => ({ ...r, [side]: Math.min(limit, mm) }));
+    if (Number.isFinite(best)) changeSide(side, val(Math.min(limit, mm)));
   }
   function sample(g: Gesture, client: Point, alt: boolean, ctrl: boolean): Draft | undefined {
-    if (g.held || typedDirection.current) return;
+    if (g.held || (typedDirection.current && g.hit.kind !== 'zone')) return;
     if (!g.moved && dist(client, g.client) < (g.touch ? 5 : 3)) return;
     g.moved = true;
     window.clearTimeout(g.timer);
@@ -739,7 +848,8 @@ export function ShirtPieceHandles({
       const change = sample(g, { x: e.clientX, y: e.clientY }, e.altKey, e.ctrlKey || e.metaKey);
       if (change) {
         setDraft(change);
-        setTab('move');
+        setTab(change.grips ? 'curve' : tab === 'zone' ? 'zone' : 'move');
+        setAbsolute(false);
       }
     });
   }
@@ -778,15 +888,11 @@ export function ShirtPieceHandles({
         setDraft(undefined);
         return;
       }
-      if (g.touch) {
-        setDraft({ ...change, cursor: undefined });
-        setPending(true);
-        setTab('move');
-        setTyped({ x: val(change.delta.x), y: val(change.delta.y) });
-      } else {
-        setDraft(undefined);
-        apply(change);
-      }
+      setDraft({ ...change, cursor: undefined });
+      setPending(true);
+      setTab(change.grips ? 'curve' : tab === 'zone' ? 'zone' : 'move');
+      setAbsolute(false);
+      setTyped({ x: val(change.delta.x), y: val(change.delta.y) });
       return;
     }
     if (g.additive) {
@@ -794,11 +900,16 @@ export function ShirtPieceHandles({
       return;
     }
     if (hit.kind === 'point' && g.selection.ids.length > 1) chooseHit(hit);
+    else if (hit.kind === 'point' && only && tab === 'move' && !normal && !absolute)
+      motion('absolute');
     if (hit.kind === 'edge' && !g.selection.chain) {
       const tap = lastTap.current;
       if (
         tap &&
-        performance.now() - tap.at < 420 &&
+        // Measure the pause between contacts, excluding rendering latency
+        // and the time the second finger stays down.
+        g.started >= tap.at &&
+        g.started - tap.at < 420 &&
         dist(client, tap.client) < (g.touch ? 16 : 6) &&
         tap.edge.startId === hit.edge.startId
       ) {
@@ -806,7 +917,7 @@ export function ShirtPieceHandles({
         split(hit.edge);
         return;
       }
-      lastTap.current = { client, at: performance.now(), edge: hit.edge };
+      lastTap.current = { client, at: e.timeStamp, edge: hit.edge };
     } else lastTap.current = undefined;
   }
   function key(e: KeyboardEvent<SVGElement>, hit: Hit) {
@@ -816,7 +927,10 @@ export function ShirtPieceHandles({
       e.preventDefault();
       e.stopPropagation();
       if (hit.kind === 'edge') focusField.current = 'length';
-      chooseHit(hit, e.shiftKey);
+      if (hit.kind === 'handle') {
+        setTab('curve');
+        setHandleIndex(grips.indexOf(hit.grip));
+      } else chooseHit(hit, e.shiftKey);
       return;
     }
     if (hit.kind === 'point' && ['x', 'delete', 'backspace'].includes(k)) {
@@ -850,20 +964,79 @@ export function ShirtPieceHandles({
   }
   useEffect(() => {
     function escape(e: globalThis.KeyboardEvent) {
-      if (
-        e.key === 'Escape' &&
-        (gesture.current || draft || selection.ids.length || error || multi || normal)
-      ) {
+      if (e.isComposing) return;
+      if (panel === 'pick' && ['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        if (gesture.current || draft || pending || error) cancel();
-        else if (tab === 'actions' || tab === 'pick' || tab === 'zone') setTab('move');
-        else {
+        if (e.key === 'Enter') pick(highlight);
+        else
+          setHighlight(
+            (i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length,
+          );
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (panel) {
+          setPanel(undefined);
+          return;
+        }
+        if (pad !== undefined) {
+          setPad(undefined);
+          (document.activeElement as HTMLElement)?.blur();
+          return;
+        }
+        if (gesture.current || draft || pending || error) {
+          cancel();
+          return;
+        }
+        if (tab === 'zone' || tab === 'curve') {
+          setTab('move');
+          return;
+        }
+        if (selection.ids.length || multi || normal) {
           choose(empty);
           setMulti(false);
           setNormal(false);
+          return;
         }
-      } else if (
+        onExit();
+        return;
+      }
+      if (
+        tab === 'zone' &&
+        !panel &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        ['KeyA', 'KeyB'].includes(e.code)
+      ) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const field =
+          dock.current?.querySelectorAll<HTMLInputElement>('footer input')[
+            e.code === 'KeyA' ? 0 : 1
+          ];
+        field?.focus({ preventScroll: true });
+        field?.select();
+        return;
+      }
+      if (e.target instanceof HTMLInputElement && !gesture.current && e.key !== 'Enter') return;
+      if ((e.metaKey || e.ctrlKey) && ['KeyZ', 'KeyY'].includes(e.code)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (pending || draft || gesture.current) cancel();
+        else (e.shiftKey || e.code === 'KeyY' ? redo : undo)?.();
+        return;
+      }
+      if (e.key === 'Enter' && draft && !(e.target instanceof HTMLButtonElement)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        apply();
+        return;
+      }
+      if (
         gesture.current?.moved &&
         draft &&
         !draft.grips &&
@@ -917,6 +1090,7 @@ export function ShirtPieceHandles({
     }
   });
   useEffect(() => {
+    setChoices([]);
     if (selection.ids.some((k) => !indexById.has(k))) choose(empty);
     else if (pending || gesture.current) cancel();
   }, [indexById]);
@@ -933,52 +1107,502 @@ export function ShirtPieceHandles({
     ink = 'var(--color-textColor)',
     paper = 'var(--color-bgColor)';
   const radius = canvasHandleRadius(unit, 3);
-  const controls = (tabName: Tab) => {
-    if (pending && draft) {
-      if (tabName !== tab) setError('Apply or cancel the current preview first.');
+  const activeGrip = grips[handleIndex] ?? grips[0];
+  const gripTo = (grip: CurveGrip) =>
+    draft?.grips?.find((g) => g.grip.curve === grip.curve && g.grip.handle === grip.handle)?.to ??
+    grip.curve[grip.handle];
+  const handleName = (grip: CurveGrip) => (grip.handle === 'startControl' ? 'Out' : 'In');
+  function handleValues(g: CurveGrip) {
+    const p = gripTo(g);
+    return {
+      length: val(dist(p, g.anchor)),
+      angle: val((Math.atan2(g.anchor.y - p.y, p.x - g.anchor.x) * 180) / Math.PI),
+    };
+  }
+  function changeHandle(next: { length: string; angle: string }) {
+    if (!activeGrip) return;
+    setPolar(next);
+    setPending(true);
+    setDraft(undefined);
+    const length = num(next.length),
+      angle = (num(next.angle) * Math.PI) / 180;
+    if (!(length >= 0.1 && length <= 2000) || !Number.isFinite(angle)) {
+      setError('Enter an angle and a length from 0.1 to 2,000 mm.');
       return;
     }
-    clearDraft();
-    setTab(tabName);
-  };
-  const errorText = error ?? '';
-  const warning = errorText || exact?.error;
+    const p = plus(activeGrip.anchor, {
+      x: length * Math.cos(angle),
+      y: -length * Math.sin(angle),
+    });
+    guard(() => setDraft(curveDraft(activeGrip, p)));
+  }
+  const dirty = !!(draft || pending);
+  const warning = error || exact?.error;
   const hud = draft?.cursor && canvas?.getBoundingClientRect();
-  const actionKeys = edits && (
-    <>
-      <Command pressed={tab === 'move'} onClick={() => controls('move')}>
-        Move
-      </Command>
-      {ordered && (
-        <Command pressed={tab === 'zone'} onClick={() => controls('zone')}>
-          Range
-        </Command>
-      )}
-      {selection.edge && (
-        <Command pressed={tab === 'length'} onClick={() => controls('length')}>
-          Length
-        </Command>
-      )}
-      <Command pressed={tab === 'actions'} onClick={() => controls('actions')}>
-        Actions
-      </Command>
-      {choices.length > 1 && (
-        <Command pressed={tab === 'pick'} onClick={() => controls('pick')}>
-          Pick ({choices.length})
-        </Command>
-      )}
-    </>
-  );
-  const cancelButton = (
-    <Command
-      onClick={() => {
-        if (draft || pending || gesture.current || error) cancel();
-        else choose(empty);
-      }}
-    >
-      Cancel
-    </Command>
-  );
+  const review = exact?.review;
+  const changes = review?.seams
+    .map(({ before, after, name }) => ({
+      name,
+      delta: before && after ? after[1] - after[0] - (before[1] - before[0]) : undefined,
+    }))
+    .sort((a, b) => Math.abs(b.delta ?? 0) - Math.abs(a.delta ?? 0));
+  const worst = changes?.[0];
+  const title = only
+    ? 'P' + (first + 1)
+    : selection.edge
+      ? 'Edge'
+      : selection.chain
+        ? 'Chain'
+        : selection.ids.length + ' points';
+  const position = (hit: Hit) =>
+    hit.kind === 'point'
+      ? vertices[indexOf(hit.id)]?.pointMm
+      : hit.kind === 'edge'
+        ? atEdge(hit.edge)
+        : undefined;
+  const pickCenter = position(choices[highlight] ?? { kind: 'box' }) ?? zero;
+  // At normal zoom a single finger can cover dozens of DXF samples. Frame
+  // only the two closest to the highlighted candidate, keeping all rows.
+  const pickMarks =
+    panel === 'pick'
+      ? choices
+          .flatMap((h, i) =>
+            h.kind === 'point' && indexOf(h.id) >= 0
+              ? [{ p: position(h)!, name: 'P' + (indexOf(h.id) + 1), i }]
+              : [],
+          )
+          .sort((a, b) => dist(a.p, pickCenter) - dist(b.p, pickCenter))
+          .slice(0, 2)
+          .sort((a, b) => a.i - b.i)
+      : [];
+  const p1 = pickMarks[0]?.p ?? pickCenter;
+  const p2 = pickMarks[1]?.p ?? p1;
+  const detailCenter = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+  const detailScale =
+    pickMarks.length === 2
+      ? Math.min(
+          180 / Math.max(0.001, Math.abs(p1.x - p2.x)),
+          70 / Math.max(0.001, Math.abs(p1.y - p2.y)),
+        )
+      : 4 / unit;
+  useEffect(() => {
+    if (panel === 'pick')
+      dock.current
+        ?.querySelector('[data-contour-picker] button[aria-pressed=true]')
+        ?.scrollIntoView({ block: 'nearest' });
+  }, [highlight, panel]);
+  function pick(i: number) {
+    const hit = choices[i];
+    if (!hit) return;
+    chooseHit(hit, addPick);
+    if (hit.kind === 'point')
+      requestAnimationFrame(() =>
+        group.current
+          ?.querySelector<SVGElement>('[data-contour-point="' + CSS.escape(hit.id) + '"]')
+          ?.focus({ preventScroll: true }),
+      );
+  }
+  function open(next?: Panel) {
+    setPad(undefined);
+    setPanel(next === panel ? undefined : next);
+  }
+  function view(next: Tab) {
+    open();
+    if (next === 'zone' && !baseline) setBaseline({ reach, single, linked, beyond });
+    setTab(next);
+  }
+  function motion(mode: 'normal' | 'move' | 'absolute' | 'distance') {
+    view('move');
+    const d = draft?.delta ?? zero;
+    const abs = mode === 'absolute';
+    setAbsolute(abs);
+    setNormal(mode === 'normal');
+    setError('');
+    typedDirection.current = undefined;
+    if (mode === 'distance') {
+      const length = Math.hypot(d.x, d.y);
+      if (!length) return;
+      typedDirection.current = { x: d.x / length, y: d.y / length };
+      setDistance(val(length));
+      return;
+    }
+    const p = abs && only ? plus(only.pointMm, d) : d;
+    setTyped({ x: val(p.x), y: val(p.y) });
+    if (draft && mode === 'normal')
+      guard(() => {
+        const change = deltaDraft(selection, d, true);
+        setDraft(change);
+        setTyped({ x: val(change.delta.x), y: val(change.delta.y) });
+      });
+  }
+  function fields(): NumberField[] {
+    if (!edits) return [];
+    if (tab === 'curve' && activeGrip) {
+      const pair = polar ?? handleValues(activeGrip);
+      return [
+        { label: 'Len', value: pair.length, update: (length) => changeHandle({ ...pair, length }) },
+        {
+          label: '°',
+          value: pair.angle,
+          unit: '°',
+          disabled:
+            locked ||
+            (smooth.has(activeGrip.vertexId) &&
+              !allGrips.some(
+                (g) => g.curve !== activeGrip.curve && g.vertexId === activeGrip.vertexId,
+              )),
+          update: (angle) => changeHandle({ ...pair, angle }),
+        },
+      ];
+    }
+    if (tab === 'zone')
+      return (['before', 'after'] as const).map((side, i) => ({
+        label: i ? 'B' : 'A',
+        value: rangeText[side] ?? val(single ? 0 : activeReach[side]),
+        invalid: !!error && rangeText[side] !== undefined,
+        update: (text) => changeSide(side, text),
+      }));
+    if (tab === 'length' && selection.edge)
+      return [
+        { label: 'Length', value: length ?? val(measured), update: (text) => previewLength(text) },
+      ];
+    if (typedDirection.current) return [{ label: 'Distance', value: distance, update: setTravel }];
+    return (['x', 'y'] as const).map((axis) => ({
+      label: (absolute ? '' : 'Δ') + axis.toUpperCase(),
+      value: draft?.cursor ? val(draft.delta[axis]) : typed[axis],
+      update: (text) => setVector({ ...typed, [axis]: text }),
+    }));
+  }
+  const fieldItems = fields();
+  const loupe =
+    draft?.cursor && gesture.current
+      ? draft.grips?.at(-1)?.to ??
+        (only ? positions[first] : local(draft.cursor, gesture.current.matrix))
+      : undefined;
+  const modeName =
+    tab === 'curve' && activeGrip
+      ? handleName(activeGrip)
+      : tab === 'length'
+        ? 'Length'
+        : tab === 'zone'
+          ? 'Range'
+          : absolute
+            ? 'Position'
+            : normal
+              ? 'Normal'
+              : typedDirection.current
+                ? 'Distance'
+                : 'Move';
+  const sideName = right ? 'right-3' : 'left-3';
+  const curveKey = tab === 'curve' ? activeGrip?.vertexId : only?.vertexId;
+  const menu = () => {
+    switch (panel) {
+      case 'pieces':
+        return pieces.map((p) => (
+          <Command
+            key={p.id}
+            pressed={p.id === id}
+            onClick={() => {
+              open();
+              if (p.id !== id) onPiece(p.id);
+            }}
+          >
+            {p.label}
+          </Command>
+        ));
+      case 'select':
+        return (
+          <>
+            <Command
+              pressed={multi}
+              onClick={() => {
+                setMulti(!multi);
+                open();
+              }}
+            >
+              Multi
+            </Command>
+            <Command
+              pressed={raw}
+              onClick={() => {
+                setRaw(!raw);
+                open();
+              }}
+            >
+              All points
+            </Command>
+            <Command disabled={!edits || dirty} onClick={() => choose(empty)}>
+              Clear selection
+            </Command>
+          </>
+        );
+      case 'motion':
+        return (
+          <>
+            <Command onClick={() => motion('move')}>Move</Command>
+            {only && (
+              <Command label='Absolute coordinates' onClick={() => motion('absolute')}>
+                Position · X / Y
+              </Command>
+            )}
+            <Command onClick={() => motion('normal')}>Normal</Command>
+            {draft && <Command onClick={() => motion('distance')}>Distance</Command>}
+            {ordered && <Command onClick={() => view('zone')}>Range</Command>}
+            {selection.edge && !dirty && (
+              <Command onClick={() => view('length')}>Set length</Command>
+            )}
+            {!!grips.length && !dirty && (
+              <Command onClick={() => view('curve')}>Curve handles</Command>
+            )}
+          </>
+        );
+      case 'anchor':
+        return (
+          <>
+            {(
+              [
+                ['start', 'Fix A'],
+                ['end', 'Fix B'],
+                ['center', 'Move both'],
+              ] as const
+            ).map(([k, label]) => (
+              <Command
+                key={k}
+                pressed={anchor === k}
+                onClick={() => {
+                  previewLength(length ?? '', k);
+                  open();
+                }}
+              >
+                {label}
+              </Command>
+            ))}
+            <label className='flex min-h-11 items-center gap-2 px-2'>
+              <CheckboxCommon
+                checked={keep}
+                onChange={(v) => previewLength(length ?? '', anchor, v)}
+              />
+              Keep neighbouring outline points
+            </label>
+          </>
+        );
+      case 'handle':
+        return (
+          <>
+            {grips.map((g, i) => (
+              <Command
+                key={i}
+                disabled={dirty && g !== activeGrip}
+                pressed={g === activeGrip}
+                onClick={() => {
+                  setHandleIndex(i);
+                  open();
+                }}
+              >
+                {handleName(g)} · P{indexOf(g.vertexId) + 1}
+              </Command>
+            ))}
+            <Command disabled={dirty} onClick={() => view('move')}>
+              Move
+            </Command>
+          </>
+        );
+      case 'range':
+        return (
+          <>
+            <Command
+              pressed={single}
+              onClick={() => {
+                changeReach(activeReach, !single);
+                open();
+              }}
+            >
+              {only ? 'Point only' : 'Selection only'}
+            </Command>
+            <Command
+              onClick={() => {
+                setLinked(false);
+                changeReach(cap);
+                open();
+              }}
+            >
+              To corners
+            </Command>
+            <Command
+              pressed={beyond}
+              onClick={() => {
+                setBeyond(!beyond);
+                setLinked(false);
+                changeReach(
+                  beyond
+                    ? {
+                        before: Math.min(cap.before, reach.before),
+                        after: Math.min(cap.after, reach.after),
+                      }
+                    : reach,
+                  single,
+                );
+                open();
+              }}
+            >
+              Allow past corners
+            </Command>
+            {(['before', 'after'] as const).map((side, i) => (
+              <label key={side} className='block p-2'>
+                {i ? 'B' : 'A'} · {mm(activeReach[side])} / {mm(limits[side])}
+                <Input
+                  type='range'
+                  min={0}
+                  max={linked ? Math.min(limits.before, limits.after) : limits[side]}
+                  step='any'
+                  aria-label={i ? 'Range B' : 'Range A'}
+                  value={single ? 0 : activeReach[side]}
+                  onChange={(e) => changeSide(side, e.currentTarget.value)}
+                />
+              </label>
+            ))}
+          </>
+        );
+      case 'mode':
+      case 'actions':
+        return (
+          <>
+            {selection.edge && panel === 'actions' && (
+              <Command
+                onClick={() => {
+                  open();
+                  guard(() => {
+                    const at = atEdge(selection.edge!);
+                    smoothPoint(
+                      dist(at, vertices[first]!.pointMm) <= dist(at, vertices[last]!.pointMm)
+                        ? selection.edge!.startId
+                        : selection.edge!.endId,
+                    );
+                  });
+                }}
+              >
+                Smooth nearest end
+              </Command>
+            )}
+            {curveKey && (
+              <>
+                <Command
+                  disabled={dirty}
+                  pressed={smooth.has(curveKey)}
+                  onClick={() => {
+                    open();
+                    guard(() => smoothPoint(curveKey));
+                  }}
+                >
+                  Smooth
+                </Command>
+                <Command
+                  disabled={dirty}
+                  pressed={!smooth.has(curveKey)}
+                  onClick={() => {
+                    const s = new Set(smooth);
+                    s.delete(curveKey);
+                    setSmooth(s);
+                    open();
+                  }}
+                >
+                  Corner
+                </Command>
+              </>
+            )}
+            {!!grips.length && (
+              <>
+                {panel === 'actions' && (
+                  <Command onClick={() => view('curve')}>Curve handles</Command>
+                )}
+                <Command
+                  pressed={locked}
+                  disabled={dirty}
+                  onClick={() => {
+                    setLocked(!locked);
+                    open();
+                  }}
+                >
+                  Lock tangent
+                </Command>
+              </>
+            )}
+            {panel === 'actions' && edge && (
+              <>
+                <Command
+                  onClick={() => {
+                    open();
+                    split(edge);
+                  }}
+                >
+                  Split
+                </Command>
+                <Command
+                  onClick={() => {
+                    open();
+                    guard(() => onNotch(only?.pointMm ?? atEdge(edge)));
+                  }}
+                >
+                  Notch
+                </Command>
+                <Command onClick={() => chooseHit({ kind: 'edge', edge })}>Set length</Command>
+                {only && onDelete && (
+                  <Command
+                    onClick={() =>
+                      guard(() => {
+                        onDelete(only.vertexId);
+                        choose(empty);
+                      })
+                    }
+                  >
+                    Delete point
+                  </Command>
+                )}
+              </>
+            )}
+          </>
+        );
+      case 'pick':
+        return (
+          <div data-contour-picker='' className='w-72'>
+            <div className='flex items-center justify-between pl-2'>
+              <strong>Pick</strong>
+              {pickMarks.length > 1 && (
+                <span className='text-micro'>
+                  {val(dist(pickMarks[0]!.p, pickMarks[1]!.p))} mm apart
+                </span>
+              )}
+              <Command onClick={() => open()}>Cancel</Command>
+            </div>
+            <DetailView
+              points={sourcePoints}
+              center={detailCenter}
+              scale={detailScale}
+              marks={pickMarks}
+              focus={pickMarks.findIndex((m) => m.i === highlight)}
+            />
+            <div className='max-h-52 overflow-auto'>
+              {choices.map((hit, i) => {
+                const p = position(hit);
+                if (!p) return null;
+                return (
+                  <div key={i} onMouseEnter={() => setHighlight(i)} className='[&>button]:w-full'>
+                    <Command pressed={i === highlight} onClick={() => pick(i)}>
+                      {hit.kind === 'point' ? 'P' + (indexOf(hit.id) + 1) : 'Edge'}
+                      <span className='ml-auto tabular-nums'>
+                        X {val(p.x)} · Y {val(p.y)}
+                      </span>
+                    </Command>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      case 'seams':
+        return review && canvas ? <ContourReport review={review} canvas={canvas} id={id} /> : null;
+    }
+  };
   return (
     <>
       <g
@@ -1006,7 +1630,7 @@ export function ShirtPieceHandles({
           e.stopPropagation();
           if (!(e.target instanceof Element) || gesture.current?.held || (pending && draft)) return;
           const area = canvas?.getBoundingClientRect();
-          if (area) setTop(e.clientY > area.top + area.height / 2);
+          if (area) setRight(e.clientX < area.left + area.width / 2);
           const matrix = e.currentTarget.getScreenCTM()?.inverse();
           if (!matrix) return;
           const hits = findHits(local({ x: e.clientX, y: e.clientY }, matrix), e.target, false);
@@ -1020,6 +1644,15 @@ export function ShirtPieceHandles({
           fill='transparent'
           className='cursor-crosshair'
         />
+        {draft && (
+          <path
+            d={'M' + coords(sourcePoints) + 'Z M' + coords(positions) + 'Z'}
+            pointerEvents='none'
+            fillRule='evenodd'
+            fill={stroke}
+            fillOpacity={0.14}
+          />
+        )}
         {draft && (
           <polygon
             data-contour-original=''
@@ -1063,6 +1696,49 @@ export function ShirtPieceHandles({
             pointerEvents='none'
           />
         )}
+        {panel === 'pick' && (
+          <circle
+            cx={pickCenter.x}
+            cy={-pickCenter.y}
+            r={12 * unit}
+            stroke={stroke}
+            fill='none'
+            strokeWidth={2 * unit}
+            pointerEvents='none'
+          />
+        )}
+        {tab === 'zone' &&
+          ordered &&
+          !single &&
+          edits &&
+          (['before', 'after'] as const).map((side, i) => {
+            const length = activeReach[side],
+              n = Math.min(64, Math.ceil(length / (unit * 8)));
+            const samples = Array.from({ length: n + 1 }, (_, j) =>
+              alongOutline(vertices, i ? last : first, i ? 1 : -1, (length * j) / (n || 1)),
+            );
+            return (
+              <g key={side} pointerEvents='none' stroke={stroke} fill='none'>
+                <polyline points={coords(samples)} strokeWidth={6 * unit} opacity={0.2} />
+                {samples.map((p, j) => (
+                  <path
+                    key={j}
+                    strokeWidth={unit}
+                    d={
+                      'M' +
+                      (p.x - 2 * unit) +
+                      ' ' +
+                      (-p.y + 3 * unit) +
+                      'l' +
+                      4 * unit +
+                      ' ' +
+                      -6 * unit
+                    }
+                  />
+                ))}
+              </g>
+            );
+          })}
         {vertices.map(({ vertexId, pointMm: a }, i) => {
           const b = vertices[(i + 1) % count]!;
           const keyboard = runs.get(i)?.startId === vertexId;
@@ -1080,7 +1756,7 @@ export function ShirtPieceHandles({
               strokeWidth={touch ? 44 : 10}
               vectorEffect='non-scaling-stroke'
               pointerEvents='stroke'
-              className='cursor-move focus-visible:stroke-highlightColor'
+              className='cursor-move focus:outline-none focus-visible:stroke-highlightColor'
               tabIndex={keyboard ? 0 : -1}
               role={keyboard ? 'button' : undefined}
               aria-label={keyboard ? 'Select outline edge at point ' + (i + 1) : undefined}
@@ -1091,7 +1767,7 @@ export function ShirtPieceHandles({
         {vertices.map(({ vertexId }, i) => {
           if (!visible(i)) return null;
           const { x, y } = positions[i]!;
-          const r = (touch ? 11 : 5) * unit;
+          const r = (touch ? 22 : 5) * unit;
           const active = selected.has(vertexId) && (!selection.edge || i === first || i === last);
           return (
             <g key={vertexId}>
@@ -1139,12 +1815,42 @@ export function ShirtPieceHandles({
             </g>
           );
         })}
+        {edits && only && panel !== 'pick' && (
+          <g pointerEvents='none'>
+            <circle
+              cx={positions[first]!.x}
+              cy={-positions[first]!.y}
+              r={8 * unit}
+              stroke={stroke}
+              fill={paper}
+              strokeWidth={unit}
+            />
+            <circle cx={positions[first]!.x} cy={-positions[first]!.y} r={4 * unit} fill={stroke} />
+            <text
+              x={positions[first]!.x + 10 * unit}
+              y={-positions[first]!.y - 12 * unit}
+              fontSize={12 * unit}
+              fill={stroke}
+              stroke={paper}
+              strokeWidth={3 * unit}
+              paintOrder='stroke'
+              pointerEvents='none'
+            >
+              {title}
+            </text>
+          </g>
+        )}
         {grips.map((grip, i) => {
           const { curve, handle, anchor } = grip;
-          const to =
-            draft?.grips?.find((g) => g.grip.curve === curve && g.grip.handle === handle)?.to ??
-            curve[handle];
-          if (dist(anchor, to) < 0.1 || (draft && !draft.grips) || tab === 'zone') return null;
+          const to = gripTo(grip);
+          const active = tab === 'curve' && grip === activeGrip;
+          if (
+            panel === 'pick' ||
+            dist(anchor, to) < 0.1 ||
+            (draft && !draft.grips) ||
+            tab === 'zone'
+          )
+            return null;
           return (
             <g key={curve.startId + handle}>
               <line
@@ -1162,25 +1868,70 @@ export function ShirtPieceHandles({
                 data-grip={i}
                 cx={to.x}
                 cy={-to.y}
-                r={(touch ? 14 : 6) * unit}
+                r={(touch ? 22 : 6) * unit}
                 fill='transparent'
                 className='peer cursor-move outline-none focus:outline-none'
                 role='button'
                 aria-label={
                   'Curve ' +
-                  (curves.indexOf(curve) + 1) +
+                  (controlCurves.indexOf(curve) + 1) +
                   (handle === 'startControl' ? ' start' : ' end') +
                   ' handle'
                 }
                 tabIndex={0}
                 onKeyDown={(e) => key(e, { kind: 'handle', grip })}
               />
-              <circle
+              {tab === 'curve' && (
+                <g
+                  pointerEvents='none'
+                  fill={stroke}
+                  stroke={paper}
+                  strokeWidth={3 * unit}
+                  paintOrder='stroke'
+                  fontSize={12 * unit}
+                >
+                  <text
+                    x={to.x}
+                    y={-to.y + (to.y > anchor.y ? -12 : 22) * unit}
+                    textAnchor='middle'
+                  >
+                    {handleName(grip)}
+                    {active ? ' · ' + mm(dist(anchor, to)) : ''}
+                  </text>
+                  {active && (
+                    <g
+                      transform={
+                        'translate(' + anchor.x + ' ' + -anchor.y + ') scale(' + unit + ')'
+                      }
+                    >
+                      <path d='M0 0H90' stroke={ink} strokeWidth={1} strokeDasharray='3 3' />
+                      <path
+                        d={
+                          'M38 0 A38 38 0 0 ' +
+                          (to.y <= anchor.y ? 1 : 0) +
+                          ' ' +
+                          (38 * (to.x - anchor.x)) / dist(to, anchor) +
+                          ' ' +
+                          (38 * (anchor.y - to.y)) / dist(to, anchor)
+                        }
+                        fill='none'
+                        strokeWidth={1.5}
+                        stroke={stroke}
+                      />
+                      <text x={46} y={to.y <= anchor.y ? 16 : -8} fontSize={12} strokeWidth={3}>
+                        {Number(handleValues(grip).angle).toFixed(1)}°
+                      </text>
+                    </g>
+                  )}
+                </g>
+              )}
+              <rect
                 data-draft-curve-handle-mark={handle}
-                cx={to.x}
-                cy={-to.y}
-                r={3.5 * unit}
-                fill={paper}
+                x={to.x - 4 * unit}
+                y={-to.y - 4 * unit}
+                width={8 * unit}
+                height={8 * unit}
+                fill={active ? stroke : paper}
                 stroke={stroke}
                 vectorEffect='non-scaling-stroke'
                 pointerEvents='none'
@@ -1193,7 +1944,7 @@ export function ShirtPieceHandles({
           edits &&
           !single &&
           !draft?.grips &&
-          tab !== 'length' &&
+          tab === 'zone' &&
           (['before', 'after'] as const).map((side, i) => {
             const p = alongOutline(vertices, i ? last : first, i ? 1 : -1, activeReach[side]);
             return (
@@ -1217,7 +1968,7 @@ export function ShirtPieceHandles({
                   paintOrder='stroke'
                   pointerEvents='none'
                 >
-                  {i ? 'B' : 'A'}
+                  {(i ? 'B' : 'A') + ' · ' + mm(activeReach[side])}
                 </text>
                 {tab === 'zone' && (
                   <circle
@@ -1244,19 +1995,86 @@ export function ShirtPieceHandles({
       </g>
       {canvas &&
         createPortal(
-          <>
+          <div
+            ref={dock}
+            data-contour-tools=''
+            className='pointer-events-none absolute inset-0 z-30 select-none text-small'
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            <header>
+              <Command label='Back to pattern' disabled={dirty} onClick={onExit}>
+                <ArrowRightIcon className='rotate-180' />
+                <span className='hidden lg:inline'>Pattern</span>
+              </Command>
+              <strong className='hidden border-l border-borderColor px-3 sm:block'>
+                Edit contour
+              </strong>
+              <Command menu disabled={dirty} label='Locked piece' onClick={() => open('pieces')}>
+                <svg
+                  width='15'
+                  height='15'
+                  viewBox='0 0 16 16'
+                  fill='none'
+                  stroke='currentColor'
+                  strokeWidth='1.5'
+                  aria-hidden='true'
+                >
+                  <path d='M3 7h10v8H3ZM5 7V5a3 3 0 0 1 6 0v2M8 10v2' />
+                </svg>
+                <span className='max-w-36 truncate'>
+                  {pieces.find((p) => p.id === id)?.label ?? id}
+                </span>
+              </Command>
+              <div className='ml-auto' />
+              <Command menu pressed={multi || raw} onClick={() => open('select')}>
+                <BorderDashedIcon />
+                {multi ? 'Multi' : 'Select'}
+              </Command>
+              <div className='mx-1 h-6 border-l border-borderColor' />
+              <Command label='Undo' disabled={!undo || dirty} onClick={() => undo?.()}>
+                <ResetIcon />
+              </Command>
+              <Command label='Redo' disabled={!redo || dirty} onClick={() => redo?.()}>
+                <ResetIcon className='-scale-x-100' />
+              </Command>
+              <Command label='Fit piece' onClick={onFit}>
+                <EnterFullScreenIcon />
+              </Command>
+            </header>
             {draft?.cursor && hud && (
               <div
                 data-contour-delta=''
-                className='pointer-events-none absolute z-30 border border-borderColor bg-bgColor px-2 py-1 text-micro tabular-nums'
+                className='absolute border border-borderColor bg-bgColor p-2 text-micro tabular-nums'
                 style={{
-                  left: Math.max(4, Math.min(hud.width - 160, draft.cursor.x - hud.left + 14)),
-                  top: Math.max(
+                  left: Math.max(
                     4,
-                    Math.min(hud.height - 52, draft.cursor.y - hud.top - (touch ? 78 : 45)),
+                    Math.min(hud.width - 235, draft.cursor.x - hud.left + (touch ? -112 : 14)),
+                  ),
+                  top: Math.max(
+                    70,
+                    Math.min(
+                      hud.height - (touch ? 205 : 110),
+                      draft.cursor.y -
+                        hud.top +
+                        (touch ? (draft.cursor.y - hud.top < 235 ? 42 : -166) : -45),
+                    ),
                   ),
                 }}
               >
+                {touch && loupe && (
+                  <div data-contour-lens='' className='mb-1 w-52'>
+                    <DetailView
+                      points={positions}
+                      center={loupe}
+                      scale={2.5 / unit}
+                      marks={[{ p: loupe, name: '' }]}
+                      guide={draft.grips?.at(-1)?.grip.anchor}
+                      focus={0}
+                    />
+                  </div>
+                )}
                 ΔX {signed(draft.delta.x)} · ΔY {signed(draft.delta.y)}
                 {!!measured && (
                   <div>
@@ -1265,298 +2083,186 @@ export function ShirtPieceHandles({
                 )}
               </div>
             )}
-            <div
-              ref={dock}
-              data-contour-tools=''
-              className={
-                'pointer-events-none absolute inset-x-2 z-20 flex max-h-[42%] justify-center ' +
-                (top ? 'top-[4.25rem]' : 'bottom-[calc(var(--cad-dock,3rem)+3.25rem)]')
-              }
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => e.stopPropagation()}
-              onKeyDown={(e) => {
-                const historyKey =
-                  (e.ctrlKey || e.metaKey) && (e.code === 'KeyZ' || e.code === 'KeyY');
-                if (e.key !== 'Escape' && !historyKey) e.stopPropagation();
-              }}
-            >
-              <div className='pointer-events-auto flex max-w-full flex-col gap-1 overflow-y-auto overscroll-contain border border-borderColor bg-bgColor p-1 text-micro'>
-                <div className='flex shrink-0 items-center gap-1 overflow-x-auto'>
-                  {(edits || pending || warning) && cancelButton}
-                  <Command pressed={multi} onClick={() => setMulti(!multi)}>
-                    Multi
-                  </Command>
+            {panel && (
+              <div
+                data-contour-panel={panel}
+                data-top={panel === 'pieces' || panel === 'select' ? '' : undefined}
+                className={
+                  panel === 'pieces'
+                    ? 'left-12 min-w-48'
+                    : panel === 'select'
+                      ? 'right-32 min-w-40'
+                      : panel === 'seams'
+                        ? 'right-3 w-96'
+                        : panel === 'pick'
+                          ? sideName
+                          : 'left-3 min-w-48'
+                }
+              >
+                {menu()}
+              </div>
+            )}
+            {warning && (
+              <div
+                role='alert'
+                className={
+                  'pointer-events-auto absolute top-20 max-w-xs border border-borderColor bg-bgColor px-3 py-2 text-error ' +
+                  (right ? 'left-3' : 'right-3')
+                }
+              >
+                {warning}
+                {tab === 'zone' && error && Object.keys(rangeText).length > 0 && (
                   <Command
-                    pressed={normal}
-                    disabled={pending && !!draft}
                     onClick={() => {
-                      setNormal(!normal);
-                      setAbsolute(false);
-                      setTyped({ x: '', y: '' });
+                      const side = rangeText.before !== undefined ? 'before' : 'after';
+                      changeSide(
+                        side,
+                        val(linked ? Math.min(limits.before, limits.after) : limits[side]),
+                      );
                     }}
                   >
-                    Normal
+                    Max
                   </Command>
-                  {actionKeys}
-                  <Command pressed={raw} onClick={() => setRaw(!raw)}>
-                    All points
-                  </Command>
-                </div>
-                {edits && tab === 'move' && (
-                  <form
-                    className='flex shrink-0 flex-wrap items-end gap-1'
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      apply();
-                    }}
-                  >
-                    <div className='self-center px-1 tabular-nums'>
-                      {only ? (
-                        <>
-                          <Command
-                            label='Absolute coordinates'
-                            pressed={absolute}
-                            onClick={() => {
-                              const p = positions[first]!;
-                              setNormal(false);
-                              setAbsolute(!absolute);
-                              typedDirection.current = undefined;
-                              setTyped(
-                                absolute
-                                  ? {
-                                      x: draft ? val(draft.delta.x) : '',
-                                      y: draft ? val(draft.delta.y) : '',
-                                    }
-                                  : { x: val(p.x), y: val(p.y) },
-                              );
-                            }}
-                          >
-                            <span className='text-left tabular-nums'>
-                              X {mm(positions[first]!.x)}
-                              <br />Y {mm(positions[first]!.y)}
-                            </span>
-                          </Command>
-                        </>
-                      ) : selection.edge ? (
-                        'Cut ' + mm(measured)
-                      ) : (
-                        selection.ids.length + ' points'
-                      )}
-                    </div>
-                    {typedDirection.current ? (
-                      <Field label='Distance (mm)' value={distance} update={setTravel} sign />
-                    ) : (
-                      !draft?.grips && (
-                        <>
-                          <Field
-                            label={absolute ? 'X (mm)' : 'ΔX (mm)'}
-                            value={typed.x}
-                            update={(x) => setVector({ ...typed, x })}
-                            sign
-                          />
-                          <Field
-                            label={absolute ? 'Y (mm)' : 'ΔY (mm)'}
-                            value={typed.y}
-                            update={(y) => setVector({ ...typed, y })}
-                            sign
-                          />
-                        </>
-                      )
-                    )}
-                    <Button
-                      type='submit'
-                      variant='main'
-                      size='xs'
-                      className='min-h-8 [@media(any-pointer:coarse)]:min-h-11'
-                      disabled={!draft || !!exact?.error}
-                    >
-                      APPLY
-                    </Button>
-                    {pending && draft && !draft.grips && !typedDirection.current && (
-                      <Command
-                        onClick={() => {
-                          const d = Math.hypot(draft.delta.x, draft.delta.y);
-                          if (!d) return;
-                          typedDirection.current = { x: draft.delta.x / d, y: draft.delta.y / d };
-                          setDistance(val(d));
-                          setAbsolute(false);
-                        }}
-                      >
-                        Distance
-                      </Command>
-                    )}
-                    {selection.ids.length === 2 && !selection.edge && !selection.chain && (
-                      <Command onClick={() => asChain()}>Chain</Command>
-                    )}
-                    {selection.chain && <Command onClick={() => asChain(true)}>Reverse</Command>}
-                    {grips.length > 0 && (
-                      <Command pressed={locked} onClick={() => setLocked(!locked)}>
-                        Lock tangent
-                      </Command>
-                    )}
-                  </form>
                 )}
-                {edits && tab === 'zone' && (
-                  <div className='flex shrink-0 flex-wrap items-center gap-1'>
-                    <Command pressed={single} onClick={() => setSingle(!single)}>
-                      {only ? 'Point only' : 'Selection only'}
-                    </Command>
-                    {!single &&
-                      (['before', 'after'] as const).map((side, i) => (
-                        <label className='flex items-center gap-1 tabular-nums' key={side}>
-                          {i ? 'B' : 'A'} · {mm(activeReach[side])}
-                          <Input
-                            type='range'
-                            min={0}
-                            max={limit}
-                            step='any'
-                            value={activeReach[side]}
-                            className='w-24 min-h-8 [@media(any-pointer:coarse)]:min-h-11'
-                            aria-label={i ? 'Range B' : 'Range A'}
-                            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                              setReach({ ...reach, [side]: Number(e.currentTarget.value) })
-                            }
-                          />
-                        </label>
-                      ))}
-                  </div>
-                )}
-                {edits && tab === 'actions' && edge && (
-                  <div className='flex shrink-0 flex-wrap items-center gap-1'>
-                    {selection.edge && (
-                      <Command
-                        onClick={() =>
-                          guard(() => {
-                            const a = selection.edge!.startId,
-                              b = selection.edge!.endId;
-                            const p = atEdge(selection.edge!);
-                            smoothPoint(
-                              dist(p, vertices[first]!.pointMm) <= dist(p, vertices[last]!.pointMm)
-                                ? a
-                                : b,
-                            );
-                          })
-                        }
-                      >
-                        Smooth nearest end
-                      </Command>
-                    )}
-                    {only && (
-                      <>
+              </div>
+            )}
+            <footer>
+              <div
+                className='flex min-w-0 flex-1 items-center gap-1 overflow-x-auto'
+                data-shirt-edge-length={tab === 'length' ? '' : undefined}
+              >
+                {panel === 'pick' ? (
+                  <span className='px-2 text-labelColor'>
+                    {touch ? 'Tap a row to select' : '↑ ↓  Preview · Enter to select'}
+                  </span>
+                ) : !edits ? (
+                  <span className='px-2 text-labelColor'>
+                    {multi ? 'Select points to add or remove' : 'Select a point or edge'}
+                    <span className='hidden md:inline'>
+                      {touch
+                        ? '  ·  Hold for actions  ·  Pinch to zoom'
+                        : '  ·  Shift to add  ·  Right-click for actions'}
+                    </span>
+                  </span>
+                ) : (
+                  <>
+                    {tab !== 'curve' &&
+                      tab !== 'zone' &&
+                      (choices.length > 1 && !dirty ? (
                         <Command
-                          pressed={!smooth.has(only.vertexId)}
+                          menu
+                          label='Nearby targets'
                           onClick={() => {
-                            const s = new Set(smooth);
-                            s.delete(only.vertexId);
-                            setSmooth(s);
+                            setAddPick(multi);
+                            setHighlight(0);
+                            open('pick');
                           }}
                         >
-                          Corner
+                          {title}
                         </Command>
+                      ) : (
+                        <span className='shrink-0 px-1 text-labelColor'>{title}</span>
+                      ))}
+                    <Command
+                      menu
+                      label={modeName}
+                      disabled={(tab === 'length' && dirty) || (tab === 'zone' && !!error)}
+                      onClick={() =>
+                        open(tab === 'curve' ? 'handle' : tab === 'zone' ? 'range' : 'motion')
+                      }
+                    >
+                      {modeName}
+                    </Command>
+                    <Fields
+                      items={fieldItems}
+                      touch={touch}
+                      pad={pad}
+                      onPad={(i) => {
+                        setPanel(undefined);
+                        setPad(i);
+                      }}
+                      right={right}
+                      flip={() => setRight(!right)}
+                    />
+                    {tab !== 'curve' && (
+                      <span className='hidden px-1 text-micro text-labelColor lg:block'>mm</span>
+                    )}
+                    {tab === 'curve' && activeGrip ? (
+                      <Command
+                        menu
+                        pressed={locked || smooth.has(activeGrip.vertexId)}
+                        onClick={() => open('mode')}
+                      >
+                        {locked ? 'Locked' : smooth.has(activeGrip.vertexId) ? 'Smooth' : 'Corner'}
+                      </Command>
+                    ) : tab === 'zone' ? (
+                      <>
                         <Command
-                          pressed={smooth.has(only.vertexId)}
-                          onClick={() => guard(() => smoothPoint(only.vertexId))}
+                          pressed={linked}
+                          onClick={() => {
+                            setLinked(!linked);
+                            if (!linked)
+                              changeSide(
+                                'before',
+                                val(Math.min(activeReach.before, limits.after)),
+                                true,
+                              );
+                          }}
                         >
-                          Smooth
+                          A = B
+                        </Command>
+                        <Command disabled={!!error} onClick={() => view('move')}>
+                          Move
                         </Command>
                       </>
+                    ) : tab === 'length' ? (
+                      <Command menu onClick={() => open('anchor')}>
+                        {anchor === 'center' ? 'Move both' : anchor === 'start' ? 'Fix A' : 'Fix B'}
+                      </Command>
+                    ) : (
+                      <>
+                        {ordered && <Command onClick={() => view('zone')}>Range</Command>}
+                        {!dirty &&
+                          selection.ids.length === 2 &&
+                          !selection.edge &&
+                          !selection.chain && <Command onClick={() => asChain()}>Chain</Command>}
+                        {!dirty && selection.chain && (
+                          <Command onClick={() => asChain(true)}>Reverse</Command>
+                        )}
+                      </>
                     )}
-                    {grips.length > 0 && (
-                      <Command pressed={locked} onClick={() => setLocked(!locked)}>
-                        Lock tangent
+                    {!dirty && (only || selection.edge) && tab !== 'curve' && tab !== 'zone' && (
+                      <Command label='Actions' onClick={() => open('actions')}>
+                        <DotsHorizontalIcon />
                       </Command>
                     )}
-                    <Command onClick={() => split(edge)}>Split</Command>
-                    <Command onClick={() => guard(() => onNotch(only?.pointMm ?? atEdge(edge)))}>
-                      Notch
-                    </Command>
-                    <Command onClick={() => chooseHit({ kind: 'edge', edge })}>Set length</Command>
-                    {only && onDelete && (
-                      <Command
-                        onClick={() =>
-                          guard(() => {
-                            onDelete(only.vertexId);
-                            choose(empty);
-                          })
-                        }
-                      >
-                        Delete point
-                      </Command>
-                    )}
-                  </div>
+                  </>
                 )}
-                {tab === 'pick' && (
-                  <div className='flex shrink-0 flex-wrap gap-1'>
-                    {choices.map((hit, i) => (
-                      <Command key={i} onClick={() => chooseHit(hit, multi)}>
-                        {hit.kind === 'point'
-                          ? 'Point ' + (indexOf(hit.id) + 1)
-                          : hit.kind === 'edge'
-                            ? 'Edge ' + (indexOf(hit.edge.startId) + 1)
-                            : hit.kind}
-                      </Command>
-                    ))}
-                  </div>
-                )}
-                {tab === 'length' && selection.edge && !!measured && (
-                  <form
-                    data-shirt-edge-length=''
-                    className='flex shrink-0 flex-wrap items-end gap-1'
-                    aria-label='Change length'
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      apply();
-                    }}
-                  >
-                    <Field
-                      label='Length (mm)'
-                      value={length ?? val(measured)}
-                      update={(v) => previewLength(v)}
-                    />
-                    <div role='group' aria-label='Length direction' className='flex gap-1'>
-                      {(
-                        [
-                          ['start', 'Fix A'],
-                          ['end', 'Fix B'],
-                          ['center', 'Move both'],
-                        ] as const
-                      ).map(([k, label]) => (
-                        <Command
-                          key={k}
-                          pressed={anchor === k}
-                          onClick={() => previewLength(length ?? '', k)}
-                        >
-                          {label}
-                        </Command>
-                      ))}
-                    </div>
-                    <Button
-                      type='submit'
-                      variant='main'
-                      size='xs'
-                      className='min-h-8 [@media(any-pointer:coarse)]:min-h-11'
-                      disabled={!draft || !!exact?.error}
-                    >
-                      SET LENGTH
-                    </Button>
-                    <label className='flex min-h-8 items-center gap-2 [@media(any-pointer:coarse)]:min-h-11'>
-                      <CheckboxCommon
-                        checked={keep}
-                        onChange={(v) => previewLength(length ?? '', anchor, v)}
-                      />
-                      Keep neighbouring outline points
-                    </label>
-                  </form>
-                )}
-                {warning && (
-                  <div className='shrink-0 text-error' role='alert'>
-                    {warning}
-                  </div>
-                )}
-                {exact?.review && <ContourReport review={exact.review} canvas={canvas} id={id} />}
               </div>
-            </div>
-          </>,
+              {worst && (
+                <Command label='Seam changes' menu onClick={() => open('seams')}>
+                  <span className='hidden max-w-40 truncate xl:inline'>{worst.name}</span>
+                  <span className='tabular-nums'>
+                    {worst.delta === undefined ? 'Check seam' : 'Δ ' + signed(worst.delta)}
+                  </span>
+                </Command>
+              )}
+              <Command
+                disabled={!edits && !dirty && !warning && !panel}
+                onClick={() => {
+                  if (dirty || gesture.current || error) cancel();
+                  else if (panel) open();
+                  else choose(empty);
+                }}
+              >
+                Cancel
+              </Command>
+              <Command main disabled={!draft || !!warning} onClick={() => apply()}>
+                <CheckIcon />
+                Apply
+              </Command>
+            </footer>
+          </div>,
           canvas,
         )}
     </>

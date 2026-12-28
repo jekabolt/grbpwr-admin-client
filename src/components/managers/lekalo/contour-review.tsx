@@ -158,10 +158,10 @@ export function ContourReport({
       {review.seams.length > 0 && (
         <div
           data-contour-seams=''
-          className='max-h-32 overflow-y-auto overscroll-contain border-t border-borderColor text-micro tabular-nums'
+          className='max-h-72 overflow-y-auto overscroll-contain px-2 text-small tabular-nums'
         >
           {review.seams.map(({ id, name, row, before, after, sideNames }) => (
-            <div key={id} className='py-1'>
+            <div key={id} className='border-b border-borderColor py-2 last:border-b-0'>
               <strong>{name}</strong>
               {row && before && after ? (
                 <>
