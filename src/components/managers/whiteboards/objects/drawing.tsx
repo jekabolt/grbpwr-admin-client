@@ -161,7 +161,7 @@ export function DrawingView(props: ViewProps) {
         strokeLinecap='round'
         strokeLinejoin='round'
         vectorEffect='non-scaling-stroke'
-        pointerEvents='stroke'
+        pointerEvents={props.preview ? 'none' : 'stroke'}
       />
       <path
         d={d}

@@ -244,17 +244,23 @@ function withPoints(item: BoardObject, points: Point[]) {
     points: points.map((p) => ({ x: (p.x - x) / width, y: (p.y - y) / height })),
   };
 }
+const obstacle = (o: BoardObject) =>
+  ['shape', 'sticky', 'image', 'table', 'mindmap', 'code'].includes(o.kind);
+
+function nearRoute(r: Rect, a: Point, b: Point) {
+  return (
+    r.x < Math.max(a.x, b.x) + 64 &&
+    r.y < Math.max(a.y, b.y) + 64 &&
+    r.x + r.width > Math.min(a.x, b.x) - 64 &&
+    r.y + r.height > Math.min(a.y, b.y) - 64
+  );
+}
+
 function scene(items: BoardObject[]) {
   const hidden = hiddenContents(items);
   return {
     byId: new Map(items.map((o) => [o.id, o])),
-    boxes: items
-      .filter(
-        (o) =>
-          !hidden.has(o.id) &&
-          ['shape', 'sticky', 'image', 'table', 'mindmap', 'code'].includes(o.kind),
-      )
-      .map(outline),
+    boxes: items.filter((o) => !hidden.has(o.id) && obstacle(o)).map(outline),
   };
 }
 
@@ -277,13 +283,7 @@ export function route(
     b = end.p;
   let points = [a, b];
   if (item.drawing === 'elbow') {
-    const nearby = boxes.filter(
-      (r) =>
-        r.x < Math.max(a.x, b.x) + 64 &&
-        r.y < Math.max(a.y, b.y) + 64 &&
-        r.x + r.width > Math.min(a.x, b.x) - 64 &&
-        r.y + r.height > Math.min(a.y, b.y) - 64,
-    );
+    const nearby = boxes.filter((r) => nearRoute(r, a, b));
     points = elbow(start, end, nearby, item.bend);
   }
   if (item.drawing === 'curve') {
@@ -305,7 +305,32 @@ export function route(
     points,
   );
 }
-export function resolveConnections(items: BoardObject[]) {
+// For a move, both snapshots have the same object order. Rebuild the whole
+// scene on structural changes, since they can hide or detach multiple hosts.
+function routingChanges(items: BoardObject[], previous: BoardObject[]) {
+  if (items.length !== previous.length) return;
+  const changed = new Set<string>();
+  const obstacles: Rect[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const next = items[i],
+      old = previous[i];
+    if (next === old) continue;
+    if (
+      next.id !== old.id ||
+      next.kind !== old.kind ||
+      next.sectionId !== old.sectionId ||
+      next.contentsHidden !== old.contentsHidden
+    )
+      return;
+    changed.add(next.id);
+    // An obstacle may enter a route or leave a previously blocked route.
+    if (obstacle(next)) obstacles.push(outline(old), outline(next));
+  }
+  return { changed, obstacles };
+}
+
+export function resolveConnections(items: BoardObject[], previous?: BoardObject[]) {
+  const delta = previous && routingChanges(items, previous);
   let context: ReturnType<typeof scene> | undefined;
   let nodes: Set<string> | undefined;
   return items.map((o) => {
@@ -315,6 +340,16 @@ export function resolveConnections(items: BoardObject[]) {
       if (!nodes.has(o.parentNode)) return { ...o, parentNode: undefined };
     }
     if (!isConnector(o.drawing) || !o.points || o.points.length < 2) return o;
+    if (
+      delta &&
+      !delta.changed.has(o.id) &&
+      !(o.startAnchor && delta.changed.has(o.startAnchor.id)) &&
+      !(o.endAnchor && delta.changed.has(o.endAnchor.id))
+    ) {
+      if (o.drawing !== 'elbow' || !delta.obstacles.length) return o;
+      const ends = worldPoints(o);
+      if (!delta.obstacles.some((r) => nearRoute(r, ends[0], ends[ends.length - 1]))) return o;
+    }
     const points = worldPoints(o);
     const next = route(o, items, points[0], points[points.length - 1], (context ??= scene(items)));
     // Keep memoized views for paths unaffected by this gesture.

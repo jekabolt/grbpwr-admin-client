@@ -84,3 +84,74 @@ it('preserves locked objects and subtrees when their section is removed', () => 
   expect(locked.sectionId).toBe(child.id);
   expect(removeSelection(items, new Set([locked.id])).gone.size).toBe(0);
 });
+
+it('matches a full reroute when obstacles or anchors move, disappear or become hidden', () => {
+  const shape = (x: number) => ({
+    ...createObject('shape', { x, y: 0 }, 'author'),
+    width: 100,
+    height: 100,
+  });
+  const a = shape(0),
+    b = shape(400),
+    obstacle = shape(200);
+  const stamp = createObject('stamp', { x: 400, y: 500 }, 'author');
+  const wire = {
+    ...createObject('drawing', { x: 100, y: 50 }, 'author'),
+    drawing: 'elbow' as const,
+    startAnchor: { id: a.id, x: 1, y: 0.5 },
+    endAnchor: { id: b.id, x: 0, y: 0.5 },
+    points: [
+      { x: 0, y: 0 },
+      { x: 1, y: 1 },
+    ],
+  };
+  const initial = resolveConnections([a, b, obstacle, stamp, wire]);
+  const check = (before: typeof initial, next: typeof initial) => {
+    const updated = resolveConnections(next, before);
+    expect(updated).toEqual(resolveConnections(next));
+    return updated;
+  };
+  const straight = check(
+    initial,
+    initial.map((o) => (o === obstacle ? { ...o, y: 400 } : o)),
+  );
+  expect(straight[4].points).not.toEqual(initial[4].points);
+  check(
+    straight,
+    initial.map((o, i) => (i === 4 ? straight[4] : o)),
+  );
+  check(
+    initial,
+    initial.map((o) => (o === a ? { ...o, y: 200 } : o)),
+  );
+  check(
+    initial,
+    initial.filter((o) => o !== a),
+  );
+  const section = createObject('section', { x: 0, y: 0 }, 'author');
+  const sectioned = [
+    ...initial.map((o) => (o === obstacle ? { ...o, sectionId: section.id } : o)),
+    section,
+  ];
+  check(
+    sectioned,
+    sectioned.map((o) => (o === section ? { ...o, contentsHidden: true } : o)),
+  );
+  const moved = { ...stamp, x: 450 };
+  expect(
+    check(
+      initial,
+      initial.map((o) => (o === stamp ? moved : o)),
+    )[4],
+  ).toBe(initial[4]);
+  const anchored = resolveConnections([
+    ...initial.slice(0, 4),
+    { ...wire, endAnchor: { ...wire.endAnchor, id: stamp.id } },
+  ]);
+  expect(
+    check(
+      anchored,
+      anchored.map((o) => (o === stamp ? moved : o)),
+    )[4],
+  ).not.toBe(anchored[4]);
+});

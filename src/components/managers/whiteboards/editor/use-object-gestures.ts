@@ -345,7 +345,7 @@ export function useObjectGestures(
     if (e.altKey && drag.mode === 'move' && drag.base === doc.current.current)
       drag.duplicate = true;
     const next = update(point);
-    if (next) doc.preview(resolveConnections(next));
+    if (next) doc.preview(resolveConnections(next, doc.current.current));
   }
   function cancelGesture() {
     const g = active.current;

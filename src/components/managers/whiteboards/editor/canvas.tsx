@@ -8,7 +8,6 @@ import { arrange, layoutUnits, sortStickies, type Arrangement } from '../model/a
 import { BoardMenu, type MenuAnchor, type MenuEntry } from './board-menu';
 import { ObjectTextEditor } from './object-text-editor';
 import {
-  type CSSProperties,
   type ReactNode,
   useEffect,
   useLayoutEffect,
@@ -1274,15 +1273,44 @@ export function Canvas({
     const view = visibleWorld(cam.camera, cam.size);
     return edges.filter((edge) => edgeInView(edge, view));
   }, [edges, cam.camera, cam.size]);
+  // The paint order belongs to the document, not the camera. Compute each
+  // section's depth once, sharing a single parent index across all sections.
+  const ordered = useMemo(() => {
+    const items = doc.objects;
+    if (!items.some((o) => o.kind === 'section')) return items;
+    const byId = new Map(items.map((o) => [o.id, o]));
+    const sections = items
+      .filter((o) => o.kind === 'section')
+      .map((item) => ({ item, depth: sectionDepth(items, item, byId) }))
+      .sort((a, b) => a.depth - b.depth);
+    return [...sections.map((s) => s.item), ...items.filter((o) => o.kind !== 'section')];
+  }, [doc.objects]);
   const visibleObjects = useMemo(() => {
     const visible = visibleWorld(cam.camera, cam.size);
-    // Sections under content, and an inner section over the one around it.
-    const rank = (o: BoardObject) =>
-      o.kind === 'section' ? sectionDepth(doc.objects, o) : Number.MAX_SAFE_INTEGER;
-    return doc.objects
-      .filter((o) => !hidden.has(o.id) && (intersects(o, visible) || o.id === editing))
-      .sort((a, b) => rank(a) - rank(b));
-  }, [cam.camera, cam.size, doc.objects, editing, hidden]);
+    return ordered.filter((o) => !hidden.has(o.id) && (intersects(o, visible) || o.id === editing));
+  }, [cam.camera, cam.size, ordered, editing, hidden]);
+
+  // Keep the static tree intact while a pen stroke or text field changes.
+  const inkPreview = drawing.preview && isFreehand(drawing.preview) ? drawing.preview : null;
+  const connectorPreview = inkPreview ? null : drawing.preview;
+  const editText = active?.kind === 'text' ? active : undefined;
+  const editingId = active?.id;
+  const singleId = single?.id;
+  const previewId = connectorPreview?.id;
+  const objectViews = useMemo(
+    () =>
+      visibleObjects.map((item) =>
+        item.id === previewId || (item.kind === 'text' && item.id === editingId) ? null : (
+          <ObjectView
+            key={item.id}
+            item={item}
+            editing={item.id === editingId}
+            selected={item.id === singleId}
+          />
+        ),
+      ),
+    [visibleObjects, previewId, editingId, singleId],
+  );
 
   // useId's characters (colons, guillemets) vary by React version; url(#…) wants a plain name.
   const gridId = `wb-grid-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -1689,12 +1717,7 @@ export function Canvas({
       )}
       <svg
         className='absolute inset-0 h-full w-full'
-        // Read by strokes that keep FigJam's board-unit width under a non-scaling stroke.
-        style={
-          {
-            '--board-zoom': camera.zoom,
-          } as CSSProperties
-        }
+        style={{ willChange: inkPreview || editText ? 'transform' : undefined }}
         aria-label='Whiteboard objects'
         data-board-surface=''
         onPointerLeave={() => {
@@ -1981,16 +2004,7 @@ export function Canvas({
                 className='cursor-move fill-transparent'
               />
             )}
-            {visibleObjects.map((item) =>
-              drawing.preview?.id === item.id ? null : (
-                <ObjectView
-                  key={item.id}
-                  item={item}
-                  editing={item.id === active?.id}
-                  selected={selection.length === 1 && selectedIds.has(item.id)}
-                />
-              ),
-            )}
+            {objectViews}
             {keyboardPoint && (isConnector(cam.tool) || cam.tool === 'stamp') && (
               <circle
                 cx={keyboardPoint.x}
@@ -2058,8 +2072,8 @@ export function Canvas({
               (cam.tool === 'select' || isConnector(cam.tool)) && (
                 <ConnectorHandles item={single} zoom={camera.zoom} touch={touch} />
               )}
-            {drawing.preview && (
-              <ObjectView item={drawing.preview} selected={false} editing={false} />
+            {connectorPreview && (
+              <ObjectView item={connectorPreview} selected={false} editing={false} />
             )}
             {textBox && !textBox.autoWidth && (
               <rect
@@ -2232,6 +2246,22 @@ export function Canvas({
         </BoardZoom.Provider>
       </svg>
 
+      {/* Live ink and the text outline change on every sample. Isolate their
+          paint from the document SVG and leave hit testing on the board. */}
+      {(inkPreview || editText) && (
+        <svg
+          aria-hidden
+          className='pointer-events-none absolute inset-0 h-full w-full'
+          style={{ transform: 'translateZ(0)' }}
+        >
+          <g transform={`scale(${camera.zoom}) translate(${-camera.x} ${-camera.y})`}>
+            {editText && <ObjectView item={editText} editing selected={editText.id === singleId} />}
+            {inkPreview && (
+              <ObjectView item={inkPreview} selected={false} editing={false} preview />
+            )}
+          </g>
+        </svg>
+      )}
       {/* WebKit misplaces positioned fields in transformed SVG foreignObjects. */}
       {active && !['table', 'timer', 'image', 'section'].includes(active.kind) && (
         <ObjectTextEditor
