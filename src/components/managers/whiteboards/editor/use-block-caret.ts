@@ -8,31 +8,47 @@ export function useBlockCaret(enabled: boolean, pan: (dx: number, dy: number) =>
   useLayoutEffect(() => {
     const input = field.current,
       cursor = block.current;
-    if (!enabled || !input || !cursor || window.matchMedia('(forced-colors: active)').matches)
-      return;
-    const blink = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      ? null
-      : cursor.animate(
-          [
-            { opacity: 1 },
-            { opacity: 1, offset: 0.56 },
-            { opacity: 0, offset: 0.56 },
-            { opacity: 0 },
-          ],
-          {
-            duration: 1100,
-            iterations: Infinity,
-          },
-        );
+    if (!input) return;
+    const custom = enabled && cursor && !window.matchMedia('(forced-colors: active)').matches;
+    if (!custom && !window.matchMedia('(pointer: coarse)').matches) return;
+    const blink =
+      !custom || !cursor || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? null
+        : cursor.animate(
+            [
+              { opacity: 1 },
+              { opacity: 1, offset: 0.56 },
+              { opacity: 0, offset: 0.56 },
+              { opacity: 0 },
+            ],
+            {
+              duration: 1100,
+              iterations: Infinity,
+            },
+          );
     let composing = false;
     let pending = 0;
     // Measure after React has grown the paper and the native textarea has
     // finished scrolling. Only follow input, never a manual pan or zoom.
     function reveal() {
-      if (!input || !cursor || cursor.hidden || document.activeElement !== input) return;
-      const root = cursor.closest('[data-whiteboard-editor]');
+      if (!input || composing || document.activeElement !== input) return;
+      const root = input.closest('[data-whiteboard-editor]');
       if (!root) return;
-      const rect = cursor.getBoundingClientRect();
+      const fieldBox = input.getBoundingClientRect();
+      let rect = fieldBox;
+      if (custom && cursor && !cursor.hidden) rect = cursor.getBoundingClientRect();
+      else {
+        // Follow the native caret too, even on a line wider than the phone.
+        const pos = localCaret(input);
+        const sx = fieldBox.width / (input.offsetWidth || 1);
+        const sy = fieldBox.height / (input.offsetHeight || 1);
+        rect = new DOMRect(
+          fieldBox.x + pos.left * sx,
+          fieldBox.y + pos.top * sy,
+          2,
+          pos.height * sy,
+        );
+      }
       const visual = window.visualViewport;
       const panel = root.querySelector('[aria-label="Object properties"]')?.getBoundingClientRect();
       const dock = root.querySelector('.whiteboard-dock .dock-sticky')?.getBoundingClientRect();
@@ -61,8 +77,12 @@ export function useBlockCaret(enabled: boolean, pan: (dx: number, dy: number) =>
       }
       const left = (visual?.offsetLeft ?? 0) + 12;
       const right = left + (visual?.width ?? innerWidth) - 24;
-      const dx = Math.max(0, left - rect.left) + Math.min(0, right - rect.right);
-      const dy = Math.max(0, top - rect.top) + Math.min(0, bottom - rect.bottom);
+      // Prefer showing the whole line when it fits. On long lines and notes
+      // only the insertion point must follow the visual viewport.
+      const horizontal = fieldBox.width <= right - left ? fieldBox : rect;
+      const vertical = !enabled && fieldBox.height <= bottom - top ? fieldBox : rect;
+      const dx = Math.max(0, left - horizontal.left) + Math.min(0, right - horizontal.right);
+      const dy = Math.max(0, top - vertical.top) + Math.min(0, bottom - vertical.bottom);
       if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) pan(dx, dy);
     }
     function follow() {
@@ -70,7 +90,8 @@ export function useBlockCaret(enabled: boolean, pan: (dx: number, dy: number) =>
       pending = requestAnimationFrame(reveal);
     }
     function refresh() {
-      if (!input || !cursor) return;
+      if (!input) return;
+      if (!custom || !cursor) return follow();
       const show =
         !composing &&
         document.activeElement === input &&
@@ -102,6 +123,8 @@ export function useBlockCaret(enabled: boolean, pan: (dx: number, dy: number) =>
     document.addEventListener('selectionchange', refresh);
     const resize = new ResizeObserver(refresh);
     resize.observe(input);
+    const canvas = input.closest('[data-testid=whiteboard-canvas]');
+    if (canvas) resize.observe(canvas);
     window.visualViewport?.addEventListener('resize', follow);
     refresh();
     return () => {

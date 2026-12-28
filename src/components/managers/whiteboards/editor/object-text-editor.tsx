@@ -45,6 +45,9 @@ export function ObjectTextEditor({
   const sticky = active.kind === 'sticky';
   const mentions = useStickyMentions(sticky);
   const { field: inputRef, block } = useBlockCaret(sticky, pan);
+  useLayoutEffect(() => {
+    inputRef.current?.focus({ preventScroll: true });
+  }, [inputRef]);
   const label = active.kind === 'drawing' ? along(active).point : undefined;
   const shape = active.kind === 'shape';
   const centered = shape || !!label;
@@ -125,7 +128,6 @@ export function ObjectTextEditor({
         <Textarea
           ref={inputRef}
           rows={1}
-          autoFocus
           autoGrow={false}
           name='object-text'
           aria-label='Object text'
@@ -135,7 +137,11 @@ export function ObjectTextEditor({
           value={active.text}
           style={style}
           className={`w-full min-h-0 resize-none border-0 p-0 text-reading ${active.kind === 'code' ? 'font-mono' : ''} placeholder:text-current/40 ${centered ? 'field-sizing-content h-auto max-h-full' : 'h-full'} ${label ? 'bg-bgColor' : 'bg-transparent'}`}
-          onBlur={finish}
+          onBlur={(e) => {
+            if (e.relatedTarget instanceof HTMLInputElement && e.relatedTarget.name === 'text-size')
+              return;
+            finish();
+          }}
           onSelect={(e) => mentions.refresh(e.currentTarget)}
           wrap={plain && active.autoWidth ? 'off' : 'soft'}
           aria-autocomplete={sticky ? 'list' : undefined}

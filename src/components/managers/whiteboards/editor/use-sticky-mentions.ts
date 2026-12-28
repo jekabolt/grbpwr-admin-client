@@ -20,7 +20,7 @@ export function localCaret(field: HTMLTextAreaElement) {
     wordSpacing: css.wordSpacing,
     lineHeight: css.lineHeight,
     letterSpacing: css.letterSpacing,
-    whiteSpace: 'pre-wrap',
+    whiteSpace: field.wrap === 'off' ? 'pre' : 'pre-wrap',
     overflowWrap: 'break-word',
     textAlign: css.textAlign,
   });
