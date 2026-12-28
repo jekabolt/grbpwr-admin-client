@@ -979,7 +979,7 @@ export function MediaViewer({
           ) : (
             <div
               className={cn(
-                'relative z-10 flex shrink-0 items-center gap-2 px-2 py-1 lg:hidden',
+                'ui-command-strip relative z-10 flex shrink-0 items-center gap-2 px-2 py-1 lg:hidden',
                 chromeClass,
               )}
             >
@@ -1357,7 +1357,7 @@ export function MediaViewer({
             role='toolbar'
             aria-label='Media tools'
             className={cn(
-              'grid shrink-0 auto-cols-fr grid-flow-col border-t border-bgColor/20 pb-[env(safe-area-inset-bottom)] lg:hidden',
+              'ui-command-strip grid shrink-0 auto-cols-fr grid-flow-col border-t border-bgColor/20 pb-[env(safe-area-inset-bottom)] lg:hidden',
               !editing && chromeClass,
             )}
           >
@@ -1607,7 +1607,7 @@ function ArrowButton({
   );
 }
 
-/** One column of the phone tool bar: an icon, its word for screen readers, 52px tall. */
+/** One column of the phone tool bar: an icon, its word for screen readers. */
 function ToolColumn({
   label,
   children,
@@ -1629,14 +1629,14 @@ function ToolColumn({
       aria-label={label}
       aria-pressed={selected}
       title={label}
-      className='flex min-h-13 items-center justify-center border-transparent p-0 disabled:opacity-50 [&_svg]:size-5.5'
+      className='flex min-h-11 items-center justify-center border-transparent p-0 disabled:opacity-50 [&_svg]:size-5.5'
     >
       {children}
     </ViewerAction>
   );
 }
 
-/** A row of the phone sheets: icon + word, full width, 44px tall. */
+/** A row of the phone sheets: icon + word, full width. */
 function SheetRow({
   icon,
   children,
@@ -1661,7 +1661,7 @@ function SheetRow({
       onClick={onClick}
       data-probe={probe}
       className={cn(
-        'flex min-h-11 w-full items-center gap-3 border-b border-hairline px-1 text-left',
+        'ui-menu-row flex min-h-11 w-full items-center gap-3 border-b border-hairline px-1 text-left',
         danger && 'text-error',
         primary && 'bg-textColor px-2 text-bgColor',
       )}
@@ -1734,7 +1734,7 @@ function PanelActions({ actions, tone }: { actions: PanelAction[]; tone: 'dark' 
             size='sm'
             disabled={a.disabled}
             onClick={run}
-            className={cn('min-h-11 px-2', a.danger && 'text-error')}
+            className={cn('ui-menu-row min-h-11 px-2', a.danger && 'text-error')}
           >
             <span className='flex items-center gap-1.5'>
               {a.icon}
@@ -1809,7 +1809,8 @@ function MetaSheet({
                   {u.href && <span aria-hidden>→</span>}
                 </>
               );
-              const row = 'flex min-h-11 items-center gap-2 border-b border-hairline py-1';
+              const row =
+                'ui-menu-row flex min-h-11 items-center gap-2 border-b border-hairline py-1';
               return u.href ? (
                 <a
                   key={`${u.kind}-${u.href}-${u.slot}-${i}`}
@@ -1838,7 +1839,12 @@ function MetaSheet({
       )}
 
       <details className='group'>
-        <summary className={cn(label, 'flex min-h-11 cursor-pointer list-none items-center gap-1')}>
+        <summary
+          className={cn(
+            label,
+            'ui-menu-row flex min-h-11 cursor-pointer list-none items-center gap-1',
+          )}
+        >
           technical
           <FoldCaret open='details' />
         </summary>
@@ -1852,7 +1858,7 @@ function MetaSheet({
               <Button
                 variant='underline'
                 size='sm'
-                className='ml-auto min-h-11'
+                className='ui-menu-row ml-auto min-h-11'
                 aria-label={`copy url: ${r.label}`}
                 onClick={() => copy(r.url)}
               >

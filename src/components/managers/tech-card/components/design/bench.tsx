@@ -537,7 +537,6 @@ export function Bench({
     <Section
       id='design-bench'
       title='flat slots'
-      question='— what the tech pack reads'
       action={
         <>
           {mintingDetail && (
@@ -599,7 +598,7 @@ export function Bench({
       {/* Пустые стороны есть, а свободных флэтов нет: всё, что вернулось, уже стоит. Дверь ведёт
           к ряду GENERATE этого же шага. */}
       {!disabled && emptySides > 0 && pool.length === 0 && (
-        <LockBar reason='every flat that came back is already standing here'>
+        <LockBar reason='all flats added'>
           <Button variant='secondary' size='xs' onClick={gotoRun}>
             the flat run ›
           </Button>

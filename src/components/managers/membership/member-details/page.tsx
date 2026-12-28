@@ -1,8 +1,8 @@
 import { Member } from 'api/proto-http/admin';
 import { localeLabel } from 'constants/constants';
 import { ROUTES } from 'constants/routes';
-import { Link, useParams } from 'react-router-dom';
-import { Button, Section, SectionStack, Text, EmptyCell } from 'ui';
+import { useParams } from 'react-router-dom';
+import { Toolbar, BackLink, Section, SectionStack, Text, EmptyCell } from 'ui';
 import { formatDateShort } from '../../orders-catalog/components/utility';
 import { useMember, useTierHistory } from '../utils/hooks';
 import {
@@ -17,8 +17,8 @@ import { TierHistoryTable } from './components/tier-history-table';
 
 function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className='flex gap-2'>
-      <Text variant='inactive' size='small' className='min-w-36 shrink-0'>
+    <div className='grid grid-cols-[minmax(0,3fr)_minmax(0,5fr)] gap-1.5 [overflow-wrap:anywhere]'>
+      <Text variant='label' size='small'>
         {label}
       </Text>
       <Text size='small'>{value || <EmptyCell />}</Text>
@@ -42,14 +42,12 @@ export function MemberDetails() {
 
   return (
     <div className='flex flex-col w-full gap-4 pb-16'>
-      <div className='flex items-center justify-between'>
+      <Toolbar layout='page' className='justify-start'>
+        <BackLink to={ROUTES.members}>members</BackLink>
         <Text variant='uppercase' size='large'>
           Member detail
         </Text>
-        <Button variant='secondary' size='lg' asChild>
-          <Link to={ROUTES.members}>Back to members</Link>
-        </Button>
-      </div>
+      </Toolbar>
 
       {!validId && <Text variant='error'>Invalid member id</Text>}
       {isLoading && <Text variant='inactive'>Loading…</Text>}

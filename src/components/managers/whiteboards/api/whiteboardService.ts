@@ -5,6 +5,7 @@
 // UNTIL THE BACKEND SHIPS it is backed by localStorage: one browser, one person, nothing shared —
 // the editor says so with its LOCAL pill. The flip replaces the bodies below with
 // `adminService.*Whiteboard*` calls and deletes `setLocalActor`; the signatures stay.
+import { wsLocal } from 'lib/workspace/storage';
 import type { BoardObject } from '../model/objects';
 import {
   ListWhiteboardsFilter,
@@ -42,7 +43,7 @@ function metadata(b: StoredBoard): Whiteboard {
 
 function readAll(): StoredBoard[] {
   // A read error must not turn the next Add into a write over existing boards.
-  const raw = localStorage.getItem(STORE_KEY);
+  const raw = wsLocal.getItem(STORE_KEY);
   if (raw === null) return [];
   const parsed: unknown = JSON.parse(raw);
   if (
@@ -62,7 +63,7 @@ function readAll(): StoredBoard[] {
 
 function writeAll(rows: StoredBoard[]) {
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(rows));
+    wsLocal.setItem(STORE_KEY, JSON.stringify(rows));
   } catch (error) {
     if (
       (error instanceof Error || error instanceof DOMException) &&

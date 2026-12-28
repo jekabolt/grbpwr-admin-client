@@ -113,7 +113,7 @@ export function PatternsFields({ sampleSizeId }: { sampleSizeId?: number }) {
       </GroupLabel>
 
       {fields.length === 0 ? (
-        <Text variant='inactive' size='small'>
+        <Text variant='label' size='small'>
           no files
         </Text>
       ) : (

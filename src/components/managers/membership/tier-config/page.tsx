@@ -5,6 +5,7 @@ import { ROUTES, SECTION } from 'constants/routes';
 import { useEffect, useRef, useState } from 'react';
 import { errorSentence, isRefusal } from 'components/shared/notify-failure';
 import {
+  Toolbar,
   BackLink,
   Button,
   CalloutBox,
@@ -49,13 +50,13 @@ export function TierConfig() {
   const numberOrZero = (v: string) => (v === '' ? 0 : Number(v));
 
   return (
-    <div className='flex flex-col w-full gap-6 pb-24'>
-      <div className='-mx-2.5 flex flex-wrap items-center justify-between gap-3 border-b border-borderColor bg-bgColor px-stack py-3'>
+    <div className='flex flex-col w-full gap-gutter pb-24'>
+      <Toolbar layout='page' className='justify-start'>
+        <BackLink to={ROUTES.members}>members</BackLink>
         <Text variant='uppercase' size='large'>
           tier configuration
         </Text>
-        <BackLink to={ROUTES.members}>members</BackLink>
-      </div>
+      </Toolbar>
 
       <Text variant='inactive' size='small'>
         Changing thresholds does not auto-rebalance existing memberships. Changes are logged to the
@@ -170,12 +171,13 @@ export function TierConfig() {
       {canWrite(SECTION.members) && entries.length > 0 && (
         <div
           ref={saveBarRef}
-          className='fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-3 border-t border-borderColor bg-bgColor px-3 py-2'
+          className='fixed inset-x-0 bottom-0 z-40 flex flex-col gap-1 border-t border-borderColor bg-bgColor px-2.5 pt-2 pb-[calc(.5rem+env(safe-area-inset-bottom))] md:flex-row md:items-center md:justify-between md:gap-3'
         >
+          dirty &&{' '}
           <Text variant='inactive' size='small'>
-            {dirty ? 'unsaved changes' : ' '}
+            unsaved changes
           </Text>
-          <div className='flex items-center gap-2'>
+          <div className='flex gap-1 max-md:[&>button]:min-w-0 max-md:[&>button]:flex-1 md:ml-auto md:gap-2'>
             <Button
               variant='secondary'
               size='lg'

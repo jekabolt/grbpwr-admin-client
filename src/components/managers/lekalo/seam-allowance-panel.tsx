@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CornerFoldReview } from './corner-fold-review';
 import { Input, Select, Button, Close, Text } from 'ui';
-import { CanvasBottomPanel, canvasPanelBodyClass, canvasPanelHeaderClass } from './canvas-bottom-panel';
+import { CanvasBottomPanel, canvasPanelFooterClass, canvasPanelBodyClass, canvasPanelHeaderClass } from './canvas-bottom-panel';
 import { FitPatternIcon } from './finishing-review';
 import type { ShirtPoint } from './fixture';
 import {
@@ -23,14 +23,13 @@ export function AllowanceIcon() {
   );
 }
 
-const controlClass = 'min-h-7 min-w-0 w-full border border-borderColor bg-bgColor px-1.5 text-textColor';
 
 function WidthField({ label, mm, onWidth }: { label: string; mm: number; onWidth: (mm: number) => void }) {
   const [text, setText] = useState<string>();
   return (
     <label className='grid min-w-0 gap-1 text-micro'>
       {label} (mm)
-      <Input className={controlClass + ' tabular-nums'} type='number' min={0} max={100} step='any' required
+      <Input className='tabular-nums' type='number' min={0} max={100} step='any' required
         value={text ?? mm}
         onBlur={(event) => {
           if (event.currentTarget.validity.valid) setText(undefined);
@@ -86,7 +85,7 @@ export function ShirtSeamAllowancePanel({
   );
   const editableCorners = layout?.corners.filter(({ editable }) => editable) ?? [];
   const selectedCornerIndex = editableCorners.findIndex(({ at }) => at === corner?.at);
-  const buttonSize = 'min-h-7 normal-case!';
+  const buttonSize = 'min-h-7';
   function cornerProfile(kind?: AllowanceCorner) {
     if (!profile || !corner || kind === cornerKind || (kind && !cornerOptions?.includes(kind))) return;
     const corners = profile.corners.filter(({ at }) => at !== corner.at);
@@ -122,15 +121,16 @@ export function ShirtSeamAllowancePanel({
           <h2 tabIndex={-1} ref={title} className='text-small font-semibold focus:outline-none'>Seam allowance</h2>
           <div className='ml-auto flex items-center gap-2'>
             {corner && !blocker && <Button ref={foldEntry} type='button' size='xs' variant='secondary'
-              className='min-h-8 normal-case!' onClick={() => setCheckingFold(true)}>Check fold</Button>}
-            <Close type='button' aria-label='Close seam allowance' onClick={onClose} />
+              className='min-h-8' onClick={() => setCheckingFold(true)}>Check fold</Button>}
+            <Close type='button' className='cad-panel-close' aria-label='Close seam allowance' onClick={onClose} />
           </div>
         </header>
+        <div className={canvasPanelBodyClass + ' space-y-3'}>
           {pieceId && (
-            <div className='flex shrink-0 items-end gap-2 px-4 pt-2'>
+            <div className='flex shrink-0 items-end gap-2'>
               <label className='grid min-w-0 flex-1 gap-1 text-micro'>
                 Pattern piece
-                <Select native className={controlClass} value={pieceId} disabled={dirty}
+                <Select native value={pieceId} disabled={dirty}
                   title={dirty ? 'Apply or cancel changes before choosing another piece' : undefined}
                   onChange={(event) => onPiece(event.currentTarget.value)}>
                   <option value=''>Select a piece</option>
@@ -138,11 +138,11 @@ export function ShirtSeamAllowancePanel({
                 </Select>
               </label>
               <Button type='button' size='xs' variant='secondary' aria-label='Fit piece' title='Fit piece'
-                className='grid! size-7 shrink-0 place-items-center p-0!' onClick={onFit}><FitPatternIcon /></Button>
+                className='grid! size-[var(--panel-field)] shrink-0 place-items-center p-0!' onClick={onFit}><FitPatternIcon /></Button>
             </div>
           )}
           {layout && profile && !blocker && (
-            <div className='mx-4 mt-2 grid shrink-0 grid-cols-3 gap-px border border-borderColor bg-borderColor' role='group' aria-label='Apply allowance to'>
+            <div className='grid shrink-0 grid-cols-3 gap-px border border-borderColor bg-borderColor' role='group' aria-label='Apply allowance to'>
               {([
                 ['piece', 'Whole piece'],
                 ['edge', 'Edges'],
@@ -153,7 +153,6 @@ export function ShirtSeamAllowancePanel({
                   onClick={() => onScope(key)}>{name}</Button>)}
             </div>
           )}
-        <div className={canvasPanelBodyClass + ' space-y-3'}>
           {!pieceId && (
             <section aria-label='Choose a pattern piece' className='grid gap-2'>
               <p className='text-micro text-labelColor'>Choose a piece here or click it on the pattern.</p>
@@ -161,7 +160,7 @@ export function ShirtSeamAllowancePanel({
                 {pieces.map(({ id, label, outline }) => (
                   <li key={id}>
                     <Button type='button' size='xs' variant='secondary' onClick={() => onPiece(id)}
-                      className='flex! min-h-9 w-full items-center gap-2 px-2 text-left normal-case!'>
+                      className='flex! min-h-9 w-full items-center gap-2 px-2 text-left'>
                       <AllowancePieceOutline outline={outline} />
                       <span className='min-w-0 break-words'>{label}</span>
                     </Button>
@@ -221,7 +220,7 @@ export function ShirtSeamAllowancePanel({
                         return <Button key={kind ?? 'automatic'} type='button' size='xs'
                           variant='secondary' aria-pressed={active}
                           disabled={Boolean(kind && (!sketch || !cornerOptions?.includes(kind)))}
-                          className='grid! min-h-15 min-w-0 content-center justify-items-center gap-1 px-1 py-1.5 text-center whitespace-normal normal-case! aria-pressed:border-textColor! aria-pressed:bg-textColor! aria-pressed:text-bgColor!'
+                          className='grid! min-h-15 min-w-0 content-center justify-items-center gap-1 px-1 py-1.5 text-center whitespace-normal aria-pressed:border-textColor! aria-pressed:bg-textColor! aria-pressed:text-bgColor!'
                           onClick={() => setCorner(kind)}>
                           {sketch && <CornerShapeSketch {...sketch} />}
                           <span>{name}</span>
@@ -244,12 +243,12 @@ export function ShirtSeamAllowancePanel({
           {error && <Text component='p' role='alert' size='micro' className='text-highlightColor'>{error}</Text>}
         </div>
         {pieceId && (!blocker || saved) && (
-          <footer className='flex shrink-0 flex-wrap items-center gap-2 border-t border-hairline px-4 py-2'>
-            {!blocker && <Button type='submit' size='xs' variant='main' disabled={!dirty || !preview}
-              className='min-h-7 normal-case!'>Apply allowance</Button>}
-            {dirty && <Button type='button' size='xs' variant='secondary' className='min-h-7 normal-case!' onClick={onClose}>Cancel</Button>}
+          <footer className={canvasPanelFooterClass}>
+            {dirty && <Button type='button' size='xs' variant='secondary' className='min-h-7' onClick={onClose}>Cancel</Button>}
             {saved && !dirty && <Button type='button' size='xs' variant='underline'
-              className='min-h-7 normal-case!' onClick={onRestore}>Restore original</Button>}
+              className='min-h-7' onClick={onRestore}>Restore original</Button>}
+            {!blocker && <Button type='submit' size='xs' variant='main' disabled={!dirty || !preview}
+              className='min-h-7'>Apply allowance</Button>}
           </footer>
         )}
       </form>

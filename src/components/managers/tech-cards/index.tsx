@@ -53,13 +53,16 @@ export function TechCards() {
   return (
     <div className='flex flex-col gap-gutter pb-16'>
       {/* 6.3 — title, view toggle, the attention counter and the page actions on one bar. */}
-      <Toolbar className='[@media(pointer:coarse)]:[&_:is(button,a)]:min-h-11 [@media(pointer:coarse)]:[&_:is(button,a)]:min-w-11'>
-        <Text component='h1' variant='uppercase' tracking='section' className='font-bold'>
+      <Toolbar
+        layout='page'
+        className='max-md:gap-2 max-md:[&_:is(button,a)]:px-1! [&_:is(button,a,[role=radio],.ui-menu-row)]:min-h-8! max-md:[&_:is(button,a,[role=radio],.ui-menu-row)]:min-h-7! md:[@media(pointer:coarse)]:[&_:is(button,a)]:min-w-11 [&_a]:inline-flex [&_a]:items-center [&_a]:justify-center'
+      >
+        <Text component='h1' variant='uppercase' size='large'>
           tech cards
         </Text>
         <ViewSwitch<View>
           label='tech cards view'
-          className='max-w-full flex-wrap'
+          className='max-w-full flex-wrap max-md:flex-auto max-md:[&>*]:flex-auto max-md:[&>*]:justify-center max-md:[&>*]:px-1'
           value={view}
           onChange={setView}
           options={[
@@ -68,49 +71,55 @@ export function TechCards() {
             {
               value: 'direction',
               label: openDirectionLines > 0 ? 'direction ' + openDirectionLines : 'direction',
-              hint: 'campaign D1 — BOM lines still waiting for a fabric direction',
+              hint: 'BOM lines missing fabric direction',
             },
           ]}
         />
-        <ToolbarSpacer />
-        <AttentionBadge />
-        <Button
-          size='sm'
-          variant='secondary'
-          onClick={() => setPltOpen(true)}
-          title='view a plotter file (.plt / HP-GL) and print it 1:1 — one sheet or A4 tiles'
-        >
-          plt → pdf
-        </Button>
-        {paused ? (
-          // A suspended team: the create buttons stay where they are, off (the server refuses).
-          <>
-            <Button size='sm' variant='secondary' disabled>
-              new idea
-            </Button>
-            <Button size='sm' variant='secondary' disabled>
-              import
-            </Button>
-            <Button size='sm' variant='main' disabled>
-              create new
-            </Button>
-          </>
-        ) : (
-          canWrite(SECTION.techCards) && (
+        <div className='hidden md:contents'>
+          <ToolbarSpacer />
+        </div>
+        <div className='flex flex-wrap gap-1 max-md:w-full max-md:[&>*]:flex-auto'>
+          <AttentionBadge />
+          <Button
+            size='sm'
+            variant='secondary'
+            onClick={() => setPltOpen(true)}
+            className='min-w-11'
+            aria-label='plt → pdf'
+            title='print PLT / HP-GL to PDF at 1:1'
+          >
+            plt<span className='hidden sm:inline'> → pdf</span>
+          </Button>
+          {paused ? (
+            // A suspended team: the create buttons stay where they are, off (the server refuses).
             <>
-              <Button size='sm' variant='secondary' asChild>
-                <Link to={`${ROUTES.addTechCard}?stage=TECH_CARD_STAGE_IDEA`}>new idea</Link>
+              <Button size='sm' variant='secondary' disabled>
+                + idea
               </Button>
-              <Button size='sm' variant='secondary' asChild>
-                <Link to={ROUTES.techCardImport}>import</Link>
+              <Button size='sm' variant='secondary' disabled>
+                import
               </Button>
-              <Button size='sm' variant='main' asChild>
-                {/* The guided create (onboarding S4): created by its four fields, then the studio's guide. */}
-                <Link to={`${ROUTES.addTechCard}?guided=1`}>create new</Link>
+              <Button size='sm' variant='main' disabled>
+                + card
               </Button>
             </>
-          )
-        )}
+          ) : (
+            canWrite(SECTION.techCards) && (
+              <>
+                <Button size='sm' variant='secondary' asChild>
+                  <Link to={`${ROUTES.addTechCard}?stage=TECH_CARD_STAGE_IDEA`}>+ idea</Link>
+                </Button>
+                <Button size='sm' variant='secondary' asChild>
+                  <Link to={ROUTES.techCardImport}>import</Link>
+                </Button>
+                <Button size='sm' variant='main' asChild>
+                  {/* The guided create (onboarding S4): created by its four fields, then the studio's guide. */}
+                  <Link to={`${ROUTES.addTechCard}?guided=1`}>+ card</Link>
+                </Button>
+              </>
+            )
+          )}
+        </div>
       </Toolbar>
 
       {view === 'board' ? (

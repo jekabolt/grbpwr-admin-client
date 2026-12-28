@@ -6,9 +6,11 @@ import {
   MediaViewer,
   type MediaViewerItem,
   mediaFullListToViewerItems,
+  mediaFullToViewerItem,
   useMediaViewer,
 } from 'components/shared/media-viewer/media-viewer';
 import { ROUTES, SECTION } from 'constants/routes';
+import { useSnackBarStore } from 'lib/stores/store';
 import { startEarlyKeys } from 'lib/early-keys';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -31,6 +33,7 @@ export default function LibraryPage() {
 
 function Library() {
   const navigate = useNavigate();
+  const showMessage = useSnackBarStore((s) => s.showMessage);
   const [params] = useSearchParams();
   const { id } = useParams<{ id: string }>();
   const { canRead, canWrite } = usePermissions();
@@ -63,8 +66,8 @@ function Library() {
     ],
     [mediaItems, pictureFiles],
   );
-  const [video, setVideo] = useState<MediaViewerItem | null>(null);
-  const viewerItems = video ? [video] : pictures;
+  const [single, setSingle] = useState<MediaViewerItem | null>(null);
+  const viewerItems = single ? [single] : pictures;
   const replacePicture = useReplacePicture();
   const allTopics = useFileTopics(false, !!id).data?.topics ?? [];
   const topics = allTopics.filter((t) => !isProjectTopic(t));
@@ -78,22 +81,25 @@ function Library() {
   const onSelectionChange = useCallback((refs: LibraryRef[]) => setSelected(refs), []);
   const onOpen = (item: LibraryItem) => {
     if (item.media) {
-      const v = mediaItems.find((m) => m.meta?.id === item.media?.id);
-      if (v?.type === 'video') {
-        setVideo(v);
-        viewer.openAt(0);
-        return;
-      }
-      setVideo(null);
+      // A list branch loads its own rows. Its picture may not be in the page carousel.
       const at = pictures.findIndex((p) => p.meta?.id === item.media?.id);
-      if (at >= 0) viewer.openAt(at);
+      const standalone = at < 0 ? mediaFullToViewerItem(item.media) : null;
+      if (standalone && !standalone.src) return showMessage('preview unavailable', 'error');
+      setSingle(standalone);
+      viewer.openAt(Math.max(0, at));
       return;
     }
     const f = item.file;
     const fileAt = f ? pictureFiles.findIndex((p) => p.id === f.id) : -1;
     if (fileAt >= 0) {
-      setVideo(null);
+      setSingle(null);
       viewer.openAt(pictures.length - pictureFiles.length + fileAt);
+      return;
+    }
+    const type = f && viewerKindOf(f);
+    if (f?.url && type) {
+      setSingle({ src: f.url, thumbnail: f.previewUrl || undefined, type, alt: f.fileName ?? '' });
+      viewer.openAt(0);
       return;
     }
     if (item.ref?.id) {
@@ -134,7 +140,7 @@ function Library() {
         open={viewer.open}
         onOpenChange={(open) => {
           viewer.onOpenChange(open);
-          if (!open) setVideo(null);
+          if (!open) setSingle(null);
         }}
         onIndexChange={viewer.onIndexChange}
         onRotate={(dataUrl, item) => item.meta?.id && replacePicture(item.meta.id, dataUrl)}

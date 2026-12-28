@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { SnackBar } from 'components/shell/snackbar';
 import { ROUTES, SECTION } from 'constants/routes';
-import { BackLink, Input, Loader, Pill, Text } from 'ui';
+import { BackLink, Input, Loader, Text } from 'ui';
 import { UNTITLED, Whiteboard } from '../api/types';
 import {
   useActor,
@@ -11,8 +11,7 @@ import {
   useWhiteboard,
   useWhiteboardDocument,
 } from '../api/useWhiteboards';
-import { Canvas, HEADER_BAR } from '../editor/canvas';
-import { OpenShortcuts, ShortcutsSheet } from '../editor/shortcuts';
+import { Canvas } from '../editor/canvas';
 import { whenAgo } from '../model/when';
 
 /** The editor: a full-window bare route — floating toolbars over the canvas, no admin chrome. */
@@ -56,33 +55,14 @@ export function WhiteboardEditor() {
           board={{ uuid: id, ...document.data }}
           author={actor}
           writable={writable}
-          title={
-            <>
-              <TitleField whiteboard={whiteboard} writable={writable} />
-              <Pill
-                className='max-sm:hidden'
-                tone='mut'
-                title='Kept in this browser until the backend ships'
-              >
-                local only
-              </Pill>
-            </>
-          }
+          title={<TitleField whiteboard={whiteboard} writable={writable} />}
         />
       )}
-      <ShortcutsSheet writable={writable} />
       {/* The full-screen editor lives outside Layout. Reserve the dock height for notifications. */}
       <div className='[--dock-bottom-h:4rem] max-md:[--dock-bottom-h:7rem]'>
         <SnackBar />
       </div>
-      <header className='pointer-events-none absolute top-2 right-2'>
-        {whiteboard && (
-          <div className={HEADER_BAR}>
-            <OpenShortcuts />
-            <SavedAt iso={whiteboard.updatedAt} />
-          </div>
-        )}
-      </header>
+      {whiteboard && <SavedAt iso={whiteboard.updatedAt} />}
     </div>
   );
 }
@@ -132,7 +112,12 @@ function SavedAt({ iso }: { iso: string }) {
     return () => window.clearInterval(t);
   }, []);
   return (
-    <Text className='max-md:hidden' size='micro' variant='label' component='span'>
+    <Text
+      className='pointer-events-none absolute top-2 right-2 border border-borderColor bg-bgColor px-2 py-1 max-md:hidden'
+      size='micro'
+      variant='label'
+      component='span'
+    >
       saved {whenAgo(iso, now)}
     </Text>
   );

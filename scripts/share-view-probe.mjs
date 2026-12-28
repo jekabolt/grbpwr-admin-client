@@ -18,6 +18,7 @@ import { homedir, tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { build as esbuild } from 'esbuild';
+import { jsPDF } from 'jspdf';
 
 const MUTATE = (process.argv.find((a) => a.startsWith('--mutate=')) ?? '').split('=')[1] ?? '';
 
@@ -92,8 +93,9 @@ await esbuild({
   loader: { '.svg': 'text', '.png': 'dataurl', '.woff2': 'dataurl' },
   plugins: MUTATE ? [mutation] : [],
   define: {
-    'import.meta.env.VITE_SERVER_URL': '"http://stub.invalid"',
-    'import.meta.env': '{"VITE_SERVER_URL":"http://stub.invalid","MODE":"production"}',
+    'import.meta.url': '"https://stub.invalid/index.js"',
+    'import.meta.env.VITE_SERVER_URL': '"https://stub.invalid"',
+    'import.meta.env': '{"VITE_SERVER_URL":"https://stub.invalid","MODE":"production"}',
     'process.env.NODE_ENV': '"production"',
   },
   alias: {
@@ -124,12 +126,12 @@ const NOTE = [
   '',
 ].join('\n');
 
-const SIGNED_PDF = 'https://bucket.example/files-library/doc.pdf?signed=1';
-const SIGNED_PREVIEW = 'https://bucket.example/files-library/preview.png?signed=1';
+const SIGNED_PDF = 'https://stub.invalid/files-library/doc.pdf?signed=1';
+const SIGNED_PREVIEW = 'https://stub.invalid/files-library/preview.png?signed=1';
 
 const META = {
   note: {
-    url: 'https://bucket.example/files-library/note.md?signed=1',
+    url: 'https://stub.invalid/files-library/note.md?signed=1',
     expires_at: new Date(Date.now() + 600000).toISOString(),
     file_name: 'спецификация.md',
     content_type: 'text/markdown',
@@ -147,7 +149,7 @@ const META = {
     preview_url: SIGNED_PREVIEW,
   },
   zip: {
-    url: 'https://bucket.example/files-library/pack.zip?signed=1',
+    url: 'https://stub.invalid/files-library/pack.zip?signed=1',
     expires_at: new Date(Date.now() + 600000).toISOString(),
     file_name: 'лекала.zip',
     content_type: 'application/zip',
@@ -165,7 +167,7 @@ page.on('pageerror', (e) => errors.push(String(e)));
 // ВСЕ запросы к бэкенду записываются С ЗАГОЛОВКАМИ: «сколько раз сходили и с чем» — это и есть
 // предмет третьего раздела.
 const calls = [];
-await page.route('http://probe.local/**', (route) =>
+await page.route('https://stub.invalid/**', (route) =>
   route.fulfill({ status: 200, contentType: 'text/html', body: '<div id="root"></div>' }),
 );
 // БАКЕТ ОТВЕЧАЕТ НАСТОЯЩИМИ БАЙТАМИ. Без этого `<img>` миниатюры падает в onError, страница
@@ -175,22 +177,31 @@ const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8z8DAwMDAwMDEAAMADgIBAWiJ8fMAAAAASUVORK5CYII=',
   'base64',
 );
-await page.route('https://bucket.example/**', (route) =>
+await page.route('https://stub.invalid/files-library/**', (route) =>
   route.fulfill({ status: 200, contentType: 'image/png', body: PNG }),
 );
 
 let served = META.note;
-await page.route('http://stub.invalid/**', (route) => {
+const doc = new jsPDF();
+doc.text('page one', 20, 20);
+doc.addPage();
+doc.text('page two', 20, 20);
+const pdf = Buffer.from(doc.output('arraybuffer'));
+await page.route('https://stub.invalid/pdfjs-dist/build/pdf.worker.min.mjs', (route) =>
+  route.fulfill({ contentType: 'text/javascript', path: resolve(REPO, 'node_modules/pdfjs-dist/build/pdf.worker.min.mjs') }),
+);
+await page.route('https://stub.invalid/api/**', (route) => {
   const req = route.request();
   calls.push({ url: req.url(), headers: req.headers() });
-  // Ответ ОДИН на любой путь: если страница вдруг сходит не туда (за файлом библиотеки), запрос
+  if (req.url().endsWith('?mode=pdf')) return route.fulfill({ contentType: 'application/pdf', body: pdf });
+  // Ответ ОДИН на любой другой путь: если страница вдруг сходит не туда (за файлом библиотеки), запрос
   // всё равно будет записан — молчаливый висяк спрятал бы ровно то, что проверяется.
   return route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify(served),
   });
 });
 
-await page.goto('http://probe.local/');
+await page.goto('https://stub.invalid/');
 // ЖИВАЯ СЕССИЯ АДМИНКИ В ТОЙ ЖЕ ВКЛАДКЕ — обычное дело: свой человек открывает присланную
 // подрядчику ссылку у себя. Токен обязан остаться неиспользованным.
 await page.evaluate(() => localStorage.setItem('authToken', 'header.payload.signature'));
@@ -228,7 +239,11 @@ ck(
 
 head('2. pdf — сам документ, а не первая страница картинкой');
 facts = await mount('pdf');
-ck(facts.iframes.length === 1 && facts.iframes[0] === SIGNED_PDF, 'встроен подписанный адрес файла', facts.iframes.join(' | '));
+// The shared viewer renders each page through PDF.js, never by directing an iframe to the file.
+await page.waitForFunction(() => document.querySelectorAll('canvas').length === 2, null, {timeout: 5000}).catch(() => {});
+ck(facts.iframes.length === 0 && await page.locator('canvas').count() === 2 &&
+  calls.some(c => c.url.endsWith('/api/f/f7abc?mode=pdf')) &&
+  calls.every(c => !c.headers.authorization), 'две страницы PDF без iframe и авторизации', JSON.stringify(calls.map(c => c.url)));
 ck(
   !facts.images.includes(SIGNED_PREVIEW),
   'миниатюра ПЕРВОЙ СТРАНИЦЫ больше не рисуется рядом — иначе документ показан дважды',

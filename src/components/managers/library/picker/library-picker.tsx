@@ -99,6 +99,7 @@ export function LibraryPicker({
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const phone = useMediaQuery(PHONE_QUERY);
   const reviewing = !!review;
+  const [uploadPending, setUploadPending] = useState(false);
   const gridScroll = useRef(0);
   useLayoutEffect(() => {
     if (!scrollEl) return;
@@ -123,6 +124,19 @@ export function LibraryPicker({
         if (!next && busy) return;
         onOpenChange(next);
       }}
+      onEscapeKeyDown={(event) => {
+        const field = event.target;
+        if (
+          !reviewing &&
+          field instanceof HTMLInputElement &&
+          field.getAttribute('aria-label') === 'search' &&
+          field.value
+        ) {
+          event.preventDefault();
+          return;
+        }
+        modalProps.onEscapeKeyDown?.(event);
+      }}
       onConfirm={() => onDone?.()}
       closeOnConfirm={closeOnConfirm}
       title={title}
@@ -131,13 +145,14 @@ export function LibraryPicker({
       fullScreen={phone}
       hideActions={!onDone}
       confirmLabel={doneLabel}
-      confirmDisabled={doneDisabled || busy}
+      confirmDisabled={doneDisabled || busy || uploadPending}
+      confirmLoading={modalProps.confirmLoading || uploadPending}
       cancelDisabled={busy}
       footerHint={hint}
       footerActions={footerActions}
     >
       {review}
-      <div hidden={!!review} className='min-h-[60vh]'>
+      <div hidden={reviewing} inert={busy} className='min-h-[60vh]'>
         <LibraryBrowser
           key={browserKey}
           targetRatios={targetRatios}
@@ -150,7 +165,9 @@ export function LibraryPicker({
           selected={selected}
           onSelectionChange={busy ? () => undefined : onSelectionChange}
           onFilesPicked={onUpload}
-          pasteSelects={!review && pasteSelects}
+          pasteSelects={pasteSelects}
+          intakePaused={busy || reviewing}
+          onUploadPendingChange={setUploadPending}
           itemFilter={itemFilter}
           errors={errors}
           busyKeys={busyKeys}

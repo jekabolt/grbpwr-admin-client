@@ -35,7 +35,9 @@ export function DeleteBoardModal({
   return (
     <ConfirmationModal
       open={board !== null}
-      onOpenChange={onOpenChange}
+      onOpenChange={(next) => !busy && onOpenChange(next)}
+      cancelDisabled={busy}
+      confirmLoading={busy}
       title={`delete ${board?.name ?? ''}`}
       width='sm'
       lowercase
@@ -53,6 +55,7 @@ export function DeleteBoardModal({
         {total > 0 && (
           <Select
             name='delete-board-move-to'
+            disabled={busy}
             placeholder='board'
             value={moveTo ? String(moveTo) : undefined}
             items={others.map((b) => ({ value: String(b.id), label: b.name }))}

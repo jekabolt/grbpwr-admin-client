@@ -185,7 +185,7 @@ const CARET_CLEARANCE = 140;
 
 // Formatting stays together on the left. The microphone has its own slot at the right edge.
 const TOOL =
-  'relative flex h-8 min-w-0 max-w-9 flex-1 items-center justify-center [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:max-w-11';
+  'ui-menu-row relative flex h-8 min-w-0 max-w-9 flex-1 items-center justify-center [@media(pointer:coarse)]:h-[var(--menu-row,2.75rem)] [@media(pointer:coarse)]:min-w-[var(--menu-row,2.75rem)] [@media(pointer:coarse)]:max-w-11';
 const TOOL_ON =
   'after:absolute after:bottom-1 after:left-1/2 after:h-px after:w-3.5 after:-translate-x-1/2 after:bg-textColor';
 const KEEP_FOCUS = {
@@ -945,7 +945,7 @@ function TableCellMenu({
     { label: '− col', run: () => run(deleteColumn) },
   ];
   const cellCls =
-    'flex min-h-8 items-center justify-center border-hairline text-micro uppercase tracking-label hover:bg-pageBg [@media(pointer:coarse)]:min-h-11';
+    'ui-menu-row flex min-h-8 items-center justify-center border-hairline text-micro uppercase tracking-label hover:bg-pageBg [@media(pointer:coarse)]:min-h-11';
   return (
     <GenericPopover
       title='table'

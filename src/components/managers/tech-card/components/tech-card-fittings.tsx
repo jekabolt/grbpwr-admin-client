@@ -9,7 +9,7 @@ import { ROUTES } from 'constants/routes';
 import { isVideo } from 'lib/features/filterContentType';
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Button, Chip, ChipRow, Pill, Placeholder, SectionHeader, Text, Toolbar } from 'ui';
+import { Button, Chip, ChipRow, Pill, Placeholder, Section, Text } from 'ui';
 import {
   MediaViewer,
   mediaFullToViewerItem,
@@ -73,7 +73,7 @@ function FittingCard({ fitting }: { fitting: common_Fitting }) {
       </div>
 
       {/* z-10 lifts the photo buttons above the card-wide link overlay below. */}
-      <div className='relative z-10 flex flex-wrap gap-1'>
+      <div className='pointer-events-none relative z-10 flex flex-wrap gap-1'>
         {photos.length === 0 ? (
           // Never an empty card: an honest striped slot says "no photos were taken", which an
           // empty box would read as a loading bug.
@@ -89,7 +89,7 @@ function FittingCard({ fitting }: { fitting: common_Fitting }) {
                 aria-label={`view photo ${i + 1} of ${title}`}
                 onClick={() => viewer.openAt(i)}
                 style={{ ...THUMB }}
-                className='shrink-0 cursor-zoom-in overflow-hidden'
+                className='pointer-events-auto shrink-0 cursor-zoom-in overflow-hidden'
               >
                 {isVideo(url) ? (
                   <video src={url} muted className='size-full object-cover' />
@@ -144,44 +144,35 @@ export function TechCardFittings({ techCardId }: { techCardId: number }) {
     );
 
   return (
-    <div className='flex flex-col border border-borderColor bg-bgColor p-3'>
-      <SectionHeader
-        title='fittings on this style'
-        question='— each has a verdict, photos and change requests that may still be unresolved'
-        action={
-          <Button
-            asChild
-            variant='underline'
-            size='xs'
-            className='text-labelColor hover:text-textColor'
-          >
-            <Link to={`${ROUTES.addFitting}?techCardId=${techCardId}`}>+ add fitting</Link>
-          </Button>
-        }
-      />
-
+    <Section
+      title='fittings'
+      action={
+        <Button
+          asChild
+          variant='underline'
+          size='xs'
+          className='text-labelColor hover:text-textColor'
+        >
+          <Link to={`${ROUTES.addFitting}?techCardId=${techCardId}`}>+ fitting</Link>
+        </Button>
+      }
+    >
       {/* Keep the toggle visible while the unresolved filter is ACTIVE even at zero —
           resolving the last change request otherwise stranded the user on an empty
           filtered list with no visible way to clear ?fits=unresolved. */}
       {(unresolvedOnly || totalUnresolved > 0) && (
-        <Toolbar className='mb-1.5'>
-          <ChipRow>
-            <Chip
-              selected={!unresolvedOnly}
-              pressed={!unresolvedOnly}
-              onClick={() => setFilter(false)}
-            >
-              all
-            </Chip>
-            <Chip
-              selected={unresolvedOnly}
-              pressed={unresolvedOnly}
-              onClick={() => setFilter(true)}
-            >
-              unresolved {totalUnresolved}
-            </Chip>
-          </ChipRow>
-        </Toolbar>
+        <ChipRow>
+          <Chip
+            selected={!unresolvedOnly}
+            pressed={!unresolvedOnly}
+            onClick={() => setFilter(false)}
+          >
+            all
+          </Chip>
+          <Chip selected={unresolvedOnly} pressed={unresolvedOnly} onClick={() => setFilter(true)}>
+            unresolved {totalUnresolved}
+          </Chip>
+        </ChipRow>
       )}
 
       {isLoading ? (
@@ -190,9 +181,7 @@ export function TechCardFittings({ techCardId }: { techCardId: number }) {
         </Text>
       ) : !shown.length ? (
         <Text size='micro' variant='label'>
-          {unresolvedOnly
-            ? 'no fittings with unresolved changes'
-            : 'no fittings for this tech card yet'}
+          {unresolvedOnly ? 'no open changes' : 'no fittings yet'}
         </Text>
       ) : (
         <div className='grid grid-cols-1 gap-2.5 sm:grid-cols-2'>
@@ -201,6 +190,6 @@ export function TechCardFittings({ techCardId }: { techCardId: number }) {
           ))}
         </div>
       )}
-    </div>
+    </Section>
   );
 }

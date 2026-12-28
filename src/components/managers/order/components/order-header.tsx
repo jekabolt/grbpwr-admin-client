@@ -71,7 +71,7 @@ export function OrderHeader({
   const identity = [
     [buyer?.firstName, buyer?.lastName].filter(Boolean).join(' '),
     buyer?.email,
-    formatDateShort(order?.placed, true),
+    formatDateShort(order?.placed, true)?.replaceAll(' ', '\u00a0'),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -81,20 +81,23 @@ export function OrderHeader({
 
   return (
     <div className='print:hidden'>
-      <Toolbar>
+      <Toolbar className='flex-nowrap max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)_auto] max-md:gap-y-1'>
         <BackLink to={ROUTES.orders}>orders</BackLink>
-        <div className='min-w-0'>
+        <div className='min-w-0 flex-1 max-md:contents'>
           <Text variant='uppercase' tracking='label' className='font-bold'>
             order #{order?.id ?? <EmptyCell />}
           </Text>
           {identity && (
-            <Text size='micro' variant='label' className='truncate'>
+            <Text
+              size='micro'
+              variant='label'
+              className='wrap-anywhere max-md:col-span-full max-md:row-start-2'
+            >
               {identity}
             </Text>
           )}
         </div>
-        <ToolbarSpacer />
-        <Button asChild variant='secondary' size='sm'>
+        <Button asChild variant='secondary' size='sm' className='ui-menu-row'>
           <Link to={order?.uuid ? `${ROUTES.orders}/${order.uuid}/invoice` : ROUTES.orders}>
             invoice
           </Link>
@@ -112,21 +115,23 @@ export function OrderHeader({
           <CopyToClipboard text={order?.uuid || ''} cutText />
         </span>
         <ToolbarSpacer />
-        {canEditOrder && showCancel && (
-          <Button variant='secondary' size='sm' onClick={() => setConfirming('cancel')}>
-            cancel order
-          </Button>
-        )}
-        {canEditOrder && showRefund && (
-          <Button variant={showDeliver ? 'secondary' : 'main'} size='sm' onClick={onRefund}>
-            {refundLabel}
-          </Button>
-        )}
-        {canEditOrder && showDeliver && (
-          <Button variant='main' size='sm' onClick={() => setConfirming('deliver')}>
-            mark delivered
-          </Button>
-        )}
+        <div className='flex flex-wrap gap-1 empty:hidden max-md:basis-full max-md:[&>button]:flex-1'>
+          {canEditOrder && showCancel && (
+            <Button variant='secondary' size='sm' onClick={() => setConfirming('cancel')}>
+              cancel order
+            </Button>
+          )}
+          {canEditOrder && showRefund && (
+            <Button variant={showDeliver ? 'secondary' : 'main'} size='sm' onClick={onRefund}>
+              {refundLabel}
+            </Button>
+          )}
+          {canEditOrder && showDeliver && (
+            <Button variant='main' size='sm' onClick={() => setConfirming('deliver')}>
+              mark delivered
+            </Button>
+          )}
+        </div>
       </Toolbar>
 
       <ConfirmationModal

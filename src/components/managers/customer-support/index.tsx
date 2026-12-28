@@ -1,6 +1,6 @@
 import { common_SupportTicket } from 'api/proto-http/admin';
 import { useEffect, useState } from 'react';
-import { Button, Text } from 'ui';
+import { Toolbar, Button, Text } from 'ui';
 import { TicketDetail } from './components/ticket-detail';
 import { TicketsTable } from './components/tickets-table';
 import { TicketFilters, useInfiniteTickets } from './components/utils';
@@ -38,11 +38,11 @@ export function CustomerPage() {
 
   return (
     <div className='flex flex-col w-full gap-4 pb-16'>
-      <div className='flex items-center justify-between'>
+      <Toolbar layout='page'>
         <Text variant='uppercase' size='large'>
           Support Tickets {totalCount > 0 && `(${totalCount})`}
         </Text>
-      </div>
+      </Toolbar>
 
       {selectedTicket ? (
         <TicketDetail ticket={selectedTicket} onClose={handleCloseDetail} />

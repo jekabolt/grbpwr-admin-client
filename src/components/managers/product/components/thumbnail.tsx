@@ -91,7 +91,7 @@ export function Thumbnail({ product, control, variant = 'primary', editMode }: P
         onSaveMedia={handleThumbnail}
         onClear={handleDelete}
       />
-      <Text className='leading-none lg:whitespace-nowrap'>{config.label}</Text>
+      <Text className='leading-tight max-sm:text-micro max-sm:uppercase'>{config.label}</Text>
     </div>
   );
 }

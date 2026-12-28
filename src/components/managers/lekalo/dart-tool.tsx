@@ -1,3 +1,4 @@
+import { canvasPanelFooterClass } from './canvas-bottom-panel';
 import { ToolHelp } from './finish-tool-picker';
 import { useEffect, useRef, useState, type PointerEvent, type ChangeEvent, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { GenericPopover, Select, Button, CheckIcon, Close, DotsHorizontalIcon, InfoCircledIcon, Input, Text, TrashIcon } from 'ui';
@@ -89,7 +90,7 @@ export function DartMenu({ mode, style, width, profile, onMode, onStyle, onWidth
         <div key={kind}>
           <div className='grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1'>
             <Button type='button' size='xs' variant={mode === kind ? 'main' : 'secondary'}
-              className='min-h-8 normal-case! text-left!' aria-label={label} aria-keyshortcuts={key} onClick={() => onMode(kind)}>
+              className='min-h-8 text-left!' aria-label={label} aria-keyshortcuts={key} onClick={() => onMode(kind)}>
               <span className='flex items-center gap-2 whitespace-nowrap'><DartIcon kind={kind} />{label}</span>
             </Button>
             <ToolHelp label={label} shortcut={key} expanded={help === kind} onToggle={() => setHelp(help === kind ? undefined : kind)} />
@@ -106,7 +107,7 @@ export function DartMenu({ mode, style, width, profile, onMode, onStyle, onWidth
         <Text component='p' size='micro'>Dart</Text>
         {([['take-in', 'Take in (fixed outline)'], ['keep-edge', 'Keep edge size (spread)']] as const).map(([value, label]) => (
           <Button key={value} type='button' size='xs' variant={style === value ? 'main' : 'secondary'}
-            aria-pressed={style === value} onClick={() => onStyle(value)} className='min-h-7 w-full normal-case! text-left!'>
+            aria-pressed={style === value} onClick={() => onStyle(value)} className='min-h-7 w-full text-left!'>
             <span className='flex items-center gap-2'>
               <DartStyleIcon style={value} /><span className='grow'>{label}</span>
               {style === value && <CheckIcon width={14} height={14} aria-hidden />}
@@ -754,13 +755,11 @@ export function useDartTool(
             rotating.destination === undefined ? 'Click an edge or another dart on this piece.' : 'Set the transfer and review the outline.'}
         </p>}
     </div>
-    <footer className='flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-3 py-2'>
+    <footer className={canvasPanelFooterClass}>
       <Button type='button' size='xs' variant='underline' className={dartActionClass} onClick={cancelRotation}>Back to dart</Button>
-      <div className='flex flex-wrap items-center gap-2'>
-        {rotating.destination !== undefined && <Button type='button' size='xs' variant='secondary' className={dartActionClass}
-          onClick={() => updateRotation({ fixed: rotating.fixed === 'before' ? 'after' : 'before' })}>Flip fixed side</Button>}
-        <Button type='submit' size='xs' variant='main' className={dartActionClass} disabled={!rotationPreview}>Apply rotation</Button>
-      </div>
+      {rotating.destination !== undefined && <Button type='button' size='xs' variant='secondary' className={dartActionClass}
+        onClick={() => updateRotation({ fixed: rotating.fixed === 'before' ? 'after' : 'before' })}>Flip fixed side</Button>}
+      <Button type='submit' size='xs' variant='main' className={dartActionClass} disabled={!rotationPreview}>Apply rotation</Button>
     </footer>
   </form> : selected && !start ? <DartFields key={selected.dart.id}
     selected={selected} pieceLabel={pieceLabel} error={error} errorArea={errorArea} notice={rotationNotice}
@@ -868,8 +867,8 @@ function unequalDartLegs(item: ProjectedDart) {
   return Math.abs(distance(item.left[0]!, tip) - distance(item.right[0]!, tip)) > 0.1;
 }
 
-const dartPanelClass = '@container/dart pointer-events-auto w-[min(calc(100%-1rem),42rem)] min-w-0 overflow-y-auto overscroll-contain border border-borderColor bg-bgColor text-micro';
-const dartActionClass = 'min-h-8 whitespace-nowrap normal-case!';
+const dartPanelClass = 'cad-bottom-panel @container/dart pointer-events-auto w-[min(calc(100%-1rem),42rem)] min-w-0 overflow-y-auto overscroll-contain border border-borderColor bg-bgColor text-micro';
+const dartActionClass = 'min-h-8 whitespace-nowrap';
 const dartInputClass = 'h-8 min-w-0 tabular-nums';
 
 function DartPanelHeader({ title, pieceLabel, kind, closeLabel, onClose, actions, folded }: {
@@ -893,7 +892,7 @@ function DartPanelHeader({ title, pieceLabel, kind, closeLabel, onClose, actions
       <div className='flex shrink-0 items-center gap-1.5'>
         {folded && <span className='text-labelColor' role='status'>Folded preview</span>}
         {actions}
-        <Close type='button' size='sm' title={closeLabel} aria-label={closeLabel} onClick={onClose} />
+        <Close type='button' className='cad-panel-close' title={closeLabel} aria-label={closeLabel} onClick={onClose} />
       </div>
     </header>
   );
@@ -964,7 +963,7 @@ function DartFields({
             <DotsHorizontalIcon width={16} height={16} />
           </Button>}>
           <Button type='button' size='xs' variant='default'
-            className='flex min-h-8 items-center gap-2 px-2 normal-case! hover:bg-pageBg'
+            className='flex min-h-8 items-center gap-2 px-2 hover:bg-pageBg'
             onClick={() => { setMoreOpen(false); onRemove(); }}>
             <TrashIcon width={14} height={14} aria-hidden />{removeLabel}
           </Button>
@@ -973,7 +972,7 @@ function DartFields({
         className='grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-x-4 gap-y-2 px-3 py-2.5'>
         {!fixedMouth ? <div className='grid min-w-0 content-start gap-1'>
           <label htmlFor='width' className='text-control text-labelColor'>Width</label>
-          <div className='flex h-8 min-w-0 items-center border border-borderColor bg-bgColor focus-within:border-textColor'>
+          <div className='flex min-h-[var(--panel-field)] min-w-0 items-center border border-borderColor bg-bgColor focus-within:border-textColor'>
             <Input name='width' aria-label='Width (mm)' type='number' min={2} step='any' required
               disabled={closed} aria-invalid={Boolean(error && errorArea === 'width') || undefined}
               aria-describedby={error && errorArea === 'width' ? 'dart-width-error' : undefined}
@@ -987,11 +986,11 @@ function DartFields({
           </div>
         </div> : <dl className='grid content-start gap-1 tabular-nums'>
           <dt className='text-control text-labelColor'>Width</dt>
-          <dd className='flex h-8 items-center text-control font-semibold'>{committedWidth} mm</dd>
+          <dd className='flex min-h-[var(--panel-field)] items-center text-control font-semibold'>{committedWidth} mm</dd>
         </dl>}
         {measurements.map(({ label, value }) => <dl key={label} className='grid content-start gap-1 tabular-nums'>
           <dt className='text-control text-labelColor'>{label}</dt>
-          <dd className='flex h-8 items-center text-control font-semibold'>{fmt(value)} mm</dd>
+          <dd className='flex min-h-[var(--panel-field)] items-center text-control font-semibold'>{fmt(value)} mm</dd>
         </dl>)}
         {error && (!errorArea || errorArea === 'width') && <DartIssue id={errorArea === 'width' ? 'dart-width-error' : undefined}
           className='col-span-full' message={error} />}

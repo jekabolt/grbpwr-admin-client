@@ -1,3 +1,4 @@
+import { CardValue } from '../card-value';
 import { useQueryClient } from '@tanstack/react-query';
 import { adminService } from 'api/api';
 import type { common_AdminColorwayRef } from 'api/proto-http/admin';
@@ -185,7 +186,7 @@ const ORPHAN_WORDS = 'a row of its recipe names no live BOM line';
  * ⚠ СИРОТА В ПЕРЕЧИТАННОМ РЕЦЕПТЕ — ЗАПИСИ НЕТ (sweep S1, High; решение D-48). Непустую строку,
  * которую нечем адресовать, полная замена удалила бы молча (`recipeForColourway`, `orphans`). Шаг
  * рецепта не делается вовсе, ни одного `UpdateColorwayRecipe`: колорвей создан, рецепт цел, а под
- * рядом стоит «recipe not written — resolve the orphan row in COLORWAYS ›» — там сироту видно, и там
+ * рядом стоит «recipe not written — fix BOM link ›» — там сироту видно, и там
  * человек решает, куда её деть. Потом «write the colours ›» доделывает шаг рецепта (раунд 4): это
  * `writeColours` — ТОТ ЖЕ шаг, что у `confirm ▸`, с теми же цветами, а не второй писатель.
  *
@@ -336,16 +337,13 @@ function SavedColourway({
             </Text>
           )}
         </span>
-        <span className='flex min-w-0 items-center gap-2' data-cw-colour={id}>
+        <div
+          className='flex min-w-0 flex-[1_1_7rem] items-center gap-2 text-micro'
+          data-cw-colour={id}
+        >
           <Swatch hex={hex || undefined} title={colourWords || undefined} />
-          <Text
-            size='micro'
-            component='span'
-            className={cn('uppercase', archived && 'text-labelColor')}
-          >
-            {colourWords || <EmptyCell />}
-          </Text>
-        </span>
+          {colourWords ? <CardValue label='Pantone' value={colourWords} /> : <EmptyCell />}
+        </div>
         <Button
           type='button'
           variant='underline'
@@ -381,10 +379,10 @@ function SavedColourway({
                   variant='underline'
                   size='xs'
                   data-cw-orphan-open={id}
-                  title='a row of this recipe names no live BOM line — open this colourway on the COLORWAYS tab'
+                  title='Missing BOM line. Check this recipe in Colourways.'
                   onClick={() => onOpen(id)}
                 >
-                  resolve the orphan row in COLORWAYS ›
+                  fix BOM link ›
                 </Button>
                 {colourDoor && (
                   <>
@@ -398,7 +396,7 @@ function SavedColourway({
                       data-cw-orphan-retry={id}
                       disabled={colourDoor.locked}
                       loading={colourDoor.writing}
-                      title='read the card again and write the slot colours — nothing is written while an orphan row is still there'
+                      title='reload and apply colours once all recipe lines are linked'
                       onClick={colourDoor.run}
                     >
                       write the colours ›
@@ -442,7 +440,8 @@ function SavedColourway({
                   <Text
                     size='micro'
                     component='span'
-                    className={cn('uppercase', archived && 'text-labelColor')}
+                    className={cn('min-w-0 truncate normal-case', archived && 'text-labelColor')}
+                    title={r.pantone}
                   >
                     {r.pantone}
                   </Text>
@@ -721,7 +720,6 @@ export function ColourwayProposals({
   return (
     <Section
       title='colourways'
-      question='— what colours it comes in'
       /* ШОВ БЛОКА — ТОТ ЖЕ ТОКЕН, ЧТО У СОСЕДЕЙ ШАГА MOODBOARD (r3 п.3-токен): `Section` разводит
          своих прямых детей штатными 10px, шаг набран швом в 20px, и число берётся у `GROUP_SEAM`,
          а не пишется здесь второй раз. */
@@ -782,7 +780,12 @@ export function ColourwayProposals({
                       ) : (
                         <Swatch hex={hex} title={p.pantone || undefined} />
                       )}
-                      <Text size='micro' component='span' className='uppercase'>
+                      <Text
+                        size='micro'
+                        component='span'
+                        className='min-w-0 truncate'
+                        title={p.pantone}
+                      >
                         {p.pantone || <EmptyCell />}
                       </Text>
                     </span>
@@ -1001,7 +1004,7 @@ export function ColourwayProposals({
             )}
           >
             <Text size='micro' variant='label' component='span' className='min-w-0 normal-case'>
-              a colourway of this style — its own name and its pantone
+              name & Pantone
             </Text>
             <span className='ml-auto'>
               <ColourwayCreatePopover

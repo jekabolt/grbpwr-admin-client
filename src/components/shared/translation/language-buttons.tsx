@@ -16,7 +16,7 @@ export function LanguageButtons({
   showRedBorderForUnfilled = false,
 }: Props) {
   return (
-    <ChipRow>
+    <ChipRow className='ui-command-strip @container justify-center'>
       {LANGUAGES.map((language) => {
         const isFilled = isLanguageFilled(language.id);
         const isSelected = language.id === selectedLanguageId;
@@ -26,10 +26,10 @@ export function LanguageButtons({
             selected={isSelected}
             pressed={isSelected}
             tone={showRedBorderForUnfilled && !isFilled && !isSelected ? 'error' : 'default'}
-            className='min-h-8 w-11 px-1'
+            className='min-h-8 flex-1 justify-center gap-0.5 px-0.5 text-center'
             onClick={() => onLanguageChange(language.id)}
           >
-            {isFilled && <CheckIcon aria-hidden className='size-3 shrink-0' />}
+            {isFilled && <CheckIcon aria-hidden className='size-2.5 shrink-0' />}
             {language.code.toUpperCase()}
           </Chip>
         );

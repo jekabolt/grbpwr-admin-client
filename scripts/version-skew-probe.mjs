@@ -445,9 +445,9 @@ if (!chromium) {
     await textOf('[data-skew-quote]'),
   );
   const whole = await textOf('[data-version-skew]');
-  ck(whole.includes('different versions'), 'баннер называет причину: разные версии');
-  ck(whole.includes('NOT saved'), 'баннер говорит, что карточка НЕ сохранена');
-  ck(whole.includes('nothing was lost'), 'баннер говорит, что ничего не потеряно');
+  ck(whole.includes('The server cannot read some fields') && whole.includes('Retry after the server update'), 'баннер называет причину: разные версии');
+  ck(whole.includes('Card not saved'), 'баннер говорит, что карточка НЕ сохранена');
+  ck(whole.includes('Keep this tab open'), 'баннер просит оставить вкладку открытой для повтора');
 
   await browser.close();
 }

@@ -80,7 +80,7 @@ const CALENDAR_VIEW = 'calendar';
 type RailView = '' | typeof CLOSED_VIEW | typeof CALENDAR_VIEW;
 // Boards block (owner 18.12, mockup CwfwsBQ98E5B7c8xRUh31T «boards block» A): no frame, one size
 // and case, the current board filled ink.
-const RAIL_ROW = 'min-h-8 px-2 [@media(pointer:coarse)]:min-h-11';
+const RAIL_ROW = 'ui-menu-row min-h-8 px-2 [@media(pointer:coarse)]:min-h-11';
 const RAIL_ROW_ON = 'bg-textColor !text-bgColor [&_*]:!text-bgColor [&_span]:font-normal';
 const SHEET_ROW_ON = 'bg-textColor text-bgColor [&_*]:!text-bgColor';
 /** The phone select's last line opens the new-board field instead of choosing a board. */
@@ -609,11 +609,68 @@ export function Tasks() {
     );
   }
 
+  const editingHeader =
+    !phoneScreen &&
+    ((renamingBoard && onBoard && activeEntry && (renameInHead || !railShown)) ||
+      (addingBoard && !railShown));
+  const taskCount = myWork
+    ? myCount
+    : onBoard && activeEntry
+      ? counts.get(activeBoard) ?? 0
+      : undefined;
+  const countLabel = taskCount !== undefined && countsData && (
+    <span className='whitespace-nowrap tabular-nums'>
+      {taskCount} {taskCount === 1 ? 'task' : 'tasks'}
+    </span>
+  );
+  const headerTitle = editingHeader ? (
+    <BoardNameField
+      key={addingBoard ? 'new' : `rename-${activeBoard}`}
+      name='task-board-name-header'
+      initial={addingBoard ? '' : activeName}
+      initialTicker={addingBoard ? '' : activeEntry?.ticker ?? ''}
+      takenTickers={takenTickers}
+      busy={addBoard.isPending || renameBoard.isPending}
+      onSubmit={addingBoard ? submitNewBoard : submitRename}
+      onCancel={stopEditingBoard}
+      withKey={addingBoard}
+      aside={
+        renamingBoard && (
+          <>
+            <Text size='micro' variant='label' component='span'>
+              {countLabel}
+            </Text>
+            {deleteBoardButton(false)}
+          </>
+        )
+      }
+      className='w-96 min-w-0 max-w-full'
+    />
+  ) : onBoard && activeEntry && writable ? (
+    <Text component='h3' aria-label={activeName} className='min-w-0 font-bold'>
+      <Button
+        type='button'
+        variant='default'
+        aria-label='rename board'
+        title={activeName}
+        onClick={() => startRenaming(true)}
+        className='ui-hit max-w-full cursor-text whitespace-normal text-left font-bold [overflow-wrap:anywhere] hover:underline'
+      >
+        {activeName}
+      </Button>
+    </Text>
+  ) : myWork ? (
+    MY_WORK_LABEL
+  ) : (
+    railView || activeName || 'tasks'
+  );
+
   return (
     <div className='flex w-full flex-col gap-gutter pb-24 sm:pb-10'>
       <SectionHeader
-        className='mb-0 max-sm:hidden [&_h3]:normal-case [&_h3]:tracking-normal'
-        title='tasks'
+        className='mb-0 flex-nowrap items-center max-sm:hidden [&_h3]:normal-case [&_h3]:tracking-normal [&>div:last-child]:shrink-0'
+        title={headerTitle}
+        question={!editingHeader && countLabel}
         action={
           writable && (
             <Button
@@ -630,7 +687,7 @@ export function Tasks() {
 
       <SideRailLayout
         rail={
-          <SideRail className='hidden border-0 px-0 py-2 lg:block' width={170}>
+          <SideRail className='hidden min-w-0 border-0 px-0 py-2 lg:block' width={170}>
             {!!me && (
               <SideRailItem
                 label={MY_WORK_LABEL}
@@ -650,7 +707,7 @@ export function Tasks() {
                   variant='default'
                   aria-label='new board'
                   onClick={startAdding}
-                  className='flex size-8 items-center justify-center text-labelColor [@media(pointer:coarse)]:size-11 hover:text-textColor'
+                  className='ui-menu-row flex size-8 items-center justify-center text-labelColor [@media(pointer:coarse)]:size-[var(--menu-row,2.75rem)] hover:text-textColor'
                 >
                   <Glyph name='plus' className='size-3.5' />
                 </Button>
@@ -699,7 +756,7 @@ export function Tasks() {
                     }
                   >
                     <SideRailItem
-                      label={board.name}
+                      label={<span title={board.name}>{board.name}</span>}
                       count={counts.get(board.id) ?? 0}
                       selected={onBoard && board.id === activeBoard}
                       onClick={() => setActiveBoard(board.id)}
@@ -725,39 +782,39 @@ export function Tasks() {
         }
       >
         <div className='flex min-w-0 flex-col gap-2 sm:gap-3'>
-          <Section
-            title='tasks'
-            className='sm:hidden'
-            action={
-              !closedView && (
-                <>
-                  {!!me && !myWork && (
-                    <Button
-                      variant='underline'
-                      size='xs'
-                      aria-pressed={filters.mine}
-                      onClick={() =>
-                        setFilters((current) => setFilter(current, { mine: !current.mine }))
-                      }
-                      className='min-h-9 px-1 aria-pressed:bg-textColor aria-pressed:text-bgColor aria-pressed:no-underline'
-                    >
-                      my tasks
-                    </Button>
-                  )}
+          <Toolbar layout='page' className='sm:hidden'>
+            <Text size='large' variant='uppercase'>
+              tasks
+            </Text>
+            {!closedView && (
+              <div className='flex items-center gap-1'>
+                {!!me && !myWork && (
                   <Button
                     variant='underline'
                     size='xs'
-                    onClick={() => setFiltersOpen((open) => !open)}
-                    aria-expanded={filtersOpen}
-                    aria-controls='task-phone-filters'
-                    className='min-h-9'
+                    aria-pressed={filters.mine}
+                    onClick={() =>
+                      setFilters((current) => setFilter(current, { mine: !current.mine }))
+                    }
+                    className='ui-menu-row min-h-9 px-1 aria-pressed:bg-textColor aria-pressed:text-bgColor aria-pressed:no-underline'
                   >
-                    {phoneFilterCount > 0 ? `filters ${phoneFilterCount}` : 'filters'}
+                    my tasks
                   </Button>
-                </>
-              )
-            }
-          >
+                )}
+                <Button
+                  variant='underline'
+                  size='xs'
+                  onClick={() => setFiltersOpen((open) => !open)}
+                  aria-expanded={filtersOpen}
+                  aria-controls='task-phone-filters'
+                  className='ui-menu-row min-h-9'
+                >
+                  {phoneFilterCount > 0 ? `filters ${phoneFilterCount}` : 'filters'}
+                </Button>
+              </div>
+            )}
+          </Toolbar>
+          <Section className='sm:hidden p-2'>
             {phoneScreen && (addingBoard || renamingBoard) ? (
               <div className='flex flex-col gap-2'>
                 <BoardNameField
@@ -789,7 +846,7 @@ export function Tasks() {
                         variant='default'
                         aria-label='new board'
                         onClick={() => pickPhoneBoard(ADD_BOARD)}
-                        className='flex size-11 items-center justify-center text-labelColor'
+                        className='ui-menu-row flex size-8 items-center justify-center text-labelColor [@media(pointer:coarse)]:size-[var(--menu-row,2.75rem)]'
                       >
                         <Glyph name='plus' className='size-4' />
                       </Button>
@@ -799,7 +856,7 @@ export function Tasks() {
                     <Button
                       type='button'
                       aria-label='board'
-                      className='flex min-h-11 w-full min-w-0 items-center justify-between gap-2 border border-borderColor bg-bgColor px-2 text-left uppercase tracking-label'
+                      className='ui-menu-row flex min-h-11 w-full min-w-0 items-center justify-between gap-2 border border-borderColor bg-bgColor px-2 text-left uppercase tracking-label'
                     >
                       <span className='min-w-0 truncate'>{phoneBoardLabel}</span>
                       <span aria-hidden className='shrink-0 rotate-180 text-textColor'>
@@ -876,7 +933,7 @@ export function Tasks() {
                     variant='default'
                     aria-label='rename board'
                     onClick={() => startRenaming(true)}
-                    className='flex min-h-11 w-11 shrink-0 items-center justify-center text-labelColor'
+                    className='ui-menu-row flex min-h-11 w-9 shrink-0 items-center justify-center text-labelColor'
                   >
                     <Glyph name='pen' className='size-4' />
                   </Button>
@@ -905,7 +962,7 @@ export function Tasks() {
 
           {/* Между sm и lg рельса нет: доски остаются строкой чипов из v1. */}
           <div className='hidden sm:block lg:hidden'>
-            <ChipRow className='gap-1.5 overflow-x-auto flex-nowrap'>
+            <ChipRow scroll className='gap-1.5'>
               {!!me && (
                 <Chip selected={myWork} pressed={myWork} onClick={openMyWork} className={TAP}>
                   {MY_WORK_LABEL} {myCount}
@@ -917,9 +974,10 @@ export function Tasks() {
                   selected={onBoard && board.id === activeBoard}
                   pressed={onBoard && board.id === activeBoard}
                   onClick={() => setActiveBoard(board.id)}
-                  className={TAP}
+                  className={cn(TAP, 'max-w-full')}
+                  title={board.name}
                 >
-                  {board.name} {counts.get(board.id) ?? 0}
+                  <span className='truncate'>{board.name}</span> {counts.get(board.id) ?? 0}
                 </Chip>
               ))}
               {writable && !addingBoard && (
@@ -945,66 +1003,6 @@ export function Tasks() {
               </Chip>
             </ChipRow>
           </div>
-          {myWork && (
-            <div className='hidden items-center gap-3.5 sm:flex'>
-              <Text component='h2' className='font-bold'>
-                {MY_WORK_LABEL}
-              </Text>
-              <Text size='micro' variant='label' component='span'>
-                {myCount} tasks
-              </Text>
-            </div>
-          )}
-          {!!activeEntry && onBoard && (
-            <div className='group hidden items-center gap-3.5 sm:flex'>
-              {((renamingBoard && (renameInHead || !railShown)) || (addingBoard && !railShown)) &&
-              !phoneScreen ? (
-                <BoardNameField
-                  key={addingBoard ? 'new' : `rename-${activeBoard}`}
-                  name='task-board-name-header'
-                  initial={addingBoard ? '' : activeName}
-                  initialTicker={addingBoard ? '' : activeEntry?.ticker ?? ''}
-                  takenTickers={takenTickers}
-                  busy={addBoard.isPending || renameBoard.isPending}
-                  onSubmit={addingBoard ? submitNewBoard : submitRename}
-                  onCancel={stopEditingBoard}
-                  withKey={addingBoard}
-                  aside={
-                    renamingBoard && (
-                      <>
-                        <Text size='micro' variant='label' component='span'>
-                          {counts.get(activeBoard) ?? 0} tasks
-                        </Text>
-                        {deleteBoardButton(false)}
-                      </>
-                    )
-                  }
-                  className='w-96 min-w-0 max-w-full'
-                />
-              ) : (
-                <Text component='h2' className='min-w-0 font-bold [overflow-wrap:anywhere]'>
-                  {writable ? (
-                    <Button
-                      type='button'
-                      variant='default'
-                      aria-label='rename board'
-                      onClick={() => startRenaming(true)}
-                      className='ui-hit max-w-full cursor-text whitespace-normal [overflow-wrap:anywhere] border-b border-dashed border-transparent font-bold hover:border-labelColor'
-                    >
-                      {activeName}
-                    </Button>
-                  ) : (
-                    activeName
-                  )}
-                </Text>
-              )}
-              {!(renamingBoard && renameInHead) && (
-                <Text size='micro' variant='label' component='span'>
-                  {counts.get(activeBoard) ?? 0} tasks
-                </Text>
-              )}
-            </div>
-          )}
           {!closedView && (
             <Toolbar className='hidden sm:flex'>
               <FiltersBar
@@ -1135,7 +1133,7 @@ export function Tasks() {
           <Button
             variant='main'
             size='lg'
-            className='min-h-12 w-full uppercase tracking-label'
+            className='min-h-11 w-full uppercase tracking-label'
             onClick={() => setCreating('TASK_STATUS_TODO')}
           >
             + new task

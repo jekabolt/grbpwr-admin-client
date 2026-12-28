@@ -50,7 +50,7 @@ export function SamplePicker({
   disabled?: boolean;
 }) {
   const { dictionary } = useDictionary();
-  const { data, isLoading } = useSamples(techCardId);
+  const { data, isLoading, isError, refetch } = useSamples(techCardId);
   const [open, setOpen] = useState(false);
   const samples = data?.samples ?? [];
   const picked = samples.find((s) => s.id === value);
@@ -61,11 +61,13 @@ export function SamplePicker({
       ? String(findInDictionary(dictionary, s.sample.sizeId, 'size') || s.sample.sizeId)
       : undefined;
 
-  const triggerLabel = isLoading
-    ? 'loading…'
-    : picked
-      ? sampleLabel(picked, sizeNameFor(picked))
-      : '— no sample —';
+  const triggerLabel = isError
+    ? 'samples unavailable'
+    : isLoading
+      ? 'loading…'
+      : picked
+        ? sampleLabel(picked, sizeNameFor(picked))
+        : '— no sample —';
 
   const pick = (id: number) => {
     onChange(id);
@@ -86,7 +88,7 @@ export function SamplePicker({
       // Pinned width: inside a floating popper an unconstrained panel resolves to a
       // viewport-driven box instead of a compact card, and the mini-card grid below stops
       // reading as a grid. 240px is exactly two 96px tiles wide.
-      className='w-60 max-w-[calc(100vw-1.5rem)]'
+      className='tech-card-popover w-60 max-w-[calc(100vw-1.5rem)]'
       openElement={
         <span
           className={`flex min-h-5.5 w-full items-center gap-2 border border-borderColor bg-bgColor px-2 py-1 text-left ${
@@ -114,7 +116,11 @@ export function SamplePicker({
             — no sample —
           </Text>
         </Button>
-        {samples.length === 0 ? (
+        {isError ? (
+          <Button variant='underline' size='xs' onClick={() => void refetch()}>
+            retry samples
+          </Button>
+        ) : samples.length === 0 ? (
           <Text size='micro' variant='label' className='py-1'>
             {isLoading ? 'loading…' : 'no samples on this card yet'}
           </Text>

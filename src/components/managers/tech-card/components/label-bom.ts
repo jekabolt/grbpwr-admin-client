@@ -222,12 +222,23 @@ export function removeLabelUndoable(
   removeLabelWithLine(getValues, setValue, labelKey);
 
   const labelsAfter = (getValues('garmentLabels') ?? []) as FormGarmentLabel[];
-  const linesAfter = (getValues('bomItems') ?? []) as BomItems;
-  const refsAfter = stepRefs(getValues('operations'));
-
   const labelIndex = labelsBefore.findIndex(
     (row) => sameKey(row.key, labelKey) && !labelsAfter.some((r) => sameKey(r.key, row.key)),
   );
+  return {
+    label: labelIndex >= 0 ? { row: labelsBefore[labelIndex], index: labelIndex } : undefined,
+    ...removedLineAndSteps(getValues, linesBefore, refsBefore),
+  };
+}
+
+function removedLineAndSteps(
+  getValues: UseFormGetValues<TechCardFormData>,
+  linesBefore: BomItems,
+  refsBefore: Map<string, StepRefs>,
+) {
+  const linesAfter = (getValues('bomItems') ?? []) as BomItems;
+  const refsAfter = stepRefs(getValues('operations'));
+
   const lineIndex = linesBefore.findIndex(
     (row) => !linesAfter.some((candidate) => sameLine(candidate, row)),
   );
@@ -240,7 +251,6 @@ export function removeLabelUndoable(
     if (labelKeys.length || bomLineKeys.length) steps.push({ historyKey, labelKeys, bomLineKeys });
   });
   return {
-    label: labelIndex >= 0 ? { row: labelsBefore[labelIndex], index: labelIndex } : undefined,
     line: lineIndex >= 0 ? { row: linesBefore[lineIndex], index: lineIndex } : undefined,
     steps,
   };
@@ -265,7 +275,7 @@ export function undoLabelRemoval(
   setValue: UseFormSetValue<TechCardFormData>,
   removal: LabelRemoval,
 ): void {
-  const { label, line } = removal;
+  const { label } = removal;
   // The same label was added again meanwhile: the steps take its keys, the old line stays out.
   const lineKeyMap = new Map<string, string>();
   const labels = (getValues('garmentLabels') ?? []) as FormGarmentLabel[];
@@ -280,6 +290,16 @@ export function undoLabelRemoval(
       shouldDirty: true,
     });
   }
+  restoreLineAndSteps(getValues, setValue, removal, lineKeyMap);
+}
+
+function restoreLineAndSteps(
+  getValues: UseFormGetValues<TechCardFormData>,
+  setValue: UseFormSetValue<TechCardFormData>,
+  removal: Pick<LabelRemoval, 'line' | 'steps'>,
+  lineKeyMap: Map<string, string>,
+) {
+  const { line } = removal;
   const lineTaken = !!line?.row.lineKey && lineKeyMap.has(line.row.lineKey.trim());
   if (line && !lineTaken) {
     const lines = (getValues('bomItems') ?? []) as BomItems;
@@ -481,6 +501,51 @@ export function removePackagingItemWithLine(
 ): void {
   dropPackagingRowLine(getValues, setValue, index);
   removePackagingItem(getValues, setValue, key, index);
+}
+
+export function removePackagingItemUndoable(
+  getValues: UseFormGetValues<TechCardFormData>,
+  setValue: UseFormSetValue<TechCardFormData>,
+  index: number,
+) {
+  const { packaging, bomItems } = packagingFacts(getValues);
+  const row = packaging[index];
+  if (!row) return;
+  const materialId = wireInt(row.materialId);
+  const auxId = wireInt(row.auxTechCardId);
+  const samePick = (item: FormPackagingItem) =>
+    sameKey(item.key, row.key) &&
+    ((materialId > 0 && wireInt(item.materialId) === materialId) ||
+      (auxId > 0 && wireInt(item.auxTechCardId) === auxId));
+  const count = packaging.filter(samePick).length;
+  const before = stepRefs(getValues('operations'));
+  removePackagingItemWithLine(getValues, setValue, row.key ?? '', index);
+  const removed = removedLineAndSteps(getValues, bomItems, before);
+
+  return () => {
+    const current = packagingFacts(getValues);
+    // A material picked again has its own live line. Keep that line and any edits to it.
+    const replacement = current.bomItems.find(
+      (line) =>
+        materialId > 0 &&
+        line.section === PACKAGING_BOM_SECTION &&
+        wireInt(line.materialId) === materialId &&
+        line.lineKey?.trim(),
+    );
+    const keys = new Map<string, string>();
+    const oldKey = removed.line?.row.lineKey?.trim() || row.bomLineKey?.trim();
+    if (oldKey && replacement?.lineKey) keys.set(oldKey, replacement.lineKey);
+    restoreLineAndSteps(getValues, setValue, removed, keys);
+    // A kind may occur multiple times. Only a re-added pick replaces the removed one.
+    if (count && current.packaging.filter(samePick).length >= count) return;
+    const restored =
+      replacement?.lineKey && replacement.lineKey !== oldKey
+        ? { ...row, bomLineKey: replacement.lineKey, bomItemId: wireInt(replacement.id) }
+        : row;
+    setValue('packagingItems', insertAt(current.packaging, restored, index) as never, {
+      shouldDirty: true,
+    });
+  };
 }
 
 /** The composition label's printed size: the ribbon of the chosen format, in mm. */

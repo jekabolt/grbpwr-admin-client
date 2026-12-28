@@ -27,6 +27,7 @@ export function DetailNamingModal({
   const ready = name.trim().length > 0;
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={open}
       onOpenChange={(next) => !next && onCancel()}
       onConfirm={() => ready && onConfirm(name.trim())}

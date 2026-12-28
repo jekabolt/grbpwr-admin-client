@@ -12,6 +12,7 @@ import {
   Button,
   ChevronDownIcon,
   CropIcon,
+  EmptyCell,
   EyeNoneIcon,
   EyeOpenIcon,
   FlipIcon,
@@ -21,7 +22,14 @@ import {
   LINE,
   RotateCounterClockwiseIcon,
 } from 'ui';
-import { boardPaints, colors, shapes, type BoardObject, type ObjectKind } from '../model/objects';
+import {
+  basicShapes,
+  strokeWidths,
+  boardPaints,
+  colors,
+  type BoardObject,
+  type ObjectKind,
+} from '../model/objects';
 import type { Arrangement } from '../model/arrange';
 import { BoardMenu, type MenuAnchor } from './board-menu';
 import {
@@ -35,7 +43,8 @@ import {
   zoomImage,
   type Ratio,
 } from '../model/image';
-import { ShapeIcon } from '../objects/shape';
+import { ShapeIcon, shapeNames } from '../objects/shape';
+import { strokeOf } from '../objects/drawing';
 import { sectionColors } from '../objects/section';
 import {
   bulleted,
@@ -47,13 +56,15 @@ import {
   toggleAll,
   toggleBullets,
 } from '../model/text';
-import { PaintChoice, Swatches } from './color-picker';
-import { fittedHeight, withFontSize } from './text-fit';
+import { PaintChoice, PaintSample, Swatches } from './color-picker';
+import { withFontSize } from './text-fit';
 
 const BUTTON = 'flex min-h-8 min-w-8 items-center justify-center gap-1 px-1.5';
 const BAR =
   'relative flex max-w-[min(44rem,100%)] flex-wrap items-center justify-center gap-1 border border-borderColor bg-bgColor p-1';
 type Panel =
+  | 'ink'
+  | 'weight'
   | 'shape'
   | 'sticky'
   | 'fill'
@@ -113,8 +124,6 @@ const ICONS = {
   unlink:
     'M7 4.5l1.25-1.25a2.5 2.5 0 0 1 3.5 3.5L10.5 8M9 11.5l-1.25 1.25a2.5 2.5 0 0 1-3.5-3.5L5.5 8M2 2l12 12',
   list: 'M6 4h8M6 8h8M6 12h8M2.5 4h.5M2.5 8h.5M2.5 12h.5',
-  author:
-    'M8 7a2.25 2.25 0 1 0 0-4.5A2.25 2.25 0 0 0 8 7zM3 13.5c.5-2.75 2.5-4.5 5-4.5s4.5 1.75 5 4.5',
   left: 'M2.5 4h11M2.5 8h7M2.5 12h9',
   center: 'M2.5 4h11M4.5 8h7M3.5 12h9',
   right: 'M2.5 4h11M6.5 8h7M4.5 12h9',
@@ -129,16 +138,6 @@ const ALIGNS = [
   'Align bottom',
 ] as const;
 const ALIGN_KEYS = ['⌥A', '⌥H', '⌥D', '⌥W', '⌥V', '⌥S'];
-
-function Dot({ color }: { color: string | undefined }) {
-  return (
-    <span
-      className='size-4 border border-borderColor'
-      // Mixed values show an empty square.
-      style={{ backgroundColor: color }}
-    />
-  );
-}
 
 function Segment<T extends string>({
   options,
@@ -174,6 +173,7 @@ const fillMode = (opacity: number | undefined) =>
   (Object.keys(FILL_MODES) as FillMode[]).find((mode) => FILL_MODES[mode] === (opacity ?? 1));
 
 export function ContextToolbar({
+  touchActions,
   items,
   single,
   below,
@@ -194,6 +194,7 @@ export function ContextToolbar({
   loadingGraded,
   cells,
 }: {
+  touchActions?: ReactNode;
   items: BoardObject[];
   single: BoardObject | undefined;
   /** Panels open under the toolbar: it sits under the selection, or there is no room above. */
@@ -297,12 +298,60 @@ export function ContextToolbar({
     </Button>
   );
   const groups: ReactNode[] = [];
+  if (
+    items.length &&
+    items.every(
+      (o) => o.kind === 'drawing' && (o.drawing === 'marker' || o.drawing === 'highlighter'),
+    )
+  ) {
+    const ink = sharedValue(items.map((o) => strokeOf(o).color));
+    const weight = sharedValue(
+      items.map((o) => {
+        const widths = strokeWidths[o.drawing === 'highlighter' ? 'highlighter' : 'marker'];
+        return (['Thin', 'Thick'] as const).find((k) => widths[k] === strokeOf(o).width);
+      }),
+    );
+    groups.push(
+      <>
+        {control(
+          'ink',
+          'Stroke color',
+          <PaintSample color={ink} />,
+          <PaintChoice
+            value={ink}
+            save={(stroke, g) => change(['drawing'], { stroke }, g)}
+            onPreset={() => setOpen(null)}
+          />,
+        )}
+        {control(
+          'weight',
+          'Stroke width',
+          <svg aria-hidden width='18' height='16' viewBox='0 0 18 16' stroke='currentColor'>
+            <path d='M1 4h16' strokeWidth='1.5' />
+            <path d='M1 11h16' strokeWidth='4' />
+          </svg>,
+          <Segment
+            options={['Thin', 'Thick'] as const}
+            value={weight}
+            pick={(size) => {
+              edit((o) => ({
+                ...o,
+                strokeWidth:
+                  strokeWidths[o.drawing === 'highlighter' ? 'highlighter' : 'marker'][size],
+              }));
+              setOpen(null);
+            }}
+          />,
+        )}
+      </>,
+    );
+  }
   if (notes.length)
     groups.push(
       control(
         'sticky',
         'Sticky color',
-        <Dot color={noteColor && colors[noteColor]} />,
+        <PaintSample color={noteColor && colors[noteColor]} />,
         <Swatches
           paints={Object.entries(colors)}
           value={noteColor && colors[noteColor]}
@@ -317,17 +366,17 @@ export function ContextToolbar({
         'shape',
         'Shape',
         <ShapeIcon shape={single.shape} />,
-        <div className='grid grid-cols-7 gap-1 max-md:grid-cols-5'>
-          {shapes.map((shape) => (
+        <div className='grid grid-cols-6 gap-1'>
+          {basicShapes.map((shape) => (
             <Button
               key={shape}
-              title={shape}
-              aria-label={shape}
+              title={shapeNames[shape] ?? shape}
+              aria-label={shapeNames[shape] ?? shape}
               aria-pressed={shape === single.shape}
               onClick={() => change(['shape'], { shape })}
               variant={shape === single.shape ? 'main' : 'secondary'}
               size='sm'
-              className={cn(BUTTON, 'size-9')}
+              className={cn(BUTTON, 'size-8 p-0')}
             >
               <ShapeIcon shape={shape} size={20} />
             </Button>
@@ -342,7 +391,7 @@ export function ContextToolbar({
         {control(
           'section',
           'Section color',
-          <Dot color={single.fill ?? boardPaints.White} />,
+          <PaintSample color={single.fill ?? boardPaints.White} />,
           <PaintChoice
             value={single.fill ?? boardPaints.White}
             save={(hex, g) => change(['section'], { fill: hex, stroke: undefined }, g)}
@@ -417,7 +466,7 @@ export function ContextToolbar({
       control(
         'fill',
         'Color',
-        <Dot color={fill} />,
+        <PaintSample color={fill} />,
         <div className='grid gap-2'>
           {!!shapeItems.length && (
             <Segment
@@ -435,7 +484,7 @@ export function ContextToolbar({
       control(
         'cells',
         'Color',
-        <Dot color={cells.fill} />,
+        <PaintSample color={cells.fill} />,
         <Swatches
           paints={Object.entries(colors)}
           value={cells.fill === '' ? colors.White : cells.fill}
@@ -512,15 +561,14 @@ export function ContextToolbar({
       control(
         'text',
         'Text color',
-        <Dot color={textColor} />,
+        <PaintSample color={textColor} />,
         <PaintChoice
           value={textColor}
           save={(hex, g) => change(['text'], { textColor: hex }, g)}
         />,
       ),
     );
-  // FigJam's text controls, when every selected object holds text: size, then B · S · link ·
-  // list, then the author line (stickies) or the alignment (shapes and text).
+  // Stickies keep just their colour and size controls.
   const texty = items.length && items.every((o) => TEXT_KINDS.includes(o.kind)) ? items : [];
   if (texty.length) {
     const size = sharedValue(texty.map(textSize));
@@ -529,41 +577,33 @@ export function ContextToolbar({
       edit((o) => withFontSize(o, fontSize));
       setOpen(null);
     };
-    const mark = (kind: 'bold' | 'strike') => {
-      const on = texty.every((o) => markedAll(o, kind));
-      edit((o) => (markedAll(o, kind) === on ? { ...o, marks: toggleAll(o, kind) } : o));
-    };
-    const listed = texty.every(bulleted);
-    const link = texty.find((o) => o.marks?.some((m) => m.kind === 'link'))?.marks;
-    const setLink = (url: string | undefined) => {
-      edit((o) => ({ ...o, marks: linkAll(o, url) }));
-      setOpen(null);
-    };
     groups.push(
       control(
         'size',
         'Text size',
-        <span className='w-24 text-left'>{sizeName ?? size ?? 'Mixed'}</span>,
-        <div className='grid w-40 gap-0.5'>
-          {Object.entries(textSizes).map(([name, n], i) => (
+        <span className='min-w-6 tabular-nums'>{sizeName ?? size ?? <EmptyCell />}</span>,
+        <div className='ui-command-strip grid w-[min(22rem,calc(100vw-2.25rem))] grid-cols-[repeat(6,minmax(0,1fr))_3.5rem] gap-1'>
+          {Object.entries(textSizes).map(([name, n]) => (
             <Button
               key={name}
               aria-pressed={n === size}
               onClick={() => resize(n)}
-              // FigJam previews each size in its row; the step is the panel's, not the board's.
-              style={{ fontSize: 12 + i * 2 }}
+              title={String(n)}
               variant={n === size ? 'main' : 'secondary'}
               size='sm'
-              className={cn(BUTTON, 'justify-start')}
+              className='min-w-0 px-0'
             >
               {name}
             </Button>
           ))}
-          <span aria-hidden className='my-1 h-px bg-borderColor' />
           <Input
             key={size}
             type='number'
             name='text-size'
+            inputMode='numeric'
+            enterKeyHint='done'
+            className='px-1 text-center tabular-nums'
+            onFocus={(e) => e.currentTarget.select()}
             aria-label='Custom text size'
             min={1}
             max={400}
@@ -575,68 +615,66 @@ export function ContextToolbar({
           />
         </div>,
       ),
-      <span className='flex items-center gap-1'>
-        {iconButton(
-          'Bold ⌘B',
-          'bold',
-          () => mark('bold'),
-          texty.every((o) => markedAll(o, 'bold')),
-        )}
-        {iconButton(
-          'Strikethrough ⇧⌘X',
-          'strike',
-          () => mark('strike'),
-          texty.every((o) => markedAll(o, 'strike')),
-        )}
-        {control(
-          'link',
-          'Link ⇧⌘U',
-          <Icon d={ICONS.link} />,
-          <div className='flex w-72 max-w-full items-center gap-1'>
-            <Input
-              ref={linkField}
-              autoFocus
-              name='text-link'
-              aria-label='Link URL'
-              placeholder='Type or paste URL'
-              defaultValue={link?.find((m) => m.kind === 'link')?.url ?? ''}
-              className='flex-1'
-              onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
-                const url = linkUrl(e.currentTarget.value.trim());
-                if (e.key === 'Enter' && url) setLink(url);
-              }}
-            />
-            {iconButton('Remove link', 'unlink', () => setLink(undefined))}
-            {iconButton('Apply link', 'done', () => {
-              const url = linkUrl(linkField.current?.value.trim() ?? '');
-              if (url) setLink(url);
-            })}
-          </div>,
-          false,
-        )}
-        {iconButton(
-          'Bulleted list ⇧⌘8',
-          'list',
-          () => edit((o) => (bulleted(o) === listed ? { ...o, ...toggleBullets(o) } : o)),
-          listed,
-        )}
-      </span>,
     );
-    if (texty.every((o) => o.kind === 'sticky')) {
-      const shown = texty.every((o) => !o.authorHidden);
+    if (!notes.length) {
+      const mark = (kind: 'bold' | 'strike') => {
+        const on = texty.every((o) => markedAll(o, kind));
+        edit((o) => (markedAll(o, kind) === on ? { ...o, marks: toggleAll(o, kind) } : o));
+      };
+      const listed = texty.every(bulleted);
+      const link = texty.find((o) => o.marks?.some((m) => m.kind === 'link'))?.marks;
+      const setLink = (url: string | undefined) => {
+        edit((o) => ({ ...o, marks: linkAll(o, url) }));
+        setOpen(null);
+      };
       groups.push(
-        iconButton(
-          shown ? 'Hide author' : 'Show author',
-          'author',
-          () =>
-            edit((o) => {
-              const next = { ...o, authorHidden: shown || undefined };
-              return { ...next, height: fittedHeight(next) };
-            }),
-          shown,
-        ),
+        <span className='flex items-center gap-1'>
+          {iconButton(
+            'Bold ⌘B',
+            'bold',
+            () => mark('bold'),
+            texty.every((o) => markedAll(o, 'bold')),
+          )}
+          {iconButton(
+            'Strikethrough ⇧⌘X',
+            'strike',
+            () => mark('strike'),
+            texty.every((o) => markedAll(o, 'strike')),
+          )}
+          {control(
+            'link',
+            'Link ⇧⌘U',
+            <Icon d={ICONS.link} />,
+            <div className='flex w-72 max-w-full items-center gap-1'>
+              <Input
+                ref={linkField}
+                autoFocus
+                name='text-link'
+                aria-label='Link URL'
+                placeholder='Type or paste URL'
+                defaultValue={link?.find((m) => m.kind === 'link')?.url ?? ''}
+                className='flex-1'
+                onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+                  const url = linkUrl(e.currentTarget.value.trim());
+                  if (e.key === 'Enter' && url) setLink(url);
+                }}
+              />
+              {iconButton('Remove link', 'unlink', () => setLink(undefined))}
+              {iconButton('Apply link', 'done', () => {
+                const url = linkUrl(linkField.current?.value.trim() ?? '');
+                if (url) setLink(url);
+              })}
+            </div>,
+            false,
+          )}
+          {iconButton(
+            'Bulleted list ⇧⌘8',
+            'list',
+            () => edit((o) => (bulleted(o) === listed ? { ...o, ...toggleBullets(o) } : o)),
+            listed,
+          )}
+        </span>,
       );
-    } else if (texty.every((o) => o.kind !== 'sticky')) {
       const align = sharedValue(
         texty.map((o) => o.alignment ?? (o.kind === 'shape' ? 'center' : 'left')),
       );
@@ -853,6 +891,13 @@ export function ContextToolbar({
     );
   }
 
+  // Keep the existing colour and size controls on a note. For larger toolbars
+  // a hold opens a compact action row instead of wrapping to another line.
+  if (touchActions) {
+    if (single?.kind !== 'sticky') groups.length = 0;
+    groups.push(touchActions);
+  }
+  if (!groups.length) return null;
   return (
     <div role='toolbar' aria-label='Object properties' className={BAR}>
       {groups.map((group, i) => (

@@ -393,7 +393,7 @@ export function useCanvasMeasure(
       <g fill='none' stroke='#9d3e12' data-canvas-measure-piece=''>
         {segments?.map(({ points: line }, index) => (
           <polyline key={index} data-pom-preview='' points={line.map(({ x, y }) => `${x},${-y}`).join(' ')}
-            strokeWidth={2.25} strokeLinejoin='round' strokeLinecap='round'
+            strokeWidth={1.5} strokeLinejoin='round' strokeLinecap='round'
             pointerEvents='none' vectorEffect='non-scaling-stroke' />
         ))}
         {handles}
@@ -408,7 +408,7 @@ export function useCanvasMeasure(
       {pomMode ? (
         <g data-pom-jumps=''>
           {jumps.map((index) => <polyline key={index} data-pom-jump='' data-pom-jump-from={index} data-pom-jump-to={index + 1}
-            stroke='var(--color-textColor)' strokeOpacity={0.45} strokeWidth={1.5} strokeDasharray='4 4'
+            stroke='var(--color-textColor)' strokeOpacity={0.45} strokeWidth={1} strokeDasharray='4 4'
             vectorEffect='non-scaling-stroke' />)}
         </g>
       ) : [...spans, ...(ghost ? [ghost] : [])].map(({ path, along }, i) => {
@@ -417,8 +417,8 @@ export function useCanvasMeasure(
           { 'data-measure-segment': along === undefined ? 'straight' : 'edge' };
         const points = plot(path);
         return <g key={i}>
-          <polyline points={points} stroke='var(--color-bgColor)' strokeWidth={5.5} vectorEffect='non-scaling-stroke' />
-          <polyline {...attrs} points={points} strokeWidth={2.25}
+          <polyline points={points} stroke='var(--color-bgColor)' strokeWidth={3.5} vectorEffect='non-scaling-stroke' />
+          <polyline {...attrs} points={points} strokeWidth={1.5}
             strokeDasharray={preview ? '5 4' : undefined} vectorEffect='non-scaling-stroke' />
         </g>;
       })}

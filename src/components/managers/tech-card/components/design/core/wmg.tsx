@@ -67,6 +67,7 @@ export function WmgShell({
 }): JSX.Element {
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={open}
       onOpenChange={onOpenChange}
       onCloseAutoFocus={onCloseAutoFocus}

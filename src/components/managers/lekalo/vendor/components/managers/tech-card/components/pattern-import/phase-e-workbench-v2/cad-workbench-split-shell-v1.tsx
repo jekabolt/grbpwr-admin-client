@@ -298,6 +298,7 @@ export type PatternImportDxfPhaseECadWorkbenchSplitShellPropsV1 = Readonly<{
   fittingTools?: ReactNode;
   workspaceControlsAtBottom?: boolean;
   fixedWorkspaceControls?: boolean;
+  hideWorkspaceDock?: boolean;
   rulerInCanvasTools?: boolean;
   viewSlot?: HTMLDivElement | null;
   keepMannequinMounted?: boolean;
@@ -357,6 +358,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
   fittingTools,
   workspaceControlsAtBottom = false,
   fixedWorkspaceControls = false,
+  hideWorkspaceDock = false,
   rulerInCanvasTools = false,
   viewSlot,
   keepMannequinMounted = false,
@@ -607,20 +609,21 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
   }, [rightOperationsPanel]);
 
   // The dock can wrap at narrow widths. Leave one gap above its actual top edge.
+  const dockCovered = hideWorkspaceDock && desktopVisible && !workspaceOverlay;
   const viewDockRef = useRef<HTMLDivElement>(null);
   const [viewOpen, setViewOpen] = useState(false);
   useLayoutEffect(() => {
     setViewOpen(false);
-  }, [viewSlot, fullscreenOverlay, dockedPanel]);
+  }, [viewSlot, fullscreenOverlay, dockedPanel, dockCovered]);
   useLayoutEffect(() => {
     const dock = viewDockRef.current;
     const shell = shellRef.current;
     if (!shell) return;
-    if (!viewSlot && !dock) return;
+    if (!viewSlot && !dock && !dockCovered) return;
     // The SVG fit calculation also reads this value as a number of CSS pixels.
     const measure = () => {
       const safe = parseFloat(getComputedStyle(shell).getPropertyValue('--editor-bottom')) || 0;
-      const clearance = viewSlot || !dock ? 8 : dock.getBoundingClientRect().height + 16;
+      const clearance = dockCovered ? 0 : viewSlot || !dock ? 8 : dock.getBoundingClientRect().height + 16;
       shell.style.setProperty('--cad-dock', `${Math.ceil(clearance + safe)}px`);
     };
     measure();
@@ -633,7 +636,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
       observer.disconnect();
       shell.style.removeProperty('--cad-dock');
     };
-  }, [compactFittingLayout, workspaceControlsAtBottom, fixedWorkspaceControls, viewSlot]);
+  }, [compactFittingLayout, workspaceControlsAtBottom, fixedWorkspaceControls, viewSlot, dockCovered]);
 
   // The size/colour selector and the view switches must reserve space together
   // when the selector cannot sit to the left of the centred dock.
@@ -882,7 +885,8 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
               <Button
                 type='button'
                 variant='default'
-                className='group relative z-10 w-px shrink-0 cursor-col-resize bg-borderColor before:absolute before:-inset-x-2 [@media(pointer:coarse)]:before:-inset-x-5.5 before:inset-y-0'
+                data-cad-resize='vertical'
+                className='relative z-10 w-px shrink-0'
                 aria-label='Resize Assembly Order window'
                 aria-orientation='vertical'
                 onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) =>
@@ -892,10 +896,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
                 onPointerUp={endDrag}
                 onPointerCancel={endDrag}
                 onLostPointerCapture={clearLostPointerCapture}
-                style={{ touchAction: 'none' }}
-              >
-                <span className='absolute left-1/2 top-1/2 h-10 w-px -translate-x-1/2 -translate-y-1/2 bg-labelColor group-hover:bg-textColor' />
-              </Button>
+              />
               <aside
                 id={compactFittingLayout ? operationsId : undefined}
                 className='relative shrink-0 overflow-hidden bg-bgColor'
@@ -972,7 +973,8 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
                   <Button
                     type='button'
                     variant='default'
-                    className='absolute bottom-0 left-0 top-0 w-2 cursor-col-resize border-r border-borderColor bg-pageBg'
+                    data-cad-resize='vertical'
+                    className='absolute inset-y-0 left-0 z-10 w-px'
                     aria-label='Resize floating Assembly Order window'
                     onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) =>
                       beginOperationsDrag(event)
@@ -1029,7 +1031,7 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
           {dockedPanel && !fullscreenOverlay && resizableWorkspaceOverlay && (
             <WorkbenchDivider
               label='Resize Tech Pack panel'
-              className='relative z-30 hidden w-1 @min-[63rem]:block'
+              className='relative z-30 hidden @min-[63rem]:block'
               reverse
               value={workspaceOverlaySize.measured}
               min={320}
@@ -1055,14 +1057,14 @@ export function PatternImportDxfPhaseECadWorkbenchSplitShellV1({
               ? 'absolute bottom-[calc(42%+0.5rem)] left-2 z-20 @min-[63rem]:bottom-2'
               : 'absolute bottom-32 left-2 z-20 md:bottom-2'}>{workspaceStartAction}</div>
           )}
-          {compactFittingLayout && workspaceControlsAtBottom && !fixedWorkspaceControls && (
+          {!dockCovered && compactFittingLayout && workspaceControlsAtBottom && !fixedWorkspaceControls && (
             <div ref={viewDockRef} className='absolute bottom-2 left-1/2 z-[51] w-max max-w-[calc(100%-1rem)] -translate-x-1/2 border border-borderColor bg-bgColor p-1'>
               {workspaceViewControls}
             </div>
           )}
         </div>
       </section>
-      {viewSlot ? createPortal(
+      {dockCovered ? null : viewSlot ? createPortal(
         <GenericPopover
           noTail
           open={viewOpen}

@@ -1816,7 +1816,7 @@ export function ConstructionDraft({
         disabled={busy || readOnly}
         onClick={() => drafted.acceptAll()}
         data-c19-accept-all={drafted.count}
-        title='marks the drafted fields as reviewed — the values are already saved'
+        title='mark saved draft values as reviewed'
       >
         accept all {drafted.count} ▸
       </Button>
@@ -2152,8 +2152,7 @@ export function ConstructionDraft({
                         стоит только у того, чего на верстаке НЕТ — не завелось (отмечено, кнопка
                         живая) или было снесено. Подпись говорит ровно это. */}
                     <Text size='micro' variant='label' component='p' className='mb-stack'>
-                      details the draft says need a drawing of their own, not yet on FLAT SLOTS ·
-                      each becomes an empty named slot under DETAILS
+                      Proposed details become empty drawing slots under Details.
                     </Text>
                     <ChipRow>
                       {openDetails.map((idea) => (
@@ -2236,6 +2235,7 @@ export function ConstructionDraft({
         {showLog && (
           <div className='mt-5' data-c19-draft-log=''>
             <ConfirmationModal
+              contentData={{ 'data-tech-card-dialog': '' }}
               open={!!confirmUndo}
               onOpenChange={(o) => {
                 if (!o) setConfirmUndo(null);
@@ -2588,7 +2588,7 @@ function DecideRow({
           className='mt-0.5'
           data-c19-draft-section-note={row.id}
         >
-          the draft named no section the card keeps · pick one to take this line
+          choose a section for this line
         </Text>
       )}
       {shown && (
@@ -2827,7 +2827,7 @@ function RestoreRow({
             disabled={busy}
             onClick={onRestore}
             aria-label={`restore the ${fill.label} that stood before the draft: ${cutTo(offer.words, 40)}`}
-            title='the draft wrote over these words and the field was edited since — restore them'
+            title='restore pre-draft text and replace later edits'
           >
             restore previous ↶
           </Button>
@@ -3023,17 +3023,12 @@ function DraftInventoryModal({
       kindWord='moodboard draft'
       intro={
         <>
-          <b>the server assembles this run itself,</b> from the SAVED card — the card head (garment,
-          fit, category, gender, size run), the pictures on the moodboard with the notes pinned to
-          them, the description, and what the card already says (aspects, table callouts, BOM),
-          which it is told to refine and not repeat. This client never sees the text it composes, so
-          what is listed here is what the server READS, not how it words it.
+          The server builds the prompt from saved details, moodboard images and notes, description,
+          aspects, callouts and BOM.
           {boardDirty ? (
             <>
               {' '}
-              <span className='text-warning'>
-                The board has unsaved changes — the draft reads the saved card.
-              </span>
+              <span className='text-warning'>Save board changes to include them.</span>
             </>
           ) : null}
         </>
@@ -3141,7 +3136,7 @@ function DraftInventoryModal({
             name='—'
             text={
               <span className='text-labelColor'>
-                the card says nothing yet — the section is not sent, and the draft proposes freely
+                No current values. The draft can suggest new ones.
               </span>
             }
           />

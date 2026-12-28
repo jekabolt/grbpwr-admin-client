@@ -17,6 +17,7 @@ const { outputFiles } = await build({
     contents: `
       import { createRoot } from 'react-dom/client';
       import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+      import { CalendarView } from 'components/managers/tasks/components/calendar-view';
       import { Board } from 'components/managers/tasks/components/board';
       import { mapTask, tasksService } from 'components/managers/tasks/api/tasksService';
 
@@ -29,7 +30,23 @@ const { outputFiles } = await build({
         position: i < 2 ? i : i - 2, subtaskTotal: i === 1 ? 1 : 0,
       }));
       const client = new QueryClient({defaultOptions: {queries: {enabled: false}}});
-      createRoot(document.getElementById('root')).render(
+      const root = createRoot(document.getElementById('root'));
+      window.showCalendar = () => {
+        const scheduled = mapTask({
+          id: 25, boardId: 7, task: {title: 'Due today', dueDate: new Date().toISOString()},
+          status: 'TASK_STATUS_TODO',
+        });
+        window.updates = [];
+        tasksService.listTasks = async () => ({tasks: [scheduled], total: 1});
+        tasksService.getTask = async () => scheduled;
+        tasksService.updateTask = async (id, task) => { window.updates.push([id, task.dueDate]) };
+        root.render(
+          <QueryClientProvider client={client}>
+            <CalendarView boards={[{id:7, name:'Test'}]} writable onOpen={t => window.opens.push(t.id)} />
+          </QueryClientProvider>
+        );
+      };
+      root.render(
         <QueryClientProvider client={client}>
           <Board tasks={tasks} filter={{}} canWrite onOpen={t => window.opens.push(t.id)} onAdd={() => {}} />
         </QueryClientProvider>
@@ -50,6 +67,7 @@ try {
   const page = await browser.newPage({
     viewport: { width: 820, height: 900 },
     hasTouch: true,
+    timezoneId: 'UTC',
     isMobile: true,
   });
   const errors = [];
@@ -80,6 +98,37 @@ try {
   assert.equal(long.width, regular.width, 'A long word must not stretch a lane');
   start.y -= 18;
   const end = await point(card(4));
+  const first = { ...start, id: 1 };
+  const drag = { x: end.x - 50, y: end.y - 10, id: 1 };
+  const second = { x: drag.x + 46, y: drag.y + 80, id: 2 };
+  await touch('touchStart', first);
+  await slot.waitFor({ timeout: 2000 });
+  await touch('touchMove', drag);
+  await page
+    .locator('[data-drop-column="TASK_STATUS_IN_PROGRESS"] [data-drop-slot]')
+    .waitFor({ timeout: 2000 });
+  // A second finger must cancel immediately, even when it lands on another card.
+  await touch('touchStart', drag, second);
+  await slot.waitFor({ state: 'detached', timeout: 2000 });
+  await touch('touchEnd');
+  await slot.waitFor({ state: 'detached', timeout: 2000 });
+  assert.deepEqual(await page.evaluate(() => window.moves), []);
+
+  // Two fingers down before activation must not start a hold timer either.
+  await touch('touchStart', first);
+  await touch('touchStart', first, second);
+  await page.waitForTimeout(350);
+  assert.equal(await slot.count(), 0);
+  await touch('touchCancel');
+  await slot.waitFor({ state: 'detached', timeout: 2000 });
+  await touch('touchStart', first);
+  await slot.waitFor({ timeout: 2000 });
+  await touch('touchMove', drag);
+  await touch('touchCancel');
+  await slot.waitFor({ state: 'detached', timeout: 2000 });
+  assert.deepEqual(await page.evaluate(() => window.moves), []);
+  console.log('Tablet: second touch before and after hold, native cancel OK');
+
   await touch('touchStart', start);
   await slot.waitFor({ timeout: 2000 });
   await touch('touchMove', { x: end.x - 50, y: end.y - 10 });
@@ -113,6 +162,19 @@ try {
 
   await page.setViewportSize({ width: 390, height: 740 });
   const phone = await point(card(1));
+  // Two simultaneous swipes on different cards must not move either of them.
+  const swipe = { ...phone, x: phone.x + 100, id: 1 };
+  const other = { ...(await point(card(2))), id: 2 };
+  await touch('touchStart', { ...phone, id: 1 });
+  await touch('touchMove', swipe);
+  await touch('touchStart', swipe, other);
+  await touch('touchMove', swipe, { ...other, x: other.x + 110 });
+  await touch('touchEnd');
+  await page.waitForTimeout(180);
+  assert.equal(await page.evaluate(() => window.moves.length), 1);
+  assert.deepEqual(await page.evaluate(() => window.opens), [1]);
+  console.log('Phone: no move or open on two-card swipe');
+
   await touch('touchStart', phone);
   await page.waitForTimeout(350);
   assert.equal(await slot.count(), 0);
@@ -125,6 +187,34 @@ try {
     'TASK_STATUS_IN_PROGRESS',
     2147483647,
   ]);
+  console.log('Single finger: drag, tap, horizontal pan and swipe OK');
+
+  // Calendar shares the hold sensor, but a drop here would write a new due date.
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.clock.setFixedTime(new Date('2026-03-11T12:00:00Z'));
+  await page.evaluate(() => window.showCalendar());
+  const due = page.getByRole('button', { name: /due today/i });
+  const origin = { ...(await point(due)), id: 1 };
+  const day = due.locator('..');
+  const next = day.locator('xpath=following-sibling::div[1]');
+  const destination = { ...(await point(next)), id: 1 };
+  for (const cancel of [true, false]) {
+    await touch('touchStart', origin);
+    await page.locator('button.opacity-30').waitFor({ timeout: 2000 });
+    await touch('touchMove', destination);
+    await next.and(page.locator('.outline-1')).waitFor({ timeout: 2000 });
+    const outline = await next.evaluate((el) => getComputedStyle(el).outlineStyle);
+    assert.equal(outline, 'solid', 'The drop target must have a visible outline');
+    if (cancel) {
+      await touch('touchStart', destination, { ...origin, id: 2 });
+      await page.locator('button.opacity-30').waitFor({ state: 'detached', timeout: 2000 });
+    }
+    await touch('touchEnd');
+    if (cancel) assert.deepEqual(await page.evaluate(() => window.updates), []);
+  }
+  await page.waitForFunction(() => window.updates.length === 1, null, { timeout: 2000 });
+  assert.deepEqual(await page.evaluate(() => window.updates), [[25, '2026-03-12T12:00:00.000Z']]);
+  console.log('Calendar: cancelled drag writes nothing, next one-finger drop updates date once');
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

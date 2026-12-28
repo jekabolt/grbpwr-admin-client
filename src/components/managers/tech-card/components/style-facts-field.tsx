@@ -157,8 +157,7 @@ function StorefrontPreview() {
         </Text>
       )}
       <Text size='micro' variant='label' className='mt-2 border-t border-hairline pt-1'>
-        model height comes from the base model, origin from the «origin» label — set them there,
-        this only reads them.
+        Edit height on the base model and origin on the origin label.
       </Text>
     </div>
   );
@@ -661,9 +660,8 @@ export function StyleFactsField({
     <div className='grid grid-cols-1 items-start gap-2.5 lg:grid-cols-2'>
       <div className='space-y-2.5'>
         <Text size='micro' variant='label'>
-          Fit is a style fact shared by every colourway. Care is stored once — on the care label —
-          and can be picked here or on the LABELS tab, it is the same field either way; composition
-          is derived from the BOM’s shell-fabric materials (see the composition on the BOM tab).
+          Fit applies to all colourways. Care syncs with Labels. Composition comes from shell
+          fabrics in the BOM.
         </Text>
         <SelectField name='fit' label='fit' items={FIT_ITEMS} readOnly={!canEdit} />
         <HeaderCarePicker canEdit={canEdit} careIdx={careIdx} />

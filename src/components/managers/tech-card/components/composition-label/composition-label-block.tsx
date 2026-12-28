@@ -220,7 +220,7 @@ function FieldRow({ label, children }: { label: string; children: ReactNode }) {
     <Row
       label={<RowLabel>{label}</RowLabel>}
       value={<span className='flex min-w-0 flex-1 flex-wrap items-center gap-1.5'>{children}</span>}
-      className='min-h-11 flex-col items-stretch gap-1.5 py-2 sm:grid sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:items-center [&>span:last-child]:shrink'
+      className='min-h-11 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-1.5 py-2 sm:grid-cols-[7.5rem_minmax(0,1fr)] [&>span:last-child]:shrink'
     />
   );
 }
@@ -244,16 +244,17 @@ function VariantSwitch({
   onSize: (id: number) => void;
 }) {
   return (
-    <div className='flex flex-wrap items-center gap-x-6 gap-y-3 pb-1.5 pt-3.5' data-variant=''>
+    <div className='flex flex-wrap items-center gap-stack py-2' data-variant=''>
       <span className='flex min-w-0 max-w-full flex-wrap items-center gap-2'>
         <RowLabel>Colour</RowLabel>
         <ViewSwitch
           value={String(colorwayId ?? '')}
           label='Colour'
-          className='max-w-full flex-wrap [&_[role=radio]]:h-7'
+          className='max-w-full flex-wrap [&_[role=radio]]:min-h-8 [&_[role=radio]]:max-w-full [&_[role=radio]]:normal-case [&_[role=radio]]:block! [&_[role=radio]]:content-center [&_[role=radio]]:truncate [@media(pointer:coarse)]:[&_[role=radio]]:min-h-11'
           options={colorways.map((entry) => ({
             value: String(entry.id),
-            label: `${entry.colourName || entry.baseSku || `#${entry.id}`}${flagged(entry) ? ' !' : ''}`,
+            label: `${flagged(entry) ? '! ' : ''}${entry.colourName || entry.baseSku || `#${entry.id}`}`,
+            hint: entry.colourName || entry.baseSku || `#${entry.id}`,
           }))}
           onChange={(value) => onColorway(Number(value))}
         />
@@ -264,8 +265,12 @@ function VariantSwitch({
           <ViewSwitch
             value={String(sizeId ?? '')}
             label='Size'
-            className='max-w-full flex-wrap [&_[role=radio]]:h-7'
-            options={sizes.map((entry) => ({ value: String(entry.id), label: entry.label }))}
+            className='max-w-full flex-wrap [&_[role=radio]]:min-h-8 [&_[role=radio]]:max-w-full [&_[role=radio]]:normal-case [&_[role=radio]]:block! [&_[role=radio]]:content-center [&_[role=radio]]:truncate [@media(pointer:coarse)]:[&_[role=radio]]:min-h-11'
+            options={sizes.map((entry) => ({
+              value: String(entry.id),
+              label: entry.label,
+              hint: entry.label,
+            }))}
             onChange={(value) => onSize(Number(value))}
           />
         </span>
@@ -545,7 +550,7 @@ export function CompositionLabelBlock({
               confirm
             </Button>
           ) : null}
-          <HeaderWarnings items={warnings} />
+          <HeaderWarnings items={warnings} countOnly />
         </div>
       }
       className='w-full'
@@ -1391,7 +1396,10 @@ function CompositionEditor({
                 side={sd}
                 zoom={zoom}
                 orientation={orientation}
-                regions={sd.regions.map((r) => viewOf(sd, r))}
+                regions={sd.regions.map((r) => ({
+                  ...viewOf(sd, r),
+                  command: r.part ? LABEL_PART_NAME[r.part] : NAME[r.line],
+                }))}
                 onOpen={(r) => openRegion(sd.key, r.key)}
                 refFor={refFor(sd.key)}
               />
@@ -1451,9 +1459,7 @@ function CompositionEditor({
       ) : vertical ? (
         <div className='flex flex-col'>
           <GroupLabel flush>
-            <span data-b-count={bLabels.length}>
-              ribbons A · B · main label + composition · 30 × 100 mm{bNames}
-            </span>
+            <span data-b-count={bLabels.length}>A + B · 30 × 100 mm{bNames}</span>
           </GroupLabel>
           <div className='flex flex-col gap-4 pt-2'>
             {vChunks.map((chunk, i) => bench(`v${i}`, `v${i}`, chunk, vCols, vZoom, vColW, false))}

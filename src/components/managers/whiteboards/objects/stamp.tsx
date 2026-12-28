@@ -1,20 +1,25 @@
 import { Frame, Caption, type ViewProps } from './frame';
 import { stampPaints } from '../model/objects';
-import { monsterStamp, stampContent, stampSize } from '../model/stamps';
+import { monsterStamp, stampContent, stampSize, type StampChoice } from '../model/stamps';
 import { MonsterStampArt } from './monster-stamp';
 
-export function StampBurst({ x, y, stamp }: { x: number; y: number; stamp: string }) {
+export function StampBurst({ x, y, stamp }: { x: number; y: number; stamp: StampChoice }) {
   const content = stampContent(stamp);
-  const monster = monsterStamp(content.monsterStamp);
+  const monster = monsterStamp(stamp.id);
   return (
     <g transform={`translate(${x} ${y})`} pointerEvents='none'>
       <g className='motion-safe:animate-bounce [transform-box:fill-box]'>
         {monster ? (
           <g transform={`translate(${-stampSize / 2} ${-stampSize / 2})`}>
-            <MonsterStampArt stamp={monster} size={stampSize} text={content.text} />
+            <MonsterStampArt
+              stamp={monster}
+              size={stampSize}
+              text={content.text}
+              look={stamp.look}
+            />
           </g>
         ) : (
-          <text className='text-statBig'>{stamp}</text>
+          <text className='text-statBig'>{content.text}</text>
         )}
       </g>
     </g>
@@ -26,7 +31,7 @@ export function StampView(props: ViewProps) {
   const monster = monsterStamp(item.monsterStamp);
   const c = item.width / 2;
   const special = monster ? (
-    <MonsterStampArt stamp={monster} size={item.width} text={item.text} />
+    <MonsterStampArt stamp={monster} size={item.width} text={item.text} look={item.stampLook} />
   ) : item.text === '•' ? (
     <circle cx={c} cy={c} r={c * 0.55} fill={stampPaints.dot} />
   ) : item.text === '+1' ? (

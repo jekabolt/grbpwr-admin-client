@@ -107,7 +107,7 @@ export const DateRangePicker: FC<MetricsPeriodPickerProps> = ({
     : compareModeHintLine(compareMode, period, customFrom, customTo);
 
   return (
-    <div className='flex min-w-0 flex-wrap items-start gap-stack'>
+    <div className='grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start gap-stack md:flex md:flex-wrap'>
       <div className='flex min-w-0 max-w-full flex-col gap-1'>
         <Text variant='uppercase' className='text-labelColor'>
           period
@@ -118,7 +118,7 @@ export const DateRangePicker: FC<MetricsPeriodPickerProps> = ({
             value={period}
             onChange={(e) => onPeriodChange(e.target.value as MetricsPeriod)}
             aria-label='period'
-            className='w-32 uppercase'
+            className='w-full uppercase md:w-32'
           >
             {PERIOD_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -173,7 +173,7 @@ export const DateRangePicker: FC<MetricsPeriodPickerProps> = ({
             value={compareChoice}
             onChange={(e) => handleCompareChoice(e.target.value as CompareChoice)}
             aria-label='compare'
-            className='w-45 uppercase'
+            className='w-full uppercase md:w-45'
           >
             {COMPARE_CHOICES.map((opt) => (
               <option key={opt.value} value={opt.value}>

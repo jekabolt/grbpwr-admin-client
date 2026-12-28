@@ -1,6 +1,7 @@
 import type { common_AddressInsert } from 'api/proto-http/admin';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { Buyer } from 'components/managers/order/components/buyer';
+import { OrderItems } from 'components/managers/order/components/order-items';
 import { OrderTable } from 'components/managers/order/components/order-table';
 import { RiskBanner, SettlementCompact } from 'components/managers/order/components/stripe-details';
 import { OrderStatus } from 'components/managers/orders-catalog/components/order-status';
@@ -23,7 +24,8 @@ import {
   RowTotal,
   Section,
   SkeletonBlocks,
-  Text, EmptyCell,
+  Text,
+  EmptyCell,
 } from 'ui';
 import { FulfillmentAnnotation } from '../components/fulfillment-annotation';
 import { ShipLabelModal } from '../components/ship-label-modal';
@@ -41,7 +43,13 @@ import { columnFromStatusName, COLUMN_ACTION, formatMoney } from '../utils/meta'
 
 function ColHead({ children }: { children: React.ReactNode }) {
   return (
-    <Text size='micro' variant='label' tracking='group' component='span' className='font-bold uppercase'>
+    <Text
+      size='micro'
+      variant='label'
+      tracking='group'
+      component='span'
+      className='font-bold uppercase'
+    >
       {children}
     </Text>
   );
@@ -171,7 +179,13 @@ export function FulfillmentCardDetail() {
             </div>
             <div className='flex flex-wrap items-center gap-3'>
               <span className='flex items-center gap-1'>
-                <Text size='micro' variant='label' tracking='label' component='span' className='uppercase'>
+                <Text
+                  size='micro'
+                  variant='label'
+                  tracking='label'
+                  component='span'
+                  className='uppercase'
+                >
                   ref
                 </Text>
                 <CopyToClipboard text={o?.uuid || ''} />
@@ -181,7 +195,7 @@ export function FulfillmentCardDetail() {
               </Text>
             </div>
           </div>
-          <div className='flex shrink-0 flex-wrap justify-end gap-1.5'>
+          <div className='flex shrink-0 flex-wrap justify-end gap-1.5 max-md:w-full max-md:[&>*]:flex-1'>
             {canReadOrders && (
               <Button asChild variant='secondary' size='sm'>
                 <Link to={`${ROUTES.orders}/${o?.uuid}`}>open full order</Link>
@@ -219,7 +233,12 @@ export function FulfillmentCardDetail() {
       <div className='grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]'>
         {/* 1 — pick list */}
         <Section title='pick list' className='min-w-0'>
-          <OrderTable orderDetails={order} />
+          <div className='print:hidden'>
+            <OrderItems orderDetails={order} currency={currency} />
+          </div>
+          <div className='hidden print:block'>
+            <OrderTable orderDetails={order} />
+          </div>
           {/* The ledger vocabulary: hairline rows closed by a full-weight total. */}
           <div>
             <Row label='shipping' value={formatMoney(order.shipment?.cost?.value, currency)} />
@@ -239,7 +258,13 @@ export function FulfillmentCardDetail() {
             <AddressBlock address={order.shipping?.addressInsert} />
             {trackingCode && (
               <div className='flex items-center gap-1 pt-1'>
-                <Text size='micro' variant='label' tracking='label' component='span' className='uppercase'>
+                <Text
+                  size='micro'
+                  variant='label'
+                  tracking='label'
+                  component='span'
+                  className='uppercase'
+                >
                   tracking
                 </Text>
                 <CopyToClipboard text={trackingCode} />

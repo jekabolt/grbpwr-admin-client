@@ -17,6 +17,7 @@ type CoverPageProps = TechpackPageProps &
     toc: TechpackTocItem[];
     pdfGaps?: readonly Gap[];
     auxiliary?: boolean;
+    openFindings?: number;
   };
 
 const glossary = (t: PdfT): Array<[string, string]> => [
@@ -51,12 +52,21 @@ export function CoverPage({
   revisionLabel,
   pdfGaps = [],
   auxiliary = false,
+  openFindings = 0,
 }: CoverPageProps) {
   const { t } = useT();
   const paper = usePaperBrand();
   const model = useMemo(
     () => deriveCover(techCard, { sampleSizeName, revisionLabel, paper }, undefined, t),
     [techCard, sampleSizeName, revisionLabel, paper, t],
+  );
+  const findings = openFindings > 0 && (
+    <div className='text-micro font-bold uppercase'>
+      {t('notices.openFindings', {
+        count: openFindings,
+        noun: t(openFindings === 1 ? 'notices.finding' : 'notices.findings'),
+      })}
+    </div>
   );
   const land = orient === 'land';
   const fabrics = model.fabrics
@@ -191,6 +201,7 @@ export function CoverPage({
       <GroupLabel flush>{t('cover.contents')}</GroupLabel>
       {toc.map((item) => (
         <Row
+          fixed
           key={item.n}
           label={
             <span>
@@ -209,6 +220,7 @@ export function CoverPage({
       <div className='grid grid-cols-2 gap-x-4'>
         {glossary(t).map(([label, value]) => (
           <Row
+            fixed
             key={label}
             className='grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 [&>span:first-child]:whitespace-nowrap [&>span:last-child]:min-w-0 [&>span:last-child]:whitespace-normal'
             label={label}
@@ -236,6 +248,7 @@ export function CoverPage({
                 )}
               </div>
               <h1 className='text-statBig font-bold uppercase leading-tight'>{model.name}</h1>
+              {findings}
               <div className='text-control'>{uniqueLine([model.collection, model.season])}</div>
               {model.styleNumber && (
                 <div className='text-micro uppercase tracking-label text-labelColor'>
@@ -250,6 +263,7 @@ export function CoverPage({
             <GroupLabel flush>makes</GroupLabel>
             {makes.map((row) => (
               <Row
+                fixed
                 key={row.key}
                 label={
                   <span className='flex items-start gap-2'>
@@ -308,6 +322,7 @@ export function CoverPage({
             ) : (
               model.gaps.status && <Missing gap={model.gaps.status} />
             )}
+            {findings}
             {model.revision && <div className='font-semibold'>{model.revision}</div>}
             <div className='text-labelColor'>
               {t('common.sample')}{' '}

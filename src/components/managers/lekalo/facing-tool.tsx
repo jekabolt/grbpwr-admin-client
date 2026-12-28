@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent } from 'react';
-import { Select, Button, Input } from 'ui';
+import { Select, Button, Input, ChevronDownIcon } from 'ui';
+import { canvasPanelFooterClass } from './canvas-bottom-panel';
 import { bboxOf, pathOf, project } from 'lib/grade-map/geom';
 import { hitTestAddPoint, pointOnAddPointSpan, type CanvasBoundary } from './add-point-tool';
 import {
@@ -84,6 +85,11 @@ export function useFacingTool({
 }) {
   const [draft, setDraft] = useState<Draft>();
   const [created, setCreated] = useState<CreatedFacing>();
+  const trimFields = useRef<HTMLDivElement>(null);
+  const [trimOpen, setTrimOpen] = useState(false);
+  useEffect(() => {
+    if (trimOpen) trimFields.current?.scrollIntoView({ block: 'nearest' });
+  }, [trimOpen]);
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState('');
   const pieceControl = useRef<HTMLSelectElement>(null);
@@ -146,6 +152,7 @@ export function useFacingTool({
     setError('');
     setCreated(undefined);
     setPicking(false);
+    setTrimOpen(false);
     setDraft({
       pieceId: source,
       edgeKey: '',
@@ -175,6 +182,7 @@ export function useFacingTool({
   }
 
   function chooseEdge(key: string) {
+    setTrimOpen(false);
     change({ edgeKey: key, trimStart: '0', trimEnd: '0' });
     setPicking(false);
   }
@@ -250,6 +258,7 @@ export function useFacingTool({
     facing: number,
     sourcePoints: readonly ShirtPoint[],
     facingPoints: readonly ShirtPoint[],
+    compact = false,
   ) {
     const { minX, minY, maxX, maxY } = bboxOf([...sourcePoints, ...facingPoints]);
     const padding = Math.max(maxX - minX, maxY - minY) * 0.06;
@@ -261,21 +270,26 @@ export function useFacingTool({
     ].join(' ');
     return (
       <p
-        className='flex flex-wrap items-center gap-x-3 gap-y-0.5 tabular-nums'
+        className='grid w-full min-w-0 grid-cols-2 grid-rows-[auto_auto] gap-x-2 py-2 tabular-nums'
         data-facing-lengths=''
         data-source-mm={source}
         data-facing-mm={facing}
       >
-        {(
-          [
-            { label: 'Source', length: source, points: sourcePoints },
-            { label: 'Facing', length: facing, points: facingPoints },
-          ] as const
-        ).map(({ label, length, points }) => (
-          <span key={label} className='inline-flex items-center gap-1 whitespace-nowrap'>
+        {[
+          { label: 'Source', length: source, points: sourcePoints },
+          { label: 'Facing', length: facing, points: facingPoints },
+        ].map(({ label, length, points }) => (
+          <span
+            key={label}
+            className={
+              compact
+                ? 'row-span-2 flex min-w-0 flex-wrap items-center justify-center gap-x-2 [overflow-wrap:anywhere]'
+                : 'row-span-2 grid min-w-0 grid-flow-col grid-rows-subgrid items-center justify-center gap-x-2 [overflow-wrap:anywhere]'
+            }
+          >
             <svg
               aria-hidden='true'
-              className='h-4 w-10 shrink-0 text-highlightColor'
+              className='row-span-2 h-6 w-5 text-highlightColor'
               viewBox={viewBox}
               data-facing-match-sample={label.toLowerCase()}
             >
@@ -288,29 +302,45 @@ export function useFacingTool({
                 vectorEffect='non-scaling-stroke'
               />
             </svg>
-            {label} {mm(length)}
+            <span className='text-labelColor'>{label}</span>
+            <strong className='whitespace-nowrap font-semibold'>{mm(length)}</strong>
           </span>
         ))}
-        <span>Difference {mm(Math.abs(source - facing))}</span>
       </p>
     );
   }
+  const geometry = proposal?.geometry;
+  const difference = geometry && Math.abs(geometry.sourceLengthMm - geometry.matchingLengthMm);
   const proposalError = error || proposal?.error;
   const controls = draft ? (
     <form
       aria-label='Facing from edge'
-      className='ui-command-strip mx-auto flex min-h-0 w-full max-w-[48rem] min-w-0 flex-col text-control'
+      className='flex min-h-0 min-w-0 flex-col text-control'
       onKeyDown={onEscape}
       onSubmit={(event) => {
         event.preventDefault();
         apply();
       }}
     >
-      <div className='grid min-h-0 gap-2 overflow-y-auto overscroll-contain p-2'>
-        <div className='flex items-center justify-between gap-2'>
-          <strong className='text-control'>Facing from edge</strong>
-          {edge && <span className='text-labelColor'>{mm(edge.lengthMm)}</span>}
+      <div className='grid min-h-0 content-start gap-2 overflow-y-auto overscroll-contain px-2 py-1.5 md:px-3'>
+        <div className='flex flex-wrap items-baseline justify-between gap-x-2 tabular-nums'>
+          <strong>Facing from edge</strong>
+          {difference !== undefined ? (
+            <span>
+              Difference <strong>{mm(difference)}</strong>
+            </span>
+          ) : (
+            edge && <span className='text-labelColor'>{mm(edge.lengthMm)}</span>
+          )}
         </div>
+        {geometry &&
+          measure(
+            geometry.sourceLengthMm,
+            geometry.matchingLengthMm,
+            geometry.source,
+            geometry.sewing.slice(0, geometry.source.length),
+            true,
+          )}
         <div
           className={
             edge
@@ -327,6 +357,7 @@ export function useFacingTool({
               value={draft.pieceId}
               onChange={(event) => {
                 const id = event.currentTarget.value;
+                setTrimOpen(false);
                 change({ pieceId: id, edgeKey: '', trimStart: '0', trimEnd: '0' });
                 setPicking(false);
                 onFocusPiece(id);
@@ -402,20 +433,59 @@ export function useFacingTool({
             </>
           )}
         </div>
+        {edge && trimOpen && (
+          <div className='grid grid-cols-2 items-end gap-2 @min-[40rem]:max-w-sm' ref={trimFields}>
+            <label className='grid min-w-0 gap-1'>
+              From start (mm)
+              <Input
+                className={fieldClass}
+                type='number'
+                min='0'
+                step='any'
+                value={draft.trimStart}
+                onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                  change({ trimStart: event.currentTarget.value })
+                }
+              />
+            </label>
+            <label className='grid min-w-0 gap-1'>
+              From end (mm)
+              <Input
+                className={fieldClass}
+                type='number'
+                min='0'
+                step='any'
+                value={draft.trimEnd}
+                onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                  change({ trimEnd: event.currentTarget.value })
+                }
+              />
+            </label>
+          </div>
+        )}
+        {proposalError && (
+          <p role='alert' className='text-error'>
+            {proposalError}
+          </p>
+        )}
+      </div>
+      <footer className={canvasPanelFooterClass}>
         {edges.length > 0 && (
-          <div className='flex flex-wrap items-start gap-1'>
+          <div className='flex w-full flex-wrap items-center gap-1.5 @min-[36rem]:w-auto @min-[36rem]:flex-[3] [&>button]:flex-1 @max-[36rem]:[&>button]:whitespace-nowrap @max-[36rem]:[&>button]:px-1'>
             <Button
               type='button'
               size='xs'
               variant={picking ? 'main' : 'secondary'}
               className='min-h-8'
+              aria-label='Pick on canvas'
               aria-pressed={picking}
               onClick={() => {
                 setError('');
                 setPicking((active) => !active);
               }}
             >
-              {picking ? 'Pick on canvas…' : 'Pick on canvas'}
+              <span className='@min-[24rem]:hidden'>Pick edge</span>
+              <span className='@max-[24rem]:hidden'>Pick on canvas</span>
             </Button>
             {edge && (
               <>
@@ -429,82 +499,55 @@ export function useFacingTool({
                 >
                   Flip side
                 </Button>
-                <details className='min-w-0'>
-                  <summary className='cursor-pointer py-1 text-control uppercase'>
-                    Trim ends
-                  </summary>
-                  <div className='grid grid-cols-2 gap-1.5 pb-1'>
-                    <label className='grid min-w-0 gap-1'>
-                      From start (mm)
-                      <Input
-                        className={fieldClass}
-                        type='number'
-                        min='0'
-                        step='any'
-                        value={draft.trimStart}
-                        onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                          change({ trimStart: event.currentTarget.value })
-                        }
-                      />
-                    </label>
-                    <label className='grid min-w-0 gap-1'>
-                      From end (mm)
-                      <Input
-                        className={fieldClass}
-                        type='number'
-                        min='0'
-                        step='any'
-                        value={draft.trimEnd}
-                        onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                          change({ trimEnd: event.currentTarget.value })
-                        }
-                      />
-                    </label>
-                  </div>
-                </details>
+                <Button
+                  type='button'
+                  size='xs'
+                  variant={trimOpen ? 'main' : 'secondary'}
+                  className='flex! min-h-8 items-center justify-center gap-1'
+                  aria-expanded={trimOpen}
+                  onClick={() => setTrimOpen(!trimOpen)}
+                >
+                  Trim ends
+                  <ChevronDownIcon className={trimOpen ? 'size-3 rotate-180' : 'size-3'} />
+                </Button>
               </>
             )}
           </div>
         )}
-        {proposalError && (
-          <p role='alert' className='text-error'>
-            {proposalError}
-          </p>
-        )}
-      </div>
-      <div className='flex shrink-0 flex-wrap items-center gap-1 border-t border-hairline px-2 py-1'>
-        {proposal?.geometry &&
-          measure(
-            proposal.geometry.sourceLengthMm,
-            proposal.geometry.matchingLengthMm,
-            proposal.geometry.source,
-            proposal.geometry.sewing.slice(0, proposal.geometry.source.length),
-          )}
-        <div className='ml-auto flex gap-1'>
-          <Button type='button' size='xs' variant='secondary' className='min-h-8' onClick={close}>
-            Cancel
-          </Button>
-          <Button
-            type='submit'
-            size='xs'
-            variant='main'
-            className='min-h-8'
-            disabled={!proposal?.geometry}
-          >
-            Create facing
-          </Button>
-        </div>
-      </div>
+        <Button type='button' size='xs' variant='secondary' className='min-h-8' onClick={close}>
+          Cancel
+        </Button>
+        <Button
+          type='submit'
+          size='xs'
+          variant='main'
+          className='min-h-8'
+          disabled={!proposal?.geometry}
+        >
+          Create facing
+        </Button>
+      </footer>
     </form>
   ) : created && createdEdge && canCompare ? (
     <section
       aria-label='Facing seam match'
-      className='flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1.5 text-micro'
+      className='mx-auto flex w-full max-w-[48rem] flex-wrap items-center gap-2 p-2 text-control'
       onKeyDown={onEscape}
     >
-      <strong>Facing created</strong>
+      <div
+        role='status'
+        className='flex w-full flex-wrap items-baseline gap-x-1 gap-y-0.5 tabular-nums'
+      >
+        <strong>Facing created</strong>
+        <span>
+          <span aria-hidden className='text-labelColor'>
+            /{' '}
+          </span>
+          Difference <strong>{mm(Math.abs(created.sourceLength - createdLength!))}</strong>
+        </span>
+      </div>
       {measure(created.sourceLength, createdLength!, created.source, createdEdge)}
-      <div className='ml-auto flex flex-wrap gap-1.5'>
+      <div className='cad-panel-actions flex w-full flex-wrap gap-2'>
         <Button
           ref={compareControl}
           size='xs'

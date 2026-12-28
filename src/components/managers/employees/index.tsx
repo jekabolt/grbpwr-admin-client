@@ -13,6 +13,7 @@ import { useDictionary } from 'lib/providers/dictionary-provider';
 import { errorSentence, isRefusal, notifyFailure } from 'components/shared/notify-failure';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Toolbar,
   Button,
   CalloutBox,
   Chip,
@@ -26,7 +27,6 @@ import {
   Stat,
   StatGrid,
   Text,
-  SectionHeader,
 } from 'ui';
 import { decimalToInput, normalizeDecimalInput, parseDecimalNumber } from 'utils/decimal';
 import {
@@ -344,19 +344,19 @@ export function Employees() {
 
   return (
     <div className='flex flex-col gap-gutter pb-16'>
-      <SectionHeader
-        className='mb-0'
-        title='employees'
-        question='who is on the team — and is each salary booked as a cost?'
-        action={
-          canReadCosting &&
-          canWriteCosting && (
-            <Button type='button' variant='main' size='sm' onClick={openAdd}>
-              + employee
-            </Button>
-          )
-        }
-      />
+      <Toolbar layout='page'>
+        <Text size='large' variant='uppercase'>
+          employees
+        </Text>
+        <Text variant='label' size='micro' className='hidden md:block md:mr-auto'>
+          who is on the team — and is each salary booked as a cost?
+        </Text>
+        {canReadCosting && canWriteCosting && (
+          <Button type='button' variant='main' size='sm' onClick={openAdd}>
+            + employee
+          </Button>
+        )}
+      </Toolbar>
 
       {/* Registry is costing data: without costing:read the backend refuses the list. */}
       {!canReadCosting ? (

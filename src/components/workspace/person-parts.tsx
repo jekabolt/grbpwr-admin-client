@@ -74,8 +74,8 @@ function MenuBody({
   items: PersonMenuItem[];
   close: () => void;
 }) {
-  // one 44px line at every width; text and switch 12px from the frame (the body pads 8px)
-  const line = 'flex min-h-11 w-full items-center gap-3 px-1';
+  // Keep text and switch 12px from the frame (the body pads 8px)
+  const line = 'ui-menu-row flex min-h-11 w-full items-center gap-3 px-1';
   return (
     <div className='flex w-full flex-col' role='menu'>
       {head && (

@@ -1,9 +1,10 @@
+import { LoadError } from 'components/shared/load-error';
 import { PersonLabel } from 'components/people/person';
 import { format } from 'date-fns';
 import { cn } from 'lib/utility';
 import { useMemo, useState } from 'react';
 import { WordDiffText, wordDiff } from 'components/shared/word-diff';
-import { Button, SkeletonRows, Text } from 'ui';
+import { Button, SkeletonBlocks, Text } from 'ui';
 import type { TaskDescriptionVersion } from '../api/types';
 import { useTaskDescriptionVersions } from '../hooks/useTasks';
 
@@ -40,7 +41,7 @@ export function DescriptionHistory({
   /** Записывает текст захода как описание; `true` — записано. */
   onRestore: (text: string) => Promise<boolean>;
 }) {
-  const { data: versions, isLoading } = useTaskDescriptionVersions(taskId, true);
+  const { data: versions, isLoading, isError, refetch } = useTaskDescriptionVersions(taskId, true);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [restoring, setRestoring] = useState(false);
 
@@ -56,7 +57,8 @@ export function DescriptionHistory({
     [selected, previous],
   );
 
-  if (isLoading) return <SkeletonRows widths={['60%', '90%', '75%']} />;
+  if (isLoading) return <SkeletonBlocks height={32} />;
+  if (isError && !versions) return <LoadError subject='description history' retry={refetch} />;
   if (!selected) {
     return (
       <Text size='micro' variant='label' component='span'>
@@ -80,17 +82,18 @@ export function DescriptionHistory({
   // список стоит над текстом.
   return (
     <div className='grid min-w-0 gap-3 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)] sm:gap-0'>
-      <ul className='min-w-0 border-b border-hairline pb-2 sm:border-b-0 sm:border-r sm:pb-0 sm:pr-3'>
+      <ul className='max-h-[40dvh] min-w-0 overflow-y-auto border-b border-hairline pb-2 sm:border-b-0 sm:border-r sm:pb-0 sm:pr-3'>
         {list.map((v, i) => (
           <li key={v.id}>
             <Button
               type='button'
               variant='simpleReverse'
+              disabled={restoring}
               onClick={() => setSelectedId(v.id)}
               aria-current={i === index || undefined}
               title={stamp(v.at)}
               className={cn(
-                'flex min-h-11 w-full min-w-0 items-center justify-between gap-2 border-l-2 px-2 text-left sm:[@media(pointer:fine)]:min-h-8',
+                'ui-menu-row flex min-h-11 w-full min-w-0 items-center justify-between gap-2 border-l-2 px-2 text-left sm:[@media(pointer:fine)]:min-h-8',
                 i === index
                   ? 'border-textColor text-textColor'
                   : 'border-transparent text-labelColor hover:text-textColor',
@@ -106,7 +109,7 @@ export function DescriptionHistory({
           </li>
         ))}
       </ul>
-      <div className='min-w-0 sm:pl-4'>
+      <div className='min-w-0 [overflow-wrap:anywhere] sm:pl-4'>
         <div className='mb-3 flex items-baseline justify-between gap-2 border-b border-hairline pb-1.5'>
           <Text size='micro' variant='label' component='span'>
             {stamp(selected.at)}
@@ -116,7 +119,8 @@ export function DescriptionHistory({
               type='button'
               variant='underline'
               size='xs'
-              disabled={restoring}
+              className='ui-menu-row'
+              loading={restoring}
               onClick={restore}
             >
               restore

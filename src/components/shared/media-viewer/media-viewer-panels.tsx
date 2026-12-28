@@ -81,7 +81,7 @@ export function ViewerSave({
       disabled={disabled || saving}
       onClick={onClick}
       data-probe='viewer-save'
-      className={cn('min-h-8 bg-bgColor text-textColor disabled:opacity-40', className)}
+      className={cn('ui-menu-row min-h-8 bg-bgColor text-textColor disabled:opacity-40', className)}
     >
       {saving ? 'saving…' : 'save'}
     </Button>
@@ -103,7 +103,7 @@ export function ModeHeader({
   saving?: boolean;
 }) {
   return (
-    <div className='relative z-10 flex min-h-12 shrink-0 items-center gap-2 px-3 lg:hidden'>
+    <div className='relative z-10 flex min-h-9 shrink-0 items-center gap-2 px-3 lg:hidden'>
       <span className='flex flex-1 justify-start'>
         <ViewerWord className='min-h-11 text-textBaseSize' onClick={onCancel}>
           cancel
@@ -151,7 +151,7 @@ export function ModeDock({
     return (
       <div
         data-probe='viewer-mode-panel'
-        className='flex shrink-0 flex-col gap-3 border-t border-bgColor/20 px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3'
+        className='flex shrink-0 flex-col gap-1 border-t border-bgColor/20 px-3 py-1.5 lg:gap-3 lg:py-3'
       >
         {children}
       </div>
@@ -321,7 +321,7 @@ export function DrawTools({
   onClear: () => void;
 }) {
   const swatches = (
-    <div role='radiogroup' aria-label='Pen color' className='flex items-center gap-0.5'>
+    <div role='radiogroup' aria-label='Pen color' className='flex items-center gap-1'>
       {colors.map((c) => (
         <Button
           key={c.value}
@@ -330,7 +330,10 @@ export function DrawTools({
           aria-label={`${c.name} pen`}
           title={c.name}
           onClick={() => onColorChange(c.value)}
-          className={ICON_ACTION}
+          className={cn(
+            ICON_ACTION,
+            layout === 'phone' && '[@media(pointer:coarse)]:size-[var(--menu-row,2.75rem)]',
+          )}
         >
           <span
             aria-hidden

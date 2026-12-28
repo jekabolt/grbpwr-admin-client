@@ -124,6 +124,7 @@ const stubNetwork = {
         export const requestHandler = (req) => call('requestHandler')(req);
         export const authService = new Proxy({}, { get: () => nope });
         export const frontendService = new Proxy({}, { get: () => nope });
+        export const abortableAdminService = () => adminService;
         export default { adminService, authService, frontendService };
       `,
       loader: 'js',
@@ -161,7 +162,7 @@ await esbuild({
 const bundle = readFileSync(outfile, 'utf8');
 rmSync(outfile, { force: true });
 
-const cssDir = resolve(REPO, 'dist/assets');
+const cssDir = resolve(process.env.DIST_DIR || resolve(REPO, 'dist'), 'assets');
 const CSS = existsSync(cssDir)
   ? execFileSync('find', [cssDir, '-maxdepth', '1', '-name', '*.css'], { encoding: 'utf8' })
       .split('\n')
@@ -459,6 +460,11 @@ try {
     // W-C7: forget у строки — пустая строка id, сервер удаляет.
     const before = (await page.evaluate(() => window.__answers)).length;
     const row = page.locator(`${quiz} li`, { hasText: 'Which season is it for?' });
+    await page.mouse.move(0, 0);
+    const forget = row.locator('button', { hasText: 'forget' });
+    if ((await forget.evaluate((el) => getComputedStyle(el).opacity)) !== '1')
+      throw new Error('forget is invisible before hover');
+    console.log('chromium quiz forget visible before hover');
     await row.hover();
     await shoot(page, 'quiz-1440-forget-hover.png');
     await row.locator('button', { hasText: 'forget' }).click();

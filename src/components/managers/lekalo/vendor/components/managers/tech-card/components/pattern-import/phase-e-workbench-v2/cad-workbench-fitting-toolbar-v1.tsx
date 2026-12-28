@@ -5,6 +5,7 @@ import {
   type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
+  type Ref,
 } from 'react';
 import {
   Button,
@@ -45,7 +46,8 @@ type Props = Readonly<{
   status?: ReactNode;
   statusError?: boolean;
   children?: ReactNode;
-  settings?: ReactNode;
+  settings?: ReactNode | ((close: () => void) => ReactNode);
+  settingsTriggerRef?: Ref<HTMLButtonElement>;
   options?: ReactNode;
   mannequin?: ReactNode;
   selectionActions?: ReactNode;
@@ -64,12 +66,14 @@ export function CadWorkbenchFittingToolbarV1({
   statusError,
   children,
   settings,
+  settingsTriggerRef,
   options,
   mannequin,
   selectionActions,
   clearBottomDock,
 }: Props) {
   const id = useId();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [compact, setCompact] = useState(true);
   const measure = useCallback((element: HTMLDivElement | null) => {
     if (!element) return;
@@ -268,9 +272,12 @@ export function CadWorkbenchFittingToolbarV1({
           {children}
           {!compact && options}
           {mannequin}
-          {compact ? (
+          {(settings || (compact && options)) && (
             <GenericPopover
               noTail
+              triggerRef={settingsTriggerRef}
+              open={settingsOpen}
+              onOpenChange={setSettingsOpen}
               triggerProps={{ asChild: true }}
               contentProps={{ side: 'top', align: 'end', 'aria-label': 'Fitting settings' }}
               openElement={
@@ -284,13 +291,19 @@ export function CadWorkbenchFittingToolbarV1({
                 </Button>
               }
             >
-              <div className='grid grid-cols-2 gap-1 [&>button]:min-h-8 [&>button:nth-child(3):nth-last-child(3)]:col-span-2'>
-                {options}
-                {settings}
+              <div className='grid w-full gap-1'>
+                {compact && options && (
+                  <div className='grid grid-cols-2 gap-1 [&>button]:min-h-8 [&>button:last-child:nth-child(odd)]:col-span-2'>
+                    {options}
+                  </div>
+                )}
+                <div className='grid grid-cols-2 gap-1 [&>button]:min-h-8'>
+                  {typeof settings === 'function'
+                    ? settings(() => setSettingsOpen(false))
+                    : settings}
+                </div>
               </div>
             </GenericPopover>
-          ) : (
-            settings
           )}
         </div>
         {(status || hasUnsavedChanges) && (

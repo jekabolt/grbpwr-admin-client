@@ -1,9 +1,9 @@
 import { Link } from 'react-router-dom';
 import { cn } from 'lib/utility';
 import { Button, Pill, GenericPopover, Text } from 'ui';
-import { ListTasksFilter, TaskStatus } from '../api/types';
+import { ListTasksFilter } from '../api/types';
 import { useTasks } from '../hooks/useTasks';
-import { STATUS_LABEL } from '../utils/meta';
+import { STATUS_LABEL, STATUS_TONE } from '../utils/meta';
 import { taskPath } from '../utils/task-path';
 
 /**
@@ -16,15 +16,6 @@ import { taskPath } from '../utils/task-path';
  * this embed accepts any one of them and each path is a clean server-side filter with
  * no client fallback. The entity kind → id field mapping mirrors entity-configs.ts.
  */
-
-const statusTone: Record<TaskStatus, 'ok' | 'attention' | 'mut'> = {
-  TASK_STATUS_UNKNOWN: 'mut',
-  TASK_STATUS_BACKLOG: 'mut',
-  TASK_STATUS_TODO: 'mut',
-  TASK_STATUS_IN_PROGRESS: 'attention',
-  TASK_STATUS_REVIEW: 'attention',
-  TASK_STATUS_DONE: 'ok',
-};
 
 export function RelatedTasks({
   techCardId,
@@ -71,7 +62,7 @@ export function RelatedTasks({
     productionRunId ||
     sampleId
   );
-  const { data, isLoading } = useTasks(filter);
+  const { data, isLoading } = useTasks(filter, enabled);
   const tasks = enabled ? (data?.tasks ?? []).filter((t) => !t.archivedAt) : [];
 
   if (!enabled) return null;
@@ -110,7 +101,7 @@ export function RelatedTasks({
                   <Text size='micro' component='span' className='min-w-0 truncate'>
                     {t.task.title || 'untitled task'}
                   </Text>
-                  <Pill tone={statusTone[t.status]}>{STATUS_LABEL[t.status]}</Pill>
+                  <Pill tone={STATUS_TONE[t.status]}>{STATUS_LABEL[t.status]}</Pill>
                 </Link>
               </li>
             ))}

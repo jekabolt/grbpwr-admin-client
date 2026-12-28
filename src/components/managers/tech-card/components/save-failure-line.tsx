@@ -115,7 +115,7 @@ export function SaveFailureLine({
       role='status'
       aria-live='polite'
       aria-atomic='true'
-      className='mt-stack min-h-[1lh] text-micro'
+      className='-my-4 min-h-[1lh] text-micro'
       data-save-failure-slot=''
     >
       {failure && (

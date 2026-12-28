@@ -15,7 +15,6 @@ import {
   SkeletonLine,
   Text,
   Toolbar,
-  ToolbarSpacer,
   EmptyCell,
 } from 'ui';
 import { decimalToInput } from 'utils/decimal';
@@ -46,6 +45,7 @@ import { MonthSummary } from './summary';
 // no fetching of its own beyond the mutations it fires. Month navigation lives in the left rail and
 // the ‹ › toolbar buttons.
 export function MonthlyContent({
+  periodPicker,
   month,
   onSelectMonth,
   linesByMonth,
@@ -58,6 +58,7 @@ export function MonthlyContent({
 }: {
   month: string;
   onSelectMonth: (m: string) => void;
+  periodPicker: React.ReactNode;
   linesByMonth: Map<string, OpexLine[]>;
   base: string;
   canWrite: boolean;
@@ -121,8 +122,8 @@ export function MonthlyContent({
   return (
     <div className='flex flex-col gap-3'>
       {/* month nav + actions */}
-      <Toolbar>
-        <div className='flex items-center gap-1.5'>
+      <Toolbar className='max-md:grid max-md:grid-cols-2 max-md:gap-1'>
+        <div className='ui-command-strip flex min-w-0 items-center gap-1.5 max-md:col-span-2 max-md:justify-between md:max-lg:basis-full'>
           <Button
             type='button'
             variant='secondary'
@@ -132,10 +133,11 @@ export function MonthlyContent({
           >
             ‹
           </Button>
+          {periodPicker}
           <Text
             component='span'
             variant='uppercase'
-            className='min-w-[7.5rem] text-center font-bold'
+            className='hidden lg:inline min-w-[7.5rem] text-center font-bold'
           >
             {monthLabel(month)}
           </Text>
@@ -154,7 +156,7 @@ export function MonthlyContent({
             </Button>
           )}
         </div>
-        <ToolbarSpacer />
+        <div className='ml-auto hidden md:block' />
         {canWrite && (
           <>
             <Button
@@ -233,17 +235,6 @@ export function MonthlyContent({
                 Add a one-off cost for this month, or set up a recurring template that books itself
                 every month. Recurring (⟳) lines also appear here once the worker materialises them.
               </Text>
-              {canWrite && (
-                <Button
-                  type='button'
-                  variant='main'
-                  size='sm'
-                  className='mt-1'
-                  onClick={() => setWizardOpen(true)}
-                >
-                  + add opex
-                </Button>
-              )}
             </CalloutBox>
           ) : (
             <Section>

@@ -65,7 +65,7 @@ export function StepButtons({
     const props: StepProps = {
       'aria-label': increase ? increaseLabel : decreaseLabel,
       className:
-        'flex size-8 shrink-0 items-center justify-center p-0 [@media(pointer:coarse)]:size-11',
+        'ui-menu-row flex min-h-8 w-8 shrink-0 self-stretch items-center justify-center p-0 [@media(pointer:coarse)]:w-11',
       disabled: increase ? !canIncrease : !canDecrease,
       onClick: increase ? onIncrease : onDecrease,
       children: <Icon aria-hidden className='size-4' />,

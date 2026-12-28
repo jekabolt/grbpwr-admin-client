@@ -116,7 +116,7 @@ export function ProfileSessions({ onSignedOut }: { onSignedOut: () => void }) {
           ))}
           {more && (
             <Button
-              className='flex h-13 w-full items-center justify-between text-labelColor'
+              className='ui-menu-row flex min-h-13 w-full items-center justify-between text-labelColor'
               onClick={() => setAll(true)}
             >
               show all{' '}

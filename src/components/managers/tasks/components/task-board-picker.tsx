@@ -130,7 +130,13 @@ function TaskPickOption({
       <TaskCardBody task={candidate} compact={compact} framed={false} />
       <span className='flex min-w-0 items-center gap-1.5 border-t border-hairline px-2.5 py-1.5'>
         <span className='ml-auto flex min-w-0 items-center justify-end gap-1.5'>
-          {!!boardName && <Pill>{boardName}</Pill>}
+          {!!boardName && (
+            <Pill className='max-w-[50%]'>
+              <span className='truncate' title={boardName}>
+                {boardName}
+              </span>
+            </Pill>
+          )}
           <Text size='micro' variant='label' component='span' title={assignee} className='truncate'>
             {pending ? 'adding' : assignee}
           </Text>
@@ -166,8 +172,8 @@ function PhoneStatusTabs({
             onClick={() => onChange(status)}
             className={
               selected
-                ? '!flex h-13 min-w-0 flex-col items-center justify-center gap-0.5 border-b-2 border-textColor px-0 text-textColor'
-                : '!flex h-13 min-w-0 flex-col items-center justify-center gap-0.5 border-b-2 border-bgColor px-0 text-labelColor hover:text-textColor'
+                ? '!flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 border-b-2 border-textColor px-0 text-textColor'
+                : '!flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 border-b-2 border-bgColor px-0 text-labelColor hover:text-textColor'
             }
           >
             <Text
@@ -346,7 +352,7 @@ export function TaskBoardPicker({
       hideActions
     >
       <div className='flex min-h-full flex-col gap-2.5'>
-        <ChipRow className='flex-nowrap overflow-x-auto pb-0.5'>
+        <ChipRow scroll className='pb-0.5'>
           {visibleBoards.map((board: TaskBoardEntry) => (
             <Chip
               key={board.id}
@@ -356,9 +362,10 @@ export function TaskBoardPicker({
                 setBoardId(board.id);
                 setQuery('');
               }}
-              className='shrink-0'
+              className='ui-menu-row max-w-full shrink-0'
+              title={board.name}
             >
-              {board.name} · {counts.get(board.id) ?? 0}
+              <span className='truncate'>{board.name}</span> · {counts.get(board.id) ?? 0}
             </Chip>
           ))}
         </ChipRow>

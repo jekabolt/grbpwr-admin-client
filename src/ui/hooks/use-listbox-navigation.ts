@@ -4,6 +4,7 @@ import { useId, useLayoutEffect, useRef, useState, type PointerEvent } from 'rea
 export function useListboxNavigation(query: string, count: number) {
   const id = useId();
   const listRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(-1);
   const hovering = useRef(false);
 
@@ -11,11 +12,22 @@ export function useListboxNavigation(query: string, count: number) {
     if (hovering.current) return;
     const list = listRef.current;
     if (!list) return;
-    if (active < 0) list.scrollTop = 0;
-    else
-      list
-        .querySelectorAll<HTMLElement>('[role="option"]')
-        [active]?.scrollIntoView({ block: 'nearest' });
+    const viewport = viewportRef.current;
+    if (active < 0) {
+      (viewport ?? list).scrollTop = 0;
+      return;
+    }
+    const option = list.querySelectorAll<HTMLElement>('[role="option"]')[active];
+    if (!option) return;
+    const reveal = () => {
+      if (!hovering.current) option.scrollIntoView({ block: 'nearest' });
+    };
+    reveal();
+    // A portal can flip above its field and shrink after focus has been restored.
+    if (!viewport) return;
+    const resize = new ResizeObserver(reveal);
+    resize.observe(viewport);
+    return () => resize.disconnect();
   }, [active, query, count]);
 
   function search(value: string) {
@@ -23,9 +35,13 @@ export function useListboxNavigation(query: string, count: number) {
     setActive(value.trim() ? 0 : -1);
   }
 
-  function move(key: 'ArrowDown' | 'ArrowUp') {
+  function move(key: 'ArrowDown' | 'ArrowUp' | 'Home' | 'End') {
     if (!count) return;
     hovering.current = false;
+    if (key === 'Home' || key === 'End') {
+      setActive(key === 'Home' ? 0 : count - 1);
+      return;
+    }
     const step = key === 'ArrowDown' ? 1 : -1;
     setActive((i) => (i < 0 ? (step === 1 ? 0 : count - 1) : (i + step + count) % count));
   }
@@ -55,6 +71,7 @@ export function useListboxNavigation(query: string, count: number) {
     search,
     optionProps,
     onPointerMove,
+    viewportRef,
     listProps: { id, ref: listRef },
     inputProps: {
       'aria-controls': id,

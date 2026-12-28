@@ -187,7 +187,11 @@ export function FolderShareViewerPage() {
                     >
                       <Tile
                         media={<FolderTilePicture token={token} item={item} />}
-                        name={<span className='block truncate pr-7'>{fileName}</span>}
+                        name={
+                          <span className='flex min-h-8 items-center pr-8'>
+                            <span className='truncate'>{fileName}</span>
+                          </span>
+                        }
                         title={fileName}
                         lowercase
                         className='group-hover:border-textColor'
@@ -195,14 +199,12 @@ export function FolderShareViewerPage() {
                     </a>
                     <Button
                       asChild
-                      variant='secondary'
-                      size='xs'
-                      className='absolute bottom-1 right-1 h-7 w-7 p-0'
+                      className='ui-menu-row absolute bottom-1 right-1 inline-flex size-8 items-center justify-center p-0 hover:bg-pageBg'
                     >
                       <a
                         href={folderItemEndpoint(token, item, true)}
                         rel='noopener'
-                        aria-label='download'
+                        aria-label={`download ${fileName}`}
                         title='download'
                       >
                         <DownloadIcon />

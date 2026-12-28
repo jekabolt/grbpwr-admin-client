@@ -9,8 +9,10 @@ import {
 import type { allowanceLayout, AllowanceProfile } from './seam-allowance';
 import {
   CanvasBottomPanel,
+  defaultCanvasPanelHeight,
   canvasPanelBodyClass,
   canvasPanelHeaderClass,
+  canvasPanelFooterClass,
 } from './canvas-bottom-panel';
 
 type Layout = ReturnType<typeof allowanceLayout>;
@@ -19,7 +21,7 @@ const steps = ['Flat', 'First fold', 'Both folds'] as const;
 const decimal = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
 const mm = (value: number) => decimal.format(value) + ' mm';
 const points = (line: readonly ShirtPoint[]) => line.map(({ x, y }) => x + ',' + -y).join(' ');
-const small = 'min-h-8 normal-case!';
+const small = 'min-h-8';
 
 export function CornerFoldReview({
   layout,
@@ -56,7 +58,7 @@ export function CornerFoldReview({
 }) {
   const [first, setFirst] = useState<CornerFoldFirst>('before');
   const [stage, setStage] = useState<0 | 1 | 2>(1);
-  const [height, setHeight] = useState(() => (matchMedia('(max-width: 420px)').matches ? 70 : 62));
+  const [height, setHeight] = useState(defaultCanvasPanelHeight);
   const firstBack = useRef<HTMLButtonElement>(null);
   const applyButton = useRef<HTMLButtonElement>(null);
   useEffect(() => firstBack.current?.focus({ preventScroll: true }), []);
@@ -120,12 +122,12 @@ export function CornerFoldReview({
             Corner {index} fold check
           </h2>
         </div>
-        <Close type='button' aria-label='Close seam allowance' onClick={onClose} />
+        <Close type='button' className='cad-panel-close' aria-label='Close seam allowance' onClick={onClose} />
       </header>
       <div
         className={
           canvasPanelBodyClass +
-          ' grid content-start gap-2 px-2 py-1.5 text-micro @min-[18rem]/foldcheck:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]'
+          ' grid content-start gap-2 text-micro @min-[18rem]/foldcheck:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]'
         }
       >
         <div className='grid min-w-0 content-start gap-1.5'>
@@ -254,9 +256,9 @@ export function CornerFoldReview({
         </section>
       </div>
       {(match || dirty) && (
-        <footer className='flex shrink-0 flex-wrap items-center justify-end gap-1 border-t border-hairline px-2 py-1.5'>
+        <footer className={canvasPanelFooterClass}>
           {dirty && rebuildingImportedCut && (
-            <p className='mr-auto text-micro text-labelColor'>
+            <p className='w-full text-micro text-labelColor'>
               Preview rebuilds the full cut from the measured widths.
             </p>
           )}

@@ -20,7 +20,6 @@ import {
   Glyph,
   Input,
   Progress,
-  TILE_CORNER,
   TILE_QUIET,
   Text,
   Tile,
@@ -119,7 +118,7 @@ export function FolderNameInput({
 
   return (
     <span
-      className={`inline-flex min-w-0 items-center gap-1.5 [@media(pointer:coarse)]:flex-wrap ${className ?? ''}`}
+      className={`inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5 ${className ?? ''}`}
     >
       <Input
         type='text'
@@ -136,10 +135,10 @@ export function FolderNameInput({
           setError('');
         }}
         onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
-          if (e.key === 'Enter') {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
             e.preventDefault();
             void save();
-          } else if (e.key === 'Escape') {
+          } else if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
             e.preventDefault();
             onCancel();
           }
@@ -153,6 +152,7 @@ export function FolderNameInput({
         <Button
           type='button'
           className='min-h-11 min-w-11'
+          loading={busy}
           disabled={busy || !value.trim() || value.trim() === initial}
           onClick={() => void save()}
         >
@@ -166,7 +166,7 @@ export function FolderNameInput({
           variant='errorLabel'
           component='span'
           role='alert'
-          className='min-w-0 basis-full [overflow-wrap:anywhere]'
+          className='min-w-0 basis-full whitespace-normal [overflow-wrap:anywhere]'
         >
           {error}
         </Text>
@@ -419,7 +419,7 @@ export function ItemMenu({
   const exact = topics.find((topic) => topic.name.toLocaleLowerCase() === normalized);
   const phone = useIsMobile();
   const ROW = cn(
-    'flex shrink-0 items-center border-b border-hairline px-2',
+    'ui-menu-row flex shrink-0 items-center border-b border-hairline px-2',
     phone ? 'min-h-11' : 'min-h-8 [@media(pointer:coarse)]:min-h-11',
   );
   const finishPick = () => {
@@ -452,10 +452,19 @@ export function ItemMenu({
             ? { asChild: true }
             : {
                 'aria-label': 'item menu',
-                className: `${TILE_CORNER} ${TILE_QUIET} flex size-5 items-center justify-center [@media(pointer:coarse)]:size-11 ${triggerClassName ?? ''}`,
+                className: `${TILE_QUIET} ui-menu-row ui-command-strip pointer-events-auto flex size-8 items-center justify-center border-0 bg-transparent text-textColor [@media(pointer:coarse)]:min-w-8 ${triggerClassName ?? ''}`,
               }
         }
         contentProps={{
+          onEscapeKeyDown: (event) => {
+            // Radix handles Escape before the nested input can cancel its edit.
+            if (!renaming && !picking) return;
+            event.preventDefault();
+            if (!(event.target instanceof HTMLInputElement)) {
+              if (picking) finishPick();
+              else setRenaming(false);
+            }
+          },
           align: 'end',
           className: phone ? 'w-[min(20.5rem,calc(100vw-1rem))]' : 'w-60',
         }}
@@ -471,9 +480,11 @@ export function ItemMenu({
       >
         <div className={cn('-my-1.5 flex flex-col', 'w-full')}>
           {name && (
-            <Text size='micro' component='span' className={cn(ROW, 'truncate')}>
-              {name}
-            </Text>
+            <div className={ROW}>
+              <Text size='micro' component='span' className='min-w-0 truncate' title={name}>
+                {name}
+              </Text>
+            </div>
           )}
           {view === 'all' && renaming && onRename ? (
             <div className='border-b border-hairline py-2'>
@@ -553,7 +564,7 @@ export function ItemMenu({
                     aria-pressed={on}
                     disabled={labeling}
                     size='xs'
-                    className='flex h-8 items-center justify-center p-0 [@media(pointer:coarse)]:h-11'
+                    className='flex min-h-8 items-center justify-center p-0 [@media(pointer:coarse)]:min-h-11'
                     onClick={() => {
                       if (bulk || color !== c) onLabels(colorLabelDelta(c));
                     }}
@@ -582,9 +593,10 @@ export function ItemMenu({
                   aria-label='topic search'
                   placeholder='tag'
                   inputMode='search'
-                  className='flex-1'
+                  className='min-w-0 flex-1'
                   onChange={(e: ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
                   onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+                    if (e.nativeEvent.isComposing) return;
                     if (e.key === 'Escape') {
                       e.preventDefault();
                       finishPick();
@@ -648,11 +660,13 @@ export function ItemMenu({
               {typed && !exact && (
                 <Button
                   variant='simpleReverse'
-                  className={cn(ROW, 'w-full truncate border-b-0 text-left')}
+                  className={cn(ROW, 'w-full min-w-0 border-b-0 text-left')}
                   disabled={labeling}
                   onClick={addNewTopic}
                 >
-                  + {typed}
+                  <span className='min-w-0 truncate' title={typed}>
+                    + {typed}
+                  </span>
                 </Button>
               )}
             </div>
@@ -663,7 +677,7 @@ export function ItemMenu({
                 <Button
                   variant='default'
                   size='xs'
-                  className='flex min-h-8 min-w-8 items-center justify-center gap-2 p-0'
+                  className='flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 items-center justify-center gap-2 p-0'
                   aria-label='download'
                   title='download'
                   disabled={downloading}
@@ -683,7 +697,7 @@ export function ItemMenu({
               {onDelete && (
                 <Close
                   aria-label={deleteLabel}
-                  className='ml-auto'
+                  className='ml-auto [@media(pointer:coarse)]:h-[var(--menu-row,2.75rem)] [@media(pointer:coarse)]:py-1'
                   onClick={() => {
                     setOpen(false);
                     onDelete();

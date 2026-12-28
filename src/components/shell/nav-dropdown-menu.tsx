@@ -6,7 +6,7 @@ import { cn } from 'lib/utility';
 import { Link, useLocation } from 'react-router-dom';
 
 export const NAV_ACTION =
-  'ui-hit flex min-h-9 items-center gap-1 whitespace-nowrap px-2 text-textBaseSize underline-offset-2 transition-opacity hover:underline hover:opacity-70';
+  'ui-hit ui-menu-row flex min-h-9 items-center gap-1 whitespace-nowrap px-2 text-textBaseSize underline-offset-2 transition-opacity hover:underline hover:opacity-70';
 
 interface NavDropdownMenuProps {
   groups: NavGroup[];
@@ -71,7 +71,7 @@ export function NavDropdownMenu({
             <NavigationMenu.Item key={group.label} className='relative'>
               <NavigationMenu.Trigger
                 className={cn(
-                  'group ui-hit flex min-h-9 cursor-pointer items-center gap-1 whitespace-nowrap px-2 text-textBaseSize',
+                  'group ui-hit ui-menu-row flex min-h-9 cursor-pointer items-center gap-1 whitespace-nowrap px-2 text-textBaseSize',
                   // Hover matches the bar's logo/logout language (opacity), so the
                   // underline is reserved to mean "this section is open or active".
                   'underline-offset-4 transition-opacity hover:opacity-70',
@@ -106,7 +106,7 @@ export function NavDropdownMenu({
                               to={item.route}
                               aria-current={itemActive ? 'page' : undefined}
                               className={cn(
-                                'ui-hit flex min-h-8 items-center whitespace-nowrap px-3 py-2 text-textBaseSize transition-colors',
+                                'ui-hit ui-menu-row flex min-h-8 items-center whitespace-nowrap px-3 py-1 text-textBaseSize transition-colors',
                                 'hover:bg-textColor hover:text-bgColor',
                                 // Keyboard focus inverts like hover, plus an inset ring so it
                                 // stays visible on the already-inverted active row.

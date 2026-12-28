@@ -5064,6 +5064,9 @@ await (async () => {
     },
     localStorage: { getItem: (k) => local.get(k) ?? null },
   };
+  // pageAuthToken reads the browser global, which aliases window.localStorage.
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: window.localStorage });
   const A = [
     {
       size: 0.03,
@@ -5279,6 +5282,8 @@ await (async () => {
     'журнал: отказ — ключ освобождён (true); отказ повтора после тишины — ключ держится (false)',
     `${refusedClean} ${refusedAfterSilence} ${accepted}`,
   );
+  if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage);
+  else delete globalThis.localStorage;
   delete globalThis.window;
 })();
 
@@ -5302,6 +5307,9 @@ await (async () => {
     },
     localStorage: { getItem: (k) => local.get(k) ?? null },
   };
+  // pageAuthToken reads the browser global, which aliases window.localStorage.
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: window.localStorage });
   const opA = M.operatorKey();
   const fp = 'fp-r3';
   // A/id1 goes out, its answer is lost; the retry of id1 is accepted
@@ -5467,6 +5475,8 @@ await (async () => {
     gaveUp instanceof M.MaskUploadStalled && uploadSignal?.aborted === true,
     'брошенная загрузка маски ОБОРВАНА (сигнал отменён), а не висит',
   );
+  if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage);
+  else delete globalThis.localStorage;
   delete globalThis.window;
 })();
 

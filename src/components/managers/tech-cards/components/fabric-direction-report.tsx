@@ -7,7 +7,6 @@ import { Link, useSearchParams } from 'react-router-dom';
 import {
   Accordion,
   Button,
-  CalloutBox,
   Chip,
   GroupLabel,
   Input,
@@ -118,10 +117,8 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
-const LINE_MARKERS_HINT =
-  'markers bound to this line. An upper bound on what an unset direction could refuse — never a count of refusals: a layout carrying neither a 180° nor a mirror saves whatever the cloth says.';
-const CARD_MARKERS_HINT =
-  'CARD markers bound to any BOM line of this card — every marker a gap here could possibly refuse. Cutting markers (captured for a run) are NOT counted: they die together with their run, and they take the direction from the same BOM lines this report already covers through the card. Deliberately over-inclusive within card markers: a sibling line under the same purpose can be the one that refuses.';
+const LINE_MARKERS_HINT = 'Rotated or mirrored pieces may block a save.';
+const CARD_MARKERS_HINT = 'Card markers at risk, excluding cutting runs.';
 
 type Tier = {
   key: string;
@@ -210,22 +207,22 @@ export function FabricDirectionReport() {
       [
         {
           key: 'urgent',
-          title: 'markers already bound',
-          hint: 'These cards have markers on file and can be saved today, so an unanswered direction is what a re-save runs into. Start here.',
+          title: 'linked markers',
+          hint: 'Check before saving markers.',
           cards: urgent,
           defaultOpen: true,
         },
         {
           key: 'pending',
-          title: 'no marker yet',
-          hint: 'Nothing refuses on these cards right now. Answering them before somebody nests is the difference between a dropdown and a blocked save at the cutting table.',
+          title: 'no markers',
+          hint: 'Set direction before nesting.',
           cards: pending,
           defaultOpen: true,
         },
         {
           key: 'frozen',
-          title: 'released & frozen',
-          hint: 'Every marker write on a released card is refused outright, before the direction is consulted — so these gaps block nothing today. They are counted and not dismissed because re-opening the card to draft is one ordinary edit, and the lines come back with it.',
+          title: 'released',
+          hint: 'Return to draft to edit.',
           cards: frozen,
           defaultOpen: false,
         },
@@ -246,15 +243,15 @@ export function FabricDirectionReport() {
   const updatedAt = report.dataUpdatedAt ? new Date(report.dataUpdatedAt) : undefined;
 
   return (
-    <div className='flex flex-col gap-stack'>
+    <div className='flex flex-col gap-gutter'>
       <Toolbar>
-        <div className='min-w-37.5 flex-1'>
+        <div className='min-w-0 flex-[1_1_12rem] max-md:basis-full'>
           <Input
             name='fabric-direction-search'
             value={query}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
             inputMode='search'
-            placeholder='search style № / name'
+            placeholder='style № or name'
             aria-label='search the fabric-direction worklist'
           />
         </div>
@@ -262,7 +259,7 @@ export function FabricDirectionReport() {
           selected={includeInactive}
           pressed={includeInactive}
           onClick={() => setInactive(!includeInactive)}
-          title='released cards are deferred by default — include them for the release go/no-go'
+          title='show released cards'
         >
           include released
         </Chip>
@@ -279,74 +276,57 @@ export function FabricDirectionReport() {
           type='button'
           size='xs'
           variant='secondary'
-          disabled={report.isFetching}
+          loading={report.isFetching}
           onClick={() =>
             queryClient.invalidateQueries({ queryKey: techCardKeys.fabricDirectionGaps() })
           }
         >
-          {report.isFetching ? 'reading…' : 'refresh'}
+          refresh
         </Button>
       </Toolbar>
 
       {/* The one figure. It is the SAME number under both filters, which is why it sits above the
           filter chip's effect and never moves when the chip is clicked. Green only at zero — a
           months-long campaign rendered permanently red would stop meaning anything by week two. */}
-      <StatGrid min={140}>
+      <StatGrid min={98}>
         <Stat
           big
-          label='lines to answer'
+          label='missing'
           value={report.isPending ? <EmptyCell /> : totalOpenLines}
           sub={
             report.isPending
               ? 'reading'
               : totalOpenLines === 0
-                ? 'nothing outstanding · released included'
-                : `on ${plural(totalOpenCards, 'card')} · released included`
+                ? 'all set'
+                : plural(totalOpenCards, 'card')
           }
           tone={!report.isPending && totalOpenLines === 0 ? 'up' : 'default'}
         />
         <Stat
           label='deferred'
           value={report.isPending ? <EmptyCell /> : withheldLines}
-          sub={
-            withheldLines > 0
-              ? `${plural(withheldCards, 'card')} withheld — counted above`
-              : 'nothing withheld'
-          }
+          sub={withheldLines > 0 ? plural(withheldCards, 'card') : 'none'}
         />
-        <Stat
-          label='cleared here'
-          value={clearedCount}
-          sub={totalsBehind ? 'this session · totals are behind' : 'this session'}
-        />
+        <Stat label='cleared' value={clearedCount} sub={totalsBehind ? 'refresh' : 'session'} />
       </StatGrid>
 
       {report.isError ? (
         <div className='flex justify-center py-20'>
           <Text variant='label' className='uppercase'>
-            failed to read the fabric-direction report — refresh to retry
+            directions unavailable. refresh to retry.
           </Text>
         </div>
       ) : report.isPending ? (
-        <Loader label='reading every BOM line…' />
+        <Loader label='loading…' />
       ) : totalOpenLines === 0 ? (
-        <CampaignFinished includeInactive={includeInactive} />
+        <CampaignFinished />
       ) : (
         <>
-          <Section
-            title='fabric direction'
-            question='— which cloth lines nobody has answered, and what that stops'
-          >
+          <Section title='fabric direction'>
             <Text size='micro' variant='label'>
-              Direction is a property of the CLOTH: whether the roll may be laid head-to-toe (nap,
-              twill, a directional print) or turned freely. Until a line has one, any marker whose
-              layout puts a piece upside down or mirrors it on that cloth is refused on save — a
-              marker that saves fine today included. Answering the field is the whole job; it lives
-              on the BOM tab, under “how this style uses it”.
+              Set direction in BOM before rotating or mirroring pieces.
             </Text>
-
             <ExcludedBreakdown
-              includeInactive={includeInactive}
               excluded={data?.excluded ?? []}
               withheldCards={withheldCards}
               withheldLines={withheldLines}
@@ -355,11 +335,12 @@ export function FabricDirectionReport() {
           </Section>
 
           {visible.length === 0 ? (
-            <div className='flex justify-center py-16'>
-              <Text variant='label' className='max-w-105 text-center uppercase'>
-                {query.trim()
-                  ? `nothing in this list matches “${query.trim()}”`
-                  : 'every card in this filter is answered — the rest are deferred above'}
+            <div className='flex justify-center py-gutter'>
+              <Text
+                variant='label'
+                className='min-w-0 max-w-105 text-center [overflow-wrap:anywhere]'
+              >
+                {query.trim() ? 'no matching lines' : 'only deferred lines remain'}
               </Text>
             </div>
           ) : (
@@ -422,46 +403,29 @@ export function FabricDirectionReport() {
   );
 }
 
-/**
- * What the scope withheld, always priced. A filter nobody can see is a report that lies by
- * omission, and this one is read as a release gate — so the breakdown renders whether or not
- * anything was withheld, and says which of the two it is.
- */
 function ExcludedBreakdown({
-  includeInactive,
   excluded,
   withheldCards,
   withheldLines,
   onInclude,
 }: {
-  includeInactive: boolean;
   excluded: GapExclusion[];
   withheldCards: number;
   withheldLines: number;
   onInclude: () => void;
 }) {
-  if (withheldLines === 0 && withheldCards === 0) {
-    return (
-      <CalloutBox tone='note'>
-        <Text size='micro'>
-          {includeInactive
-            ? 'Nothing is withheld: this is every card on file, released ones included. The number above is the release go/no-go.'
-            : 'Nothing is withheld — no card is currently deferred, so this list and the release go/no-go are the same set.'}
-        </Text>
-      </CalloutBox>
-    );
-  }
+  if (withheldLines === 0 && withheldCards === 0) return null;
 
   return (
     <div>
       <GroupLabel
         action={
           <Button type='button' size='xs' variant='secondary' onClick={onInclude}>
-            include them
+            show
           </Button>
         }
       >
-        deferred by this filter
+        deferred
       </GroupLabel>
       {excluded.map((e) => (
         <Row
@@ -478,23 +442,22 @@ function ExcludedBreakdown({
           }
         />
       ))}
-      <RowTotal
-        label={
-          <Text size='micro' component='span' className='uppercase'>
-            not in the list below
-          </Text>
-        }
-        value={
-          <Text size='micro' component='span'>
-            {plural(withheldCards, 'card')} · {plural(withheldLines, 'line')}
-          </Text>
-        }
-      />
+      {excluded.length !== 1 && (
+        <RowTotal
+          label={
+            <Text size='micro' component='span' className='uppercase'>
+              hidden
+            </Text>
+          }
+          value={
+            <Text size='micro' component='span'>
+              {plural(withheldCards, 'card')} · {plural(withheldLines, 'line')}
+            </Text>
+          }
+        />
+      )}
       <Text size='micro' variant='label' className='mt-1'>
-        A released card is deferred on a judgement — that nobody re-opens it — and not on a proof.
-        Re-opening one to draft is a single ordinary edit and its unset lines come straight back,
-        which is why these lines are counted in the figure above and the campaign is not finished
-        until they are gone too.
+        Released cards count. Edit in draft.
       </Text>
     </div>
   );
@@ -506,21 +469,10 @@ function ExcludedBreakdown({
  * cards are being shown. «This filter has nothing left in it» gets a different, quieter sentence
  * further up, next to the deferred rows that explain it.
  */
-function CampaignFinished({ includeInactive }: { includeInactive: boolean }) {
+function CampaignFinished() {
   return (
-    <Section title='campaign finished' question='— every cloth line has a direction'>
-      <Text>
-        Nothing is missing and nothing is deferred: no roll-goods BOM line anywhere in the portfolio
-        is waiting for a direction, released cards included. No marker can be refused for an
-        unanswered cloth.
-      </Text>
-      <Text size='micro' variant='label'>
-        {includeInactive
-          ? 'Released cards are already in this count, and turning the filter off cannot change it — the figure above is the complete one either way.'
-          : 'Released cards are counted in this figure even though they are not listed, so turning “include released” on cannot uncover anything more.'}{' '}
-        A new cloth line starts unanswered, so the number will move again the next time somebody
-        adds a fabric to a BOM.
-      </Text>
+    <Section title='directions complete'>
+      <Text>All lines set, including released cards.</Text>
     </Section>
   );
 }
@@ -585,9 +537,13 @@ function GapCardTile({
       // above runs off the right edge.
       className='flex h-full min-w-0 flex-col gap-1 p-2'
     >
-      <div className='flex items-baseline gap-2'>
-        <Link to={bomHref(id)} className='min-w-0 flex-1'>
-          <Text size='micro' component='span' className='block truncate font-bold uppercase'>
+      <div className='flex items-center gap-2'>
+        <Link
+          to={bomHref(id)}
+          title={title}
+          className='ui-hit flex min-h-8 min-w-0 flex-1 items-center hover:underline focus-visible:underline'
+        >
+          <Text size='micro' component='span' className='block truncate font-bold'>
             {title}
           </Text>
         </Link>
@@ -599,10 +555,7 @@ function GapCardTile({
         <Pill tone='mut'>{stageLabel(card.stage)}</Pill>
         <Pill tone='mut'>{approvalStateLabel(card.approvalState)}</Pill>
         {!card.markerSavePossible && (
-          <Pill
-            tone='mut'
-            title='a marker write on a released card is refused before the direction is consulted'
-          >
+          <Pill tone='mut' title='return to draft to save markers'>
             frozen
           </Pill>
         )}
@@ -619,10 +572,7 @@ function GapCardTile({
           </Pill>
         )}
         {card.hasPatterns && (
-          <Pill
-            tone='mut'
-            title='DXF sheets on file — this card can be nested, so a marker is imminent'
-          >
+          <Pill tone='mut' title='DXF sheets available for nesting'>
             dxf
           </Pill>
         )}
@@ -630,8 +580,7 @@ function GapCardTile({
 
       {cleared ? (
         <Text size='micro' variant='label' className='py-1'>
-          The server re-checked this card and found no unanswered cloth. The totals above are still
-          the earlier read — refresh when you want them to catch up.
+          All lines set. Refresh totals.
         </Text>
       ) : (
         <div className='flex flex-col'>
@@ -639,14 +588,23 @@ function GapCardTile({
             <Link
               key={line.lineKey || String(line.bomItemId)}
               to={bomHref(id, line.lineKey)}
-              className='block border-b border-hairline py-1 last:border-b-0 hover:bg-pageBg'
+              title={lineName(line)}
+              className='ui-hit flex flex-col justify-center border-b border-hairline py-1 last:border-b-0 hover:bg-pageBg focus-visible:bg-pageBg'
             >
-              <div className='flex items-center gap-1.5'>
+              <div className='flex items-center gap-1'>
                 <Text size='micro' component='span' className='min-w-0 flex-1 truncate'>
                   {lineName(line)}
                 </Text>
+                <Text size='nano' variant='label' component='span' className='shrink-0'>
+                  →
+                </Text>
+              </div>
+              <div className='flex flex-wrap items-center gap-1'>
+                <Text size='nano' variant='label' className='mr-auto uppercase'>
+                  {lineMeta(line)}
+                </Text>
                 {line.isSample && (
-                  <Pill tone='mut' title='sample yardage — sample markers ask this cloth too'>
+                  <Pill tone='mut' title='used in sample markers'>
                     sample
                   </Pill>
                 )}
@@ -655,36 +613,36 @@ function GapCardTile({
                     {plural(line.blockedMarkerCount ?? 0, 'marker')}
                   </Pill>
                 )}
-                <Text size='nano' variant='label' component='span' className='shrink-0'>
-                  →
-                </Text>
               </div>
-              <Text size='nano' variant='label' className='truncate uppercase'>
-                {lineMeta(line)}
-              </Text>
             </Link>
           ))}
         </div>
       )}
 
-      <div className='mt-auto flex flex-wrap items-center gap-1.5 pt-1.5'>
-        <Button type='button' size='xs' variant='secondary' asChild>
+      <div className='mt-auto flex flex-wrap items-center gap-2 pt-1'>
+        <Button
+          type='button'
+          size='xs'
+          variant='secondary'
+          className='inline-flex items-center justify-center'
+          asChild
+        >
           <Link to={bomHref(id, lines[0]?.lineKey)}>open bom →</Link>
         </Button>
         <Button
           type='button'
           size='xs'
           variant='secondary'
-          disabled={recheck.isPending}
+          loading={recheck.isPending}
           onClick={() => recheck.mutate()}
         >
-          {recheck.isPending ? 'checking…' : 're-check'}
+          re-check
         </Button>
         {/* Which read the rows above came from. Without it a re-check that changed nothing is
             indistinguishable from a re-check that never fired. */}
         {recheck.isSuccess && !cleared && (
           <Text size='nano' variant='label' component='span' className='uppercase'>
-            re-checked just now
+            checked now
           </Text>
         )}
       </div>

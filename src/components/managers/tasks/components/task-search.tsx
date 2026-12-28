@@ -31,7 +31,7 @@ export function TaskSearchField({
   className?: string;
 }) {
   return (
-    <div className={cn('flex min-w-0 items-center gap-1.5', className)}>
+    <div className={cn('flex min-w-0 items-stretch gap-1.5', className)}>
       <Input
         name={name}
         type='text'
@@ -44,10 +44,10 @@ export function TaskSearchField({
         onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
           if (e.key === 'Escape') onClear();
         }}
-        className='h-11 min-w-0 flex-1 max-sm:text-reading sm:[@media(pointer:fine)]:h-8'
+        className='h-8 min-w-0 flex-1 max-sm:text-reading [@media(pointer:coarse)]:h-[var(--menu-row,2.75rem)]'
       />
       {value && (
-        <Chip onClick={onClear} className='min-h-11 shrink-0 sm:[@media(pointer:fine)]:min-h-8'>
+        <Chip onClick={onClear} className='shrink-0'>
           clear
         </Chip>
       )}
@@ -75,7 +75,7 @@ export function TaskSearchScope({
         selected={allBoards}
         pressed={allBoards}
         onClick={() => onScope(true)}
-        className='min-h-11 max-w-full sm:[@media(pointer:fine)]:min-h-8'
+        className='ui-menu-row min-h-11 max-w-full sm:[@media(pointer:fine)]:min-h-8'
       >
         all boards
       </Chip>
@@ -83,7 +83,7 @@ export function TaskSearchScope({
         selected={!allBoards}
         pressed={!allBoards}
         onClick={() => onScope(false)}
-        className='min-h-11 max-w-full sm:[@media(pointer:fine)]:min-h-8'
+        className='ui-menu-row min-h-11 max-w-full sm:[@media(pointer:fine)]:min-h-8'
       >
         <span className='max-w-full whitespace-normal [overflow-wrap:anywhere]'>{boardName}</span>
       </Chip>
@@ -149,7 +149,7 @@ function ResultRow({
           <>#{idQ ? <Marked text={String(task.id)} query={idQ} /> : task.id}</>
         )}
       </Text>
-      <span className='order-last flex min-w-0 basis-full flex-col gap-0.5 sm:order-none sm:flex-1 sm:basis-auto'>
+      <span className='order-last flex min-w-0 basis-full [overflow-wrap:anywhere] flex-col gap-0.5 sm:order-none sm:flex-1 sm:basis-auto'>
         <Text
           component='span'
           variant={archived ? 'label' : 'default'}
@@ -169,8 +169,14 @@ function ResultRow({
           </Text>
         )}
       </span>
-      <span className='ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1'>
-        {!!boardName && <Pill>{boardName}</Pill>}
+      <span className='ml-auto flex max-w-full flex-wrap sm:max-w-[40%] items-center justify-end gap-1'>
+        {!!boardName && (
+          <Pill className='max-w-full'>
+            <span title={boardName} className='truncate'>
+              {boardName}
+            </span>
+          </Pill>
+        )}
         {archived ? <Pill tone='ink'>archived</Pill> : <Pill>{STATUS_LABEL[task.status]}</Pill>}
       </span>
     </Button>
@@ -190,7 +196,7 @@ export function TaskSearchResults({
   const { data: boards } = useTaskBoards();
   if (hits.length === 0) {
     return (
-      <div className='border border-borderColor bg-bgColor px-2.5 py-6 text-center max-sm:border-x-0'>
+      <div className='border border-borderColor bg-bgColor px-2.5 py-6 text-center [overflow-wrap:anywhere] max-sm:border-x-0'>
         <Text size='micro' variant='label' component='span'>
           nothing for “{query.trim()}”
         </Text>
@@ -201,7 +207,7 @@ export function TaskSearchResults({
     <div className='border border-borderColor bg-pageBg max-sm:border-x-0'>
       {groupByBoard(hits).map((g) => (
         <section key={g.boardId} aria-label={boardNameOf(boards, g.boardId)}>
-          <div className='flex justify-between px-4 pb-1 pt-3 sm:px-2.5 sm:pt-2.5'>
+          <div className='flex justify-between gap-2 px-4 pb-1 [overflow-wrap:anywhere] pt-3 sm:px-2.5 sm:pt-2.5'>
             <Text
               size='nano'
               variant='uppercase'

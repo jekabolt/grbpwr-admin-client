@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Button, Close, Text } from 'ui';
+import { Button, Close, Loader, Text } from 'ui';
 import type { TaskTemplate } from '../api/tasksService';
 import { useDeleteTaskTemplate, useTaskTemplates } from '../hooks/useTaskTemplates';
+import { LoadError } from 'components/shared/load-error';
 import { OptionRow, PickerSheet } from './task-form-shell';
 
 /** «7 tasks · 21d» — объём дерева шаблона. */
@@ -29,9 +30,9 @@ export function TemplatePick({
   onChange: (t: TaskTemplate | undefined) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const { data: templates } = useTaskTemplates();
+  const { data: templates, isError, isFetching, refetch } = useTaskTemplates();
   const remove = useDeleteTaskTemplate();
-  if (!templates?.length && !value) return null;
+  if (!templates?.length && !value && !isError && !open) return null;
   const pick = (t: TaskTemplate | undefined) => {
     onChange(t);
     setOpen(false);
@@ -40,7 +41,9 @@ export function TemplatePick({
     <PickerSheet
       phone={phone}
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        if (!remove.isPending) setOpen(next);
+      }}
       title='template'
       trigger={
         <Button
@@ -48,46 +51,60 @@ export function TemplatePick({
           variant='underline'
           size='xs'
           aria-label='template'
+          title={value?.name}
           className={
             value
-              ? 'min-h-8 whitespace-nowrap text-textColor'
-              : 'min-h-8 whitespace-nowrap text-labelColor hover:text-textColor'
+              ? 'ui-menu-row flex min-h-8 min-w-0 items-center gap-1 text-textColor'
+              : 'ui-menu-row flex min-h-8 min-w-0 items-center gap-1 text-labelColor hover:text-textColor'
           }
         >
-          {value ? value.name : 'template'} ▾
+          <span className='truncate'>{value ? value.name : 'template'}</span> ▾
         </Button>
       }
     >
-      <OptionRow selected={!value} onClick={() => pick(undefined)}>
-        no template
-      </OptionRow>
-      {(templates ?? []).map((t) => (
-        <div
-          key={t.id}
-          className='flex min-w-0 items-center border-b border-hairline last:border-b-0'
-        >
-          <OptionRow
-            selected={t.id === value?.id}
-            onClick={() => pick(t)}
-            className='min-w-0 flex-1 border-b-0'
+      {isError ? (
+        <LoadError subject='templates' retry={refetch} />
+      ) : isFetching && !templates ? (
+        <Loader label='loading templates' />
+      ) : null}
+      <div inert={remove.isPending}>
+        <OptionRow selected={!value} onClick={() => pick(undefined)}>
+          no template
+        </OptionRow>
+        {(templates ?? []).map((t) => (
+          <div
+            key={t.id}
+            className='flex min-w-0 items-center border-b border-hairline last:border-b-0'
           >
-            <span className='truncate'>{t.name}</span>
-            <Text size='control' variant='label' component='span' className='shrink-0'>
-              {templateMeta(t)}
-            </Text>
-          </OptionRow>
-          <Close
-            size='sm'
-            aria-label={`remove template ${t.name}`}
-            className='mx-3 md:mx-1'
-            disabled={remove.isPending}
-            onClick={() => {
-              if (t.id === value?.id) onChange(undefined);
-              remove.mutate(t.id);
-            }}
-          />
-        </div>
-      ))}
+            <OptionRow
+              selected={t.id === value?.id}
+              onClick={() => pick(t)}
+              className='min-w-0 flex-1 border-b-0'
+            >
+              <span className='min-w-0 whitespace-normal [overflow-wrap:anywhere]'>{t.name}</span>
+              <Text size='control' variant='label' component='span' className='shrink-0'>
+                {templateMeta(t)}
+              </Text>
+            </OptionRow>
+            {remove.isPending && remove.variables === t.id ? (
+              <Loader label='deleting template' />
+            ) : (
+              <Close
+                aria-label={`remove template ${t.name}`}
+                className='mx-1 [@media(pointer:coarse)]:h-[var(--menu-row,2.75rem)] [@media(pointer:coarse)]:py-1'
+                disabled={remove.isPending}
+                onClick={() => {
+                  remove.mutate(t.id, {
+                    onSuccess: () => {
+                      if (t.id === value?.id) onChange(undefined);
+                    },
+                  });
+                }}
+              />
+            )}
+          </div>
+        ))}
+      </div>
     </PickerSheet>
   );
 }

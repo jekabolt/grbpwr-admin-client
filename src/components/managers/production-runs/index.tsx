@@ -197,7 +197,7 @@ export function ProductionRuns() {
       );
     }
     return (
-      <span className='flex flex-wrap justify-end gap-1'>
+      <span className='flex flex-wrap justify-end gap-1 max-lg:[&>*]:flex-1'>
         {canReceive && (
           <Button type='button' variant='secondary' size='xs' onClick={() => setReceiving(r)}>
             receive
@@ -227,7 +227,7 @@ export function ProductionRuns() {
 
   return (
     <div className='flex flex-col gap-gutter pb-16'>
-      <div className='-mx-2.5 flex flex-wrap items-center justify-between gap-3 border-b border-borderColor bg-bgColor px-stack py-3'>
+      <Toolbar layout='page'>
         <Text variant='uppercase' size='large'>
           production runs
         </Text>
@@ -236,7 +236,7 @@ export function ProductionRuns() {
             new run
           </Button>
         )}
-      </div>
+      </Toolbar>
 
       {/* WHAT NEEDS DOING, before what exists. A production list is read to find the batch that has
           stopped, and the old one answered by printing every batch's size grid instead. */}
@@ -303,7 +303,7 @@ export function ProductionRuns() {
 
       {/* Quantities of the OPEN batches only: a closed run's plan is history and would inflate
           "how much is in flight" with everything ever produced. */}
-      <StatGrid>
+      <StatGrid className='max-sm:grid-cols-2! sm:max-md:grid-cols-4!'>
         <Stat label='in progress' value={String(totals.open)} sub={`of ${runs.length} loaded`} />
         <Stat
           label='units planned'
@@ -332,7 +332,7 @@ export function ProductionRuns() {
         />
       </StatGrid>
 
-      <Toolbar className='[@media(pointer:coarse)]:[&>select]:min-h-11 [@media(pointer:coarse)]:[&>input]:min-h-11 [@media(pointer:coarse)]:[&>button]:min-h-11'>
+      <Toolbar className='sm:[&>:first-child]:w-48 sm:[&>:nth-child(2)]:w-40 max-sm:[&>:nth-child(2)]:flex-1'>
         <Select
           native
           value={status}

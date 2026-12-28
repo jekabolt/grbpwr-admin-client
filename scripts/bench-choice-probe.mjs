@@ -33,7 +33,8 @@ await build({
 
 const store = new Map();
 let refuse = false;
-globalThis.window = {
+globalThis.document = Object.assign(new EventTarget(), { body: {}, documentElement: { style: {} } });
+globalThis.window = Object.assign(new EventTarget(), {
   location: { origin: 'http://stub.invalid' },
   localStorage: {
     getItem: (k) => {
@@ -49,7 +50,7 @@ globalThis.window = {
       store.delete(k);
     },
   },
-};
+});
 /** A fresh copy of the module — what a page reload is to the in-memory cache. */
 let gen = 0;
 const load = () => import(`${pathToFileURL(outfile).href}?v=${gen++}`);

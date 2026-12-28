@@ -320,6 +320,11 @@ const wireStepFacts = (o: common_TechCardOperation): StepFacts => ({
 // окату — инструкция швее, и лист без них несёт половину сказанного: номер есть, а «по какому
 // размеру» — нет.
 //
+const num = (s?: string): number => {
+  const n = parseFloat(s ?? '');
+  return Number.isNaN(n) ? NaN : n;
+};
+
 // Размер коробки МЕРЯЕТСЯ, а фигуры кладутся в viewBox тех же пикселей: в процентах засечки мерки
 // на альбомном эскизе стали бы косыми, а окружность — эллипсом. Печать меняет ширину коробки
 // ПОСЛЕ замера, и ResizeObserver на это не стреляет, — с viewBox холст масштабируется вместе с
@@ -668,10 +673,6 @@ const patternExt = (p: { filename?: string; url?: string }): string => {
   if (fromName) return fromName[1].toLowerCase();
   const fromUrl = /\.([a-z0-9]+)$/i.exec((p.url ?? '').split(/[?#]/)[0]);
   return fromUrl ? fromUrl[1].toLowerCase() : '';
-};
-const num = (s?: string): number => {
-  const n = parseFloat(s ?? '');
-  return Number.isNaN(n) ? NaN : n;
 };
 
 // Full printable tech-pack document for one tech card. Pure presentational — reads the

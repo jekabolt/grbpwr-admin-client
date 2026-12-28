@@ -54,8 +54,7 @@ export function ProductIdsField() {
   if (!numId) {
     return (
       <Text variant='inactive' size='small'>
-        save this tech card first — linked products are its colourways, created from the colourways
-        tab.
+        Save the card to add products in colourways.
       </Text>
     );
   }
@@ -64,8 +63,7 @@ export function ProductIdsField() {
     <div className='space-y-3'>
       <div className='flex flex-wrap items-center justify-between gap-x-3 gap-y-1'>
         <Text variant='inactive' size='small'>
-          every colourway of this style is a product — this list is read-only. Add, remove or
-          archive colourways from the colourways tab.
+          Manage products in colourways.
         </Text>
         <Link
           to={`/tech-cards/${numId}?tab=colorways`}

@@ -57,7 +57,7 @@ export type ParsedOrderSearch = {
  * orderUuid and email as separate parameters; the operator should not have to know
  * which field they are holding.
  *
- *   digits (`1042`, `#1042`) → orderId
+ *   positive int32 (`1042`, `#1042`) → orderId
  *   contains `@`             → buyer email
  *   anything else            → orderUuid
  *
@@ -69,7 +69,12 @@ export function parseOrderSearch(value: string): ParsedOrderSearch {
   if (!trimmed) return {};
   // Operators paste order numbers straight out of an email, `#` and all.
   const digits = trimmed.replace(/^#/, '');
-  if (/^\d+$/.test(digits)) return { kind: 'id', orderId: Number(digits) };
+  // ListOrders accepts a positive int32. Zero disables its ID filter, and very
+  // long numbers can turn into null in JSON. Keep those as exact references.
+  if (/^\d+$/.test(digits)) {
+    const orderId = Number(digits);
+    if (orderId > 0 && orderId <= 2_147_483_647) return { kind: 'id', orderId };
+  }
   if (trimmed.includes('@')) return { kind: 'email', email: trimmed };
   return { kind: 'uuid', orderUuid: trimmed };
 }

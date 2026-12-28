@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readProbeStyles } from './probe-styles.mjs';
 // ВСТРОЕННЫЙ СПЛИТ НА ВЕРСТАКЕ FLAT (лейн R, T20 + T21; generation/latest-generation.tsx,
 // generation/inline-split.tsx, split-modal.tsx `useSplitCut` / `SplitStage`).
 //
@@ -205,14 +206,7 @@ const bundle = readFileSync(outfile, 'utf8');
 rmSync(outfile, { force: true });
 
 // Собранная CSS админки: без неё у поверхности (`absolute inset-0`) нет размера и клик мимо.
-const cssDir = resolve(REPO, 'dist/assets');
-const CSS = existsSync(cssDir)
-  ? execFileSync('find', [cssDir, '-maxdepth', '1', '-name', 'index-*.css'], { encoding: 'utf8' })
-      .split('\n')
-      .filter(Boolean)
-      .map((f) => readFileSync(f, 'utf8'))
-      .join('\n')
-  : '';
+const CSS = readProbeStyles({ inlineFonts: true });
 if (!CSS) {
   console.log('dist/assets/index-*.css не найден — соберите `yarn build`; проба пропущена');
   process.exit(0);
@@ -365,16 +359,24 @@ try {
     k2[0] === k1[0] && k2[1] < k1[1] && k2[2] !== k1[2],
     JSON.stringify([k1, k2]),
   );
-  const focusRing = await page.$eval(`${U} [data-split-frame="2"]`, (el) => ({
-    fv: el.matches(':focus-visible'),
-    outline: getComputedStyle(el).outlineStyle,
-    width: getComputedStyle(el).outlineWidth,
-  }));
-  check(
-    'K4 the focused frame shows a visible ring',
-    focusRing.fv && focusRing.outline === 'solid' && focusRing.width === '2px',
-    JSON.stringify(focusRing),
+  const frameFocus = () => page.$$eval(`${U} [data-split-frame]`, (frames) =>
+    frames.map((el) => ({
+      keyboard: el.matches(':focus-visible'),
+      inset: getComputedStyle(el).boxShadow.includes('inset'),
+    })),
   );
+  const follows = (states, index) => states.every(({ keyboard, inset }, i) =>
+    keyboard === (i === index) && inset === keyboard);
+  const firstFocus = await frameFocus();
+  await page.focus(`${U} [data-split-frame="1"]`);
+  const secondFocus = await frameFocus();
+  check(
+    'K4 only the keyboard-selected frame carries the inner highlight as focus moves',
+    firstFocus.length >= 3 && secondFocus.length === firstFocus.length &&
+      follows(firstFocus, 2) && follows(secondFocus, 1),
+    JSON.stringify([firstFocus, secondFocus]),
+  );
+  await page.focus(`${U} [data-split-frame="2"]`);
   await page.keyboard.press('Shift+ArrowRight');
   await page.keyboard.press('ArrowRight');
 

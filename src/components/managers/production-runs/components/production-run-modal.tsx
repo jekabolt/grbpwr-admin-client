@@ -200,7 +200,7 @@ export function ProductionRunModal({
             </Select>
           </label>
           <label className='flex flex-col gap-1'>
-            <Text size='small'>release (optional — plan from snapshot)</Text>
+            <Text size='small'>release (optional)</Text>
             <Select
               native
               value={d.releaseId || 0}
@@ -217,6 +217,11 @@ export function ProductionRunModal({
                 </option>
               ))}
             </Select>
+            {d.releaseId ? (
+              <Text size='small' variant='label'>
+                plan from the release snapshot
+              </Text>
+            ) : null}
           </label>
           <label className='flex flex-col gap-1'>
             <Text size='small'>status</Text>

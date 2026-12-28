@@ -5,7 +5,7 @@ import { ROUTES, SECTION } from 'constants/routes';
 
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Text, Chip, Loader } from 'ui';
+import { Toolbar, Button, Text, Chip, Loader } from 'ui';
 import { CampaignCard } from './components/campaign-card';
 import { useCampaignsPaged } from './components/useCampaign';
 
@@ -70,23 +70,25 @@ export function EmailCampaigns() {
   const canCreate = canWrite(SECTION.marketing);
 
   return (
-    <div className='flex flex-col gap-gutter'>
-      <div className='flex flex-wrap items-center justify-between gap-3'>
+    <div className='flex flex-col gap-gutter pb-[calc(4rem+env(safe-area-inset-bottom))]'>
+      <Toolbar layout='page'>
         <Text variant='uppercase' size='large'>
           email campaigns
         </Text>
         {canCreate && (
-          <Button
-            type='button'
-            variant='main'
-            size='lg'
-            className='uppercase'
-            onClick={() => navigate(`${ROUTES.emailCampaigns}/new`)}
-          >
-            + new campaign
-          </Button>
+          <Toolbar layout='actions'>
+            <Button
+              type='button'
+              variant='main'
+              size='lg'
+              className='uppercase'
+              onClick={() => navigate(`${ROUTES.emailCampaigns}/new`)}
+            >
+              + create
+            </Button>
+          </Toolbar>
         )}
-      </div>
+      </Toolbar>
 
       <div className='flex flex-col gap-3'>
         <FilterRow

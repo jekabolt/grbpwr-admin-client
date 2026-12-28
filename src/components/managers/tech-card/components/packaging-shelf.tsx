@@ -5,6 +5,11 @@ import type {
   common_TechCardListItem,
   common_TechCardMediaFull,
 } from 'api/proto-http/admin';
+import {
+  MediaViewer,
+  mediaFullToViewerItem,
+  useMediaViewer,
+} from 'components/shared/media-viewer/media-viewer';
 import { MediaSelector } from 'components/managers/media/components/media-selector';
 import { useMediaIntake } from 'components/managers/media/utils/useMediaIntake';
 import { useMediaMap } from 'components/managers/media/utils/useMediaQuery';
@@ -27,6 +32,7 @@ import {
   ChipRow,
   Close,
   EmptyCell,
+  EyeOpenIcon,
   GroupLabel,
   Input,
   Media,
@@ -45,6 +51,7 @@ import { upsertPackagingItem } from './form-writers';
 import {
   dropPackagingRowLine,
   packagingLineForPick,
+  removePackagingItemUndoable,
   removePackagingItemWithLine,
 } from './label-bom';
 import {
@@ -76,8 +83,8 @@ type PickerMode = 'pack' | 'hanger' | 'box';
 
 type RemovedItem = {
   name: string;
-  items: FormPackagingItem[];
-  bomItems: NonNullable<TechCardFormData['bomItems']>;
+  undo: () => void;
+  revision: number;
 };
 
 type RemovedPhoto = {
@@ -148,7 +155,13 @@ function writePackedPhotoIds(
 }
 
 const dimensionParts = (value?: string): [string, string] => {
-  const parts = value?.match(/\d+(?:[.,]\d+)?/g) ?? [];
+  // Empty slots matter. In particular, "× 24" is a height without a width.
+  const sides = value?.split(/[×xх]/i);
+  const number = /\d+(?:[.,]\d+)?/;
+  const parts =
+    sides && sides.length > 1
+      ? sides.map((side) => side.match(number)?.[0])
+      : value?.match(/\d+(?:[.,]\d+)?/g) ?? [];
   return [parts[0]?.replace(',', '.') ?? '', parts[1]?.replace(',', '.') ?? ''];
 };
 
@@ -210,7 +223,7 @@ function ShelfRow({
       className={cn(
         'min-h-11 flex-col items-stretch py-2 sm:flex-row sm:items-center',
         'sm:[&>span:first-child]:w-30 sm:[&>span:first-child]:shrink-0',
-        '[&>span:last-child]:min-w-0 [&>span:last-child]:flex-1 [&>span:last-child]:shrink',
+        '[&>span:last-child]:ml-0 [&>span:last-child]:min-w-0 [&>span:last-child]:flex-1 [&>span:last-child]:shrink [&>span:last-child]:text-left',
         top && 'sm:items-start sm:[&>span:first-child]:pt-1',
       )}
     />
@@ -299,11 +312,16 @@ function PickField({
       <Button
         type='button'
         variant='default'
-        className='h-7 min-w-28 p-0'
+        className='ui-hit min-h-8 w-full min-w-28 p-0 sm:w-auto'
         disabled={!canEdit}
         onClick={onPick}
       >
-        <Placeholder dashed tone='error' label={`+ ${label}`} className='h-7 w-full px-2' />
+        <Placeholder
+          dashed
+          tone='error'
+          label={`+ ${label}`}
+          className='ui-hit min-h-8 w-full px-2'
+        />
       </Button>
     );
   }
@@ -313,7 +331,7 @@ function PickField({
         type='button'
         variant='secondary'
         size='sm'
-        className='flex h-7 min-w-0 flex-1 items-center gap-2 p-0 pr-2 text-left'
+        className='flex min-w-0 flex-1 items-center gap-2 p-0 pr-2 text-left'
         disabled={!canEdit}
         onClick={onPick}
       >
@@ -336,8 +354,7 @@ function PickField({
       </Button>
       {canEdit ? (
         <Close
-          size='sm'
-          className='size-7 border border-borderColor'
+          className='border border-borderColor'
           aria-label={`unpick ${label}`}
           onClick={onClear}
         />
@@ -360,6 +377,14 @@ function PackedPhotos({
     useWatch<TechCardFormData>({ name: 'packaging.packedMediaIds' }) as number[] | undefined,
   );
   const library = useMediaMap();
+  const viewer = useMediaViewer();
+  const photos = packedMediaIds.map((id) => labelMediaOf(id, resolvedMedia, library));
+  const slots = new Map<number, number>();
+  const gallery = photos.flatMap((media, index) => {
+    if (!media || !mediaUrl(media)) return [];
+    slots.set(index, slots.size);
+    return [{ ...mediaFullToViewerItem(media), alt: `packed photo ${index + 1}` }];
+  });
   const currentIds = () => packedPhotoIds(getValues('packaging.packedMediaIds'));
   const append = (selected: common_MediaFull[]) => {
     const next = currentIds();
@@ -373,7 +398,10 @@ function PackedPhotos({
     const id = wireInt(selected[0]?.id);
     if (!(id > 0)) return;
     const next = currentIds();
-    if (index >= next.length) return;
+    if (index >= next.length || next[index] !== packedMediaIds[index]) return;
+    // Keep a single occurrence when the replacement already occupies another slot.
+    const previous = next.indexOf(id);
+    if (previous !== -1) next[previous] = next[index];
     next[index] = id;
     writePackedPhotoIds(getValues, setValue, next);
   };
@@ -385,65 +413,95 @@ function PackedPhotos({
   });
 
   return (
-    <div {...intake.regionHandlers} className='flex min-w-0 flex-wrap items-start gap-2.5'>
-      {packedMediaIds.map((id, index) => {
-        const media = labelMediaOf(id, resolvedMedia, library);
-        const url = mediaUrl(media);
-        const picture = url ? (
-          <Media
-            src={url}
-            alt={`packed photo ${index + 1}`}
-            pixelPreview={media?.media?.pixelPreview}
-            blurhash={media?.media?.blurhash}
-            aspectRatio='auto'
-            fit='cover'
-          />
-        ) : (
-          <Placeholder label='photo' className='h-full w-full border-0' />
-        );
-        return (
-          <div
-            key={`${id}-${index}`}
-            className='flex w-28 flex-col border border-borderColor max-sm:w-24'
-          >
-            {disabled ? (
-              <div className='h-35 w-full bg-pageBg max-sm:h-30'>{picture}</div>
-            ) : (
-              <MediaSelector
-                label='replace photo'
-                purpose='packed photo'
-                aspectRatio={['Custom']}
-                allowMultiple={false}
-                showVideos={false}
-                saveSelectedMedia={replace(index)}
-                trigger={
-                  <Button
-                    type='button'
-                    variant='default'
-                    className='h-35 w-full overflow-hidden p-0 max-sm:h-30'
-                    aria-label={`replace photo ${index + 1}`}
-                  >
-                    {picture}
-                  </Button>
-                }
+    <div {...intake.regionHandlers} className='flex w-full min-w-0 gap-2'>
+      {packedMediaIds.length > 0 && (
+        <div
+          className='flex min-w-0 flex-1 gap-2 overflow-x-auto overscroll-x-contain'
+          data-packed-photos=''
+        >
+          {packedMediaIds.map((id, index) => {
+            const media = photos[index];
+            const at = slots.get(index);
+            const label = index === 0 ? 'cover' : index + 1;
+            const url = mediaUrl(media);
+            const picture = url ? (
+              <Media
+                src={url}
+                alt={`packed photo ${index + 1}`}
+                pixelPreview={media?.media?.pixelPreview}
+                blurhash={media?.media?.blurhash}
+                aspectRatio='auto'
+                fit='cover'
               />
-            )}
-            <div className='flex h-7 shrink-0 items-center border-t border-borderColor pl-2'>
-              <Text size='micro' variant='label' tracking='label' className='flex-1 uppercase'>
-                {index === 0 ? 'cover' : index + 1}
-              </Text>
-              {!disabled ? (
-                <Close
-                  size='sm'
-                  className='size-7 border-l border-borderColor'
-                  aria-label={`remove photo ${index + 1}`}
-                  onClick={() => onRemove(id, index)}
-                />
-              ) : null}
-            </div>
-          </div>
-        );
-      })}
+            ) : (
+              <Placeholder label='photo' className='h-full w-full border-0' />
+            );
+            return (
+              <div
+                key={`${id}-${index}`}
+                className='relative flex w-28 shrink-0 flex-col border border-borderColor max-sm:w-24'
+              >
+                {disabled ? (
+                  <div className='h-35 w-full bg-pageBg max-sm:h-30'>{picture}</div>
+                ) : (
+                  <MediaSelector
+                    label='replace photo'
+                    purpose='packed photo'
+                    aspectRatio={['Custom']}
+                    allowMultiple={false}
+                    showVideos={false}
+                    saveSelectedMedia={replace(index)}
+                    trigger={
+                      <Button
+                        type='button'
+                        variant='default'
+                        className='h-35 w-full overflow-hidden p-0 max-sm:h-30'
+                        aria-label={`replace photo ${index + 1}`}
+                      >
+                        {picture}
+                      </Button>
+                    }
+                  />
+                )}
+                <div className='flex min-h-8 shrink-0 items-center border-t border-borderColor'>
+                  {at != null ? (
+                    <Chip
+                      nonForm
+                      quiet
+                      aria-label={`view packed photo ${index + 1}`}
+                      className={cn(
+                        'min-w-0 flex-1 px-0 no-underline',
+                        disabled && 'after:absolute after:inset-0 press:translate-none!',
+                      )}
+                      onClick={() => viewer.openAt(at)}
+                    >
+                      <EyeOpenIcon aria-hidden />
+                      {label}
+                    </Chip>
+                  ) : (
+                    <Text
+                      size='micro'
+                      variant='label'
+                      tracking='label'
+                      className='flex-1 text-center uppercase'
+                    >
+                      {label}
+                    </Text>
+                  )}
+                  {!disabled ? (
+                    <Close
+                      className='border-l border-borderColor'
+                      aria-label={`remove photo ${index + 1}`}
+                      onClick={() => onRemove(id, index)}
+                    />
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <MediaViewer items={gallery} {...viewer} />
       {!disabled ? (
         <MediaSelector
           label='add photo'
@@ -458,7 +516,7 @@ function PackedPhotos({
               variant='default'
               className={cn(
                 addDoorClass({ shape: 'tile' }),
-                'h-42.5 w-28 max-sm:h-37.5 max-sm:w-24',
+                'min-h-42.5 w-28 shrink-0 self-stretch max-sm:min-h-37.5 max-sm:w-24',
               )}
             >
               + {intake.dragging ? 'drop photo' : 'photo'}
@@ -736,12 +794,13 @@ export function PackagingShelf({
   const removePackItem = (index: number) => {
     const item = items[index];
     if (!item) return;
-    setRemovedItem({
-      name: item.pickedName || kindWord(item.key) || 'item',
-      items: items.slice(),
-      bomItems: bomItems.slice(),
-    });
-    removePackagingItemWithLine(getValues, setValue, item.key || '', index);
+    const undo = removePackagingItemUndoable(getValues, setValue, index);
+    if (undo)
+      setRemovedItem((previous) => ({
+        name: item.pickedName || kindWord(item.key) || 'item',
+        undo,
+        revision: (previous?.revision ?? 0) + 1,
+      }));
   };
 
   const fullBox = units > 0 && gross > 0 ? `${((units * gross) / 1000).toFixed(2)} kg` : '';
@@ -760,7 +819,7 @@ export function PackagingShelf({
           <div className='flex min-w-0 flex-1 flex-wrap items-center gap-1.5'>
             <ChipRow>
               <Chip
-                className='h-7'
+                className='min-h-8'
                 selected={shipsFolded}
                 pressed={shipsFolded}
                 disabled={!canEdit}
@@ -769,7 +828,7 @@ export function PackagingShelf({
                 folded
               </Chip>
               <Chip
-                className='h-7'
+                className='min-h-8'
                 selected={shipsOnHanger}
                 pressed={shipsOnHanger}
                 disabled={!canEdit}
@@ -782,7 +841,8 @@ export function PackagingShelf({
               <>
                 <Select
                   name='packaging.foldingMethod'
-                  className='h-7 w-full whitespace-nowrap sm:w-32.5'
+                  aria-label='folding method'
+                  className='w-full whitespace-nowrap sm:w-32.5'
                   value={folding === FOLDED ? '' : folding}
                   placeholder='pick fold'
                   readOnly={!canEdit}
@@ -799,7 +859,7 @@ export function PackagingShelf({
                     value={foldWidth}
                     disabled={!canEdit}
                     aria-label='folded width cm'
-                    className='h-7 min-w-0'
+                    className='min-w-0'
                     onChange={(event: ChangeEvent<HTMLInputElement>) =>
                       setValue(
                         'packaging.packedSize',
@@ -816,7 +876,7 @@ export function PackagingShelf({
                     value={foldHeight}
                     disabled={!canEdit}
                     aria-label='folded height cm'
-                    className='h-7 min-w-0'
+                    className='min-w-0'
                     onChange={(event: ChangeEvent<HTMLInputElement>) =>
                       setValue(
                         'packaging.packedSize',
@@ -860,11 +920,16 @@ export function PackagingShelf({
             }}
           />
         </ShelfRow>
-        {removedPhoto ? (
+        {canEdit && removedPhoto ? (
           <UndoRow
+            key={removedPhoto.id}
             name='photo'
             onUndo={() => {
               const current = packedPhotoIds(getValues('packaging.packedMediaIds'));
+              if (current.includes(removedPhoto.id)) {
+                setRemovedPhoto(null);
+                return;
+              }
               const index = Math.min(removedPhoto.index, current.length);
               writePackedPhotoIds(getValues, setValue, [
                 ...current.slice(0, index),
@@ -889,7 +954,7 @@ export function PackagingShelf({
       </GroupLabel>
       <div>
         {packItems.length ? (
-          <div className='hidden grid-cols-[3.5rem_minmax(0,.7fr)_minmax(0,1.6fr)_5rem_minmax(0,.7fr)_1.75rem] items-center gap-3 border-b border-borderColor py-1 sm:grid'>
+          <div className='hidden grid-cols-[3.5rem_minmax(0,.7fr)_minmax(0,1.6fr)_5rem_minmax(0,.7fr)_2.75rem] items-center gap-2 border-b border-borderColor py-1 sm:grid'>
             <span />
             {['role', 'item', 'per', 'on hand', ''].map((label, index) => (
               <Text
@@ -915,7 +980,7 @@ export function PackagingShelf({
             return (
               <div
                 key={`${index}-${item.key}-${item.materialId ?? 0}-${item.auxTechCardId ?? 0}`}
-                className='grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)_4rem_1.75rem] items-center gap-3 py-1.5 sm:grid-cols-[3.5rem_minmax(0,.7fr)_minmax(0,1.6fr)_5rem_minmax(0,.7fr)_1.75rem]'
+                className='grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)_4rem_2.75rem] items-center gap-2 py-1.5 sm:grid-cols-[3.5rem_minmax(0,.7fr)_minmax(0,1.6fr)_5rem_minmax(0,.7fr)_2.75rem]'
               >
                 <span className='size-14 bg-pageBg'>
                   <ItemMedia item={item} resolvedMedia={resolvedMedia} />
@@ -949,7 +1014,7 @@ export function PackagingShelf({
                   value={item.qtyPerGarment ?? 1}
                   disabled={!canEdit}
                   aria-label='per garment'
-                  className='h-7 min-w-0'
+                  className='min-w-0'
                   onChange={(event: ChangeEvent<HTMLInputElement>) =>
                     upsertPackagingItem(
                       getValues,
@@ -965,8 +1030,7 @@ export function PackagingShelf({
                 </span>
                 {canEdit ? (
                   <Close
-                    size='sm'
-                    className='size-7 border border-borderColor'
+                    className='border border-borderColor'
                     aria-label={`remove ${item.pickedName || 'item'}`}
                     onClick={() => removePackItem(index)}
                   />
@@ -982,12 +1046,12 @@ export function PackagingShelf({
             item
           </AddDoor>
         ) : null}
-        {removedItem ? (
+        {canEdit && removedItem ? (
           <UndoRow
+            key={removedItem.revision}
             name={removedItem.name}
             onUndo={() => {
-              setValue('packagingItems', removedItem.items as never, { shouldDirty: true });
-              setValue('bomItems', removedItem.bomItems as never, { shouldDirty: true });
+              removedItem.undo();
               setRemovedItem(null);
             }}
             onCommit={() => setRemovedItem(null)}
@@ -1020,7 +1084,7 @@ export function PackagingShelf({
             value={units || ''}
             disabled={!canEdit || !picked(box)}
             aria-label='per box'
-            className='h-7 w-20'
+            className='w-full sm:w-20'
             onChange={(event: ChangeEvent<HTMLInputElement>) =>
               setValue('packaging.unitsPerBox', Math.max(0, Number(event.target.value) || 0), {
                 shouldDirty: true,

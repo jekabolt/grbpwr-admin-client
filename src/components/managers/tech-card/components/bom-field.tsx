@@ -1,3 +1,4 @@
+import { CardValue } from './card-value';
 import {
   common_AdminColorwayRef,
   common_Material,
@@ -376,7 +377,7 @@ export function SlotIdentityFields({
   // человека, а не автозаполненная личность слота.
   return (
     <div className='flex flex-col gap-3'>
-      <div className={stacked ? 'grid grid-cols-2 items-start gap-3' : BOX_GRID}>
+      <div className={stacked ? 'grid grid-cols-1 items-start gap-2 sm:grid-cols-2' : BOX_GRID}>
         <ComboField
           name={`bomItems.${index}.name`}
           label='role'
@@ -499,7 +500,7 @@ export function SlotIdentityFields({
 }
 
 // Сетка равных коробок редактора: шесть в ряд на широком экране, ширина ячейки одна.
-const BOX_GRID = 'grid grid-cols-2 items-start gap-3 sm:grid-cols-3 lg:grid-cols-6';
+const BOX_GRID = 'grid grid-cols-1 items-start gap-2 sm:grid-cols-3 lg:grid-cols-6';
 
 // A colourway whose recipe still cuts the article the operator is trying to delete. The server
 // refuses that delete; this is what the refusal is turned into on the way in.
@@ -751,6 +752,14 @@ export function BomField({
   const [selected, setSelected] = useState<number | null>(null);
   const [highlightActive, setHighlightActive] = useState(false);
   // Удаление слота спрашивает подтверждение (владелец 17.10: «remove без единого предупреждения»).
+  const slotTrigger = useRef<HTMLElement | null>(null);
+  const returnToSlot = (event: Event) => {
+    const trigger = slotTrigger.current;
+    slotTrigger.current = null;
+    if (!trigger?.isConnected) return;
+    event.preventDefault();
+    trigger.focus();
+  };
   const [confirmRemove, setConfirmRemove] = useState<number | null>(null);
   // Пикер каталога: новая строка в секции (`section`) или артикул для пустой строки (`line`).
   const [picking, setPicking] = useState<PickTarget | null>(null);
@@ -1122,32 +1131,48 @@ export function BomField({
           )}
           {canEdit && (
             <Close
-              size='sm'
               aria-label={`remove slot ${role}`}
-              onClick={() => askRemove(i)}
+              onClick={(event) => {
+                slotTrigger.current = event.currentTarget;
+                askRemove(i);
+              }}
               className='absolute right-1 top-1 bg-bgColor opacity-0 focus-visible:opacity-100 group-hover/slot:opacity-100 group-focus-within/slot:opacity-100 [@media(hover:none)]:opacity-100'
             />
           )}
         </div>
-        <span className='flex min-w-0 flex-col uppercase tracking-label'>
+        <span className='flex min-w-0 flex-col tracking-label'>
           <span
             role='button'
             tabIndex={0}
-            onClick={() => setSelected(i)}
+            onClick={(event) => {
+              slotTrigger.current = event.currentTarget;
+              setSelected(i);
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
+                slotTrigger.current = e.currentTarget;
                 setSelected(i);
               }
             }}
             className={cn(
-              'line-clamp-2 min-h-[1.5em] cursor-pointer text-control hover:underline',
+              'ui-hit flex cursor-pointer items-center text-control hover:underline focus-visible:underline',
               error && 'text-error',
             )}
           >
-            {role}
-            {l.purpose === 'TECH_CARD_BOM_PURPOSE_MAIN' ? ' *' : ''}
-            {extra ? <span className='text-labelColor'> · {extra}</span> : null}
+            <span className='min-w-0 flex-1'>
+              <span className='flex items-center gap-1'>
+                <span className='truncate' title={role}>
+                  {role}
+                </span>
+                {l.purpose === 'TECH_CARD_BOM_PURPOSE_MAIN' && <span>*</span>}
+              </span>
+              {extra ? (
+                <span className='block truncate text-labelColor' title={extra}>
+                  {extra}
+                </span>
+              ) : null}
+            </span>
           </span>
           <span className='mt-0.5 flex items-baseline justify-between gap-2 border-t border-hairline pt-0.5 text-micro'>
             {empty ? (
@@ -1243,18 +1268,23 @@ export function BomField({
 
       {/* ПОЛЯ СЛОТА — обычная модалка карточки: равные коробки, без ссылок и абзацев. */}
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={selected !== null && selected < fields.length}
         onOpenChange={(o) => {
           if (!o) setSelected(null);
         }}
         onConfirm={() => setSelected(null)}
-        title={selected !== null && lines[selected] ? roleLabel(lines[selected], selected) : 'slot'}
+        title='slot'
+        onCloseAutoFocus={returnToSlot}
         confirmLabel='done'
         hideCancel
       >
         {selected !== null && selected < fields.length && (
           // Модалка уходит порталом из <fieldset disabled> выпущенной карточки — свой засов здесь.
           <fieldset disabled={!canEdit} className='contents'>
+            <div className='mb-stack font-bold'>
+              <CardValue label='slot' value={roleLabel(lines[selected], selected)} />
+            </div>
             <BomLineEditor
               key={fields[selected]?.id ?? selected}
               index={selected}
@@ -1272,6 +1302,7 @@ export function BomField({
       </ConfirmationModal>
 
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={confirmRemove !== null}
         onOpenChange={(o) => {
           if (!o) setConfirmRemove(null);
@@ -1281,9 +1312,15 @@ export function BomField({
           setConfirmRemove(null);
         }}
         title='delete slot?'
+        onCloseAutoFocus={returnToSlot}
         confirmLabel='delete slot'
         confirmDisabled={removeUsers.length > 0 || removeHold.length > 0}
       >
+        {confirmRemove !== null && lines[confirmRemove] && (
+          <Text className='mb-stack font-bold [overflow-wrap:anywhere]'>
+            {roleLabel(lines[confirmRemove], confirmRemove)}
+          </Text>
+        )}
         {removeHold.length > 0 && (
           <div className='flex flex-col'>
             <Text size='micro' variant='error'>
@@ -1323,7 +1360,7 @@ export function BomField({
                 }}
                 className='border-b border-hairline py-1 text-left text-micro underline-offset-2 last:border-b-0 hover:underline'
               >
-                open {u.sku}
+                open <span className='normal-case [overflow-wrap:anywhere]'>{u.sku}</span>
               </Button>
             ))}
           </div>
@@ -1333,7 +1370,7 @@ export function BomField({
             lines[confirmRemove] &&
             hasFusingDataForBomLine(getValues, lines[confirmRemove])
               ? 'fusing data deleted'
-              : 'slot and links deleted'}
+              : 'also removes links'}
           </Text>
         )}
       </ConfirmationModal>

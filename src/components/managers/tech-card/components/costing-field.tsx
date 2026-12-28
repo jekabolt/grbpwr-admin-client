@@ -28,6 +28,7 @@ import {
   Pill,
   Row,
   GenericPopover,
+  Arrow,
   Stat,
   StatGrid,
   Text,
@@ -36,6 +37,8 @@ import {
   DecimalField,
   FoldCaret,
   EmptyCell,
+  FIELD_FRAME,
+  FIELD_HEIGHT,
   useDoneFlash,
 } from 'ui';
 import { Swatch } from './design/render/field-row';
@@ -119,12 +122,12 @@ const BREAK_EVEN_NO_FX =
 function useRetail(techCard: common_TechCard | undefined, currency: string) {
   const colorways = techCard?.colorways ?? [];
 
-  if (!currency) return { gross: undefined, net: undefined, reason: 'no costing currency picked' };
+  if (!currency) return { gross: undefined, net: undefined, reason: 'currency missing' };
   if (colorways.length === 0)
     return {
       gross: undefined,
       net: undefined,
-      reason: 'no colourways, nothing to read a price from',
+      reason: 'no colourways',
     };
 
   const pick = (list: common_ColorwayPrice[] | undefined) => {
@@ -166,15 +169,15 @@ function useRetail(techCard: common_TechCard | undefined, currency: string) {
       gross: undefined,
       net: undefined,
       reason: others.length
-        ? `the colourways have no price in ${currency} — it is set in ${others.join(' / ')}. Add a price in ${currency} or run the costing in that same currency`
-        : `the colourways have no retail price in any currency`,
+        ? `Add a ${currency} price or cost in ${others.join(' / ')}.`
+        : 'no retail prices',
     };
   }
   if (gross.distinct.length > 1)
     return {
       gross: undefined,
       net: undefined,
-      reason: `the colourways disagree on the price (${gross.distinct.join(' / ')} ${currency})`,
+      reason: `different prices (${gross.distinct.join(' / ')} ${currency})`,
     };
   // A NET disagreement is its own fact and must not be reported as a missing VAT rate. Gross can
   // agree while net does not — two colourways sold into two rates — and the old code let `net.value`
@@ -184,7 +187,7 @@ function useRetail(techCard: common_TechCard | undefined, currency: string) {
     return {
       gross: gross.value,
       net: undefined,
-      reason: `the colourways disagree on the net price (${net.distinct.join(' / ')} ${currency})`,
+      reason: `different net prices (${net.distinct.join(' / ')} ${currency})`,
     };
   // net is absent when the read's VAT country has no rate on file — an export destination has no
   // VAT to remove. That is reported next to the figure, not silently substituted with gross.
@@ -574,7 +577,7 @@ export function CostingField({
     if (fxIncomplete) return { value: 'n/a', why: "no rates — the base cost didn't add up" };
     if (sameCurrency) {
       if (grossMargin == null) return { value: 'n/a', why: 'no net retail' };
-      if (!(grossMargin > 0)) return { value: 'n/a', why: 'the margin is not positive' };
+      if (!(grossMargin > 0)) return { value: 'n/a', why: 'margin ≤ 0' };
       return { value: `${Math.ceil(devTotal / grossMargin)} pcs`, why: '' };
     }
     // Cross-currency: fold both sides through the server's base figures. Each unavailable input
@@ -584,8 +587,7 @@ export function CostingField({
     if (!(serverUnitCostBase > 0)) return { value: 'n/a', why: 'no rate' };
     if (baseRetail.net == null) return { value: 'n/a', why: `no retail in ${baseCur}` };
     const marginInBase = baseRetail.net - serverUnitCostBase;
-    if (!(marginInBase > 0))
-      return { value: 'n/a', why: `the margin is not positive (${baseCur})` };
+    if (!(marginInBase > 0)) return { value: 'n/a', why: `margin ≤ 0 (${baseCur})` };
     return { value: `${Math.ceil(devTotal / marginInBase)} pcs`, why: baseCur };
   })();
 
@@ -673,7 +675,7 @@ export function CostingField({
     },
     {
       key: 'cmt',
-      name: 'CMT (labour)',
+      name: 'CMT',
       amount: cmt,
       aside:
         [
@@ -864,9 +866,7 @@ export function CostingField({
   const problems: HeaderWarning[] = [];
   if (recipeGaveNothing) {
     problems.push({
-      text: noColorways
-        ? 'no colourways to set consumption on'
-        : 'no per-unit consumption in the recipes',
+      text: noColorways ? 'add a colourway first' : 'no per-unit consumption in the recipes',
       error: true,
       action: { label: 'open colorways', onClick: () => goToTab('colorways') },
     });
@@ -925,14 +925,14 @@ export function CostingField({
         figure: '—',
         figureLabel: 'cost',
         tone: 'note',
-        sentence: 'the cost is not computed yet',
+        sentence: 'pending',
         // ВЕРДИКТ ОБЯЗАН НАЗЫВАТЬ БЛИЖАЙШИЙ НЕДОСТАЮЩИЙ ФАКТ, А НЕ ПЕРВЫЙ ПОПАВШИЙСЯ ЭКРАН.
-        // «fill in the BOM» на заполненном BOM — не подсказка, а отправка туда, где всё уже
+        // «edit BOM» на заполненном BOM — не подсказка, а отправка туда, где всё уже
         // сделано: человек проверяет спецификацию, находит её полной и остаётся без следующего шага.
         cause: !bomHasLines
-          ? 'fill in the BOM or a cost item below'
+          ? 'add materials or costs'
           : recipeGaveNothing && noColorways
-            ? 'no colourways to set consumption on'
+            ? 'add a colourway first'
             : recipeGaveNothing
               ? // ВТОРАЯ ПОЛОВИНА ФАКТА — ТУТ ЖЕ. «no per-unit consumption lines» было правдой ровно
                 // наполовину с тех пор, как сервер научился считать слот с деталями по ПЛОЩАДИ:
@@ -941,9 +941,9 @@ export function CostingField({
                 // есть что (выкройки в DXF на месте, площадей нет) — иначе она звала бы на вкладку,
                 // где делать нечего.
                 areasWouldPrice
-                ? 'no per-unit consumption in the recipes, and piece areas are not measured'
-                : 'no per-unit consumption in the colourway recipes'
-              : 'the BOM lines have no price, or no colourway has a recipe',
+                ? 'missing consumption and piece areas'
+                : 'missing colourway usage'
+              : 'check BOM prices and recipes',
         action:
           bomHasLines && recipeGaveNothing ? (
             <Button asChild size='xs' variant='secondary'>
@@ -951,7 +951,7 @@ export function CostingField({
             </Button>
           ) : (
             <Button asChild size='xs' variant='secondary'>
-              <Link to='?tab=bom'>fill in the BOM</Link>
+              <Link to='?tab=bom'>edit BOM</Link>
             </Button>
           ),
       }
@@ -960,7 +960,7 @@ export function CostingField({
           figure: '—',
           figureLabel: `currency → ${cur || '—'}`,
           tone: 'error',
-          sentence: 'costing currency changed · save to recompute',
+          sentence: 'save to update currency',
         }
       : costIncomplete
         ? {
@@ -1092,7 +1092,7 @@ export function CostingField({
         <div className='flex flex-col gap-2 border-b border-hairline pb-2'>
           <div className='flex flex-wrap items-center gap-x-4 gap-y-2'>
             <Text size='micro' variant='label' component='span'>
-              calculation basis
+              cost basis
             </Text>
             {runs.length > 0 && (
               <Button
@@ -1167,7 +1167,7 @@ export function CostingField({
               />
             ) : (
               <Text size='micro' variant='label'>
-                loading the run's composition…
+                loading the run&apos;s composition…
               </Text>
             )
           ) : composing ? (
@@ -1236,8 +1236,8 @@ export function CostingField({
       <fieldset disabled={frozen} className='m-0 flex min-w-0 flex-col gap-3 border-0 p-0'>
         {/* ═══ ВЕРДИКТ — the gap as a number, its cause, and the way to close it. */}
         <CalloutBox tone={verdict.tone}>
-          <div className='flex flex-wrap items-center gap-x-5 gap-y-2'>
-            <div className='min-w-27.5'>
+          <div className='flex flex-wrap items-center gap-4'>
+            <div className='min-w-0 max-w-full [overflow-wrap:anywhere]'>
               <Text size='micro' variant='label' tracking='label' className='uppercase'>
                 {verdict.figureLabel}
               </Text>
@@ -1245,7 +1245,7 @@ export function CostingField({
                 {verdict.figure}
               </Text>
             </div>
-            <div className='flex min-w-0 flex-1 flex-col items-start gap-1'>
+            <div className='flex min-w-0 flex-[1_1_10rem] flex-col items-start gap-1 [overflow-wrap:anywhere] [&_a]:inline-flex [&_a]:items-center [&_a]:justify-center'>
               <Text className='font-bold'>{verdict.sentence}</Text>
               {verdict.cause && (
                 <Text size='micro' variant='label'>
@@ -1294,9 +1294,7 @@ export function CostingField({
                 <span className='inline-flex items-center gap-1'>
                   retail
                   <HelpMark title='retail'>
-                    Read from the {cur} price of the linked colourways, and only when they all
-                    agree: a disagreement is reported, not averaged. Catalogue prices are
-                    VAT-inclusive.
+                    Read from the {cur} price when all linked colourways agree. Includes VAT.
                   </HelpMark>
                 </span>
               }
@@ -1313,9 +1311,8 @@ export function CostingField({
                 <span className='inline-flex items-center gap-1'>
                   − cost
                   <HelpMark title='cost'>
-                    The planned unit cost per garment: materials from the BOM + CMT + logistics +
-                    overhead, all of it multiplied by the defect percent. VAT is not in it — which
-                    is why the margin is computed off the net retail.
+                    Unit cost includes BOM materials, CMT, logistics, overhead and a defect
+                    allowance. Margin uses retail excluding VAT.
                     {lowerBound ? ` ${ESTIMATE_WHY}` : ''}
                   </HelpMark>
                 </span>
@@ -1385,9 +1382,7 @@ export function CostingField({
             <Stat
               label='margin'
               value='—'
-              sub={
-                !showMoney ? 'the costing currency was changed' : retailReason || 'no retail price'
-              }
+              sub={!showMoney ? 'currency changed' : retailReason || 'no retail price'}
             />
           </StatGrid>
         )}
@@ -1396,10 +1391,10 @@ export function CostingField({
           that step's row. One picture, not two. */}
         <GroupLabel>
           {!showMoney
-            ? 'what it adds up from · the amounts will appear after saving'
+            ? 'cost breakdown · save to update'
             : retailScale != null
               ? `where the ${netted ? 'net retail' : 'retail'} goes · ${money(unitCost)} of cost out of ${money(retailScale)}`
-              : `what it adds up from${hasCosting ? ` · ${money(unitCost)} per garment` : ''}`}
+              : `cost breakdown${hasCosting ? ` · ${money(unitCost)} per garment` : ''}`}
         </GroupLabel>
         {retailScale != null && showMoney && (
           <StepRow
@@ -1481,7 +1476,7 @@ export function CostingField({
                   ? 'saving…'
                   : workshopSaved.on
                     ? 'saved ✓'
-                    : 'save as workshop default'}
+                    : 'set workshop default'}
               </Button>
             )}
           </div>
@@ -1511,18 +1506,16 @@ export function CostingField({
               component='span'
               className='font-bold uppercase'
             >
-              calculation parameters
+              settings
             </Text>
-            <Pill tone='mut'>{cur || 'no currency picked'}</Pill>
-            <Pill tone='mut'>
-              {hasTarget ? `target ${targetPct.toFixed(0)}%` : 'no target set'}
-            </Pill>
-            <Pill tone='mut'>
+            <Pill tone='mut'>{cur || 'no currency'}</Pill>
+            <Pill tone='mut'>{hasTarget ? `target ${targetPct.toFixed(0)}%` : 'no target'}</Pill>
+            <Pill tone='mut' className={vatCountry ? undefined : 'max-sm:hidden'}>
               {vatCountry
-                ? `market ${vatCountry}${vatRate > 0 ? ` · VAT ${vatRate.toFixed(0)}%` : ' · no VAT'}`
+                ? `${vatCountry}${vatRate > 0 ? ` · VAT ${vatRate.toFixed(0)}%` : ' · no VAT'}`
                 : 'default market'}
             </Pill>
-            {costing.notes ? <Pill tone='mut'>has a note</Pill> : null}
+            {costing.notes ? <Pill tone='mut'>note</Pill> : null}
             <Text size='micro' variant='label' component='span' className='ml-auto' aria-hidden>
               <FoldCaret open='details' />
             </Text>
@@ -1557,7 +1550,7 @@ export function CostingField({
               dictionary hides the control rather than offering an empty select. */}
             {countryItems.length > 0 && (
               <div className='flex flex-wrap items-end gap-3'>
-                <div className='flex min-w-56 flex-col gap-1'>
+                <div className='flex w-56 max-w-full flex-col gap-1'>
                   <Text size='micro' variant='label' tracking='label' className='uppercase'>
                     market for the margin (VAT)
                   </Text>
@@ -1712,6 +1705,7 @@ export function CostingField({
         )}
         {/* Последствия — только по клику и строками, без абзаца. */}
         <ConfirmationModal
+          contentData={{ 'data-tech-card-dialog': '' }}
           open={repriceOpen}
           onOpenChange={setRepriceOpen}
           onConfirm={onReprice}
@@ -1735,10 +1729,10 @@ export function CostingField({
               component='span'
               className='font-bold uppercase'
             >
-              materials line by line
+              material costs
             </Text>
             <Text size='micro' variant='label' component='span'>
-              markers · totals by currency
+              by currency
             </Text>
             <Text size='micro' variant='label' component='span' className='ml-auto' aria-hidden>
               <FoldCaret open='details' />
@@ -1774,10 +1768,8 @@ export function CostingField({
  * control on the rebuilt tab that went dead exactly where it is most wanted: reading a frozen,
  * shipped card's margin for another destination is a pure GET, and it was refusing to open.
  *
- * Everything here is spans, for the same reason `HelpMark` is. No filter box either — an `<input>`
- * would be disabled by that fieldset just like the button was, and a search field that silently
- * stops accepting text is worse than a list you scroll. (The list is the same length the Select
- * offered, and the popover scrolls at 50vh.)
+ * Only the trigger lives inside the disabled fieldset. The popover renders
+ * its options in a portal, where regular buttons remain usable.
  */
 function MarketPicker({
   value,
@@ -1800,6 +1792,7 @@ function MarketPicker({
   };
   return (
     <GenericPopover
+      className='tech-card-popover'
       open={open}
       onOpenChange={setOpen}
       title='market for the margin'
@@ -1811,16 +1804,16 @@ function MarketPicker({
           aria-haspopup='listbox'
           aria-expanded={open}
           onKeyDown={key(() => setOpen(!open))}
-          className={`flex h-5.5 w-full cursor-pointer items-center justify-between gap-2 border border-borderColor bg-bgColor px-1.5 hover:border-textColor`}
+          className={`${FIELD_FRAME} ${FIELD_HEIGHT} flex cursor-pointer items-center justify-between gap-2 hover:border-textColor`}
         >
           <span className='min-w-0 truncate'>{current?.label}</span>
-          <span aria-hidden className='shrink-0 text-labelColor'>
-            ▾
+          <span aria-hidden className={open ? 'shrink-0' : 'shrink-0 rotate-180'}>
+            <Arrow />
           </span>
         </span>
       }
     >
-      <div role='listbox' className='flex flex-col'>
+      <div role='listbox' aria-label='market for the margin' className='flex flex-col'>
         {all.map((i) => {
           const selected = i.value === (value || DOMESTIC);
           const pick = () => {
@@ -1828,17 +1821,17 @@ function MarketPicker({
             setOpen(false);
           };
           return (
-            <span
+            <Button
               key={i.value}
+              type='button'
+              variant='surface'
               role='option'
               aria-selected={selected}
-              tabIndex={0}
               onClick={pick}
-              onKeyDown={key(pick)}
-              className={`cursor-pointer truncate px-1 py-0.5 hover:bg-pageBg ${selected ? 'font-bold' : ''}`}
+              className='ui-menu-row min-h-8 shrink-0 whitespace-normal px-2 py-1 text-left [overflow-wrap:anywhere] hover:bg-pageBg aria-selected:font-bold'
             >
               {i.label}
-            </span>
+            </Button>
           );
         })}
       </div>
@@ -1891,20 +1884,27 @@ function StepRow({
     // after it is another step.
     <div
       data-step-row=''
-      className='grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)_auto] items-center gap-2 border-b border-hairline py-1 [&:not(:has(+[data-step-row]))]:border-b-0'
+      className='grid grid-cols-[minmax(0,1fr)_6rem] items-center gap-x-2 gap-y-1 border-b border-hairline py-1 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_auto] [&:not(:has(+[data-step-row]))]:border-b-0'
     >
       <span className='min-w-0'>
         <span className={`flex items-center gap-1 ${emphasis ? 'font-bold' : ''}`}>
-          <span className='truncate'>{name}</span>
+          <span className='min-w-0 [overflow-wrap:anywhere]'>{name}</span>
           {help && <HelpMark title={typeof name === 'string' ? name : 'row'}>{help}</HelpMark>}
         </span>
         {aside && (
-          <Text size='nano' variant='label' component='span' className='block truncate'>
+          <Text
+            size='nano'
+            variant='label'
+            component='span'
+            className='block [overflow-wrap:anywhere]'
+          >
             {aside}
           </Text>
         )}
       </span>
-      <span className='relative block h-3 bg-pageBg'>
+      <span
+        className={`relative block h-3 bg-pageBg max-sm:col-start-1 max-sm:row-start-2 ${value === '—' ? 'max-sm:hidden' : ''}`}
+      >
         <span
           className={`absolute top-0 h-full ${fill}`}
           style={{ left: `${left}%`, width: `${Math.max(0, Math.min(100, width))}%` }}
@@ -1912,9 +1912,17 @@ function StepRow({
       </span>
       {/* div, not span: `lever` is a `<fieldset>` (the per-field write gate), and a fieldset is
           flow content — it cannot legally sit inside phrasing content. */}
-      <div className='flex items-center justify-end gap-2'>
-        <span className={`w-25 shrink-0 text-right tabular-nums ${valueTone}`}>{value}</span>
-        <div className='w-24 shrink-0'>{lever}</div>
+      <div className='contents sm:flex sm:items-center sm:justify-end sm:gap-2'>
+        <span
+          className={`col-start-2 row-start-1 shrink-0 text-right tabular-nums [overflow-wrap:anywhere] sm:w-25 ${valueTone} ${value === '—' ? 'max-sm:sr-only' : ''}`}
+        >
+          {value}
+        </span>
+        <div
+          className={`col-start-2 w-24 shrink-0 ${value === '—' ? 'row-start-1' : 'row-start-2'}`}
+        >
+          {lever}
+        </div>
       </div>
     </div>
   );

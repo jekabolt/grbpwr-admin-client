@@ -1,0 +1,52 @@
+/* Only the card and its own portals opt in. A Drawer exposes its body, so its
+   marker lives inside the dialog. Keep the shared field and canvas sizing. */
+@media (pointer: coarse) {
+  :is(
+      .editor,
+      [data-tech-card-dialog],
+      [role='dialog']:has([data-tech-card-panel]),
+      :global(.tech-card-popover)
+    ) {
+    --card-command: calc(var(--spacing) * 8);
+
+    &
+      :is(
+        :global(.ui-menu-row),
+        :global(.ui-hit),
+        summary,
+        [role='button'][aria-expanded],
+        [role='button'][aria-haspopup]
+      ):not(
+        :where(
+            .workbench *,
+            [role='checkbox'],
+            [role='switch'],
+            [role='grid'] *,
+            [data-pantone-shade],
+            :global(.rdp-root) *,
+            :global(.absolute),
+            :global(.touch-none)
+          )
+      ) {
+      min-height: var(--card-command);
+      --menu-row: calc(var(--spacing) * 8);
+    }
+
+    & [data-section-collapsed],
+    & :global(.ui-menu-row.md\:py-stack):not(.workbench *),
+    & :global(.ui-menu-row.border-dashed.w-full) {
+      padding-block: var(--spacing);
+    }
+
+    & :global(.ui-menu-row.size-8):not(.workbench *) {
+      --menu-row: calc(var(--spacing) * 8);
+      min-width: var(--menu-row);
+    }
+  }
+}
+
+@media (pointer: coarse) and (width < 48rem) {
+  .editor :is([data-stage-progress], [data-save-status], [aria-label='Tech card sections']) {
+    --card-command: calc(var(--spacing) * 7);
+  }
+}

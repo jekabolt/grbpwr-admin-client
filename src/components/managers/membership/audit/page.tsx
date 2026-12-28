@@ -1,7 +1,7 @@
 import { ROUTES } from 'constants/routes';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ConfirmationModal, Button, Input, Text, EmptyCell, useDoneFlash } from 'ui';
+import { Toolbar, ConfirmationModal, Button, Input, Text, EmptyCell, useDoneFlash } from 'ui';
 import { formatDateShort } from '../../orders-catalog/components/utility';
 import { AuditFilters, useRunTierBackfill, useTierAuditLog } from '../utils/hooks';
 import { formatEur } from '../utils/tier-utils';
@@ -38,24 +38,24 @@ export function TierAudit() {
 
   return (
     <div className='flex flex-col w-full gap-4 pb-16'>
-      <div className='flex items-center justify-between'>
+      <Toolbar layout='page'>
         <Text variant='uppercase' size='large'>
           Tier audit log {total > 0 && `(${total})`}
         </Text>
-        <div className='flex gap-2'>
+        <div className='ui-command-strip flex flex-wrap gap-1'>
           <Button
             variant='secondary'
-            size='lg'
+            size='sm'
             done={backfilled.on && `${upgraded} upgraded`}
             onClick={() => setBackfillOpen(true)}
           >
-            Run legacy backfill
+            run legacy backfill
           </Button>
-          <Button variant='secondary' size='lg' asChild>
-            <Link to={ROUTES.members}>Back to members</Link>
+          <Button variant='secondary' size='sm' className='ui-menu-row' asChild>
+            <Link to={ROUTES.members}>back to members</Link>
           </Button>
         </div>
-      </div>
+      </Toolbar>
 
       {/* Filters */}
       <div className='flex flex-wrap gap-3 items-end'>
@@ -130,7 +130,7 @@ export function TierAudit() {
       {/* Table */}
       <div className='overflow-x-auto w-full'>
         <table className='w-full border-collapse border border-borderColor min-w-max'>
-          <thead className='bg-borderColor h-9'>
+          <thead className={entries.length ? 'bg-borderColor h-9' : 'hidden'}>
             <tr>
               {['ID', 'Date', 'From', 'To', 'Trigger', 'Actor', 'Spend @ change', 'Reason'].map(
                 (h) => (

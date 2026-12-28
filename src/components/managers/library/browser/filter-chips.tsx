@@ -239,7 +239,9 @@ export function ViewBox({
             }}
             className={cn(
               'flex w-full items-center gap-2.5 text-left',
-              phone ? 'h-11 px-2' : 'h-8 px-1 [@media(pointer:coarse)]:h-11',
+              phone
+                ? 'ui-menu-row min-h-11 px-2'
+                : 'min-h-8 px-1 [@media(pointer:coarse)]:min-h-11',
               v.value === view ? 'text-textColor underline underline-offset-3' : 'text-labelColor',
             )}
           >

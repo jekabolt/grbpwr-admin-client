@@ -1,7 +1,7 @@
 import type { GetDesignBandResponse } from 'api/proto-http/admin';
 
 import { cn } from 'lib/utility';
-import { type JSX } from 'react';
+import { type JSX, useLayoutEffect, useRef } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { Button, Section, HeaderCount, Text, Tooltip, TooltipProvider, Pill } from 'ui';
 
@@ -34,7 +34,7 @@ import { countThreedResults } from './threed/media';
  * studio and under it there is ONE step at a time — the prototype's `render()` is exactly
  * `railBlock() + RENDER[S.step]()`, and `ACTIONS['go']` sets `S.step` for any cell.
  *
- * ═══ THE CELL IS THREE LINES AND NOTHING ELSE — the prototype's `railBlock()` cell ══════════════
+ * ═══ THE CELL SHOWS THE STEP, NAME AND STATE — one line on touch screens ══════════════
  * `STEP N` · the name · the state pill. The counter sub-lines the strip used to carry («none yet»,
  * «2 renders», «fields · no run») are gone on purpose: they were the OLD rail (`A-rail.png`,
  * `D-rail-375.png`), and the current mock-up (`step-3.png`) draws the cell as number · name ·
@@ -63,10 +63,11 @@ import { countThreedResults } from './threed/media';
  * `_shell.html`'s `.steps` + `.steps-aside`, `border-top: 0`.
  */
 
-/* The floor under which «fabric render» and the `optional` pill stop fitting. Below it the ROW
+/* The floor under which the step label and the `optional` pill stop fitting. Below it the ROW
    scrolls inside the block (`overflow-x-auto` on the wrapper), the page never does. Focus is the
    system's 2px ink outline, drawn inside the cell so it is not clipped by the scrolling wrapper. */
-const CELL = 'flex min-w-[5.5rem] flex-1 flex-col gap-0.5 px-stack py-1.5 text-left';
+const CELL =
+  'flex min-w-28 flex-[1_0_7rem] flex-col gap-0.5 px-stack py-1.5 text-left [@media(pointer:coarse)]:min-h-8 [@media(pointer:coarse)]:basis-auto [@media(pointer:coarse)]:flex-row [@media(pointer:coarse)]:items-center [@media(pointer:coarse)]:gap-1 [@media(pointer:coarse)]:px-2 [@media(pointer:coarse)]:py-1';
 
 /**
  * `3 of 5 steps` — the header counter, PLAIN TEXT (owner, item 38: «в THE CHAIN у нас есть 5 OF 5
@@ -104,7 +105,8 @@ function StepCell({
         component='span'
         className={cn(active ? 'text-bgColor' : 'text-labelColor')}
       >
-        {step.n ? `step ${step.n}` : 'aside'}
+        <span className='[@media(pointer:coarse)]:hidden'>{step.n ? 'step ' : 'aside'}</span>
+        {step.n}
       </Text>
       <Text
         size='control'
@@ -112,11 +114,11 @@ function StepCell({
         tracking='label'
         component='span'
         className={cn(
-          'truncate font-bold',
+          'truncate font-bold [@media(pointer:coarse)]:shrink-0',
           active ? 'text-bgColor' : later ? 'text-labelColor' : 'text-textColor',
         )}
       >
-        {step.label}
+        {step.id === 'render' ? 'render' : step.label}
       </Text>
       <span>
         {state !== 'later' && (
@@ -302,7 +304,7 @@ export function ChainRail({
   onStepChange: (id: StepId) => void;
   isAux?: boolean;
   /**
-   * The way out of the guide (onboarding S4, owner Q4): `show all blocks ›`, an underlined word beside
+   * The way out of the guide (onboarding S4, owner Q4): `show all ›`, an underlined word beside
    * the counter — the one extra organ of this header, drawn only while the card walks the guide.
    */
   onExitGuide?: () => void;
@@ -334,11 +336,29 @@ export function ChainRail({
      3D model (`railSteps`, core/chain.ts). The cells, the counter and the bar walk the same list. */
   const steps = railSteps(ctx).filter((step) => !(isAux && step.id === 'threed'));
   const completed = isAux ? steps.filter((step) => stepDone(step.id, ctx)).length : doneCount(ctx);
+  const strip = useRef<HTMLDivElement>(null);
+
+  // Keep the selected step in view on direct links and rotation without moving the page.
+  useLayoutEffect(() => {
+    const row = strip.current;
+    if (!row) return;
+    const reveal = () => {
+      const current = row.querySelector('[aria-current="step"]')?.getBoundingClientRect();
+      if (!current) return;
+      const bounds = row.getBoundingClientRect();
+      if (current.left < bounds.left || current.right > bounds.right) {
+        row.scrollLeft += current.left - bounds.left - (bounds.width - current.width) / 2;
+      }
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [ctx.now, steps.length]);
 
   return (
     <Section
-      title='the chain'
-      question='· where this card stands'
+      title='progress'
       action={
         ctx.guided && onExitGuide ? (
           <span className='flex items-center gap-3'>
@@ -350,7 +370,7 @@ export function ChainRail({
               onClick={onExitGuide}
               data-exit-guide=''
             >
-              show all blocks ›
+              show all ›
             </Button>
           </span>
         ) : (
@@ -364,23 +384,18 @@ export function ChainRail({
             ASIDE on a full-width row of its own, pressed to the first (`border-t-0`): PLAYGROUND is
             not a link of the chain — a row of equal cells would claim it is a step — so it stands
             apart, without a number, and does not count in «N of 5 steps». */}
-        <div className='overflow-x-auto'>
-          {/* `min-w-max`: below the floor both rows are as wide as the link cells, so the aside's
-              outline stays under the first row's while the block scrolls. */}
-          <div className='min-w-max'>
-            <div className='flex items-stretch border border-borderColor'>
+        <div>
+          <div ref={strip} className='relative overflow-x-auto'>
+            <div className='flex min-w-max items-stretch border border-borderColor'>
               {steps.map((s, i) => cell(s, i > 0 ? 'border-l border-hairline' : undefined))}
             </div>
-            {/* ═══ THE ASIDE ROW — PLAYGROUND alone (C-01) ═══════════════════════════════════
-                A room rather than a link: a full-width row pressed to the first (`border-t-0`),
-                counted in neither «N of 5 steps» nor the queue. Unconditional — the screen, not
-                the rail, says which workflow this server cannot run. */}
-            {!isAux && (
-              <div className='flex items-stretch border border-t-0 border-borderColor'>
-                {ASIDES.map((s, i) => cell(s, i > 0 ? 'border-l border-hairline' : undefined))}
-              </div>
-            )}
           </div>
+          {/* Playground stays visible when later steps scroll into view. */}
+          {!isAux && (
+            <div className='flex items-stretch border border-t-0 border-borderColor'>
+              {ASIDES.map((s, i) => cell(s, i > 0 ? 'border-l border-hairline' : undefined))}
+            </div>
+          )}
         </div>
       </TooltipProvider>
     </Section>

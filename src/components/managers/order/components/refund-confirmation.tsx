@@ -152,11 +152,11 @@ export function RefundConfirmation({
   };
 
   const fullRefundScope = isWholePaymentRefund
-    ? 'refund whole order'
+    ? 'refund order'
     : `refund remaining ${remaining.units} unit${remaining.units === 1 ? '' : 's'}`;
   const confirmLabel = isFullRefund
-    ? `${fullRefundScope} · ${previewLabel}`
-    : `refund ${unitCount} unit${unitCount === 1 ? '' : 's'} · ${previewLabel}`;
+    ? fullRefundScope
+    : `refund ${unitCount} unit${unitCount === 1 ? '' : 's'}`;
 
   return (
     <ConfirmationModal
@@ -187,12 +187,12 @@ export function RefundConfirmation({
             fate of the returned units
           </Text>
           <Select native value={disposition} onChange={(e) => setDisposition(e.target.value)}>
-            <option value='restock'>restock — fit to sell, back on the shelf</option>
-            <option value='writeoff'>writeoff — worn / damaged, write it off</option>
-            <option value='seconds'>seconds — marked down, into B-stock</option>
+            <option value='restock'>restock — fit to sell</option>
+            <option value='writeoff'>writeoff — worn / damaged</option>
+            <option value='seconds'>seconds — B-stock</option>
           </Select>
           {disposition !== 'restock' ? (
-            <Text size='small' variant='inactive'>
+            <Text size='small' variant='label'>
               {disposition === 'writeoff'
                 ? 'The units will NOT come back into stock; their cost stays written off to COGS.'
                 : 'The units come back as B-stock of the same model at zero cost (selling B comes after the price is decided).'}

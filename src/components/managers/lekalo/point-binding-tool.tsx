@@ -1,3 +1,4 @@
+import { canvasPanelFooterClass } from './canvas-bottom-panel';
 import {
   useLayoutEffect,
   useMemo,
@@ -414,7 +415,7 @@ export function usePointBindingTool({
   const controls = draft && (
     <form
       aria-label='Link point'
-      className='pointer-events-auto flex min-h-0 w-full min-w-0 flex-col bg-bgColor text-micro'
+      className='pointer-events-auto flex min-h-0 w-full min-w-0 flex-col bg-bgColor text-control'
       onSubmit={(event) => {
         event.preventDefault();
         save();
@@ -429,11 +430,11 @@ export function usePointBindingTool({
     >
       <div
         ref={fields}
-        className='grid min-h-0 items-start gap-x-3 gap-y-1.5 overflow-y-auto overscroll-contain px-2 py-1.5 @min-[36rem]:grid-cols-2'
+        className='grid min-h-0 items-end gap-x-3 gap-y-2 overflow-y-auto overscroll-contain p-2 md:px-3 @min-[36rem]:grid-cols-2'
       >
         <strong className='col-span-full'>Link point</strong>
-        <div className='grid grid-cols-2 gap-1.5'>
-          <label className='grid gap-0.5'>
+        <div className='grid grid-cols-2 items-end gap-2'>
+          <label className='grid min-w-0 gap-1'>
             Pattern piece
             <Select
               native
@@ -453,7 +454,7 @@ export function usePointBindingTool({
               ))}
             </Select>
           </label>
-          <label className='grid gap-0.5'>
+          <label className='grid min-w-0 gap-1'>
             Target
             <Select
               native
@@ -476,8 +477,8 @@ export function usePointBindingTool({
           </label>
         </div>
         {mark && mark.points.length > 1 && (
-          <div className='grid grid-cols-2 gap-1.5'>
-            <label className='grid gap-0.5'>
+          <div className='grid grid-cols-2 items-end gap-2'>
+            <label className='grid min-w-0 gap-1'>
               Control point
               <Select
                 native
@@ -500,7 +501,7 @@ export function usePointBindingTool({
                 ))}
               </Select>
             </label>
-            <label className='grid gap-0.5'>
+            <label className='grid min-w-0 gap-1'>
               Move
               <Select
                 native
@@ -515,7 +516,7 @@ export function usePointBindingTool({
           </div>
         )}
         <div className='grid gap-1'>
-          <label className='grid gap-0.5'>
+          <label className='grid min-w-0 gap-1'>
             Reference line
             <Select
               native
@@ -544,7 +545,7 @@ export function usePointBindingTool({
             type='button'
             size='xs'
             variant={pickOnCanvas ? 'main' : 'underline'}
-            className='min-h-7 justify-self-start normal-case!'
+            className='min-h-7 justify-self-start'
             aria-pressed={pickOnCanvas}
             onClick={() => {
               setError('');
@@ -554,8 +555,8 @@ export function usePointBindingTool({
             {pickOnCanvas ? 'Click a reference line' : 'Pick line on pattern'}
           </Button>
         </div>
-        <div className='grid grid-cols-2 gap-1.5'>
-          <label className='grid gap-0.5'>
+        <div className='grid grid-cols-2 items-end gap-2'>
+          <label className='grid min-w-0 gap-1'>
             Along reference
             <Select
               native
@@ -585,7 +586,7 @@ export function usePointBindingTool({
               <option value='mm'>From start (mm)</option>
             </Select>
           </label>
-          <label className='grid gap-0.5'>
+          <label className='grid min-w-0 gap-1'>
             {draft.stationUnit === 'ratio' ? 'Position (%)' : 'Distance (mm)'}
             <Input
               className={field}
@@ -601,7 +602,7 @@ export function usePointBindingTool({
           </label>
         </div>
         <div className='flex flex-wrap items-end gap-1.5'>
-          <label className='grid gap-0.5'>
+          <label className='grid min-w-0 gap-1'>
             Offset (mm)
             <Input
               className={field + ' w-20'}
@@ -619,7 +620,7 @@ export function usePointBindingTool({
             type='button'
             size='xs'
             variant='secondary'
-            className='min-h-8 normal-case!'
+            className='min-h-8'
             disabled={!draft.reference}
             onClick={() => change({ side: -draft.side })}
           >
@@ -629,56 +630,54 @@ export function usePointBindingTool({
         {draft.translate && mark?.pointBindings?.some(({ index }) => index !== draft.index) && (
           <p className='col-span-full'>Moving the whole shape replaces its other point links.</p>
         )}
-      </div>
-      <div className='shrink-0 border-t border-hairline px-2 py-1.5'>
-        {feedback && (
-          <p className='pb-1' role='alert'>
-            {feedback}
-          </p>
-        )}
-        <div className='grid gap-1 @min-[36rem]:flex @min-[36rem]:items-center @min-[36rem]:justify-end'>
+        <div className='col-span-full'>
+          {feedback && (
+            <p className='pb-1' role='alert'>
+              {feedback}
+            </p>
+          )}
           {geometry && (
             <p className='tabular-nums @min-[36rem]:mr-auto'>
               At {mm(geometry.stationMm)} of {mm(geometry.lengthMm)} · Offset{' '}
               {mm(Math.abs(Number(draft.offset)))}
             </p>
           )}
-          <div className='flex flex-wrap justify-end gap-1.5'>
-            {prior && (
-              <Button
-                type='button'
-                size='xs'
-                variant='underline'
-                className='min-h-8 mr-auto normal-case!'
-                onClick={unlink}
-              >
-                Unlink
-              </Button>
-            )}
-            <Button
-              type='button'
-              size='xs'
-              variant='secondary'
-              className='min-h-8 normal-case!'
-              onClick={() => {
-                cancel();
-                onClose();
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              type='submit'
-              size='xs'
-              variant='main'
-              className='min-h-8 normal-case!'
-              disabled={!candidate || Boolean(validationError)}
-            >
-              Apply link
-            </Button>
-          </div>
         </div>
       </div>
+      <footer className={canvasPanelFooterClass}>
+        {prior && (
+          <Button
+            type='button'
+            size='xs'
+            variant='underline'
+            className='min-h-8 mr-auto'
+            onClick={unlink}
+          >
+            Unlink
+          </Button>
+        )}
+        <Button
+          type='button'
+          size='xs'
+          variant='secondary'
+          className='min-h-8'
+          onClick={() => {
+            cancel();
+            onClose();
+          }}
+        >
+          Cancel
+        </Button>
+        <Button
+          type='submit'
+          size='xs'
+          variant='main'
+          className='min-h-8'
+          disabled={!candidate || Boolean(validationError)}
+        >
+          Apply link
+        </Button>
+      </footer>
     </form>
   );
   return {

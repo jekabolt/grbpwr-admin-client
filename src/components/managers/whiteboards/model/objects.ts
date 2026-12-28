@@ -6,13 +6,14 @@ import { sectionDefaults } from '../objects/section';
 import { drawingDefaults } from '../objects/drawing';
 import { codeDefaults } from '../objects/code';
 import { tableDefaults } from '../objects/table/defaults';
-import { stampDefaults } from './stamps';
+import { stampDefaults, type StampLook } from './stamps';
 import { commentDefaults } from '../objects/comment';
 import { mindmapDefaults } from '../objects/mindmap';
 import { imageDefaults } from '../objects/image';
 import { timerDefaults } from '../objects/timer/defaults';
 import type { Point, Rect } from './camera';
 
+// Full file and clipboard vocabulary, including shapes from earlier boards.
 export const shapes = [
   'Rectangle',
   'Rounded rectangle',
@@ -47,6 +48,16 @@ export const shapes = [
   'Summing junction',
 ] as const;
 export type Shape = (typeof shapes)[number];
+
+// Use the same short list for insertion, replacement and the command palette.
+export const basicShapes = [
+  'Rectangle',
+  'Ellipse',
+  'Diamond',
+  'Triangle',
+  'Arrow',
+  'Speech bubble',
+] as const satisfies readonly Shape[];
 // Sticky fills, in FigJam's swatch order (read from its editor, 22 Dec 2026). Documents store
 // the name, so a stored sticky follows a later change of these values.
 export const colors = {
@@ -116,6 +127,9 @@ export type DrawingTool = 'marker' | 'highlighter' | 'tape' | 'line' | 'elbow' |
 export const connectorTools = ['elbow', 'curve', 'line', 'plain'] as const;
 export const isConnector = (tool: string | undefined) =>
   (connectorTools as readonly string[]).includes(tool ?? '');
+
+export const isFreehand = (o: BoardObject) => o.kind === 'drawing' && !isConnector(o.drawing);
+
 // FigJam's drawing tray (read 22 Dec 2026): stroke widths in board units and the swatches.
 export const strokeWidths = {
   marker: { Thin: 4, Thick: 8 },
@@ -142,8 +156,11 @@ export const highlighterPaints = {
   Violet: '#bc9bff',
   White: '#ffffff',
 };
-/** Washi tape patterns, our own drawings in FigJam's places (see objects/drawing.tsx). */
+// The tray only offers monochrome tape. Saved boards and clipboard data still
+// use the original pattern names and must keep their original colours.
+export const tapeChoices = ['Fine grid', 'Hatching', 'Checkerboard'] as const;
 export const tapes = [
+  ...tapeChoices,
   'Grid',
   'Confetti',
   'Checks',
@@ -157,6 +174,9 @@ export type Tape = (typeof tapes)[number];
 // Document paints stay stable when the application theme changes.
 export const stampPaints = { dot: '#ff24bd', plus: '#9747ff', profile: '#0d99ff' };
 export const tapePaints = {
+  'Fine grid': { paper: boardPaints.White, ink: boardPaints['Dark gray'] },
+  Hatching: { paper: boardPaints.White, ink: boardPaints.Black },
+  Checkerboard: { paper: boardPaints.White, ink: boardPaints.Black },
   Grid: { paper: '#f1e6ff', ink: '#a259ff' },
   Confetti: { paper: boardPaints.White, ink: boardPaints.Red, accent: boardPaints.Blue },
   Checks: { paper: boardPaints.White, ink: '#5551ff' },
@@ -224,6 +244,7 @@ export type BoardObject = Rect & {
   parentNode?: string;
   timer?: TimerData;
   monsterStamp?: string;
+  stampLook?: StampLook;
   points?: Point[];
   drawing?: DrawingTool;
   table?: TableData;

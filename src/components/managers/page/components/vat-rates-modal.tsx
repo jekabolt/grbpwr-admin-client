@@ -94,55 +94,75 @@ export function VatRatesModal({
       confirmDisabled={!canEdit || save.isPending}
       closeOnConfirm={false}
     >
-      <div className='flex min-w-[min(90vw,30rem)] flex-col gap-2'>
+      <div className='@container flex w-full min-w-0 flex-col gap-2'>
         <Text variant='inactive' size='small'>
           Standard VAT % per destination country (ISO-2). Headline revenue is reported net of VAT.
         </Text>
         {isLoading ? (
           <Text size='small'>loading…</Text>
         ) : (
-          <div className='grid grid-cols-[5rem_1fr_9rem_2rem] items-center gap-2'>
-            <Text variant='inactive' size='small'>
-              country
-            </Text>
-            <Text variant='inactive' size='small'>
-              rate %
-            </Text>
-            <Text variant='inactive' size='small'>
-              valid from
-            </Text>
-            <span />
+          <div className='flex min-w-0 flex-col gap-2'>
+            {rows.length > 0 && (
+              <div aria-hidden className='hidden grid-cols-[5rem_1fr_10rem_2.75rem] gap-2 @sm:grid'>
+                <Text variant='inactive' size='small'>
+                  country
+                </Text>
+                <Text variant='inactive' size='small'>
+                  rate %
+                </Text>
+                <Text variant='inactive' size='small'>
+                  valid from
+                </Text>
+              </div>
+            )}
             {rows.map((r, i) => (
               <div
                 key={i}
-                className='col-span-4 grid grid-cols-[5rem_1fr_9rem_2rem] items-center gap-2'
+                className='grid min-w-0 grid-cols-[1fr_1fr_2.75rem] items-end gap-2 @sm:grid-cols-[5rem_1fr_10rem_2.75rem] @sm:items-center'
               >
-                <Input
-                  className='uppercase'
-                  maxLength={2}
-                  placeholder='DE'
-                  disabled={!canEdit}
-                  value={r.countryCode}
-                  onChange={(e) => upd(i, { countryCode: e.target.value })}
-                />
-                <Input
-                  type='number'
-                  step='0.01'
-                  min='0'
-                  max='100'
-                  placeholder='21'
-                  disabled={!canEdit}
-                  value={r.ratePct}
-                  onChange={(e) => upd(i, { ratePct: e.target.value })}
-                />
-                <Input
-                  type='date'
-                  disabled={!canEdit}
-                  value={r.validFrom}
-                  onChange={(e) => upd(i, { validFrom: e.target.value })}
-                />
+                <label className='flex min-w-0 flex-col gap-1'>
+                  <Text component='span' variant='inactive' size='small' className='@sm:sr-only'>
+                    country
+                  </Text>
+                  <Input
+                    className='min-w-0 w-full uppercase'
+                    maxLength={2}
+                    placeholder='DE'
+                    disabled={!canEdit}
+                    value={r.countryCode}
+                    onChange={(e) => upd(i, { countryCode: e.target.value })}
+                  />
+                </label>
+                <label className='flex min-w-0 flex-col gap-1'>
+                  <Text component='span' variant='inactive' size='small' className='@sm:sr-only'>
+                    rate %
+                  </Text>
+                  <Input
+                    className='min-w-0 w-full'
+                    type='number'
+                    step='0.01'
+                    min='0'
+                    max='100'
+                    placeholder='21'
+                    disabled={!canEdit}
+                    value={r.ratePct}
+                    onChange={(e) => upd(i, { ratePct: e.target.value })}
+                  />
+                </label>
+                <label className='flex min-w-0 flex-col gap-1 col-span-2 @sm:col-span-1'>
+                  <Text component='span' variant='inactive' size='small' className='@sm:sr-only'>
+                    valid from
+                  </Text>
+                  <Input
+                    className='min-w-0 w-full'
+                    type='date'
+                    disabled={!canEdit}
+                    value={r.validFrom}
+                    onChange={(e) => upd(i, { validFrom: e.target.value })}
+                  />
+                </label>
                 <Close
-                  size='sm'
+                  className='col-start-3 row-start-1 @sm:col-auto @sm:row-auto'
                   disabled={!canEdit}
                   aria-label={`remove ${r.countryCode || 'country'}`}
                   onClick={() => setRows((rs) => rs.filter((_, idx) => idx !== i))}
@@ -151,7 +171,6 @@ export function VatRatesModal({
             ))}
             {canEdit && (
               <AddDoor
-                className='col-span-4'
                 onClick={() =>
                   setRows((rs) => [...rs, { countryCode: '', ratePct: '', validFrom: '' }])
                 }

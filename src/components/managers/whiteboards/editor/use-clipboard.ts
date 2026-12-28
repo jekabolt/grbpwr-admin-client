@@ -42,6 +42,7 @@ const object = z.object({
   height: z.number().positive(),
   text: z.string(),
   monsterStamp: z.string().max(64).optional(),
+  stampLook: z.object({ color: hex, cut: z.string().max(32).optional() }).optional(),
   imageSrc: z
     .string()
     .regex(/^data:image\/(png|jpeg|webp|gif);base64,/)

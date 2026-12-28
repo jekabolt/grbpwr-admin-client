@@ -85,7 +85,12 @@ export function LockedBar({
         >
           locked
         </Text>
-        <Text size='micro' variant='label' component='span' className='min-w-0 flex-1 normal-case'>
+        <Text
+          size='micro'
+          variant='label'
+          component='span'
+          className='min-w-0 flex-[1_1_11rem] normal-case [overflow-wrap:anywhere]'
+        >
           {reason}
         </Text>
         {door}

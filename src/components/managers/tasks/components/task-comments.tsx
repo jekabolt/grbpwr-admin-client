@@ -1,3 +1,4 @@
+import { LoadError } from 'components/shared/load-error';
 import { clearSubmittedDraft, useSingleSubmit } from '../hooks/useSingleSubmit';
 import { renderFileTile } from 'components/managers/files/note/file-refs';
 import { MarkdownEditor } from 'components/shared/markdown-editor/markdown-editor';
@@ -106,7 +107,7 @@ export function TaskComments({
   onOpenMedia?: (ref: MediaRef) => void;
 }) {
   const { account, isSuper } = usePermissions();
-  const { data: comments = [], isLoading } = useTaskComments(taskId);
+  const { data: comments = [], isLoading, isError, refetch } = useTaskComments(taskId);
   const add = useAddComment(taskId);
   const del = useDeleteComment(taskId);
   const [body, setBody] = useState('');
@@ -140,7 +141,7 @@ export function TaskComments({
           <Button
             size='sm'
             variant='underline'
-            className='[@media(pointer:coarse)]:min-h-11'
+            className='ui-menu-row [@media(pointer:coarse)]:min-h-11'
             onClick={() =>
               document
                 .getElementById(`comment-${comments[comments.length - 1].id}`)
@@ -155,6 +156,7 @@ export function TaskComments({
     >
       {/* Пусто — сразу поле «comment…», без строки-заглушки и без пустого блока над ним: отступ
           под чертой тот же, что у других блоков (владелец 18.12). */}
+      {isError && !comments.length && <LoadError subject='comments' retry={refetch} />}
       {(isLoading || comments.length > 0) && (
         <div className='flex flex-col gap-2.5'>
           {isLoading ? (
@@ -180,7 +182,7 @@ export function TaskComments({
                       component='span'
                       className='min-w-0 font-bold tracking-label [overflow-wrap:anywhere]'
                     >
-                      <PersonLabel handle={c.author} />
+                      <PersonLabel handle={c.author} className='max-w-full' />
                     </Text>
                     <Text size='nano' variant='label' component='span'>
                       {formatDistanceToNow(new Date(c.createdAt), { addSuffix: true })}
@@ -190,6 +192,7 @@ export function TaskComments({
                 </div>
                 {canDeleteComment(c, account?.username, isSuper) && (
                   <Close
+                    className='[@media(pointer:coarse)]:h-[var(--menu-row,2.75rem)] [@media(pointer:coarse)]:py-1'
                     aria-label={`delete comment ${c.id}`}
                     disabled={del.isPending}
                     onClick={() => setPendingDelete(c)}
@@ -208,7 +211,7 @@ export function TaskComments({
           <MarkdownEditor
             ariaLabel='new comment'
             placeholder='comment…'
-            className='-my-px max-h-40 min-h-0 overflow-y-auto p-0 [&_.ProseMirror]:min-h-11 [&_.ProseMirror]:px-3 [&_.ProseMirror]:py-3 sm:[@media(pointer:fine)]:[&_.ProseMirror]:min-h-8 sm:[@media(pointer:fine)]:[&_.ProseMirror]:py-1.5'
+            className='-my-px max-h-40 min-h-0 overflow-y-auto p-0 [&_.ProseMirror]:min-h-8 [&_.ProseMirror]:px-3 [&_.ProseMirror]:py-1.5 [@media(pointer:coarse)]:[&_.ProseMirror]:min-h-[var(--menu-row,2.75rem)] [@media(pointer:coarse)]:[&_.ProseMirror]:py-[calc((var(--menu-row,2.75rem)-1.25rem)/2)]'
             value={body}
             onChange={setBody}
             renderToken={(line) => <TaskText text={line} media={media} onOpen={onOpenMedia} />}
@@ -228,7 +231,7 @@ export function TaskComments({
           type='button'
           variant='main'
           size='sm'
-          className='min-h-11 shrink-0 sm:[@media(pointer:fine)]:min-h-8'
+          className='shrink-0'
           loading={add.isPending}
           disabled={!body.trim()}
           onClick={submit}
@@ -241,10 +244,14 @@ export function TaskComments({
           мягкий, и вернуть набранное будет нечем. Тот же модал, что у удаления самой карточки. */}
       <ConfirmationModal
         open={!!pendingDelete}
-        onOpenChange={(open) => !open && setPendingDelete(null)}
+        onOpenChange={(open) => !open && !del.isPending && setPendingDelete(null)}
+        closeOnConfirm={false}
+        confirmLoading={del.isPending}
+        cancelDisabled={del.isPending}
         onConfirm={() => {
-          if (pendingDelete) del.mutate(pendingDelete.id);
-          setPendingDelete(null);
+          if (pendingDelete && !del.isPending) {
+            del.mutate(pendingDelete.id, { onSuccess: () => setPendingDelete(null) });
+          }
         }}
         title={pendingIsMine ? 'delete comment?' : 'delete their comment?'}
         confirmLabel='delete'
@@ -254,7 +261,8 @@ export function TaskComments({
         {pendingDelete && (
           <div className='flex flex-col gap-2 [overflow-wrap:anywhere]'>
             <Text variant='label' size='control'>
-              <PersonLabel handle={pendingDelete.author} /> · #{pendingDelete.id}
+              <PersonLabel handle={pendingDelete.author} className='max-w-full' /> · #
+              {pendingDelete.id}
             </Text>
             <Text className='max-h-40 overflow-y-auto whitespace-pre-wrap'>
               {stripTaskTokens(pendingDelete.body).trim() || 'Attachment'}

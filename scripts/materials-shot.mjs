@@ -71,7 +71,13 @@ const stubNetwork = {
         const clone = (v) => JSON.parse(JSON.stringify(v ?? {}));
         const answer = (name, body) => {
           if (name === 'GetDesignBand') return clone(window.__band);
-          if (name === 'ListObjectsPaged') return clone({ list: window.__library || [] });
+          if (name === 'ListLibraryItems') {
+            const items = (window.__library || []).map((media) => ({
+              ref: { source: 'LIBRARY_SOURCE_MEDIA', id: media.id },
+              kind: 'LIBRARY_KIND_IMAGE', media, name: '', inUse: false,
+            }));
+            return clone({ items, total: items.length, sourcesVisible: ['LIBRARY_SOURCE_MEDIA'] });
+          }
           // An own upload (drop / ⌘V on a cell) lands as media 903.
           if (name === 'UploadContentImage')
             return { media: { ...clone((window.__library || [])[0]), id: 903 } };
@@ -108,6 +114,7 @@ const stubNetwork = {
         export const requestHandler = (req) => call('requestHandler')(req);
         export const authService = new Proxy({}, { get: () => nope });
         export const frontendService = new Proxy({}, { get: () => nope });
+        export const abortableAdminService = () => adminService;
         export default { adminService, authService, frontendService };
       `,
       loader: 'js',
@@ -145,7 +152,7 @@ await esbuild({
 const bundle = readFileSync(outfile, 'utf8');
 rmSync(outfile, { force: true });
 
-const cssDir = resolve(REPO, 'dist/assets');
+const cssDir = resolve(process.env.DIST_DIR || resolve(REPO, 'dist'), 'assets');
 const CSS = existsSync(cssDir)
   ? execFileSync('find', [cssDir, '-maxdepth', '1', '-name', '*.css'], { encoding: 'utf8' })
       .split('\n')
@@ -164,7 +171,7 @@ const browser = await chromium.launch();
 const shots = [];
 try {
   const open = async (width, height, hash = '') => {
-    const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+    const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, hasTouch: width < 1280 });
     const page = await ctx.newPage();
     page.on('pageerror', (e) => {
       errors.push(`[${width}] pageerror: ${e.message}`);
@@ -219,6 +226,28 @@ try {
     await page.screenshot({ path, fullPage: true });
     shots.push(path);
   };
+
+  for (const width of [320, 1032]) {
+    const { ctx, page } = await open(width, 844);
+    const tap = async (selector) => page.locator(selector).tap({ timeout: 5000 });
+    const checkCaps = async (step) => {
+      const sizes = await page.locator('[data-fh-slot] > *, [data-fh-new-artwork]').evaluateAll(
+        (els) => els.map((el) => Math.round(el.getBoundingClientRect().height)),
+      );
+      if (sizes.length < 6 || new Set(sizes).size !== 1)
+        throw new Error(`[${width}] uneven cell heights during ${step}: ${sizes}`);
+      console.log('chromium', width, step, 'uniform height', sizes[0]);
+      return sizes[0];
+    };
+    const h = await checkCaps('initial');
+    await tap('[data-fh-new-artwork="live"]');
+    await page.waitForSelector('[data-fh-rename="800"]');
+    await tap('[data-fh-rename="800"]');
+    if ((await checkCaps('editing')) !== h) throw new Error('height changed on rename');
+    await page.locator('[data-fh-artwork-name]').press('Escape');
+    if ((await checkCaps('cancelled')) !== h) throw new Error('height changed on cancellation');
+    await ctx.close();
+  }
 
   {
     const { ctx, page } = await open(1440, 1000);
@@ -605,6 +634,11 @@ try {
       .catch(() => errors.push('[1440] ASSERT r7b: ARTWORK 2 not live after its id landed'));
     if ((await page.locator('[data-fh-group="artwork"] [data-fh-slot]').count()) !== 4)
       errors.push('[1440] ASSERT r7b: ARTWORK does not hold 2 + 2 born cells');
+    await page.mouse.move(0, 0);
+    const renameOther = page.locator('[data-fh-rename="800"]');
+    if ((await renameOther.evaluate((el) => getComputedStyle(el).opacity)) !== '1')
+      throw new Error('rename is invisible on unselected artwork');
+    console.log('chromium artwork rename visible before hover');
     await page.click('[data-fh-cell="800"] [data-bench-cap]');
     await page.waitForTimeout(450);
     if ((await panel()).for_ !== '800')
@@ -621,7 +655,11 @@ try {
     if ((await selValue(page, 'technique')) !== 'embroidery')
       errors.push('[1440] ASSERT r7b: TECHNIQUE dropdown does not read embroidery');
     // T65 rename on the cell: ✎ in the cap → inline field (Enter / blur writes the line name).
+    const cellHeight = () => page.locator('[data-fh-slot="800"]').evaluate((el) => el.getBoundingClientRect().height);
+    const beforeRename = await cellHeight();
     await page.click('[data-fh-rename="800"]');
+    if (Math.abs((await cellHeight()) - beforeRename) > 0.5)
+      throw new Error('material cell jumps while editing its name');
     await page.fill('[data-fh-artwork-name]', 'chest embroidery');
     await page.press('[data-fh-artwork-name]', 'Enter');
     await page.waitForTimeout(200);
@@ -1066,6 +1104,7 @@ try {
 
 for (const s of shots) console.log(s);
 if (errors.length) {
+  process.exitCode = 1;
   console.log(`\n${errors.length} console/page problems:`);
   for (const e of errors) console.log('  ' + e);
 } else console.log('\nno console errors');

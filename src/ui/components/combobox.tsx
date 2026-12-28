@@ -160,7 +160,7 @@ export function Combobox({
         className={cn(
           FIELD_FRAME,
           FIELD_HEIGHT,
-          'flex select-none items-center justify-between gap-2 text-left',
+          'ui-menu-row flex select-none items-center justify-between gap-2 text-left',
           readOnly && 'pointer-events-none cursor-default opacity-90',
           size === 'sm' && SIZE_SM,
         )}

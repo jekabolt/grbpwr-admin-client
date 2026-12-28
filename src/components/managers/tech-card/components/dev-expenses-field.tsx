@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   CalloutBox,
+  Chip,
   Close,
   ConfirmationModal,
   DataTable,
@@ -150,11 +151,7 @@ function BigFigure({ value, unit, sub }: { value: string; unit?: string; sub?: R
   );
 }
 
-// Sorting a ledger is a READ action, and the whole tech-card form is wrapped in
-// `<fieldset disabled>` on a RELEASED card — a `<button>` header would silently stop sorting
-// exactly where the archive is read most. Same escape as costing-vocab's HelpMark: a `<span>` is
-// not a form control, so `fieldset[disabled]` cannot reach it; the keydown handler is what makes
-// it a real control rather than a mouse-only one.
+// Sorting stays available inside the disabled fieldset of a released card.
 function SortHeader({
   label,
   active,
@@ -167,21 +164,10 @@ function SortHeader({
   onToggle: () => void;
 }) {
   return (
-    <span
-      role='button'
-      tabIndex={0}
-      onClick={onToggle}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onToggle();
-        }
-      }}
-      className='cursor-pointer'
-    >
+    <Chip nonForm quiet selected={active} onClick={onToggle} className='px-0'>
       {label}
       {active ? (dir === 'desc' ? ' ▾' : ' ▴') : ''}
-    </span>
+    </Chip>
   );
 }
 
@@ -421,7 +407,7 @@ export function DevExpensesField({
           no development expenses yet
         </Text>
       ) : (
-        <DataTable>
+        <DataTable className='[&_th]:align-middle'>
           <thead>
             <tr>
               <th aria-sort={ariaSort('date')}>
@@ -432,8 +418,8 @@ export function DevExpensesField({
                   onToggle={() => toggleSort('date')}
                 />
               </th>
-              <th>description</th>
-              <th>kind</th>
+              <th data-align='left'>description</th>
+              <th data-align='left'>kind</th>
               {!scoped && <th>sample</th>}
               <th>amount</th>
               <th aria-sort={ariaSort('amount')}>
@@ -466,8 +452,10 @@ export function DevExpensesField({
               ) : (
                 <tr key={e.id}>
                   <td>{shortDate(e.incurredAt) || <EmptyCell />}</td>
-                  <td>{e.description || <EmptyCell />}</td>
-                  <td>{kindLabel(e.kind) || <EmptyCell />}</td>
+                  <td data-align='left' className='[overflow-wrap:anywhere]'>
+                    {e.description || <EmptyCell />}
+                  </td>
+                  <td data-align='left'>{kindLabel(e.kind) || <EmptyCell />}</td>
                   {!scoped && (
                     <td>
                       {e.sampleId ? (
@@ -607,10 +595,8 @@ export function DevExpensesField({
                   flush
                   action={
                     <HelpMark title='when it pays back'>
-                      Computed from the ACTUAL margin of the pieces sold. The break-even at the top
-                      of the tab is from the catalogue retail, that is, the plan. The figures
-                      disagree legitimately: one is about how the style sells, the other about how
-                      it was conceived.
+                      Actual break-even uses the margin on sold units. The plan uses catalogue
+                      retail prices.
                     </HelpMark>
                   }
                 >
@@ -667,6 +653,7 @@ export function DevExpensesField({
       )}
 
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={addOpen}
         onOpenChange={(open) => (open ? setAddOpen(true) : closeAdd())}
         onConfirm={() => add.mutate()}

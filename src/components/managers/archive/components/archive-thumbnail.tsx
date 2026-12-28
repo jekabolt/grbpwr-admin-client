@@ -59,7 +59,7 @@ export function ArchiveThumbnail() {
         aspectRatio={['4:5']}
         allowMultiple={false}
         showVideos={false}
-        heightClass='h-40'
+        heightClass='h-40 sm:h-56'
         label='choose thumbnail'
         purpose='timeline thumbnail'
         alt='timeline list thumbnail'

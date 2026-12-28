@@ -1,6 +1,6 @@
 import type { DeliverySection } from 'api/proto-http/admin';
 import { FC, ReactNode } from 'react';
-import { Text } from 'ui';
+import { CalloutBox, Text } from 'ui';
 import { TimeSeriesChart } from './TimeSeriesChart';
 
 interface DeliveryPanelProps {
@@ -71,12 +71,12 @@ export const DeliveryPanel: FC<DeliveryPanelProps> = ({ delivery }) => {
   const notes: ReactNode[] = [];
   if (deliveredN > 0 && deliveredCov > 0 && deliveredCov < SURVIVORSHIP_FLOOR_PCT) {
     notes.push(
-      <div key='survivorship' className='border border-warning bg-pageBg p-2'>
-        <Text className='text-warning text-textBaseSize'>
+      <CalloutBox key='survivorship' tone='warning'>
+        <Text className='text-textBaseSize'>
           Only {deliveredCov.toFixed(0)}% of shipped orders have reached delivered — durations are
           biased toward the fast ones.
         </Text>
-      </div>,
+      </CalloutBox>,
     );
   }
   if (etaCov > 0 && etaCov < ETA_COVERAGE_FLOOR_PCT) {

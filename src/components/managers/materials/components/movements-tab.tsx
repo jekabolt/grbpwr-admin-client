@@ -193,7 +193,7 @@ function GroupRow({
               </span>
             </>
           ) : (
-            material
+            `material #${id}`
           )}
         </GroupLabel>
       </td>
@@ -428,7 +428,7 @@ export function MovementsTab() {
   );
   // Types as chips (owner pick, w1107 №220): one tap, the current type is the filled chip.
   const typeChips = (
-    <ChipRow className={phone ? 'flex-nowrap overflow-x-auto' : undefined}>
+    <ChipRow scroll={phone}>
       {movementTypeFilterOptions.map((o) => (
         <Chip
           key={o.value}
@@ -464,7 +464,7 @@ export function MovementsTab() {
           </div>
         ) : (
           <div className='flex flex-col gap-2'>
-            <div className='grid grid-cols-[1fr_1fr_auto] items-center gap-2'>
+            <div className='grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2'>
               {material}
               {range}
               {scope ?? <span />}

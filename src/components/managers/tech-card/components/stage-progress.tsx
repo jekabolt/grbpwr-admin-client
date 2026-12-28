@@ -87,26 +87,26 @@ export type NextStep = {
 };
 
 export const NEXT_LABEL: Record<string, string> = {
-  style_number: 'set the style number',
-  size_range: 'pick the size range',
-  bom_fabric: 'add a fabric to the bom',
-  bom_linked: 'link an article to every bom slot',
+  style_number: 'set style number',
+  size_range: 'pick sizes',
+  bom_fabric: 'add BOM fabric',
+  bom_linked: 'link BOM articles',
   first_sample: 'add a proto sample',
   fitting_recorded: 'record a fitting',
   fit_approved: 'approve a fitting',
-  fittings_resolved: 'resolve the fitting changes',
+  fittings_resolved: 'resolve fit changes',
   sms_sample: 'add an sms sample',
   pp_sample: 'add a pp sample',
   colorway_linked: 'add a colourway',
   lab_dip: 'approve the lab dips',
-  run_planned: 'plan a production run',
+  run_planned: 'plan production',
   patterns: 'add patterns for every size',
-  costing: 'fill in the costing',
-  costing_computes: 'set consumption on colorways',
-  signoffs: 'approve the sign-offs',
-  idea: 'advance the stage past idea',
-  bom_slots: 'link an article to every bom slot',
-  construction_graph: 'join the assembly into one garment',
+  costing: 'enter costs',
+  costing_computes: 'set consumption',
+  signoffs: 'approve sections',
+  idea: 'advance past idea',
+  bom_slots: 'link BOM articles',
+  construction_graph: 'join garment units',
 };
 // Where a stage row is fixed when it has no quick action (REQ_TAB covers the rest).
 const NEXT_TAB: Record<string, string> = {
@@ -118,7 +118,7 @@ const NEXT_TAB: Record<string, string> = {
 // The one row whose wording depends on WHICH half failed (the server's detail names it).
 const labelOf = (key: string, detail: string | undefined, fallback: string | undefined) =>
   key === 'costing' && /currency/i.test(detail ?? '')
-    ? 'set the cost currency'
+    ? 'set currency'
     : NEXT_LABEL[key] ?? fallback ?? key;
 const NEXT_FIELD: Record<string, string> = {
   style_number: 'styleNumber',
@@ -243,7 +243,7 @@ function Organ({
   return (
     <GenericPopover
       title={title}
-      className={width}
+      className={`tech-card-popover ${width}`}
       triggerProps={{ className: `flex items-center`, 'aria-label': `${label}, details` }}
       openElement={
         <Pill tone={tone} className='cursor-pointer gap-1.5 hover:bg-pageBg' data-organ={testId}>
@@ -381,7 +381,7 @@ export function StageProgress({
 
   return (
     <div
-      className='flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-hairline px-stack py-2'
+      className='flex flex-wrap items-center gap-2 border-t border-hairline px-stack py-2'
       data-stage-progress
     >
       {/* THE BAR. Six segments of one height; below `sm` they fold to squares and only the current
@@ -430,14 +430,12 @@ export function StageProgress({
       {/* NEXT — one sentence, one door. The checklist and the blockers list that used to sit
           behind two popover pills are the same data; only their first open row was ever acted on. */}
       {readinessError ? (
-        <HeaderNote title='GetTechCardReadiness failed: the checklist is unknown'>
-          checklist unavailable
-        </HeaderNote>
+        <HeaderNote title='could not load stage checks'>checklist unavailable</HeaderNote>
       ) : readinessPending && !readiness ? (
         <HeaderNote>checking stage…</HeaderNote>
       ) : next ? (
         <HeaderNext
-          lead={`next: ${next.goal} ·`}
+          lead={`→ ${next.goal}`}
           label={next.label}
           onClick={onNext}
           door={next.action && canEdit ? actionDoor(next.action, next.label) : undefined}
@@ -533,7 +531,7 @@ export function StageProgress({
           // explains why (the blockers drawer), which is the one moment the reasons are wanted.
           variant={canRelease ? 'main' : 'secondary'}
           size='sm'
-          className='ml-auto uppercase'
+          className='ml-auto uppercase max-sm:grow'
           disabled={releasing}
           onClick={onRelease}
         >

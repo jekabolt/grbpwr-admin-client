@@ -249,8 +249,9 @@ export function PrintCompositionModal({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open
-      width='lg'
+      width={sizes.length > 5 ? 'lg' : 'md'}
       title='Print labels'
       onOpenChange={(next) => {
         if (!next) onClose();
@@ -301,7 +302,7 @@ export function PrintCompositionModal({
           value={
             <Select
               name='print-quantities'
-              className='h-7 min-w-44'
+              className='h-7 w-40 sm:w-44'
               value={run ? String(run.id) : MANUAL}
               items={[
                 ...runs.map((entry) => ({ value: String(entry.id), label: runCaption(entry) })),
@@ -313,7 +314,7 @@ export function PrintCompositionModal({
               }}
             />
           }
-          className='min-h-11 flex-col items-stretch py-2 sm:flex-row sm:items-center [&>span:last-child]:shrink'
+          className='min-h-11 items-center gap-2 py-2 [&>span:last-child]:shrink'
         />
         <Row
           label={
@@ -337,7 +338,10 @@ export function PrintCompositionModal({
         />
 
         {data ? (
-          <DataTable variant='grid' className='[&_td]:align-middle'>
+          <DataTable
+            variant='grid'
+            className='[&_td]:align-middle [&_tr[data-row-total]>td]:border-b!'
+          >
             <thead>
               <tr>
                 <th data-align='left'>Colour</th>

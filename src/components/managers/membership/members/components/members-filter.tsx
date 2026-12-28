@@ -25,10 +25,11 @@ export function MembersFilter({
   const numberOrUndefined = (v: string) => (v === '' ? undefined : Number(v));
 
   return (
-    <div className='flex flex-wrap gap-3 items-end'>
-      <div className='flex flex-col gap-1'>
-        <Text variant='inactive'>tier</Text>
+    <div className='grid grid-cols-2 items-end gap-2 md:flex md:flex-wrap md:gap-3'>
+      <div className='flex min-w-0 flex-col gap-1'>
+        <Text variant='label'>tier</Text>
         <Select
+          className='max-md:w-full'
           name='Tier'
           items={tierOptions}
           value={filters.tier ?? 'all'}
@@ -37,9 +38,10 @@ export function MembersFilter({
         />
       </div>
 
-      <div className='flex flex-col gap-1'>
-        <Text variant='inactive'>status</Text>
+      <div className='flex min-w-0 flex-col gap-1'>
+        <Text variant='label'>status</Text>
         <Select
+          className='max-md:w-full'
           name='Status'
           items={statusOptions}
           value={filters.status ?? 'all'}
@@ -48,7 +50,8 @@ export function MembersFilter({
         />
       </div>
 
-      <div className='flex flex-col gap-1'>
+      <div className='flex min-w-0 flex-col gap-1'>
+        <Text variant='label'>email</Text>
         <Input
           name='email'
           type='text'
@@ -57,17 +60,18 @@ export function MembersFilter({
             onFiltersChange({ email: e.target.value })
           }
           disabled={isLoading}
-          className='w-48'
+          className='w-full md:w-48'
           placeholder='email'
           aria-label='email'
           title='email'
         />
       </div>
 
-      <div className='flex flex-col gap-1'>
-        <Text variant='inactive'>spend min (€)</Text>
+      <div className='flex min-w-0 flex-col gap-1'>
+        <Text variant='label'>spend min (€)</Text>
         <Input
           name='spendMin'
+          aria-label='spend min (€)'
           type='number'
           placeholder='0'
           value={filters.spendMinEur ?? ''}
@@ -75,14 +79,15 @@ export function MembersFilter({
             onFiltersChange({ spendMinEur: numberOrUndefined(e.target.value) })
           }
           disabled={isLoading}
-          className='w-24'
+          className='w-full md:w-24'
         />
       </div>
 
-      <div className='flex flex-col gap-1'>
-        <Text variant='inactive'>spend max (€)</Text>
+      <div className='flex min-w-0 flex-col gap-1'>
+        <Text variant='label'>spend max (€)</Text>
         <Input
           name='spendMax'
+          aria-label='spend max (€)'
           type='number'
           placeholder='∞'
           value={filters.spendMaxEur ?? ''}
@@ -90,14 +95,15 @@ export function MembersFilter({
             onFiltersChange({ spendMaxEur: numberOrUndefined(e.target.value) })
           }
           disabled={isLoading}
-          className='w-24'
+          className='w-full md:w-24'
         />
       </div>
 
-      <div className='flex flex-col gap-1'>
-        <Text variant='inactive'>days until review ≤</Text>
+      <div className='flex min-w-0 flex-col gap-1'>
+        <Text variant='label'>days until review ≤</Text>
         <Input
           name='daysUntilReview'
+          aria-label='days until review ≤'
           type='number'
           placeholder='any'
           value={filters.daysUntilReviewMax ?? ''}
@@ -105,44 +111,50 @@ export function MembersFilter({
             onFiltersChange({ daysUntilReviewMax: numberOrUndefined(e.target.value) })
           }
           disabled={isLoading}
-          className='w-24'
+          className='w-full md:w-24'
         />
       </div>
 
-      <div className='flex flex-col gap-1'>
-        <Text variant='inactive'>registered from</Text>
-        <Input
-          name='registeredFrom'
-          type='date'
-          value={filters.registeredFrom ? filters.registeredFrom.slice(0, 10) : ''}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-            onFiltersChange({
-              registeredFrom: e.target.value ? new Date(e.target.value).toISOString() : undefined,
-            })
-          }
-          disabled={isLoading}
-          className='w-36'
-        />
-      </div>
-
-      <div className='flex flex-col gap-1'>
-        <Text variant='inactive'>registered to</Text>
-        <Input
-          name='registeredTo'
-          type='date'
-          value={filters.registeredTo ? filters.registeredTo.slice(0, 10) : ''}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-            onFiltersChange({
-              registeredTo: e.target.value ? new Date(e.target.value).toISOString() : undefined,
-            })
-          }
-          disabled={isLoading}
-          className='w-36'
-        />
-      </div>
-
-      <Button variant='underline' onClick={onReset} disabled={isLoading} className='pb-1'>
-        <Text variant='inactive'>reset</Text>
+      {(['registeredFrom', 'registeredTo'] as const).map((key) => {
+        const label = key === 'registeredFrom' ? 'registered from' : 'registered to';
+        const value = filters[key]?.slice(0, 10) ?? '';
+        return (
+          <div key={key} className='flex min-w-0 flex-col gap-1'>
+            <Text variant='label'>{label}</Text>
+            <div className='relative'>
+              <Input
+                type='date'
+                name={key}
+                aria-label={label}
+                value={value}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                  onFiltersChange({
+                    [key]: e.target.value ? new Date(e.target.value).toISOString() : undefined,
+                  })
+                }
+                disabled={isLoading}
+                className='peer w-full md:w-36'
+              />
+              {/* WebKit displays today's date even when the native input has no value. */}
+              {!value && (
+                <span
+                  aria-hidden
+                  className='pointer-events-none absolute inset-px flex items-center bg-bgColor px-2 text-labelColor peer-focus:hidden'
+                >
+                  any
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      <Button
+        variant='underline'
+        onClick={onReset}
+        disabled={isLoading}
+        className='max-md:col-span-2 md:pb-1'
+      >
+        <Text variant='label'>reset</Text>
       </Button>
     </div>
   );

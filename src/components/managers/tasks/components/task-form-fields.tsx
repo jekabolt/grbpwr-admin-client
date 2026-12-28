@@ -8,7 +8,7 @@ import { boardNameOf, useTaskBoards } from '../hooks/useTasks';
 import { OptionRow, PickerSheet } from './task-form-shell';
 
 /** Property chip footprint: 44px on the phone, compact on desktop. */
-const PROP = 'min-h-11 px-3 md:[@media(pointer:fine)]:min-h-7';
+const PROP = 'min-h-11 px-3 md:[@media(pointer:fine)]:min-h-8';
 /** A chip whose property is set: ink outline, not an ink fill (fill = toggle). */
 const SET = 'border-textColor text-textColor';
 
@@ -28,7 +28,7 @@ export function BoardPick({
 }) {
   const [open, setOpen] = useState(false);
   const { data: boards } = useTaskBoards();
-  const label = `${boardNameOf(boards, value) || 'board'} ▾`;
+  const label = boardNameOf(boards, value) || 'board';
   return (
     <PickerSheet
       phone={phone}
@@ -42,17 +42,14 @@ export function BoardPick({
             variant='underline'
             size='xs'
             aria-label='board'
-            className='min-h-8 whitespace-nowrap text-labelColor hover:text-textColor'
+            title={label}
+            className='flex min-h-8 min-w-0 items-center gap-1 text-labelColor hover:text-textColor'
           >
-            {label}
+            <span className='truncate'>{label}</span> ▾
           </Button>
         ) : (
-          <Chip
-            onClick={() => {}}
-            className={cn(PROP, SET, 'md:[@media(pointer:fine)]:min-h-6')}
-            aria-label='board'
-          >
-            {label}
+          <Chip onClick={() => {}} className={cn(PROP, SET, 'max-w-full')} aria-label='board'>
+            <span className='truncate'>{label}</span> ▾
           </Chip>
         )
       }
@@ -66,7 +63,7 @@ export function BoardPick({
             setOpen(false);
           }}
         >
-          {b.name}
+          <span className='min-w-0 whitespace-normal [overflow-wrap:anywhere]'>{b.name}</span>
         </OptionRow>
       ))}
     </PickerSheet>
@@ -119,7 +116,7 @@ export function DatePick({
             variant='underline'
             size='xs'
             aria-label={name}
-            className='min-h-8 whitespace-nowrap text-labelColor hover:text-textColor'
+            className='ui-menu-row min-h-8 shrink-0 whitespace-nowrap text-labelColor hover:text-textColor'
           >
             {showName ? `${name} ` : ''}
             {valid ? format(valid, 'd MMM') : emptyLabel} ▾
@@ -136,7 +133,7 @@ export function DatePick({
       <OptionRow onClick={() => pick(iso(addDays(new Date(), 1)))}>tomorrow</OptionRow>
       <OptionRow onClick={() => pick(iso(addDays(new Date(), 7)))}>next week</OptionRow>
       {valid && <OptionRow onClick={() => pick(undefined)}>none</OptionRow>}
-      <div className='flex justify-center px-4 pt-2 md:px-0'>
+      <div className='flex justify-center pt-2'>
         <DayPicker
           mode='single'
           weekStartsOn={1}

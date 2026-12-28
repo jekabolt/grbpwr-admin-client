@@ -246,9 +246,18 @@ function StageImage({ urls, alt, onLoad }: { urls: string[]; alt: string; onLoad
       src={src}
       alt={alt}
       draggable={false}
-      onLoad={onLoad}
+      onLoad={({ currentTarget: image }) => {
+        // The annotation frame must follow the actual pixels, including small uploads.
+        if (image.naturalHeight && image.naturalWidth) {
+          image.style.setProperty(
+            '--photo-ratio',
+            String(image.naturalWidth / image.naturalHeight),
+          );
+        }
+        onLoad();
+      }}
       onError={() => setUrlIndex((current) => Math.min(current + 1, urls.length))}
-      className='block h-auto max-h-[62vh] max-w-full select-none md:max-h-[min(70vh,calc(var(--spacing)*165))]'
+      className='block h-auto w-[calc(var(--photo-ratio)*clamp(10rem,100svh-27rem,62svh))] max-w-full select-none md:w-[calc(var(--photo-ratio)*min(70vh,41.25rem))]'
     />
   );
 }
@@ -303,7 +312,7 @@ function DrawingShape({
   );
 }
 
-const PHOTO_TILE = 'h-20 w-16 shrink-0 [@media(pointer:coarse)]:h-24 [@media(pointer:coarse)]:w-18';
+const PHOTO_TILE = 'aspect-[3/4] w-18 shrink-0 max-[23.5rem]:w-[calc((100%-1.5rem)/4)]';
 
 function PhotoThumbnail({
   media,
@@ -362,7 +371,7 @@ function PhotoThumbnail({
         <Close
           aria-label={`remove photo ${index + 1}`}
           onClick={onRemove}
-          className='absolute right-0 top-0 bg-bgColor bg-clip-content'
+          className='absolute right-1 top-1 size-6 bg-bgColor bg-clip-content'
         />
       )}
     </div>
@@ -801,7 +810,8 @@ export function PhotoStage() {
             onChange={handleToolChange}
             label='drawing tool'
             disabled={readOnly}
-            className='w-max min-w-full shrink-0 md:min-w-0 max-md:[&>span]:flex-1 max-md:[&>span]:justify-center max-md:[&>span]:py-3'
+            columns={3}
+            className='w-full min-[25rem]:grid-cols-6 [&>span]:justify-center [&>span]:px-1'
           />
         </Toolbar>
         {!!pins.length && (
@@ -810,8 +820,8 @@ export function PhotoStage() {
               name='fitting-mark'
               aria-label='Select mark'
               placeholder='Select mark'
-              className='min-w-0 flex-1 [@media(pointer:coarse)]:min-h-11'
-              itemClassName='[@media(pointer:coarse)]:min-h-11 [overflow-wrap:anywhere]'
+              className='min-w-0 flex-1'
+              itemClassName='[overflow-wrap:anywhere]'
               value={selectedPin ? String(selectedPin.number) : ''}
               items={pins.map(({ number, note, kind, placed }) => ({
                 value: String(number),
@@ -827,10 +837,10 @@ export function PhotoStage() {
                 type='button'
                 size='xs'
                 variant='secondary'
-                className='[@media(pointer:coarse)]:min-h-11'
+                className='min-h-8'
                 onClick={() => setMovingPin(moving ? null : hotNumber)}
               >
-                {moving ? 'Cancel move' : selectedPin?.placed ? 'Move pin' : 'Place pin'}
+                {moving ? 'cancel move' : selectedPin?.placed ? 'move pin' : 'place pin'}
               </Button>
             )}
             {moving && (
@@ -841,7 +851,7 @@ export function PhotoStage() {
           </div>
         )}
 
-        <div className='-mx-block flex min-h-0 items-center justify-center bg-pageBg md:mx-0 md:min-h-105'>
+        <div className='-mx-block flex min-h-0 items-center justify-center bg-pageBg md:mx-0'>
           {currentMediaId ? (
             <div
               ref={frameRef}
@@ -941,7 +951,7 @@ export function PhotoStage() {
               showVideos={false}
               saveSelectedMedia={addMedia}
               trigger={
-                <AddDoor shape='tile' className={PHOTO_TILE}>
+                <AddDoor shape='tile' className={cn(PHOTO_TILE, 'max-md:order-first')}>
                   photo
                 </AddDoor>
               }

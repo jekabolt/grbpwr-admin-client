@@ -101,8 +101,11 @@ const checkPeople = async () => {
   }
   if (!(await xFace.isVisible())) return;
   const search = page.getByRole('textbox', {name:'search assignees'});
-  const height = page.viewportSize().width < 640 ? 44 : 32;
-  ck((await search.boundingBox()).height === height, 'search matches control height');
+  const height = await page.evaluate(() =>
+    matchMedia('(pointer: coarse) and (min-width: 48rem) and (min-height: 30rem)').matches ? 44 : 32,
+  );
+  const actual = (await search.boundingBox()).height;
+  ck(actual === height, 'search matches control height', `${actual} px (expected ${height} px)`);
   await search.fill('nobody');
   ck(await page.getByText('no matching assignees').isVisible(), 'empty result');
   await face('clear assignee search').click();

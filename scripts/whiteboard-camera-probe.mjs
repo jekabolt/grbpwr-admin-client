@@ -37,6 +37,7 @@ const {
   gridStep,
   handleTarget,
   resizeFrame,
+  scaleDrawing,
   MIN_ZOOM,
   MAX_ZOOM,
   FIT_PADDING,
@@ -202,6 +203,20 @@ check('ступень вниз от MIN', zoomStop(MIN_ZOOM, -1) === MIN_ZOOM);
 {
   const f = { x: 100, y: 100, width: 200, height: 100 };
   const same = (a, b) => ['x', 'y', 'width', 'height'].every((k) => near(a[k], b[k], 1e-9));
+  for (const corner of ['nw', 'ne', 'sw', 'se']) {
+    const west = corner.includes('w'), north = corner.includes('n');
+    const scaled = scaleDrawing(f, corner, west ? 100 : -100, north ? 50 : -50);
+    check('ink ' + corner + ' opposite corner fixed', same(scaled, {
+      x: west ? 200 : 100, y: north ? 150 : 100, width: 100, height: 50,
+    }));
+  }
+  for (const [width, height] of [[160,1],[1,160],[160,8],[8,160]]) {
+    const scaled = scaleDrawing({ ...f, width, height }, 'se', -width / 2, -height / 2);
+    check('ink thin shrink ' + width + 'x' + height, scaled.width === width / 2 && scaled.height === height / 2);
+  }
+  check('ink stops at the opposite corner without flipping', same(
+    scaleDrawing(f, 'se', -300, -400), { x: 100, y: 100, width: 1, height: 0.5 },
+  ));
   check(
     'угол se тянет вправо-вниз',
     same(resizeFrame(f, 'se', 20, 10), { x: 100, y: 100, width: 220, height: 110 }),

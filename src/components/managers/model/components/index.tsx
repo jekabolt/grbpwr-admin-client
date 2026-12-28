@@ -30,6 +30,7 @@ import { notify } from 'lib/stores/store';
 import { useForm, useFormContext, useWatch } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import {
+  Toolbar,
   BackLink,
   Button,
   CalloutBox,
@@ -84,10 +85,20 @@ import {
   modelFormRevisionKeyV1,
   modelSchema,
 } from './schema';
-import { SheetMeasurementFocusProvider, useSheetMeasurementFocus } from './sheet-measurement-focus';
+import {
+  MODEL_MEASUREMENTS,
+  SheetMeasurementFocusProvider,
+  useSheetMeasurementFocus,
+} from './sheet-measurement-focus';
 import { MeasurementUnitProvider } from './units';
 import type { ModelMannequinPoseTransportControllerV1 } from './use-model-mannequin-pose-transport-v1';
 import './sheet-model-form.css';
+
+// Registering a sparse measurement for the first time adds an undefined key.
+// Include those keys in the initial comparison so opening a group isn't an edit.
+const emptyMeasurements = Object.fromEntries(
+  MODEL_MEASUREMENTS.map(({ name }) => [name, undefined]),
+);
 
 type ModelFormProps = {
   isEditMode: boolean;
@@ -292,9 +303,13 @@ function ModelFormRuntime({
       },
     });
   }, [activePoseOwner, poseSnapshot, poseTransport, runtime.canWriteModels]);
+  const defaults = model ? mapModelToForm(model) : modelDefaultData;
   const form = useForm<ModelFormData>({
     resolver: zodResolver(modelSchema),
-    defaultValues: model ? mapModelToForm(model) : modelDefaultData,
+    defaultValues: {
+      ...defaults,
+      measurements: { ...emptyMeasurements, ...defaults.measurements },
+    },
     mode: 'onSubmit',
   });
 
@@ -459,20 +474,20 @@ function ModelFormRuntime({
         <SheetMeasurementFocusProvider>
           <form
             ref={formRef}
-            className='flex flex-col gap-6 px-2 pt-2 pb-24 lg:px-6'
+            className='flex flex-col gap-gutter pb-24'
             data-mq-phone={phone ? '' : undefined}
             data-mq-phone-typing={phoneTypingName === null ? undefined : ''}
             data-mq-edit-pose={effectiveEditPose ? '' : undefined}
             onSubmit={form.handleSubmit(handleSubmit)}
           >
-            <div className='flex flex-wrap items-center justify-between gap-3 border-b border-borderColor pb-3'>
+            <Toolbar layout='page'>
               <div className='flex flex-wrap items-center gap-3'>
                 <BackLink to={ROUTES.models}>models</BackLink>
                 <Text variant='uppercase' size='large'>
                   {isEditMode ? 'edit model' : 'new model'}
                 </Text>
               </div>
-            </div>
+            </Toolbar>
 
             <SectionStack>
               <fieldset
@@ -482,8 +497,8 @@ function ModelFormRuntime({
                 data-testid='model-create-fields'
               >
                 <Section>
-                  <div className='flex flex-col gap-4 md:flex-row md:items-stretch'>
-                    <div className='mx-auto w-full max-w-60 shrink-0 md:mx-0'>
+                  <div className='flex flex-col gap-4 sm:flex-row sm:items-stretch'>
+                    <div className='mx-auto w-full max-w-40 shrink-0 md:mx-0 md:max-w-60 max-md:[@media(max-height:26.25rem)]:max-w-28'>
                       {runtime.renderMedia({
                         model,
                         canEdit: runtime.canWriteModels,
@@ -492,7 +507,7 @@ function ModelFormRuntime({
                     </div>
                     <div className='flex min-w-0 flex-1 flex-col gap-3'>
                       <div className='grid grid-cols-[minmax(0,1fr)_7.5rem] items-end gap-2'>
-                        <InputField name='name' label='name' />
+                        <InputField name='name' label='name' labelOutside />
                         <SelectField
                           name='gender'
                           label='gender'
@@ -553,7 +568,7 @@ function ModelFormRuntime({
           <div
             ref={saveBarRef}
             className={cn(
-              'fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-3 border-t border-borderColor bg-bgColor px-3 py-2',
+              'fixed inset-x-0 bottom-0 z-40 flex flex-col gap-1 border-t border-borderColor bg-bgColor px-2.5 pt-2 pb-[calc(.5rem+env(safe-area-inset-bottom))] md:flex-row md:items-center md:justify-between md:gap-3',
               typingOnPhone && 'hidden',
             )}
           >
@@ -564,11 +579,13 @@ function ModelFormRuntime({
                 </Text>
               </CalloutBox>
             ) : (
-              <Text variant='inactive' size='small'>
-                {form.formState.isDirty ? 'unsaved changes' : ' '}
-              </Text>
+              form.formState.isDirty && (
+                <Text variant='label' size='small'>
+                  unsaved changes
+                </Text>
+              )
             )}
-            <div className='flex items-center gap-2'>
+            <div className='flex gap-1 max-md:[&>button]:min-w-0 max-md:[&>button]:flex-1 md:ml-auto md:gap-2'>
               <Button
                 type='button'
                 variant='secondary'

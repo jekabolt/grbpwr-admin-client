@@ -1,0 +1,168 @@
+.whiteboard-dock {
+  /* Reserve the same clear area for trays and portalled menus. The raised
+     buttons own their entire silhouette, including the part above the rail. */
+  --dock-rise: 26px;
+  --dock-size: 36px;
+  column-gap: 6px;
+  border-color: var(--color-textColor);
+  padding-inline: 6px;
+
+  & > span:not([data-toolbar-anchor]) {
+    height: var(--dock-size);
+    margin-inline: 0;
+  }
+
+  @media (width < 48rem) {
+    --dock-rise: 0px;
+
+    & .dock-paper {
+      width: 24px;
+      height: 24px;
+    }
+
+    & .dock-pen {
+      width: 14px;
+      height: 28px;
+      overflow: hidden;
+    }
+  }
+
+  @media (pointer: coarse) and (width >= 48rem) {
+    --dock-size: 44px;
+  }
+
+  & > [data-toolbar-anchor] {
+    top: calc(-1 * var(--dock-rise));
+  }
+
+  & > [role='toolbar'],
+  & > [role='dialog'] {
+    margin-bottom: calc(var(--dock-rise) + 4px);
+  }
+
+  & > button {
+    border: 0;
+    width: auto;
+    min-width: var(--dock-size);
+    height: var(--dock-size);
+    padding-inline: 8px;
+    color: var(--color-textColor);
+    background-color: transparent;
+  }
+
+  & > button:disabled {
+    opacity: 0.4;
+  }
+
+  & > button[aria-pressed='true']:not(.dock-sticky, .dock-marker, .dock-sticker) {
+    background-color: var(--color-textColor);
+    color: var(--color-bgColor);
+  }
+
+  & > button:is(.dock-sticky, .dock-marker, .dock-sticker)[aria-pressed='true'] {
+    box-shadow: inset 0 -2px var(--color-textColor);
+  }
+
+  & > button:is(.dock-marker, .dock-sticky, .dock-sticker) {
+    align-items: flex-end;
+    height: calc(var(--dock-size) + var(--dock-rise));
+    margin-top: calc(-1 * var(--dock-rise));
+    padding: 0 4px calc(var(--dock-size) - 32px);
+
+    &:enabled {
+      cursor: grab;
+    }
+  }
+
+  & > button:is(.dock-marker, .dock-sticky, .dock-sticker):enabled:active {
+    cursor: grabbing;
+  }
+
+  & > button > svg {
+    pointer-events: none;
+    transition: transform 140ms ease-out;
+  }
+
+  & > button.dock-sticker {
+    @media (width < 48rem) {
+      align-items: center;
+      padding: 0;
+      & > svg {
+        height: 32px;
+        width: 32px;
+      }
+    }
+
+    @media (hover: hover) and (width >= 48rem) {
+      &:enabled:hover > svg {
+        transform: translateY(-6px) rotate(-8deg);
+      }
+    }
+
+    &[aria-pressed='true'] {
+      box-shadow: inset 0 -2px var(--color-highlightColor);
+    }
+  }
+
+  & > .dock-marker {
+    min-width: max(42px, var(--dock-size));
+  }
+
+  & .dock-pen {
+    /* The barrel ends at the dock border, or above the second row on phones. */
+    overflow: visible;
+    clip-path: inset(-8px 0 calc(27px - var(--dock-size)));
+
+    @media (width < 48rem) {
+      clip-path: inset(-8px 0 0);
+    }
+  }
+
+  & .dock-paper {
+    overflow: visible;
+  }
+
+  & .dock-sheet,
+  & .dock-nib {
+    transition: transform 150ms ease-out;
+  }
+
+  & button:focus-visible {
+    outline: 2px solid var(--color-highlightColor);
+    outline-offset: 1px;
+  }
+
+  @media (hover: hover) {
+    & > button:enabled:hover {
+      & > svg:not(.dock-paper, .dock-pen) {
+        transform: translateY(-2px);
+      }
+
+      & .dock-sheet,
+      & .dock-nib {
+        transform: translateY(-7px);
+      }
+    }
+
+    & > button:enabled:hover:not(.dock-marker, .dock-sticky, .dock-sticker, [aria-pressed='true']) {
+      background-color: var(--color-hairline);
+    }
+  }
+
+  & > button:enabled:active .dock-nib {
+    transform: translateY(2px);
+  }
+
+  & > button:enabled:active > svg:not(.dock-pen) {
+    transform: scale(0.94);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    & > button > svg,
+    & .dock-sheet,
+    & .dock-nib {
+      transition: none;
+      transform: none !important;
+    }
+  }
+}

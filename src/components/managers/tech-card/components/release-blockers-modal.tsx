@@ -36,9 +36,9 @@ export function ReleaseBlockersModal({
       title={title ?? `release blockers · ${blockers.length}`}
     >
       {blockers.length === 0 ? (
-        <Placeholder className='h-12' label='nothing blocks the release' />
+        <Placeholder className='h-12' label='ready for release' />
       ) : (
-        <div className='flex flex-col'>
+        <div data-tech-card-panel='' className='flex flex-col'>
           {blockers.map((b, i) => (
             <Button
               variant='surface'
@@ -46,7 +46,7 @@ export function ReleaseBlockersModal({
               onClick={() => goTo(b.tab)}
               className='flex items-center gap-2 border-b border-hairline py-1 text-left last:border-b-0 hover:bg-pageBg'
             >
-              <span className='flex min-w-0 flex-1 flex-col'>
+              <span className='flex min-w-0 flex-1 flex-col [overflow-wrap:anywhere]'>
                 <Text size='micro' component='span'>
                   {b.label}
                 </Text>

@@ -4,6 +4,7 @@ import { Button, ConfirmationModal } from 'ui';
 export function HeroModal({
   children,
   handleSave,
+  confirmDisabled,
   open,
   onOpenChange,
   title = 'select products',
@@ -12,6 +13,7 @@ export function HeroModal({
   children: React.ReactNode;
   open?: boolean;
   handleSave: () => void;
+  confirmDisabled?: boolean;
   onOpenChange?: (open: boolean) => void;
   title?: string;
   trigger?: React.ReactNode | null;
@@ -32,6 +34,7 @@ export function HeroModal({
       title={title}
       trigger={trigger === null ? undefined : trigger ?? defaultTrigger}
       onConfirm={handleSave}
+      confirmDisabled={confirmDisabled}
       confirmLabel='save'
       closeOnConfirm={false}
       width='lg'

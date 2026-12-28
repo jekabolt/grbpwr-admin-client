@@ -23,7 +23,7 @@ import { type UploaderCount, uploaderList, uploadersOfItems } from './uploaders'
  * it never jumps. Phone: the sections list, a tap opens that section's values under its name;
  * a tap on the name goes back. Everything applies at once.
  *
- * Spacing is one step: 12 on the desktop, 16 on the phone; rows are 28 / 44 high in both columns.
+ * Use compact menu rows for options and retain full-sized search fields.
  */
 
 type SectionKey = 'kind' | 'who' | 'tags' | 'sort' | 'more';
@@ -39,17 +39,17 @@ const SECTION_NAME: Record<SectionKey, string> = {
 /** Row geometry per surface. `lead` puts a sub-heading's text where the value labels start. */
 const GEO = {
   desk: {
-    row: 'h-8 px-3 [@media(pointer:coarse)]:h-11',
+    row: 'ui-menu-row min-h-8 px-3 [@media(pointer:coarse)]:min-h-11',
     lead: 'pl-6.5',
     grp: 'h-10 pt-3',
-    search: 'h-8 pl-12.5 pr-3 [@media(pointer:coarse)]:h-11',
+    search: 'min-h-8 pl-12.5 pr-3',
     av: 16,
   },
   phone: {
-    row: 'h-11 px-4',
+    row: 'ui-menu-row min-h-11 px-4',
     lead: 'pl-7.5',
-    grp: 'h-15 pt-4',
-    search: 'h-11 pl-14.5 pr-4',
+    grp: 'pt-2',
+    search: 'min-h-8 pl-14.5 pr-4',
     av: 20,
   },
 };
@@ -286,7 +286,9 @@ export function FilterWindow({
   const q = query.trim().toLowerCase();
   const shown = q
     ? uploaders.filter(
-        ({ ref }) => personWord(ref).includes(q) || (ref.username ?? '').toLowerCase().includes(q),
+        ({ ref }) =>
+          personWord(ref).toLowerCase().includes(q) ||
+          (ref.username ?? '').toLowerCase().includes(q),
       )
     : uploaders;
   const chosen = filter.uploadedById > 0 ? byId(filter.uploadedById) : undefined;
@@ -303,15 +305,20 @@ export function FilterWindow({
         className={cn('shrink-0 border-0 border-b border-hairline bg-transparent', geo.search)}
       />
       {shown.map(({ ref }) => personRow(ref, ref.id === me?.id ? 'you' : personWord(ref)))}
+      {q && !shown.length && (
+        <span role='status' className='px-3 py-2 text-labelColor [overflow-wrap:anywhere]'>
+          no people found
+        </span>
+      )}
       {!q && chip && (
         <div className={cn('flex shrink-0 items-center', geo.row, geo.lead)}>
           <Button
             variant='secondary'
             onClick={() => pickPerson(chip.id ?? 0)}
-            className='flex items-center gap-1.5 py-px pl-px pr-1.5 text-textBaseSize'
+            className='flex min-w-0 max-w-full items-center gap-1.5 py-px pl-px pr-1.5 text-textBaseSize'
           >
             <PersonAvatar handle={chip.username} size={geo.av} />
-            {personWord(chip)}
+            <span className='truncate'>{personWord(chip)}</span>
           </Button>
         </div>
       )}
@@ -469,7 +476,7 @@ export function FilterWindow({
   const anySet = filterCount(filter) > 0;
 
   const footer = (
-    <div className={cn('border-t border-hairline', phone ? 'p-4' : 'p-3')}>
+    <div className={cn('border-t border-hairline', phone ? 'px-4 py-1' : 'p-3')}>
       <Button
         variant='default'
         disabled={!anySet}
@@ -484,7 +491,7 @@ export function FilterWindow({
   if (phone) {
     return (
       <div className='-mx-2 -my-1.5 flex flex-col'>
-        <div className='flex h-[calc(50vh-3rem)] flex-col overflow-y-auto py-1'>
+        <div key={phoneOpen ?? 'sections'} className='flex flex-col py-1'>
           {phoneOpen ? (
             <>
               <SectionRow
@@ -516,8 +523,8 @@ export function FilterWindow({
 
   return (
     <div className='-mx-2 -my-1.5 flex flex-col'>
-      <div className='flex h-78'>
-        <div className='flex w-35 shrink-0 flex-col border-r border-hairline py-1'>
+      <div className='flex h-78 max-h-[max(8rem,var(--popover-body-max))]'>
+        <div className='flex w-35 shrink-0 flex-col overflow-y-auto border-r border-hairline py-1'>
           {sections.map((s) => (
             <SectionRow
               key={s}

@@ -37,6 +37,7 @@ import {
   Tooltip,
 } from 'ui';
 import { parseDecimalNumber, sanitizeDecimal } from 'utils/decimal';
+import { CardValue } from './card-value';
 import { ColorwayDeleteControl } from './colorway-delete';
 import { isCountedLine, resolveCountedPair } from './button-qty';
 import {
@@ -580,7 +581,7 @@ function UsagePerSizeLocal({
           size='nano'
           variant='label'
           component='p'
-          title='these numbers are still saved and used: remove them or put the size back in the range'
+          title='Values still apply. Remove them or restore the size.'
         >
           * not in the card&apos;s range
         </Text>
@@ -867,7 +868,7 @@ function MaterialCell({
         {!empty && (
           <span
             className={cn(
-              'line-clamp-2 min-h-[1.5em] text-control',
+              'line-clamp-2 min-h-[1.5em] text-control normal-case [overflow-wrap:anywhere]',
               pinnedDifferent ? 'text-textColor' : 'text-labelColor',
             )}
           >
@@ -879,7 +880,10 @@ function MaterialCell({
             <span className='text-error'>{counted ? 'no article' : 'no material'}</span>
           ) : (
             <>
-              <span className='min-w-0 truncate text-labelColor' title={colour || undefined}>
+              <span
+                className='min-w-0 truncate normal-case text-labelColor'
+                title={colour || undefined}
+              >
                 {colour || ' '}
               </span>
               {amount.missing ? (
@@ -897,7 +901,7 @@ function MaterialCell({
                   onOpenChange={onNormOpenChange}
                   noTail
                   title={`${slotLabel(slot)} · consumption`}
-                  className='w-80'
+                  className='tech-card-popover w-80'
                   triggerProps={{
                     disabled: !canEdit,
                     'aria-label': `consumption of ${where}`,
@@ -1296,7 +1300,8 @@ function ColourwayColumn({
           )}
         </div>
         <span
-          className='line-clamp-2 text-control uppercase tracking-label'
+          className='line-clamp-2 text-control tracking-label [overflow-wrap:anywhere]'
+          title={name}
           style={{ width: TILE }}
         >
           {name}
@@ -1309,7 +1314,7 @@ function ColourwayColumn({
           size='sm'
           disabled={!canEdit}
           style={{ width: TILE }}
-          title='fill empty materials and norms from the catalog, markers and other colourways'
+          title='fill gaps from catalogue, markers and colourways'
           onClick={() => draft.applyPlan(plan)}
         >
           {plan.n > 0 ? `auto · ${plan.n}` : 'auto'}
@@ -1617,11 +1622,11 @@ export function ColourwaysMatrix({
                     className={cn(
                       ROW_CELL,
                       LABEL,
-                      'flex flex-col gap-1 self-stretch pr-8',
+                      'flex w-28 min-w-0 flex-col gap-1 self-stretch pr-2',
                       FB_SLOT,
                     )}
                   >
-                    <span>{slotLabel(slot)}</span>
+                    <CardValue label='material' value={slotLabel(slot)} />
                     {counted && (
                       <span className='flex flex-col tabular-nums' data-cw-counted={slot.lineKey}>
                         <span>

@@ -22,7 +22,8 @@ export function SectionHeader({
   action,
   className,
 }: {
-  title: string;
+  /** A custom title replaces the heading, e.g. with an inline name editor. */
+  title: string | React.ReactElement;
   question?: React.ReactNode;
   /** Right-aligned control (a button, a count, a filter). */
   action?: React.ReactNode;
@@ -43,14 +44,18 @@ export function SectionHeader({
           одним словом) замерено 2030px прокрутки при окне 1500. Перенос выбран вместо обрезки
           намеренно: заголовок здесь единственное место, где имя названо, и обрезать его значило
           бы прятать то, ради чего раздел открыли. */}
-      <Text
-        component='h3'
-        variant='uppercase'
-        tracking='section'
-        className='min-w-0 break-words font-bold'
-      >
-        {title}
-      </Text>
+      {typeof title === 'string' ? (
+        <Text
+          component='h3'
+          variant='uppercase'
+          tracking='section'
+          className='min-w-0 break-words font-bold'
+        >
+          {title}
+        </Text>
+      ) : (
+        title
+      )}
       {question && (
         <Text size='micro' variant='label' component='span'>
           {question}

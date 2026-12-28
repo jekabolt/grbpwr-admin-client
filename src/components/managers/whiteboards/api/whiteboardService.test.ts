@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { currentHost } from 'lib/host';
 import type { BoardObject } from '../model/objects';
 import { whiteboardService as boards } from './whiteboardService';
 
+vi.mock('lib/host', () => ({ currentHost: vi.fn() }));
+
 let stored: string | null;
 beforeEach(() => {
+  vi.mocked(currentHost).mockReturnValue({ kind: 'legacy', slug: '', base: '' });
   stored = null;
   vi.stubGlobal('localStorage', {
     getItem: () => stored,
@@ -53,4 +57,24 @@ it('keeps the previous revision when browser storage is full and accepts a retry
   await boards.SaveWhiteboardDocument(uuid, [obj], 0);
   expect(await boards.GetWhiteboardDocument(uuid)).toEqual({ objects: [obj], revision: 1 });
   write.mockRestore();
+});
+
+it('keeps the legacy board key and isolates the local list between workspaces', async () => {
+  const values = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  });
+  await boards.AddWhiteboard({ title: 'Legacy' });
+  expect(values.has('whiteboards:v1')).toBe(true);
+  const team = (slug: string) =>
+    vi.mocked(currentHost).mockReturnValue({ kind: 'team', slug, base: 'example.net' });
+  team('sample-one');
+  expect(await boards.ListWhiteboards()).toEqual([]);
+  const { uuid } = await boards.AddWhiteboard({ title: 'Ink' });
+  team('sample-two');
+  expect(await boards.ListWhiteboards()).toEqual([]);
+  await boards.AddWhiteboard({ title: 'Sketch' });
+  team('sample-one');
+  expect(await boards.ListWhiteboards()).toMatchObject([{ uuid, title: 'Ink' }]);
 });

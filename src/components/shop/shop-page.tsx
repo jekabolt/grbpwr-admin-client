@@ -1,6 +1,6 @@
 import type { Shop } from 'api/proto-http/admin';
 import { useWorkspace } from 'lib/workspace/use-workspace';
-import { Loader, Section, SectionStack, Select, Text, ToggleSwitch } from 'ui';
+import { Toolbar, Loader, Section, SectionStack, Select, Text, ToggleSwitch } from 'ui';
 import { ShopDomains } from './domain-block';
 import { ShopMailer } from './mail-block';
 import { primaryChoices, shopMark } from './model';
@@ -91,7 +91,7 @@ export default function ShopPage() {
 
   return (
     <SectionStack>
-      <div className='flex flex-wrap items-baseline gap-x-3 gap-y-1.5 border-b border-borderColor pb-3'>
+      <Toolbar layout='page'>
         <Text component='h1' size='large'>
           shop
         </Text>
@@ -100,7 +100,7 @@ export default function ShopPage() {
             <HostWord host={head} muted={!on} />
           </Text>
         )}
-      </div>
+      </Toolbar>
       {q.isLoading && <Loader />}
       {q.isError && (
         <Section

@@ -4,7 +4,7 @@ import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { formatDateShort } from 'components/managers/orders-catalog/components/utility';
 import { SECTION } from 'constants/routes';
 import { cn } from 'lib/utility';
-import { Fragment } from 'react';
+import { Fragment, useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import {
   Button,
@@ -12,9 +12,9 @@ import {
   CheckboxCommon,
   ConfirmationModal,
   Section,
+  Toolbar,
   Text,
   EmptyCell,
-  Close,
 } from 'ui';
 import { PromoCreateRow } from './promo-create-row';
 import { PromoEditRow } from './promo-edit-row';
@@ -86,7 +86,9 @@ export function PromoTable({ promos }: { promos: Promo[] }) {
     startEdit(insert.code);
   };
 
+  const listRef = useRef<HTMLDivElement>(null);
   const handleStartCreate = () => {
+    listRef.current?.scrollIntoView({ block: 'start' });
     cancelEdit();
     startCreate();
     form.reset(emptyPromoDraft);
@@ -149,7 +151,7 @@ export function PromoTable({ promos }: { promos: Promo[] }) {
           <Button
             size='lg'
             variant='main'
-            className='hover:cursor-pointer'
+            className='uppercase max-md:w-full'
             onClick={() => handleStartEdit(p.promoCodeInsert)}
           >
             edit
@@ -160,12 +162,16 @@ export function PromoTable({ promos }: { promos: Promo[] }) {
     {
       label: 'Delete',
       accessor: (p) => (
-        <div className='w-full h-full flex items-center justify-center bg-error'>
-          <Close
+        <div className='flex h-full w-full items-center justify-center md:bg-error'>
+          <Button
+            variant='secondary'
+            size='lg'
             aria-label={`delete promo ${p.promoCodeInsert?.code || ''}`}
-            className='text-bgColor hover:no-underline'
+            className='w-full border-error text-error hover:bg-error hover:text-bgColor md:border-0 md:bg-error md:text-bgColor'
             onClick={() => handleDeletePromo(p.promoCodeInsert?.code || '')}
-          />
+          >
+            DELETE
+          </Button>
         </div>
       ),
     },
@@ -174,7 +180,10 @@ export function PromoTable({ promos }: { promos: Promo[] }) {
     (c) => (c.label !== 'Delete' && c.label !== 'Edit') || canEdit,
   );
   return (
-    <div className='w-full flex flex-col gap-4'>
+    <div
+      ref={listRef}
+      className='scroll-mt-16 w-full min-w-0 flex flex-col gap-gutter max-md:pb-[calc(4rem+env(safe-area-inset-bottom))]'
+    >
       <ConfirmationModal
         open={confirm.open}
         onOpenChange={confirm.onOpenChange}
@@ -182,97 +191,117 @@ export function PromoTable({ promos }: { promos: Promo[] }) {
       >
         {confirm.message}
       </ConfirmationModal>
-      {canEdit && (
-        <div className='flex justify-end'>
-          <Button variant='main' size='lg' onClick={handleStartCreate} disabled={isCreating}>
-            Create
-          </Button>
-        </div>
-      )}
-      {/* The table's own bordered cells carried no fill, so the grey page ground showed straight
-          through every row — the same headline bug as the dictionaries/shipping tables. Fixed the
-          same way: fill white ONCE at the surrounding block (Section) and let the 1px cell rules
-          stay as internal grid lines, matching the StatGrid table convention. */}
-      <Section className='w-full overflow-x-auto'>
-        <table className='w-full min-w-max border-collapse'>
-          <thead className='h-7'>
-            <tr className='border-b border-borderColor'>
-              {visibleColumns.map((col) => (
-                <th
-                  key={col.label}
-                  className='min-w-1 border border-r border-borderColor bg-pageBg text-center'
-                >
-                  <Text variant='uppercase'>{col.label}</Text>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {isCreating && (
-              <PromoCreateRow form={form} onSubmit={submitCreate} onCancel={cancelCreate} />
-            )}
-            {draftError && isCreating && (
-              <tr>
-                <td colSpan={visibleColumns.length}>
-                  <CalloutBox tone='error'>
-                    <Text size='micro' component='span' role='alert'>
-                      <b>not saved</b> · {draftError}
-                    </Text>
-                  </CalloutBox>
-                </td>
+      <Toolbar layout='page'>
+        <Text variant='uppercase' size='large'>
+          promo
+        </Text>
+        {canEdit && !isCreating && !editingCode && (
+          <Toolbar layout='actions'>
+            <Button variant='main' size='lg' onClick={handleStartCreate}>
+              + CREATE
+            </Button>
+          </Toolbar>
+        )}
+      </Toolbar>
+      {!promos.length && !isCreating ? (
+        <Text variant='label' className='py-8 text-center'>
+          no promo codes yet
+        </Text>
+      ) : (
+        <Section className='w-full min-w-0 overflow-x-auto p-0'>
+          <table className='w-full min-w-max border-collapse max-md:block max-md:min-w-0'>
+            <thead className='h-8 max-md:sr-only'>
+              <tr className='border-b border-borderColor'>
+                {visibleColumns.map((col) => (
+                  <th
+                    key={col.label}
+                    className='whitespace-nowrap border border-borderColor bg-pageBg px-3 py-1 text-center'
+                  >
+                    <Text variant='uppercase'>{col.label}</Text>
+                  </th>
+                ))}
               </tr>
-            )}
-            {promos.map((p) => {
-              const code = p.promoCodeInsert?.code || '';
-              if (editingCode && editingCode === code) {
-                return (
-                  <Fragment key={code}>
-                    <PromoEditRow
-                      form={editForm}
-                      allowed={!!p.promoCodeInsert?.allowed}
-                      onSubmit={submitEdit}
-                      onCancel={cancelEdit}
-                    />
-                    {draftError && (
-                      <tr>
-                        <td colSpan={visibleColumns.length}>
-                          <CalloutBox tone='error'>
-                            <Text size='micro' component='span' role='alert'>
-                              <b>not saved</b> · {draftError}
-                            </Text>
-                          </CalloutBox>
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              }
-              const allowed = !!p.promoCodeInsert?.allowed;
-              const expired = isExpired(p.promoCodeInsert?.expiration);
-              return (
-                <tr
-                  key={code}
-                  className={cn(
-                    !allowed && 'bg-borderColor',
-                    allowed && expired && 'text-labelColor',
-                  )}
-                >
-                  {visibleColumns.map((col) => (
-                    <td
-                      key={col.label}
-                      className={cn('border border-r border-borderColor text-center px-2', {
-                        'px-0': col.label === 'Delete' || col.label === 'Edit',
-                      })}
-                    >
-                      <Text>{col.accessor(p) ?? <EmptyCell />}</Text>
-                    </td>
-                  ))}
+            </thead>
+            <tbody className='max-md:block max-md:divide-y max-md:divide-borderColor'>
+              {isCreating && (
+                <PromoCreateRow form={form} onSubmit={submitCreate} onCancel={cancelCreate} />
+              )}
+              {draftError && isCreating && (
+                <tr>
+                  <td className='max-md:block' colSpan={visibleColumns.length}>
+                    <CalloutBox tone='error'>
+                      <Text size='micro' component='span' role='alert'>
+                        <b>not saved</b> · {draftError}
+                      </Text>
+                    </CalloutBox>
+                  </td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </Section>
+              )}
+              {promos.map((p) => {
+                const code = p.promoCodeInsert?.code || '';
+                if (editingCode && editingCode === code) {
+                  return (
+                    <Fragment key={code}>
+                      <PromoEditRow
+                        form={editForm}
+                        allowed={!!p.promoCodeInsert?.allowed}
+                        onSubmit={submitEdit}
+                        onCancel={cancelEdit}
+                      />
+                      {draftError && (
+                        <tr>
+                          <td className='max-md:block' colSpan={visibleColumns.length}>
+                            <CalloutBox tone='error'>
+                              <Text size='micro' component='span' role='alert'>
+                                <b>not saved</b> · {draftError}
+                              </Text>
+                            </CalloutBox>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                }
+                const allowed = !!p.promoCodeInsert?.allowed;
+                const expired = isExpired(p.promoCodeInsert?.expiration);
+                return (
+                  <tr
+                    key={code}
+                    className={cn(
+                      'max-md:grid max-md:grid-cols-2 max-md:gap-2 max-md:p-3',
+                      !allowed && 'bg-pageBg',
+                      allowed && expired && 'text-labelColor',
+                    )}
+                  >
+                    {visibleColumns.map((col) => (
+                      <td
+                        key={col.label}
+                        className={cn(
+                          'border border-r border-borderColor text-center px-2 max-md:min-w-0 max-md:border-0 max-md:px-0 max-md:text-left max-md:[overflow-wrap:anywhere]',
+                          {
+                            'px-0': col.label === 'Delete' || col.label === 'Edit',
+                            'max-md:order-first max-md:col-span-2 max-md:font-bold':
+                              col.label === 'Code',
+                            'max-md:flex max-md:items-center max-md:justify-between max-md:[&>div]:h-auto max-md:[&>div]:w-auto':
+                              col.label === 'Allowed',
+                          },
+                        )}
+                      >
+                        {!['Edit', 'Delete'].includes(col.label) && (
+                          <Text variant='label' size='micro' className='uppercase md:hidden'>
+                            {col.label}
+                          </Text>
+                        )}
+                        {col.accessor(p) ?? <EmptyCell />}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </Section>
+      )}
     </div>
   );
 }

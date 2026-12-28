@@ -20,6 +20,7 @@ import { adminService } from 'api/api';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
+  Toolbar,
   Textarea,
   BackLink,
   Button,
@@ -321,7 +322,6 @@ export function ProductionRunDetail() {
   if (isError || !run)
     return (
       <div className='flex flex-col gap-3 pb-16'>
-        <BackLink to={ROUTES.productionRuns}>production runs</BackLink>
         <Text size='small'>Run not found.</Text>
       </div>
     );
@@ -581,7 +581,7 @@ export function ProductionRunDetail() {
                         {!isReversalRow ? (
                           <Text
                             size='small'
-                            variant='inactive'
+                            variant='label'
                             title="the accounting entry's status; pending — the worker hasn't posted it yet"
                           >
                             {rc.postingStatus === 'posted'
@@ -592,7 +592,7 @@ export function ProductionRunDetail() {
                           </Text>
                         ) : null}
                         {canReadCosting && rc.hasBase && rc.unitCostBase?.value ? (
-                          <Text size='small' variant='inactive'>
+                          <Text size='small' variant='label'>
                             unit cost {decimalToInput(rc.unitCostBase)} {rc.baseCurrency || ''}
                           </Text>
                         ) : null}
@@ -746,20 +746,19 @@ export function ProductionRunDetail() {
   };
 
   return (
-    <div className='flex flex-col gap-6 pb-16'>
-      <BackLink to={ROUTES.productionRuns}>production runs</BackLink>
-
+    <div className='flex flex-col gap-gutter pb-16'>
       {/* Identity — what this run is, at a glance: id + lifecycle status, its tech card, and a
           one-line description of what it produces. Actions live beside it, not buried below. */}
-      <div className='-mx-2.5 flex flex-wrap items-start justify-between gap-3 border-b border-borderColor bg-bgColor px-2.5 py-3'>
-        <div className='flex flex-col gap-1.5'>
+      <Toolbar layout='page'>
+        <div className='flex min-w-0 flex-col gap-1.5 wrap-anywhere'>
+          <BackLink to={ROUTES.productionRuns}>production runs</BackLink>
           <div className='flex flex-wrap items-center gap-2'>
             <Text variant='uppercase' size='large'>
               PR-{run.id}
             </Text>
             <RunStatusBadge status={ins?.status} />
           </div>
-          <Text variant='inactive' size='small'>
+          <Text variant='label' size='small'>
             <Link to={`${ROUTES.techCards}/${ins?.techCardId}`} className='underline'>
               TC-{ins?.techCardId}
               {tcName ? ` · ${tcName}` : ''}
@@ -769,7 +768,7 @@ export function ProductionRunDetail() {
           </Text>
           {/* The planning window beside the identity: an operator asking "is this batch late" should
               not have to open the edit modal to find the date it was promised for. */}
-          <Text variant='inactive' size='small'>
+          <Text variant='label' size='small'>
             plan {runDate(ins?.plannedStartAt) || <EmptyCell />} → promised{' '}
             {runDate(ins?.promisedAt) || <EmptyCell />}
             {late > 0 ? (
@@ -789,12 +788,12 @@ export function ProductionRunDetail() {
             </Text>
           ) : null}
         </div>
-        <div className='flex items-center gap-2'>
+        <div className='flex min-w-0 flex-wrap items-center gap-2 max-lg:w-full max-lg:[&>*]:flex-1 max-lg:[&>*]:basis-1/4 max-lg:[&>a]:basis-2/5 max-lg:[&>a+button]:basis-2/5'>
           {/* НАРЯД — печатный документ ПАРТИИ (линии, кат-лист, настилы, выдача, короба). Стоит
               вне гейта canEdit намеренно: распечатать наряд — это чтение, и требовать права на
               правку прогона от того, кто несёт бумагу в цех, значило бы запереть документ за
               ролью, которой у раскройщика нет. */}
-          <Button asChild variant='secondary' size='lg' className='uppercase'>
+          <Button asChild variant='secondary' size='sm' className='uppercase'>
             <Link to={runPackPath(run.id ?? 0)}>run pack — pdf</Link>
           </Button>
           {/* Тех-пак, скоупнутый на ЭТУ партию (преднабранный прогон). Тоже вне гейта canEdit:
@@ -802,7 +801,7 @@ export function ProductionRunDetail() {
           <Button
             type='button'
             variant='secondary'
-            size='lg'
+            size='sm'
             className='uppercase'
             onClick={() => setPrintOptionsOpen(true)}
           >
@@ -810,14 +809,14 @@ export function ProductionRunDetail() {
           </Button>
           {canEdit && (
             <>
-              {!isAux && receiveButton('lg', 'main')}
+              {!isAux && receiveButton('sm', 'main')}
               {/* A received/closed run rejects every update before the payload is examined
                   (ErrProductionRunReceivedImmutable), so the edit modal on it can only fail. */}
               {!locked && (
                 <Button
                   type='button'
                   variant='secondary'
-                  size='lg'
+                  size='sm'
                   className='uppercase'
                   onClick={() => setEditOpen(true)}
                 >
@@ -828,7 +827,7 @@ export function ProductionRunDetail() {
                 <Button
                   type='button'
                   variant='secondary'
-                  size='lg'
+                  size='sm'
                   className='uppercase'
                   onClick={() => setDeleteOpen(true)}
                 >
@@ -838,7 +837,7 @@ export function ProductionRunDetail() {
             </>
           )}
         </div>
-      </div>
+      </Toolbar>
 
       {isAux ? (
         <SectionStack>

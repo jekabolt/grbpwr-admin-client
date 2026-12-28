@@ -4,7 +4,16 @@ import { ROUTES, SECTION } from 'constants/routes';
 import { subDays } from 'date-fns';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Button, Section, SectionStack, Text, useDoneFlash, ViewSwitch, SkeletonLine } from 'ui';
+import {
+  Toolbar,
+  Button,
+  Section,
+  SectionStack,
+  Text,
+  useDoneFlash,
+  ViewSwitch,
+  SkeletonLine,
+} from 'ui';
 import { BackendAlerts, DateRangePicker, PersistentKpiBar } from './components';
 import { AlertSettingsModal } from './components/alert-settings-modal';
 import { VatRatesModal } from './components/vat-rates-modal';
@@ -151,42 +160,42 @@ export function Analitic() {
 
   return (
     <SectionStack className='pb-16'>
-      <Section>
-        <div className='flex flex-wrap items-center justify-between gap-3'>
-          <Text variant='uppercase' className='text-lg font-bold'>
-            Analytics Dashboard
-          </Text>
-          {canConfig && (
-            <div className='flex items-center gap-2'>
-              <Button
-                variant='secondary'
-                size='lg'
-                className='uppercase'
-                done={vatSaved.on}
-                onClick={() => setVatOpen(true)}
-              >
-                VAT rates
-              </Button>
-              <Button
-                variant='secondary'
-                size='lg'
-                className='uppercase'
-                onClick={() => navigate(ROUTES.opex)}
-              >
-                OPEX
-              </Button>
-              <Button
-                variant='secondary'
-                size='lg'
-                className='uppercase'
-                done={alertsSaved.on}
-                onClick={() => setAlertsOpen(true)}
-              >
-                Alerts
-              </Button>
-            </div>
-          )}
-        </div>
+      <Toolbar layout='page'>
+        <Text variant='uppercase' size='large'>
+          Analytics Dashboard
+        </Text>
+        {canConfig && (
+          <div className='flex flex-wrap items-center gap-1 max-md:w-full max-md:[&>button]:flex-1'>
+            <Button
+              variant='secondary'
+              size='sm'
+              className='ui-menu-row uppercase'
+              done={vatSaved.on}
+              onClick={() => setVatOpen(true)}
+            >
+              VAT rates
+            </Button>
+            <Button
+              variant='secondary'
+              size='sm'
+              className='ui-menu-row uppercase'
+              onClick={() => navigate(ROUTES.opex)}
+            >
+              OPEX
+            </Button>
+            <Button
+              variant='secondary'
+              size='sm'
+              className='ui-menu-row uppercase'
+              done={alertsSaved.on}
+              onClick={() => setAlertsOpen(true)}
+            >
+              Alerts
+            </Button>
+          </div>
+        )}
+      </Toolbar>
+      <Section className='max-md:p-2'>
         <VatRatesModal open={vatOpen} onOpenChange={setVatOpen} onSaved={vatSaved.flash} />
         <AlertSettingsModal
           open={alertsOpen}
@@ -216,7 +225,7 @@ export function Analitic() {
           value={activeTab}
           options={TAB_IDS.map((v) => ({ value: v, label: TAB_LABELS[v] }))}
           onChange={setActiveTab}
-          className='max-w-full flex-wrap self-start'
+          className='w-full [&>*]:min-w-0 [&>*]:flex-auto [&>*]:justify-center [&>*]:text-center max-md:[&>*]:px-1'
         />
       </Section>
 

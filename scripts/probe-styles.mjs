@@ -1,9 +1,13 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 // Vite emits more than one index stylesheet. The first file may contain
 // only landing page rules, with none of the shared UI or layout classes.
-export function readProbeStyles() {
-  const assets = new URL('../dist/assets/', import.meta.url);
+export function readProbeStyles({ inlineFonts = false } = {}) {
+  const assets = process.env.DIST_DIR
+    ? pathToFileURL(resolve(process.env.DIST_DIR, 'assets') + '/')
+    : new URL('../dist/assets/', import.meta.url);
   if (!existsSync(assets)) return '';
   const css = readdirSync(assets)
     .filter((name) => /^index-.*\.css$/.test(name))
@@ -13,5 +17,10 @@ export function readProbeStyles() {
   if (css && !css.includes('.ui-hit')) {
     throw new Error('Missing shared controls in dist/assets. Rebuild before running UI probes.');
   }
-  return css;
+  if (!inlineFonts) return css;
+  // Component probes deny network requests. Load the same glyph metrics as the build.
+  return css.replace(
+    /url\(\/assets\/(FeatureMono-[\w-]+\.ttf)\)/g,
+    (_, file) => 'url(data:font/ttf;base64,' + readFileSync(new URL(file, assets), 'base64') + ')',
+  );
 }

@@ -35,6 +35,7 @@ import { personTag, usePeopleDirectory } from 'components/people/directory';
 import { AvatarStack } from '../components/avatar-stack';
 import { LinkChip } from '../components/link-chip';
 import { TaskChecklist } from '../components/task-checklist';
+import { LoadError } from 'components/shared/load-error';
 import { TaskComments } from '../components/task-comments';
 import { useReadTaskInbox } from '../inbox/inbox-data';
 import { TaskHistory } from './task-history';
@@ -116,7 +117,7 @@ const CHIP_BOX =
   'flex min-h-11 items-center gap-2 border border-borderColor bg-bgColor px-2.5 text-control uppercase leading-none tracking-label sm:[@media(pointer:fine)]:min-h-8';
 /** The assignees picker inside a chip: its trigger loses its own box; the list keeps a usable width. */
 const ASSIGNEE_IN_CHIP =
-  'min-w-0 w-60 max-w-full [&_[data-assignees-trigger]]:border-0 [&_[data-assignees-trigger]]:bg-transparent [&_[data-assignees-trigger]]:px-0 [&_[data-assignees-trigger]]:py-0 [&_[data-assignees-trigger]]:text-control [&_[data-assignees-trigger]]:uppercase sm:[&_[data-assignees-popup]]:min-w-60';
+  'min-w-0 w-60 max-w-full [&_[data-assignees-trigger]]:border-0 [&_[data-assignees-trigger]]:bg-transparent [&_[data-assignees-trigger]]:px-0 [&_[data-assignees-trigger]]:py-0 [&_[data-assignees-trigger]]:text-control [&_[data-assignees-trigger]]:uppercase';
 
 /** A select that is the value of a phone property row: no box, the row is the box. */
 const ROW_SELECT =
@@ -145,7 +146,7 @@ function PropRow({
   return (
     <div
       className={cn(
-        'flex min-h-11 items-center justify-between gap-3 border-b border-hairline text-control uppercase leading-none tracking-label',
+        'ui-menu-row flex min-h-11 items-center justify-between gap-3 border-b border-hairline text-control uppercase leading-none tracking-label',
         danger && 'text-error',
       )}
     >
@@ -186,8 +187,7 @@ export function TaskDetail() {
   const { data: task } = taskQuery;
   useReadTaskInbox(task?.id);
   const isLoading = taskQuery.isLoading || (byTicker.isLoading && numId == null);
-  const isError =
-    taskQuery.isError || (numId == null && (byTicker.isError || (refId == null && !tickerRef)));
+  const loadFailed = taskQuery.isError || (numId == null && byTicker.isError);
 
   const inlinePatch = useInlineTaskPatch(numId ?? 0);
   const deleteTask = useDeleteTask();
@@ -456,9 +456,8 @@ export function TaskDetail() {
   });
 
   function confirmDelete() {
-    if (!task) return;
+    if (!task || deleteTask.isPending) return;
     deleteTask.mutate(task.id, { onSuccess: () => navigate(ROUTES.tasks) });
-    setDeleting(false);
   }
 
   if (isLoading) {
@@ -469,7 +468,16 @@ export function TaskDetail() {
     );
   }
 
-  if (isError || !task) {
+  if (!task && loadFailed) {
+    return (
+      <Centered>
+        <LoadError subject='task' retry={numId == null ? byTicker.refetch : taskQuery.refetch} />
+        <BackLink to={ROUTES.tasks}>board</BackLink>
+      </Centered>
+    );
+  }
+
+  if (!task) {
     return (
       <Centered>
         <Text variant='uppercase' size='large'>
@@ -550,13 +558,13 @@ export function TaskDetail() {
       value={String(task.boardId)}
       onValueChange={(v: string) => moveTo(Number(v), task.status)}
       readOnly={!canWrite}
-      className={className}
+      className={cn(className, 'min-w-0 max-w-full')}
       renderValue={
         labelled
           ? (_: unknown, item: { label: React.ReactNode } | undefined) => (
-              <span className='flex items-center gap-2'>
-                <span className='text-labelColor'>board</span>
-                {item?.label}
+              <span className='flex min-w-0 items-center gap-2'>
+                <span className='shrink-0 text-labelColor'>board</span>
+                <span className='truncate'>{item?.label}</span>
               </span>
             )
           : undefined
@@ -647,9 +655,15 @@ export function TaskDetail() {
   const page = (
     <div className='relative isolate mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-5 overflow-x-clip pb-10'>
       {/* ── 1. Верхняя полоса: дорога назад и меню действий ─────────────────────────────── */}
-      <div className='flex items-center justify-between gap-3 border-b border-borderColor'>
+      <div className='ui-command-strip flex min-h-12 items-center justify-between gap-3 border-b border-borderColor py-2'>
         <span className='flex min-w-0 items-center gap-3'>
-          <BackLink to={ROUTES.tasks}>{boardNameOf(boards, task.boardId) || 'tasks'}</BackLink>
+          <BackLink
+            to={ROUTES.tasks}
+            title={boardNameOf(boards, task.boardId) || 'tasks'}
+            className='min-w-0 [&>span]:truncate'
+          >
+            {boardNameOf(boards, task.boardId) || 'tasks'}
+          </BackLink>
           {task.ticker && (
             <Text
               size='micro'
@@ -761,7 +775,7 @@ export function TaskDetail() {
               {statusSelect(cn(CHIP, 'w-full justify-between border-textColor'))}
               {prioritySelect(cn(CHIP, 'w-full justify-between'))}
             </div>
-            <div className='flex flex-col border border-borderColor bg-bgColor px-3'>
+            <div className='ui-command-strip flex flex-col border border-borderColor bg-bgColor px-3'>
               <PropRow label={overdue ? 'overdue' : 'due'} danger={overdue}>
                 {dateControl('dueDate')}
               </PropRow>
@@ -774,7 +788,7 @@ export function TaskDetail() {
                   {createdAt ? `${format(createdAt, 'PP')} · ${createdAgo}` : <EmptyCell />}
                 </Text>
               </PropRow>
-              {moreButton('flex min-h-11 w-full items-center justify-between')}
+              {moreButton('ui-menu-row flex min-h-11 w-full items-center justify-between')}
               {moreOpen && (
                 <>
                   <PropRow label='start'>{dateControl('startDate')}</PropRow>
@@ -868,7 +882,7 @@ export function TaskDetail() {
       {/* Body — ОДНА КОЛОНКА (выбор владельца 19.10): рейки справа нет, свойства живут чипами
           под заголовком, поэтому сбоку не остаётся пустого места ни при каком содержимом.
           Порядок: описание → чеклист → вложения → связи → комментарии. */}
-      <SectionStack className='min-w-0'>
+      <SectionStack className='min-w-0 [&_[data-section-toggle]]:flex [&_[data-section-toggle]]:size-8 [&_[data-section-toggle]]:items-center [&_[data-section-toggle]]:justify-center [@media(pointer:coarse)]:[&_[data-section-toggle]]:size-11'>
         {/* ── 4. Описание ─────────────────────────────────────────────────────────────── */}
         <Section
           title='description'
@@ -899,7 +913,10 @@ export function TaskDetail() {
                       // (макет Ho49tU5755WwipWZRtJBwm, вариант 1).
                       // Шрифт, кегль и регистр одни во всех состояниях (владелец 18.12): вариант `default`
                       // приносил свой кегль и раздувал слово — открытая история снимает только черту.
-                      className={cn(descriptionMode === 'history' && 'no-underline!')}
+                      className={cn(
+                        'ui-menu-row min-h-8 [@media(pointer:coarse)]:min-h-11',
+                        descriptionMode === 'history' && 'no-underline!',
+                      )}
                       aria-pressed={descriptionMode === 'history'}
                       onClick={() =>
                         setDescriptionMode((m) => (m === 'history' ? 'text' : 'history'))
@@ -914,6 +931,7 @@ export function TaskDetail() {
                       type='button'
                       variant='underline'
                       size='xs'
+                      className='ui-menu-row min-h-8 [@media(pointer:coarse)]:min-h-11'
                       aria-label='edit description'
                       onClick={() => {
                         setDescriptionMode('text');
@@ -1022,7 +1040,7 @@ export function TaskDetail() {
                 <AddDoor
                   shape='inline'
                   lowercase
-                  className='min-h-8 [@media(pointer:coarse)]:min-h-11'
+                  className='ui-menu-row min-h-8 [@media(pointer:coarse)]:min-h-11'
                   disabled={editLocked}
                   onClick={openLibrary}
                 >
@@ -1191,7 +1209,10 @@ export function TaskDetail() {
 
       <ConfirmationModal
         open={deleting}
-        onOpenChange={setDeleting}
+        onOpenChange={(next) => !deleteTask.isPending && setDeleting(next)}
+        confirmLoading={deleteTask.isPending}
+        cancelDisabled={deleteTask.isPending}
+        closeOnConfirm={false}
         onConfirm={confirmDelete}
         title='delete task'
         confirmLabel='delete'

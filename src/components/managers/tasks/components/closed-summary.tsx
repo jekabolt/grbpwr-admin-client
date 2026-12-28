@@ -184,7 +184,7 @@ function PeriodControl({
       type='button'
       variant='default'
       aria-label='period'
-      className='flex min-h-11 items-center gap-2 border border-borderColor bg-bgColor px-2 hover:border-textColor sm:min-h-7'
+      className='flex min-h-11 items-center gap-2 border border-borderColor bg-bgColor px-2 hover:border-textColor sm:[@media(pointer:fine)]:min-h-8'
     >
       {period !== 'custom' && <span>{period} ·</span>}
       <span className={cn(period !== 'custom' && 'text-labelColor')}>{span}</span>

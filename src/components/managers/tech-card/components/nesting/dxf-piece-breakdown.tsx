@@ -23,9 +23,8 @@
 // смотрят раскладку). По умолчанию — СРЕДИННЫЙ размер ряда, тот же, которым рисуются силуэты
 // деталей везде в карточке (findPiece), чтобы картинка и число описывали одно и то же.
 import { formatSizeName } from 'components/managers/product/utility/sizes';
-import { cn } from 'lib/utility';
 import { useMemo } from 'react';
-import { DataTable, EmptyCell, TotalRow, Pill, HEADER_TEXT, Stat, StatGrid, Text } from 'ui';
+import { DataTable, EmptyCell, TotalRow, Pill, Stat, StatGrid, Text, ViewSwitch } from 'ui';
 import { PieceSilhouette } from '../piece-silhouette';
 import { nettoLengthCm, type DxfNormAreas, type DxfNormPiece } from './dxf-consumption';
 import { findPiece, type DxfIndex, type FoundPiece } from './dxf-geometry';
@@ -92,38 +91,7 @@ export function middleSize(sizeIds: readonly number[]): number {
   return sizeIds.length === 0 ? 0 : sizeIds[Math.floor((sizeIds.length - 1) / 2)];
 }
 
-// Визуальный контракт `Chip` — тот же, что у примитива (ui/components/chip.tsx): выбранный
-// заливается ink с белым текстом, невыбранный — белый с серой рамкой и потемнением на ховере.
-// Продублирован СОЗНАТЕЛЬНО, ровно ради одного свойства, которого у примитива нет; см. ниже.
-const sizeChip =
-  'inline-flex cursor-pointer items-center border px-[7px] py-px text-micro uppercase tracking-pill transition-colors';
-const sizeChipOn = 'border-textColor bg-textColor text-bgColor';
-const sizeChipOff = 'border-borderColor bg-bgColor text-labelColor hover:text-textColor';
-const sizeQuiet = cn(
-  'inline-flex cursor-pointer items-center px-1.5 py-px transition-colors',
-  HEADER_TEXT,
-);
-
-/**
- * Ряд чипов «по какому размеру разобрано».
- *
- * Отдельно от таблицы, потому что читателей два и стоят чипы у них в РАЗНЫХ местах: в диалоге
- * применения размер правит и формулу, и разбивку сразу, поэтому чипы стоят у формулы; в
- * раскрывашке пересчёта разбивка одна, и чипы стоят над ней. Общими они здесь ровно затем, чтобы
- * слово «размер» и порядок кнопок не разъехались между двумя поверхностями одного расчёта.
- *
- * ⚠ ЭТО НЕ `Chip`, И ЭТО ВЫНУЖДЕННО. `Chip` рендерится как `<button>`, а вкладка тех-карты на
- * ВЫПУЩЕННОЙ (RELEASED) карточке целиком лежит внутри `<fieldset disabled>`, который глушит любой
- * form control — кнопку, селект, инпут. Раскрывашка «расход по деталям» там открывается (`<details>`
- * fieldset не берёт), а переключатель размера на `Chip` умирал бы МОЛЧА: замороженная карточка
- * показывала бы разбор ровно одного, срединного размера и никак не сообщала, что остальные есть.
- * Это та же ловушка, что уже ловила раскрывашки на кнопках; здесь она закрыта тем, что чип —
- * `<span role="radio">`: у не-контрола disabled-предок клики не отбирает.
- *
- * Роль `radio` в `radiogroup`, а не `button`: выбор ОДНОГО из взаимоисключающих значений — это
- * радиогруппа, и скринридер обязан прочитать «размер M, 2 из 4», а не четыре отдельные кнопки.
- * Клавиатура — Enter и пробел, как у нативного радио.
- */
+// Viewing another size is still allowed inside a released card's disabled fieldset.
 export function BreakdownSizeChips({
   sizeIds,
   sizeId,
@@ -153,43 +121,17 @@ export function BreakdownSizeChips({
           {label}
         </Text>
       )}
-      <div
-        role='radiogroup'
-        aria-label='the size the breakdown is shown for'
-        className='flex flex-wrap items-center gap-1'
-      >
-        {sizeIds.map((id) => {
-          const on = id === sizeId;
-          return (
-            <span
-              key={id}
-              role='radio'
-              aria-checked={on}
-              // ФОКУСИРУЕМЫ ВСЕ, а не только выбранный: перекатывающийся tabindex обязан
-              // возить фокус стрелками, а без этого он просто отнимает у клавиатуры доступ к
-              // невыбранным размерам. Четыре чипа в Tab-порядке дешевле и работают.
-              tabIndex={0}
-              className={
-                quiet
-                  ? cn(
-                      sizeQuiet,
-                      on ? 'text-textColor' : 'text-labelColor underline hover:text-textColor',
-                    )
-                  : cn(sizeChip, on ? sizeChipOn : sizeChipOff)
-              }
-              onClick={() => onChange(id)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onChange(id);
-                }
-              }}
-            >
-              {formatSizeName(sizeNameById.get(id) ?? `#${id}`)}
-            </span>
-          );
-        })}
-      </div>
+      <ViewSwitch
+        label='the size the breakdown is shown for'
+        value={String(sizeId)}
+        options={sizeIds.map((id) => ({
+          value: String(id),
+          label: formatSizeName(sizeNameById.get(id) ?? `#${id}`),
+        }))}
+        onChange={(value) => onChange(Number(value))}
+        quiet={quiet}
+        className='min-w-0 max-w-full flex-wrap gap-y-1 pl-px [overflow-wrap:anywhere]'
+      />
     </div>
   );
 }

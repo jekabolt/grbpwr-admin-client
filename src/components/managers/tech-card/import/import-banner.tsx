@@ -17,6 +17,7 @@ import { techCardKeys } from 'components/managers/tech-cards/components/useTechC
 import { SECTION } from 'constants/routes';
 import { notify } from 'lib/stores/store';
 import { useState } from 'react';
+import { CardValue } from '../components/card-value';
 import { Button, CalloutBox, Drawer, Text } from 'ui';
 import {
   ApplyColorwaysAction,
@@ -117,13 +118,13 @@ export function TechCardImportBanner({ techCardId }: { techCardId: number }) {
         // без дыр — та же строка: звать некуда.
         <div className='flex flex-wrap items-center gap-2.5'>
           <Text size='micro' variant='label'>
-            imported from archive
+            imported
           </Text>
           <Button
             type='button'
             variant='secondary'
             size='sm'
-            className='ml-auto'
+            className='ml-auto min-h-8!'
             onClick={() => setOpen(true)}
           >
             view report
@@ -132,12 +133,12 @@ export function TechCardImportBanner({ techCardId }: { techCardId: number }) {
       ) : (
         <CalloutBox tone='warning'>
           <div className='flex flex-wrap items-center gap-2.5'>
-            <Text size='control'>imported from archive · {needsAttention} need attention</Text>
+            <Text size='control'>import · {needsAttention} to review</Text>
             <Button
               type='button'
               variant='secondary'
               size='sm'
-              className='ml-auto'
+              className='ml-auto min-h-8!'
               onClick={() => setOpen(true)}
             >
               view report
@@ -160,6 +161,7 @@ export function TechCardImportBanner({ techCardId }: { techCardId: number }) {
               type='button'
               variant='main'
               size='sm'
+              className='min-h-8!'
               disabled={acknowledge.isPending}
               // Закрывает панель onSuccess мутации: закрытие сразу спрятало бы отказ сервера.
               onClick={() => acknowledge.mutate()}
@@ -169,11 +171,11 @@ export function TechCardImportBanner({ techCardId }: { techCardId: number }) {
           ) : undefined
         }
       >
-        <div className='flex flex-col gap-2.5'>
-          <Text size='micro' variant='label'>
-            {report.styleNumber ? `${report.styleNumber} · ` : ''}
-            {report.importId ?? ''}
-          </Text>
+        <div data-tech-card-panel='' className='flex flex-col gap-2.5'>
+          <CardValue
+            label='import'
+            value={[report.styleNumber, report.importId].filter(Boolean).join(' · ')}
+          />
           <ImportReportCounters counters={counters} />
           {/* Кнопка стоит МЕЖДУ счётчиками и таблицей: счётчик называет число непривезённых
               цветов, кнопка отвечает на него, таблица под ней объясняет построчно. Сама она

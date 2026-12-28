@@ -481,7 +481,7 @@ export function SampleScreen({
         </div>
 
         <div className='flex flex-col gap-4 sm:flex-row sm:items-start'>
-          <div className='group relative w-24 shrink-0 sm:w-30'>
+          <div className='relative w-24 shrink-0 sm:w-30'>
             {canEdit ? (
               <MediaSelector
                 label='+ photo'
@@ -505,10 +505,9 @@ export function SampleScreen({
             )}
             {canEdit && ownPhoto && (
               <Close
-                size='sm'
                 aria-label='remove the photo'
                 onClick={() => set({ mediaIds: [] })}
-                className='absolute right-0 top-0 bg-bgColor opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+                className='absolute right-0 top-0 bg-bgColor'
               />
             )}
           </div>

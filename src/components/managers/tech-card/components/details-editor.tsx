@@ -326,7 +326,6 @@ export function DetailsEditor({
        `data-c19-aspects` — якорь проб, остался на содержимом блока. */
     <Section
       title='construction'
-      question='· described aspect by aspect'
       action={<ConstructionAction techCardId={techCardId} />}
       /* ЗАЗОР «ШАПКА БЛОКА → СОДЕРЖИМОЕ» — ТЕМ ЖЕ ТОКЕНОМ, ЧТО У CARD DETAILS (r3 п.3/15/34/38),
          объявленным в `design/core`. ЗАМЕРЕНО: без него шов здесь 10px против 20px эталона —
@@ -441,18 +440,15 @@ export function DetailsEditor({
           <InertDoor
             label='from construction ▸'
             size='sm'
-            reason={`this door stands at the garment description on the FLAT step — it pastes ${pasteLines} line${
-              pasteLines === 1 ? '' : 's'
-            } from here (fit first, then one line per filled aspect)`}
+            reason='On Flat, paste the fit and filled aspects into the description.'
           />
           <Text size='micro' variant='label' component='span'>
-            pastes {pasteLines} line{pasteLines === 1 ? '' : 's'} · the door itself stands at the
-            garment description on FLAT
+            Flat › Description · {pasteLines} line{pasteLines === 1 ? '' : 's'}
           </Text>
         </div>
         {pasteLines === 0 && !isAux && (
           <LockedBar
-            reason='nothing is written in the construction yet · nothing to paste'
+            reason='add a fit or aspect'
             door={
               <GoTo onClick={() => scrollToOrgan('[data-c19-general]')} data-c19-to-general=''>
                 general information

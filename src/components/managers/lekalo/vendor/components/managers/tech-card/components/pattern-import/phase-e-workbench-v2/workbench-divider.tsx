@@ -78,13 +78,9 @@ export function WorkbenchDivider({
       aria-valuenow={value}
       aria-valuetext={Math.round(value) + (percent ? '%' : ' px')}
       title={label}
-      className={cn(
-        'group z-10 w-px shrink-0 touch-none cursor-col-resize select-none bg-borderColor before:absolute before:inset-y-0 before:-inset-x-2 hover:bg-textColor focus-visible:bg-textColor',
-        // Keep the wide touch target away from the top toolbar and bottom dock.
-        '[@media(pointer:coarse)]:before:inset-y-1/3 [@media(pointer:coarse)]:before:-inset-x-5.5',
-        pending && 'bg-textColor',
-        className,
-      )}
+      data-cad-resize='vertical'
+      data-collapse-pending={pending || undefined}
+      className={cn('z-10 w-px shrink-0', className)}
       onPointerDown={(event: PointerEvent<HTMLButtonElement>) => {
         if (event.button !== 0 || !event.isPrimary || drag.current) return;
         event.preventDefault();
@@ -120,13 +116,6 @@ export function WorkbenchDivider({
         event.stopPropagation();
         onResize(clamp(next));
       }}
-    >
-      <span
-        className={cn(
-          'pointer-events-none absolute top-1/2 left-1/2 h-10 w-0.5 -translate-1/2 bg-labelColor group-hover:bg-textColor',
-          pending && 'h-16 w-1 bg-textColor',
-        )}
-      />
-    </Button>
+    />
   );
 }

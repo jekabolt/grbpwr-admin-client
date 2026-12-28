@@ -1,6 +1,6 @@
 import { currentHost } from 'lib/host';
 import { useWorkspace } from 'lib/workspace/use-workspace';
-import { SectionStack, Text } from 'ui';
+import { Toolbar, SectionStack, Text } from 'ui';
 import { WorkspaceBrand } from './brand-block';
 import { WorkspacePeople } from './people-block';
 import { WorkspaceStorage } from './storage-block';
@@ -28,13 +28,13 @@ export default function WorkspacePage() {
 
   return (
     <SectionStack>
-      <div className='flex flex-wrap items-baseline gap-x-3 gap-y-1.5 border-b border-borderColor pb-3'>
+      <Toolbar layout='page'>
         <Text component='h1' size='large'>
           workspace
         </Text>
         <WorkspaceStorage />
         <HostWord />
-      </div>
+      </Toolbar>
       <WorkspaceBrand
         brand={workspace?.brand ?? null}
         logoUrl={workspace?.logoUrl ?? ''}

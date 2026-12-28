@@ -96,7 +96,7 @@ export function useDeleteArchive() {
 
 export function useInfiniteArchives(limit: number = 50) {
   return useInfiniteQuery({
-    queryKey: [...archiveKeys.lists(), 'infinite'],
+    queryKey: [...archiveKeys.lists(), 'infinite', limit],
     queryFn: async ({ pageParam }: { pageParam: number }) => {
       const response = await adminService.GetArchivesPaged({
         limit,
@@ -108,7 +108,11 @@ export function useInfiniteArchives(limit: number = 50) {
         // A11: the backend already returns the real count; surface it so the
         // header can show "N of TOTAL" instead of only an approximate "N+ loaded".
         total: response.total,
-        nextOffset: response.archives?.length === limit ? pageParam + limit : undefined,
+        nextOffset:
+          response.archives?.length === limit &&
+          (response.total == null || pageParam + limit < response.total)
+            ? pageParam + limit
+            : undefined,
       };
     },
     getNextPageParam: (lastPage) => lastPage.nextOffset,

@@ -1,3 +1,4 @@
+import { CardValue } from './card-value';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { adminService } from 'api/api';
 import {
@@ -45,8 +46,6 @@ const SUBMITTED = 'TECH_CARD_LAB_DIP_STATUS_SUBMITTED';
 const REJECTED = 'TECH_CARD_LAB_DIP_STATUS_REJECTED';
 const APPROVED = 'TECH_CARD_LAB_DIP_STATUS_APPROVED';
 const UNKNOWN_LAB_DIP = 'TECH_CARD_LAB_DIP_STATUS_UNKNOWN';
-
-const SQ = 96;
 
 const REJECT_REASONS = ['too warm', 'too cool', 'too dark', 'too light', 'dull'];
 
@@ -392,13 +391,11 @@ function Square({
     <span
       title={title}
       className={cn(
-        'relative block border border-borderColor',
+        'relative block size-24 border border-borderColor',
         interactive && 'group-hover:border-textColor group-focus-visible:border-textColor',
         dashed && placeholderClass({ dashed: true }),
       )}
       style={{
-        width: SQ,
-        height: SQ,
         backgroundColor: !url ? hex : undefined,
         ...(dashed && PLACEHOLDER_SURFACE),
       }}
@@ -513,17 +510,18 @@ function LabDipRow({
   return (
     <div
       data-lab-dip-row={colorway.colorwayId ?? 0}
-      className='grid items-center gap-4 border-t border-hairline py-3.5 first:border-t-0'
-      style={{ gridTemplateColumns: `150px ${SQ}px 24px ${SQ}px 1fr` }}
+      className='grid grid-cols-[6rem_1.5rem_minmax(6rem,1fr)] items-center justify-start gap-x-2 gap-y-stack border-t border-hairline py-stack first:border-t-0 md:grid-cols-[9rem_6rem_1.5rem_6rem_minmax(0,1fr)] md:gap-x-4 md:pb-gutter'
     >
-      <span className='flex min-w-0 flex-col gap-0.5'>
-        <span className='truncate text-control uppercase tracking-label'>
-          {colourwayName(colorway)}
-        </span>
+      <div className='col-span-full flex min-w-0 flex-col gap-1 md:col-span-1'>
+        <div className='text-control tracking-label'>
+          <CardValue value={colourwayName(colorway)} label='colour' />
+        </div>
         {colorway.pantone?.trim() && (
-          <span className='truncate text-micro text-labelColor'>{colorway.pantone.trim()}</span>
+          <div className='text-micro text-labelColor'>
+            <CardValue value={colorway.pantone.trim()} label='pantone' />
+          </div>
         )}
-      </span>
+      </div>
       <Square hex={hex} caption='target' title={targetTitle} />
       <span className='text-center text-labelColor'>
         {phase === 'approved' ? '=' : phase === 'decide' ? 'vs' : '→'}
@@ -545,7 +543,7 @@ function LabDipRow({
             <Button
               variant='surface'
               aria-label='swatch photo'
-              className='group block cursor-pointer focus-visible:outline-none'
+              className='group block size-24 cursor-pointer focus-visible:outline-none'
             >
               {swatch}
             </Button>
@@ -554,17 +552,15 @@ function LabDipRow({
       ) : (
         swatch
       )}
-      <div className='flex min-w-0 flex-col items-start gap-1.5'>
+      <div className='col-span-full flex min-w-0 flex-col items-start gap-2 pt-4 [overflow-wrap:anywhere] md:col-span-1 md:pt-0'>
         {phase === 'approved' ? (
           <>
-            <span className='text-control uppercase tracking-label text-success'>
-              {approvedLine}
-            </span>
+            <span className='text-control tracking-label text-success'>{approvedLine}</span>
             {lab.saving ? (
               <span className='text-micro uppercase tracking-label text-labelColor'>saving…</span>
             ) : (
               canEdit && (
-                <div className='flex items-center gap-3'>
+                <div className='flex flex-wrap items-center gap-2'>
                   {link('reopen', lab.reopen)}
                   {link('new round', lab.nextRound)}
                 </div>
@@ -578,7 +574,7 @@ function LabDipRow({
             {lab.saving ? (
               <span className='text-micro uppercase tracking-label text-labelColor'>saving…</span>
             ) : (
-              <div className='flex items-center gap-3'>
+              <div className='flex flex-wrap items-center gap-2'>
                 {phase === 'ask' && main('ask dyehouse', lab.ask)}
                 {phase === 'swatch' && main('swatch arrived', lab.arrived)}
                 {phase === 'decide' && (
@@ -619,7 +615,7 @@ function LabDipRow({
                     autoFocus
                     aria-label='reject reason'
                     maxLength={1000}
-                    className='min-h-5.5 border border-borderColor bg-bgColor px-2 py-1 text-textBaseSize focus:border-textColor focus:outline-none'
+                    placeholder='reject reason'
                     value={other}
                     onChange={(e) => setOther(e.target.value)}
                     onKeyDown={(e) => {

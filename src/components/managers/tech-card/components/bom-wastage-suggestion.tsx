@@ -152,8 +152,7 @@ function DriftTile({ drift }: { drift: common_BomWastageLayDrift }) {
           поправкой. */}
       {netto && drift.nettoStamped === false ? (
         <Text size='micro' variant='label'>
-          netto recomputed against the card's current norm — it could have changed after the
-          measurement
+          Netto uses the current norm, which may have changed since measurement.
         </Text>
       ) : null}
       {skipped ? (
@@ -226,12 +225,7 @@ export function BomWastageSuggestion({
   // Строка без артикула: настилов нет по построению, и запрос не уходил. Строка стоит здесь не
   // ради симметрии — иначе про расчёт по факту узнать неоткуда.
   if (materialId <= 0) {
-    return (
-      <Quiet>
-        the line isn't linked to an article — the median over actuals is computed across that
-        article's lays; link an article and the suggestion will appear here
-      </Quiet>
-    );
+    return <Quiet>Link an article to see wastage from its lays.</Quiet>;
   }
 
   if (isLoading) return <Quiet>computing across the article's lays…</Quiet>;
@@ -334,22 +328,15 @@ export function BomWastageSuggestion({
 
       {view === 'tooFew' ? (
         <Text size='micro' variant='label'>
-          An actual appears once a marker is captured on the run's lay and the cloth measurement is
-          entered, and netto — once the lay's card has a norm “from the patterns”. Three will add up
-          and the median will appear here on its own; until then the percent is estimated by hand,
-          and the panel substitutes no defaults.
-          {skippedCount > 0
-            ? ` There are more measured lays (${drifts.length}), but not all of them have netto — the reasons are in the breakdown below.`
-            : ''}
+          The median needs three lays with a captured marker, measured fabric and a pattern norm.
+          Until then, enter wastage manually.
+          {skippedCount > 0 ? ` Missing netto on ${skippedCount} of ${drifts.length} lays.` : ''}
         </Text>
       ) : null}
 
       {view === 'outOfRange' ? (
         <Text size='micro' variant='label'>
-          The median doesn't fit the field (it lives in 0–100%), so there is nothing to substitute —
-          and the number isn't pinned to the boundary either: replacing a measurement with the
-          nearest storable value would pass the substitution off as a measurement. A deviation like
-          that usually means a wrong measurement or a lost netto — go through the lays below.
+          Median outside 0–100%. Check the measurements and netto values below.
         </Text>
       ) : null}
 
@@ -358,16 +345,15 @@ export function BomWastageSuggestion({
           своей осознанно, а не по зелёному бейджу. */}
       {applicable && techCardCount === 1 ? (
         <Text size='micro' variant='label'>
-          the whole sample is lays of one model: check in the breakdown that it is yours before
-          applying its percent to this card
+          These lays are from one style. Check the style before applying.
         </Text>
       ) : null}
 
       {speakUp ? (
         <CalloutBox tone='warning'>
           {currentSource === 'lays'
-            ? `${currentPercent}% was applied, and the median has moved since: now ${median} across ${layCount} ${plural(layCount, 'lay')} — measurements were added. Check the breakdown and, if you agree, substitute the fresh number.`
-            : `${currentPercent}% was entered, and across ${layCount} ${plural(layCount, 'lay')} the median is ${median} — check whose truth it is: the measurements or the estimate. Nothing changes on its own.`}
+            ? `Applied ${currentPercent}%. New median ${median} across ${layCount} ${plural(layCount, 'lay')}. Check before updating.`
+            : `Entered ${currentPercent}%. Median ${median} across ${layCount} ${plural(layCount, 'lay')}. Review before applying.`}
         </CalloutBox>
       ) : null}
 
@@ -379,11 +365,10 @@ export function BomWastageSuggestion({
             size='xs'
             onClick={() => onApply(suggested, layCount)}
           >
-            substitute {suggested}%
+            apply {suggested}%
           </Button>
           <Text size='micro' variant='label'>
-            goes into the field together with the lay count — by this pair the server tells applying
-            the suggestion apart from manual entry; the card saves itself once it validates
+            Saves the percentage and lay count after validation.
           </Text>
         </div>
       ) : null}

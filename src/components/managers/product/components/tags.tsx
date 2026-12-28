@@ -1,9 +1,8 @@
 import { useDictionary } from 'lib/providers/dictionary-provider';
-import { cn } from 'lib/utility';
-import { useEffect, useMemo, useState } from 'react';
-import { useFormContext } from 'react-hook-form';
-import { Button, Close, Input, Text } from 'ui';
-import { ProductFormData } from '../utility/schema';
+import { useState } from 'react';
+import { useFormContext, useWatch } from 'react-hook-form';
+import { Button, Chip, ChipRow, Input, Text } from 'ui';
+import type { ProductFormData } from '../utility/schema';
 
 export function Tags({
   isAddingProduct,
@@ -15,224 +14,148 @@ export function Tags({
   editMode: boolean;
 }) {
   const {
-    watch,
-    setValue,
+    control,
     formState: { errors },
   } = useFormContext<ProductFormData>();
-  const { dictionary } = useDictionary();
-  const values = watch();
-  const [tag, setTag] = useState('');
-
-  // R9: dictionary-backed tag suggestions (controlled Tag list; archived hidden). The final contract
-  // keeps ColorwayTagInsert as free-text `tag` (no tag_id FK), so clicking a suggestion seeds the
-  // value and the dictionary is purely for autocomplete/consistency.
-  const dictTagOptions = useMemo(
-    () =>
-      (dictionary?.tags ?? [])
-        .filter((t) => !t.archived)
-        .map((t) => t.name || t.code || '')
-        .filter(Boolean),
-    [dictionary?.tags],
-  );
-  // In-memory only, scoped to THIS add-product session. The old global localStorage['productTags']
-  // key leaked an abandoned draft's tags onto the next, unrelated new product; dictionary tags
-  // already provide cross-session suggestions.
-  const [localTags, setLocalTags] = useState<string[]>([]);
-  const [editedTags, setEditedTags] = useState<string[]>([]);
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [showAddTagField, setShowAddTagField] = useState(false);
-
-  useEffect(() => {
-    if (isAddingProduct) {
-      setValue(
-        'tags',
-        selectedTags.map((tag) => ({ tag })),
-        { shouldDirty: true },
-      );
-    }
-  }, [isAddingProduct, selectedTags, setValue]);
-
-  useEffect(() => {
-    if (isEditMode && values.tags && values.tags.length > 0) {
-      const currentTags =
-        values.tags?.map((tag) => tag?.tag).filter((tag): tag is string => tag !== undefined) || [];
-      if (JSON.stringify(editedTags) !== JSON.stringify(currentTags)) {
-        setEditedTags(currentTags);
-        setSelectedTags(currentTags);
-      }
-    }
-  }, [isEditMode]);
-
-  // Список, который сейчас ВИДЕН на экране. Стоит здесь, выше `addTagValue`, намеренно: гард
-  // добавления обязан сверяться ровно с тем, что нарисовано, а не с параллельной копией того же
-  // условия. Копия у гарда была, и она совпадала с этим `useMemo` в двух живых ветках и
-  // РАСХОДИЛАСЬ в третьей — при `editMode` без обоих флагов (сегодня так не вызывают, но пропсы
-  // позволяют) она давала пустой список, гард не держал ничего, и клик по словарной кнопке в
-  // режиме, где редактировать нечего, молча метил метку в `selectedTags` — то есть в то, что
-  // позже уезжает в форму эффектом на смене `isEditMode`. Один источник закрывает это сам собой.
-  const displayedTags = useMemo(() => {
-    return (
-      (isAddingProduct && localTags) ||
-      (isEditMode && editedTags) ||
-      (!isEditMode &&
-        values.tags?.map((tag) => tag?.tag).filter((tag): tag is string => tag !== undefined)) ||
-      []
-    );
-  }, [isAddingProduct, localTags, editedTags, isEditMode, values.tags]);
-
-  const addTagValue = (raw: string) => {
-    const trimmedTag = raw.trim();
-    // Гард сверяется с ВИДИМЫМ списком. Раньше он смотрел только на `localTags`, а его пишет одна
-    // ветка `isAddingProduct`: в режиме правки список всегда пуст, гард не срабатывал никогда, и
-    // повторный клик по словарной кнопке дописывал метку в `editedTags` второй раз. В форму дубль
-    // при этом не уезжал — `selectedTags` дедуплицирует, и оба `setValue('tags')` строятся из
-    // него, — то есть расходились ВИДИМЫЙ список и форма: на экране две плитки, в данных одна, а
-    // крестик на любой из них сносил обе разом (фильтр по значению), чем расхождение себя и
-    // обнаруживало.
-    //
-    // Следствие, которое стоит знать: у метки, снятой кликом по ПЛИТКЕ (метка остаётся на экране,
-    // но уходит из `selectedTags` и из формы), словарная кнопка её больше не вернёт — гард видит
-    // метку в видимом списке. Вернуть её — повторным кликом по той же плитке. Это ровно та
-    // семантика, которой всегда жил режим добавления товара; режим правки до этого возвращал
-    // метку, но ценой второй плитки на экране.
-    if (trimmedTag === '' || displayedTags.includes(trimmedTag)) return;
-    if (isAddingProduct) {
-      setLocalTags([...localTags, trimmedTag]);
-    }
-    if (isEditMode) {
-      setEditedTags((prevTags) => [...prevTags, trimmedTag]);
-    }
-    setSelectedTags((prev) => (prev.includes(trimmedTag) ? prev : [...prev, trimmedTag]));
-  };
-
-  const handleAddTag = (e: React.MouseEvent) => {
-    e.preventDefault();
-    addTagValue(tag);
-    setTag('');
-  };
-
-  const handleDeleteTag = (tagToDelete: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    let updatedTags = [];
-    if (isAddingProduct) {
-      const newTags = localTags.filter((t) => t !== tagToDelete);
-      setLocalTags(newTags);
-      updatedTags = newTags;
-    }
-    if (isEditMode) {
-      const updatedEditedTags = editedTags.filter((t) => t !== tagToDelete);
-      setEditedTags(updatedEditedTags);
-      updatedTags = updatedEditedTags;
-    }
-
-    setSelectedTags((prevSelectedTags) => prevSelectedTags.filter((t) => t !== tagToDelete));
-
-    setValue(
-      'tags',
-      selectedTags.filter((t) => t !== tagToDelete).map((tag) => ({ tag })),
-      { shouldDirty: true },
-    );
-  };
-
-  const handleTagClick = (tag: string) => {
-    setSelectedTags((prevSelectedTags) => {
-      const updatedSelectedTags = prevSelectedTags.includes(tag)
-        ? prevSelectedTags.filter((t) => t !== tag)
-        : [...prevSelectedTags, tag];
-      return updatedSelectedTags;
-    });
-  };
-
-  useEffect(() => {
-    if (isEditMode) {
-      setValue(
-        'tags',
-        selectedTags.map((tag) => ({ tag })),
-        { shouldDirty: true },
-      );
-    }
-  }, [isAddingProduct, isEditMode, selectedTags, setValue]);
+  const tags = useWatch({ control, name: 'tags' });
+  const selected = [...new Set((tags ?? []).map((t) => t.tag).filter(Boolean))];
 
   return (
-    <div className='grid items-center gap-2'>
-      {isAddingProduct && !showAddTagField && !isEditMode && (
-        <Button size='lg' onClick={() => setShowAddTagField(true)}>
+    <div className='grid min-w-0 grid-cols-1 gap-2'>
+      {editMode && (isAddingProduct || isEditMode) ? (
+        <TagEditor
+          key={isAddingProduct ? 'add' : 'edit'}
+          adding={isAddingProduct}
+          selected={selected}
+        />
+      ) : (
+        <>
+          <Text variant='uppercase'>list of tags</Text>
+          <ChipRow>
+            {selected.map((tag) => (
+              <Chip
+                key={tag}
+                className='max-w-full whitespace-normal normal-case [overflow-wrap:anywhere]'
+              >
+                {tag}
+              </Chip>
+            ))}
+          </ChipRow>
+        </>
+      )}
+      {errors.tags && <Text variant='error'>{errors.tags.message}</Text>}
+    </div>
+  );
+}
+
+function TagEditor({ adding, selected }: { adding: boolean; selected: string[] }) {
+  const { setValue } = useFormContext<ProductFormData>();
+  const { dictionary } = useDictionary();
+  const [draft, setDraft] = useState('');
+  const [showInput, setShowInput] = useState(!adding);
+  // Preserve the order of toggled options. Only the form decides which tags are active.
+  const [options, setOptions] = useState<string[]>([]);
+  const displayed = [...new Set([...options, ...selected])];
+  const suggestions = [
+    ...new Set(
+      (dictionary?.tags ?? [])
+        .filter((t) => !t.archived)
+        .map((t) => (t.name || t.code || '').trim())
+        .filter((name) => name && !displayed.includes(name)),
+    ),
+  ];
+  const save = (values: string[]) =>
+    setValue(
+      'tags',
+      values.map((tag) => ({ tag })),
+      { shouldDirty: true, shouldValidate: true },
+    );
+  const add = () => {
+    const name = draft.trim();
+    if (!name || displayed.includes(name)) return;
+    save([...selected, name]);
+    setDraft('');
+  };
+
+  return (
+    <>
+      {showInput ? (
+        <div className='flex min-w-0 items-stretch gap-1'>
+          <Input
+            name='product.tags'
+            aria-label='new tag'
+            value={draft}
+            placeholder='new tag'
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              add();
+            }}
+          />
+          <Button
+            type='button'
+            size='sm'
+            variant='main'
+            className='h-auto shrink-0'
+            disabled={!draft.trim() || displayed.includes(draft.trim())}
+            onClick={add}
+          >
+            add
+          </Button>
+        </div>
+      ) : (
+        <Button type='button' size='sm' onClick={() => setShowInput(true)}>
           add new tag
         </Button>
       )}
-      {(isEditMode || (showAddTagField && isAddingProduct)) && (
-        <div className='flex items-center border-b border-borderColor w-full'>
-          <div className='flex-1'>
-            <Input
-              name='product.tags'
-              value={tag}
-              placeholder='upload new tag'
-              label='tags'
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTag(e.target.value)}
-              className='w-full border-none leading-4 bg-transparent'
-            />
-          </div>
-          <Button
-            size='lg'
-            variant='main'
-            type='button'
-            onClick={(e: React.MouseEvent) => handleAddTag(e)}
-            className='flex-shrink-0  ml-2'
-          >
-            save
-          </Button>
-        </div>
+      {displayed.length > 0 && (
+        <ChipRow>
+          {displayed.map((tag) => {
+            const active = selected.includes(tag);
+            const without = () => selected.filter((value) => value !== tag);
+            return (
+              <Chip
+                key={tag}
+                selected={active}
+                pressed={active}
+                className='items-stretch normal-case'
+                onClick={() => {
+                  setOptions(displayed);
+                  save(
+                    active ? without() : displayed.filter((t) => t === tag || selected.includes(t)),
+                  );
+                }}
+                onRemove={() => {
+                  setOptions(options.filter((t) => t !== tag));
+                  if (active) save(without());
+                }}
+              >
+                {tag}
+              </Chip>
+            );
+          })}
+        </ChipRow>
       )}
-      {editMode && dictTagOptions.length > 0 && (
-        <div className='flex flex-col gap-1'>
+      {suggestions.length > 0 && (
+        <div className='grid min-w-0 grid-cols-1 gap-1'>
           <Text variant='inactive' size='small'>
             dictionary tags
           </Text>
-          <div className='flex flex-wrap gap-1'>
-            {dictTagOptions.map((name) => (
-              <Button
+          <ChipRow>
+            {suggestions.map((name) => (
+              <Chip
                 key={name}
-                type='button'
-                size='sm'
-                variant='secondary'
-                className='lowercase'
-                onClick={() => addTagValue(name)}
+                dashed
+                className='max-w-full whitespace-normal normal-case [overflow-wrap:anywhere]'
+                onClick={() => save([...selected, name])}
               >
                 + {name}
-              </Button>
+              </Chip>
             ))}
-          </div>
+          </ChipRow>
         </div>
       )}
-      {!isEditMode && !isAddingProduct && <Text variant='uppercase'>list of tags</Text>}
-      <div className='grid grid-cols-2 lg:grid-cols-4 gap-1'>
-        {displayedTags.map((tag, index) => (
-          <div
-            key={index}
-            className={cn(
-              'flex justify-center items-center gap-2 p-2 border border-textColor group',
-              {
-                'border-2': selectedTags.includes(tag || ''),
-                'hover:cursor-pointer': isEditMode || isAddingProduct,
-              },
-            )}
-            onClick={() => (isEditMode || isAddingProduct) && handleTagClick(tag || '')}
-          >
-            <Text>{tag}</Text>
-            {(isEditMode || isAddingProduct) && (
-              <Close
-                size='sm'
-                aria-label={`remove tag ${tag || ''}`}
-                className='lg:hidden lg:group-hover:block'
-                onClick={(e: React.MouseEvent) => {
-                  handleDeleteTag(tag || '', e);
-                }}
-              />
-            )}
-          </div>
-        ))}
-      </div>
-      {errors.tags && <Text variant='error'>{errors.tags.message}</Text>}
-    </div>
+    </>
   );
 }

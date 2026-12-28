@@ -969,7 +969,6 @@ export function SidesSection({
          нет»), а такое утверждение стоит ровно столько, сколько стоит объявленная коробка. */
       id='design-render-sides'
       title='sides'
-      question='· what went in, what came back'
       /* ВОЗДУХ ПОД ШАПКОЙ (п. 46): «сделай чуть больше отступ контента от хедера». 20px — тот же
          шов шапка → содержимое, что у FABRIC RENDER над этим блоком (`GROUP_SEAM`, mt-5); `!`,
          потому что у `SectionHeader` свой `mb-2.5` в той же строке классов, без слияния. */
@@ -989,14 +988,10 @@ export function SidesSection({
               className='text-labelColor hover:text-textColor'
               onClick={() => onGoToKind('flat')}
             >
-              the flat bench ›
+              flats ›
             </Button>
           ) : (
-            <InertDoor
-              label='the flat bench ›'
-              reason='the flat bench is on the FLAT step of the rail above'
-              variant='underline'
-            />
+            <InertDoor label='flats ›' reason='open Flat in Studio' variant='underline' />
           )}
         </span>
       }
@@ -1394,9 +1389,6 @@ export function RendersByViewGroup({
       >
         input · renders by view
       </GroupLabel>
-      <Text size='micro' variant='label' component='p' className='mb-1.5 normal-case'>
-        fabric render slots, one per side
-      </Text>
       <Strip data-threed-strip=''>
         {sides.map((side) => {
           const label = viewLabel(side.view);

@@ -20,6 +20,15 @@ export const STATUS_LABEL: Record<TaskStatus, string> = {
   TASK_STATUS_DONE: 'done',
 };
 
+export const STATUS_TONE: Record<TaskStatus, 'ok' | 'attention' | 'mut'> = {
+  TASK_STATUS_UNKNOWN: 'mut',
+  TASK_STATUS_BACKLOG: 'mut',
+  TASK_STATUS_TODO: 'mut',
+  TASK_STATUS_IN_PROGRESS: 'attention',
+  TASK_STATUS_REVIEW: 'attention',
+  TASK_STATUS_DONE: 'ok',
+};
+
 export const PRIORITIES: TaskPriority[] = [
   'TASK_PRIORITY_LOW',
   'TASK_PRIORITY_MEDIUM',

@@ -2404,7 +2404,7 @@ function AssemblyTray({
           <Chip
             dashed
             onClick={() => setConsumedOpen((v) => !v)}
-            title='pieces that have already gone into units: they cannot be taken again — a piece row is consumed by exactly one join'
+            title='Each piece can belong to one join. These pieces are already used.'
           >
             already in units · {eaten.length}
           </Chip>
@@ -2775,6 +2775,7 @@ function ClearOperationMediaButton({
         clear the step photos
       </Chip>
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={confirming}
         onOpenChange={setConfirming}
         onConfirm={clear}
@@ -2882,27 +2883,25 @@ function ClearAssemblyButton({
       <Chip
         dashed
         onClick={() => setConfirming(true)}
-        title='clear the unit markup across the whole card: unit inputs go back to pieces by their contents'
+        title='clear units and restore piece inputs across the card'
       >
-        clear the unit markup{inForm > 0 ? ` · ${inForm}` : ''}
+        clear unit markup{inForm > 0 ? ` · ${inForm}` : ''}
       </Chip>
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={confirming}
         onOpenChange={setConfirming}
         onConfirm={clear}
-        title='clear the unit markup?'
+        title='clear unit markup?'
         confirmLabel='clear'
         // Тот же щит, что у соседа выше: правило «после портала фокус возвращается экрану» едет
         // с модалкой, а no-op вне фулскрина обеспечивает сам возврат.
         onCloseAutoFocus={restoreScreenFocus}
       >
         <Text size='micro'>
-          {inForm > 0
-            ? `units on the card: ${inForm}.`
-            : 'there are no units in the form any more, but the saved card is marked up — clearing confirms that to the server.'}{' '}
-          unit inputs go back to pieces by their contents, and the output keys are cleared. the
-          CONSTRUCTION sign-off becomes “changed after the sign-off” — that is the truth, not a
-          defect: the content really did change.
+          {inForm > 0 ? `units on the card: ${inForm}.` : 'This clears units from the saved card.'}{' '}
+          Unit inputs revert to pieces. Output keys clear and construction approval is marked as
+          changed.
         </Text>
       </ConfirmationModal>
     </>
@@ -2932,10 +2931,15 @@ function StepNumberDrift() {
   return (
     <CalloutBox tone='error'>
       <Text size='micro'>
-        the step numbers will move on save:{' '}
-        <b>{moves.map((m) => `${m.from}→${m.to}`).join(', ')}</b>. defect references move with the
-        steps automatically, but the numbers already printed in issued tech packs do not.
+        On save, steps and defect links update. Printed packs keep old numbers.
+        {moves.length <= 3 && <b> {moves.map((m) => `${m.from}→${m.to}`).join(', ')}</b>}
       </Text>
+      {moves.length > 3 && (
+        <details>
+          <summary className='text-micro uppercase'>{moves.length} step changes</summary>
+          <Text size='micro'>{moves.map((m) => `${m.from}→${m.to}`).join(', ')}</Text>
+        </details>
+      )}
     </CalloutBox>
   );
 }
@@ -3130,7 +3134,7 @@ function StitchLengthMirror({
         name={`op-${index}-stitch-length`}
         inputMode='decimal'
         placeholder={placeholder}
-        title='the same setting as stitches / cm — typing here writes the density'
+        title='updates stitch density'
         value={draft ?? derived}
         onChange={(e: ReactChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
         onBlur={() => setDraft(null)}
@@ -5880,6 +5884,7 @@ function OperationEditor({
               type='button'
               variant='underline'
               size='xs'
+              disabled={frozen}
               onClick={onMarkReviewed}
               data-editor-draft={index}
             >
@@ -5891,6 +5896,7 @@ function OperationEditor({
               type='button'
               variant='underline'
               size='xs'
+              disabled={frozen}
               onClick={onReviewAccepted}
               data-editor-review={index}
             >
@@ -6299,6 +6305,11 @@ function OperationEditor({
                 <Text size='micro' className='line-clamp-3 font-bold break-words uppercase'>
                   {material.name?.trim() || 'unnamed'}
                 </Text>
+                {lineKey && lineKey === applied.thread && (
+                  <Text size='micro' variant='label' component='span' data-suggested='thread'>
+                    suggested
+                  </Text>
+                )}
               </Tile>
               <OperationMaterialStepQty qty={stepQty} />
               <Close
@@ -11708,7 +11719,7 @@ export function OperationsField({
   // ДЕВЯТАЯ ТОЧКА СБРОСА (ревью Ф4) — ГРАНИЦА ВИЗИТА ФУЛСКРИНА, обе стороны. Восемь точек стерегут
   // массив и правки внутри фулскрина, но ⌘Z и чипы живут ТОЛЬКО в нём, а история — здесь, и она
   // переживала закрытие оверлея. Снаружи же шаг правится мимо всех восьми: редактор списка не имеет
-  // focusin-сброса, «make it a unit» и «clear the unit markup» пишут в форму напрямую. Сценарий
+  // focusin-сброса, «make it a unit» и «clear unit markup» пишут в форму напрямую. Сценарий
   // «create в фулскрине → закрыл → дописал заметку в списке → открыл → ⌘Z» сносил шаг ВМЕСТЕ с
   // заметкой — ровно то, от чего точка 6 стережёт добор детали. Отмена обещает «ой» сразу после
   // жеста; жест из прошлого визита — уже не «сразу».
@@ -11910,7 +11921,6 @@ export function OperationsField({
     <div className='space-y-stack' data-history-owner='construction' onKeyDown={routeHistoryKey}>
       <SectionHeader
         title='operations'
-        question='assembly order'
         action={
           <>
             <OperationsHeaderWarnings
@@ -11955,11 +11965,11 @@ export function OperationsField({
       <div ref={trayRef} className={cn(fields.length === 0 && 'hidden')}>
         <Toolbar sticky>
           <Text size='micro' variant='label' component='span' className='uppercase'>
-            pieces:
+            pieces
           </Text>
           {pieces.length === 0 ? (
             <Text size='micro' variant='label' component='span'>
-              no pieces yet
+              none
             </Text>
           ) : (
             <AssemblyTray
@@ -12066,7 +12076,7 @@ export function OperationsField({
               не стоит, и трогать их ритм не за что. */}
           <GroupLabel
             flush
-            className='mb-stack'
+            className='mb-stack flex-wrap'
             lead={
               <ChipRow>
                 <SequenceViewSwitch mode={effectiveMode} onMode={pickMode} />
@@ -12080,33 +12090,33 @@ export function OperationsField({
                   onClick={() => setFullscreen(true)}
                   title='open the assembly on a full-screen canvas'
                 >
-                  fullscreen ⤢
+                  fullscreen
                 </Chip>
                 {/* ПЕЧАТЬ — СОХРАНЁННОЙ карточки, в новой вкладке: лист берёт GetTechCard, а не
                     черновик формы, поэтому у несохранённой карточки кнопки нет — печатать было бы
                     нечего, и кнопка, печатающая «не то, что на экране», хуже отсутствующей. */}
                 {techCardId ? (
-                  <Chip nonForm quiet onClick={() => setWalk(true)} data-seam-walk-door=''>
-                    seams
-                  </Chip>
-                ) : null}
-                {techCardId ? (
-                  <Chip
-                    nonForm
-                    quiet
-                    onClick={() =>
-                      window.open(
-                        workspacePath(
-                          ROUTES.techCardAssemblyPrint.replace(':id', String(techCardId)),
-                        ),
-                        '_blank',
-                        'noopener',
-                      )
-                    }
-                    title='print the SAVED assembly order on one sheet (opens in a new tab)'
-                  >
-                    print ⎙
-                  </Chip>
+                  <span className='inline-flex items-center gap-1'>
+                    <Chip nonForm quiet onClick={() => setWalk(true)} data-seam-walk-door=''>
+                      seams
+                    </Chip>
+                    <Chip
+                      nonForm
+                      quiet
+                      onClick={() =>
+                        window.open(
+                          workspacePath(
+                            ROUTES.techCardAssemblyPrint.replace(':id', String(techCardId)),
+                          ),
+                          '_blank',
+                          'noopener',
+                        )
+                      }
+                      title='print saved steps in a new tab'
+                    >
+                      print
+                    </Chip>
+                  </span>
                 ) : null}
               </ChipRow>
             }
@@ -12122,7 +12132,8 @@ export function OperationsField({
             <div
               className={cn(
                 'w-full',
-                effectiveMode === 'list' && 'lg:sticky lg:top-36 lg:w-[min(44%,32.5rem)] lg:shrink-0',
+                effectiveMode === 'list' &&
+                  'lg:sticky lg:top-36 lg:w-[min(44%,32.5rem)] lg:shrink-0',
               )}
             >
               {effectiveMode === 'schematic' ? (
@@ -12162,7 +12173,8 @@ export function OperationsField({
                     standaloneSteps={grouping.standaloneSteps}
                     selectedIndex={selectedIndex}
                     onSelect={(index) => {
-                      if (window.matchMedia('(max-width: 63.999rem)').matches) pickStepInline(index);
+                      if (window.matchMedia('(max-width: 63.999rem)').matches)
+                        pickStepInline(index);
                       else setSelected(index);
                     }}
                     errorIndices={errorIndices}
@@ -12420,6 +12432,7 @@ export function OperationsField({
       )}
 
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={removeWarning != null && !editorFrozen}
         onOpenChange={(open) => {
           if (!open) setRemoveWarning(null);
@@ -12511,6 +12524,7 @@ export function OperationsField({
       />
 
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={pendingMoveChoice != null && !editorFrozen}
         onOpenChange={(open) => {
           if (!open) setPendingMoveChoice(null);

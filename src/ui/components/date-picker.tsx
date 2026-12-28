@@ -1,6 +1,7 @@
 import * as Popover from '@radix-ui/react-popover';
 import { format, isValid, parseISO } from 'date-fns';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { FIELD_FRAME, FIELD_HEIGHT } from './input';
 import { DayPicker, type DateRange } from 'react-day-picker';
 import 'react-day-picker/style.css';
 import { cn } from 'lib/utility';
@@ -21,12 +22,11 @@ interface DatePickerProps {
   compact?: boolean;
   /** Distinguish several date fields that share the same empty text. */
   label?: string;
-  /** Select-sized 26px field for dense filter rows. */
+  /** Select-sized field for dense filter rows. */
   boxed?: boolean;
 }
 
-const BOXED_TRIGGER =
-  'h-[26px] border border-borderColor px-[7px] py-[3px] uppercase transition-colors focus:border-textColor focus:outline-none focus:ring-0';
+const BOXED_TRIGGER = cn(FIELD_FRAME, FIELD_HEIGHT, 'ui-menu-row uppercase');
 
 const rangeDate = (value?: string): Date | undefined => {
   if (!value) return undefined;
@@ -80,7 +80,7 @@ export function DatePicker({
             boxed
               ? BOXED_TRIGGER
               : compact
-                ? 'border-b-0 bg-transparent py-0 text-control uppercase leading-none tracking-label focus:outline-none'
+                ? 'min-h-8 border-b-0 bg-transparent py-0 text-control uppercase leading-none tracking-label focus:outline-none'
                 : 'border-b border-borderColor py-1 focus:outline-none',
           )}
         >
@@ -144,6 +144,7 @@ export function DateRangePicker({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const fromDate = rangeDate(from);
   const toDate = rangeDate(to);
   const label = rangeLabel(fromDate, toDate);
@@ -151,37 +152,39 @@ export function DateRangePicker({
 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger asChild>
-        <Button
-          variant='surface'
-          aria-label={placeholder}
-          className={cn(
-            'flex w-full items-center justify-between gap-2 bg-bgColor text-left text-textBaseSize',
-            BOXED_TRIGGER,
-            className,
-          )}
-        >
-          <span className={cn('min-w-0 truncate whitespace-nowrap', !label && 'text-labelColor')}>
-            {label || placeholder}
-          </span>
-          {hasValue ? (
-            <Close
-              asChild
-              size='sm'
-              tabIndex={-1}
-              aria-label='clear dates'
-              onClick={(event) => {
-                event.stopPropagation();
-                onChange('', '');
-              }}
-            />
-          ) : (
-            <span aria-hidden className='shrink-0 rotate-180 text-textColor'>
-              <Arrow />
+      <div className={cn('flex min-w-0 w-full items-center gap-1', className)}>
+        <Popover.Trigger asChild>
+          <Button
+            ref={trigger}
+            type='button'
+            variant='surface'
+            aria-label={placeholder}
+            className={cn(
+              BOXED_TRIGGER,
+              'flex flex-1 items-center justify-between gap-2 text-left',
+            )}
+          >
+            <span className={cn('min-w-0 truncate whitespace-nowrap', !label && 'text-labelColor')}>
+              {label || placeholder}
             </span>
-          )}
-        </Button>
-      </Popover.Trigger>
+            {!hasValue && (
+              <span aria-hidden className='shrink-0 rotate-180 text-textColor'>
+                <Arrow />
+              </span>
+            )}
+          </Button>
+        </Popover.Trigger>
+        {hasValue && (
+          <Close
+            aria-label='clear dates'
+            className='border border-borderColor bg-bgColor'
+            onClick={() => {
+              onChange('', '');
+              trigger.current?.focus({ preventScroll: true });
+            }}
+          />
+        )}
+      </div>
       <PopoverContent
         noTail
         sideOffset={4}

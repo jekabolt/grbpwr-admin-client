@@ -165,7 +165,7 @@ function isFilled(key: MetaField, v: unknown): boolean {
  * (`FormLabel`), которым этот файл не владеет.
  */
 const GRID =
-  'grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-6 [&_label]:flex [&_label]:min-h-5 [&_label]:items-center';
+  'grid grid-cols-1 gap-2 sm:grid-cols-6 [&_label]:flex [&_label]:min-h-5 [&_label]:items-center';
 const W3 = 'min-w-0 sm:col-span-3';
 const W2 = 'min-w-0 sm:col-span-2';
 
@@ -261,7 +261,7 @@ function StyleNumberCell({
                   <Input
                     {...field}
                     value={value}
-                    placeholder={isIdea ? 'optional — set before PROTO' : 'SS26-000'}
+                    placeholder={isIdea ? 'required for proto' : 'SS26-000'}
                     aria-label='style number'
                     onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                       field.onChange(e);
@@ -315,8 +315,7 @@ function StyleNumberCell({
             )}
             {isIdea && (
               <Text variant='inactive' size='micro'>
-                optional while this is an idea — a real style number is required before the card can
-                advance to PROTO
+                A style number is required for proto.
               </Text>
             )}
             {/* server field-tagged errors (BadRequest.FieldViolation on style_number) land here */}
@@ -474,7 +473,7 @@ function NoteField({ context, canEdit }: { context: string; canEdit: boolean }) 
         value={value}
         rows={3}
         maxLength={NOTE_MAX}
-        placeholder='anything the team should know about this style'
+        placeholder='note for the team'
         className='pb-7'
         onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => field.onChange(e.target.value)}
         onBlur={field.onBlur}
@@ -506,9 +505,6 @@ function productThumb(product?: common_Colorway): string {
 }
 
 const ARCHIVED = 'COLORWAY_LIFECYCLE_STATUS_ARCHIVED';
-
-const PRODUCT_NOTE =
-  'every colourway of this style is a product · this list is read-only. Add, remove or archive colourways from the colourways tab.';
 
 /**
  * LINKED PRODUCTS — large READ-ONLY tiles: a colourway is a product, and it is not made here.
@@ -547,9 +543,6 @@ function LinkedProducts({
   }
   return (
     <div className='min-w-0'>
-      <Text size='micro' variant='label' className='mb-2'>
-        {PRODUCT_NOTE}
-      </Text>
       <Tiles min={148} className='cw-grid'>
         {colorways.map((c) => {
           const id = c.colorwayId ?? 0;
@@ -569,7 +562,7 @@ function LinkedProducts({
             >
               <Tile
                 title={`${name} · #${id}${archived ? ' · archived' : ''}`}
-                name={name}
+                name={<span className='normal-case'>{name}</span>}
                 /* The id line is dropped while the product has not resolved: `name` is then
                    already `#id`, and a second `#id` under it reads as a broken tile. */
                 sub={product ? `#${id}` : undefined}
@@ -761,13 +754,12 @@ export function CardDetails({
     return (
       <Section
         title='new card'
-        question='— what are we making'
         action={
           <Button
             type='button'
             variant='underline'
             size='xs'
-            className='whitespace-nowrap text-labelColor hover:text-textColor'
+            className='min-h-8! whitespace-nowrap text-labelColor hover:text-textColor'
             onClick={() => onQuizDone?.()}
           >
             show fields
@@ -791,7 +783,7 @@ export function CardDetails({
       <Section title='card details' id='card-details' className={detailsClass}>
         <div className={GRID}>
           <div className={W3}>
-            <InputField name='name' label='name *' placeholder='item name' />
+            <InputField name='name' labelOutside label='name *' placeholder='item name' />
           </div>
           <div className={W3}>
             <StyleNumberCell
@@ -862,7 +854,6 @@ export function CardDetails({
   return (
     <Section
       title='card details'
-      question='— who and what this card is'
       action={<HeaderCount n={filled} noun='field' total={counted.length} />}
       id='card-details'
       className={detailsClass}
@@ -874,7 +865,7 @@ export function CardDetails({
         </GroupLabel>
         <div className={GRID}>
           <div className={W3}>
-            <InputField name='name' label='name *' placeholder='what this style is called' />
+            <InputField name='name' labelOutside label='name *' placeholder='style name' />
           </div>
           <div className={W3}>
             <StyleNumberCell
@@ -1009,8 +1000,7 @@ export function CardDetails({
               />
               {auxSubtype === 'TECH_CARD_AUX_SUBTYPE_UNKNOWN' && (
                 <Text size='micro' variant='label'>
-                  unclassified — the assembly bill and the labels/packaging pickers file this card
-                  under «unknown» until a type is set
+                  Choose a type to classify this item in assembly and packaging.
                 </Text>
               )}
             </div>
@@ -1021,7 +1011,7 @@ export function CardDetails({
       {/* ── BASE MODEL & SAMPLE SIZE — 3+3 ───────────────────────────────────────────────── */}
       <div className='min-w-0' data-card-group='base'>
         <GroupLabel flush className={GROUP_GAP}>
-          base model &amp; sample size
+          sample
         </GroupLabel>
         <div className='[&_label]:flex [&_label]:min-h-5 [&_label]:items-center'>
           <BaseModelFields />
@@ -1056,7 +1046,6 @@ export function CardDetails({
                 /* two organs on one line: the count, then the one door out — `Button` is a block,
                    so without the row the door would drop under the pill */
                 <div className='flex flex-wrap items-center gap-1.5'>
-                  <HeaderCount n={colorwayIds(ways).length} noun='colourway' />
                   {techCardId ? (
                     <Button
                       type='button'
@@ -1065,7 +1054,7 @@ export function CardDetails({
                       className='text-labelColor hover:text-textColor whitespace-nowrap'
                       onClick={onGoColourways}
                     >
-                      go to colourways ›
+                      colourways ({colorwayIds(ways).length}) ›
                     </Button>
                   ) : null}
                 </div>

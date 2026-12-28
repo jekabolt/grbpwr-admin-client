@@ -108,7 +108,7 @@ function RowView({
       aria-selected={active}
       role='option'
       className={cn(
-        'flex min-h-11 w-full items-start gap-2.5 border-b border-hairline px-4 py-2 text-left last:border-b-0 sm:min-h-0 sm:px-2.5',
+        'ui-menu-row flex min-h-11 w-full items-start gap-2.5 border-b border-hairline px-4 py-2 text-left last:border-b-0 sm:min-h-0 sm:px-2.5',
         'border-l-2',
         active ? 'border-l-textColor bg-pageBg' : 'border-l-transparent bg-bgColor',
       )}

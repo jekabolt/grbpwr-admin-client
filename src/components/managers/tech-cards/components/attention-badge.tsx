@@ -86,14 +86,14 @@ export function AttentionBadge() {
   if (belowMinCount > 0)
     alerts.push({
       key: 'belowMin',
-      label: 'materials below min',
+      label: 'low stock',
       count: belowMinCount,
       to: `${ROUTES.materials}?tab=stock&belowMin=1`,
     });
   if (staleRuns > 0)
     alerts.push({
       key: 'runs',
-      label: `runs stale ${staleDays}d+`,
+      label: `stale runs · ${staleDays}d+`,
       count: staleRuns,
       // ?stale=<days> — the runs list runs the same server-side stale_days query, so the link
       // shows exactly the counted runs instead of the full unfiltered list.
@@ -115,15 +115,22 @@ export function AttentionBadge() {
     <GenericPopover
       title='needs attention'
       className='w-67.5'
-      triggerProps={{ 'aria-label': `${total} things need attention` }}
-      openElement={<Chip tone='error'>⚠ {total}</Chip>}
+      triggerProps={{
+        'aria-label': `${total} things need attention`,
+        className: 'flex items-stretch',
+      }}
+      openElement={
+        <Chip tone='error' className='ui-menu-row w-full justify-center'>
+          ⚠ {total}
+        </Chip>
+      }
     >
       {alerts.map((a) => (
         // The link is the list item: it carries the rule between alerts, none under the last.
         <Link
           key={a.key}
           to={a.to}
-          className='block border-b border-hairline last:border-b-0 hover:text-textColor'
+          className='ui-hit flex min-h-8 flex-col justify-center border-b border-hairline last:border-b-0 hover:bg-pageBg focus-visible:bg-pageBg'
         >
           <Row className='border-b-0' label={a.label} value={a.count} />
         </Link>

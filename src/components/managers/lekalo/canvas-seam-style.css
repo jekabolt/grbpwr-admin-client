@@ -61,15 +61,13 @@
   stroke-linejoin: round;
 }
 
-[data-lekalo-seam-focus] [data-cad-piece-dimmed] > :not([data-cad-zero-connect-material]),
-[data-lekalo-walk-active] [data-cad-piece-dimmed] {
-  opacity: 0.36;
+[data-cad-piece-dimmed] {
+  opacity: 0.22;
 }
 
-[data-lekalo-allowance-focus] [data-cad-piece-dimmed],
-[data-lekalo-length-focus] [data-cad-piece-dimmed],
-[data-lekalo-grade-inspection] [data-cad-piece-dimmed] {
-  opacity: 0.22;
+[data-lekalo-seam-focus]:not([data-lekalo-length-focus]) [data-cad-piece-dimmed],
+[data-lekalo-walk-active] [data-cad-piece-dimmed] {
+  opacity: 0.36;
 }
 
 :is([data-lekalo-length-focus], [data-lekalo-grade-inspection])
@@ -100,8 +98,8 @@
   z-index: 20;
   order: 2;
   flex: none;
-  max-height: 55%;
-  margin: 0 auto 48px;
+  max-height: 48%;
+  margin: 0 auto var(--cad-dock, 3rem);
 }
 
 [data-lekalo-seam-actions-open] > [data-canvas-seam-actions]:not([data-seam-walk-panel]) {
@@ -122,6 +120,9 @@
   order: 2;
   flex: none;
   max-width: none;
+  max-height: 48%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0 auto var(--cad-dock, 3rem);
 }
 
@@ -245,4 +246,197 @@
 [data-lekalo-connection-active]
   > :is([data-cad-zero-connect-canvas-v1], [data-canvas-seam-actions]) {
   margin-bottom: 0;
+}
+
+/* Docked drawing tools share one density, independent of the width of the split pane. */
+.cad-bottom-panel {
+  --panel-field: calc(var(--spacing) * 8);
+  --panel-action: var(--panel-field);
+}
+
+@media (pointer: coarse) {
+  .cad-bottom-panel {
+    --panel-field: calc(var(--spacing) * 11);
+  }
+}
+
+@media (width < 48rem), (height < 30rem) {
+  .cad-bottom-panel {
+    --panel-field: calc(var(--spacing) * 9);
+    --panel-action: var(--menu-row);
+  }
+}
+
+.cad-bottom-panel :where(button:not([role='checkbox'], [role='switch'], .seam-walk-tick), summary) {
+  min-height: var(--panel-action);
+  min-width: var(--panel-action);
+}
+
+.cad-bottom-panel
+  :where(
+    input:not([type='checkbox'], [type='radio'], [type='range']),
+    select:not([multiple]),
+    [role='combobox']
+  ) {
+  min-height: var(--panel-field);
+}
+
+.cad-bottom-panel select:not([multiple]) {
+  height: var(--panel-field);
+}
+
+.cad-panel-actions > button {
+  flex: 1 1 0;
+  min-width: min(5rem, 100%);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.cad-bottom-panel .cad-panel-close {
+  width: var(--panel-action);
+  height: var(--panel-action);
+  padding: 0;
+}
+
+.cad-panel-header {
+  --panel-inset: calc(var(--spacing) * 2);
+  min-height: calc(var(--panel-action) + var(--spacing) + 1px);
+  padding-inline: var(--panel-inset) calc(var(--panel-inset) + var(--panel-action) + var(--spacing));
+}
+
+@media (width >= 48rem) {
+  .cad-panel-header {
+    --panel-inset: calc(var(--spacing) * 3);
+  }
+}
+
+/* Keep Close on the title row even when the panel tools wrap below it. */
+.cad-panel-header .cad-panel-close {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: var(--panel-inset);
+}
+
+.cad-bottom-panel :where(header, footer) button {
+  overflow-wrap: anywhere;
+}
+
+/* One scroll area when a small panel cannot fit a fixed header, body and footer. */
+.cad-resizable-panel {
+  container-type: size;
+}
+
+/* Same grab line on each axis. The touch target extends into the title or the
+   middle third of a vertical split so it cannot cover the corner controls. */
+[data-cad-resize] {
+  --grip-length: 2rem;
+  --grip-weight: 2px;
+  touch-action: none;
+  user-select: none;
+  translate: none;
+  cursor: row-resize;
+}
+
+[data-cad-resize]::after {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  width: var(--grip-length);
+  height: var(--grip-weight);
+  background: var(--color-labelColor);
+  pointer-events: none;
+}
+
+[data-cad-resize='vertical'] {
+  cursor: col-resize;
+  background: var(--color-borderColor);
+}
+
+[data-cad-resize='vertical']::after {
+  width: var(--grip-weight);
+  height: var(--grip-length);
+}
+
+[data-cad-resize='vertical']::before {
+  content: '';
+  position: absolute;
+  inset: 0 -8px;
+}
+
+@media (pointer: coarse) {
+  [data-cad-resize='vertical']::before {
+    inset: 33.333% -22px;
+  }
+}
+
+[data-cad-resize]:is(:hover, :focus-visible, :active, [data-collapse-pending])::after {
+  background: var(--color-textColor);
+}
+
+[data-cad-resize]:is(:focus-visible, :active) {
+  --grip-weight: 3px;
+  outline: none;
+}
+
+[data-cad-resize][data-collapse-pending] {
+  --grip-length: 4rem;
+  --grip-weight: 4px;
+}
+
+/* Short seam details need only the space used by their readings and actions. */
+.cad-resizable-panel[data-compact-detail] {
+  max-height: calc(14.5rem + var(--editor-bottom, 0px));
+}
+
+/* A second column needs its own scroll area. Short sheets use the back action instead. */
+@container sewing (min-width: 40rem) and (min-height: 14rem) {
+  .cad-seam-sidebar {
+    display: block;
+  }
+}
+
+@media (width < 48rem) {
+  .cad-resizable-panel[data-compact-detail] {
+    container-type: inline-size;
+    height: auto !important;
+    max-height: 42%;
+  }
+
+  .cad-resizable-panel[data-compact-detail] :is(.cad-panel-columns, .cad-panel-body) {
+    flex: none;
+    overflow-y: visible;
+  }
+
+  .cad-resizable-panel[data-compact-detail] .cad-panel-body {
+    width: 100%;
+  }
+}
+
+@container (height < 14rem) {
+  .cad-resizable-panel > form,
+  .cad-resizable-panel > .cad-panel-columns,
+  .cad-resizable-panel .cad-panel-body {
+    flex: none;
+    overflow-y: visible;
+  }
+
+  .cad-resizable-panel > .cad-panel-columns .cad-panel-body {
+    flex: 1;
+  }
+}
+
+/* Leave room for both inputs above the fixed facing actions on short phones. */
+.cad-tool-form:has([data-facing-lengths]) {
+  max-height: min(56%, 19rem);
+}
+
+@media (height < 30rem) {
+  .cad-tool-form > form {
+    flex: none;
+  }
+
+  .cad-tool-form > form > .overflow-y-auto {
+    overflow-y: visible;
+  }
 }

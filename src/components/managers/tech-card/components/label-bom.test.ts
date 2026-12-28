@@ -11,6 +11,7 @@ import {
   pickLabelMaterial,
   removeLabelUndoable,
   removeLabelWithLine,
+  removePackagingItemUndoable,
   removePackagingItemWithLine,
   takeLabelMaterialOff,
   undoLabelRemoval,
@@ -319,8 +320,8 @@ describe('packaging BOM lines', () => {
     section: PACKAGING,
   });
   const row = (key: string, bomLineKey: string) => ({ key, bomLineKey, bomItemId: 0 });
-  const form = (bomItems: unknown[], packagingItems: unknown[]) =>
-    formHarness({ bomItems, packagingItems, garmentLabels: [] } as never);
+  const form = (bomItems: unknown[], packagingItems: unknown[], operations: unknown[] = []) =>
+    formHarness({ bomItems, packagingItems, operations, garmentLabels: [] } as never);
 
   it('a new pick mints a packaging line', () => {
     const h = form([], []);
@@ -373,6 +374,57 @@ describe('packaging BOM lines', () => {
     expect(h.state.packagingItems).toEqual([row('dust_bag', 'L1')]);
     removePackagingItemWithLine(h.getValues, h.setValue, 'dust_bag', 0);
     expect(h.state.bomItems).toEqual([]);
+  });
+
+  it('undo restores the removed line and its operation references, keeping later edits', () => {
+    const paper = { ...row('tissue', 'L1'), materialId: 7 };
+    const h = form(
+      [line('L1', 7, 'Paper'), line('L2', 8, 'Bag')],
+      [paper, row('tissue', 'L2')],
+      [
+        { historyKey: 'kept', bomLineKeys: ['L1'] },
+        { historyKey: 'gone', bomLineKeys: ['L1'] },
+      ],
+    );
+    const undo = removePackagingItemUndoable(h.getValues, h.setValue, 0);
+    expect(h.state.operations?.[0].bomLineKeys).toEqual([]);
+    const current = { ...row('tissue', 'L2'), qtyPerGarment: 7 };
+    h.state.packagingItems = [current, row('box', 'L3')] as never;
+    h.state.bomItems = [line('L2', 8, 'Edited'), line('L3', 9, 'Box')] as never;
+    h.state.operations = [{ historyKey: 'kept', bomLineKeys: ['L3'] }] as never;
+    undo!();
+    expect(h.state.packagingItems).toEqual([paper, current, row('box', 'L3')]);
+    expect(h.state.bomItems).toEqual([
+      line('L1', 7, 'Paper'),
+      line('L2', 8, 'Edited'),
+      line('L3', 9, 'Box'),
+    ]);
+    expect(h.state.operations).toEqual([{ historyKey: 'kept', bomLineKeys: ['L3', 'L1'] }]);
+  });
+
+  it('undo of a re-picked material keeps its new line, quantity and references', () => {
+    const h = form(
+      [line('L1', 7, 'Paper')],
+      [{ ...row('tissue', 'L1'), materialId: 7 }],
+      [{ historyKey: 'op', bomLineKeys: ['L1'] }],
+    );
+    const undo = removePackagingItemUndoable(h.getValues, h.setValue, 0);
+    const fresh = { ...row('tissue', 'new'), materialId: 7, qtyPerGarment: 8 };
+    h.state.bomItems = [line('new', 7, 'New paper')] as never;
+    h.state.packagingItems = [fresh] as never;
+    undo!();
+    expect(h.state.bomItems).toEqual([line('new', 7, 'New paper')]);
+    expect(h.state.packagingItems).toEqual([fresh]);
+    expect(h.state.operations?.[0].bomLineKeys).toEqual(['new']);
+  });
+
+  it('undo keeps two identical legacy picks sharing one line', () => {
+    const pick = { ...row('tissue', 'L1'), materialId: 7 };
+    const h = form([line('L1', 7, 'Paper')], [pick, pick]);
+    const undo = removePackagingItemUndoable(h.getValues, h.setValue, 1);
+    undo!();
+    expect(h.state.packagingItems).toEqual([pick, pick]);
+    expect(h.state.bomItems).toEqual([line('L1', 7, 'Paper')]);
   });
 
   it('a line outside the packaging section is not the row to take', () => {

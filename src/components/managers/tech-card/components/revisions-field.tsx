@@ -1,6 +1,6 @@
 import { common_TechCardRevision } from 'api/proto-http/admin';
 import { formatTechCardDate } from 'components/managers/tech-cards/components/utils';
-import { Pill, Row, SectionHeader, Text } from 'ui';
+import { FoldCaret, Pill, Row, Section, Text } from 'ui';
 
 // Auto-journal (Q1/§2.1): who / what / when across the card's significant transitions. This is a
 // READ-ONLY server-stamped log now — the old free-text "add revision" editor is gone. Entries are
@@ -30,46 +30,51 @@ export function RevisionsField({ revisions }: { revisions?: common_TechCardRevis
   const ordered = [...rows].reverse();
 
   return (
-    <div className='flex flex-col border border-borderColor bg-bgColor p-3'>
-      <SectionHeader
-        title='auto-journal'
-        question='— server-stamped, newest first; the only record of who changed what'
-      />
+    <Section title='change log'>
       {ordered.length === 0 ? (
         <Text size='micro' variant='label'>
-          no revisions yet — the journal fills automatically as the card is created, edited,
-          approved and released.
+          no changes yet
         </Text>
       ) : (
         ordered.map((r, i) => {
           const section = r.section && humanize(r.section) !== 'other' ? humanize(r.section) : '';
+          const author = [section, r.author || '—'].filter(Boolean).join(' · ');
+          const summary = (
+            <span className='flex min-w-0 flex-1 items-center gap-2'>
+              <Pill tone={actionTone(r.action)}>{humanize(r.action) || 'updated'}</Pill>
+              <Text size='micro' component='span' className='min-w-0 truncate' title={author}>
+                {author}
+              </Text>
+            </span>
+          );
+          const date = (
+            <Text size='micro' variant='label' component='span' className='shrink-0'>
+              {formatTechCardDate(r.createdAt)}
+            </Text>
+          );
           return (
-            <Row
-              key={i}
-              label={
-                <span className='flex flex-col gap-0.5'>
-                  <span className='flex flex-wrap items-center gap-1.5'>
-                    <Pill tone={actionTone(r.action)}>{humanize(r.action) || 'updated'}</Pill>
-                    <Text size='micro' component='span'>
-                      {[section, r.author || '—'].filter(Boolean).join(' · ')}
+            <div key={i} className='min-w-0 border-b border-hairline last:border-b-0'>
+              {r.changeNote || author.length > 16 ? (
+                <details className='group'>
+                  <summary className='flex list-none items-center gap-2'>
+                    {summary}
+                    {date}
+                    <FoldCaret open='details' />
+                  </summary>
+                  <div className='select-text pb-2 whitespace-pre-wrap [overflow-wrap:anywhere]'>
+                    <Text size='micro' variant='label'>
+                      {author}
                     </Text>
-                  </span>
-                  {r.changeNote ? (
-                    <Text size='micro' variant='label' component='span'>
-                      {r.changeNote}
-                    </Text>
-                  ) : null}
-                </span>
-              }
-              value={
-                <Text size='micro' variant='label' component='span'>
-                  {formatTechCardDate(r.createdAt)}
-                </Text>
-              }
-            />
+                    {r.changeNote && <Text>{r.changeNote}</Text>}
+                  </div>
+                </details>
+              ) : (
+                <Row label={summary} value={date} />
+              )}
+            </div>
           );
         })
       )}
-    </div>
+    </Section>
   );
 }

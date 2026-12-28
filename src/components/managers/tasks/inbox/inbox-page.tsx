@@ -1,3 +1,4 @@
+import { LoadError } from 'components/shared/load-error';
 // /inbox (owner's pick 18.12, mockup «inbox b»): one block, lines grouped by day; a line opens its
 // task and marks itself read.
 import type { TaskInboxItem } from 'api/proto-http/admin';
@@ -6,7 +7,17 @@ import { personTag, usePeopleDirectory } from 'components/people/directory';
 import { cn } from 'lib/utility';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Avatar, Button, EmptyCell, Loader, Section, SectionStack, Text, ViewSwitch } from 'ui';
+import {
+  Toolbar,
+  Avatar,
+  Button,
+  EmptyCell,
+  Loader,
+  Section,
+  SectionStack,
+  Text,
+  ViewSwitch,
+} from 'ui';
 import { inboxHref, inboxWhat, useInbox, useReadInbox } from './inbox-data';
 
 type Filter = 'all' | 'unread' | 'mentions';
@@ -27,7 +38,7 @@ function InboxLine({ item, now, onOpen }: { item: TaskInboxItem; now: Date; onOp
     <Link
       to={inboxHref(item)}
       onClick={onOpen}
-      className='group grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-start gap-x-2.5 border-t border-hairline py-2 text-textColor first:border-t-0'
+      className='group grid min-h-11 grid-cols-[1.25rem_minmax(0,1fr)_auto] items-start gap-x-2.5 border-t border-hairline py-2 text-textColor first:border-t-0'
     >
       <Avatar name={actor.label} identity={actor.handle} src={actor.avatarUrl} size={20} />
       <span className='flex min-w-0 flex-col gap-0.5'>
@@ -55,7 +66,7 @@ function InboxLine({ item, now, onOpen }: { item: TaskInboxItem; now: Date; onOp
 }
 
 export function InboxFeed() {
-  const { data, isLoading } = useInbox();
+  const { data, isLoading, isError, refetch } = useInbox();
   const read = useReadInbox();
   const [filter, setFilter] = useState<Filter>('all');
   const now = new Date();
@@ -76,10 +87,11 @@ export function InboxFeed() {
   })).filter((g) => g.lines.length > 0);
 
   return (
-    <Section>
-      <div className='mb-2 flex flex-wrap items-center gap-x-4 gap-y-1'>
+    <Section className='max-md:p-2'>
+      <div className='mb-2 flex flex-wrap items-center gap-1'>
         <ViewSwitch<Filter>
           label='filter'
+          className='min-w-0 flex-auto flex-wrap justify-between max-md:[&>*]:px-1'
           quiet
           value={filter}
           onChange={setFilter}
@@ -94,8 +106,8 @@ export function InboxFeed() {
             type='button'
             variant='underline'
             size='xs'
-            className='ml-auto'
-            disabled={read.isPending}
+            className='ui-menu-row ml-auto'
+            loading={read.isPending}
             onClick={() => read.mutate({ all: true })}
           >
             all read
@@ -104,6 +116,8 @@ export function InboxFeed() {
       </div>
       {isLoading ? (
         <Loader />
+      ) : isError && !data ? (
+        <LoadError subject='inbox' retry={refetch} />
       ) : groups.length === 0 ? (
         <EmptyCell />
       ) : (
@@ -132,11 +146,11 @@ export function InboxFeed() {
 export function InboxPage() {
   return (
     <SectionStack>
-      <div className='border-b border-borderColor pb-3'>
+      <Toolbar layout='page'>
         <Text component='h1' size='large'>
           inbox
         </Text>
-      </div>
+      </Toolbar>
       <InboxFeed />
     </SectionStack>
   );

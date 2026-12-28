@@ -216,7 +216,7 @@ export function OperationMediaStrip({
           sizeClassName='size-18'
           compact
           hint={null}
-          label='+ photo'
+          label='+ photo'
           allowMultiple
           limit={MAX_MEDIA_PER_STEP - fields.length}
           showVideos={false}

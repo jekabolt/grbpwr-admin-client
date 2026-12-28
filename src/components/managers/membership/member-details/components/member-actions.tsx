@@ -67,19 +67,19 @@ export function MemberActions({ member }: { member: Member }) {
   };
 
   return (
-    <Section title='actions'>
-      {isErased && <Text variant='inactive'>This account is erased. Actions are disabled.</Text>}
+    <Section title='actions' className='[&_button]:uppercase'>
+      {isErased && <Text variant='label'>This account is erased. Actions are disabled.</Text>}
 
       {/* Manual tier override */}
-      <div className='flex flex-col gap-2'>
-        <Text variant='inactive' size='small'>
+      <div className='flex flex-col gap-2 md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] md:items-center'>
+        <Text variant='label' size='small' className='md:col-span-full'>
           Manual tier change
         </Text>
-        <div className='flex flex-wrap gap-2 items-center'>
+        <div className='flex flex-wrap items-center gap-2 [&>:last-child]:min-w-0 [&>:last-child]:flex-1'>
           <span className='inline-block px-2 py-0.5 bg-borderColor/30'>
             <Text>{formatTierLabel(member.currentTier, member.currentTierDisplay)}</Text>
           </span>
-          <Text variant='inactive'>&rarr;</Text>
+          <Text variant='label'>&rarr;</Text>
           <Select
             name='New tier'
             items={TIER_OPTIONS}
@@ -114,7 +114,7 @@ export function MemberActions({ member }: { member: Member }) {
           Override tier
         </Button>
         {overrideError && (
-          <CalloutBox tone='error'>
+          <CalloutBox tone='error' className='md:col-span-full'>
             <Text size='micro' component='span' role='alert'>
               <b>not changed</b> · {overrideError}
             </Text>
@@ -124,10 +124,10 @@ export function MemberActions({ member }: { member: Member }) {
 
       {/* Status toggle */}
       <div className='flex flex-col gap-2'>
-        <Text variant='inactive' size='small'>
+        <Text variant='label' size='small'>
           Status (active ↔ frozen)
         </Text>
-        <div className='flex flex-wrap gap-2 items-center'>
+        <div className='flex flex-wrap items-center gap-2 max-sm:[&>button]:w-full sm:[&>:first-child]:flex-1'>
           <Select
             name='Status'
             items={TOGGLEABLE_STATUS_OPTIONS}
@@ -150,7 +150,7 @@ export function MemberActions({ member }: { member: Member }) {
       {/* Hacker revoke */}
       {isHacker && (
         <div className='flex flex-col gap-2'>
-          <Text variant='inactive' size='small'>
+          <Text variant='label' size='small'>
             Hacker
           </Text>
           <Button
@@ -165,7 +165,7 @@ export function MemberActions({ member }: { member: Member }) {
       )}
 
       {/* Communication + destructive */}
-      <div className='flex flex-wrap gap-2'>
+      <div className='flex flex-wrap gap-2 max-sm:[&>button]:w-full'>
         <Button
           variant='secondary'
           size='lg'
@@ -210,7 +210,7 @@ export function MemberActions({ member }: { member: Member }) {
         onConfirm={() => softDelete.mutate({ userId })}
       >
         <Text variant='uppercase'>Soft-delete account</Text>
-        <Text variant='inactive' className='mt-2'>
+        <Text variant='label' className='mt-2'>
           This sets the account status to “deleted”. The member can be restored by reactivating.
         </Text>
       </ConfirmationModal>
@@ -225,7 +225,7 @@ export function MemberActions({ member }: { member: Member }) {
         <Text variant='uppercase' className='text-error'>
           Hard-erase account (irreversible)
         </Text>
-        <Text variant='inactive' className='mt-2'>
+        <Text variant='label' className='mt-2'>
           GDPR right-to-erasure. This permanently removes personal data and cannot be undone.
         </Text>
         <label className='mt-3 flex items-center gap-2 cursor-pointer'>

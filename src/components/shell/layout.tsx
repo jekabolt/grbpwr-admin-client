@@ -85,8 +85,11 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
           data-workspace-header=''
           className={cn(
             'fixed inset-x-2.5 top-2 z-[var(--z-nav)] h-12 py-2 lg:gap-0 lg:px-5 lg:py-3 print:hidden',
-            'flex items-center gap-1 whitespace-nowrap',
+            'flex items-center gap-1 max-[22.5rem]:gap-0 whitespace-nowrap',
             'border border-borderColor bg-bgColor text-textColor lg:border-transparent',
+            // Keep scrolled content out of the eight-pixel gap above the fixed bar.
+            !patternEditor &&
+              'before:pointer-events-none before:absolute before:-inset-x-3 before:bottom-full before:mb-px before:h-2 before:bg-pageBg',
             'transform-gpu transition-transform duration-150 ease-[cubic-bezier(0.25,0.46,0.45,0.94)]',
             'lg:transform-none lg:transition-[top] lg:duration-150 lg:ease-[cubic-bezier(0.25,0.46,0.45,0.94)]',
             {
@@ -106,7 +109,7 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
               <Button
                 asChild
                 size='lg'
-                className='min-w-0 truncate text-center transition-colors hover:opacity-70 active:opacity-50'
+                className='ui-menu-row min-w-0 content-center truncate text-center max-md:px-1 max-md:py-1 transition-colors hover:opacity-70 active:opacity-50'
               >
                 <Link to='/'>{title}</Link>
               </Button>
@@ -118,7 +121,7 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
             )}
           </div>
 
-          <div className='flex shrink-0 grow basis-0 items-center justify-end gap-1'>
+          <div className='flex shrink-0 grow basis-0 items-center justify-end gap-1 max-[22.5rem]:gap-0 max-[22.5rem]:[&_.ui-menu-row]:px-1!'>
             <Button className={NAV_ACTION} onClick={() => setPaletteOpen(true)}>
               search
               <span className='hidden text-labelColor lg:inline'>{PALETTE_KEY_HINT}</span>
@@ -178,7 +181,7 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
       <div
         data-editor-layout={patternEditor ? '' : undefined}
         className={cn(
-          'h-full px-2.5 print:pt-0',
+          'h-full px-2.5 print:pt-0 max-md:[--spacing-gutter:0.75rem]',
           team && pathname === ROUTES.me
             ? 'pt-18 lg:pt-20'
             : [

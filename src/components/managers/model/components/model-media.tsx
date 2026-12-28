@@ -154,7 +154,7 @@ export function ModelMedia({
             title='remove'
             onClick={() => field.onChange(rest)}
             className={cn(
-              'absolute right-1 top-1 z-10 border border-borderColor bg-bgColor',
+              'absolute right-2 top-2 z-10 max-md:size-6 border border-borderColor bg-bgColor',
               TILE_QUIET,
             )}
           />

@@ -4,7 +4,6 @@ import { cn } from 'lib/utility';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, DatePicker, Glyph, Text, Textarea } from 'ui';
 import { DescriptionEditor } from '../components/description-editor';
-import type { TaskMedia } from '../api/types';
 
 /**
  * КОНТРОЛЫ ИНЛАЙН-ПРАВКИ СТРАНИЦЫ ЗАДАЧИ. Живут отдельным файлом только чтобы страница не
@@ -412,7 +411,7 @@ export function DueField({
       {value ? format(new Date(value), 'd MMM yyyy') : 'none'}
     </Text>
   );
-  if (row) return control;
+  if (row) return <span className='min-w-0 [@media(pointer:coarse)]:pr-1'>{control}</span>;
   const Wrapper = canWrite ? 'label' : 'div';
   return (
     <Wrapper

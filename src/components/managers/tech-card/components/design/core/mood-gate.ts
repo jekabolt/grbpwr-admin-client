@@ -73,7 +73,7 @@ export function moodboardGate(v: MoodGateInput): MoodGateResult {
   if (!hasPicture && !hasWords) {
     missing.push({
       fields: ['board', 'concept'],
-      reason: 'put a picture on the moodboard or write the description',
+      reason: 'add a picture or description',
     });
   }
   if (!v.categoryId || v.categoryId <= 0) {

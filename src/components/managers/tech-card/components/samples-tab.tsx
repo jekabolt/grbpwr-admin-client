@@ -48,7 +48,7 @@ export function SamplesTab({
 }) {
   const { dictionary } = useDictionary();
   const [params, setParams] = useSearchParams();
-  const { data, isLoading } = useSamples(techCardId);
+  const { data, isLoading, isError, refetch } = useSamples(techCardId);
   const samples = data?.samples ?? [];
   const expanded = params.get('sample') ?? '';
   const stagedChanges = useStagedChanges();
@@ -59,7 +59,12 @@ export function SamplesTab({
         ids.add(Number(c.key.slice(SAMPLE_STAGING_PREFIX.length)));
     return ids;
   }, [stagedChanges]);
-  const { bySample: fittingsBySample } = useSampleFittings(techCardId);
+  const {
+    bySample: fittingsBySample,
+    isSuccess: fittingsReady,
+    isError: fittingsError,
+    refetch: refetchFittings,
+  } = useSampleFittings(techCardId);
 
   const setExpanded = (v: string) =>
     setParams(
@@ -74,6 +79,7 @@ export function SamplesTab({
 
   const { deleteUnfitted, deletingId } = useDeleteUnfitted(techCardId);
   const auto = useAutoCreateSample({
+    canEdit,
     techCardId,
     techCard,
     onOpen: (id) => setExpanded(String(id)),
@@ -118,6 +124,16 @@ export function SamplesTab({
         ) : undefined
       }
     >
+      {isError && (
+        <Button variant='underline' size='xs' onClick={() => void refetch()}>
+          retry samples
+        </Button>
+      )}
+      {fittingsError && (
+        <Button variant='underline' size='xs' onClick={() => void refetchFittings()}>
+          retry fittings
+        </Button>
+      )}
       {isLoading ? (
         <Text size='micro' variant='label'>
           loading…
@@ -134,7 +150,7 @@ export function SamplesTab({
               onOpen={() => setExpanded(String(s.id))}
               // Only a sample nobody fitted can go; one with fittings shows no ✕ at all.
               onDelete={
-                canEdit && !(s.id && fittingsBySample.get(s.id)?.length)
+                canEdit && !isError && fittingsReady && s.id && !fittingsBySample.get(s.id)?.length
                   ? () => void deleteUnfitted(s.id ?? 0, 0, `#${s.number ?? s.id}`)
                   : undefined
               }
@@ -142,7 +158,7 @@ export function SamplesTab({
               locked={!!deletingId}
             />
           ))}
-          {canEdit && (
+          {canEdit && !isError && !fittingsError && (
             <Tile
               dashed
               onClick={
@@ -222,7 +238,7 @@ function SampleCard({
 
   return (
     <div
-      className={cn('group/sample relative', deleting && 'pointer-events-none opacity-60')}
+      className={cn('relative', deleting && 'pointer-events-none opacity-60')}
       aria-busy={deleting || undefined}
       onMouseLeave={() => setArmed(false)}
     >
@@ -276,13 +292,12 @@ function SampleCard({
               onDelete();
             }}
             onBlur={() => setArmed(false)}
-            className='absolute right-2 top-2 z-10 border border-borderColor bg-bgColor px-1 text-micro uppercase leading-none text-error'
+            className='ui-menu-row absolute right-2 top-2 z-10 min-h-8 border border-borderColor bg-bgColor px-2 text-micro uppercase leading-none text-error'
           >
             delete
           </Button>
         ) : (
           <Close
-            size='sm'
             aria-label='delete sample'
             disabled={locked}
             onClick={(e: React.MouseEvent) => {
@@ -290,7 +305,7 @@ function SampleCard({
               setArmed(true);
             }}
             onBlur={() => setArmed(false)}
-            className='absolute right-2 top-2 z-10 bg-bgColor opacity-0 focus-visible:opacity-100 group-hover/sample:opacity-100'
+            className='absolute right-2 top-2 z-10 bg-bgColor'
           />
         ))}
     </div>

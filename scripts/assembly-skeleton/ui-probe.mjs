@@ -53,7 +53,7 @@
 //   G  THE REAL ENGINE on SS26-005 (25 pieces, sewing lines from the DXF): the production provider
 //      reads the pattern; unit inputs and outputs carry real pictograms; after apply the schematic
 //      shows unit glyphs through CardUnitPicturesProvider. Skipped, loudly, without the plans folder.
-import { build as esbuild } from 'esbuild';
+import { build as esbuild } from '../probe-esbuild.mjs';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
@@ -122,8 +122,8 @@ const AUTOAPPLY_FIX = `    applyRequest,\n    onSkeletonApplied: (r) => {`;
 const AUTOAPPLY_BROKEN = `    applyRequest: applyRequest ?? (ready ? { steps: ready.steps, mode: 'append', nonce: -1 } : null),\n    onSkeletonApplied: (r) => {`;
 // Instrumentation (always on, in memory): count the card pictures' seam-graph reads.
 // Any argument list: the SEAMS wave passes the card's seam decisions too.
-const GRAPH_READ = /g = readSeamGraph\(/;
-const GRAPH_READ_COUNTED = `g = ((window.__graphReads = (window.__graphReads || 0) + 1), readSeamGraph)(`;
+const GRAPH_READ = /g = liveCardSeamGraph\(/;
+const GRAPH_READ_COUNTED = `g = ((window.__graphReads = (window.__graphReads || 0) + 1), liveCardSeamGraph)(`;
 const CHURN_FIX = `}, [factsSig, live]);`;
 const CHURN_BROKEN = `}, [factsSig, live, shapes]);`;
 const plugins = [
@@ -337,9 +337,11 @@ const bundle = readFileSync(outfile, 'utf8');
 // for faithful shots; a missing build is said aloud, not hidden.
 let css = '';
 try {
-  const dir = resolve(REPO, 'dist/assets');
-  const name = readdirSync(dir).find((f) => /^index-.*\.css$/.test(f));
-  if (name) css = readFileSync(resolve(dir, name), 'utf8');
+  const dir = resolve(REPO, process.env.DIST_DIR ?? 'dist', 'assets');
+  css = readdirSync(dir)
+    .filter((name) => /^index-.*\.css$/.test(name))
+    .map((name) => readFileSync(resolve(dir, name), 'utf8'))
+    .join('\n');
 } catch {
   /* no build */
 }
@@ -524,13 +526,17 @@ await shot('a-panel');
 await page.click('[data-skeleton-press]');
 await page.click('[data-skeleton-variant="2.1"]');
 await page.waitForFunction(
-  () => document.querySelector('[data-skeleton-variant="2.1"]')?.className.includes('bg-textColor'),
+  () =>
+    document.querySelector('[data-skeleton-variant="2.1"]')?.getAttribute('aria-current') ===
+    'true',
   null,
   { timeout: 5000 },
 );
 await page.click('[data-skeleton-variant="2.0"]');
 await page.waitForFunction(
-  () => document.querySelector('[data-skeleton-variant="2.0"]')?.className.includes('bg-textColor'),
+  () =>
+    document.querySelector('[data-skeleton-variant="2.0"]')?.getAttribute('aria-current') ===
+    'true',
   null,
   { timeout: 5000 },
 );
@@ -742,10 +748,11 @@ head('M — the draft mark is stored on the step: reload keeps it, edit or click
   );
   ck((await page.locator('[data-rail-draft]').count()) === 4, 'the rail shows four chips');
   const beforeClick = JSON.stringify({ ...(await ops())[3], draft: null });
-  await page.click('[data-rail-draft="3"]');
+  await page.click('[data-rail-step="3"]');
+  await page.click('[data-editor-draft="3"]', { timeout: 5000 });
   await page.waitForTimeout(250);
   const afterClick = await ops();
-  ck(afterClick[3].draft === false, 'a click on the chip marks the step reviewed');
+  ck(afterClick[3].draft === false, 'mark reviewed in the selected step clears its draft');
   ck(
     JSON.stringify({ ...afterClick[3], draft: null }) === beforeClick,
     'reviewing touches no other field of the step',
@@ -762,7 +769,12 @@ head('M — the draft mark is stored on the step: reload keeps it, edit or click
   await page.click(`${SEQUENCE_VIEW} [role="radio"]:has-text("list")`);
   await page.waitForSelector('[data-rail-step="0"]', { timeout: 5000 });
   const n = await page.locator('[data-rail-draft]').count();
-  await page.locator('[data-rail-draft]').first().click({ force: true });
+  const first = await page.locator('[data-rail-draft]').first().getAttribute('data-rail-draft');
+  await page.click(`[data-rail-step="${first}"]`);
+  const review = page.locator(`[data-editor-draft="${first}"]`);
+  await review.waitFor({ timeout: 5000 });
+  ck(await review.isDisabled(), 'review is disabled on the frozen step');
+  await review.click({ force: true });
   await page.waitForTimeout(200);
   ck(
     (await page.locator('[data-rail-draft]').count()) === n && n === 3,
@@ -899,7 +911,8 @@ const U_OWN = [
     '[role="radiogroup"][aria-label="sequence view"] [role="radio"]:has-text("list")',
   );
   await page.waitForSelector('[data-rail-draft="2"]', { timeout: 5000 });
-  await page.click('[data-rail-draft="2"]');
+  await page.click('[data-rail-step="2"]');
+  await page.click('[data-editor-draft="2"]', { timeout: 5000 });
   await openPanel('header');
   ck(
     (await page.locator('[data-skeleton-undo]').count()) === 0,
@@ -1256,9 +1269,7 @@ ck(
   'ambiguous join shows two readings',
 );
 ck(
-  (await page.locator('[data-skeleton-variant="2.0"]').getAttribute('class'))?.includes(
-    'bg-textColor',
-  ) ?? false,
+  (await page.locator('[data-skeleton-variant="2.0"]').getAttribute('aria-current')) === 'true',
   'the first reading is preselected',
 );
 ck(
@@ -1395,7 +1406,8 @@ await page.waitForSelector('[data-skeleton-step="0"]', { timeout: 5000 });
   await page.click('[data-skeleton-variant="2.1"]');
   await page.waitForFunction(
     () =>
-      document.querySelector('[data-skeleton-variant="2.1"]')?.className.includes('bg-textColor'),
+      document.querySelector('[data-skeleton-variant="2.1"]')?.getAttribute('aria-current') ===
+      'true',
     null,
     { timeout: 5000 },
   );
@@ -1706,7 +1718,9 @@ await mount({});
 await openPanel();
 await page.click('[data-skeleton-variant="2.1"]');
 await page.waitForFunction(
-  () => document.querySelector('[data-skeleton-variant="2.1"]')?.className.includes('bg-textColor'),
+  () =>
+    document.querySelector('[data-skeleton-variant="2.1"]')?.getAttribute('aria-current') ===
+    'true',
   null,
   { timeout: 5000 },
 );
@@ -1847,7 +1861,7 @@ if (!blazer) {
   const before = await page.locator('[data-skeleton-step]').allInnerTexts();
   await page.click(`[data-skeleton-variant="${at}.1"]`);
   await page.waitForFunction(
-    (sel) => document.querySelector(sel)?.className.includes('bg-textColor'),
+    (sel) => document.querySelector(sel)?.getAttribute('aria-current') === 'true',
     `[data-skeleton-variant="${at}.1"]`,
     { timeout: 10000 },
   );

@@ -328,7 +328,7 @@ function AssemblyTile({
           open={editOpen}
           onOpenChange={setEditOpen}
           title='assembly line'
-          className='w-70'
+          className='tech-card-popover w-70'
           triggerProps={{ 'aria-label': 'edit assembly line', className: 'block w-full text-left' }}
           openElement={face}
         >
@@ -509,7 +509,7 @@ export function AssemblyField({
   if (!styleId) {
     return (
       <Text size='micro' variant='label'>
-        save this tech card first, then you can define its assembly bill
+        Save the card to add assembly items.
       </Text>
     );
   }

@@ -1,4 +1,3 @@
-import { RelatedTasks } from 'components/managers/tasks/components/related-tasks';
 import { useTechCard } from 'components/managers/tech-cards/components/useTechCardQuery';
 import { ROUTES } from 'constants/routes';
 import { useRef } from 'react';
@@ -95,7 +94,6 @@ export function TechCard() {
             handoff.current = String(created);
           }}
         />
-        {numId ? <RelatedTasks techCardId={numId} /> : null}
       </div>
     </TechCardStagingProvider>
   );

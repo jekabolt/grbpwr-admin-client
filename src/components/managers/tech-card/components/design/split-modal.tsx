@@ -789,6 +789,7 @@ export function SplitModal({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={open}
       onOpenChange={onOpenChange}
       onConfirm={cut.submit}

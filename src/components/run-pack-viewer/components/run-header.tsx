@@ -26,7 +26,7 @@ export function RunHeader({
   return (
     <div className='space-y-stack'>
       <div className='flex flex-wrap items-start justify-between gap-2.5'>
-        <div className='min-w-0'>
+        <div className='min-w-0 [overflow-wrap:anywhere]'>
           <Text size='large' component='h1' className='uppercase'>
             PR-{m.run_id ?? <EmptyCell />}
           </Text>

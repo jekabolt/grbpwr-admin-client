@@ -1,7 +1,7 @@
-import { useEffect } from 'react';
-import { useInView } from 'react-intersection-observer';
+import { PageEnd } from 'components/shared/page-end';
+import type { KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Loader, SkeletonBlocks, Media, Text, EmptyCell } from 'ui';
+import { SkeletonBlocks, Media, Text, EmptyCell } from 'ui';
 import { useInfiniteFittings } from './useFittingQuery';
 import { formatFittingDate, statusLabel, verdictLabel } from './utils';
 
@@ -14,28 +14,26 @@ type Props = {
 // edit page and on the product page.
 export function FittingsReadonlyList({ productId, modelId }: Props) {
   const navigate = useNavigate();
-  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteFittings(
-    { productId, modelId },
-    20,
-  );
-  const { ref, inView } = useInView({ rootMargin: '200px' });
-
-  useEffect(() => {
-    if (inView && hasNextPage && !isFetchingNextPage) {
-      fetchNextPage();
-    }
-  }, [inView, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  const query = useInfiniteFittings({ productId, modelId }, 20);
+  const { data, isLoading } = query;
 
   const fittings = data?.pages.flatMap((page) => page.fittings) ?? [];
 
   const showProduct = !productId;
   const showModel = !modelId;
+  const openOnKey = (event: KeyboardEvent, id: number) => {
+    if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' '))
+      return;
+    event.preventDefault();
+    navigate(`/fittings/${id}`);
+  };
 
   if (isLoading) {
     return <SkeletonBlocks count={3} />;
   }
 
   if (fittings.length === 0) {
+    if (query.isError) return <PageEnd query={query} subject='fittings' />;
     return (
       <Text variant='inactive' className='uppercase'>
         no fittings yet
@@ -80,7 +78,7 @@ export function FittingsReadonlyList({ productId, modelId }: Props) {
                   role='button'
                   tabIndex={0}
                   onClick={() => navigate(`/fittings/${id}`)}
-                  onKeyDown={(e) => e.key === 'Enter' && navigate(`/fittings/${id}`)}
+                  onKeyDown={(e) => openOnKey(e, id)}
                   className='cursor-pointer border-b border-borderColor transition-colors hover:bg-pageBg'
                 >
                   <td className='border border-borderColor px-2 py-1'>
@@ -163,7 +161,7 @@ export function FittingsReadonlyList({ productId, modelId }: Props) {
               role='button'
               tabIndex={0}
               onClick={() => navigate(`/fittings/${id}`)}
-              onKeyDown={(e) => e.key === 'Enter' && navigate(`/fittings/${id}`)}
+              onKeyDown={(e) => openOnKey(e, id)}
               className='flex cursor-pointer items-center gap-3 border border-borderColor p-3'
             >
               {/* Same thumbnail treatment as FittingCardList. */}
@@ -193,11 +191,7 @@ export function FittingsReadonlyList({ productId, modelId }: Props) {
         })}
       </div>
 
-      {hasNextPage && (
-        <div ref={ref} className='flex justify-center py-4'>
-          {isFetchingNextPage && <Loader />}
-        </div>
-      )}
+      <PageEnd query={query} subject='fittings' />
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import { LoadError } from 'components/shared/load-error';
+import { usePageSentinel } from 'hooks/usePageSentinel';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { FileAccessSection } from 'components/managers/files/components/file-access-section';
 import { useFileTopics, useFilesMutations } from 'components/managers/files/hooks/useFiles';
@@ -172,6 +174,9 @@ export type LibraryBrowserProps = {
   onFilesPicked?: (files: File[]) => void; // if set, drops/picks/paste go to the host (MediaSelector crop path), not the queue
   /** Pick: ⌘V / Ctrl+V uploads the clipboard's files and adds them to the selection. */
   pasteSelects?: boolean;
+  /** A hidden review grid must still shield the underlying task from paste and drop. */
+  intakePaused?: boolean;
+  onUploadPendingChange?: (pending: boolean) => void;
   initialFilter?: Partial<LibraryFilter>;
   filterInUrl?: boolean; // page: true; pick: false
   scrollEl?: HTMLElement | null; // picker dialog scroll container (virtual scroll on coarse pointers)
@@ -285,6 +290,8 @@ export function LibraryBrowser({
   targetRatios,
   onFilesPicked,
   pasteSelects = false,
+  intakePaused = false,
+  onUploadPendingChange,
   pickFolders,
   onDiskFolders,
   initialFilter,
@@ -402,7 +409,7 @@ export function LibraryBrowser({
 
   // ---- data ----
   const list = useLibraryItems(filter, sort);
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
+  const { hasNextPage, isFetchingNextPage } = list;
   const busySet = useMemo(() => new Set(busyKeys ?? []), [busyKeys]);
   const facets = useLibraryFacets(deepFilter).data;
   // The scrubber indexes the listed rows, so its months come from the list's own filter.
@@ -505,6 +512,7 @@ export function LibraryBrowser({
   const viewer = useMediaViewer();
   const pressTimer = useRef<number | undefined>(undefined);
   const pressFired = useRef(false);
+  useEffect(() => () => window.clearTimeout(pressTimer.current), []);
   const viewerMedia = useMemo(() => items.flatMap((i) => (i.media ? [i.media] : [])), [items]);
   const pendingPictures = usePendingPictures();
   // Picture FILES join the media in the viewer, after them (pick mode only); every other file —
@@ -538,6 +546,7 @@ export function LibraryBrowser({
     if (item.media) {
       const at = viewerItems.findIndex((v) => v.meta?.id === item.media?.id);
       if (at >= 0) viewer.openAt(at);
+      else showMessage('preview unavailable', 'error');
       return;
     }
     const f = item.file;
@@ -557,6 +566,11 @@ export function LibraryBrowser({
     folderId: typeof loc === 'number' ? loc : 0,
     as: accept === 'visual' ? 'auto' : 'document',
   });
+  // A completed transfer still needs to move into its folder and join the draft.
+  const pendingSelection = pasteSelects && uploader.pending.some((item) => item.state !== 'fail');
+  useEffect(() => {
+    onUploadPendingChange?.(pendingSelection);
+  }, [pendingSelection, onUploadPendingChange]);
   const canUpload = !!onFilesPicked || mayWrite;
   const newNoteHere = onNewNote ? () => onNewNote(typeof loc === 'number' ? loc : 0) : undefined;
   const pickerRef = useRef<HTMLInputElement>(null);
@@ -566,7 +580,9 @@ export function LibraryBrowser({
       const have = new Set(selectedRef.current.map(refKey));
       const added = refs.filter((r) => !have.has(refKey(r)));
       if (!added.length) return;
-      emit(multiple ? [...selectedRef.current, ...added] : added.slice(-1));
+      const next = multiple ? [...selectedRef.current, ...added] : added.slice(-1);
+      selectedRef.current = next;
+      emit(next);
     },
     [page, pasteSelects, multiple, emit],
   );
@@ -587,14 +603,15 @@ export function LibraryBrowser({
     [accept, onFilesPicked, mayWrite, uploader, showMessage, selectUploaded],
   );
   usePasteFiles(
-    { claims: page || pasteSelects, accept: accept === 'visual' ? 'media+svg' : 'any' },
+    {
+      claims: true,
+      accepts: !intakePaused && (page || pasteSelects),
+      accept: accept === 'visual' ? 'media+svg' : 'any',
+    },
     (files) => intake(files),
   );
   // The grid shows every upload as a tile: the queue's job toast stays quiet meanwhile.
-  useEffect(
-    () => (page && !onFilesPicked ? noteUploadTilesMounted() : undefined),
-    [page, onFilesPicked],
-  );
+  useEffect(() => (!onFilesPicked ? noteUploadTilesMounted() : undefined), [onFilesPicked]);
   // Tiles dragged inside the library (onto a folder or a crumb): what the drag carries.
   const [dragging, setDragging] = useState<DragPayload | null>(null);
   const draggingRef = useRef<DragPayload | null>(null);
@@ -624,8 +641,11 @@ export function LibraryBrowser({
   useScreenFileDrop({
     enabled: canUpload,
     label: onFilesPicked ? 'pick' : 'upload',
-    onFiles: (files) => intake(files),
+    onFiles: (files) => {
+      if (!intakePaused) intake(files);
+    },
     onDataTransfer: (dt) => {
+      if (intakePaused) return;
       if (onDiskFolders) {
         const split = splitDrop(dt);
         intake(split.files);
@@ -641,18 +661,7 @@ export function LibraryBrowser({
   const folderPickerRef = useRef<HTMLInputElement>(null);
 
   // ---- infinite scroll ----
-  const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!sentinel || !hasNextPage) return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting) && !isFetchingNextPage) void fetchNextPage();
-      },
-      { root: scrollEl ?? null, rootMargin: '600px 0px' },
-    );
-    io.observe(sentinel);
-    return () => io.disconnect();
-  }, [sentinel, scrollEl, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  const setSentinel = usePageSentinel(list, list.items.length, scrollEl);
 
   // ---- scrubber (touch only; the primitive renders nothing on a fine pointer) ----
   const gridRef = useRef<HTMLDivElement>(null);
@@ -1528,7 +1537,12 @@ export function LibraryBrowser({
     <FolderTile key={`folder-${n.id}`} {...folderProps(n)} />
   ));
   const here = typeof loc === 'number' ? byId.get(loc) : undefined;
+  const foldersFailed = folders.isError || (page && wholeLibraryFolders.isError);
+  const failed = list.isError || (sharedOn && sharedQuery.isError);
   const emptyHere =
+    !foldersFailed &&
+    !folders.isLoading &&
+    !failed &&
     (view === 'all' || !!here) &&
     !list.isLoading &&
     list.total === 0 &&
@@ -1543,12 +1557,18 @@ export function LibraryBrowser({
       value={search}
       onChange={(e: ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
       inputMode='search'
+      onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+        if (e.key === 'Escape' && search && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          setSearch('');
+        }
+      }}
       placeholder='search'
       aria-label='search'
       className={
         page
           ? 'min-w-0 flex-1 lg:max-w-60 lg:flex-none'
-          : `min-w-0 flex-1 sm:max-w-60 ${phone ? 'h-11' : 'h-8 [@media(pointer:coarse)]:h-11'}`
+          : `min-w-24 flex-1 sm:max-w-60 ${phone ? 'h-11' : 'h-8 [@media(pointer:coarse)]:h-11'}`
       }
     />
   );
@@ -1716,9 +1736,9 @@ export function LibraryBrowser({
   // Picker on a phone: a long press opens the file instead of choosing it.
   const pickHold = (item: LibraryItem) => ({
     onPointerDown: (e: PointerEvent) => {
-      if (e.pointerType !== 'touch') return;
+      if (e.pointerType !== 'touch' || (e.target as Element).closest('[data-selection-ignore]'))
+        return;
       window.clearTimeout(pressTimer.current);
-      pressFired.current = false;
       pressTimer.current = window.setTimeout(() => {
         pressFired.current = true;
         preview(item);
@@ -1753,6 +1773,12 @@ export function LibraryBrowser({
         draggable={canDrag || undefined}
         onDragStart={canDrag ? (e) => startDrag(e, { ref }) : undefined}
         onDragEnd={canDrag ? endDrag : undefined}
+        onKeyDownCapture={() => {
+          pressFired.current = false;
+        }}
+        onPointerDownCapture={() => {
+          pressFired.current = false;
+        }}
         {...(page || !canPreview(item) ? {} : pickHold(item))}
       >
         <ItemThumb
@@ -1796,18 +1822,13 @@ export function LibraryBrowser({
               {isSelected && <CheckIcon width={14} height={14} />}
             </span>
             {canPreview(item) && (
-              <span
-                className={cn(
-                  'absolute right-2.5 top-2.5 z-[1] hidden group-hover:flex group-has-[:focus-visible]:flex',
-                  isSelected && '[@media(hover:none)]:flex',
-                )}
-              >
+              <span className='absolute right-2.5 top-2.5 z-[1] hidden group-hover:flex group-focus-within:flex [@media(hover:none)]:flex [@media(any-pointer:coarse)]:flex'>
                 <Button
                   variant='secondary'
                   data-selection-ignore
-                  aria-label='open'
-                  title='open'
-                  className='border-textColor p-1 hover:bg-textColor hover:text-bgColor [&>svg]:block'
+                  aria-label={`preview ${item.name || libraryKindWord(item)}`}
+                  title='preview'
+                  className='flex size-8 min-w-8 items-center justify-center border-textColor p-1 [@media(pointer:coarse)]:size-[var(--menu-row,2.75rem)] hover:bg-textColor hover:text-bgColor [&>svg]:block'
                   onClick={() => preview(item)}
                 >
                   <EnterFullScreenIcon width={14} height={14} aria-hidden />
@@ -1842,8 +1863,7 @@ export function LibraryBrowser({
       ) : (
         <LoadingTiles min={gridMin} />
       );
-    if (list.isError || (sharedOn && sharedQuery.isError))
-      return <Text variant='label'>not loaded</Text>;
+    if (failed && !items.length) return null;
     // The folder tab stands above the tile: the grid leaves it room on every row.
     const visibleFolderTiles = view === 'grid' ? folderTiles : [];
     const tabRoom = visibleFolderTiles.length ? 'gap-y-4 pt-2.5' : undefined;
@@ -1928,13 +1948,22 @@ export function LibraryBrowser({
     emptyBlock
   ) : (
     <div className='flex flex-col'>
-      {narrowed && <GroupLabel flush={!page}>{`${groupCount} found`}</GroupLabel>}
+      {narrowed && !failed && <GroupLabel flush={!page}>{`${groupCount} found`}</GroupLabel>}
       {itemsBlock()}
     </div>
   );
 
   const tail = (
     <>
+      {failed && (
+        <LoadError
+          subject='files'
+          retry={() => {
+            if (list.isError) void list.retry();
+            if (sharedOn && sharedQuery.isError) void sharedQuery.refetch();
+          }}
+        />
+      )}
       {hasNextPage && <div ref={setSentinel} aria-hidden className='h-px' />}
       {isFetchingNextPage && <Loader />}
     </>
@@ -1956,6 +1985,16 @@ export function LibraryBrowser({
         if (longPress.current.phase !== 'idle') event.preventDefault();
       }}
     >
+      {foldersFailed && (
+        <LoadError
+          subject='folders'
+          retry={() => {
+            if (folders.isError) void folders.refetch({ cancelRefetch: false });
+            if (page && wholeLibraryFolders.isError)
+              void wholeLibraryFolders.refetch({ cancelRefetch: false });
+          }}
+        />
+      )}
       {body}
       {tail}
       {marqueeRect && (
@@ -1975,13 +2014,18 @@ export function LibraryBrowser({
 
   // Reserve a row for the count, but let long paths and rename errors push the toolbar down.
   const headline = (
-    <div className='flex min-h-6 min-w-0 items-center gap-1.5 [@media(pointer:coarse)]:min-h-11'>
+    <div
+      className={cn(
+        'flex min-h-6 min-w-0 items-center gap-1.5 [@media(pointer:coarse)]:min-h-11',
+        page && 'min-h-12 border-b border-borderColor py-2',
+      )}
+    >
       {page && !phone && (
         <Button
           variant='default'
           aria-label={treeCollapsed ? 'show folders' : 'hide folders'}
           title={treeCollapsed ? 'show folders' : 'hide folders'}
-          className='flex size-5 shrink-0 items-center justify-center border-0 p-0 [@media(pointer:coarse)]:size-11'
+          className='flex size-8 shrink-0 items-center justify-center border-0 p-0 [@media(pointer:coarse)]:size-11'
           onClick={() =>
             setTreeCollapsed((before) => {
               writeFolderTreeCollapsed(!before);
@@ -2024,7 +2068,7 @@ export function LibraryBrowser({
     </div>
   );
 
-  const phoneStatus = bulk ? null : uploadStatus('h-11 shrink-0 px-2');
+  const phoneStatus = bulk ? null : uploadStatus('order-last min-h-8 w-full basis-full px-2');
   const stickyTools =
     '[@media(pointer:coarse)]:sticky [@media(pointer:coarse)]:top-16 [@media(pointer:coarse)]:z-10 [@media(pointer:coarse)]:bg-pageBg';
   const phoneLayout = (
@@ -2132,7 +2176,7 @@ export function LibraryBrowser({
       )}
       {phone ? phoneLayout : desktopLayout}
       {quick && <FileQuickView file={quick} onClose={() => setQuick(null)} />}
-      {scroller && sort === 'new' && view !== 'list' && (
+      {scroller && monthIndex.total > 0 && sort === 'new' && view !== 'list' && (
         <DateScrubber
           scrollEl={scroller}
           months={months}

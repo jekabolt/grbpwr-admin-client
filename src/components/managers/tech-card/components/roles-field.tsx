@@ -157,7 +157,7 @@ function RoleRow({
                 if (!o) setQ('');
               }}
               title={`assign ${label}`}
-              className='w-70'
+              className='tech-card-popover w-70'
               triggerProps={{
                 disabled: busy && !open,
                 'aria-label': `assign somebody to ${label}`,
@@ -251,7 +251,7 @@ export function RolesField({
       ))}
       {!techCardId && (
         <Text size='micro' variant='label'>
-          people are assigned once the card exists — name, category, season and style number first
+          Save the card to assign roles.
         </Text>
       )}
     </div>

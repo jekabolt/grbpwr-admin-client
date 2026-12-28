@@ -11,8 +11,17 @@ import { notify } from 'lib/stores/store';
 import { useEffect, useRef, useState } from 'react';
 import { FieldErrors, useForm } from 'react-hook-form';
 import { generatePath, useNavigate } from 'react-router-dom';
-import { BackLink, Button, CalloutBox, Section, SectionStack, Text, Form, useDoneFlash } from 'ui';
-import { SkuToken } from 'components/managers/tech-card/components/colourway-palette';
+import {
+  Toolbar,
+  BackLink,
+  Button,
+  CalloutBox,
+  Section,
+  SectionStack,
+  Text,
+  Form,
+  useDoneFlash,
+} from 'ui';
 import { RenameUsedValueModal } from 'components/managers/tech-card/components/used-value-field';
 import {
   COLOURWAY_COLOUR,
@@ -22,7 +31,7 @@ import {
 import { defaultData, draftProductSchema, ProductFormData, productSchema } from '../utility/schema';
 import { BodyFields } from './body-fields';
 import { ProductCostSection } from './cost-section';
-import { LifecycleControls, StatusBadge } from './lifecycle-controls';
+import { LifecycleControls } from './lifecycle-controls';
 import { MediaAds } from './media-ads';
 import { SizeMeasurements } from './size-measurements';
 import { StylePicker } from './style-picker';
@@ -275,9 +284,10 @@ export function ProductForm({
   const display = product?.colorway?.display;
   const headerTitle = isAddingProduct
     ? 'new product'
-    : `[${product?.colorway?.id ?? productId ?? ''}] ${display?.merchandising?.brand ?? ''} ${
-        display?.translations?.[0]?.name ?? ''
-      }`.trim();
+    : [display?.merchandising?.brand, display?.translations?.[0]?.name]
+        .filter(Boolean)
+        .join(' ')
+        .trim() || 'product';
 
   const handleCancel = () => {
     if (isAddingProduct) {
@@ -310,28 +320,18 @@ export function ProductForm({
   return (
     <Form {...form}>
       <form
-        className='flex flex-col gap-6 px-2 pt-2 pb-24 lg:px-6'
+        className='flex flex-col gap-gutter pb-[calc(6rem+env(safe-area-inset-bottom))]'
         onSubmit={form.handleSubmit(handleSubmit, handleFormError)}
       >
         {/* Header — identity + status */}
-        <div className='flex flex-wrap items-center justify-between gap-3 border-b border-borderColor pb-3'>
-          <div className='flex flex-wrap items-center gap-3'>
+        <Toolbar layout='page'>
+          <div className='flex min-w-0 flex-wrap items-center gap-2'>
             <BackLink to={ROUTES.product}>products</BackLink>
             <Text variant='uppercase' size='large'>
               {headerTitle || 'product'}
             </Text>
-            <StatusBadge status={product?.colorway?.status} />
-            {/* T45: the SKU colour token — minted by the server on create, immutable, read-only. */}
-            {!isAddingProduct && (
-              <SkuToken token={product?.colorway?.skuColorToken} data-product-token='' />
-            )}
-            {!editMode && (
-              <Text variant='inactive' size='small'>
-                view only
-              </Text>
-            )}
           </div>
-        </div>
+        </Toolbar>
 
         {/* R6: stored lifecycle — publish/hide/unhide/archive act on the persisted colourway,
             independent of the form's edit state. Only for existing (saved) colourways. */}
@@ -345,29 +345,12 @@ export function ProductForm({
           />
         )}
 
-        {/* Costing gap, surfaced at the point of action: an uncosted colorway can't produce
-            margin/economics and drags down store-wide cost coverage in analytics. */}
-        {canReadCosting &&
-          !isAddingProduct &&
-          (!costInfo?.costPrice?.value || Number(costInfo.costPrice.value) <= 0) && (
-            <CalloutBox tone='warning'>
-              <Text size='small'>
-                No unit cost set for this colorway — margin, contribution and profit cannot be
-                computed for it, and it lowers store-wide cost coverage in analytics.{' '}
-                <a href='#sec-cost' className='underline'>
-                  Set a cost
-                </a>{' '}
-                in the Cost section below.
-              </Text>
-            </CalloutBox>
-          )}
-
         <SectionNav items={sectionNavItems} />
 
         <SectionStack>
           <SectionStack row>
             <Section title='media' id='sec-media' className='w-full lg:w-1/2'>
-              <div className='flex flex-row gap-5'>
+              <div className='flex flex-row gap-2 sm:gap-5'>
                 <Thumbnail
                   product={product}
                   control={form.control}
@@ -396,7 +379,12 @@ export function ProductForm({
                 isAddingProduct={isAddingProduct}
                 styleId={product?.colorway?.styleId}
               />
-              <Tags isAddingProduct={isAddingProduct} isEditMode={isEditMode} editMode={editMode} />
+              <Tags
+                key={product?.colorway?.id}
+                isAddingProduct={isAddingProduct}
+                isEditMode={isEditMode}
+                editMode={editMode}
+              />
             </Section>
           </SectionStack>
 
@@ -465,7 +453,7 @@ export function ProductForm({
       {/* Sticky action bar */}
       <div
         ref={saveBarRef}
-        className='fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-3 border-t border-borderColor bg-bgColor px-3 py-2 print:hidden'
+        className='fixed inset-x-0 bottom-0 z-40 flex flex-col gap-1 border-t border-borderColor bg-bgColor px-2.5 pt-2 pb-[calc(.5rem+env(safe-area-inset-bottom))] md:flex-row md:items-center md:justify-between md:gap-3 print:hidden'
       >
         {formError ? (
           <CalloutBox tone='error' className='min-w-0'>
@@ -474,12 +462,15 @@ export function ProductForm({
             </Text>
           </CalloutBox>
         ) : (
-          <Text variant='inactive' size='small'>
-            {editMode && isFormChanged ? 'unsaved changes' : ' '}
-          </Text>
+          editMode &&
+          isFormChanged && (
+            <Text variant='label' size='small'>
+              unsaved changes
+            </Text>
+          )
         )}
         {canWrite(SECTION.products) && (
-          <div className='flex items-center gap-2'>
+          <div className='flex gap-1 max-md:[&>button]:min-w-0 max-md:[&>button]:flex-1 md:ml-auto md:gap-2'>
             {!editMode ? (
               <Button
                 type='button'
@@ -497,7 +488,7 @@ export function ProductForm({
                   type='button'
                   variant='secondary'
                   size='lg'
-                  className='uppercase cursor-pointer'
+                  className='uppercase cursor-pointer [@media(hover:none)]:active:bg-bgColor! [@media(hover:none)]:active:text-textColor! [@media(hover:none)]:active:translate-y-0! [@media(hover:none)]:active:border-borderColor!'
                   onClick={handleCancel}
                 >
                   cancel
@@ -533,10 +524,20 @@ export function ProductForm({
 // (P3 #16). Only lists the sections actually rendered for this colourway.
 function SectionNav({ items }: { items: { id: string; label: string }[] }) {
   if (items.length < 2) return null;
-  const jump = (id: string) =>
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const jump = (id: string, nav: HTMLElement | null) => {
+    const target = document.getElementById(id);
+    if (!target || !nav) return;
+    // The sticky section bar can span multiple rows and sits below the shell.
+    const inset = (parseFloat(getComputedStyle(nav).top) || 0) + nav.offsetHeight;
+    window.scrollBy({
+      top: target.getBoundingClientRect().top - inset - 8,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'instant'
+        : 'smooth',
+    });
+  };
   return (
-    <nav className='sticky top-0 z-30 -mx-2 flex flex-wrap gap-2 border-b border-borderColor bg-bgColor px-2 py-2 lg:-mx-6 lg:px-6 print:hidden'>
+    <nav className='ui-command-strip sticky top-[var(--shell-offset)] z-30 flex flex-wrap gap-1 border-b border-borderColor bg-bgColor px-2 py-2 max-md:[&>*]:flex-auto max-md:[&>*]:text-center max-[22.5rem]:[&>*]:px-1 print:hidden'>
       {items.map((it) => (
         <Button
           key={it.id}
@@ -544,7 +545,7 @@ function SectionNav({ items }: { items: { id: string; label: string }[] }) {
           size='sm'
           variant='secondary'
           className='uppercase'
-          onClick={() => jump(it.id)}
+          onClick={(event) => jump(it.id, event.currentTarget.closest('nav'))}
         >
           {it.label}
         </Button>

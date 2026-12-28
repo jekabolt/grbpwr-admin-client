@@ -216,9 +216,8 @@ const RENAME_BROKEN = `        next.delete(index);
 
 // ПАНЕЛЬ ГЛОТАЕТ ESCAPE. Проверяет, что цитата про Esc сторожит ЖИВОЙ путь, а не мёртвый код: если
 // бы закрытие держал кто-то ещё, эта мутация осталась бы зелёной.
-const ESC_FIX = `          onEscapeKeyDown={() => {`;
-const ESC_BROKEN = `          onEscapeKeyDown={(escEvent) => {
-            escEvent.preventDefault();`;
+const ESC_FIX = `contentData={{ 'data-ratify-panel': '1' }}`;
+const ESC_BROKEN = `${ESC_FIX} onEscapeKeyDown={(event) => event.preventDefault()}`;
 
 // ENTER НЕ ПЕРЕВОДИТ ФОКУС. Запись остаётся, проход ломается: человек жмёт Enter второй раз и
 // перезаписывает ту же строку вместо следующей.

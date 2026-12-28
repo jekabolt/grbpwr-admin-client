@@ -33,6 +33,7 @@ export function AskModal({
 }) {
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={open}
       onOpenChange={(next) => !next && onClose()}
       onConfirm={onDo}

@@ -28,7 +28,7 @@ import {
   GroupLabel,
   Row,
   RowTotal,
-  SectionHeader,
+  Section,
   Text,
 } from 'ui';
 import {
@@ -597,8 +597,7 @@ function ReleaseSnapshot({
         /* hero-v2 degradation: an old blob that no longer parses → say so, don't crash */
         <CalloutBox tone='warning'>
           <Text size='micro'>
-            This snapshot is incompatible with the current schema and can’t be shown ({err}). The
-            release metadata above is still valid.
+            This snapshot uses an unsupported format ({err}). Release details are still valid.
           </Text>
         </CalloutBox>
       ) : snap ? (
@@ -635,9 +634,7 @@ function ReleaseSnapshot({
           />
 
           <Text size='micro' variant='label' className='mt-2'>
-            Colourways aren’t part of the frozen snapshot (they’re live products) — the count
-            reflects the style’s current {colorwayCount} colourway
-            {colorwayCount === 1 ? '' : 's'}.
+            Colourway counts are live.
           </Text>
         </>
       ) : (
@@ -704,32 +701,30 @@ export function ReleasesField({
   };
 
   return (
-    <div className='flex flex-col border border-borderColor bg-bgColor p-3'>
-      <SectionHeader
-        title='frozen snapshots the factory reads'
-        question='— each release freezes the whole spec; the factory may be building from Rev.2 while you edit Rev.3'
-        action={
-          gate ? (
-            <Button
-              type='button'
-              variant='underline'
-              size='xs'
-              className='text-labelColor hover:text-textColor'
-              disabled={gate.saving}
-              loading={gate.saving}
-              onClick={onCreate}
-            >
-              create release
-            </Button>
-          ) : undefined
-        }
-      />
+    <Section
+      className='[overflow-wrap:anywhere]'
+      title='factory releases'
+      action={
+        gate ? (
+          <Button
+            type='button'
+            variant='underline'
+            size='xs'
+            className='text-labelColor hover:text-textColor'
+            disabled={gate.saving}
+            loading={gate.saving}
+            onClick={onCreate}
+          >
+            create release
+          </Button>
+        ) : undefined
+      }
+    >
       {gate && (
-        <Text size='micro' variant='label' className='mb-1.5'>
-          freezes the current spec as the next immutable Rev.N snapshot the factory reads
+        <Text size='micro' variant='label' className='[overflow-wrap:anywhere]'>
           {blockers.length > 0
-            ? ` — ${blockers.length} thing${blockers.length > 1 ? 's' : ''} still in the way`
-            : ''}
+            ? `${blockers.length} release blocker${blockers.length > 1 ? 's' : ''}`
+            : 'Releasing locks this version for the factory.'}
         </Text>
       )}
 
@@ -739,8 +734,7 @@ export function ReleasesField({
         </Text>
       ) : releases.length === 0 ? (
         <Text size='micro' variant='label'>
-          no releases yet — a frozen Rev.N snapshot is created automatically when the card is saved
-          as “released”.
+          no releases yet
         </Text>
       ) : (
         <div className='grid grid-cols-1 gap-stack sm:grid-cols-[9rem_minmax(0,1fr)]'>
@@ -767,8 +761,8 @@ export function ReleasesField({
                     select(r.releaseNumber);
                   }}
                   className={cn(
-                    'flex w-full cursor-pointer flex-col gap-0.5 border-b border-hairline px-2 py-1.5 text-left last:border-b-0',
-                    active ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg',
+                    'ui-hit flex w-full cursor-pointer flex-col justify-center gap-0.5 focus-visible:bg-pageBg border-b border-hairline px-2 py-1.5 text-left last:border-b-0',
+                    active ? 'bg-pageBg font-bold' : 'hover:bg-pageBg',
                   )}
                 >
                   <Text size='micro' component='span' className='font-bold uppercase'>
@@ -797,7 +791,7 @@ export function ReleasesField({
             />
           ) : (
             <Text size='micro' variant='label'>
-              pick a release to read its frozen spec
+              select a release
             </Text>
           )}
         </div>
@@ -811,6 +805,6 @@ export function ReleasesField({
           onGoToTab={gate.onGoToTab}
         />
       )}
-    </div>
+    </Section>
   );
 }

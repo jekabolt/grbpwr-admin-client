@@ -732,7 +732,9 @@ export function FileCardModal({
         />
       )}
       {((publishable && !published) || (writable && heldByTasks === 0)) && (
-        <div className={`flex items-center gap-2 ${phone ? 'min-h-13' : 'min-h-10'}`}>
+        <div
+          className={`ui-command-strip flex items-center gap-2 ${phone ? 'min-h-11' : 'min-h-10'}`}
+        >
           {publishable && !published && (
             <Button
               size='xs'

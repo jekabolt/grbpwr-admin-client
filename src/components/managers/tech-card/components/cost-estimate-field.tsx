@@ -13,6 +13,7 @@ import { techCardBomSectionOptions } from 'constants/filter';
 import { useState } from 'react';
 import {
   BarRow,
+  Chip,
   DataTable,
   EmptyCell,
   TotalRow,
@@ -270,9 +271,7 @@ function Breakdown({
             <th>
               <span className='inline-flex items-center gap-1'>
                 consumption
-                <HelpMark title='consumption'>
-                  A per-size norm enters as the mean across the size range, not a run forecast.
-                </HelpMark>
+                <HelpMark title='consumption'>Per-size norms use the range average.</HelpMark>
               </span>
             </th>
             <th>price</th>
@@ -658,7 +657,7 @@ function VarianceByKind({
 // МАТРИЦА ПЛАН/ФАКТ
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
-const MATRIX_COLS = 7;
+const MATRIX_COLS = 6;
 
 type RowState = 'pending' | 'forbidden' | 'error' | 'ok';
 
@@ -713,23 +712,10 @@ function RowDisclosure({
   label: string;
 }) {
   return (
-    <span
-      role='button'
-      tabIndex={0}
-      aria-expanded={open}
-      aria-label={`breakdown — ${label}`}
-      onClick={onToggle}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onToggle();
-        }
-      }}
-      className='inline-flex cursor-pointer items-center gap-1 whitespace-nowrap border border-borderColor px-2 py-px text-micro uppercase tracking-pill text-labelColor hover:border-textColor hover:text-textColor'
-    >
+    <Chip nonForm aria-expanded={open} aria-label={`breakdown — ${label}`} onClick={onToggle}>
       breakdown
       <FoldCaret open={open} className='ml-0' />
-    </span>
+    </Chip>
   );
 }
 
@@ -944,7 +930,6 @@ export function CostEstimateField({
             <th>Δ</th>
             <th>Δ%</th>
             <th>main variance</th>
-            <th />
           </tr>
         </thead>
         {rows.map((row) => {
@@ -955,7 +940,7 @@ export function CostEstimateField({
             <tbody key={row.colorwayId}>
               <tr>
                 <td>
-                  <span className='flex flex-wrap items-center gap-1.5'>
+                  <span className='flex flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]'>
                     <Swatch size='inline' hex={row.hex ?? ''} />
                     <span>{row.label}</span>
                     {row.sku && (
@@ -972,6 +957,13 @@ export function CostEstimateField({
                     {/* warn (красный) занят «показать нечего»; здесь цифры ЕСТЬ, просто несвежие —
                         а «stale» в системе (DESIGN.md, «Blue») это attention. */}
                     {row.stale && <Pill tone='attention'>didn't refresh</Pill>}
+                    {row.state === 'ok' && (
+                      <RowDisclosure
+                        open={open}
+                        label={row.label}
+                        onToggle={() => setOpenId(open ? 0 : row.colorwayId)}
+                      />
+                    )}
                   </span>
                 </td>
                 <td>
@@ -1015,15 +1007,6 @@ export function CostEstimateField({
                     </span>
                   ) : (
                     <EmptyCell />
-                  )}
-                </td>
-                <td>
-                  {row.state === 'ok' && (
-                    <RowDisclosure
-                      open={open}
-                      label={row.label}
-                      onToggle={() => setOpenId(open ? 0 : row.colorwayId)}
-                    />
                   )}
                 </td>
               </tr>
@@ -1085,7 +1068,7 @@ export function CostEstimateField({
                 <EmptyCell />
               )}
             </td>
-            <td colSpan={2} />
+            <td />
           </TotalRow>
         </tbody>
       </DataTable>

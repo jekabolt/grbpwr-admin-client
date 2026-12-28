@@ -1,3 +1,4 @@
+import { canvasPanelFooterClass } from './canvas-bottom-panel';
 import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Select, Button, Input } from 'ui';
 import type { ShirtFixture, ShirtPoint, ShirtSeam } from './fixture';
@@ -164,7 +165,7 @@ export function useShoulderBalanceTool<Plan>(
 
   const warning = error || proposal?.error || report?.error || (draft && !seam && 'The selected shoulder is unavailable.');
   const controls = draft && (
-    <form aria-label='Shoulder balance' className='flex min-h-0 flex-col text-micro'
+    <form aria-label='Shoulder balance' className='flex min-h-0 min-w-0 flex-col text-control'
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
@@ -172,15 +173,15 @@ export function useShoulderBalanceTool<Plan>(
         close();
       }}
       onSubmit={(event) => { event.preventDefault(); commit(); }}>
-      <div className={'flex min-h-7 shrink-0 flex-wrap items-center justify-between gap-1 border-b border-hairline px-2 py-1' +
+      <div className={'flex min-h-7 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline px-2 py-1.5 md:px-3' +
         (!proposal?.value ? ' @min-[29rem]:hidden' : '')}>
         <div role='group' aria-label='Shoulder balance view' className='flex gap-1 @min-[29rem]:hidden'>
           <Button type='button' size='xs' variant={compactView === 'adjust' ? 'main' : 'secondary'}
-            className='min-h-7 normal-case!' aria-pressed={compactView === 'adjust'} onClick={() => setCompactView('adjust')}>
+            className='min-h-7' aria-pressed={compactView === 'adjust'} onClick={() => setCompactView('adjust')}>
             Adjust
           </Button>
           <Button type='button' size='xs' variant={compactView === 'measurements' ? 'main' : 'secondary'}
-            className='min-h-7 normal-case!' aria-pressed={compactView === 'measurements'}
+            className='min-h-7' aria-pressed={compactView === 'measurements'}
             onClick={() => setCompactView('measurements')}>
             Measurements
           </Button>
@@ -194,10 +195,10 @@ export function useShoulderBalanceTool<Plan>(
           </span>
         </div>}
       </div>
-      <div className='grid min-h-0 gap-1.5 overflow-y-auto overscroll-contain px-2 py-1.5'>
-        <div className={'grid grid-cols-2 gap-1.5 @min-[40rem]:grid-cols-4' +
+      <div className='grid min-h-0 gap-2 overflow-y-auto overscroll-contain p-2 md:px-3'>
+        <div className={'grid grid-cols-2 items-end gap-2 @min-[40rem]:grid-cols-4' +
           (compactView !== 'adjust' ? ' @max-[29rem]:hidden' : '')}>
-          <label className='grid min-w-0 gap-0.5'>Shoulder
+          <label className='grid min-w-0 gap-1'>Shoulder
             <Select native ref={control} className={field} value={draft.seamId} onChange={(event) => {
               const operation = choices.find(({ id }) => id === event.currentTarget.value);
               if (!operation) return;
@@ -207,7 +208,7 @@ export function useShoulderBalanceTool<Plan>(
               {choices.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
             </Select>
           </label>
-          <label className='grid min-w-0 gap-0.5'>Pieces
+          <label className='grid min-w-0 gap-1'>Pieces
             <Select native className={field} value={draft.onto} onChange={(event) =>
               change({ onto: event.currentTarget.value as BalanceTarget })}>
               <option value='both'>Front and back</option>
@@ -215,14 +216,14 @@ export function useShoulderBalanceTool<Plan>(
               <option value='back'>Back and facing</option>
             </Select>
           </label>
-          <label className='grid min-w-0 gap-0.5'>Keep fixed
+          <label className='grid min-w-0 gap-1'>Keep fixed
             <Select native className={field} value={draft.anchor} onChange={(event) =>
               change({ anchor: event.currentTarget.value as BalanceAnchor })}>
               <option value='neck'>Neck point</option>
               <option value='armhole'>Armhole point</option>
             </Select>
           </label>
-          <label className='grid min-w-0 gap-0.5'>{rebuildsCut ? 'Lower base point (mm)' : 'Lower cut point (mm)'}
+          <label className='grid min-w-0 gap-1'>{rebuildsCut ? 'Lower base point (mm)' : 'Lower cut point (mm)'}
             <Input className={field} type='number' step='any' value={draft.lower}
               aria-describedby={rebuildsCut ? 'shoulder-balance-allowance-note' : undefined}
               onChange={(event: ChangeEvent<HTMLInputElement>) => change({ lower: event.currentTarget.value })} />
@@ -257,17 +258,15 @@ export function useShoulderBalanceTool<Plan>(
           </table>
         </div>}
       </div>
-      <div className='flex shrink-0 flex-wrap items-center justify-between gap-1 border-t border-hairline px-2 py-1.5'>
-        {current?.frontMinusBackMm !== undefined && <span role='status' className='tabular-nums' data-balance-difference=''>
+      <footer className={canvasPanelFooterClass}>
+        {current?.frontMinusBackMm !== undefined && <span role='status' className='w-full tabular-nums' data-balance-difference=''>
           To hem · Front − back <Value before={current.frontMinusBackMm} after={proposal?.value?.checked.frontMinusBackMm} unit='mm' />
         </span>}
-        <div className='ml-auto flex gap-1.5'>
-          <Button type='button' size='xs' variant='secondary' className='min-h-8 normal-case!' onClick={close}>Cancel</Button>
-          <Button type='submit' size='xs' variant='main' className='min-h-8 normal-case!' disabled={!proposal?.value}>
-            Apply shoulder move
-          </Button>
-        </div>
-      </div>
+        <Button type='button' size='xs' variant='secondary' className='min-h-8' onClick={close}>Cancel</Button>
+        <Button type='submit' size='xs' variant='main' className='min-h-8' disabled={!proposal?.value}>
+          Apply shoulder move
+        </Button>
+      </footer>
     </form>
   );
 

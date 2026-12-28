@@ -73,7 +73,7 @@ export function SleeveCapPanel({
             type='button'
             size='xs'
             variant='underline'
-            className='min-h-8 px-0! normal-case!'
+            className='min-h-8 px-0!'
             onClick={onBack}
             aria-label='Back to sewing lengths'
           >
@@ -98,17 +98,17 @@ export function SleeveCapPanel({
                 size='xs'
                 aria-pressed={side === selection.side}
                 variant={side === selection.side ? 'main' : 'secondary'}
-                className='min-h-7 normal-case!'
+                className='min-h-7'
                 onClick={() => chooseSide(side)}
               >
                 {sideLabels[side]}
               </Button>
             ))}
           </div>
-          <Close type='button' aria-label='Close sleeve cap check' onClick={onClose} />
+          <Close type='button' className='cad-panel-close' aria-label='Close sleeve cap check' onClick={onClose} />
         </div>
       </header>
-      <div className={canvasPanelBodyClass + ' px-2 py-1 text-micro'}>
+      <div className={canvasPanelBodyClass + ' text-micro'}>
         {!report ? (
           <p role='status'>Connect the sleeve to the armhole to compare the stitch lengths.</p>
         ) : (
@@ -202,7 +202,7 @@ export function SleeveCapPanel({
                                   type='button'
                                   size='xs'
                                   variant='underline'
-                                  className='min-h-7 px-0! normal-case!'
+                                  className='min-h-7 px-0!'
                                   onClick={() => onInspect(seam)}
                                 >
                                   Check {seam.name}
@@ -221,7 +221,7 @@ export function SleeveCapPanel({
                               type='button'
                               size='xs'
                               variant='underline'
-                              className='min-h-7 px-0! normal-case!'
+                              className='min-h-7 px-0!'
                               onClick={() => onInspect(activeSeam)}
                             >
                               Open seam check

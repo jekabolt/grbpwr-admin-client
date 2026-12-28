@@ -2,7 +2,7 @@ import { AdminAccount } from 'api/proto-http/admin';
 import { ROUTES } from 'constants/routes';
 import { useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { Button, Text, useDoneFlash } from 'ui';
+import { Toolbar, Button, Text, useDoneFlash } from 'ui';
 import { AccountFormModal } from './components/account-form-modal';
 import { AccountsTable } from './components/accounts-table';
 import { ResetPasswordModal } from './components/reset-password-modal';
@@ -50,15 +50,10 @@ export function Accounts() {
 
   return (
     <div className='flex w-full flex-col gap-4 pb-16'>
-      <div className='flex flex-wrap items-end justify-between gap-3 border-b border-borderColor pb-3'>
-        <div className='flex flex-col gap-1'>
-          <Text variant='uppercase' size='large'>
-            admin accounts{accounts.length > 0 && ` · ${accounts.length}`}
-          </Text>
-          <Text variant='label' size='small'>
-            Super accounts see everything; scoped accounts see only the sections they’re granted.
-          </Text>
-        </div>
+      <Toolbar layout='page'>
+        <Text variant='uppercase' size='large'>
+          admin accounts{accounts.length > 0 && ` · ${accounts.length}`}
+        </Text>
         {canManageAccountsWrite && (
           <Button
             variant='main'
@@ -68,10 +63,13 @@ export function Accounts() {
               setFormMode('create');
             }}
           >
-            + new account
+            + CREATE
           </Button>
         )}
-      </div>
+      </Toolbar>
+      <Text variant='label' size='small'>
+        Super accounts see everything. Scoped accounts see only the sections they’re granted.
+      </Text>
 
       {isError && (
         <Text variant='error' size='small'>

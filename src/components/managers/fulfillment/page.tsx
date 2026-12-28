@@ -107,8 +107,11 @@ export function Fulfillment() {
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([name, count]) => ({ name, count }));
     const unassigned = counts.get('') ?? 0;
-    return unassigned > 0 ? [...named, { name: '', count: unassigned }] : named;
-  }, [columns]);
+    if (unassigned > 0) named.push({ name: '', count: unassigned });
+    // A refetch can move the last order out of the selected pile.
+    if (assignee !== undefined && !counts.has(assignee)) named.push({ name: assignee, count: 0 });
+    return named;
+  }, [columns, assignee]);
 
   const filteredColumns = useMemo(() => {
     if (!filtersActive) return columns;
@@ -145,18 +148,19 @@ export function Fulfillment() {
 
   return (
     <div className='flex flex-col gap-gutter pb-16'>
-      <SectionHeader
-        className='mb-0'
-        title='fulfillment'
-        question='what is paid and waiting to ship — and what is already on its way?'
-        action={
-          writable && (
-            <Button type='button' variant='secondary' size='sm' onClick={() => setPickupOpen(true)}>
-              schedule pickup
-            </Button>
-          )
-        }
-      />
+      <Toolbar layout='page'>
+        <Text size='large' variant='uppercase'>
+          fulfillment
+        </Text>
+        <Text variant='label' size='micro' className='hidden md:block md:mr-auto'>
+          what is paid and waiting to ship — and what is already on its way?
+        </Text>
+        {writable && (
+          <Button type='button' variant='secondary' size='sm' onClick={() => setPickupOpen(true)}>
+            schedule pickup
+          </Button>
+        )}
+      </Toolbar>
 
       {isLoading ? (
         <BoardSkeleton />
@@ -171,7 +175,7 @@ export function Fulfillment() {
         </CalloutBox>
       ) : (
         <>
-          <StatGrid min={150}>
+          <StatGrid min={150} className='max-sm:grid-cols-2!'>
             <Stat
               label='to pack'
               value={String(kpi.toPack)}

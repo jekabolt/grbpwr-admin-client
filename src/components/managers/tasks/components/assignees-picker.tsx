@@ -1,9 +1,19 @@
+import { LoadError } from 'components/shared/load-error';
 import { useAdmins } from 'components/managers/tech-card/components/useRoles';
 import { matchesPerson, personTag, usePeopleDirectory } from 'components/people/directory';
 import { PersonAvatar } from 'components/people/person';
 import { cn } from 'lib/utility';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Arrow, Button, Glyph, Input, Text, useListboxNavigation } from 'ui';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Arrow,
+  Button,
+  GenericPopover,
+  Glyph,
+  Input,
+  Loader,
+  Text,
+  useListboxNavigation,
+} from 'ui';
 import { AvatarStack } from './avatar-stack';
 
 /**
@@ -69,11 +79,10 @@ export function AssigneesPicker({
   /** Доступное имя триггера. Различимое, потому что пикеров на экране может быть два. */
   label?: string;
 }) {
-  const { data, isError } = useAdmins();
+  const { data, isError, isLoading, refetch } = useAdmins();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState<string[]>(value);
-  const rootRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   /** Что человек видел, ОТКРЫВАЯ пикер. Довод — в шапке файла. */
   const seenRef = useRef<string[]>(value);
@@ -91,14 +100,12 @@ export function AssigneesPicker({
   const admins = (data?.admins ?? []).filter(
     (a): a is typeof a & { username: string } => !!a.username,
   );
-  const known = new Set(admins.map((a) => a.username));
   const { who } = usePeopleDirectory();
-  /**
-   * УЖЕ НАЗНАЧЕННЫЙ, НО ОТСУТСТВУЮЩИЙ В СПИСКЕ, ОСТАЁТСЯ СВОЕЙ СТРОКОЙ. `ListAdmins` исключает
-   * отключённые аккаунты — человек, на котором стоит задача, исчез бы из пикера в день, когда
-   * его учётку выключили, и первое же сохранение молча сняло бы его с работы.
-   */
-  const names = [...admins.map((a) => a.username), ...draft.filter((n) => !known.has(n))];
+  // Keep the original assignees visible until close. An account missing from
+  // ListAdmins can be restored in this edit, but not assigned to a new task.
+  const names = [
+    ...new Set([...admins.map((a) => a.username), ...(open ? seenRef.current : value), ...draft]),
+  ];
   const q = query.trim().toLowerCase();
   const shown = q ? names.filter((name) => matchesPerson(who(name), q)) : names;
 
@@ -116,30 +123,22 @@ export function AssigneesPicker({
     if (!sameList(next, seen)) onChange(next, seen);
   }, [onChange, setActive]);
 
-  // Клик мимо закрывает — и, значит, СОХРАНЯЕТ. Слушатель висит только пока открыто.
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) close();
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [open, close]);
-
-  useLayoutEffect(() => {
-    if (open) inputRef.current?.focus();
-  }, [open]);
-
   const toggle = (name: string) => {
-    setDraft((cur) => (cur.includes(name) ? cur.filter((n) => n !== name) : [...cur, name]));
+    const original = seenRef.current;
+    setDraft((cur) => {
+      if (cur.includes(name)) return cur.filter((n) => n !== name);
+      if (!original.includes(name)) return [...cur, name];
+      // The first assignee is also the primary one. Undoing a toggle keeps
+      // their position and must not write an otherwise unchanged task.
+      return [
+        ...original.filter((n) => n === name || cur.includes(n)),
+        ...cur.filter((n) => !original.includes(n)),
+      ];
+    });
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      close();
-      return;
-    }
+    if (e.nativeEvent.isComposing) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       navigation.move(e.key);
@@ -157,66 +156,60 @@ export function AssigneesPicker({
   const summary = draft.map((n) => personTag(who(n))).join(', ');
 
   return (
-    <div
-      ref={rootRef}
-      onPointerMove={navigation.onPointerMove}
-      className='relative'
-      data-assignees-picker
-      // Esc закрывает, где бы ни стоял фокус: после щелчка по строке он на кнопке, не в поиске.
-      onKeyDown={(e) => {
-        if (open && e.key === 'Escape' && e.target !== inputRef.current) {
-          e.preventDefault();
-          close();
-        }
-      }}
-    >
-      <Button
-        type='button'
-        variant='default'
-        aria-haspopup='listbox'
-        aria-expanded={open}
-        aria-label={label}
-        data-assignees-trigger
-        disabled={disabled}
-        onClick={() => {
-          if (open) {
-            close();
-            return;
-          }
-          // «Увиденное» фиксируется В МОМЕНТ ОТКРЫТИЯ, а не при закрытии.
+    <div data-assignees-picker>
+      <GenericPopover
+        noTail
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) return close();
           seenRef.current = value;
           setDraft(value);
           setOpen(true);
         }}
-        className={cn(
-          // Та же коробка, что у Input, Select и Combobox: пикер не имеет права выглядеть иначе,
-          // чем соседние контролы той же рейки.
-          'flex min-h-11 w-full items-center justify-between gap-2 border border-borderColor bg-bgColor px-2 py-1 text-left text-textBaseSize transition-colors focus:border-textColor focus:outline-none sm:[@media(pointer:fine)]:min-h-8',
-          disabled && 'opacity-60',
-        )}
-      >
-        <span className='flex min-w-0 flex-1 items-center gap-1.5'>
-          <AvatarStack names={draft} size={20} />
-          <span
+        triggerProps={{ asChild: true }}
+        contentProps={{
+          onOpenAutoFocus: (e) => {
+            e.preventDefault();
+            inputRef.current?.focus({ preventScroll: true });
+          },
+          onPointerMove: navigation.onPointerMove,
+        }}
+        className='w-72 max-w-[calc(100vw-1rem)] [&_[data-popover-scroll]]:max-h-[var(--radix-popper-available-height)] [&_[data-popover-scroll]]:p-0 [&_[data-popover-scroll]]:scroll-pt-11'
+        openElement={
+          <Button
+            type='button'
+            variant='default'
+            aria-haspopup='listbox'
+            aria-expanded={open}
+            aria-label={label}
+            data-assignees-trigger
+            disabled={disabled}
             className={cn(
-              'min-w-0 flex-1 truncate',
-              summary && 'normal-case',
-              !summary && 'text-borderColor',
+              // Та же коробка, что у Input, Select и Combobox: пикер не имеет права выглядеть иначе,
+              // чем соседние контролы той же рейки.
+              'ui-menu-row flex min-h-11 w-full items-center justify-between gap-2 border border-borderColor bg-bgColor px-2 py-1 text-left text-textBaseSize transition-colors focus:border-textColor focus:outline-none sm:[@media(pointer:fine)]:min-h-8',
+              disabled && 'opacity-60',
             )}
           >
-            {summary || 'unassigned'}
-          </span>
-        </span>
-        <span className={cn('shrink-0 text-textColor', open ? 'rotate-0' : 'rotate-180')}>
-          <Arrow />
-        </span>
-      </Button>
-
-      {open && (
-        <div
-          data-assignees-popup
-          className='absolute left-0 right-0 top-full z-[var(--z-popover)] mt-px border border-borderColor bg-bgColor'
-        >
+            <span className='flex min-w-0 flex-1 items-center gap-1.5'>
+              <AvatarStack names={draft} size={20} />
+              <span
+                className={cn(
+                  'min-w-0 flex-1 truncate',
+                  summary && 'normal-case',
+                  !summary && 'text-labelColor',
+                )}
+              >
+                {summary || 'unassigned'}
+              </span>
+            </span>
+            <span className={cn('shrink-0 text-textColor', open ? 'rotate-0' : 'rotate-180')}>
+              <Arrow />
+            </span>
+          </Button>
+        }
+      >
+        <div data-assignees-popup>
           <Input
             ref={inputRef}
             type='text'
@@ -224,21 +217,19 @@ export function AssigneesPicker({
             aria-label='search people'
             data-assignees-search
             {...navigation.inputProps}
-            placeholder={isError ? 'people list failed to load' : 'type to search'}
+            placeholder='search people'
+            inputMode='search'
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
               setQuery(e.target.value);
               navigation.search(e.target.value);
             }}
             onKeyDown={onKeyDown}
-            className='h-11 border-0 border-b px-3 py-1 focus:outline-none sm:[@media(pointer:fine)]:h-8'
+            className='sticky top-0 z-[1] border-0 border-b px-3 py-1 focus:outline-none'
           />
-          <div
-            {...navigation.listProps}
-            className='max-h-60 overflow-auto overscroll-contain py-1'
-            role='listbox'
-            aria-multiselectable
-          >
-            {shown.length === 0 && (
+          {isLoading && <Loader label='loading people' />}
+          {isError && <LoadError subject='people' retry={refetch} />}
+          <div {...navigation.listProps} className='py-1' role='listbox' aria-multiselectable>
+            {!isLoading && !isError && shown.length === 0 && (
               // ПРОМАХ НАЗЫВАЕТ ЗАПРОС. Пустота читается как «список не загрузился», и человек
               // закрывает пикер вместо того, чтобы стереть одну букву.
               <div className='px-2 py-1 [overflow-wrap:anywhere]'>
@@ -285,7 +276,7 @@ export function AssigneesPicker({
             })}
           </div>
         </div>
-      )}
+      </GenericPopover>
     </div>
   );
 }

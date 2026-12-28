@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { CheckboxCommon, Input, Button, Close } from 'ui';
 import {
   CanvasBottomPanel,
+  defaultCanvasPanelHeight,
   canvasPanelBodyClass,
   canvasPanelHeaderClass,
+  canvasPanelFooterClass,
 } from './canvas-bottom-panel';
 import type { checkShirtSize, ShirtSizeRangeEdits } from './size-range';
 
@@ -17,7 +19,7 @@ export type SizeRangeChange = { size: string; delta: number; independent: boolea
 const format = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
 const value = (n: number) => format.format(n);
 const field = 'tabular-nums';
-const action = 'min-h-8 normal-case!';
+const action = 'min-h-8';
 
 export function SizeRangePanel({
   rows,
@@ -52,7 +54,7 @@ export function SizeRangePanel({
   onOpenSeam: (size: string, seamId: string) => void;
   onFit: () => void;
 }) {
-  const [height, setHeight] = useState(() => (matchMedia('(max-width: 520px)').matches ? 77 : 60));
+  const [height, setHeight] = useState(defaultCanvasPanelHeight);
   const [delta, setDelta] = useState(String(Number((initial?.delta ?? 0).toFixed(2))));
   const [share, setShare] = useState(String(initial?.frontShare ?? 50));
   const [selection, setSelection] = useState<Record<string, boolean>>({});
@@ -119,19 +121,19 @@ export function SizeRangePanel({
             <h2 className='text-small font-semibold'>Size range</h2>
             <span className='text-micro text-labelColor'>Base {baseSize}</span>
           </div>
-          <Close type='button' aria-label='Close size range' onClick={onClose} />
+          <Close type='button' className='cad-panel-close' aria-label='Close size range' onClick={onClose} />
         </header>
         <div
           className={
             canvasPanelBodyClass +
-            ' grid content-start gap-3 px-3 py-2 text-micro @min-[46rem]/sizes:grid-cols-2'
+            ' grid content-start gap-3 text-micro @min-[46rem]/sizes:grid-cols-2'
           }
         >
           <section
             className='grid min-w-0 content-start gap-2'
             aria-label='Adjust half chest across sizes'
           >
-            <div className='grid grid-cols-2 gap-2'>
+            <div className='grid grid-cols-2 items-end gap-2'>
               <label className='grid min-w-0 gap-1'>
                 Half chest change (mm)
                 <Input
@@ -197,7 +199,7 @@ export function SizeRangePanel({
                             type='button'
                             size='xs'
                             variant={expanded === size ? 'main' : 'secondary'}
-                            className='min-h-8 px-1.5 normal-case!'
+                            className='min-h-8 px-1.5'
                             aria-label={'Check seams and notches in size ' + size}
                             aria-expanded={expanded === size}
                             onClick={() => {
@@ -223,7 +225,7 @@ export function SizeRangePanel({
                               type='button'
                               size='xs'
                               variant='underline'
-                              className='min-h-7 px-1 normal-case!'
+                              className='min-h-7 px-1'
                               aria-expanded={editing === size}
                               onClick={() => setEditing(editing === size ? undefined : size)}
                             >
@@ -294,7 +296,7 @@ export function SizeRangePanel({
                   type='button'
                   size='xs'
                   variant='underline'
-                  className='min-h-7 normal-case!'
+                  className='min-h-7'
                   aria-pressed={showAll}
                   onClick={() => setShowAll(!showAll)}
                 >
@@ -312,7 +314,7 @@ export function SizeRangePanel({
                           type='button'
                           size='xs'
                           variant='underline'
-                          className='min-h-7 normal-case!'
+                          className='min-h-7'
                           aria-label={'Open ' + seam.name + ' in size ' + selected.size}
                           onClick={() => onOpenSeam(selected.size, seam.id)}
                         >
@@ -341,7 +343,7 @@ export function SizeRangePanel({
             </section>
           )}
         </div>
-        <footer className='flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-hairline px-3 py-1.5'>
+        <footer className={canvasPanelFooterClass}>
           <Button
             type='button'
             size='xs'

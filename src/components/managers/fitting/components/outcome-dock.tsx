@@ -108,7 +108,7 @@ export function OutcomeDock({ saveError }: { saveError: string | null }) {
           type='button'
           variant='main'
           size='lg'
-          className='flex-1 py-2 md:flex-none md:py-2.5'
+          className='flex-1 uppercase md:flex-none md:py-2.5'
           disabled={!outcome || locked}
           onClick={finish}
         >

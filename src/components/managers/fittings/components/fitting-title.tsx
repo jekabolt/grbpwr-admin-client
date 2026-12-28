@@ -16,14 +16,15 @@ export function FittingTitle({ parts, stacked }: { parts: Parts; stacked?: boole
     );
   }
   return (
-    <span className='flex min-w-0 whitespace-nowrap'>
+    <span className='flex min-w-0 whitespace-nowrap max-sm:block max-sm:whitespace-normal'>
       {parts.head && <span className='shrink-0'>{parts.head}&nbsp;·&nbsp;</span>}
-      <span className='min-w-0 truncate'>{parts.garment}</span>
-      {parts.tail.map((t) => (
-        <span key={t} className='shrink-0'>
-          &nbsp;·&nbsp;{t}
+      <span className='min-w-0 sm:truncate'>{parts.garment}</span>
+      {parts.tail.length > 0 && (
+        <span className='shrink-0 max-sm:block'>
+          <span className='max-sm:hidden'>&nbsp;·&nbsp;</span>
+          {parts.tail.join(' · ')}
         </span>
-      ))}
+      )}
     </span>
   );
 }

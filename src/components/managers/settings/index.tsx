@@ -11,6 +11,7 @@ import { firstErrorSummary, flattenFieldErrors, revealField } from 'utils/field-
 import { useMemo, useRef, useState } from 'react';
 import { useForm, type FieldErrors } from 'react-hook-form';
 import {
+  Toolbar,
   Button,
   CalloutBox,
   ConfirmationModal,
@@ -108,9 +109,9 @@ export function Settings() {
     <Form {...form}>
       <form
         onSubmit={form.handleSubmit(handleSave, onInvalid)}
-        className='flex flex-col gap-gutter px-stack pt-stack pb-24'
+        className='flex flex-col gap-gutter pb-24'
       >
-        <div className='flex flex-wrap items-center justify-between gap-2 border-b border-borderColor pb-stack'>
+        <Toolbar layout='page'>
           <Text variant='uppercase' size='large'>
             settings
           </Text>
@@ -122,7 +123,7 @@ export function Settings() {
               <Text variant='uppercase'>{baseCurrency}</Text>
             </span>
           </div>
-        </div>
+        </Toolbar>
 
         <Section title='general'>
           <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
@@ -218,7 +219,7 @@ export function Settings() {
       {canWrite(SECTION.settings) && (
         <div
           ref={saveBarRef}
-          className='fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-3 border-t border-borderColor bg-bgColor px-3 py-2'
+          className='fixed inset-x-0 bottom-0 z-40 flex flex-col gap-1 border-t border-borderColor bg-bgColor px-2.5 pt-2 pb-[calc(.5rem+env(safe-area-inset-bottom))] md:flex-row md:items-center md:justify-between md:gap-3 md:[&>button]:ml-auto'
         >
           {formError ? (
             <CalloutBox tone='error' className='min-w-0'>
@@ -227,9 +228,11 @@ export function Settings() {
               </Text>
             </CalloutBox>
           ) : (
-            <Text variant='inactive' size='small'>
-              {isDirty ? 'unsaved changes' : ' '}
-            </Text>
+            isDirty && (
+              <Text variant='inactive' size='small'>
+                unsaved changes
+              </Text>
+            )
           )}
           <Button
             type='button'

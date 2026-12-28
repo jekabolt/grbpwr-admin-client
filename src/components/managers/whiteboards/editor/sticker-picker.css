@@ -1,0 +1,174 @@
+/* Radix owns positioning and dismissal. Only the die-cut stickers are hit targets. */
+.sticker-popover[data-state] {
+  width: max-content;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  pointer-events: none;
+
+  & > [data-popover-scroll] {
+    padding: 0;
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+.sticker-grid {
+  --step: min(
+    var(--max-step),
+    calc((100vw - 20px) / var(--columns)),
+    calc((var(--radix-popover-content-available-height, 100dvh) - 6px) / var(--rows))
+  );
+  position: relative;
+  width: calc(var(--step) * var(--columns));
+  height: calc(var(--step) * var(--rows));
+  isolation: isolate;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: -12px;
+    pointer-events: none;
+    background: radial-gradient(
+      ellipse,
+      var(--color-pageBg) 19%,
+      color-mix(in srgb, var(--color-pageBg) 65%, transparent) 54%,
+      transparent 73%
+    );
+    z-index: -1;
+  }
+  & > button {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: var(--step);
+    height: calc(var(--step) * 1.154701);
+    padding: 0;
+    translate: -50% -50%;
+    outline: none;
+    pointer-events: none;
+    touch-action: none;
+    cursor: grab;
+
+    /* Tile the gaps too, without clipping the SVG outline or its hover motion. */
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+      pointer-events: auto;
+      touch-action: none;
+    }
+    &:active {
+      cursor: grabbing;
+    }
+  }
+  & [data-sticker] svg {
+    width: calc(var(--step) * 0.75);
+    height: calc(var(--step) * 0.75);
+    overflow: visible;
+    pointer-events: none;
+    filter: var(--edge) drop-shadow(0 1px 0.7px #14142828) drop-shadow(0 2.4px 2px #14142825);
+    transform-origin: 50% 65%;
+  }
+  & [data-sticker][data-highlight='true'] svg {
+    filter: var(--selected-edge) drop-shadow(0 2px 2px #2117fb34);
+  }
+  & [data-sticker]:focus-visible:not([data-highlight='true']) svg {
+    filter: var(--edge) drop-shadow(0 0 3px var(--color-highlightColor));
+    transform: translateY(-4px) scale(1.13);
+  }
+  & .sticker-shuffle {
+    cursor: pointer;
+    color: white;
+    z-index: 4;
+    &::before {
+      content: '';
+      position: absolute;
+      width: calc(var(--step) * 0.76);
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: var(--color-textColor);
+      box-shadow:
+        0 0 0 3px white,
+        0 2px 3px 3px #14142832;
+      z-index: -1;
+    }
+    &:is(:hover, :focus-visible)::before {
+      background: var(--color-highlightColor);
+    }
+    & svg {
+      width: calc(var(--step) * 0.39);
+      height: calc(var(--step) * 0.39);
+    }
+  }
+  &[data-shuffling='true'] [data-sticker]::after {
+    pointer-events: none;
+  }
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    &[data-shuffling='false'] [data-sticker]:hover {
+      z-index: 2;
+      & svg {
+        transform: translateY(-4px) scale(1.13) rotate(-4deg);
+      }
+    }
+  }
+}
+
+.sticker-former {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  pointer-events: none;
+  & > svg {
+    display: block;
+  }
+}
+.sticker-zoom {
+  position: fixed;
+  pointer-events: none;
+  z-index: var(--z-popover);
+  transform: translate(-50%, -100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  & svg {
+    filter: var(--edge) drop-shadow(0 4px 6px #15152424);
+    overflow: visible;
+  }
+  & span {
+    font-size: var(--text-micro);
+    font-weight: bold;
+    line-height: 21px;
+    text-transform: uppercase;
+    background: var(--color-textColor);
+    color: var(--color-bgColor);
+    padding: 0 9px;
+    white-space: nowrap;
+  }
+}
+.sticker-flash {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  pointer-events: none;
+  z-index: 5;
+  & i {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    left: -9px;
+    top: -9px;
+    clip-path: polygon(50% 0, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%, 0 50%, 36% 36%);
+    &:nth-child(3n) {
+      border-radius: 50%;
+      clip-path: none;
+      width: 7px;
+      height: 7px;
+      top: -3px;
+      left: -3px;
+    }
+  }
+}

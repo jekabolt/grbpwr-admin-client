@@ -1,5 +1,6 @@
+import { LoadError } from 'components/shared/load-error';
 import { clearSubmittedDraft, useSingleSubmit } from '../hooks/useSingleSubmit';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { cn } from 'lib/utility';
 import {
@@ -10,6 +11,7 @@ import {
   type ComboboxGroup,
   Glyph,
   Input,
+  Loader,
   Section,
   Text,
   useListboxNavigation,
@@ -43,10 +45,8 @@ import { STATUS_LABEL } from '../utils/meta';
  *
  * ── ВТОРОЙ КОНЕЦ УЖЕ РАЗРЕШЁН ───────────────────────────────────────────────────────────────
  *
- * `TaskRelation` приезжает с заголовком, статусом, доской и признаком архива. Ни один ряд здесь
- * не ходит за вторым концом — ни бейдж «blocked», ни список связей не имеют права стоить N+1.
- * Единственное исключение — РОДИТЕЛЬ: у него на проводе один лишь номер, и заголовок для него
- * приходится прочитать (`useTask`) ровно один, отдельным чтением.
+ * Бейдж и заголовки связей используют данные `TaskRelation`. Подробности догружаются только
+ * для плиток около видимой области. У родителя на проводе один номер, его читаем отдельно.
  *
  * ── ЧЕГО ЗДЕСЬ НЕТ ──────────────────────────────────────────────────────────────────────────
  *
@@ -95,7 +95,11 @@ function TaskRow({
           )}
           title={title}
         >
-          <Text size='micro' component='span' className='sm:truncate'>
+          <Text
+            size='micro'
+            component='span'
+            className='min-w-0 [overflow-wrap:anywhere] sm:truncate'
+          >
             {title || 'untitled'}
           </Text>
         </Link>
@@ -104,13 +108,21 @@ function TaskRow({
             size='micro'
             variant='label'
             component='span'
-            className='hidden shrink-0 text-labelColor sm:inline'
+            title={who}
+            className='hidden max-w-[45%] truncate text-labelColor sm:inline'
           >
             {who}
           </Text>
         )}
       </div>
-      {onRemove && <Close aria-label={removeLabel} disabled={removing} onClick={onRemove} />}
+      {onRemove && (
+        <Close
+          className='[@media(pointer:coarse)]:h-[var(--menu-row,2.75rem)] [@media(pointer:coarse)]:py-1'
+          aria-label={removeLabel}
+          disabled={removing}
+          onClick={onRemove}
+        />
+      )}
     </div>
   );
 }
@@ -126,20 +138,12 @@ function TaskCombobox({
   onPick,
 }: {
   placeholder: string;
-  /** Кого нельзя выбрать: сама карточка и те, с кем связь уже есть. */
   exclude: Set<number>;
   onPick: (id: number) => void;
 }) {
-  /**
-   * СПИСОК ЗАДАЧ БЕРЁТСЯ ТОЛЬКО КОГДА ПИКЕР ТРОНУЛИ. Это чтение ВСЕЙ доски (потолок 1000 строк),
-   * и без этого замка оно уходило бы при каждом открытии карточки — ради поповера, который в
-   * большинстве случаев так и не открывают. Взводится на `pointerdown` в фазе перехвата: он
-   * приходит РАНЬШЕ, чем `click` откроет список, поэтому запрос успевает уйти к моменту, когда
-   * человеку есть на что смотреть.
-   */
-  const [armed, setArmed] = useState(false);
-  const { data } = useTasks(ALL_TASKS, armed);
-  const tasks = data?.tasks ?? [];
+  // The parent picker mounts only after the user opens “make subtask of”.
+  const { data, isLoading, isError, refetch } = useTasks(ALL_TASKS);
+  const tasks = data?.tasks ?? EMPTY_TASKS;
 
   const filter = useMemo(
     () =>
@@ -160,11 +164,10 @@ function TaskCombobox({
     [tasks, exclude],
   );
 
+  if (isLoading) return <Loader label='loading tasks' />;
+  if (isError && !data) return <LoadError subject='tasks' retry={refetch} />;
   return (
-    <div
-      className='min-w-0 flex-1 [&_button]:min-h-11 sm:[&_button]:min-h-0'
-      onPointerDownCapture={() => setArmed(true)}
-    >
+    <div className='min-w-0 flex-1 [&_[data-combobox-empty]]:[overflow-wrap:anywhere]'>
       <Combobox
         name='task-target'
         placeholder={placeholder}
@@ -179,8 +182,7 @@ function TaskCombobox({
 /** Дети карточки — фильтр того же списка (см. довод в `TaskRelations`). */
 function useChildren(taskId: number) {
   const childFilter = useMemo(() => ({ parentTaskId: taskId }), [taskId]);
-  const { data } = useTasks(childFilter);
-  return data?.tasks ?? EMPTY_TASKS;
+  return useTasks(childFilter);
 }
 
 const EMPTY_TASKS: Task[] = [];
@@ -192,7 +194,8 @@ const EMPTY_TASKS: Task[] = [];
  */
 export function ParentPicker({ task, onDone }: { task: Task; onDone: () => void }) {
   const setParent = useSetTaskParent();
-  const children = useChildren(task.id);
+  const childQuery = useChildren(task.id);
+  const children = childQuery.data?.tasks ?? EMPTY_TASKS;
 
   // Нельзя предложить себя (петля) и собственных детей.
   const exclude = useMemo(() => {
@@ -203,14 +206,28 @@ export function ParentPicker({ task, onDone }: { task: Task; onDone: () => void 
 
   return (
     <div className='flex flex-col items-stretch gap-2 sm:flex-row sm:items-center'>
-      <TaskCombobox
-        placeholder='make this a subtask of…'
-        exclude={exclude}
-        onPick={(id) =>
-          setParent.mutate({ id: task.id, parentTaskId: id }, { onSuccess: () => onDone() })
-        }
-      />
-      <Button type='button' variant='underline' size='xs' onClick={onDone}>
+      {setParent.isPending ? (
+        <Loader label='saving parent' />
+      ) : childQuery.isLoading ? (
+        <Loader label='loading subtasks' />
+      ) : childQuery.isError ? (
+        <LoadError subject='subtasks' retry={childQuery.refetch} />
+      ) : (
+        <TaskCombobox
+          placeholder='make this a subtask of…'
+          exclude={exclude}
+          onPick={(id) =>
+            setParent.mutate({ id: task.id, parentTaskId: id }, { onSuccess: () => onDone() })
+          }
+        />
+      )}
+      <Button
+        type='button'
+        variant='underline'
+        size='xs'
+        disabled={setParent.isPending}
+        onClick={onDone}
+      >
         cancel
       </Button>
     </div>
@@ -231,11 +248,13 @@ function GroupWord({ children }: { children: React.ReactNode }) {
  * на задачу; × снимает связь и до карточки не доходит.
  */
 function TaskLinkTile({
+  tileRef,
   task,
   onRemove,
   removeLabel,
   struck,
 }: {
+  tileRef?: React.Ref<HTMLDivElement>;
   task: Task;
   onRemove?: () => void;
   removeLabel?: string;
@@ -245,14 +264,15 @@ function TaskLinkTile({
   const open = () => navigate(taskPath(task));
   return (
     <div
+      ref={tileRef}
       role='link'
       tabIndex={0}
       aria-label={task.task.title || 'untitled'}
       onClick={open}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') open();
+        if (e.target === e.currentTarget && e.key === 'Enter') open();
       }}
-      className='min-w-0 cursor-pointer outline-none'
+      className='min-w-0 cursor-pointer select-none [-webkit-touch-callout:none] focus-visible:underline'
     >
       <TaskCardBody task={task} slim={{ onRemove, removeLabel, struck }} />
     </div>
@@ -260,8 +280,8 @@ function TaskLinkTile({
 }
 
 /**
- * Связь приезжает с заголовком, статусом и людьми — карточка рисуется сразу. Тикер, приоритет и
- * срок дочитывает та же `useTask`, что у строки родителя; блокеров у задачи единицы.
+ * Связь приезжает с заголовком, статусом и людьми — карточка рисуется сразу. Тикер и срок
+ * загружаются только около видимой части страницы, в том числе в длинных списках.
  */
 function relationStub(r: TaskRelation): Task {
   return {
@@ -291,12 +311,30 @@ function relationStub(r: TaskRelation): Task {
 }
 
 function RelationTile({ relation, onRemove }: { relation: TaskRelation; onRemove?: () => void }) {
-  const { data } = useTask(relation.taskId);
+  const tile = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (!tile.current || near) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setNear(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+      },
+      { rootMargin: '200px 0px' },
+    );
+    observer.observe(tile.current);
+    return () => observer.disconnect();
+  }, [near]);
+  const { data } = useTask(near ? relation.taskId : null);
   const task = data ?? relationStub(relation);
   const closed = relation.status === 'TASK_STATUS_DONE';
   return (
     <TaskLinkTile
       task={task}
+      tileRef={tile}
       struck={closed}
       onRemove={onRemove}
       removeLabel={`remove ${relation.title || 'untitled'}`}
@@ -326,7 +364,7 @@ export function BlockerMark({ task, canWrite }: { task: Task; canWrite: boolean 
               key={kind}
               size='sm'
               variant='underline'
-              className='flex w-fit items-center gap-1.5 [@media(pointer:coarse)]:min-h-11'
+              className='ui-menu-row flex w-fit items-center gap-1.5 [@media(pointer:coarse)]:min-h-11'
               onClick={() => {
                 const section = document.getElementById('task-blockers');
                 section?.querySelector<HTMLButtonElement>('[data-section-collapsed]')?.click();
@@ -399,7 +437,7 @@ function TaskAddSlot({
   const boxRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   // Вся доска читается только в режиме поиска — тот же замок, что у TaskCombobox.
-  const { data } = useTasks(ALL_TASKS, open && searching);
+  const { data, isLoading, isError, refetch } = useTasks(ALL_TASKS, open && searching);
 
   const q = draft.trim().toLowerCase();
   const matches = useMemo(() => {
@@ -440,9 +478,14 @@ function TaskAddSlot({
     }
   });
 
+  const create = () => {
+    const title = draft.trim();
+    if (title && onCreate && !busy) void run(() => onCreate(title));
+  };
+
   if (!open) {
     return (
-      <AddDoor shape='tile' className='min-h-16 w-full' onClick={() => setOpen(true)}>
+      <AddDoor shape='tile' className='ui-menu-row min-h-11 w-full' onClick={() => setOpen(true)}>
         {noun}
       </AddDoor>
     );
@@ -452,6 +495,10 @@ function TaskAddSlot({
     <div
       ref={boxRef}
       onPointerMove={navigation.onPointerMove}
+      onMouseDown={(e) => {
+        // WebKit can blur an empty input before the clicked button receives its click.
+        if ((e.target as Element).closest('button')) e.preventDefault();
+      }}
       className='col-span-full'
       onBlur={(e) => {
         if (!draft.trim() && !boxRef.current?.contains(e.relatedTarget as Node)) close();
@@ -464,7 +511,8 @@ function TaskAddSlot({
           name={`new-${noun}`}
           {...(searching && navigation.inputProps)}
           aria-label={searching ? `find ${noun}` : `new ${noun}`}
-          placeholder={searching ? 'search tasks' : 'title'}
+          placeholder={searching ? 'search tasks' : 'subtask title'}
+          inputMode={searching ? 'search' : 'text'}
           value={draft}
           className='min-h-11 min-w-0 flex-1 border-0 focus:border-0 sm:[@media(pointer:fine)]:min-h-8'
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
@@ -483,19 +531,31 @@ function TaskAddSlot({
               navigation.move(e.key);
               return;
             }
-            if (e.key !== 'Enter' || busy) return;
+            if (e.key !== 'Enter' || busy || e.nativeEvent.isComposing) return;
             e.preventDefault();
             if (searching) {
               const pick = active >= 0 ? found[active] : undefined;
               if (pick) void run(() => onPick(pick));
-            } else if (draft.trim() && onCreate) {
-              const title = draft.trim();
-              void run(() => onCreate(title));
-            }
+            } else create();
           }}
         />
+        {onCreate && !searching && (
+          <Button
+            type='button'
+            variant='secondary'
+            size='sm'
+            className='border-y-0 border-r-0'
+            aria-label='add subtask'
+            disabled={!draft.trim()}
+            loading={busy}
+            onClick={create}
+          >
+            add
+          </Button>
+        )}
         {onCreate && (
           <Button
+            disabled={busy}
             type='button'
             variant='default'
             aria-label={`find existing ${noun}`}
@@ -506,7 +566,7 @@ function TaskAddSlot({
               inputRef.current?.focus();
             }}
             className={cn(
-              'flex min-h-11 w-11 shrink-0 items-center justify-center border-l border-borderColor sm:[@media(pointer:fine)]:min-h-8 sm:[@media(pointer:fine)]:w-9',
+              'ui-menu-row flex min-h-11 w-11 shrink-0 items-center justify-center border-l border-borderColor sm:[@media(pointer:fine)]:min-h-8 sm:[@media(pointer:fine)]:w-9',
               searching ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg',
             )}
           >
@@ -516,51 +576,62 @@ function TaskAddSlot({
       </div>
       {searching && (
         <>
-          <div
-            {...navigation.listProps}
-            role='listbox'
-            className='-mt-px max-h-[45dvh] overflow-y-auto overscroll-contain border border-textColor bg-bgColor'
-          >
-            {found.length === 0 ? (
-              <div className='px-2 py-1.5 [overflow-wrap:anywhere]'>
-                <Text size='micro' variant='label' component='span'>
-                  {q ? `nothing matches “${draft.trim()}”` : 'nothing to pick'}
-                </Text>
-              </div>
-            ) : (
-              found.map((t, i) => (
-                <Button
-                  key={t.id}
-                  type='button'
-                  variant='default'
-                  role='option'
-                  aria-selected={i === active}
-                  disabled={busy}
-                  {...navigation.optionProps(i)}
-                  onClick={() => void run(() => onPick(t))}
-                  className={cn(
-                    'flex min-h-11 w-full items-center gap-3 px-2 text-left sm:[@media(pointer:fine)]:min-h-8',
-                    i === active && 'bg-pageBg',
-                  )}
-                >
-                  <Text size='micro' variant='label' component='span' className='w-16 shrink-0'>
-                    {t.ticker}
+          {isLoading ? (
+            <Loader label='loading tasks' />
+          ) : isError ? (
+            <LoadError subject='tasks' retry={refetch} />
+          ) : (
+            <div
+              {...navigation.listProps}
+              role='listbox'
+              className='-mt-px max-h-[45dvh] overflow-y-auto overscroll-contain border border-textColor bg-bgColor'
+            >
+              {found.length === 0 ? (
+                <div className='px-2 py-1.5 [overflow-wrap:anywhere]'>
+                  <Text size='micro' variant='label' component='span'>
+                    {q ? `nothing matches “${draft.trim()}”` : 'nothing to pick'}
                   </Text>
-                  <Text
-                    size='micro'
-                    component='span'
-                    className='min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]'
+                </div>
+              ) : (
+                found.map((t, i) => (
+                  <Button
+                    key={t.id}
+                    type='button'
+                    variant='default'
+                    role='option'
+                    aria-selected={i === active}
+                    disabled={busy}
+                    {...navigation.optionProps(i)}
+                    onClick={() => void run(() => onPick(t))}
+                    className={cn(
+                      'ui-menu-row flex min-h-11 w-full items-center gap-3 px-2 text-left sm:[@media(pointer:fine)]:min-h-8',
+                      i === active && 'bg-pageBg',
+                    )}
                   >
-                    {t.task.title || 'untitled'}
-                  </Text>
-                  <Text size='micro' variant='label' component='span' className='shrink-0'>
-                    {STATUS_LABEL[t.status]}
-                  </Text>
-                </Button>
-              ))
-            )}
-          </div>
-          {matches.length > found.length && (
+                    <Text
+                      size='micro'
+                      variant='label'
+                      component='span'
+                      className='flex w-16 shrink-0 items-center'
+                    >
+                      {t.ticker}
+                    </Text>
+                    <Text
+                      size='micro'
+                      component='span'
+                      className='min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]'
+                    >
+                      {t.task.title || 'untitled'}
+                    </Text>
+                    <Text size='micro' variant='label' component='span' className='shrink-0'>
+                      {STATUS_LABEL[t.status]}
+                    </Text>
+                  </Button>
+                ))
+              )}
+            </div>
+          )}
+          {!isError && matches.length > found.length && (
             <Button
               type='button'
               size='xs'
@@ -568,7 +639,7 @@ function TaskAddSlot({
               className='min-h-11'
               onClick={() => setLimit((size) => size + 24)}
             >
-              Show more · {found.length} of {matches.length}
+              show more · {found.length} of {matches.length}
             </Button>
           )}
         </>
@@ -594,7 +665,8 @@ export function TaskRelations({
   const { data: parent } = useTask(task.parentTaskId > 0 ? task.parentTaskId : null);
 
   // ДЕТИ — ФИЛЬТР ТОГО ЖЕ СПИСКА, А НЕ НОВЫЙ RPC.
-  const children = useChildren(task.id);
+  const childQuery = useChildren(task.id);
+  const children = childQuery.data?.tasks ?? EMPTY_TASKS;
 
   const createTask = useCreateTask();
   async function onCreate(title: string) {
@@ -634,7 +706,11 @@ export function TaskRelations({
 
   return (
     <>
-      {(canWrite || children.length > 0 || hasParent) && (
+      {(canWrite ||
+        children.length > 0 ||
+        hasParent ||
+        childQuery.isError ||
+        childQuery.isLoading) && (
         <Section
           title='subtasks'
           collapsible={children.length > 10}
@@ -672,7 +748,9 @@ export function TaskRelations({
               />
             </div>
           )}
-          {(canWrite || children.length > 0) && (
+          {childQuery.isLoading && <Loader label='loading subtasks' />}
+          {childQuery.isError && <LoadError subject='subtasks' retry={childQuery.refetch} />}
+          {((canWrite && !childQuery.isLoading && !childQuery.isError) || children.length > 0) && (
             <div className={GRID}>
               {children.map((c) => (
                 <TaskLinkTile
@@ -684,7 +762,7 @@ export function TaskRelations({
                   removeLabel={`detach subtask ${c.task.title || 'untitled'}`}
                 />
               ))}
-              {canWrite && (
+              {canWrite && !childQuery.isLoading && !childQuery.isError && (
                 <TaskAddSlot
                   noun='subtask'
                   boardId={task.boardId}

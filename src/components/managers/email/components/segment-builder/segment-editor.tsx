@@ -10,6 +10,7 @@ import { ROUTES, SECTION } from 'constants/routes';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
+  Toolbar,
   BackLink,
   Button,
   CalloutBox,
@@ -138,16 +139,22 @@ export function SegmentEditor() {
   const lastCount = formatCount(segment?.lastCount);
 
   return (
-    <div className='flex flex-col'>
+    <div className='flex flex-col max-md:pb-[calc(5rem+env(safe-area-inset-bottom))]'>
       {/* header bar */}
-      <div className='sticky top-0 z-10 -mx-2.5 mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-borderColor bg-bgColor px-stack py-3'>
-        <div className='flex items-baseline gap-2'>
+      <Toolbar
+        layout='page'
+        className='mb-gutter md:sticky md:top-[var(--shell-offset)] md:z-10 md:bg-pageBg'
+      >
+        <div className='flex min-w-0 flex-wrap items-center gap-2'>
           <BackLink onClick={() => navigate(ROUTES.emailSegments)}>segments</BackLink>
           <Text variant='uppercase' size='large'>
             {routeId > 0 ? 'edit segment' : 'new segment'}
           </Text>
         </div>
-        <div className='flex items-center gap-2'>
+        <Toolbar
+          layout='actions'
+          className='md:static md:flex md:border-0 md:bg-transparent md:p-0'
+        >
           {routeId > 0 && canEdit && (
             <Button
               type='button'
@@ -171,8 +178,8 @@ export function SegmentEditor() {
           >
             save
           </Button>
-        </div>
-      </div>
+        </Toolbar>
+      </Toolbar>
 
       <SectionStack className='mx-auto w-full max-w-225'>
         {/* details */}

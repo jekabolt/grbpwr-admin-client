@@ -15,10 +15,80 @@
     <title>%APP_TITLE%</title>
     <link rel="icon" type="image/svg+xml" href="/favico.svg" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <!-- A cached HTML document can reference a removed entry module. The app's
+         route recovery cannot run until that module and its first import load. -->
+    <script>
+      (() => {
+        const address = new URL(location.href);
+        const retry = /[?&]__lekalo_boot=\d+$/;
+        const retried = retry.test(address.search);
+        if (retried) {
+          address.search = address.search.replace(retry, '');
+          history.replaceState(history.state, '', address);
+        }
+
+        function reload() {
+          const next = new URL(address);
+          next.search += (next.search ? '&' : '?') + '__lekalo_boot=' + Date.now();
+          location.replace(next);
+        }
+
+        function recover() {
+          const notice = document.getElementById('boot-retry');
+          // React removes the notice on its first commit. Never reload a running app.
+          if (!notice || !notice.hidden) return;
+          notice.hidden = false;
+          if (!retried && navigator.onLine) reload();
+        }
+
+        function onError(event) {
+          if (event.target instanceof HTMLScriptElement && event.target.type === 'module') {
+            if (document.readyState === 'loading') {
+              document.addEventListener('DOMContentLoaded', recover, { once: true });
+            } else recover();
+          }
+        }
+        window.addEventListener('error', onError, true);
+        window.addEventListener('vite:preloadError', recover, { once: true });
+        document.addEventListener('readystatechange', () => {
+          // Interactive precedes deferred module execution, even on a stalled request.
+          if (document.readyState !== 'interactive') return;
+          const notice = document.getElementById('boot-retry');
+          if (!notice) return;
+          notice.querySelector('button').onclick = reload;
+          // A slow connection alone is not a reason to interrupt loading.
+          setTimeout(() => {
+            window.removeEventListener('error', onError, true);
+            window.removeEventListener('vite:preloadError', recover);
+            notice.hidden = false;
+          }, 12000);
+        });
+      })();
+    </script>
   </head>
 
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="boot-retry" role="status" hidden style="padding: 16px; font: 14px monospace">
+        The page hasn't loaded yet. Check your connection or try again.
+        <button
+          type="button"
+          style="
+            display: block;
+            margin-top: 12px;
+            min-height: 44px;
+            padding: 0 16px;
+            border: 0;
+            border-radius: 0;
+            background: black;
+            color: white;
+            font: inherit;
+          "
+        >
+          RELOAD
+        </button>
+      </div>
+    </div>
     <script type="module" src="/src/legacy-redirect.ts"></script>
   </body>
 </html>

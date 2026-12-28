@@ -412,7 +412,7 @@ export function PromptField({
             onOpenChange={openIdeas}
             title='ideas'
             noTail
-            className='w-75'
+            className='tech-card-popover w-75'
             contentProps={{ align: 'start', side: 'bottom', sideOffset: 4, onCloseAutoFocus }}
             triggerProps={triggerProps('ideas')}
             openElement={
@@ -468,7 +468,7 @@ export function PromptField({
             onOpenChange={(o) => !disabled && setRecentOpen(o)}
             title='recently used'
             noTail
-            className='w-80'
+            className='tech-card-popover w-80'
             contentProps={{ align: 'end', side: 'bottom', sideOffset: 4, onCloseAutoFocus }}
             triggerProps={triggerProps('recently used')}
             openElement={

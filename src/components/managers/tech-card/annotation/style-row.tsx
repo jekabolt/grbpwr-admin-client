@@ -1,5 +1,13 @@
-import { useState } from 'react';
-import { Chip, ChipRow } from 'ui';
+import {
+  Button,
+  CheckIcon,
+  ChevronDownIcon,
+  Chip,
+  ChipRow,
+  GenericPopover,
+  Text,
+  ToggleSwitch,
+} from 'ui';
 
 import {
   ANNOTATION_COLOR_KEYS,
@@ -15,38 +23,14 @@ import {
 } from './kinds';
 import { CALLOUT_COLOR_HEX } from './shapes';
 
-// ЦВЕТ · НАКОНЕЧНИКИ · ПУНКТИР · ШТРИХОВКА — ряд оформления указания.
-//
-// СВЁРНУТ ПО УМОЛЧАНИЮ (R25–R27, владелец: «цвет оставь только черный и рядом кнопка на которую
-// нажимаешь выезжают остальные цвета», «dashed и hatched по дефолту тоже не нужно показывать»,
-// «настройки стрелочек тоже как-то скрыть»): видны свотч текущего цвета и дверь «···»; дверь
-// раскрывает остальные цвета, наконечники, пунктир и штриховку одной строкой. Цвета и наконечники
-// — без слов, глифом/свотчем (имя в title и aria-label): иначе строка не влезает в одну.
-//
-// Общий для редактора плашки (снимок шага) и записки эскиза: указание красят одинаково, где бы оно
-// ни стояло, и второй ряд свотчей разошёлся бы с первым первой же добавленной краской.
-//
-// ЧИПЫ ЗДЕСЬ ОБЫЧНЫЕ, А НЕ `nonForm`. `nonForm` заведён ради того, что обязано РАБОТАТЬ на
-// выпущенной карточке (изоляция по наведению, зум): такой чип это span, и `<fieldset disabled>` его
-// не глушит. Здесь всё наоборот — это ПРАВКА, и на выпущенной карточке она обязана быть глухой.
-//
-// НАКОНЕЧНИКИ СТОЯТ В ЭТОМ ЖЕ РЯДУ (круг 18, D-19/D-20), а не отдельной строкой. Редактор —
-// полоса ФИКСИРОВАННОЙ высоты (см. `ANNOTATION_EDITOR_H`), и ещё одна строка чипов уехала бы под
-// прокрутку ровно у мудборда, где полоса самая узкая, — то есть наконечники были бы там, где их
-// не видно. Один переносимый ряд отдаёт им место, когда оно есть, и переносится, когда его нет.
-// Группа отделена от цветов и пунктира ВОЛОСЯНОЙ ЛИНИЕЙ, а не отступом: ступени внутри блока в
-// этой системе рисуются линиями (DESIGN.md, «лестница линий»).
-//
-// ГЛИФ НА ЧИПЕ, СЛОВО — В ИМЕНИ. Наконечник это форма, и «bracket» словом узнают медленнее, чем ⌐¬
-// рисунком; слово живёт в `aria-label` и `title` (читалка, наведение), а выбранность — заливкой.
-
-/** Глиф наконечника — восемнадцать на восемь пикселей, тем же цветом, что текст чипа. */
+// Keep the editor at a fixed height. The same popover is used by the photo
+// editor and the callout rail, even when the rail is narrower than the menu.
 function CapGlyph({ caps }: { caps: AnnotationCapsKey }) {
   return (
     <svg
       aria-hidden
-      width={18}
-      height={8}
+      width={27}
+      height={12}
       viewBox='0 0 18 8'
       fill='none'
       stroke='currentColor'
@@ -80,19 +64,7 @@ function CapGlyph({ caps }: { caps: AnnotationCapsKey }) {
   );
 }
 
-/** Волосяная линия между группами ряда — ступень внутри блока, не отступ. */
-function RuleSep() {
-  return <span aria-hidden className='mx-0.5 inline-block h-3 w-px bg-borderColor' />;
-}
-
-/**
- * ОДНА КЛЕТКА НА ВСЁ, ЧТО В РЯДУ НЕ СЛОВО (R42, владелец: «тут вообще 3 разных размера блоков так
- * не должно быть»): текущий цвет, «···» и остальные цвета — один квадрат одной рамки, свотч внутри
- * один. Размер задан явно, а не содержимым: span со свотчем, кнопка со свотчем и кнопка с точками
- * считали высоту каждая по-своему (16 / 12 / 19 px). Текстовые чипы — той же высоты (`ROW_H`).
- */
-const ROW_H = 'h-5';
-const CELL = 'size-5 shrink-0 justify-center p-0 leading-none';
+const choice = 'min-h-8 flex-1 basis-0 px-0';
 
 export function AnnotationStyleRow({
   kind,
@@ -130,105 +102,108 @@ export function AnnotationStyleRow({
   const d = kindDef(kind);
   const choices = d.capped && onCaps ? capsChoices(kind) : [];
   const current = effectiveCaps(kind, caps);
-  // СВЁРНУТ ПРИ КАЖДОМ ОТКРЫТИИ СТРОКИ: состояние живёт в самом ряду, а ряд монтируется вместе с
-  // раскрытой строкой — «запомнить раскрытым» значило бы вернуть мусор, который владелец снял.
-  const [open, setOpen] = useState(false);
-  const swatch = (c: string) => (
-    // Свотч в рамке: белый на белом редакторе иначе не виден вовсе.
-    <span
-      aria-hidden
-      className='block size-3 border border-borderColor'
-      style={{ background: c ? CALLOUT_COLOR_HEX[c] : 'var(--color-textColor)' }}
-    />
-  );
+  const ink = (key: string) => CALLOUT_COLOR_HEX[key] || 'var(--color-textColor)';
   return (
-    <ChipRow>
-      {/* ТЕКУЩИЙ ЦВЕТ — ЗНАЧЕНИЕ, А НЕ ВЫБОР: сплошная рамка, без пунктира. */}
-      {/* ОДНА КЛЕТКА С ДВЕРЬЮ «···» И ЦВЕТАМИ (`CELL`). */}
-      <Chip
-        data-color={color || 'ink'}
-        title={COLOR_LABEL[color] ?? COLOR_LABEL['']}
-        className={CELL}
-      >
-        {swatch(color)}
-      </Chip>
-      <Chip
-        data-style-door=''
-        // Раскрытая дверь — сплошная рамка, а не заливка: заливка в этом ряду значит «выбрано».
-        dashed={!open}
-        aria-expanded={open}
-        aria-label={open ? 'fewer style options' : 'more style options'}
-        title={open ? 'fewer style options' : 'colour, line ends, dashed, hatching'}
-        onClick={() => setOpen((v) => !v)}
-        className={CELL}
-      >
-        ···
-      </Chip>
-      {open && (
-        <>
-          {ANNOTATION_COLOR_KEYS.filter((c) => c !== color).map((c) => (
-            <Chip
-              key={c || 'ink'}
-              data-color={c || 'ink'}
-              dashed
-              onClick={() => onColor(c)}
-              title={COLOR_LABEL[c]}
-              aria-label={COLOR_LABEL[c]}
-              className={CELL}
-            >
-              {swatch(c)}
-            </Chip>
-          ))}
-          {choices.length > 0 && (
-            <>
-              <RuleSep />
-              {choices.map((k) => {
-                const on = current === k;
-                return (
-                  <Chip
-                    key={`caps:${k || 'plain'}`}
-                    data-caps={k || 'plain'}
-                    dashed={!on}
-                    selected={on}
-                    pressed={on}
-                    onClick={() => onCaps?.(capsStorage(kind, k), k)}
-                    title={`${CAPS_LABEL[k]} — ${CAPS_HINT[k]}`}
-                    aria-label={CAPS_LABEL[k]}
-                    className={ROW_H}
-                  >
-                    <CapGlyph caps={k} />
-                  </Chip>
-                );
-              })}
-            </>
-          )}
-          {(d.dashable || d.fillable) && <RuleSep />}
-          {d.dashable && (
-            <Chip
-              dashed={!dashed}
-              selected={dashed}
-              pressed={dashed}
-              onClick={() => onDashed(!dashed)}
-              className={ROW_H}
-              title='dashed — a construction line, a seam allowance, a line under a layer; solid — what is actually done'
-            >
-              dashed
-            </Chip>
-          )}
-          {d.fillable && (
-            <Chip
-              dashed={!filled}
-              selected={filled}
-              pressed={filled}
-              onClick={() => onFilled(!filled)}
-              className={ROW_H}
-              title='hatching says “this area”; a bare contour says “this border”'
-            >
-              hatching
-            </Chip>
-          )}
-        </>
-      )}
-    </ChipRow>
+    <GenericPopover
+      noTail
+      triggerProps={{ asChild: true }}
+      contentProps={{ 'aria-label': 'callout style', sideOffset: 4 }}
+      className='w-max max-w-[calc(100vw-1rem)]'
+      openElement={
+        <Button
+          type='button'
+          variant='secondary'
+          size='sm'
+          data-style-door=''
+          className='inline-flex items-center gap-2'
+          title={`style · ${COLOR_LABEL[color] ?? COLOR_LABEL['']}`}
+        >
+          <span
+            aria-hidden
+            className='size-4'
+            style={{ backgroundColor: color === 'white' ? 'var(--color-pageBg)' : ink(color) }}
+          />
+          style
+          <ChevronDownIcon aria-hidden className='size-3' />
+        </Button>
+      }
+    >
+      <div className='flex flex-col gap-3 py-1'>
+        <div role='group' aria-label='colour' className='space-y-1'>
+          <Text size='micro' variant='label' aria-hidden>
+            colour
+          </Text>
+          <ChipRow className='ui-command-strip bg-pageBg p-1'>
+            {ANNOTATION_COLOR_KEYS.map((key) => (
+              <Button
+                key={key}
+                type='button'
+                variant='surface'
+                data-color={key || 'ink'}
+                title={COLOR_LABEL[key]}
+                aria-label={COLOR_LABEL[key]}
+                aria-pressed={color === key}
+                onClick={() => onColor(key)}
+                className='ui-menu-row relative flex size-8 items-center justify-center hover:opacity-80'
+                style={{ backgroundColor: ink(key) }}
+              >
+                {color === key && (
+                  <CheckIcon
+                    aria-hidden
+                    className={
+                      key === 'white' || key === 'orange' ? 'text-textColor' : 'text-bgColor'
+                    }
+                  />
+                )}
+              </Button>
+            ))}
+          </ChipRow>
+        </div>
+        {choices.length > 0 && (
+          <div role='group' aria-label='line ends' className='space-y-1'>
+            <Text size='micro' variant='label' aria-hidden>
+              line ends
+            </Text>
+            <ChipRow>
+              {choices.map((key) => (
+                <Chip
+                  key={key}
+                  data-caps={key || 'plain'}
+                  selected={current === key}
+                  pressed={current === key}
+                  onClick={() => onCaps?.(capsStorage(kind, key), key)}
+                  title={`${CAPS_LABEL[key]} — ${CAPS_HINT[key]}`}
+                  aria-label={CAPS_LABEL[key]}
+                  className={choice}
+                >
+                  <CapGlyph caps={key} />
+                </Chip>
+              ))}
+            </ChipRow>
+          </div>
+        )}
+        {d.dashable && (
+          <ChipRow>
+            {[false, true].map((dash) => (
+              <Chip
+                key={String(dash)}
+                selected={dash === dashed}
+                pressed={dash === dashed}
+                className={choice}
+                onClick={() => onDashed(dash)}
+              >
+                <svg aria-hidden width={24} height={8} stroke='currentColor'>
+                  <path d='M0 4h24' strokeDasharray={dash ? '4 3' : undefined} />
+                </svg>
+                {dash ? 'dashed' : 'solid'}
+              </Chip>
+            ))}
+          </ChipRow>
+        )}
+        {d.fillable && (
+          <ToggleSwitch label='hatching' checked={filled} onCheckedChange={onFilled} />
+        )}
+      </div>
+    </GenericPopover>
   );
 }

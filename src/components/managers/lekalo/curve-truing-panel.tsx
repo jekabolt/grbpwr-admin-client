@@ -54,7 +54,7 @@ function JoinedCurves({
   const drawings = applied ? (['Applied'] as const) : (['Original', 'Preview'] as const);
   return (
     <figure className='grid gap-1 border-y border-hairline py-1.5'>
-      <div className={applied ? 'grid' : 'grid grid-cols-2 gap-1.5'}>
+      <div className={applied ? 'grid' : 'grid grid-cols-2 items-end gap-2'}>
         {drawings.map((label) => {
           const original = label === 'Original';
           const color = original ? 'var(--color-textColor)' : '#185596';
@@ -131,7 +131,7 @@ function JoinedCurves({
             type='button'
             size='xs'
             variant='underline'
-            className='min-h-7 normal-case!'
+            className='min-h-7'
             aria-label={'Focus ' + label + ' on pattern'}
             onClick={() => onFocus(index)}
           >
@@ -171,7 +171,7 @@ export function TrueCurvePanel({
   return (
     <form
       aria-label='True at seam'
-      className='pointer-events-auto grid w-80 max-w-full gap-1.5 border border-borderColor bg-bgColor px-2 py-1.5 text-micro'
+      className='pointer-events-auto grid w-80 max-w-full gap-2 border border-borderColor bg-bgColor p-2 text-micro'
       onSubmit={(event) => {
         event.preventDefault();
         if (preview && !smooth && !draft.applied) onApply();
@@ -184,7 +184,7 @@ export function TrueCurvePanel({
       }}
     >
       <strong>True at seam</strong>
-      <label className='grid gap-0.5'>
+      <label className='grid min-w-0 gap-1'>
         Stitching seam
         <Select
           native
@@ -199,8 +199,8 @@ export function TrueCurvePanel({
           ))}
         </Select>
       </label>
-      <div className='grid grid-cols-2 gap-1.5'>
-        <label className='grid gap-0.5'>
+      <div className='grid grid-cols-2 items-end gap-2'>
+        <label className='grid min-w-0 gap-1'>
           Seam end
           <Select
             native
@@ -212,7 +212,7 @@ export function TrueCurvePanel({
             <option value='end'>{endLabels?.end ?? 'End of seam'}</option>
           </Select>
         </label>
-        <label className='grid gap-0.5'>
+        <label className='grid min-w-0 gap-1'>
           Blend length (mm)
           <Input
             type='number'
@@ -227,7 +227,7 @@ export function TrueCurvePanel({
           />
         </label>
       </div>
-      <label className='grid gap-0.5'>
+      <label className='grid min-w-0 gap-1'>
         Tangent
         <Select
           native
@@ -249,7 +249,7 @@ export function TrueCurvePanel({
         />
       )}
       {preview && !draft.applied && (
-        <div className='grid gap-0.5'>
+        <div className='grid min-w-0 gap-1'>
           <p>Dashed guides show tangent directions.</p>
           <p className='font-semibold tabular-nums'>
             Tangent mismatch {degrees(preview.gapDegrees)} → {degrees(preview.afterDegrees)}
@@ -293,12 +293,12 @@ export function TrueCurvePanel({
       ) : smooth ? (
         <p role='status'>The curves already share a tangent.</p>
       ) : null}
-      <div className='sticky bottom-0 flex justify-end gap-2 border-t border-hairline bg-bgColor pt-1.5'>
+      <div className='cad-panel-actions sticky bottom-0 flex flex-wrap gap-2 border-t border-hairline bg-bgColor pt-1.5'>
         <Button
           type='button'
           size='xs'
           variant='secondary'
-          className='min-h-8 normal-case!'
+          className='min-h-8'
           onClick={onCancel}
         >
           {draft.applied ? 'Done' : 'Cancel'}
@@ -308,7 +308,7 @@ export function TrueCurvePanel({
             type='submit'
             size='xs'
             variant='main'
-            className='min-h-8 normal-case!'
+            className='min-h-8'
             disabled={!preview || Boolean(smooth)}
           >
             Apply blend

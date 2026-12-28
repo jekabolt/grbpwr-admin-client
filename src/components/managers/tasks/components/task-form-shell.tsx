@@ -114,7 +114,7 @@ export function PickerSheet({
   );
 }
 
-/** One choice inside a `PickerSheet`: a full-width row, 48px on the phone. */
+/** One choice inside a `PickerSheet`: a full-width row that grows with its label. */
 export function OptionRow({
   selected,
   onClick,
@@ -133,7 +133,7 @@ export function OptionRow({
       aria-pressed={selected}
       onClick={onClick}
       className={cn(
-        'flex min-h-12 w-full items-center gap-2.5 border-b border-hairline px-4 text-left last:border-b-0 md:min-h-8 md:px-1 [@media(pointer:coarse)]:md:min-h-11',
+        'ui-menu-row flex min-h-11 w-full items-center gap-2.5 border-b border-hairline px-4 text-left last:border-b-0 md:px-1 md:[@media(pointer:fine)]:min-h-8',
         // Выбранная строка — залита чернилами, как текущая доска в списке досок; без ✓ (владелец 18.12).
         selected && 'bg-textColor !text-bgColor [&_*]:!text-bgColor',
         className,

@@ -523,7 +523,10 @@ export function CalloutsPanel({
         {...data('')}
         data-collapsed={collapsed || undefined}
         style={{ '--cw': `${panelW}px` } as React.CSSProperties}
-        className={cn('min-w-0 lg:shrink-0', collapsed ? 'lg:w-8 lg:self-stretch lg:[@media(pointer:coarse)]:w-11' : openClassName)}
+        className={cn(
+          'min-w-0 lg:shrink-0',
+          collapsed ? 'lg:w-8 lg:self-stretch lg:[@media(pointer:coarse)]:w-11' : openClassName,
+        )}
       >
         {collapsed && (
           /* СВЁРНУТАЯ ПАНЕЛЬ — ОДНА ДВЕРЬ ЦЕЛИКОМ, как свёрнутый блок `Section`: имя, число и
@@ -554,7 +557,7 @@ export function CalloutsPanel({
             aria-label={`expand the ${label} panel${count != null ? ` · ${count} ${where}` : ''}`}
             {...data('-strip')}
             className={cn(
-              'group flex min-h-8 w-full cursor-pointer select-none items-center justify-between [@media(pointer:coarse)]:min-h-11 gap-2 border border-borderColor bg-bgColor px-block py-stack text-left lg:relative lg:h-full lg:flex-col lg:justify-center lg:px-0 lg:py-8',
+              'group flex min-h-8 w-full cursor-pointer select-none items-center justify-between gap-2 border border-borderColor bg-bgColor px-block py-1 text-left lg:relative lg:h-full lg:flex-col lg:justify-center lg:px-0 lg:py-8',
               resizable && 'lg:cursor-col-resize lg:touch-pan-y',
             )}
           >

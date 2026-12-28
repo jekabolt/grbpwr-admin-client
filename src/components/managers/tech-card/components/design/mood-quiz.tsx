@@ -846,7 +846,7 @@ export function MoodQuiz({
                     <Button
                       variant='underline'
                       size='xs'
-                      className='text-labelColor opacity-0 hover:text-textColor focus-visible:opacity-100 group-hover:opacity-100'
+                      className='text-labelColor hover:text-textColor'
                       disabled={save.isPending || !ready}
                       onClick={() => void forget(a)}
                     >

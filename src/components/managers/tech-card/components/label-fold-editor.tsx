@@ -48,7 +48,7 @@ type FoldChange = Pick<
 >;
 
 type Drag =
-  | { kind: 'fold' | 'stitch'; index: number; pointerId: number }
+  | { kind: 'fold' | 'stitch'; index: number; pointerId: number; offset: number }
   | { kind: 'print'; index: number; pointerId: number; dx: number; dy: number };
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -74,7 +74,7 @@ function InputRow({ label, children }: { label: string; children: ReactNode }) {
         variant='label'
         tracking='label'
         component='span'
-        className='w-20 shrink-0 uppercase'
+        className='w-16 shrink-0 uppercase sm:w-20'
       >
         {label}
       </Text>
@@ -401,17 +401,6 @@ export function LabelFoldEditor({
           ? 'short'
           : 'long';
 
-  const pointMm = (event: ReactPointerEvent<SVGSVGElement>) => {
-    const svg = svgRef.current;
-    const matrix = svg?.getScreenCTM();
-    if (!svg || !matrix) return null;
-    const point = svg.createSVGPoint();
-    point.x = event.clientX;
-    point.y = event.clientY;
-    const local = point.matrixTransform(matrix.inverse());
-    return Math.round(((widthAxis ? local.x - x : local.y - y) / k) * 1) / 1;
-  };
-
   const pointXYMm = (event: ReactPointerEvent<SVGElement>) => {
     const svg = svgRef.current;
     const matrix = svg?.getScreenCTM();
@@ -436,8 +425,9 @@ export function LabelFoldEditor({
       );
       return;
     }
-    const raw = pointMm(event);
-    if (raw == null) return;
+    const point = pointXYMm(event);
+    if (!point) return;
+    const raw = Math.round((widthAxis ? point.x : point.y) - active.offset);
     if (active.kind === 'fold') {
       const next = [...lines];
       next[active.index] = isTee
@@ -465,17 +455,51 @@ export function LabelFoldEditor({
     drag.current = null;
   };
 
-  const startDrag = (
-    event: ReactPointerEvent<SVGRectElement>,
-    kind: 'fold' | 'stitch',
-    index: number,
-  ) => {
-    if (disabled) return;
+  // The squares stay small on paper. Their transparent hit strokes stay in screen pixels.
+  // Use the nearest line on this edge when targets overlap and preserve the grab offset.
+  const startDrag = (event: ReactPointerEvent<SVGRectElement>, kind: 'fold' | 'stitch') => {
+    const svg = svgRef.current;
+    const point = pointXYMm(event);
+    if (disabled || !event.isPrimary || event.button !== 0 || !svg || !point) return;
+    const pos = widthAxis ? point.x : point.y;
+    const marks = kind === 'fold' ? lines : stitches;
+    const index = marks.reduce(
+      (best, value, i) => (Math.abs(value - pos) < Math.abs(marks[best] - pos) ? i : best),
+      0,
+    );
     event.preventDefault();
-    const svg = event.currentTarget.ownerSVGElement;
-    svg?.setPointerCapture(event.pointerId);
-    drag.current = { kind, index, pointerId: event.pointerId };
+    svg.setPointerCapture(event.pointerId);
+    drag.current = { kind, index, pointerId: event.pointerId, offset: pos - marks[index] };
   };
+
+  const grip = (kind: 'fold' | 'stitch', left: number, top: number) => (
+    <>
+      <rect
+        x={left}
+        y={top}
+        width={GRIP}
+        height={GRIP}
+        fill={kind === 'stitch' ? 'var(--color-bgColor)' : 'var(--color-textColor)'}
+        stroke={kind === 'stitch' ? 'var(--color-textColor)' : undefined}
+        strokeWidth={1.5}
+      />
+      {!disabled && (
+        <rect
+          x={left}
+          y={top}
+          width={GRIP}
+          height={GRIP}
+          fill='transparent'
+          stroke='transparent'
+          strokeWidth={36}
+          vectorEffect='non-scaling-stroke'
+          data-label-grip={kind}
+          className={widthAxis ? 'touch-none cursor-ew-resize' : 'touch-none cursor-ns-resize'}
+          onPointerDown={(event) => startDrag(event, kind)}
+        />
+      )}
+    </>
+  );
 
   const startPrintDrag = (event: ReactPointerEvent<SVGRectElement>, index: number) => {
     if (disabled) return;
@@ -515,29 +539,31 @@ export function LabelFoldEditor({
 
   return (
     <div className='flex flex-col gap-4'>
-      <div className='relative flex min-h-65 flex-col items-center justify-center gap-2 overflow-hidden bg-pageBg px-3 pt-3 pb-24 sm:h-55 sm:min-h-0 sm:flex-row sm:pt-4 sm:pb-14'>
-        <div className='flex w-full items-start justify-between gap-2 sm:absolute sm:inset-x-3 sm:top-3 sm:w-auto'>
-          {artworkAction ? <div className='shrink-0'>{artworkAction}</div> : <span />}
-          {composition && safePages > 1 ? (
-            <ChipRow className='min-w-0 flex-wrap justify-end'>
-              {Array.from({ length: safePages }, (_, index) => (
-                <Chip
-                  key={index}
-                  nonForm
-                  selected={page === index}
-                  pressed={page === index}
-                  onClick={() => setPage(index)}
-                >
-                  {index + 1}
-                </Chip>
-              ))}
-            </ChipRow>
-          ) : null}
-        </div>
+      <div className='flex min-w-0 flex-col items-center gap-2 bg-pageBg p-3'>
+        {artworkAction || (composition && safePages > 1) ? (
+          <div className='flex w-full min-w-0 items-center gap-2'>
+            {artworkAction ? <div className='shrink-0'>{artworkAction}</div> : null}
+            {composition && safePages > 1 ? (
+              <ChipRow scroll className='ml-auto'>
+                {Array.from({ length: safePages }, (_, index) => (
+                  <Chip
+                    key={index}
+                    nonForm
+                    selected={page === index}
+                    pressed={page === index}
+                    onClick={() => setPage(index)}
+                  >
+                    {index + 1}
+                  </Chip>
+                ))}
+              </ChipRow>
+            ) : null}
+          </div>
+        ) : null}
         <svg
           ref={svgRef}
           viewBox={`0 0 ${viewW} ${viewH}`}
-          className='max-h-42 w-full max-w-full touch-none'
+          className='max-h-42 w-full max-w-full'
           onPointerMove={onPointerMove}
           onPointerUp={stopDrag}
           onPointerCancel={stopDrag}
@@ -609,7 +635,7 @@ export function LabelFoldEditor({
                       stroke={selected ? 'var(--color-warning)' : 'transparent'}
                       strokeWidth={1.5}
                       strokeDasharray={print.method === 'embroidery' ? '2 2' : undefined}
-                      className={disabled ? '' : 'cursor-move'}
+                      className={disabled ? '' : 'touch-none cursor-move'}
                       onPointerDown={(event) => startPrintDrag(event, index)}
                     />
                     <text
@@ -722,20 +748,13 @@ export function LabelFoldEditor({
                 />
                 {!isTee ? (
                   <>
-                    <rect
-                      x={widthAxis ? p - GRIP / 2 : x - 18}
-                      y={widthAxis ? y - 18 : p - GRIP / 2}
-                      width={GRIP}
-                      height={GRIP}
-                      fill='var(--color-bgColor)'
-                      stroke='var(--color-textColor)'
-                      strokeWidth={1.5}
-                      className={
-                        disabled ? '' : widthAxis ? 'cursor-ew-resize' : 'cursor-ns-resize'
-                      }
-                      onPointerDown={(event) => startDrag(event, 'stitch', index)}
-                    />
+                    {grip(
+                      'stitch',
+                      widthAxis ? p - GRIP / 2 : x - 18,
+                      widthAxis ? y - 18 : p - GRIP / 2,
+                    )}
                     <text
+                      pointerEvents='none'
                       x={widthAxis ? p : x - 22}
                       y={widthAxis ? y - 23 : p + 3}
                       textAnchor={widthAxis ? 'middle' : 'end'}
@@ -760,16 +779,13 @@ export function LabelFoldEditor({
                   stroke='var(--color-textColor)'
                   strokeWidth={1.2}
                 />
-                <rect
-                  x={widthAxis ? p - GRIP / 2 : x + w + 6}
-                  y={widthAxis ? y + h + 6 : p - GRIP / 2}
-                  width={GRIP}
-                  height={GRIP}
-                  fill='var(--color-textColor)'
-                  className={disabled ? '' : widthAxis ? 'cursor-ew-resize' : 'cursor-ns-resize'}
-                  onPointerDown={(event) => startDrag(event, 'fold', index)}
-                />
+                {grip(
+                  'fold',
+                  widthAxis ? p - GRIP / 2 : x + w + 6,
+                  widthAxis ? y + h + 6 : p - GRIP / 2,
+                )}
                 <text
+                  pointerEvents='none'
                   x={widthAxis ? p : x + w + 23}
                   y={widthAxis ? y + h + 27 : p + 3}
                   textAnchor={widthAxis ? 'middle' : 'start'}
@@ -781,7 +797,7 @@ export function LabelFoldEditor({
             );
           })}
         </svg>
-        <div className='absolute inset-x-3 bottom-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between'>
+        <div className='flex w-full flex-wrap items-center justify-between gap-2'>
           {notSewn ? (
             <span />
           ) : (
@@ -839,9 +855,9 @@ export function LabelFoldEditor({
         </div>
       </div>
 
-      <div className='flex flex-col items-stretch gap-4 sm:flex-row sm:gap-6'>
+      <div className='flex flex-wrap items-start gap-4 sm:gap-6'>
         {isTee ? (
-          <div className='grid h-37.5 grid-cols-2 gap-3 sm:w-96 sm:shrink-0'>
+          <div className='grid h-37.5 w-full max-w-96 grid-cols-2 gap-3'>
             <div className='relative flex min-w-0 items-center justify-center overflow-hidden border border-borderColor p-2 pt-6'>
               <Text
                 size='micro'
@@ -959,7 +975,7 @@ export function LabelFoldEditor({
             </div>
           </div>
         ) : (
-          <div className='flex h-37.5 items-center justify-center overflow-hidden border border-borderColor p-2 sm:w-55 sm:shrink-0'>
+          <div className='flex h-37.5 items-center justify-center overflow-hidden border border-borderColor w-full p-2 sm:w-55 sm:shrink-0'>
             <svg
               viewBox={`0 0 ${foldedW + 24} ${foldedH + 24}`}
               className='max-h-full max-w-full'
@@ -1074,7 +1090,7 @@ export function LabelFoldEditor({
             </svg>
           </div>
         )}
-        <div className='flex h-37.5 min-w-0 flex-1 flex-col justify-between'>
+        <div className='flex min-w-0 flex-1 basis-65 flex-col gap-2'>
           <InputRow label='folded'>
             <Text component='span' className='tabular-nums'>
               {widthAxis
@@ -1135,7 +1151,7 @@ export function LabelFoldEditor({
             </InputRow>
           ) : null}
           <InputRow label='fold at'>
-            <span className='flex items-center gap-1.5'>
+            <span className='flex min-w-0 flex-wrap items-center gap-1.5'>
               {isTee ? (
                 <>
                   {[teeA, teeB].map((value, index) => (
@@ -1189,7 +1205,7 @@ export function LabelFoldEditor({
           </InputRow>
           {isTee ? (
             <InputRow label='in seam'>
-              <span className='flex items-center gap-1.5'>
+              <span className='flex min-w-0 flex-wrap items-center gap-1.5'>
                 <Input
                   value={mmText(teeStemMm)}
                   readOnly
@@ -1203,7 +1219,7 @@ export function LabelFoldEditor({
             </InputRow>
           ) : null}
           <InputRow label='stitch at'>
-            <span className='flex items-center gap-1.5'>
+            <span className='flex min-w-0 flex-wrap items-center gap-1.5'>
               {isTee ? (
                 <Input
                   ref={stitchInput}

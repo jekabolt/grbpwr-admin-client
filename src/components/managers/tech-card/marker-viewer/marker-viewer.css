@@ -87,14 +87,14 @@
   overflow: auto;
   overscroll-behavior: contain;
   touch-action: pan-x pan-y pinch-zoom;
-  scrollbar-gutter: stable both-edges;
+  max-height: 65svh;
   -webkit-overflow-scrolling: touch;
 }
 
 .marker-viewer-pan svg {
   display: block;
   width: 100%;
-  min-width: 42.5rem;
+  max-height: 65svh;
   height: auto;
   background: var(--color-pageBg);
 }
@@ -116,12 +116,14 @@
 }
 
 .marker-viewer-pan .marker-layout-piece:focus-visible > polygon:first-child {
+  vector-effect: non-scaling-stroke;
   stroke-width: 2;
 }
 
 .marker-viewer-pan .marker-layout-piece.is-selected > polygon:first-child {
   fill: var(--color-borderColor);
   stroke: var(--color-textColor);
+  vector-effect: non-scaling-stroke;
   stroke-width: 2;
 }
 
@@ -199,10 +201,17 @@
   padding: 0.375rem 0.25rem 0.375rem 0.5rem;
 }
 
-@media (min-width: 80rem) {
+@media (height < 30rem) {
+  .marker-viewer-pan,
   .marker-viewer-pan svg {
-    min-width: 0;
+    max-height: 48svh;
   }
+}
+
+.marker-viewer-pan[data-zoomed='true'] svg {
+  min-width: 42.5rem;
+  width: 200%;
+  max-height: none;
 }
 
 @media (max-width: 51.25rem) {

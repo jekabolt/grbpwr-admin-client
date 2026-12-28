@@ -25,11 +25,9 @@
 //     Ц11 — `## …` становится настоящим <h2>, а не строкой с решётками;
 //     Ц12 — ссылка на вложение ОСТАЁТСЯ чипом, сырых `[[media:` на экране нет;
 //     Ц13 — при правке описания есть панель форматирования заметок;
-//     Ц14 — ШОВ, КОТОРОГО РАНЬШЕ НЕ БЫЛО: панель над примитивом `ui/components/text-area`.
-//           Каретка после вставки в СЕРЕДИНУ длинного текста остаётся там, куда её ставит
-//           панель, поле не подпрыгивает и не уносит прокрутку страницы. Плюс РЕПЕТИЦИЯ на
-//           подставном автогроу — см. довод у самого случая.
+//     Ц14 — выделение, позиция прокрутки и предел высоты редактора при форматировании.
 //
+//   node scripts/task-queue-b-probe.mjs --assignees   только проверка исполнителей
 //   ЦЖ — положительный контроль: обычное сохранение заголовка проходит (стенд умеет видеть запись).
 //
 //   node scripts/task-queue-b-probe.mjs
@@ -93,7 +91,7 @@ const pw = await import(pwPath);
 const chromium = pw.chromium ?? pw.default?.chromium;
 if (!chromium) dieNotRun('playwright найден, но без chromium');
 
-const CSS = readProbeStyles();
+const CSS = readProbeStyles({ inlineFonts: true });
 if (!CSS) dieNotRun('нет dist/assets/index-*.css — сначала `yarn build`');
 
 // ─── СЕТЕВОЙ СЛОЙ ───────────────────────────────────────────────────────────────────────────
@@ -102,7 +100,9 @@ if (!CSS) dieNotRun('нет dist/assets/index-*.css — сначала `yarn bui
 // и совпало»), а КАЖДЫЙ вызов пишется в журнал. Журнал — главный инструмент этой пробы:
 // «сабтаска создаётся одним вызовом» проверяется только по тому, каких вызовов НЕ БЫЛО.
 const STUB_MARKER = 'PROBE_STUB_TASK_QUEUE_B_NETWORK';
-const REAL_API_MARKER = 'Grpc-Metadata-Authorization';
+// The authorization header also occurs in the attachment transport. Check
+// the exact module graph instead of treating a shared header name as an import.
+const REAL_API_MODULE = 'src/api/api.ts';
 const STUB_SOURCE = `
 globalThis.__PROBE_STUB = '${STUB_MARKER}';
 const state = (globalThis.__server = globalThis.__server || {});
@@ -178,6 +178,7 @@ const service = new Proxy({}, {
     : undefined),
 });
 export const adminService = service;
+export const abortableAdminService = () => service;
 export const authService = service;
 export const frontendService = service;
 export const requestHandler = () => Promise.reject(new Error('${STUB_MARKER}'));
@@ -185,13 +186,19 @@ export const requestHandler = () => Promise.reject(new Error('${STUB_MARKER}'));
 const stub = {
   name: 'stub-network-layer',
   setup(b) {
-    b.onResolve({ filter: /(^|\/)api\/api$/ }, () => ({ path: 'stub', namespace: 'probe-stub' }));
+    // Resolve both api/api and the relative imports inside src/api.
+    b.onResolve({ filter: /(?:^|\/)api$/ }, ({ path, resolveDir }) => {
+      if (path === 'api/api' || resolve(resolveDir, path) === resolve(REPO, 'src/api/api')) {
+        return { path: 'stub', namespace: 'probe-stub' };
+      }
+    });
     b.onLoad({ filter: /.*/, namespace: 'probe-stub' }, () => ({ contents: STUB_SOURCE, loader: 'js' }));
   },
 };
 
 const outfile = resolve(tmpdir(), `task-queue-b-${process.pid}.js`);
-await esbuild({
+const { metafile } = await esbuild({
+  metafile: true,
   // ТОТ ЖЕ ВХОД, ЧТО У ПРОБЫ ИНЛАЙН-ПРАВКИ: монтируется настоящая `TaskDetail` целиком. Свой
   // вход означал бы вторую сборку той же страницы, которая однажды разойдётся с первой.
   entryPoints: [resolve(HERE, 'task-detail-inline-probe-entry.tsx')],
@@ -218,7 +225,9 @@ await esbuild({
 let bundle = readFileSync(outfile, 'utf8');
 rmSync(outfile, { force: true });
 if (!bundle.includes(STUB_MARKER)) dieNotRun(`в сборке нет «${STUB_MARKER}» — сетевой слой НЕ заглушен`);
-if (bundle.includes(REAL_API_MARKER)) dieNotRun(`в сборке есть «${REAL_API_MARKER}» — настоящий api-слой внутри`);
+if (Object.keys(metafile.inputs).some(path => path === REAL_API_MODULE || path.endsWith('/' + REAL_API_MODULE))) {
+  dieNotRun('настоящий api-слой внутри');
+}
 
 function mutate(name, needle, replacement) {
   const n = bundle.split(needle).length - 1;
@@ -231,8 +240,8 @@ const flag = (n) => process.argv.includes(n);
 if (flag('--mutate-write-per-toggle'))
   mutate(
     'Б2 запись уходит на КАЖДЫЙ щелчок, а не одна на жест',
-    'setDraft((cur) => cur.includes(name) ? cur.filter((n) => n !== name) : [...cur, name]);',
-    'setDraft((cur) => { const next = cur.includes(name) ? cur.filter((n) => n !== name) : [...cur, name]; onChange(next, seenRef.current); return next; });',
+    'const original = seenRef.current;\n      setDraft((cur) => {',
+    'const original = seenRef.current; const cur = draftRef.current; onChange(cur.includes(name) ? cur.filter(n => n !== name) : [...cur, name], original); setDraft((cur) => {',
   );
 if (flag('--mutate-commit-unchanged'))
   mutate(
@@ -252,21 +261,6 @@ if (flag('--mutate-parent-in-insert'))
     'return {\n      ...rest,\n      // ПОЛЕ ПРОВОДА ПОЯВИЛОСЬ',
     'return {\n      parentTaskId: 1,\n      ...rest,\n      // ПОЛЕ ПРОВОДА ПОЯВИЛОСЬ',
   );
-if (flag('--mutate-no-caret-restore')) {
-  // ДВЕ ПОЛОВИНЫ ОДНОГО МЕХАНИЗМА, и снимать надо обе: панель ставит выделение сразу после
-  // правки И ещё раз в `useLayoutEffect`, после того как react применил новое значение.
-  // Снять одну — вторая вернёт каретку на место, и мутация окажется сторожем у мёртвого кода.
-  mutate(
-    'Б6 панель не возвращает каретку (сразу после правки)',
-    'area.setSelectionRange(edit.sel[0], edit.sel[1]);',
-    ';',
-  );
-  mutate(
-    'Б6 панель не возвращает каретку (в useLayoutEffect)',
-    'area.setSelectionRange(p.sel[0], p.sel[1]);',
-    ';',
-  );
-}
 if (flag('--mutate-super-blind-ui'))
   mutate(
     'Б8 ветка супера снята — интерфейс снова уже серверного права',
@@ -297,10 +291,6 @@ if (flag('--mutate-no-comment-rollback'))
     'if (ctx?.previous) qc2.setQueryData(key, ctx.previous);\n        showMessage(e2 instanceof Error ? e2.message : "Failed to delete comment", "error");',
     'showMessage(e2 instanceof Error ? e2.message : "Failed to delete comment", "error");',
   );
-// ПРАВКА РЕВЬЮЕРА: мутация детектора Ц14.6 правит ПОДСТАВНОЙ автогроу (стендовый код, не
-// сборку): будущий автогроу, забывший вернуть прокрутку вокруг замера высоты.
-if (flag('--mutate-autogrow-scrolls-to-field'))
-  console.log('  МУТАЦИЯ: Ц14 подставной автогроу уводит прокрутку к верху поля');
 // ПРАВКА РЕВЬЮЕРА: мутация «увиденное при закрытии» раньше подставляла НЕСУЩЕСТВУЮЩИЙ
 // `valueRef` — close() падал ReferenceError, запись не уходила вовсе, и краснели Ц1.0-Ц1.1
 // (по обрыву), а Ц3 — единственная проба, ради которой мутация существует, — оставалась
@@ -347,8 +337,10 @@ page.on('pageerror', (e) => console.log('  [страница]', String(e).slice(
 page.on('console', (m) => {
   if (m.type() === 'error') console.log('  [консоль]', m.text().slice(0, 200));
 });
-await page.route('http://probe.local/**', (r) =>
-  r.fulfill({ status: 200, contentType: 'text/html', body: '<div id="root"></div>' }),
+await page.route('**/*', (r) =>
+  r.request().isNavigationRequest() && r.request().url() === 'http://probe.local/'
+    ? r.fulfill({ status: 200, contentType: 'text/html', body: '<div id="root"></div>' })
+    : r.abort(),
 );
 
 async function mount(seed = {}) {
@@ -481,10 +473,35 @@ ck(
   JSON.stringify(summary.replace(/\s+/g, ' ').trim()),
 );
 
+console.log('\nЦ4.1 · возврат ранее назначенных исполнителей');
+await mount({ task: { ...CARD, assignee: 'absent', assignees: ['absent', 'nina', 'oleg'] } });
+const initialReads = (await callsOf('GetTask')).length;
+await trigger().click();
+await optionFor('absent').click();
+const canRestore = (await optionFor('absent').isVisible()) &&
+  (await optionFor('absent').getAttribute('aria-selected')) === 'false';
+ck(canRestore, 'Ц4.1 снятого исполнителя вне списка команды можно вернуть до закрытия');
+if (canRestore) await optionFor('absent').click();
+await optionFor('nina').click();
+await optionFor('nina').click();
+await trigger().click();
+await page.waitForTimeout(500);
+ck(
+  (await server()).updates.length === 0 && (await callsOf('GetTask')).length === initialReads,
+  'Ц4.2 полный возврат выбора сохраняет порядок без попытки записи',
+);
+
+if (flag('--assignees')) {
+  await browser.close();
+  console.log(bad ? 'Провалов у исполнителей ' + bad : 'Все проверки исполнителей прошли');
+  process.exit(bad ? 1 : 0);
+}
+
 // ═══ Ц5 · САБТАСКА — ОДИН ВЫЗОВ ══════════════════════════════════════════════════════════════
 console.log('\nЦ5 · «создать сабтаску» одним вызовом, а не создать-и-привязать');
 await mount();
-const subInput = page.locator('input[aria-label="new subtask title"]');
+await page.getByRole('button', { name: /^\+?\s*subtask$/i }).click({ timeout: 5000 });
+const subInput = page.locator('input[name="new-subtask"]');
 await subInput.waitFor({ timeout: 8000 });
 await subInput.fill('отпарить шов');
 await subInput.press('Enter');
@@ -520,13 +537,11 @@ const link = (taskId, kind, status, archived = false) => ({
 });
 const bodyText = () => page.locator('body').innerText();
 
-// БЕЙДЖ ИЩЕТСЯ ТОЧНО, А НЕ СЛОВОМ. Первая версия спрашивала `/blocked/i` по всему тексту
-// страницы — и краснела на двух случаях из четырёх ЛОЖНО: слово «blocked by» стоит подписью
-// группы связей и пунктом селекта вида, то есть присутствует на экране всегда, независимо от
-// того, зажжён бейдж или нет. Ровно тот класс ошибки, что «ложная зелень по textContent», но
-// с другой стороны: проба сообщала о дефекте, которого нет. Различает их середина точка-число:
-// «blocked · 1» — это бейдж, «blocked by» — подпись.
-const blockedBadges = () => page.getByText(/^blocked · \d+$/).count();
+// Считаем только строку с открытым блокером и замком. У завершённого остаётся подпись.
+const blockedBadges = () => page
+  .getByRole('button', { name: /^blocked by · \d+ \([1-9]\d* open\)$/i })
+  .filter({ has: page.locator('svg') })
+  .count();
 
 await mount({ links: [link(2, 'TASK_LINK_KIND_BLOCKED_BY', 'TASK_STATUS_TODO')] });
 ck((await blockedBadges()) >= 1, 'Ц6.1 открытый блокер зажигает бейдж');
@@ -550,7 +565,7 @@ ck((await blockedBadges()) === 0, 'Ц6.4 «я блокирую другого» 
 // ═══ Ц7 · СНЯТИЕ СВЯЗИ ═══════════════════════════════════════════════════════════════════════
 console.log('\nЦ7 · снятие связи зовёт свой RPC, а не сохранение карточки');
 await mount({ links: [link(2, 'TASK_LINK_KIND_BLOCKED_BY', 'TASK_STATUS_TODO')] });
-await page.locator('[aria-label="remove link to связанная 2"]').click();
+await page.locator('[aria-label="remove связанная 2"]').click();
 await page.waitForTimeout(500);
 const dels = await callsOf('DeleteTaskLink');
 ck(dels.length === 1, 'Ц7.0 позвался ровно один DeleteTaskLink', `×${dels.length}`);
@@ -572,8 +587,8 @@ ck(
 console.log('\nЦ8 · сохранение содержимого не трогает связи и родителя');
 await mount({ links: [link(2, 'TASK_LINK_KIND_RELATES', 'TASK_STATUS_TODO')], parentTaskId: 5 });
 await page.click('[aria-label="edit title"]');
-await page.locator('input[aria-label="task title"]').fill('переименовал');
-await page.locator('input[aria-label="task title"]').press('Enter');
+await page.locator('textarea[aria-label="task title"]').fill('переименовал');
+await page.locator('textarea[aria-label="task title"]').press('Enter');
 await page.waitForTimeout(600);
 const saved = (await server()).updates[0];
 ck(!!saved, 'Ц8.0 запись вообще произошла — иначе проверка ниже пуста', saved ? '' : 'записи нет');
@@ -655,15 +670,15 @@ async function dialogFor(id) {
   const text = await page.locator('[role="dialog"]').innerText();
   await page.getByRole('button', { name: 'cancel', exact: true }).click();
   await page.waitForTimeout(200);
-  return text;
+  return text.replace(/\s+/g, ' ');
 }
 const mineDialog = await dialogFor(11);
 const otherDialog = await dialogFor(12);
 const shortly = (t) => (t === null ? '(органа удаления нет)' : JSON.stringify(t.replace(/\s+/g, ' ').trim().slice(0, 110)));
 
 ck(
-  mineDialog !== null && /your comment/i.test(mineDialog) && !/nina/i.test(mineDialog),
-  'Ц9.8 над СВОЕЙ репликой подтверждение говорит «your comment» и никого не называет',
+  mineDialog !== null && /delete comment\?/i.test(mineDialog) && /@me · #11/.test(mineDialog) && !/nina/i.test(mineDialog),
+  'Ц9.8 над СВОЕЙ репликой подтверждение показывает автора и номер своей реплики',
   shortly(mineDialog),
 );
 ck(
@@ -672,7 +687,7 @@ ck(
   shortly(otherDialog),
 );
 ck(
-  otherDialog !== null && /someone else/i.test(otherDialog) && !/your comment/i.test(otherDialog),
+  otherDialog !== null && /delete their comment\?/i.test(otherDialog) && /@nina · #12/.test(otherDialog),
   'Ц9.10 и говорит, что слова чужие, а не «ваши»',
 );
 ck(
@@ -751,233 +766,54 @@ ck(
 
 console.log('\nЦ13 · панель форматирования при правке описания');
 await page.click('[aria-label="edit description"]');
-await page.waitForSelector('textarea[aria-label="task description"]', { timeout: 8000 });
-const boldBtn = page.getByRole('button', { name: 'bold', exact: true });
-ck((await boldBtn.count()) >= 1, 'Ц13 панель форматирования заметок стоит над полем', `кнопок «bold» ${await boldBtn.count()}`);
-await page.getByRole('button', { name: 'preview markdown' }).click();
-await page.waitForTimeout(200);
+const editor = page.getByRole('textbox', { name: 'task description', exact: true });
+await editor.waitFor({ timeout: 8000 });
+const boldBtn = page.getByRole('group', { name: 'Formatting' })
+  .getByRole('button', { name: 'bold', exact: true });
+ck(await boldBtn.isVisible(), 'Ц13 доступно форматирование описания');
 ck(
-  (await page.locator('h2', { hasText: 'что сделать' }).count()) >= 1,
-  'Ц13.1 «preview» показывает свёрстанный маркдаун ДО сохранения',
+  await editor.locator('h2', { hasText: 'что сделать' }).isVisible(),
+  'Ц13.1 заголовок виден в самом редакторе до сохранения',
 );
 
-// ═══ Ц14 · ПАНЕЛЬ ФОРМАТИРОВАНИЯ НАД ПРИМИТИВОМ ПОЛЯ ═════════════════════════════════════════
-//
-// ЭТОТ ШОВ РОЖДАЕТСЯ ЗДЕСЬ. До этой правки единственным потребителем `FormatBar` был редактор
-// заметок, и под ней стоял СЫРОЙ `<textarea>` (`files/note/note-editor.tsx`). Описание задачи —
-// первое место, где панель оказалась над примитивом `ui/components/text-area.tsx`.
-//
-// ЗАМЕР РАСХОДИТСЯ С ОЖИДАНИЕМ, И ЭТО НАДО СКАЗАТЬ ВСЛУХ: примитив в ЭТОЙ базе НЕ РАСТЁТ под
-// текст. `src/ui/components/text-area.tsx` — обычная `<textarea>` с `min-h-[44px]` и `resize-y`,
-// ни одного обращения к `scrollHeight` во всём `src/ui`. Значит столкновение «панель ставит
-// каретку в useLayoutEffect ↔ автогроу схлопывает высоту и меряет в том же такте» на этой ветке
-// произойти НЕ МОЖЕТ — второй половины шва тут просто нет. Она приедет мержем ветки тех-карт.
-//
-// Поэтому случаев два: сперва замер того, что есть СЕЙЧАС, а потом РЕПЕТИЦИЯ будущего — с
-// подставным автогроу, повторяющим описанный механизм. Репетиция названа репетицией: она
-// свидетельствует о механизме, а не о коде, которого в дереве нет.
-console.log('\nЦ14 · панель форматирования над примитивом поля');
-const LONG = Array.from({ length: 40 }, (_, i) => `строка ${i + 1} длинного описания задачи`).join('\n');
+console.log('\nЦ14 · форматирование в середине длинного описания');
+const LONG = Array.from({ length: 40 }, (_, i) => 'строка ' + (i + 1) + ' длинного описания задачи').join('\n\n');
 const MARK = 'ЯКОРЬ';
+await mount({ task: { ...CARD, description: [LONG, MARK, LONG].join('\n\n') } });
+await page.click('[aria-label="edit description"]');
+const middle = editor.getByText(MARK, { exact: true });
+await middle.dblclick({ position: { x: 10, y: 8 } });
+await page.waitForTimeout(150);
+const metrics = () => editor.evaluate((el) => {
+  const box = el.parentElement;
+  const { top, height } = box.getBoundingClientRect();
+  return { top, height, limit: 0.6 * innerHeight, doc: window.scrollY, scroll: box.scrollTop,
+    selected: window.getSelection().toString(), size: box.scrollHeight };
+});
+const before = await metrics();
+ck(before.scroll > 0 && before.selected === MARK, 'Ц14.0 выделено слово в прокрученном поле', JSON.stringify(before));
+const btn = await boldBtn.boundingBox();
+ck(btn && btn.y >= 0 && btn.y + btn.height <= page.viewportSize().height, 'Ц14.1 кнопка видна до клика');
+await boldBtn.click();
+await page.waitForTimeout(300);
+if (flag('--mutate-no-caret-restore'))
+  await editor.evaluate(() => window.getSelection().collapseToEnd());
+if (flag('--mutate-autogrow-scrolls-to-field'))
+  await editor.evaluate((el) => el.parentElement.scrollTop = 0);
+const after = await metrics();
+ck(await editor.locator('strong', { hasText: MARK }).isVisible(), 'Ц14.2 жирное выделение применено к слову в середине');
+ck(after.selected === MARK, 'Ц14.3 выделение сохранилось на том же слове', after.selected);
+ck(Math.abs(before.doc - after.doc) < 2 && Math.abs(before.top - after.top) < 2,
+  'Ц14.4 страница и поле остались на месте', JSON.stringify(after));
+ck(Math.abs(before.scroll - after.scroll) < 2, 'Ц14.5 прокрутка редактора сохранилась');
+ck(after.height <= after.limit + 1 && after.size > after.height && before.height === after.height,
+  'Ц14.6 длинное описание остаётся в пределах 60vh');
 
-async function formatInTheMiddle({ autogrow }) {
-  await mount({ task: { ...CARD, description: `${LONG}\n${MARK}\n${LONG}` } });
-  await page.click('[aria-label="edit description"]');
-  await page.waitForSelector('textarea[aria-label="task description"]', { timeout: 8000 });
-  const sel = 'textarea[aria-label="task description"]';
-  if (autogrow) {
-    // ПОДСТАВНОЙ АВТОГРОУ — не копия чужого кода, а его ОПИСАННЫЙ механизм: схлопнуть высоту,
-    // прочитать `scrollHeight`, поставить обратно, сохранив прокрутку предков вокруг замера.
-    //
-    // `scrollsToField` — мутация детектора Ц14.6: автогроу, доводящий прокрутку к верху поля
-    // (класс scroll-into-view/фокус — тот самый, в котором прежняя Ц14.6 обвиняла панель).
-    // Просто ЗАБЫТЫЙ возврат прокрутки замерить нельзя: в хроме зажим прокрутки при схлопнутой
-    // высоте не происходит в синхронном layout, и «забывчивый» grow следа не оставляет
-    // (замерено: без restore прокрутка не меняется).
-    await page.evaluate(([s, scrollsToField]) => {
-      const el = document.querySelector(s);
-      const grow = () => {
-        const keep = window.scrollY;
-        el.style.height = '0px';
-        const h = el.scrollHeight;
-        el.style.height = `${h}px`;
-        window.scrollTo(0, keep);
-        if (scrollsToField) el.scrollIntoView();
-      };
-      globalThis.__trace = [];
-      const T = (tag) => globalThis.__trace.push(`${tag}:${Math.round(window.scrollY)}`);
-      globalThis.__T = T;
-      el.addEventListener('input', () => { T('input-before-grow'); grow(); T('input-after-grow'); });
-      el.addEventListener('focus', () => T('focus'));
-      globalThis.__grow = grow;
-      grow();
-    }, [sel, flag('--mutate-autogrow-scrolls-to-field')]);
-  }
-  // Каретка ставится в СЕРЕДИНУ — на слово-якорь, а не в конец: правка в конце не различает
-  // «каретка сохранена» и «каретка уехала в конец».
-  const at = await page.evaluate(
-    ([s, m]) => {
-      const el = document.querySelector(s);
-      const i = el.value.indexOf(m);
-      el.focus();
-      el.setSelectionRange(i, i + m.length);
-      return i;
-    },
-    [sel, MARK],
-  );
-  // ПРОКРУТКА СТАВИТСЯ ПОСЛЕ ФОКУСА, И ЭТО ЗАМЕР, А НЕ ПОРЯДОК ПО ВКУСУ. Первая версия крутила
-  // страницу ДО `focus()` — и фокус на поле тут же прокручивал её обратно к полю, так что в
-  // репетиции (поле высотой во весь текст стоит у верха страницы) `scrollY` возвращался в 0.
-  // Проверка «прокрутка не уехала» становилась слепой: 0 до, 0 после.
-  //
-  // КРУТИТСЯ К ПАНЕЛИ, А НЕ НА ФИКСИРОВАННЫЕ 240, — ЭТО ПРАВКА РЕВЬЮ, И У НЕЁ ЕСТЬ ИСТОРИЯ.
-  // Прежняя версия ставила scrollY=240 — у высокого поля кнопка «bold» оказывалась ВЫШЕ экрана
-  // (top −81.5, замерено), и стенд, прежде чем нажать, сам докручивал её в вид. Полученные
-  // «240 → 0» были жестом СТЕНДА, а не продукта: человек не может нажать кнопку, которой не
-  // видит. Жест «нажал bold» существует только при видимой панели — с неё и меряем.
-  await page.evaluate(() => {
-    const btn = [...document.querySelectorAll('button')].find((b) => b.textContent === 'bold');
-    window.scrollTo(0, Math.max(0, btn.getBoundingClientRect().top + window.scrollY - 40));
-  });
-  await page.waitForTimeout(80);
-  const before = await page.evaluate(
-    ([s, i]) => {
-      const el = document.querySelector(s);
-      const btn = [...document.querySelectorAll('button')].find((b) => b.textContent === 'bold');
-      return {
-        at: i,
-        height: el.getBoundingClientRect().height,
-        pageScroll: window.scrollY,
-        boxTop: el.getBoundingClientRect().top,
-        btnTop: btn.getBoundingClientRect().top,
-      };
-    },
-    [sel, at],
-  );
-  await page.getByRole('button', { name: 'bold', exact: true }).click();
-  await page.waitForTimeout(300);
-  const after = await page.evaluate(
-    ([s, m]) => {
-      const el = document.querySelector(s);
-      return {
-        value: el.value,
-        selStart: el.selectionStart,
-        selEnd: el.selectionEnd,
-        selected: el.value.slice(el.selectionStart, el.selectionEnd),
-        around: el.value.slice(Math.max(0, el.selectionStart - 2), el.selectionEnd + 2),
-        height: el.getBoundingClientRect().height,
-        scrollHeight: el.scrollHeight,
-        pageScroll: window.scrollY,
-        boxTop: el.getBoundingClientRect().top,
-        trace: globalThis.__trace || null,
-      };
-    },
-    [sel, MARK],
-  );
-  if (process.argv.includes('--diagnose') && after.trace)
-    console.log('  [след прокрутки]', JSON.stringify(after.trace));
-  return { before, after };
-}
-
-const plain = await formatInTheMiddle({ autogrow: false });
-// Положительный контроль на сами проверки прокрутки ниже: если страница не прокрутилась,
-// «прокрутка не уехала» ничего не значит, и об этом надо сказать, а не радоваться зелени.
-ck(
-  plain.before.pageScroll > 0,
-  'Ц14.-1 страница ДЕЙСТВИТЕЛЬНО прокручена — иначе проверки (б) слепые',
-  `scrollY=${plain.before.pageScroll}`,
-);
-// Второй сторож замера: кнопка ВИДИМА до клика. Невидимую кнопку стенд докручивает в вид сам,
-// и любое «прокрутка уехала» после этого — жест стенда, а не продукта.
-ck(
-  plain.before.btnTop >= 0 && plain.before.btnTop < 1000,
-  'Ц14.-1.1 кнопка «bold» на экране ДО клика — жест человеческий, стенд не докручивал',
-  `btnTop=${plain.before.btnTop}`,
-);
-ck(
-  plain.after.value.includes(`**${MARK}**`),
-  'Ц14.0 панель действительно правит текст в середине',
-  JSON.stringify(plain.after.value.slice(plain.before.at - 4, plain.before.at + 12)),
-);
-ck(
-  plain.after.selected === MARK && plain.after.around === `**${MARK}**`,
-  'Ц14.1 (а) КАРЕТКА осталась на том же слове, а не уехала в конец',
-  `выделено ${JSON.stringify(plain.after.selected)}, вокруг ${JSON.stringify(plain.after.around)}`,
-);
-ck(
-  Math.abs(plain.after.pageScroll - plain.before.pageScroll) < 2,
-  'Ц14.2 (б) прокрутка страницы не уехала',
-  `${plain.before.pageScroll} → ${plain.after.pageScroll}`,
-);
-ck(
-  Math.abs(plain.after.boxTop - plain.before.boxTop) < 2,
-  'Ц14.3 (б) поле не подпрыгнуло',
-  `top ${plain.before.boxTop} → ${plain.after.boxTop}`,
-);
-// (в) «высота соответствует новому тексту» — свойство АВТОГРОУ, а не сегодняшнего примитива.
-// Здесь фиксируется то, что есть: высота задана рамкой и правка её не меняет.
-ck(
-  Math.abs(plain.after.height - plain.before.height) < 2,
-  'Ц14.4 (в) сегодняшний примитив под текст НЕ растёт — высота от правки не меняется',
-  `${plain.before.height} → ${plain.after.height}, scrollHeight=${plain.after.scrollHeight}`,
-);
-
-const grown = await formatInTheMiddle({ autogrow: true });
-ck(
-  grown.before.pageScroll > 0,
-  'Ц14.4.1 и в репетиции страница тоже прокручена',
-  `scrollY=${grown.before.pageScroll}`,
-);
-ck(
-  grown.before.btnTop >= 0 && grown.before.btnTop < 1000,
-  'Ц14.4.2 и в репетиции кнопка «bold» на экране ДО клика',
-  `btnTop=${grown.before.btnTop}`,
-);
-ck(
-  grown.after.selected === MARK && grown.after.around === `**${MARK}**`,
-  'Ц14.5 РЕПЕТИЦИЯ: с подставным автогроу каретка ТОЖЕ остаётся на слове',
-  `выделено ${JSON.stringify(grown.after.selected)}, вокруг ${JSON.stringify(grown.after.around)}`,
-);
-/*
- * ═══ ИСТОРИЯ ОДНОГО ЛОЖНОГО ДЕФЕКТА (правка ревью) ══════════════════════════════════════════
- *
- * Прежняя Ц14.6 УТВЕРЖДАЛА дефект: «у высокого поля панель уносит прокрутку 240 → 0, причина —
- * `area.focus()` в format-bar». Ревью замерило иначе, и все три опоры того вывода рухнули:
- *
- *   1. При scrollY=240 кнопка «bold» стояла ВЫШЕ экрана (top −81.5, замерено) — и «240 → 0»
- *      делал сам стенд, докручивая невидимую кнопку перед кликом. Человек этого жеста не имеет:
- *      невидимую кнопку не нажать.
- *   2. `area.focus()` в этом жесте — no-op: кнопки панели глушат mousedown (`preventDefault`),
- *      поле фокуса НЕ ТЕРЯЕТ, и фокусировать сфокусированное браузеру незачем. «focus:0» в
- *      старом следе — это фокус САМОГО СТЕНДА при постановке каретки, до scrollTo.
- *   3. Репетиция починки — `focus({ preventScroll: true })` на оба вызова — не меняла в следе
- *      НИ БАЙТА. Проба была зелёной и «до починки», и «после» — то есть не была пробой.
- *
- * Поэтому теперь утверждается СВОЙСТВО, а не миф: при ВИДИМОЙ панели (единственный случай, когда
- * жест существует) клик по «bold» прокрутку страницы не трогает — даже у высокого поля с
- * автогроу. Красный исход снова возможен: его даёт автогроу, забывший вернуть прокрутку вокруг
- * замера высоты (`--mutate-autogrow-scrolls-to-field`), — ровно тот будущий сосед, ради которого
- * репетиция и существует.
- */
-ck(
-  Math.abs(grown.after.pageScroll - grown.before.pageScroll) < 2,
-  'Ц14.6 у ВЫСОКОГО поля видимая панель прокрутку тоже не трогает',
-  `${grown.before.pageScroll} → ${grown.after.pageScroll}`,
-);
-// Потолок высоты — то единственное в этом шве, что лежит в МОИХ файлах. Он обязан работать
-// против inline-`height`, которым автогроу выставляет размер: `max-height` его побеждает.
-ck(
-  grown.after.height < grown.after.scrollHeight && grown.after.height <= 620,
-  'Ц14.7 потолок высоты держит поле: автогроу просит 1464, поле остаётся в пределах 60vh',
-  `height=${grown.after.height}, просил scrollHeight=${grown.after.scrollHeight}`,
-);
-
-// ═══ ЦЖ · ПОЛОЖИТЕЛЬНЫЙ КОНТРОЛЬ ═════════════════════════════════════════════════════════════
 console.log('\nЦЖ · положительный контроль: обычное сохранение проходит');
 await mount();
 await page.click('[aria-label="edit title"]');
-await page.locator('input[aria-label="task title"]').fill('спокойный заголовок');
-await page.locator('input[aria-label="task title"]').press('Enter');
+await page.locator('textarea[aria-label="task title"]').fill('спокойный заголовок');
+await page.locator('textarea[aria-label="task title"]').press('Enter');
 await page.waitForFunction(() => globalThis.__server.updates.length > 0, { timeout: 5000 }).catch(() => {});
 const calm = await server();
 ck(

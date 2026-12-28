@@ -1,5 +1,8 @@
 import { useRef, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Textarea } from 'ui';
+import { MentionPopup } from 'components/shared/markdown-editor/mention';
+import { fitSticky } from './text-fit';
+import { useStickyMentions } from './use-sticky-mentions';
 import type { BoardObject } from '../model/objects';
 import { adjustMarks, toggleMark, linkUrl, textStyle, type TextMark } from '../model/text';
 import type { useObjectDocument } from './use-object-document';
@@ -19,6 +22,7 @@ export function ObjectTextEditor({
   close: () => void;
   next: (backward: boolean) => void;
 }) {
+  const mentions = useStickyMentions(active.kind === 'sticky');
   const plainPaste = useRef(false);
   const textGroup = useRef(Symbol());
   function markText(
@@ -49,24 +53,16 @@ export function ObjectTextEditor({
         style={{ ...textStyle(active), color: active.textColor, textAlign: active.alignment }}
         className='h-full min-h-0 resize-none border-0 bg-transparent p-0 text-reading'
         onBlur={close}
+        onSelect={(e) => mentions.refresh(e.currentTarget)}
+        aria-autocomplete={active.kind === 'sticky' ? 'list' : undefined}
         onChange={(e: ChangeEvent<HTMLTextAreaElement>) => {
           const text = e.target.value;
           const field = e.currentTarget;
-          field.style.height = '0px';
-          // Remember the user's height across edits and reloads. A manual resize
-          // changes the stored height, so the new frame becomes the floor.
-          const floor =
-            active.stickyGrowth?.height === active.height
-              ? active.stickyGrowth.base
-              : active.height;
-          const height =
-            active.kind === 'sticky' ? Math.max(floor, field.scrollHeight + 36) : active.height;
-          const stickyGrowth = height > floor ? { base: floor, height } : undefined;
-          field.style.height = '';
+          mentions.refresh(field);
           doc.commit(
             doc.current.current.map((o) =>
               o.id === active.id
-                ? { ...o, text, height, stickyGrowth, marks: adjustMarks(o.text, text, o.marks) }
+                ? fitSticky({ ...o, text, marks: adjustMarks(o.text, text, o.marks) })
                 : o,
             ),
             textGroup.current,
@@ -85,6 +81,7 @@ export function ObjectTextEditor({
           }
         }}
         onKeyDown={(e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+          if (mentions.onKeyDown(e)) return;
           plainPaste.current = (e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyV';
           const mod = e.ctrlKey || e.metaKey,
             field = e.currentTarget;
@@ -137,7 +134,9 @@ export function ObjectTextEditor({
             const text = field.value;
             doc.commit(
               doc.current.current.map((o) =>
-                o.id === active.id ? { ...o, text, marks: adjustMarks(o.text, text, o.marks) } : o,
+                o.id === active.id
+                  ? fitSticky({ ...o, text, marks: adjustMarks(o.text, text, o.marks) })
+                  : o,
               ),
               textGroup.current,
             );
@@ -170,6 +169,11 @@ export function ObjectTextEditor({
           }
         }}
       />
+      {mentions.ui && (
+        <div onPointerDown={(e) => e.stopPropagation()} onPointerMove={(e) => e.stopPropagation()}>
+          <MentionPopup ui={mentions.ui} />
+        </div>
+      )}
     </foreignObject>
   );
 }

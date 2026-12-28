@@ -552,7 +552,10 @@ ck(
 );
 ck(inv.tokens === inv.uniq, 'токены не повторяются', `${inv.tokens} → ${inv.uniq}`);
 {
-  const seeded = readSeededWorks();
+  // A worktree may have a different migration history from the default sibling.
+  const backend = process.env.WORK_CATALOG_BACKEND;
+  const seeded = readSeededWorks(backend);
+  if (backend && !seeded) throw new Error('Backend migrations not found in ' + backend);
   if (!seeded) {
     console.log('  скип  дерево бэкенда рядом не найдено — сторож расхождения не читал ничего');
   } else {

@@ -169,6 +169,7 @@ function MakeLabelDialog({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={open}
       onOpenChange={onOpenChange}
       onConfirm={() => {

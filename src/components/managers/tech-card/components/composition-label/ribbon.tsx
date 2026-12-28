@@ -15,6 +15,7 @@ import { pxOf, PX_PER_MM, seamRect, type Region } from './regions';
 export type RegionView = Region & {
   /** Доступное имя: «colour name: OFF WHITE». */
   label: string;
+  command?: string;
   overridden?: boolean;
   hole?: 'block' | 'warn' | null;
   selected?: boolean;
@@ -56,6 +57,12 @@ export function Ribbon({
   const w = size.W * PX_PER_MM * zoom;
   const h = size.H * PX_PER_MM * zoom;
   const seam = pxOf(seamRect(side.seam), zoom);
+  // Paper coordinates must stay exact. Give small regions a separate touch
+  // target below the preview instead of overlapping adjacent fields.
+  const smallRegions = regions.filter((region) => {
+    const { width, height } = pxOf(region.rect, zoom);
+    return !region.disabled && region.command && Math.min(width, height) < 44;
+  });
   const hatch = useId().replace(/:/g, '');
   return (
     <figure className='m-0 flex min-w-0 flex-col gap-2' data-side={side.key}>
@@ -111,6 +118,21 @@ export function Ribbon({
           <RegionDoor key={r.key} region={r} zoom={zoom} onOpen={onOpen} ref={refFor?.(r.key)} />
         ))}
       </div>
+      {smallRegions.length > 0 && (
+        <div className='hidden flex-wrap gap-1 [@media(pointer:coarse)]:flex'>
+          {smallRegions.map((region) => (
+            <Button
+              key={region.key}
+              variant='secondary'
+              size='xs'
+              aria-expanded={!!region.selected}
+              onClick={() => onOpen(region)}
+            >
+              {region.command}
+            </Button>
+          ))}
+        </div>
+      )}
       {side.text ? (
         <span className='sr-only' data-side-text=''>
           {side.text}

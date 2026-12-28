@@ -42,11 +42,11 @@ export function ButtonPairPanel({ title, check, closed, disabled, count, draft, 
   return (
     <div role='region' aria-label='Selected fastener' data-button-pair-panel=''
       className={(editing
-        ? 'relative z-20 w-full shrink-0 border-t pb-11 '
+        ? 'relative z-20 mx-auto mb-[var(--cad-dock,3rem)] w-full max-w-[38rem] shrink-0 border '
         : docked
-          ? 'relative z-20 mx-auto mb-10 w-[min(calc(100%-1rem),30rem)] shrink-0 border '
-          : 'absolute inset-x-0 bottom-14 z-20 mx-auto w-[min(calc(100%-1rem),30rem)] border ') +
-        'border-borderColor bg-bgColor text-micro'}
+          ? 'relative z-20 mx-auto mb-[var(--cad-dock,3rem)] w-[min(calc(100%-1rem),30rem)] shrink-0 border '
+          : 'absolute inset-x-0 bottom-[var(--cad-dock,3rem)] z-20 mx-auto w-[min(calc(100%-1rem),30rem)] border ') +
+        'cad-bottom-panel max-h-[48%] overflow-y-auto overscroll-contain border-borderColor bg-bgColor text-micro'}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
@@ -57,9 +57,9 @@ export function ButtonPairPanel({ title, check, closed, disabled, count, draft, 
       <header className='flex min-h-9 items-center justify-between gap-2 px-3 py-1.5'>
         <h3 className='font-semibold'>{editing ? 'Placket row' : title}</h3>
         <div className='flex items-center gap-2'>
-          {!editing && <Button type='button' size='xs' variant='underline' className='min-h-7 normal-case!'
+          {!editing && <Button type='button' size='xs' variant='underline' className='min-h-7'
             onClick={onFocusPair}>Focus pair</Button>}
-          <Close type='button' size='sm' title='Clear fastener selection'
+          <Close type='button' className='cad-panel-close' title='Clear fastener selection'
             aria-label='Clear fastener selection' onClick={onClose} />
         </div>
       </header>
@@ -85,15 +85,15 @@ export function ButtonPairPanel({ title, check, closed, disabled, count, draft, 
             event.preventDefault();
             if (layout && !disabled) finishEdit(onApply);
           }}>
-          <div className='flex flex-wrap items-end gap-2'>
+          <div className='cad-panel-actions flex flex-wrap items-end gap-2'>
             <label className='grid gap-1'>Pairs in row
               <Input ref={countInput} className='w-20' type='number' min='2' max='30' step='1' required
                 value={draft} onChange={(event: ChangeEvent<HTMLInputElement>) => onCount(event.currentTarget.value)} />
             </label>
-            <Button type='submit' size='xs' variant='main' className='min-h-7 normal-case!'
-              disabled={!layout || disabled}>Apply spacing</Button>
-            <Button type='button' size='xs' variant='underline' className='min-h-7 normal-case!'
+            <Button type='button' size='xs' variant='secondary' className='min-h-7'
               onClick={() => finishEdit(onCancel)}>Cancel</Button>
+            <Button type='submit' size='xs' variant='main' className='min-h-7'
+              disabled={!layout || disabled}>Apply spacing</Button>
           </div>
           {error ? <p role='alert'>{error}</p> : layout && <p role='status' className='text-labelColor'>
             {Math.abs(layout.buttonPitch - layout.holePitch) <= 0.05
@@ -103,14 +103,14 @@ export function ButtonPairPanel({ title, check, closed, disabled, count, draft, 
           <p className='text-labelColor'>Uses the current first and last positions.</p>
         </form>
       ) : (
-        <div className='flex flex-wrap items-center justify-between gap-2 px-3 py-2'>
-          <div className='flex items-center gap-2'>
-            <Button type='button' size='xs' variant='secondary' className='min-h-7 normal-case!'
+        <div className='cad-panel-actions flex flex-wrap items-center gap-2 px-3 py-2'>
+          <div className='cad-panel-actions flex min-w-32 flex-1 flex-wrap items-center gap-2'>
+            <Button type='button' size='xs' variant='secondary' className='min-h-7'
               disabled={disabled} onClick={onToggle}>{closed ? 'Unfasten' : 'Fasten'}</Button>
             <span className='text-labelColor'>{closed ? 'Fastened in fitting' : 'Open in fitting'}</span>
           </div>
           {count !== undefined && <Button ref={edit} type='button' size='xs' variant='secondary'
-            className='min-h-7 normal-case!' disabled={disabled} data-edit-placket-row='' onClick={onEdit}>
+            className='min-h-7' disabled={disabled} data-edit-placket-row='' onClick={onEdit}>
             Space row evenly · {count} pairs
           </Button>}
         </div>

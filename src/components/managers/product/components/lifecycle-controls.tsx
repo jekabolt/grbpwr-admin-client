@@ -119,8 +119,10 @@ export function LifecycleControls({
   return (
     <Section
       title='lifecycle'
+      className='max-md:py-2'
+      headerClassName='max-md:gap-1 max-md:items-center'
       action={
-        <div className='flex flex-wrap items-center gap-2'>
+        <div className='flex flex-wrap items-center gap-1 max-sm:[&>button]:px-1'>
           <StatusBadge status={status} />
           {canWrite && !isArchived ? (
             <>
@@ -195,14 +197,14 @@ export function LifecycleControls({
       }
     >
       {isArchived && (
-        <Text variant='inactive' size='small'>
+        <Text variant='label' size='small'>
           archived — removed from the storefront. restore brings it back as hidden, or as a draft if
           it was never published.
         </Text>
       )}
 
       {isDraft && (
-        <Text variant='inactive' size='small'>
+        <Text variant='label' size='small'>
           draft — not on the storefront. publishing requires a complete, sellable colourway.
         </Text>
       )}

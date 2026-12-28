@@ -21,6 +21,7 @@ import { createReady } from '../create-ready';
 import { madeByForKind } from '../aux-card';
 import { sampleRunOf, useCategoryWriter } from '../header-meta-fields';
 import type { TechCardFormData } from '../schema';
+import { CardValue } from '../card-value';
 import { SeasonChips } from '../season-field';
 import { parseSeasonToSku } from '../season-util';
 import { fitChoicesFor, fitLabel } from './fit-vocabulary';
@@ -31,7 +32,7 @@ import { headDoor } from './mood-quiz';
  * ═══ CREATE NEW — A CHIP QUIZ INSTEAD OF A FORM (TABS-LITE item 11) ═══════════════════════════
  *
  * garment → kind → type → fit → gender → season → sample size, one question at a time, the MoodQuiz
- * grammar (pictogram column | head line · question · chips · `not sure`): a single pick advances by
+ * grammar (pictogram column | step · chips · `not sure`): a single pick advances by
  * itself, digits pick, Backspace goes back, Enter takes the preselected chip. Then one summary:
  * every answer a row with ✎, the name (prefilled «<garment> <season>») and the style number
  * (SuggestStyleNumber, asked the moment the season is known), and ONE `create`.
@@ -145,10 +146,7 @@ export function CreateQuiz({
 
   if (!making) {
     return (
-      <div className='min-w-0 space-y-2 py-1' data-create-quiz='making'>
-        <Text size='micro' variant='label' tracking='label' component='p' className='uppercase'>
-          kind · 1 / 1
-        </Text>
+      <div className='min-w-0 space-y-2 py-1 [&_button]:min-h-8!' data-create-quiz='making'>
         <Text component='p'>what are we making?</Text>
         <OptionChips
           options={[
@@ -182,13 +180,15 @@ export function CreateQuiz({
     );
   }
 
-  return <ProductCreateQuiz fitLocked={fitLocked} onDone={onDone} />;
+  return <ProductCreateQuiz fitLocked={fitLocked} onBack={() => setMaking(null)} onDone={onDone} />;
 }
 
 function ProductCreateQuiz({
   fitLocked,
   onDone,
+  onBack,
 }: {
+  onBack: () => void;
   fitLocked: boolean;
   onDone: () => void;
 }): JSX.Element {
@@ -374,7 +374,6 @@ function ProductCreateQuiz({
   });
   const q = ((): {
     head: string;
-    question: string;
     options: Option<number | string>[];
     selected?: number | string;
     rec?: number | string;
@@ -385,7 +384,6 @@ function ProductCreateQuiz({
       case 'family':
         return {
           head: 'garment',
-          question: 'what are we making?',
           options: tops.map((c) => catOption(c, familyOf(c.id ?? 0, 0, 0))),
           selected: a.top,
           unsure: false,
@@ -393,7 +391,6 @@ function ProductCreateQuiz({
       case 'sub':
         return {
           head: 'kind',
-          question: `which ${words(name3(top))}?`,
           options: subs.map((c) => catOption(c, familyOf(top, c.id ?? 0, 0))),
           selected: a.sub,
           rec: 0,
@@ -402,7 +399,6 @@ function ProductCreateQuiz({
       case 'type':
         return {
           head: 'type',
-          question: `which ${words(name3(sub || top))}?`,
           options: types.map((c) => catOption(c, familyOf(top, sub, c.id ?? 0))),
           selected: a.type,
           rec: 0,
@@ -412,7 +408,6 @@ function ProductCreateQuiz({
         const keys = (fitChoices ?? []).map((c) => c.key);
         return {
           head: 'fit',
-          question: 'how does it fit?',
           options: keys.map((k) => ({ value: k, label: fitLabel(k) })),
           selected: a.fit,
           rec: keys.includes('regular') ? 'regular' : keys[0],
@@ -422,7 +417,6 @@ function ProductCreateQuiz({
       case 'gender':
         return {
           head: 'gender',
-          question: 'who is it for?',
           options: genderOptions.map((o) => ({ value: o.value, label: o.label })),
           selected: a.gender ?? recGender,
           rec: recGender,
@@ -431,7 +425,6 @@ function ProductCreateQuiz({
       case 'season':
         return {
           head: 'season',
-          question: 'which season?',
           options: seasonOptions,
           selected: a.season ?? seasonLabel(recSeason),
           rec: seasonLabel(recSeason),
@@ -440,7 +433,6 @@ function ProductCreateQuiz({
       case 'size':
         return {
           head: 'sample size',
-          question: 'which size is the sample made in?',
           options: sizeOptions,
           selected: answered('size') ? a.size : recSize,
           rec: recSize,
@@ -457,7 +449,7 @@ function ProductCreateQuiz({
       ? () => setAt(steps[stepAt - 1])
       : at === 'summary'
         ? () => setAt(steps[steps.length - 1])
-        : null;
+        : onBack;
 
   // Single pick advances by itself after 150 ms, so the pick is seen before the question changes.
   const advance = useRef<number | null>(null);
@@ -561,10 +553,10 @@ function ProductCreateQuiz({
     {
       step: 'family',
       label: 'garment',
-      value: [top, sub, a.type ?? 0]
-        .filter((id) => id > 0)
+      value: [a.type, sub, top]
+        .filter((id): id is number => !!id)
         .map((id) => words(name3(id)))
-        .join(' › '),
+        .join(' ‹ '),
     },
     ...(askFit ? [{ step: 'fit' as const, label: 'fit', value: fitLabel(a.fit) }] : []),
     {
@@ -587,34 +579,42 @@ function ProductCreateQuiz({
   return (
     <div
       ref={rootRef}
-      className='grid grid-cols-[4rem_minmax(0,1fr)] items-start gap-block py-1'
+      className={cn(
+        'min-w-0 py-1 [&_button]:min-h-8!',
+        family && 'sm:grid sm:grid-cols-[4rem_minmax(0,1fr)] sm:items-start sm:gap-block',
+      )}
       data-create-quiz={at}
     >
-      <div className='h-24 w-16 text-textColor'>
-        {family ? <GarmentPictogram family={family} view='front' className='h-24 w-16' /> : null}
-      </div>
+      {family && (
+        <GarmentPictogram
+          family={family}
+          view='front'
+          className='hidden h-24 w-16 text-textColor sm:block'
+        />
+      )}
 
       {q ? (
         <div className='min-w-0 space-y-2'>
-          <div className='relative flex items-baseline'>
+          <div className='relative flex items-center'>
             {back && (
               <Button
                 variant='surface'
                 aria-label='back'
                 title='back'
                 onClick={back}
-                className={cn(headDoor, 'mr-1 size-6 shrink-0 text-textBaseSize leading-none')}
+                className={cn(
+                  headDoor,
+                  'mr-1 inline-flex size-8 min-w-8! shrink-0 items-center justify-center text-textBaseSize leading-none',
+                )}
               >
                 ‹
               </Button>
             )}
             <Text size='micro' variant='label' tracking='label' component='p' className='uppercase'>
-              {q.head} · {stepAt + 1} / {steps.length}
+              step {stepAt + 1} · {q.head}
             </Text>
           </div>
-          <Text component='p' className='text-pretty'>
-            {q.question}
-          </Text>
+
           <OptionChips options={q.options} selected={flash ?? q.selected} onPick={pick} />
           {at === 'season' && (
             <div className='space-y-2'>
@@ -659,34 +659,16 @@ function ProductCreateQuiz({
                 aria-label='back'
                 title='back'
                 onClick={back}
-                className={cn(headDoor, 'mr-1 size-6 shrink-0 text-textBaseSize leading-none')}
+                className={cn(
+                  headDoor,
+                  'mr-1 inline-flex size-8 min-w-8! shrink-0 items-center justify-center text-textBaseSize leading-none',
+                )}
               >
                 ‹
               </Button>
             )}
             {summaryRows.map((r) => (
-              <Button
-                variant='surface'
-                key={r.step}
-                onClick={() => setAt(r.step)}
-                className='block w-full border-b border-hairline text-left last:border-b-0 hover:bg-pageBg'
-                aria-label={`change ${r.label}`}
-              >
-                <Row
-                  className='border-b-0'
-                  label={r.label}
-                  value={
-                    <span className='inline-flex items-baseline gap-2'>
-                      <span className={cn(!r.value && 'text-labelColor')}>
-                        {r.value || <EmptyCell />}
-                      </span>
-                      <span aria-hidden className='text-labelColor'>
-                        ✎
-                      </span>
-                    </span>
-                  }
-                />
-              </Button>
+              <AnswerRow key={r.step} label={r.label} value={r.value} edit={() => setAt(r.step)} />
             ))}
           </div>
           <div className='grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-2'>
@@ -701,7 +683,7 @@ function ProductCreateQuiz({
                 value={name}
                 autoFocus
                 autoComplete='off'
-                placeholder='what this style is called'
+                placeholder='style name'
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                   setNameTouched(true);
                   setName(e.target.value);
@@ -735,7 +717,7 @@ function ProductCreateQuiz({
                 }}
               />
               {suggestError && (
-                <Text size='micro' className='text-error'>
+                <Text size='micro' className='text-error [overflow-wrap:anywhere]'>
                   {suggestError}
                 </Text>
               )}
@@ -864,27 +846,32 @@ function AuxCreateQuiz({
   };
 
   return (
-    <div ref={rootRef} className='min-w-0 space-y-3 py-1' data-create-quiz={`aux-${step}`}>
-      <div className='relative flex items-baseline'>
+    <div
+      ref={rootRef}
+      className='min-w-0 space-y-3 py-1 [&_button]:min-h-8!'
+      data-create-quiz={`aux-${step}`}
+    >
+      <div className='relative flex items-center'>
         <Button
           type='button'
           variant='default'
           aria-label='back'
           title='back'
           onClick={back}
-          className={cn(headDoor, 'mr-1 size-6 shrink-0 text-textBaseSize leading-none')}
+          className={cn(
+            headDoor,
+            'mr-1 inline-flex size-8 min-w-8! shrink-0 items-center justify-center text-textBaseSize leading-none',
+          )}
         >
           ‹
         </Button>
         <Text size='micro' variant='label' tracking='label' component='p' className='uppercase'>
-          {step === 'summary' ? 'details' : step} · {Math.min(index + 1, order.length)} /{' '}
-          {order.length}
+          {step === 'summary' ? 'details' : `step ${index + 1} · ${step}`}
         </Text>
       </div>
 
       {step === 'type' && (
         <>
-          <Text component='p'>type</Text>
           <OptionChips
             options={subtypeOptions}
             selected={subtype}
@@ -898,11 +885,12 @@ function AuxCreateQuiz({
 
       {step === 'colour' && (
         <>
-          <Text component='p'>colour</Text>
           <ChipRow>
             {colours.map((item) => (
               <Chip
                 key={item.code}
+                className='max-w-full'
+                title={item.name || item.code}
                 selected={colour === item.code}
                 pressed={colour === item.code}
                 onClick={() => {
@@ -915,7 +903,7 @@ function AuxCreateQuiz({
                   className='size-3 shrink-0 border border-textColor'
                   style={item.hex ? { backgroundColor: item.hex } : undefined}
                 />
-                {item.name || item.code}
+                <span className='truncate'>{item.name || item.code}</span>
               </Chip>
             ))}
           </ChipRow>
@@ -924,7 +912,6 @@ function AuxCreateQuiz({
 
       {step === 'season' && (
         <>
-          <Text component='p'>season</Text>
           <OptionChips
             options={seasonOptions}
             selected={season || seasonLabel(recSeason)}
@@ -948,30 +935,9 @@ function AuxCreateQuiz({
       {step === 'summary' && (
         <>
           <div>
-            <Button
-              type='button'
-              variant='default'
-              className='block w-full text-left hover:bg-pageBg'
-              onClick={() => setStep('type')}
-            >
-              <Row label='type' value={subtypeLabel} />
-            </Button>
-            <Button
-              type='button'
-              variant='default'
-              className='block w-full text-left hover:bg-pageBg'
-              onClick={() => setStep('colour')}
-            >
-              <Row label='colour' value={colourLabel || <EmptyCell />} />
-            </Button>
-            <Button
-              type='button'
-              variant='default'
-              className='block w-full text-left hover:bg-pageBg'
-              onClick={() => setStep('season')}
-            >
-              <Row label='season' value={season || <EmptyCell />} />
-            </Button>
+            <AnswerRow label='type' value={subtypeLabel} edit={() => setStep('type')} />
+            <AnswerRow label='colour' value={colourLabel} edit={() => setStep('colour')} />
+            <AnswerRow label='season' value={season} edit={() => setStep('season')} />
           </div>
           <div className='grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-2'>
             <label htmlFor={nameId} className='min-w-0 space-y-px'>
@@ -1018,14 +984,44 @@ function AuxCreateQuiz({
                   create();
                 }}
               />
-              {suggestError && <Text variant='error'>{suggestError}</Text>}
+              {suggestError && (
+                <Text size='micro' className='text-error [overflow-wrap:anywhere]'>
+                  {suggestError}
+                </Text>
+              )}
             </label>
           </div>
           <Button type='button' variant='main' size='sm' disabled={!ready.ok} onClick={create}>
             create
           </Button>
+          {!ready.ok && (
+            <Text size='micro' variant='label'>
+              {ready.reason}
+            </Text>
+          )}
         </>
       )}
+    </div>
+  );
+}
+
+function AnswerRow({ label, value, edit }: { label: string; value: string; edit: () => void }) {
+  return (
+    <div className='flex min-w-0 items-center gap-1 border-b border-hairline last:border-b-0'>
+      <Row
+        className='min-w-0 flex-1 flex-nowrap items-center [&>span:first-child]:shrink-0 [&>span:last-child]:flex-1'
+        label={label}
+        value={value ? <CardValue label={label} value={value} /> : <EmptyCell />}
+      />
+      <Button
+        type='button'
+        variant='surface'
+        aria-label={`change ${label}`}
+        onClick={edit}
+        className='size-8 min-w-8! shrink-0 hover:bg-pageBg'
+      >
+        ✎
+      </Button>
     </div>
   );
 }
@@ -1062,12 +1058,13 @@ function OptionChips({
                 selected={o.value === selected}
                 pressed={o.value === selected}
                 onClick={() => onPick(o.value)}
-                className='whitespace-normal text-left'
+                className='max-w-full text-left'
+                title={o.label}
               >
                 {o.family ? (
                   <GarmentPictogram family={o.family} view='front' className='h-5 w-3.5 shrink-0' />
                 ) : null}
-                {o.label}
+                <span className='truncate'>{o.label}</span>
               </Chip>
             ))}
           </ChipRow>

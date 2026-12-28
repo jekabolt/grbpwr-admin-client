@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { Button, Close, Input } from 'ui';
 import { cn } from 'lib/utility';
-import { shapes, type ObjectKind, type Shape } from '../model/objects';
+import { basicShapes, type ObjectKind, type Shape } from '../model/objects';
 import type { MenuEntry } from './board-menu';
 import type { Tool } from './use-camera';
 
 // FigJam's actions palette (⌘K, ⌘/): a white panel the width of the dock, sitting on it. Empty,
-// it offers Recents, Suggestions and Common settings; typed into, it searches every command —
+// it offers Recents and Suggestions; typed into, it searches every command —
 // the tools, "Create new …" for what can be placed, and the main menu — with the ones that do
 // not apply to the selection greyed out.
 
@@ -24,7 +24,7 @@ const TOOLS: [name: string, tool: Tool, keys?: string][] = [
   ['Eraser', 'eraser', '⇧⌫'],
   ['Line', 'line', 'L'],
   ['Connector', 'elbow', 'X'],
-  ['Stamp', 'stamp', 'E'],
+  ['Sticker', 'stamp', 'E'],
   ['Comment', 'comment', 'C'],
   ['Mind map', 'mindmap'],
   ['Timer', 'timer'],
@@ -44,7 +44,6 @@ const PLACEABLE: (Tool & ObjectKind)[] = [
 ];
 const SHAPE_KEYS: Partial<Record<Shape, string>> = { Rectangle: 'R', Ellipse: 'O' };
 const SUGGESTIONS = ['Find', 'Select all', 'Undo'];
-const SETTINGS = ['Keyboard shortcuts'];
 
 /** The runnable leaves of a menu tree; a disabled submenu disables what is under it. */
 function leaves(entries: MenuEntry[], off = false): Row[] {
@@ -95,7 +94,7 @@ export function BoardActions({
   const all = new Map(
     [
       ...TOOLS.flatMap(([name, t, keys]) => tool(name, t, keys)),
-      ...shapes.flatMap((s) => tool(s, 'shape', SHAPE_KEYS[s], s)),
+      ...basicShapes.flatMap((s) => tool(s, 'shape', SHAPE_KEYS[s], s)),
       ...leaves(commands),
     ].map((r) => [r.label, r]),
   );
@@ -106,7 +105,6 @@ export function BoardActions({
     : [
         ['Recents', pick(recent)],
         ['Suggestions', pick(SUGGESTIONS.filter((l) => !recent.includes(l)))],
-        ['Common settings', pick(SETTINGS)],
       ];
   const found = sections.flatMap(([, rows]) => rows);
   const enabled = found.filter((r) => !r.disabled);
@@ -180,7 +178,7 @@ export function BoardActions({
                     onPointerEnter={() => !row.disabled && highlight(enabled.indexOf(row))}
                     onClick={() => run(row)}
                     className={cn(
-                      'flex min-h-8 w-full items-center gap-2 [@media(pointer:coarse)]:min-h-11 px-2 text-left disabled:text-labelColor disabled:opacity-60',
+                      'ui-menu-row flex min-h-8 w-full items-center gap-2 [@media(pointer:coarse)]:min-h-11 px-2 text-left disabled:text-labelColor disabled:opacity-60',
                       row === current && 'bg-pageBg',
                     )}
                   >

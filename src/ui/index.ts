@@ -67,7 +67,7 @@ export {
   type HeaderWarningAction,
 } from './components/header-warnings';
 /** @primitive Single-line text input */
-export { default as Input, type InputProps } from './components/input';
+export { default as Input, FIELD_FRAME, FIELD_HEIGHT, type InputProps } from './components/input';
 /** @primitive Indeterminate loading bar */
 export { Loader } from './components/loader';
 /** @primitive BlurHash-backed image */

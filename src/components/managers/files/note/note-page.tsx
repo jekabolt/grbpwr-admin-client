@@ -979,7 +979,7 @@ export function NotePage() {
       ) : editing ? (
         // Тот же подъём, что у чтения: на телефоне правка начинается сразу под навигацией. На
         // компьютере обёртка растворяется (`contents`) — раскладка прежняя.
-        <div ref={editBoxRef} className='-mt-10 flex flex-col gap-gutter md:contents'>
+        <div ref={editBoxRef} className='flex flex-col gap-gutter md:contents'>
           <NoteEditor
             handleRef={editorRef}
             name={name}
@@ -1000,7 +1000,7 @@ export function NotePage() {
           />
         </div>
       ) : (
-        <div className='-mt-10 flex flex-col gap-gutter md:mt-0'>
+        <div className='flex flex-col gap-gutter'>
           <Toolbar className='grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 md:hidden'>
             <Button size='sm' variant='underline' onClick={goBack}>
               back

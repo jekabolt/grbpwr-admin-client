@@ -156,6 +156,7 @@ export function HelpMark({
   };
   return (
     <GenericPopover
+      className='tech-card-popover'
       title={title}
       triggerProps={{ asChild: true }}
       openElement={

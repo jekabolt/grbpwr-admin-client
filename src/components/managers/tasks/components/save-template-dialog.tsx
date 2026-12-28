@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { notify } from 'lib/stores/store';
-import { ConfirmationModal, Input } from 'ui';
+import { ConfirmationModal, Input, Loader } from 'ui';
 import { useSaveTaskTemplate, useTaskTemplates } from '../hooks/useTaskTemplates';
+import { useSingleSubmit } from '../hooks/useSingleSubmit';
+import { LoadError } from 'components/shared/load-error';
 import { templateMeta } from './task-template-pick';
 
 /**
@@ -22,7 +24,7 @@ export function SaveTemplateDialog({
 }) {
   const [name, setName] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
-  const { data: templates } = useTaskTemplates(open);
+  const { data: templates, isFetching, isError, refetch } = useTaskTemplates(open);
   const save = useSaveTaskTemplate();
 
   useEffect(() => {
@@ -32,9 +34,10 @@ export function SaveTemplateDialog({
 
   const trimmed = name.trim();
   const existing = templates?.find((t) => t.name.toLowerCase() === trimmed.toLowerCase());
-  const canSave = !!trimmed && !save.isPending;
+  // The API replaces matching names. Never offer SAVE until the name check has completed.
+  const canSave = !!trimmed && !!templates && !isFetching && !isError && !save.isPending;
 
-  const submit = async () => {
+  const submit = useSingleSubmit(async () => {
     if (!canSave) return;
     try {
       const { template } = await save.mutateAsync({ taskId, name: trimmed });
@@ -47,12 +50,15 @@ export function SaveTemplateDialog({
     } catch {
       /* тост показывает мутация */
     }
-  };
+  });
 
   return (
     <ConfirmationModal
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(next) => !save.isPending && onOpenChange(next)}
+      preventOutsideDismiss={name !== defaultName.slice(0, 64)}
+      cancelDisabled={save.isPending}
+      confirmLoading={save.isPending}
       onConfirm={submit}
       title='save as template'
       confirmLabel={existing ? 'replace' : 'save'}
@@ -70,10 +76,10 @@ export function SaveTemplateDialog({
           ref={inputRef}
           name='template-name'
           aria-label='template name'
-          placeholder='name'
+          placeholder='template name'
           autoComplete='off'
           maxLength={64}
-          className='min-h-11'
+          disabled={save.isPending}
           value={name}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
           onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -82,7 +88,13 @@ export function SaveTemplateDialog({
             submit();
           }}
         />
-        {existing && <span className='text-control text-labelColor'>{templateMeta(existing)}</span>}
+        {isFetching ? (
+          <Loader label='checking template name' />
+        ) : isError ? (
+          <LoadError subject='templates' retry={refetch} />
+        ) : existing ? (
+          <span className='text-control text-labelColor'>{templateMeta(existing)}</span>
+        ) : null}
       </div>
     </ConfirmationModal>
   );
