@@ -1592,6 +1592,7 @@ export function Canvas({
       aria-label='Whiteboard canvas'
       ref={viewport}
       data-testid='whiteboard-canvas'
+      data-pause-gaze-on-drag=''
       className={cn(
         'group/board relative flex-1 touch-none select-none overflow-clip bg-pageBg',
         cam.dragging ? 'cursor-grabbing' : cam.panning ? 'cursor-grab' : 'cursor-default',
