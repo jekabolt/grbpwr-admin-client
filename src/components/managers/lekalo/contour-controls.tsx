@@ -59,7 +59,7 @@ export function Command({
     <Button
       type='button'
       className={
-        'flex min-h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-2 text-small disabled:opacity-40 [@media(any-pointer:coarse)]:min-h-11 [@media(any-pointer:coarse)]:min-w-11 ' +
+        'flex lowercase min-h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-2 text-small disabled:opacity-40 [@media(any-pointer:coarse)]:min-h-11 [@media(any-pointer:coarse)]:min-w-11 ' +
         (main
           ? 'w-24 border border-textColor bg-textColor text-bgColor disabled:border-borderColor disabled:bg-pageBg disabled:text-labelColor'
           : pressed
@@ -129,6 +129,7 @@ export function Fields({
       {items.map(({ label, value, update, disabled, invalid, unit = 'mm' }, i) => (
         <label
           key={label}
+          data-contour-field={label}
           className={
             'relative flex shrink-0 items-center border text-micro ' +
             (invalid
@@ -150,7 +151,7 @@ export function Fields({
             aria-label={label + ' (' + unit + ')'}
             className={
               'border-0 pr-2 text-right text-small tabular-nums [@media(any-pointer:coarse)]:min-h-11 ' +
-              (label.length > 2 ? 'w-32 pl-12' : 'w-26 pl-6')
+              (label.length > 2 ? (label === 'Offset' ? 'w-36 pl-14' : 'w-32 pl-12') : 'w-26 pl-6')
             }
             onFocus={(e) => {
               e.currentTarget.select();

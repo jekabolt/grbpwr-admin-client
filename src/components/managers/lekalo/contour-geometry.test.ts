@@ -7,11 +7,12 @@ import {
   contourRuns,
   moveStations,
   normalDelta,
+  outwardNormal,
   oppositeHandle,
   stationDisplacement,
   zoneLimit,
 } from './contour-geometry';
-import { insertContourStations } from './contour-insert';
+import { insertContourStations, removeContourInsertion } from './contour-insert';
 import { readShirtDraftProject } from './draft-project';
 import type { ShirtFixture } from './fixture';
 import { applyWorkspacePattern } from './workspace-pieces';
@@ -32,6 +33,22 @@ const ring = [
   [10, 4],
   [0, 4],
 ].map(([x, y], i) => ({ vertexId: 'ABCDEFGH'[i]!, pointMm: { x: x!, y: y! } }));
+it('measures signed normal travel in millimetres for either winding', () => {
+  for (const [points, i] of [
+    [ring, 0],
+    [[...ring].reverse(), 6],
+  ] as const) {
+    const axis = outwardNormal(points, i, true)!;
+    expect(axis.x).toBeCloseTo(0);
+    expect(axis.y).toBeCloseTo(-1);
+  }
+  const corner = outwardNormal(ring, 0, false)!;
+  expect(Math.hypot(corner.x, corner.y)).toBeCloseTo(1);
+  expect(corner.x).toBeLessThan(0);
+  expect(corner.y).toBeLessThan(0);
+  expect(outwardNormal([ring[0]!, ring[0]!], 0, true)).toBeUndefined();
+});
+
 const state = {
   removed: [],
   pieces: [
@@ -57,6 +74,26 @@ beforeAll(async () => {
   original = { name: 'Panel', ...shirtPieceDimensions(base.pieces[0]!), moves: [] };
 });
 describe('contour editing', () => {
+  it('only removes independent user insertions from imported outlines', () => {
+    const point = { pieceId: 'p', id: 'p:point:x', startId: 'a', endId: 'b', ratio: 0.5 };
+    const geometry = { ...state, outlineInsertions: [point] };
+    expect(removeContourInsertion(geometry, 'p', point.id, original).outlineInsertions).toEqual([]);
+    expect(() => removeContourInsertion(geometry, 'p', 'a', original)).toThrow();
+    expect(() =>
+      removeContourInsertion(
+        { ...state, outlineInsertions: [point, { ...point, id: 'p:point:y', startId: point.id }] },
+        'p',
+        point.id,
+        original,
+      ),
+    ).toThrow();
+    expect(() =>
+      removeContourInsertion(geometry, 'p', point.id, {
+        ...original,
+        moves: [contourMove([{ vertexId: point.id, dx: 1, dy: 0 }])],
+      }),
+    ).toThrow();
+  });
   it('follows the arc across index zero, keeping the opposite side of a narrow panel still', () => {
     const move = moveStations(ring, ['B'], { x: 0, y: -2 }, { before: 14, after: 20 });
     const map = stationDisplacement(ring, move.offsets!, move.radius);

@@ -40,6 +40,8 @@ type Result = {
   source: ShirtFixture;
   proposal: Proposal;
   review?: Review;
+  plan?: ContourPlan;
+  prepare?: PrepareContour;
   error?: string;
   points?: ShirtPoint[];
 };
@@ -66,12 +68,14 @@ export function useContourReview(
       () => {
         lastRun.current = performance.now();
         try {
-          const { candidate } = current.current(proposal);
+          const preparePlan = current.current;
+          const plan = preparePlan(proposal);
+          const { candidate } = plan;
           const review = reviewContour(source, candidate, id, skipped);
           const points = candidate.pieces
             .find((p) => p.pieceId === id)
             ?.contours[0].vertices.map((v) => v.pointMm);
-          setResult({ source, proposal, review, points });
+          setResult({ source, proposal, review, points, plan, prepare: preparePlan });
         } catch (e) {
           setResult({ source, proposal, error: e instanceof Error ? e.message : String(e) });
         }

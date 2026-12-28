@@ -1,5 +1,6 @@
 [data-contour-focus] {
   --contour-bar: 3.25rem;
+  --contour-footer: var(--contour-bar);
   position: fixed !important;
   inset: 0;
   z-index: 100;
@@ -9,7 +10,7 @@
   max-width: none;
   max-height: none;
   padding: calc(var(--contour-bar) + env(safe-area-inset-top)) 0
-    calc(var(--contour-bar) + env(safe-area-inset-bottom));
+    calc(var(--contour-footer) + env(safe-area-inset-bottom));
   background: var(--color-bgColor);
   color: var(--color-textColor);
   overflow: hidden;
@@ -62,14 +63,18 @@
   border-bottom-width: 1px;
 }
 [data-contour-tools] > footer {
+  height: var(--contour-footer);
   bottom: env(safe-area-inset-bottom);
   border-top-width: 1px;
 }
 [data-contour-panel] {
   pointer-events: auto;
   position: absolute;
-  bottom: calc(var(--contour-bar) + env(safe-area-inset-bottom) + 0.5rem);
-  max-height: calc(100% - 2 * var(--contour-bar) - 1rem);
+  bottom: calc(var(--contour-footer) + env(safe-area-inset-bottom) + 0.5rem);
+  max-height: calc(
+    100% - var(--contour-bar) - var(--contour-footer) - env(safe-area-inset-top) -
+      env(safe-area-inset-bottom) - 1rem
+  );
   max-width: calc(100% - 1.5rem);
   overflow: auto;
   overscroll-behavior: contain;
@@ -106,4 +111,68 @@
 [data-contour-focus] [data-cad-zero-connect-notch] {
   stroke: var(--color-error);
   stroke-width: 2;
+}
+
+[data-contour-focus]:has([data-contour-detail]) [data-canvas-length],
+[data-contour-focus]:has([data-contour-detail]) [data-canvas-seam-difference] {
+  display: none;
+}
+
+@media (any-pointer: coarse) {
+  [data-contour-tools] [data-contour-field] input {
+    min-height: 2.75rem;
+  }
+}
+
+/* Reserve both rows from entry so fit, pinch and selection keep the same camera. */
+@media (max-width: 47.99rem) {
+  [data-contour-focus] {
+    --contour-footer: calc(2 * var(--contour-bar) - 0.75rem);
+  }
+  [data-contour-tools] > footer {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-content: center;
+  }
+  [data-contour-tools] > footer > div:first-child {
+    flex: 0 0 100%;
+    min-height: calc(var(--contour-bar) - 1.125rem);
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  [data-contour-tools] > footer > div:first-child > button {
+    padding-inline: 0.25rem;
+  }
+  [data-contour-tools]
+    [data-contour-field]:is(
+      [data-contour-field='X'],
+      [data-contour-field='Y'],
+      [data-contour-field='ΔX'],
+      [data-contour-field='ΔY'],
+      [data-contour-field='A'],
+      [data-contour-field='B']
+    )
+    input {
+    width: 6rem;
+  }
+}
+@media (max-width: 30rem) {
+  [data-contour-focus] {
+    --contour-footer: calc(3 * var(--contour-bar) - 1.5rem);
+  }
+  [data-contour-tools] > header {
+    gap: 0;
+  }
+  [data-contour-tools] > header button span {
+    max-width: 4rem;
+  }
+}
+[data-contour-keypad] {
+  max-width: calc(100% - 1rem);
+  max-height: calc(
+    100dvh - var(--contour-bar) - var(--contour-footer) - env(safe-area-inset-top) -
+      env(safe-area-inset-bottom) - 1rem
+  );
+  overflow: auto;
+  overscroll-behavior: contain;
 }

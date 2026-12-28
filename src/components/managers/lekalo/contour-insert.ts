@@ -12,6 +12,28 @@ import {
 type Piece = ShirtFixture['pieces'][number];
 type Operation = { kind: 'split'; ratio: number } | { kind: 'smooth' };
 
+// Only undo an added DXF station. Removing an imported source vertex would
+// invalidate the source indices of the remaining outline and seam samples.
+export function removeContourInsertion(
+  state: WorkspacePatternGeometry,
+  pieceId: string,
+  id: string,
+  edit: ShirtPieceEdit,
+) {
+  const all = state.outlineInsertions ?? [];
+  if (!id.startsWith(pieceId + ':point:') || !all.some((p) => p.pieceId === pieceId && p.id === id))
+    throw new Error('Only inserted points can be removed from an imported outline.');
+  if (
+    all.some((p) => p.startId === id || p.endId === id) ||
+    edit.moves.some(
+      (m) => m.vertexId === id || m.endVertexId === id || m.offsets?.some((o) => o.vertexId === id),
+    ) ||
+    state.boundaryEdits?.some((b) => b.pieceId === pieceId && b.role === 'cut-boundary')
+  )
+    throw new Error('Undo the dependent contour changes before removing this point.');
+  return { ...state, outlineInsertions: all.filter((p) => p.id !== id) };
+}
+
 function mix(a: ShirtPoint, b: ShirtPoint, t: number) {
   return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
 }
