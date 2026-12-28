@@ -76,16 +76,27 @@ export async function checkWhiteboardTouch(page) {
     await button('Table actions').tap();
     await page.getByRole('menuitem', { name: new RegExp('^' + name) }).tap();
   }
-  await expect(grid.locator('[data-cell="2,2"]')).toBeInViewport({ ratio: 0.99 });
-  await expect
-    .poll(async () => {
-      const cell = await grid.locator('[data-cell="2,2"]').boundingBox();
-      return cell.y + cell.height < (await tools.boundingBox()).y;
-    })
-    .toBe(true);
+  // Measure screen bounds directly. WebKit rounds the intersection ratio
+  // of scaled grid cells, and the viewport alone includes the dock.
+  async function checkBounds(locator) {
+    await expect
+      .poll(async () => {
+        const box = await locator.boundingBox();
+        const dock = await tools.boundingBox();
+        return (
+          box &&
+          box.x >= 0 &&
+          box.x + box.width <= width &&
+          box.y >= 0 &&
+          box.y + box.height < dock.y
+        );
+      })
+      .toBe(true);
+  }
+  await checkBounds(grid.locator('[data-cell="2,2"]'));
   for (const axis of ['row', 'column']) {
     const grip = grid.getByRole('button', { name: new RegExp('^Select ' + axis) }).first();
-    await expect(grip).toBeInViewport({ ratio: 0.99 });
+    await checkBounds(grip);
     await grip.tap({ trial: true });
   }
 }
