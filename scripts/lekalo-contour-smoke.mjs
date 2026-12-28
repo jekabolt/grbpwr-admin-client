@@ -398,7 +398,15 @@ try {
         .locator('[data-contour-panel]')
         .getByRole('button', { name: /^Move$/i })
         .tap();
-      await tools.locator('input').first().fill('2');
+      const input = tools.locator('footer input').first();
+      await input.tap();
+      const keypad = tools.locator('[data-contour-keypad]');
+      for (const name of ['2', '.', '5']) {
+        await keypad.getByRole('button', { name, exact: true }).tap();
+      }
+      assert.equal(await input.inputValue(), '2.5');
+      await keypad.getByRole('button', { name: 'Hide keypad' }).tap();
+      await keypad.waitFor({ state: 'hidden' });
       await button(/^seam changes$/i).tap();
       await tools.locator('[data-contour-seams]').waitFor();
       await button(/^seam changes$/i).tap();
