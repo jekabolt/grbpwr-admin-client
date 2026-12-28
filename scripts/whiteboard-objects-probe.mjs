@@ -4,7 +4,7 @@ import { build } from 'esbuild';
 const result = await build({
   stdin: {
     contents:
-      "export * from './src/components/managers/whiteboards/model/stamps';" +
+      "export * from './src/components/managers/whiteboards/model/ink';export * from './src/components/managers/whiteboards/model/connectors';export * from './src/components/managers/whiteboards/model/stamps';" +
       "export * from './src/components/managers/whiteboards/model/arrange'; export * from './src/components/managers/whiteboards/model/objects'; export * from './src/components/managers/whiteboards/api/whiteboardService'; export * from './src/components/managers/whiteboards/model/text'; export * from './src/lib/colour-hsv';",
     resolveDir: process.cwd(),
   },
@@ -17,6 +17,9 @@ const result = await build({
   write: false,
 });
 const {
+  inkPath,
+  sampleInk,
+  resizeMode,
   createObject,
   monsterStamp,
   stampContent,
@@ -27,6 +30,12 @@ const {
   anchorAt,
   arrange,
   resolveConnections,
+  snapAt,
+  worldPoints,
+  along,
+  route,
+  bendHandle,
+  dragBend,
   bounds,
   intersects,
   reorder,
@@ -79,9 +88,27 @@ assert.deepEqual(await service.GetWhiteboardDocument(other.uuid), { objects: [],
 
 // An emoji and its mascot can coexist on the same board, including after reload.
 const reactions = [
-  'laugh', 'love', 'wink', 'surprise', 'skeptical', 'sleepy', 'sad', 'angry', 'dizzy',
-  'seen', 'fire', 'ok', 'please',
-  'thumbs-up', 'thumbs-down', 'heart', 'broken-heart', 'question', 'plus-one', 'dot', 'star',
+  'laugh',
+  'love',
+  'wink',
+  'surprise',
+  'skeptical',
+  'sleepy',
+  'sad',
+  'angry',
+  'dizzy',
+  'seen',
+  'fire',
+  'ok',
+  'please',
+  'thumbs-up',
+  'thumbs-down',
+  'heart',
+  'broken-heart',
+  'question',
+  'plus-one',
+  'dot',
+  'star',
 ];
 assert.equal(stickers.length, 18);
 const firstLooks = shuffleStickers({});
@@ -106,7 +133,10 @@ for (const [i, id] of reactions.entries()) {
   if ('piece' in stamp) assert.ok(stamp.piece.cut && stamp.color);
   assert.equal(stamp.emoji, savedStamps[i].text);
 }
-assert.deepEqual(savedStamps.slice(reactions.length).map((s) => s.text), legacy);
+assert.deepEqual(
+  savedStamps.slice(reactions.length).map((s) => s.text),
+  legacy,
+);
 assert.ok(savedStamps.slice(reactions.length).every((s) => !s.monsterStamp));
 assert.deepEqual(stampContent('profile:@ST'), { monsterStamp: 'profile', text: '@ST' });
 assert.equal(monsterStamp('unknown'), undefined);
@@ -251,3 +281,98 @@ console.log('whiteboard objects ok');
   assert.deepEqual([Math.round(hit.x * 100) / 100, Math.round(hit.y * 100) / 100], [0.99, 0]);
 }
 console.log('whiteboard text ok');
+{
+  const host = (x, y) => ({ ...createObject('shape', { x, y }, 'test'), width: 100, height: 100 });
+  const a = host(0, 0),
+    b = host(400, 0),
+    source = { x: 50, y: 50 },
+    target = { x: 450, y: 50 };
+  const items = [a, b];
+  const wire = {
+    ...createObject('drawing', source, 'test'),
+    drawing: 'line',
+    startAnchor: snapAt(items, source, 12),
+    endAnchor: snapAt(items, target, 12),
+  };
+  assert.equal(wire.startAnchor.magnet, 'auto');
+  assert.equal(snapAt(items, { x: 109, y: 50 }, 12).magnet, 'side');
+  assert.equal(snapAt(items, { x: 109, y: 50 }, 6), undefined);
+  assert.equal(snapAt([{ ...a, locked: true }], source, 12), undefined);
+  assert.equal(snapAt(items, source, 12, false, a.id), undefined);
+  assert.equal(snapAt([{ ...a, shape: 'Ellipse' }], { x: 1, y: 1 }, 12), undefined);
+  const hiddenSection = { ...a, id: 'parent', kind: 'section', contentsHidden: true };
+  assert.equal(snapAt([hiddenSection, { ...a, sectionId: 'parent' }], source, 12), undefined);
+  const line = route(wire, items, source, target);
+  assert.deepEqual(worldPoints(line), [
+    { x: 105, y: 50 },
+    { x: 395, y: 50 },
+  ]);
+  const [, , moved] = resolveConnections([a, { ...b, x: 0, y: 300 }, line]);
+  assert.deepEqual(worldPoints(moved), [
+    { x: 50, y: 105 },
+    { x: 50, y: 295 },
+  ]);
+  const pin = snapAt(items, { x: 25, y: 75 }, 12, true);
+  const [, , rotated] = resolveConnections([
+    { ...a, rotation: 90 },
+    b,
+    { ...line, startAnchor: pin },
+  ]);
+  assert.equal(pin.magnet, 'pin');
+  assert.deepEqual(worldPoints(rotated)[0], { x: 25, y: 25 });
+  const [, detached] = resolveConnections([a, line]);
+  assert.equal(detached.endAnchor, undefined);
+  assert.deepEqual(worldPoints(detached), worldPoints(line));
+  const obstacle = host(200, 0);
+  const bent = route({ ...wire, drawing: 'elbow' }, [a, b, obstacle], source, target);
+  const points = worldPoints(bent);
+  assert(points.some((p) => p.y < 0 || p.y > 100));
+  assert(points.every((p, i) => !i || p.x === points[i - 1].x || p.y === points[i - 1].y));
+  const curve = route({ ...wire, drawing: 'curve' }, items, source, target);
+  const bend = dragBend(curve, { x: 250, y: 125 });
+  const [, , edited] = resolveConnections([...items, { ...curve, bend }]);
+  assert.equal(bendHandle(edited).point.y, 125);
+  assert(Math.abs(along(edited).point.y - 125) < 0.001);
+  assert.equal(along(line, 0, { x: 250, y: 100 }).fraction, 0.5);
+  assert.deepEqual(resolveConnections([...items, JSON.parse(JSON.stringify(edited))])[2], edited);
+}
+console.log('whiteboard connectors ok');
+{
+  const path = [{ x: 0, y: 0 }];
+  for (const p of [
+    { x: 0.1, y: 0.1 },
+    { x: 8, y: 5 },
+    { x: 16, y: 4 },
+    { x: 20, y: 9 },
+  ])
+    sampleInk(path, p, 1);
+  const before = inkPath(path);
+  assert.equal(path.length, 4);
+  assert(before.startsWith('M0 0Q') && before.endsWith('L20 9'));
+  sampleInk(path, { x: 20, y: 9 }, 1);
+  assert.equal(inkPath(path), before);
+  assert.equal(inkPath([{ x: 1, y: 1 }]), 'M1 1L1 1');
+  assert.equal(
+    inkPath([
+      { x: 1, y: 2 },
+      { x: 20, y: 3 },
+    ]),
+    'M1 2L20 3',
+  );
+  for (const [kind, mode] of Object.entries({
+    shape: 'free',
+    sticky: 'paper',
+    text: 'width',
+    image: 'scale',
+    stamp: 'scale',
+    timer: 'fixed',
+  })) {
+    assert.equal(resizeMode(createObject(kind, { x: 0, y: 0 }, 'test')), mode);
+  }
+  for (const drawing of ['curve', 'line', 'elbow', 'plain', 'marker', 'highlighter', 'tape'])
+    assert.equal(
+      resizeMode({ kind: 'drawing', drawing }),
+      ['marker', 'highlighter', 'tape'].includes(drawing) ? 'scale' : 'fixed',
+    );
+}
+console.log('whiteboard ink and resize modes ok');

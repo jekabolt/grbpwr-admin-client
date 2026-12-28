@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { stickyDefaults } from '../objects/sticky';
 import { shapeDefaults } from '../objects/shape';
 import { linkDefaults } from '../objects/link';
@@ -252,16 +253,22 @@ export type BoardObject = Rect & {
   /** A section whose contents are hidden: they are neither drawn nor picked. */
   contentsHidden?: boolean;
   groupId?: string;
-  startAnchor?: Point & { id: string };
-  endAnchor?: Point & { id: string };
+  startAnchor?: import('./connectors').Anchor;
+  endAnchor?: import('./connectors').Anchor;
+  startCap?: import('./connectors').Cap;
+  endCap?: import('./connectors').Cap;
+  bend?: Point;
+  labelPosition?: number;
   text: string;
+  autoWidth?: boolean;
   author: string;
   color: keyof typeof colors;
   shape: Shape;
   locked: boolean;
 };
 
-const defaults = {
+// Views also use the object model. Read their defaults only after modules have initialized.
+const defaults = () => ({
   sticky: stickyDefaults,
   shape: shapeDefaults,
   text: textDefaults,
@@ -275,14 +282,14 @@ const defaults = {
   image: imageDefaults,
   link: linkDefaults,
   timer: timerDefaults,
-};
+});
 export function createObject(kind: ObjectKind, point: Point, author: string): BoardObject {
   return {
     ...point,
-    id: crypto.randomUUID(),
+    id: uuidv4(),
     kind,
     text: '',
-    ...defaults[kind](),
+    ...defaults()[kind](),
     author,
     shape: 'Rectangle',
     color: 'Blue',
@@ -303,6 +310,14 @@ export function intersects(a: Rect, b: Rect) {
 export const turns = (o: Pick<BoardObject, 'kind' | 'drawing'>) =>
   ['shape', 'text', 'image', 'stamp'].includes(o.kind) ||
   (o.kind === 'drawing' && !isConnector(o.drawing));
+
+export function resizeMode(o: BoardObject) {
+  if (isConnector(o.drawing) || ['timer', 'comment', 'link'].includes(o.kind)) return 'fixed';
+  if (o.kind === 'text' || o.kind === 'code' || o.kind === 'mindmap') return 'width';
+  if (o.kind === 'sticky') return 'paper';
+  if (isFreehand(o) || o.kind === 'stamp' || o.kind === 'image') return 'scale';
+  return 'free';
+}
 
 export const centre = (r: Rect): Point => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
 
@@ -451,12 +466,12 @@ export function duplicateItems(
   offset: number,
 ) {
   const ids = withChildren(items, selected);
-  const copies = new Map([...ids].map((id) => [id, crypto.randomUUID()]));
+  const copies = new Map([...ids].map((id) => [id, uuidv4()]));
   const groups = new Map<string, string>();
   return items
     .filter((o) => ids.has(o.id))
     .map((o) => {
-      if (o.groupId && !groups.has(o.groupId)) groups.set(o.groupId, crypto.randomUUID());
+      if (o.groupId && !groups.has(o.groupId)) groups.set(o.groupId, uuidv4());
       return {
         ...o,
         id: copies.get(o.id)!,
@@ -500,41 +515,7 @@ export function anchorAt(items: BoardObject[], p: Point) {
   };
 }
 
-export function resolveConnections(items: BoardObject[]) {
-  const byId = new Map(items.map((o) => [o.id, o]));
-  return items.map((o) => {
-    if (!o.points?.length || (!o.startAnchor && !o.endAnchor)) return o;
-    const endpoint = (anchor: BoardObject['startAnchor'], p: Point) => {
-      const host = anchor && byId.get(anchor.id);
-      return host && anchor
-        ? turnPoint(
-            { x: host.x + host.width * anchor.x, y: host.y + host.height * anchor.y },
-            centre(host),
-            host.rotation ?? 0,
-          )
-        : { x: o.x + o.width * p.x, y: o.y + o.height * p.y };
-    };
-    const a = endpoint(o.startAnchor, o.points[0]),
-      b = endpoint(o.endAnchor, o.points[o.points.length - 1]);
-    const x = Math.min(a.x, b.x),
-      y = Math.min(a.y, b.y),
-      width = Math.max(1, Math.abs(b.x - a.x)),
-      height = Math.max(1, Math.abs(b.y - a.y));
-    return {
-      ...o,
-      x,
-      y,
-      width,
-      height,
-      points: (o.drawing === 'elbow' ? [a, { x: b.x, y: a.y }, b] : [a, b]).map((p) => ({
-        x: (p.x - x) / width,
-        y: (p.y - y) / height,
-      })),
-      startAnchor: o.startAnchor && byId.has(o.startAnchor.id) ? o.startAnchor : undefined,
-      endAnchor: o.endAnchor && byId.has(o.endAnchor.id) ? o.endAnchor : undefined,
-    };
-  });
-}
+export { resolveConnections } from './connectors';
 
 /**
  * A web address a link card may hold, or null. Bare domains get https; anything but http(s)

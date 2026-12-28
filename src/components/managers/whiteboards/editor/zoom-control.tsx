@@ -1,14 +1,17 @@
 import { ZoomControls } from 'components/shared/zoom-controls';
+import { cn } from 'lib/utility';
 import { Button, ResetIcon } from 'ui';
 import { MAX_ZOOM, MIN_ZOOM } from '../model/camera';
 
 export function ZoomControl({
+  inline = false,
   history,
   zoom,
   onStep,
   onReset,
   onFit,
 }: {
+  inline?: boolean;
   history?: { canUndo: boolean; canRedo: boolean; undo: (redo: boolean) => void };
   zoom: number;
   onStep: (dir: 1 | -1) => void;
@@ -19,12 +22,25 @@ export function ZoomControl({
     <div
       role='group'
       aria-label='Zoom'
-      className='ui-command-strip absolute bottom-2 right-2 max-xl:bottom-auto max-xl:top-18 flex items-center gap-1 border border-borderColor bg-bgColor p-1'
+      className={cn(
+        'ui-command-strip flex shrink-0 items-center gap-1',
+        inline
+          ? 'ml-1 border-l border-borderColor pl-2 max-[23.75rem]:[&_.ui-menu-row]:w-9 max-[22.5rem]:ml-0 max-[22.5rem]:border-0 max-[22.5rem]:pl-0'
+          : 'absolute bottom-2 right-2 border border-borderColor bg-bgColor p-1 max-xl:bottom-auto max-xl:top-18',
+      )}
       onPointerDown={(e) => e.stopPropagation()}
     >
       {history && (
         <>
-          <span role='group' aria-label='History' className='flex gap-1 self-stretch'>
+          <span
+            role='group'
+            aria-label='History'
+            className={cn(
+              'flex gap-1 self-stretch',
+              inline &&
+                'max-[30rem]:absolute max-[30rem]:top-full max-[30rem]:-right-px max-[30rem]:mt-2 max-[30rem]:border max-[30rem]:border-borderColor max-[30rem]:bg-bgColor max-[30rem]:p-1',
+            )}
+          >
             {(['Undo', 'Redo'] as const).map((action) => (
               <Button
                 key={action}
@@ -44,7 +60,7 @@ export function ZoomControl({
               </Button>
             ))}
           </span>
-          <span aria-hidden className='sm:mx-1 h-6 w-px bg-borderColor' />
+          <span aria-hidden className='sm:mx-1 h-6 w-px bg-borderColor max-[30rem]:hidden' />
         </>
       )}
       <ZoomControls
@@ -56,18 +72,18 @@ export function ZoomControl({
         <Button
           variant='secondary'
           size='sm'
-          className='min-w-14 px-1 text-center tabular-nums'
+          className='min-w-14 px-1 text-center tabular-nums max-sm:w-12 max-sm:px-0!'
           title='Zoom to 100% (Shift+0)'
           onClick={onReset}
         >
           {Math.round(zoom * 100)}%
         </Button>
       </ZoomControls>
-      <span aria-hidden className='sm:mx-1 h-6 w-px bg-borderColor' />
+      <span aria-hidden className='sm:mx-1 h-6 w-px bg-borderColor max-[22.5rem]:hidden' />
       <Button
         variant='secondary'
         size='sm'
-        className='min-w-8 px-1 sm:px-2'
+        className='min-w-8 px-1 max-[23.75rem]:w-9 max-sm:px-0! sm:px-2'
         title='Zoom to fit (Shift+1)'
         onClick={onFit}
       >

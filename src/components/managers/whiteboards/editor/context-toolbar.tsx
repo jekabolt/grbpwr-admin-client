@@ -1,3 +1,5 @@
+import { caps, endCap, type Cap } from '../model/connectors';
+import { CapIcon } from '../objects/connector';
 import {
   useRef,
   useState,
@@ -24,6 +26,7 @@ import {
 } from 'ui';
 import {
   basicShapes,
+  isConnector,
   strokeWidths,
   boardPaints,
   colors,
@@ -63,6 +66,9 @@ const BUTTON = 'flex min-h-8 min-w-8 items-center justify-center gap-1 px-1.5';
 const BAR =
   'relative flex max-w-[min(44rem,100%)] flex-wrap items-center justify-center gap-1 border border-borderColor bg-bgColor p-1';
 type Panel =
+  | 'route'
+  | 'startCap'
+  | 'endCap'
   | 'ink'
   | 'weight'
   | 'shape'
@@ -173,6 +179,7 @@ const fillMode = (opacity: number | undefined) =>
   (Object.keys(FILL_MODES) as FillMode[]).find((mode) => FILL_MODES[mode] === (opacity ?? 1));
 
 export function ContextToolbar({
+  editLabel,
   touchActions,
   items,
   single,
@@ -194,6 +201,7 @@ export function ContextToolbar({
   loadingGraded,
   cells,
 }: {
+  editLabel: () => void;
   touchActions?: ReactNode;
   items: BoardObject[];
   single: BoardObject | undefined;
@@ -298,6 +306,152 @@ export function ContextToolbar({
     </Button>
   );
   const groups: ReactNode[] = [];
+  if (single && isConnector(single.drawing)) {
+    const { color, width } = strokeOf(single);
+    const set = (patch: Partial<BoardObject>) => {
+      change(['drawing'], patch);
+      setOpen(null);
+    };
+    const arrow = (cap: Cap, reverse = false) => (
+      <svg
+        width={22}
+        height={18}
+        viewBox='0 0 22 18'
+        aria-hidden
+        fill='currentColor'
+        stroke='currentColor'
+        strokeLinecap='round'
+        strokeLinejoin='round'
+      >
+        <g transform={reverse ? 'translate(2 9) rotate(180)' : 'translate(20 9)'}>
+          <path d='M-18 0H-1' strokeWidth={2} />
+          <CapIcon cap={cap} />
+        </g>
+      </svg>
+    );
+    const capChoice = (key: 'startCap' | 'endCap', value: Cap) => {
+      const start = key === 'startCap';
+      return control(
+        key,
+        start ? 'Start cap' : 'End cap',
+        arrow(value, start),
+        <div className='flex gap-1'>
+          {caps.map((cap) => (
+            <Button
+              key={cap}
+              size='sm'
+              title={cap}
+              aria-label={cap}
+              aria-pressed={value === cap}
+              variant={value === cap ? 'main' : 'secondary'}
+              className={BUTTON}
+              onClick={() => set({ [key]: cap })}
+            >
+              {arrow(cap, start)}
+            </Button>
+          ))}
+        </div>,
+        false,
+      );
+    };
+    const mode =
+      single.drawing === 'curve' ? 'Curved' : single.drawing === 'elbow' ? 'Bent' : 'Straight';
+    const routes = { Straight: 'line', Bent: 'elbow', Curved: 'curve' } as const;
+    groups.push(
+      <>
+        {control(
+          'ink',
+          'Connector color',
+          <PaintSample color={color} />,
+          <PaintChoice
+            value={color}
+            save={(stroke, g) => change(['drawing'], { stroke }, g)}
+            onPreset={() => setOpen(null)}
+          />,
+          false,
+        )}
+        {control(
+          'route',
+          'Connector type',
+          <svg aria-hidden width={20} height={18} fill='none' stroke='currentColor' strokeWidth={2}>
+            <path
+              d={
+                mode === 'Curved'
+                  ? 'M1 15C12 15 8 3 19 3'
+                  : mode === 'Bent'
+                    ? 'M1 15H8Q10 15 10 13V5Q10 3 12 3H19'
+                    : 'M1 15L19 3'
+              }
+            />
+          </svg>,
+          <div className='flex flex-col gap-2'>
+            <Segment
+              options={['Straight', 'Bent', 'Curved'] as const}
+              value={mode}
+              pick={(v) => set({ drawing: routes[v], endCap: endCap(single), bend: undefined })}
+            />
+            {single.bend && (
+              <Button size='sm' variant='secondary' onClick={() => set({ bend: undefined })}>
+                Reset bend
+              </Button>
+            )}
+          </div>,
+        )}
+        {control(
+          'weight',
+          'Connector stroke',
+          <svg aria-hidden width={18} height={16} stroke='currentColor'>
+            <path d='M1 4H17' strokeWidth='1.5' />
+            <path d='M1 12H17' strokeWidth={4} />
+          </svg>,
+          <div className='flex flex-col gap-2'>
+            <Segment
+              options={['Thin', 'Medium', 'Thick'] as const}
+              value={width <= 2 ? 'Thin' : width <= 4 ? 'Medium' : 'Thick'}
+              pick={(v) => set({ strokeWidth: { Thin: 2, Medium: 4, Thick: 6 }[v] })}
+            />
+            <Segment
+              options={['Solid', 'Dashed', 'Dotted'] as const}
+              value={single.strokeStyle === 'None' ? undefined : single.strokeStyle ?? 'Solid'}
+              pick={(strokeStyle) => set({ strokeStyle })}
+            />
+          </div>,
+          false,
+        )}
+        {capChoice('startCap', single.startCap ?? 'None')}
+        <Button
+          title='Reverse arrow'
+          aria-label='Reverse arrow'
+          variant='secondary'
+          className={BUTTON}
+          size='sm'
+          onClick={() => set({ startCap: endCap(single), endCap: single.startCap ?? 'None' })}
+        >
+          <svg
+            aria-hidden
+            width={16}
+            height={16}
+            fill='none'
+            stroke='currentColor'
+            strokeWidth={1.5}
+          >
+            <path d='M1 5H14L11 2M15 11H2L5 14' />
+          </svg>
+        </Button>
+        {capChoice('endCap', endCap(single))}
+        <Button
+          title='Edit label'
+          aria-label='Edit label'
+          variant='secondary'
+          className={BUTTON}
+          size='sm'
+          onClick={editLabel}
+        >
+          T
+        </Button>
+      </>,
+    );
+  }
   if (
     items.length &&
     items.every(

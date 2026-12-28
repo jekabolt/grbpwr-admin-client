@@ -1,3 +1,7 @@
+export const stickyStrip = (item: { width: number; height: number }) =>
+  Math.min(24, item.width / 8, item.height / 8);
+export const stickyPlaceholder = 'Write a note or\n@mention a teammate';
+
 export type TextMark = { from: number; to: number; kind: 'bold' | 'strike' | 'link'; url?: string };
 export function linkUrl(text: string) {
   try {
@@ -41,15 +45,11 @@ export function adjustMarks(old: string, next: string, marks?: TextMark[]) {
 /** FigJam's text sizes, in board units; any other number is a custom size. */
 export const textSizes = { XS: 12, S: 16, M: 24, L: 40, XL: 64, XXL: 96 } as const;
 export const textSize = (item: { fontSize?: number }) => item.fontSize ?? textSizes.S;
-/** Inline size for a custom size only, so the default keeps the board's reading token. */
-export const textStyle = ({
-  fontSize,
-}: {
-  fontSize?: number;
-}): {
-  fontSize?: number;
-  lineHeight?: number;
-} => (fontSize ? { fontSize, lineHeight: 1.4 } : {});
+/** Keep the textarea and the SVG caption on the same baseline, including the default size. */
+export const textStyle = (item: { fontSize?: number; kind?: string }) => ({
+  fontSize: textSize(item),
+  lineHeight: item.fontSize || item.kind === 'sticky' || item.kind === 'text' ? 1.4 : undefined,
+});
 
 type Marked = { text: string; marks?: TextMark[] };
 /** The toolbar's state of a mark: on when it covers the whole text. */

@@ -1,13 +1,25 @@
+import { worldToScreen, type Camera } from '../model/camera';
+import { along } from '../model/connectors';
+import { useBlockCaret } from './use-block-caret';
 import { useRef, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Textarea } from 'ui';
 import { MentionPopup } from 'components/shared/markdown-editor/mention';
-import { fitSticky } from './text-fit';
+import { fitText } from './text-fit';
 import { useStickyMentions } from './use-sticky-mentions';
-import type { BoardObject } from '../model/objects';
-import { adjustMarks, toggleMark, linkUrl, textStyle, type TextMark } from '../model/text';
+import { assignSections, type BoardObject } from '../model/objects';
+import {
+  adjustMarks,
+  toggleMark,
+  linkUrl,
+  stickyPlaceholder,
+  stickyStrip,
+  textStyle,
+  type TextMark,
+} from '../model/text';
 import type { useObjectDocument } from './use-object-document';
 
 export function ObjectTextEditor({
+  camera,
   active,
   doc,
   quickCreate,
@@ -15,6 +27,7 @@ export function ObjectTextEditor({
   close,
   next,
 }: {
+  camera: Camera;
   active: BoardObject;
   doc: ReturnType<typeof useObjectDocument>;
   quickCreate: (object: BoardObject, sibling: boolean) => void;
@@ -22,9 +35,37 @@ export function ObjectTextEditor({
   close: () => void;
   next: (backward: boolean) => void;
 }) {
-  const mentions = useStickyMentions(active.kind === 'sticky');
+  const sticky = active.kind === 'sticky';
+  const mentions = useStickyMentions(sticky);
+  const { field: inputRef, block } = useBlockCaret(sticky);
+  const label = active.kind === 'drawing' ? along(active).point : undefined;
+  const shape = active.kind === 'shape';
+  const centered = shape || !!label;
+  const top = sticky ? stickyStrip(active) + 8 : 8;
+  const style = {
+    ...textStyle(active),
+    color: active.textColor,
+    textAlign: active.alignment ?? (centered ? ('center' as const) : undefined),
+  };
+  const plain = active.kind === 'text';
   const plainPaste = useRef(false);
   const textGroup = useRef(Symbol());
+  function updateText(text: string) {
+    const rows = doc.current.current;
+    const current = rows.find((o) => o.id === active.id);
+    if (current?.text === text) return;
+    if (!current && !plain) return;
+    const item = current ?? active;
+    const updated = fitText({ ...item, text, marks: adjustMarks(item.text, text, item.marks) });
+    const next = current
+      ? rows.map((o) => (o === current ? updated : o))
+      : assignSections([...rows, updated], new Set([item.id]));
+    doc.commit(next, textGroup.current, updated);
+  }
+  function finish() {
+    doc.flushText();
+    close();
+  }
   function markText(
     item: BoardObject,
     kind: TextMark['kind'],
@@ -35,145 +76,165 @@ export function ObjectTextEditor({
     const marks = toggleMark(item.marks ?? [], { kind, from, to, url });
     doc.commit(doc.current.current.map((o) => (o.id === item.id ? { ...o, marks } : o)));
   }
+  const origin = worldToScreen(camera, active);
+  const x = label ? label.x - active.x - 100 : shape ? active.width * 0.2 : 8;
+  const y = label ? label.y - active.y - 20 : top;
+  const w = active.width / 2,
+    h = active.height / 2;
   return (
-    <foreignObject
-      x={active.x + (active.kind === 'shape' ? active.width * 0.2 : 8)}
-      y={active.y + 6}
-      width={
-        active.width * (active.kind === 'shape' ? 0.6 : 1) - (active.kind === 'shape' ? 0 : 16)
-      }
-      height={Math.max(28, active.height - 10)}
+    <div
+      className='absolute left-0 top-0 origin-top-left'
+      style={{
+        width: label
+          ? 200
+          : shape
+            ? active.width * 0.6
+            : plain && active.autoWidth && !active.text
+              ? 180
+              : Math.max(1, active.width - 16),
+        height: label
+          ? 40
+          : Math.max(24, active.height - top - 8 - (sticky && !active.authorHidden ? 24 : 0)),
+        transform: `translate(${origin.x}px,${origin.y}px) scale(${camera.zoom}) translate(${w}px,${h}px) rotate(${active.rotation ?? 0}deg) translate(${x - w}px,${y - h}px)`,
+      }}
     >
-      <Textarea
-        autoFocus
-        autoGrow={false}
-        name='object-text'
-        aria-label='Object text'
-        value={active.text}
-        style={{ ...textStyle(active), color: active.textColor, textAlign: active.alignment }}
-        className='h-full min-h-0 resize-none border-0 bg-transparent p-0 text-reading'
-        onBlur={close}
-        onSelect={(e) => mentions.refresh(e.currentTarget)}
-        aria-autocomplete={active.kind === 'sticky' ? 'list' : undefined}
-        onChange={(e: ChangeEvent<HTMLTextAreaElement>) => {
-          const text = e.target.value;
-          const field = e.currentTarget;
-          mentions.refresh(field);
-          doc.commit(
-            doc.current.current.map((o) =>
-              o.id === active.id
-                ? fitSticky({ ...o, text, marks: adjustMarks(o.text, text, o.marks) })
-                : o,
-            ),
-            textGroup.current,
-          );
-        }}
-        onPaste={(e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-          if (plainPaste.current) {
-            plainPaste.current = false;
-            return;
+      <div className='relative flex h-full items-center overflow-hidden'>
+        <Textarea
+          ref={inputRef}
+          rows={1}
+          autoFocus
+          autoGrow={false}
+          name='object-text'
+          aria-label='Object text'
+          placeholder={
+            sticky ? stickyPlaceholder : label ? 'Add a label' : plain ? 'Type here' : undefined
           }
-          const field = e.currentTarget,
-            url = linkUrl(e.clipboardData.getData('text/plain'));
-          if (url && field.selectionStart < field.selectionEnd) {
-            e.preventDefault();
-            markText(active, 'link', field.selectionStart, field.selectionEnd, url);
-          }
-        }}
-        onKeyDown={(e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-          if (mentions.onKeyDown(e)) return;
-          plainPaste.current = (e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyV';
-          const mod = e.ctrlKey || e.metaKey,
-            field = e.currentTarget;
-          if (mod && e.altKey && ['KeyL', 'KeyT', 'KeyR'].includes(e.code)) {
-            e.preventDefault();
-            changeSelected({
-              alignment: e.code === 'KeyL' ? 'left' : e.code === 'KeyR' ? 'right' : 'center',
-            });
-            return;
-          }
-          const from = field.selectionStart,
-            to = field.selectionEnd;
-          if (mod && (e.code === 'KeyB' || (e.shiftKey && ['KeyX', 'KeyU'].includes(e.code)))) {
-            e.preventDefault();
-            const kind = e.code === 'KeyB' ? 'bold' : e.code === 'KeyX' ? 'strike' : 'link';
-            const url = kind === 'link' ? linkUrl(window.prompt('Link URL') ?? '') : undefined;
-            if (kind !== 'link' || url)
-              markText(
-                active,
-                kind,
-                from === to ? 0 : from,
-                from === to ? active.text.length : to,
-                url,
-              );
-            return;
-          }
-          const start = field.value.lastIndexOf('\n', Math.max(0, from - 1)) + 1;
-          let end = field.value.indexOf('\n', to);
-          if (end < 0) end = field.value.length;
-          const lines = field.value.slice(start, end).split('\n');
-          const list = mod && e.shiftKey && (e.code === 'Digit7' || e.code === 'Digit8');
-          const indent = e.key === 'Tab' && lines.every((line) => /^\s*(?:•|\d+\.) /.test(line));
-          if (list || indent) {
-            e.preventDefault();
-            const replace = lines
-              .map((line, i) =>
-                indent
-                  ? e.shiftKey
-                    ? line.replace(/^ {1,2}/, '')
-                    : '  ' + line
-                  : line.replace(
-                      /^(\s*)(?:• |\d+\. )?/,
-                      (_, spaces: string) =>
-                        spaces + (e.code === 'Digit8' ? '• ' : String(i + 1) + '. '),
-                    ),
+          value={active.text}
+          style={style}
+          className={`w-full min-h-0 resize-none border-0 p-0 text-reading placeholder:text-current/40 ${centered ? 'field-sizing-content h-auto max-h-full' : 'h-full'} ${label ? 'bg-bgColor' : 'bg-transparent'}`}
+          onBlur={finish}
+          onSelect={(e) => mentions.refresh(e.currentTarget)}
+          wrap={plain && active.autoWidth ? 'off' : 'soft'}
+          aria-autocomplete={sticky ? 'list' : undefined}
+          onChange={(e: ChangeEvent<HTMLTextAreaElement>) => {
+            const text = e.target.value;
+            const field = e.currentTarget;
+            mentions.refresh(field);
+            updateText(text);
+          }}
+          onPaste={(e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+            if (plainPaste.current) {
+              plainPaste.current = false;
+              return;
+            }
+            const field = e.currentTarget,
+              url = linkUrl(e.clipboardData.getData('text/plain'));
+            if (url && field.selectionStart < field.selectionEnd) {
+              e.preventDefault();
+              markText(active, 'link', field.selectionStart, field.selectionEnd, url);
+            }
+          }}
+          onKeyDown={(e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+            if (e.nativeEvent.isComposing || mentions.onKeyDown(e)) return;
+            plainPaste.current = (e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyV';
+            const mod = e.ctrlKey || e.metaKey,
+              field = e.currentTarget;
+            if (mod && e.altKey && ['KeyL', 'KeyT', 'KeyR'].includes(e.code)) {
+              e.preventDefault();
+              changeSelected({
+                alignment: e.code === 'KeyL' ? 'left' : e.code === 'KeyR' ? 'right' : 'center',
+              });
+              return;
+            }
+            const from = field.selectionStart,
+              to = field.selectionEnd;
+            if (mod && (e.code === 'KeyB' || (e.shiftKey && ['KeyX', 'KeyU'].includes(e.code)))) {
+              e.preventDefault();
+              const kind = e.code === 'KeyB' ? 'bold' : e.code === 'KeyX' ? 'strike' : 'link';
+              const url = kind === 'link' ? linkUrl(window.prompt('Link URL') ?? '') : undefined;
+              if (kind !== 'link' || url)
+                markText(
+                  active,
+                  kind,
+                  from === to ? 0 : from,
+                  from === to ? active.text.length : to,
+                  url,
+                );
+              return;
+            }
+            const start = field.value.lastIndexOf('\n', Math.max(0, from - 1)) + 1;
+            let end = field.value.indexOf('\n', to);
+            if (end < 0) end = field.value.length;
+            const lines = field.value.slice(start, end).split('\n');
+            const list = mod && e.shiftKey && (e.code === 'Digit7' || e.code === 'Digit8');
+            const indent = e.key === 'Tab' && lines.every((line) => /^\s*(?:•|\d+\.) /.test(line));
+            if (list || indent) {
+              e.preventDefault();
+              const replace = lines
+                .map((line, i) =>
+                  indent
+                    ? e.shiftKey
+                      ? line.replace(/^ {1,2}/, '')
+                      : '  ' + line
+                    : line.replace(
+                        /^(\s*)(?:• |\d+\. )?/,
+                        (_, spaces: string) =>
+                          spaces + (e.code === 'Digit8' ? '• ' : String(i + 1) + '. '),
+                      ),
+                )
+                .join('\n');
+              field.setRangeText(replace, start, end, 'end');
+              field.dispatchEvent(new Event('input', { bubbles: true }));
+              const text = field.value;
+              updateText(text);
+              return;
+            }
+            if (e.key === 'Tab') {
+              e.preventDefault();
+              next(e.shiftKey);
+              return;
+            }
+            if ((active.kind === 'comment' || label) && e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              field.blur();
+              return;
+            }
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              e.currentTarget.blur();
+              if (
+                active.kind === 'sticky' ||
+                active.kind === 'shape' ||
+                active.kind === 'code' ||
+                active.kind === 'mindmap'
               )
-              .join('\n');
-            field.setRangeText(replace, start, end, 'end');
-            field.dispatchEvent(new Event('input', { bubbles: true }));
-            const text = field.value;
-            doc.commit(
-              doc.current.current.map((o) =>
-                o.id === active.id
-                  ? fitSticky({ ...o, text, marks: adjustMarks(o.text, text, o.marks) })
-                  : o,
-              ),
-              textGroup.current,
-            );
-            return;
-          }
-          if (e.key === 'Tab') {
-            e.preventDefault();
-            next(e.shiftKey);
-            return;
-          }
-          if (active.kind === 'comment' && e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            field.blur();
-            return;
-          }
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            e.currentTarget.blur();
-          }
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-            e.preventDefault();
-            e.currentTarget.blur();
-            if (
-              active.kind === 'sticky' ||
-              active.kind === 'shape' ||
-              active.kind === 'code' ||
-              active.kind === 'mindmap'
-            )
-              quickCreate(active, e.shiftKey);
-          }
-        }}
-      />
+                quickCreate(active, e.shiftKey);
+            }
+          }}
+        />
+        {sticky && (
+          <span
+            hidden
+            aria-hidden
+            ref={block}
+            data-block-caret=''
+            className='pointer-events-none absolute w-[1ch] overflow-hidden whitespace-pre bg-textColor text-reading text-bgColor'
+            style={{
+              ...textStyle(active),
+              backgroundColor: active.textColor,
+            }}
+          />
+        )}
+      </div>
       {mentions.ui && (
         <div onPointerDown={(e) => e.stopPropagation()} onPointerMove={(e) => e.stopPropagation()}>
           <MentionPopup ui={mentions.ui} />
         </div>
       )}
-    </foreignObject>
+    </div>
   );
 }

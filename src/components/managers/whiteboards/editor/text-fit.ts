@@ -1,19 +1,33 @@
 import type { BoardObject } from '../model/objects';
-import { textSizes, textStyle } from '../model/text';
+import { stickyStrip, textSizes, textStyle } from '../model/text';
 
 /** Rendered height of the object's text at its width and size, measured in the board's own font. */
-function textHeight(item: BoardObject, width: number) {
+function measureText(item: BoardObject, width: number) {
   const probe = document.createElement('div');
   probe.className = 'whitespace-pre-wrap break-words text-reading';
   Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', width: `${width}px` });
   const { fontSize, lineHeight } = textStyle(item);
-  if (fontSize)
-    Object.assign(probe.style, { fontSize: `${fontSize}px`, lineHeight: `${lineHeight}` });
-  probe.textContent = item.text || ' ';
+  if (fontSize) probe.style.fontSize = fontSize + 'px';
+  if (lineHeight) probe.style.lineHeight = String(lineHeight);
+  if (item.autoWidth) {
+    probe.style.width = 'max-content';
+    probe.style.whiteSpace = 'pre';
+  }
+  probe.textContent = item.text + '\u200b';
   (document.querySelector('[data-whiteboard-editor]') ?? document.body).append(probe);
   const height = probe.scrollHeight;
+  const measured = probe.offsetWidth;
   probe.remove();
-  return height;
+  return { height, width: measured };
+}
+export function fitText(item: BoardObject) {
+  if (item.kind !== 'text') return fitSticky(item);
+  const size = measureText(item, item.width - 16);
+  return {
+    ...item,
+    width: item.autoWidth ? Math.max(32, size.width + 19) : item.width,
+    height: size.height + 16,
+  };
 }
 
 // A note's paper has two formats. Extra lines extend the paper vertically,
@@ -32,7 +46,12 @@ export function fitSticky(item: BoardObject, ratio = stickyRatio(item)): BoardOb
   if (item.kind !== 'sticky') return item;
   const base = item.width / ratio;
   const footer = item.authorHidden ? 0 : 24;
-  const content = item.text ? textHeight(item, item.width - 16) + 16 + footer : 0;
+  const content = item.text
+    ? measureText(item, item.width - 16).height +
+      16 +
+      stickyStrip({ ...item, height: base }) +
+      footer
+    : 0;
   const height = Math.max(base, content);
   return { ...item, height, stickyGrowth: height > base ? { base, height } : undefined };
 }
@@ -49,7 +68,8 @@ export function resizeStickySide(item: BoardObject, west: boolean, dx: number) {
 }
 
 export function fittedHeight(item: BoardObject) {
-  if (item.kind === 'text') return textHeight(item, item.width - 16) + 16;
+  if (item.kind === 'text')
+    return measureText({ ...item, autoWidth: false }, item.width - 16).height + 16;
   return fitSticky(item).height;
 }
 
@@ -57,5 +77,6 @@ export function fittedHeight(item: BoardObject) {
 export function withFontSize(item: BoardObject, fontSize: number, ratio?: number): BoardObject {
   const next = { ...item, fontSize: fontSize === textSizes.S ? undefined : fontSize };
   if (next.kind === 'sticky') return fitSticky(next, ratio);
+  if (item.kind === 'text') return fitText(next);
   return { ...next, height: fittedHeight(next) };
 }

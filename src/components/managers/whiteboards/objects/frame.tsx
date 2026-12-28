@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { boardPaints, type BoardObject } from '../model/objects';
 import { RichText } from './rich-text';
-import { textStyle } from '../model/text';
+import { stickyPlaceholder, stickyStrip, textStyle } from '../model/text';
 
 export type ViewProps = {
   item: BoardObject;
@@ -48,11 +48,13 @@ export function Frame({
 export function Caption({
   item,
   editing,
+  preview,
   inset = 8,
   className = '',
   footer,
 }: ViewProps & { inset?: number; className?: string; footer?: ReactNode }) {
-  if (editing) return null;
+  if (editing && !footer) return null;
+  const hint = item.kind === 'sticky' && !preview && !item.text;
   return (
     <foreignObject
       x={inset}
@@ -63,14 +65,23 @@ export function Caption({
       <div
         style={{
           ...textStyle(item),
+          paddingTop: item.kind === 'sticky' ? stickyStrip(item) + 8 : undefined,
+          whiteSpace: item.autoWidth ? 'pre' : undefined,
           textAlign: item.alignment,
           color: item.textColor ?? boardPaints.Black,
         }}
         className={`flex h-full flex-col overflow-hidden whitespace-pre-wrap break-words py-2 text-reading ${className}`}
       >
-        <span>
-          <RichText text={item.text} marks={item.marks} />
-        </span>
+        {!editing &&
+          (hint ? (
+            <span aria-hidden className='min-h-0 overflow-hidden text-textColor/40'>
+              {stickyPlaceholder}
+            </span>
+          ) : (
+            <span>
+              <RichText text={item.text} marks={item.marks} />
+            </span>
+          ))}
         {footer}
       </div>
     </foreignObject>

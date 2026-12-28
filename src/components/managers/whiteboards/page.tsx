@@ -114,7 +114,7 @@ export function Whiteboards() {
       ) : (
         <>
           <Toolbar>
-            <label className='flex min-w-0 max-w-full items-center gap-1'>
+            <label className='flex min-w-0 max-w-full items-center gap-1 max-sm:w-full'>
               <Text size='micro' variant='label' tracking='label' className='uppercase'>
                 search
               </Text>
@@ -125,7 +125,7 @@ export function Whiteboards() {
                 placeholder='search by title'
                 value={search}
                 onChange={(e: ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
-                className='w-56'
+                className='w-56 max-sm:min-w-0 max-sm:flex-1'
               />
             </label>
             <ChipRow className='[&_button]:min-h-8'>
@@ -148,7 +148,12 @@ export function Whiteboards() {
 
           <Tiles min={220}>
             {writable && scope !== 'archived' && (
-              <AddDoor shape='tile' className='min-h-48' onClick={create} disabled={add.isPending}>
+              <AddDoor
+                shape='tile'
+                className='min-h-48 max-md:col-span-full max-md:min-h-8 max-md:py-1 max-md:gap-1'
+                onClick={create}
+                disabled={add.isPending}
+              >
                 whiteboard
               </AddDoor>
             )}

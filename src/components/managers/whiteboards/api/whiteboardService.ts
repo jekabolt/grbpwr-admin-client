@@ -2,9 +2,9 @@
 // (docs/kanban-tasks-plan.md §0). Its methods mirror the future AdminService RPCs one to one
 // (CLAUDE.md → Backend → RPCs), so hooks and components never change when it is flipped.
 //
-// UNTIL THE BACKEND SHIPS it is backed by localStorage: one browser, one person, nothing shared —
-// the editor says so with its LOCAL pill. The flip replaces the bodies below with
-// `adminService.*Whiteboard*` calls and deletes `setLocalActor`; the signatures stay.
+// UNTIL THE BACKEND SHIPS it is backed by localStorage: one browser, one person, nothing shared.
+// Switching to `adminService.*Whiteboard*` removes `setLocalActor` but keeps the signatures.
+import { v4 as uuidv4 } from 'uuid';
 import { wsLocal } from 'lib/workspace/storage';
 import type { BoardObject } from '../model/objects';
 import {
@@ -83,11 +83,6 @@ function notFound(uuid: string): Error {
 
 const now = () => new Date().toISOString();
 
-function newUuid(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
-  return `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
-}
-
 function patch(uuid: string, change: (w: StoredBoard) => StoredBoard): StoredBoard {
   const rows = readAll();
   const i = rows.findIndex((w) => w.uuid === uuid);
@@ -132,7 +127,7 @@ export const whiteboardService = {
   async AddWhiteboard(insert: WhiteboardInsert): Promise<Whiteboard> {
     const at = now();
     const row: Whiteboard = {
-      uuid: newUuid(),
+      uuid: uuidv4(),
       title: insert.title.trim(),
       createdBy: localActor,
       createdAt: at,

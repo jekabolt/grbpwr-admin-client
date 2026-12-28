@@ -1,5 +1,6 @@
+import { inkPath } from '../model/ink';
 import { useId, type ReactNode } from 'react';
-import type { Point } from '../model/camera';
+import { ConnectorView } from './connector';
 import {
   boardPaints,
   tapePaints,
@@ -131,19 +132,6 @@ export function TapePattern({ id, tape, size = 16 }: { id: string; tape: Tape; s
   );
 }
 
-/** The arrowhead at `tip`, pointing away from `from`. */
-function arrowHead(from: Point, tip: Point, width: number) {
-  const angle = Math.atan2(tip.y - from.y, tip.x - from.x);
-  const size = 6 + width * 3;
-  const side = (turn: number) => ({
-    x: tip.x - size * Math.cos(angle + turn),
-    y: tip.y - size * Math.sin(angle + turn),
-  });
-  const a = side(0.45),
-    b = side(-0.45);
-  return `M${a.x} ${a.y}L${tip.x} ${tip.y}L${b.x} ${b.y}`;
-}
-
 export function DrawingView(props: ViewProps) {
   const { item, selected, editing } = props;
   const pattern = useId();
@@ -151,15 +139,11 @@ export function DrawingView(props: ViewProps) {
   const pts = (item.points ?? []).map((p) => ({ x: p.x * width, y: p.y * height }));
   const tool = item.drawing;
   const { color, width: weight } = strokeOf(item);
-  const first = pts[0],
-    last = pts[pts.length - 1];
-  // A curved connector leaves and enters horizontally, like FigJam's.
-  const mid = first && last ? (first.x + last.x) / 2 : 0;
+  if (isConnector(tool)) return <ConnectorView {...props} color={color} weight={weight} />;
   const d =
-    tool === 'curve' && first && last
-      ? `M${first.x} ${first.y}C${mid} ${first.y} ${mid} ${last.y} ${last.x} ${last.y}`
-      : pts.map((p, i) => `${i ? 'L' : 'M'}${p.x} ${p.y}`).join('');
-  const headFrom = tool === 'curve' ? { x: mid, y: last?.y ?? 0 } : pts[pts.length - 2];
+    tool === 'marker' || tool === 'highlighter'
+      ? inkPath(pts)
+      : pts.map((p, i) => (i ? 'L' : 'M') + p.x + ' ' + p.y).join('');
   const tape = tool === 'tape' ? item.tape ?? 'Grid' : undefined;
   return (
     <g transform={`translate(${item.x} ${item.y})`} data-object={item.id} aria-label={tool}>
@@ -189,17 +173,7 @@ export function DrawingView(props: ViewProps) {
         strokeLinejoin='round'
         style={tape ? { filter: 'drop-shadow(0 1px 1px rgb(0 0 0 / 0.15))' } : undefined}
       />
-      {isConnector(tool) && tool !== 'plain' && headFrom && last && (
-        <path
-          d={arrowHead(headFrom, last, weight)}
-          fill='none'
-          stroke={color}
-          strokeWidth={weight}
-          strokeLinecap='round'
-          strokeLinejoin='round'
-        />
-      )}
-      {selected && !isConnector(tool) && (
+      {selected && (
         <rect
           width={width}
           height={height}
@@ -208,15 +182,6 @@ export function DrawingView(props: ViewProps) {
           strokeWidth={2}
           className='stroke-highlightColor'
           vectorEffect='non-scaling-stroke'
-        />
-      )}
-      {selected && isConnector(tool) && (
-        <path
-          d={d}
-          fill='none'
-          className='stroke-highlightColor'
-          vectorEffect='non-scaling-stroke'
-          pointerEvents='none'
         />
       )}
       {item.text && !editing && (
