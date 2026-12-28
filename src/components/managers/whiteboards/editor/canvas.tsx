@@ -1,5 +1,5 @@
 import { ConnectorHandles, Magnet } from '../objects/connector';
-import { propertyPosition } from './board-layout';
+import { propertyPosition, TABLE_CLEARANCE, tableEditArea } from './board-layout';
 import { along, route, snapAt } from '../model/connectors';
 import { v4 as uuidv4 } from 'uuid';
 import { mindMapEdges, edgeInView } from '../model/mindmap';
@@ -11,6 +11,7 @@ import {
   type CSSProperties,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useCallback,
   useId,
   useMemo,
@@ -411,7 +412,8 @@ export function Canvas({
       }
     }
     const item = placement(kind, point, author, dock, shape, centered);
-    if (touch && (kind === 'sticky' || kind === 'table' || kind === 'comment')) showTap(item);
+    if (touch && (kind === 'sticky' || kind === 'table' || kind === 'comment' || kind === 'shape'))
+      showTap(item);
     insert(item);
   }
   function quickCreate(item: BoardObject, sibling = false) {
@@ -875,7 +877,28 @@ export function Canvas({
       { label: 'Zoom to 100%', keys: '⇧0', run: () => cam.zoomTo(1) },
     ];
   }
-  const erasing = useRef<{ pointer: number; group: symbol } | null>(null);
+  // Touch placement and erasing stay provisional until release. A pinch must
+  // leave the persisted document and both undo stacks exactly as they were.
+  const pendingDrop = useRef<{ pointer: number; kind: ObjectKind; at: Point } | null>(null);
+  const erasing = useRef<{ pointer: number; ids: Set<string> } | null>(null);
+  function finishErase(cancel: boolean) {
+    const stroke = erasing.current;
+    erasing.current = null;
+    if (!stroke?.ids.size) return;
+    const items = doc.current.current;
+    if (cancel || !doc.commit(items.filter((o) => !stroke.ids.has(o.id)))) doc.preview(items);
+  }
+  function cancelToolGesture() {
+    pendingDrop.current = null;
+    finishErase(true);
+    drawing.cancel();
+    textStart.current = null;
+    setTextBox(undefined);
+    tableStart.current = null;
+    setTableDraft(null);
+    sectionStart.current = null;
+    setSectionRect(null);
+  }
   function eraseAt(x: number, y: number) {
     const stroke = erasing.current;
     if (!stroke) return;
@@ -884,11 +907,14 @@ export function Canvas({
       ?.closest('[data-object]')
       ?.getAttribute('data-object');
     const items = doc.current.current;
-    if (items.some((o) => o.id === id && o.kind === 'drawing' && !o.locked))
-      doc.commit(
-        items.filter((o) => o.id !== id),
-        stroke.group,
-      );
+    if (
+      id &&
+      !stroke.ids.has(id) &&
+      items.some((o) => o.id === id && o.kind === 'drawing' && !o.locked)
+    ) {
+      stroke.ids.add(id);
+      doc.preview(items.filter((o) => !stroke.ids.has(o.id)));
+    }
   }
   const [burst, setBurst] = useState<{ point: Point; stamp: DockStyle['stamp'] } | null>(null);
   useEffect(() => {
@@ -1064,16 +1090,10 @@ export function Canvas({
         }
       }
       if (e.key === 'Escape') {
-        drawing.cancel();
+        cancelToolGesture();
         setLineStart(null);
-        textStart.current = null;
-        setTextBox(undefined);
-        tableStart.current = null;
-        setTableDraft(null);
         setKeyboardPoint(null);
         setStampPanel(false);
-        sectionStart.current = null;
-        setSectionRect(null);
         select([]);
         cam.setTool('select');
         return;
@@ -1339,6 +1359,29 @@ export function Canvas({
     return cam.size.width < 1280 ? 134 : 70;
   }
   const topLimit = headerLimit(!active);
+  const grid = touch && active?.kind === 'table' ? active : undefined;
+  const gridIdEditing = grid?.id;
+  const gridRows = grid?.table?.heights.length;
+  const gridColumns = grid?.table?.widths.length;
+  const { size, revealInsertion } = cam;
+  const { current: savedObjects } = doc;
+  // Reframe on structural changes only. Following every cell edit or manual
+  // resize would undo a deliberate user pan or interfere with a drag.
+  useLayoutEffect(() => {
+    if (!gridIdEditing) return;
+    const item = savedObjects.current.find((o) => o.id === gridIdEditing);
+    if (item) revealInsertion(item, tableEditArea(size, topLimit, dockInset, barHeight));
+  }, [
+    gridIdEditing,
+    gridRows,
+    gridColumns,
+    savedObjects,
+    size,
+    topLimit,
+    dockInset,
+    barHeight,
+    revealInsertion,
+  ]);
   // Keep the bar close, with room for resize targets and the rotation grip.
   const rotating = canTurn && !active && handleFrame;
   const clearance =
@@ -1378,7 +1421,7 @@ export function Canvas({
         width: cam.size.width - 16,
         height: cam.size.height - dockInset - topLimit,
       },
-      loneConnector && touch ? 24 : clearance,
+      grid ? TABLE_CLEARANCE : loneConnector && touch ? 24 : clearance,
       label ? { y: label.y - 20 * camera.zoom, height: 40 * camera.zoom } : undefined,
     );
 
@@ -1501,7 +1544,7 @@ export function Canvas({
       ref={viewport}
       data-testid='whiteboard-canvas'
       className={cn(
-        'group/board relative flex-1 touch-none select-none overflow-hidden bg-pageBg',
+        'group/board relative flex-1 touch-none select-none overflow-clip bg-pageBg',
         cam.dragging ? 'cursor-grabbing' : cam.panning ? 'cursor-grab' : 'cursor-default',
       )}
       {...cam.handlers}
@@ -1631,7 +1674,7 @@ export function Canvas({
           setHovering(false);
           if (cam.startTouch(e)) {
             gesture.cancelGesture();
-            drawing.cancel();
+            cancelToolGesture();
           }
         }}
         onContextMenu={(e) => {
@@ -1703,7 +1746,7 @@ export function Canvas({
             return;
           }
           if (writable && cam.tool === 'eraser') {
-            erasing.current = { pointer: e.pointerId, group: Symbol() };
+            erasing.current = { pointer: e.pointerId, ids: new Set() };
             e.currentTarget.setPointerCapture(e.pointerId);
             eraseAt(e.clientX, e.clientY);
             return;
@@ -1742,7 +1785,10 @@ export function Canvas({
           if (dropKind) {
             if (writable) {
               e.preventDefault();
-              place(dropKind, point(e), cam.tool === 'ellipse' ? 'Ellipse' : shapeChoice);
+              if (e.pointerType === 'touch') {
+                pendingDrop.current = { pointer: e.pointerId, kind: dropKind, at: point(e) };
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } else place(dropKind, point(e), cam.tool === 'ellipse' ? 'Ellipse' : shapeChoice);
             }
           } else gesture.begin(e, point(e), writable);
         }}
@@ -1798,8 +1844,14 @@ export function Canvas({
           );
         }}
         onPointerUp={(e) => {
+          const drop = pendingDrop.current;
+          if (drop?.pointer === e.pointerId) {
+            pendingDrop.current = null;
+            place(drop.kind, drop.at, cam.tool === 'ellipse' ? 'Ellipse' : shapeChoice);
+            return;
+          }
           if (erasing.current?.pointer === e.pointerId) {
-            erasing.current = null;
+            finishErase(false);
             return;
           }
           if (drawing.update(e, point(e), true)) return;
@@ -1841,17 +1893,12 @@ export function Canvas({
           gesture.end(e, point(e));
         }}
         onPointerCancel={(e) => {
-          drawing.cancel();
-          textStart.current = null;
-          setTextBox(undefined);
-          tableStart.current = null;
-          setTableDraft(null);
-          sectionStart.current = null;
-          setSectionRect(null);
+          cancelToolGesture();
           gesture.end(e, point(e), true);
         }}
         onLostPointerCapture={(e) => {
-          erasing.current = null;
+          if (pendingDrop.current?.pointer === e.pointerId) pendingDrop.current = null;
+          if (erasing.current?.pointer === e.pointerId) finishErase(true);
           gesture.end(e, point(e), true);
         }}
         onDoubleClick={(e) => {

@@ -194,18 +194,17 @@ export function useCamera(
 
   const panning = tool === 'hand' || spaceHeld;
 
-  // The drawing tools place objects immediately. Restrict a two-finger camera gesture
-  // to Select and Hand so a navigation gesture can never commit a drawing or an erasure.
+  // A second finger owns the gesture until both fingers lift, with every tool.
   const fingers = useRef(new Map<number, Point>());
   const pinching = useRef(false);
   const startTouch = (e: PointerEvent<SVGSVGElement>) => {
-    if (e.pointerType !== 'touch' || typing(e.target) || (!panning && tool !== 'select'))
-      return false;
+    if (e.pointerType !== 'touch' || typing(e.target)) return false;
     const points = fingers.current;
     points.set(e.pointerId, local(e.clientX, e.clientY));
     if (points.size < 2 && !pinching.current) return false;
     e.preventDefault();
     e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
     pinching.current = true;
     drag.current = null;
     setDragging(false);
@@ -263,7 +262,10 @@ export function useCamera(
   const pan = useCallback((dx: number, dy: number) => setCamera((c) => panBy(c, dx, dy)), []);
   return {
     pan,
-    revealInsertion: (item: Rect, area: Rect) => setCamera((c) => revealInsertion(c, item, area)),
+    revealInsertion: useCallback(
+      (item: Rect, area: Rect) => setCamera((c) => revealInsertion(c, item, area)),
+      [],
+    ),
     size,
     camera,
     tool,

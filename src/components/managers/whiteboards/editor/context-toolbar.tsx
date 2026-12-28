@@ -265,6 +265,8 @@ export function ContextToolbar({
   const showText = shape && (editing || formatting);
   // Organize opens the board menu (with its submenu) under its button.
   const [organize, setOrganize] = useState<MenuAnchor | null>(null);
+  const sizeField = useRef<HTMLInputElement>(null);
+  const writing = useRef<HTMLTextAreaElement | null>(null);
   const linkField = useRef<HTMLInputElement>(null);
   const shapeItems = items.filter((o) => o.kind === 'shape');
   const filled = items.filter((o) => o.kind === 'shape');
@@ -277,6 +279,7 @@ export function ContextToolbar({
   const noteColor = sharedValue(notes.map((o) => o.color));
 
   function control(panel: Panel, label: string, face: ReactNode, body: ReactNode, chevron = true) {
+    const format = panel === 'size' || panel === 'textAlign';
     return (
       <GenericPopover
         anchorToToolbar
@@ -292,6 +295,25 @@ export function ContextToolbar({
           align: 'center',
           sideOffset: 8,
           'aria-label': label,
+          ...(format &&
+            editing && {
+              onOpenAutoFocus: (e) => {
+                const input = document.activeElement;
+                if (input instanceof HTMLTextAreaElement) {
+                  writing.current = input;
+                  e.preventDefault();
+                }
+              },
+              onMouseDownCapture: (e) => {
+                if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
+              },
+              onCloseAutoFocus: (e) => {
+                e.preventDefault();
+                if (document.activeElement === document.body)
+                  writing.current?.focus({ preventScroll: true });
+                writing.current = null;
+              },
+            }),
         }}
         className='w-max max-w-[calc(100vw-1rem)]'
         openElement={
@@ -760,14 +782,20 @@ export function ContextToolbar({
     const sizeName = Object.entries(textSizes).find(([, n]) => n === size)?.[0];
     const resize = (fontSize: number) => {
       edit((o) => withFontSize(o, fontSize));
+      writing.current?.focus({ preventScroll: true });
       setOpen(null);
+    };
+    const applySize = () => {
+      const n = Math.round(sizeField.current?.valueAsNumber ?? NaN);
+      if (n >= 1 && n <= 400) resize(n);
+      else sizeField.current?.focus();
     };
     groups.push(
       control(
         'size',
         'Text size',
         <span className='min-w-6 tabular-nums'>{sizeName ?? size ?? <EmptyCell />}</span>,
-        <div className='ui-command-strip grid w-[min(22rem,calc(100vw-2.25rem))] grid-cols-[repeat(6,minmax(0,1fr))_3.5rem] gap-1'>
+        <div className='ui-command-strip grid w-[min(25rem,calc(100vw-2.25rem))] grid-cols-6 sm:grid-cols-[repeat(6,minmax(0,1fr))_3.5rem_2.75rem] gap-1'>
           {Object.entries(textSizes).map(([name, n]) => (
             <Button
               key={name}
@@ -783,21 +811,25 @@ export function ContextToolbar({
           ))}
           <Input
             key={size}
+            ref={sizeField}
             type='number'
             name='text-size'
             inputMode='numeric'
             enterKeyHint='done'
-            className='px-1 text-center tabular-nums'
+            className='col-span-5 px-1 text-center tabular-nums sm:col-span-1'
             onFocus={(e) => e.currentTarget.select()}
             aria-label='Custom text size'
             min={1}
             max={400}
             defaultValue={size ?? ''}
             onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
-              const n = Math.round(Number(e.currentTarget.value));
-              if (e.key === 'Enter' && n >= 1 && n <= 400) resize(n);
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                applySize();
+              }
             }}
           />
+          {iconButton('Apply text size', 'done', applySize)}
         </div>,
       ),
     );
@@ -885,7 +917,10 @@ export function ContextToolbar({
                   title={`Align ${alignment}`}
                   aria-label={`Text align ${alignment}`}
                   aria-pressed={alignment === align}
-                  onClick={() => change(TEXT_KINDS, { alignment })}
+                  onClick={() => {
+                    change(TEXT_KINDS, { alignment });
+                    setOpen(null);
+                  }}
                   variant={alignment === align ? 'main' : 'secondary'}
                   size='sm'
                   className={BUTTON}
