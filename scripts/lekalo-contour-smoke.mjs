@@ -283,6 +283,9 @@ try {
     await undo();
     await page.keyboard.down('Alt');
     assert.deepEqual(await drag(e, 4, -2), [initial, initial]);
+    const firstEdge = await outline();
+    await drag(await center(edge), 5, 1);
+    assert.ok((await outline()) !== firstEdge, 'Re-grab the same edge before applying');
     await page.keyboard.up('Alt');
     assert.ok((await outline()) !== shape);
     await button(/^apply$/i).click();
@@ -298,6 +301,9 @@ try {
     await button(/^actions$/i).click();
     await button(/^lock tangent$/i).click();
     await drag(await center(handle), 4, 3);
+    const firstHandle = await outline();
+    await drag(await center(handle), 5, 2);
+    assert.ok((await outline()) !== firstHandle, 'Adjust the same curve handle before applying');
     assert.ok((await outline()) !== shape, await tools.innerText());
     await button(/^apply$/i).click();
     await undo();

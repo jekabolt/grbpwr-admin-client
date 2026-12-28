@@ -7233,7 +7233,8 @@ function ShirtWorkbench({
       const prior = before[i]!;
       return prior.vertexId !== v.vertexId || Math.hypot(prior.pointMm.x-v.pointMm.x,prior.pointMm.y-v.pointMm.y)>0.02;
     })) throw new Error('Removing this point would change another outline point.');
-    assertPatternOutline(ring.map(v => v.pointMm), piece.contours[0].vertices.map(v=>v.pointMm));
+    // Compare each short imported segment to the same pair of remaining vertices.
+    assertPatternOutline(ring.map(v => v.pointMm), before.map(v => v.pointMm));
     const candidate = previewPrecisionFixture(plan.edited, plan.nextSeams, patternMarks);
     for (const mark of patternMarks)
       if (mark.pieceId === pieceId && internalMarkModes.some(mode => mode === mark.mode))
