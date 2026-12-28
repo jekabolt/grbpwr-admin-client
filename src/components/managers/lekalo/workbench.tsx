@@ -1938,7 +1938,8 @@ function ShirtWorkbench({
   const pieceMesh = usePieceTools(fixture, patternMarks, writePatternMarks);
   const iron = useIron(fixture, patternMarks, writePatternMarks);
   const foldTool = useClothFoldTool(fixture, patternMarks, cuttingOutlines, writePatternMarks);
-  const collarFall = useCollarFall(fixture, patternMarks, writePatternMarks);
+  const [curvePieceId, setCurvePieceId] = useState<string>();
+  const collarFall = useCollarFall(fixture, patternMarks, writePatternMarks, !curvePieceId);
   const displayedSeamSides = useMemo(
     () => new Map(fixture.seams.map((seam) => [seam.id, shirtSeamDisplaySides(fixture, seam)])),
     [fixture],
@@ -2272,8 +2273,8 @@ function ShirtWorkbench({
     [finishCheckOpen, fixture],
   );
   const differenceLabels = useMemo(
-    () => seamDifferences(fixture, display.seams, canvasUnits),
-    [display.seams, fixture, canvasUnits],
+    () => seamDifferences(fixture, display.seams, canvasUnits, displayedSeamSides),
+    [display.seams, fixture, canvasUnits, displayedSeamSides],
   );
   const mixedFabrics = useMemo(() => hasMixedSheetFabrics(fitAssembly), [fitAssembly]);
   const hasSewing =
@@ -2793,7 +2794,6 @@ function ShirtWorkbench({
   const [lastShape, setLastShape] = useState<CanvasShape | 'pen'>('pen');
   const [shapeMenuOpen, setShapeMenuOpen] = useState(false);
   const [shapeHelp, setShapeHelp] = useState<CanvasShape | 'pen'>();
-  const [curvePieceId, setCurvePieceId] = useState<string>();
   const beforeContour = useRef<SheetKeyboardView['bounds']>(undefined);
   const canvasSurface = useRef<HTMLDivElement>(null);
   const fittingPlayButton = useRef<HTMLButtonElement>(null);
@@ -3439,7 +3439,7 @@ function ShirtWorkbench({
     fixture,
     inspectSeams,
     seamMode === 'single' ? fixture.seams[selectedIndex] : undefined,
-    checkedSeamSides,
+    checkedSeamSides ?? displayedSeamSides,
     skippedSeams,
     seamLengthCheckOpen ? fitAssembly : undefined,
   );
@@ -6365,7 +6365,8 @@ function ShirtWorkbench({
 
   const placedMeshes = useMemo(() => {
     const meshes = new Map<string, ReturnType<typeof previewMesh>>();
-    if (acceptedCloth) return meshes;
+    // Contour focus hides the mannequin. Rebuild its meshes once on exit.
+    if (acceptedCloth || editingCurve) return meshes;
     const poses = draft.placements ?? placement;
     const turns = previewTurns(fixture, patternMarks, poses);
     previewSheetBands(fitAssembly, poses, body, meshes);
@@ -6395,6 +6396,7 @@ function ShirtWorkbench({
     geometry,
     fittingSewingOutlines,
     acceptedCloth,
+    editingCurve,
   ]);
   const overlay = attachShirtArtworkToFitting(
     (draft.overlay &&

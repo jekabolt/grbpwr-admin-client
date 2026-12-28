@@ -43,9 +43,13 @@ export function useCollarFall(
   fixture: ShirtFixture,
   marks: readonly PatternMark[],
   onChange: (marks: readonly PatternMark[]) => void,
+  showTool = true,
 ) {
   const geometry = useMemo(() => collarFallGeometry(fixture), [fixture]);
-  const range = useMemo(() => (geometry ? collarFallRange(geometry) : undefined), [geometry]);
+  const range = useMemo(
+    () => (showTool && geometry ? collarFallRange(geometry) : undefined),
+    [geometry, showTool],
+  );
   const mark = marks.find(isCollarFall);
   // the pattern's stitch (carried to the collar's edges) and the line the mark sits on now
   const lines = useMemo(() => {
