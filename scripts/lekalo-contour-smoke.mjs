@@ -407,12 +407,8 @@ try {
       await tools.locator('[data-contour-panel=range]').waitFor();
       await button(/^point only$/i).tap();
       await button(/^move$/i).tap();
-      await button(/^position$/i).tap();
-      await tools
-        .locator('[data-contour-panel]')
-        .getByRole('button', { name: /^Move$/i })
-        .tap();
       const input = tools.locator('footer input').first();
+      assert.equal(await input.getAttribute('aria-label'), 'ΔX (mm)');
       await input.tap();
       const keypad = tools.locator('[data-contour-keypad]');
       for (const name of ['2', '.', '5']) {
