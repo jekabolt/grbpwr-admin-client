@@ -119,6 +119,21 @@ export function alongOutline(
   return vertices[index]!.pointMm;
 }
 
+// Positive distances point out of the pattern, regardless of DXF winding.
+export function outwardNormal(vertices: readonly Station[], index: number, edge: boolean) {
+  const count = vertices.length;
+  const a = vertices[edge ? index : (index + count - 1) % count]!.pointMm;
+  const b = vertices[(index + 1) % count]!.pointMm;
+  const length = dist(a, b);
+  if (!length) return;
+  const area = vertices.reduce((sum, { pointMm: p }, i) => {
+    const q = vertices[(i + 1) % count]!.pointMm;
+    return sum + p.x * q.y - q.x * p.y;
+  }, 0);
+  const k = (area < 0 ? 1 : -1) / length;
+  return { x: (a.y - b.y) * k, y: (b.x - a.x) * k };
+}
+
 export function normalDelta(a: ShirtPoint, b: ShirtPoint, delta: ShirtPoint) {
   const d = dist(a, b);
   if (!d) return delta;

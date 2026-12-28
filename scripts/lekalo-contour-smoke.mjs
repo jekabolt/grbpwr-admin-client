@@ -142,16 +142,16 @@ try {
     } else await input.fill('2.5');
     await press(/^Range$/i);
     await input.fill('9999');
-    await button(/^Max$/).waitFor();
+    await button(/^Max$/i).waitFor();
     assert.ok(await button(/^Apply$/i).isDisabled());
-    await press(/^Max$/);
-    await press(/^A = B$/);
+    await press(/^Max$/i);
+    await press(/^A = B$/i);
     await input.fill('60');
     await button(/^Seam changes$/i).waitFor();
     await snap('range');
     await press(/^Seam changes$/i);
     await snap('seams');
-    await press(/^Cancel$/);
+    await press(/^Cancel$/i);
     assert.equal(await outline(), shape);
     await press(/^Actions$/i);
     await press(/^Curve handles$/i);
@@ -274,10 +274,18 @@ try {
     assert.ok((await outline()) === shape);
     assert.deepEqual(await drag(a, 4, -3), [initial, initial]);
     assert.ok((await outline()) !== shape);
+    const firstDraft = await outline();
+    await drag(await center(point), 7, 1, true);
+    assert.ok((await outline()) === firstDraft, 'Esc restores the previous draft');
+    await drag(await center(point), 7, 1);
+    assert.ok((await outline()) !== firstDraft, 'Re-grab the selected point before applying');
     await button(/^apply$/i).click();
     await undo();
     await page.keyboard.down('Alt');
     assert.deepEqual(await drag(e, 4, -2), [initial, initial]);
+    const firstEdge = await outline();
+    await drag(await center(edge), 5, 1);
+    assert.ok((await outline()) !== firstEdge, 'Re-grab the same edge before applying');
     await page.keyboard.up('Alt');
     assert.ok((await outline()) !== shape);
     await button(/^apply$/i).click();
@@ -293,6 +301,9 @@ try {
     await button(/^actions$/i).click();
     await button(/^lock tangent$/i).click();
     await drag(await center(handle), 4, 3);
+    const firstHandle = await outline();
+    await drag(await center(handle), 5, 2);
+    assert.ok((await outline()) !== firstHandle, 'Adjust the same curve handle before applying');
     assert.ok((await outline()) !== shape, await tools.innerText());
     await button(/^apply$/i).click();
     await undo();
@@ -396,12 +407,8 @@ try {
       await tools.locator('[data-contour-panel=range]').waitFor();
       await button(/^point only$/i).tap();
       await button(/^move$/i).tap();
-      await button(/^position$/i).tap();
-      await tools
-        .locator('[data-contour-panel]')
-        .getByRole('button', { name: /^Move$/i })
-        .tap();
       const input = tools.locator('footer input').first();
+      assert.equal(await input.getAttribute('aria-label'), 'ΔX (mm)');
       await input.tap();
       const keypad = tools.locator('[data-contour-keypad]');
       for (const name of ['2', '.', '5']) {
@@ -445,6 +452,9 @@ try {
     };
 
     await drag(a);
+    const firstDraft = await outline();
+    await drag(await center(point));
+    assert.ok((await outline()) !== firstDraft, 'Touch can adjust the same preview');
     await button(/^seam changes$/i).tap();
     await tools.locator('[data-contour-seams]').waitFor();
     await button(/^seam changes$/i).tap();
@@ -505,8 +515,169 @@ try {
     );
     console.log('Touch selection, distance, cancel, pinch, hold, normal, split and notch passed');
   }
-  if (!useWebKit && !process.argv.includes('--touch-only')) await desktop();
-  await tablet();
+  async function precision(touch) {
+    const { page, point, button, outline, tools, edge } = await editor(touch);
+    page.setDefaultTimeout(90_000);
+    const press = async (name) => (touch ? button(name).tap() : button(name).click());
+    const snap = async (name) =>
+      page.screenshot({
+        path: 'test-results/contour/' + (touch ? 'tablet' : 'desktop') + '-' + name + '.png',
+      });
+    const pos = () =>
+      point.evaluate((n) => [
+        n.x.baseVal.value + n.width.baseVal.value / 2,
+        -n.y.baseVal.value - n.height.baseVal.value / 2,
+      ]);
+    const pick = async (n) => {
+      const { x, y } = await center(n);
+      if (touch) await page.touchscreen.tap(x, y);
+      else await page.mouse.click(x, y);
+    };
+    const shape = await outline();
+    const origin = await pos();
+    const field = tools.locator('footer input').first();
+    const footer = tools.locator('footer');
+    const check = async (name) => {
+      const issues = await footer.evaluate((el, isTouch) => {
+        const list = [];
+        for (const n of el.querySelectorAll('button,input')) {
+          const b = n.getBoundingClientRect();
+          if (!b.width) continue;
+          if (isTouch && (b.width < 44 || b.height < 44))
+            list.push('small ' + (n.getAttribute('aria-label') || n.textContent));
+          if (
+            !n.disabled &&
+            !n.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
+          )
+            list.push('blocked ' + (n.getAttribute('aria-label') || n.textContent));
+        }
+        if (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight)
+          list.push('overflow');
+        return list;
+      }, touch);
+      await snap(name);
+      assert.deepEqual(issues, [], name);
+    };
+    await pick(point);
+    await press(/^range$/i);
+    await press(/^range$/i);
+    await press(/^to corners$/i);
+    await press(/^move$/i);
+    assert.equal(await field.getAttribute('aria-label'), 'ΔX (mm)');
+    await field.fill('3');
+    await button(/^Seam changes$/i).waitFor();
+    assert.ok(Math.abs((await pos())[0] - origin[0] - 3) < 0.01);
+    await check('relative');
+    await press(/^Range$/i);
+    for (const [width, height] of touch
+      ? [
+          [1024, 680],
+          [820, 1100],
+          [768, 1024],
+          [744, 1024],
+          [600, 820],
+          [512, 768],
+        ]
+      : [
+          [1280, 720],
+          [1024, 768],
+          [900, 610],
+          [800, 600],
+        ]) {
+      await page.setViewportSize({ width, height });
+      await press(/^Fit piece$/i);
+      await check('draft-' + width);
+      const labels = await page.locator('[data-shirt-inline-edit] text').evaluateAll((nodes) =>
+        nodes
+          .filter((n) => /^[AB] ·/.test(n.textContent))
+          .map((n) => {
+            const b = n.getBoundingClientRect();
+            return b.left >= 0 && b.right <= innerWidth;
+          }),
+      );
+      assert.deepEqual(labels, [true, true], 'Both range dimensions fit at ' + width);
+      assert.ok(await button(/^Cancel$/i).isEnabled(), 'Preserve the draft at width ' + width);
+    }
+    await press(/^Cancel$/i);
+    assert.equal(await outline(), shape);
+    await pick(point);
+    await check('compact');
+    await press(/^Position$/i);
+    await press(/^Normal$/i);
+    const offset = tools.getByLabel('Offset (mm)', { exact: true });
+    if (touch) {
+      await offset.tap();
+      const pad = tools.locator('[data-contour-keypad]');
+      await pad.getByRole('button', { name: '4', exact: true }).tap();
+      await check('compact-keypad');
+      await pad.getByRole('button', { name: 'done' }).tap();
+      assert.equal(await pad.count(), 0);
+    } else await offset.fill('4');
+    const displacement = async () => {
+      const p = await pos();
+      return [p[0] - origin[0], p[1] - origin[1]];
+    };
+    const [dx, dy] = await displacement();
+    assert.ok(Math.abs(Math.hypot(dx, dy) - 4) < 0.01);
+    const display = await tools.locator('[data-normal-vector]').innerText();
+    for (const delta of [dx, dy])
+      assert.ok(display.includes(String(Number(delta.toFixed(2)))), display);
+    await check('normal');
+    await offset.fill('-4');
+    const reverse = await displacement();
+    assert.ok(Math.abs(reverse[0] + dx) < 0.01 && Math.abs(reverse[1] + dy) < 0.01);
+    await press(/^Apply$/i);
+    assert.ok(Math.abs((await displacement())[0] + dx) < 0.01);
+    await press(/^Undo$/i);
+    assert.equal(await outline(), shape);
+    await page.setViewportSize(touch ? { width: 1180, height: 820 } : { width: 1440, height: 900 });
+    await press(/^Fit piece$/i);
+    await press(/^Select$/i);
+    await press(/^All points$/i);
+    const nav = page.locator('[data-contour-nav]');
+    assert.ok((await nav.count()) > 300);
+    assert.equal(await page.locator('[data-contour-nav][tabindex="0"]').count(), 1);
+    if (!touch) {
+      await point.focus();
+      await page.keyboard.press('PageDown');
+      assert.ok(await point.evaluate((n) => n !== document.activeElement));
+      await page.keyboard.press('PageUp');
+      assert.ok(await point.evaluate((n) => n === document.activeElement));
+    }
+    await press(/^Select$/i);
+    await press(/^All points$/i);
+    if (!touch) {
+      await page.keyboard.press('Escape');
+      const p = await center(edge);
+      await page.mouse.dblclick(p.x, p.y);
+      const added = page.locator('[data-contour-point*=":point:"]').first();
+      await added.waitFor();
+      const at = await center(added);
+      await page.mouse.click(at.x, at.y, { button: 'right' });
+      await snap('remove');
+      await press(/^delete point$/i);
+      assert.ok(
+        (await outline()) === shape,
+        'Removing an inserted point must restore the original outline',
+      );
+      await press(/^Undo$/i);
+      assert.equal((await outline()).split(' ').length, shape.split(' ').length + 1);
+      await press(/^Redo$/i);
+      assert.equal(await outline(), shape);
+    }
+    await page.close();
+    console.log(
+      'Precision, normal, narrow layouts and navigation passed',
+      touch ? 'touch' : 'desktop',
+    );
+  }
+  if (process.argv.includes('--precision')) {
+    if (!process.argv.includes('--touch-only') && !useWebKit) await precision(false);
+    await precision(true);
+  } else {
+    if (!useWebKit && !process.argv.includes('--touch-only')) await desktop();
+    await tablet();
+  }
   if (process.argv.includes('--layout')) {
     await layout(true);
     await layout(false);

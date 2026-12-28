@@ -59,7 +59,7 @@ export function Command({
     <Button
       type='button'
       className={
-        'flex min-h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-2 text-small disabled:opacity-40 [@media(any-pointer:coarse)]:min-h-11 [@media(any-pointer:coarse)]:min-w-11 ' +
+        'flex lowercase min-h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-2 text-small disabled:opacity-40 [@media(any-pointer:coarse)]:min-h-11 [@media(any-pointer:coarse)]:min-w-11 ' +
         (main
           ? 'w-24 border border-textColor bg-textColor text-bgColor disabled:border-borderColor disabled:bg-pageBg disabled:text-labelColor'
           : pressed
@@ -105,11 +105,17 @@ export function Fields({
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const fresh = useRef(true);
   const item = pad === undefined ? undefined : items[pad];
+  const canAdvance = pad !== undefined && items[1 - pad] && !items[1 - pad]?.disabled;
+  function hidePad() {
+    if (pad !== undefined) inputs.current[pad]?.blur();
+    onPad();
+  }
   function press(key: string) {
     if (!item || pad === undefined) return;
     const value = item.value.replace(',', '.');
     if (key === 'Next') {
-      inputs.current[1 - pad]?.focus({ preventScroll: true });
+      if (canAdvance) inputs.current[1 - pad]?.focus({ preventScroll: true });
+      else hidePad();
       return;
     }
     let text = fresh.current ? '' : value;
@@ -129,6 +135,7 @@ export function Fields({
       {items.map(({ label, value, update, disabled, invalid, unit = 'mm' }, i) => (
         <label
           key={label}
+          data-contour-field={label}
           className={
             'relative flex shrink-0 items-center border text-micro ' +
             (invalid
@@ -150,7 +157,7 @@ export function Fields({
             aria-label={label + ' (' + unit + ')'}
             className={
               'border-0 pr-2 text-right text-small tabular-nums [@media(any-pointer:coarse)]:min-h-11 ' +
-              (label.length > 2 ? 'w-32 pl-12' : 'w-26 pl-6')
+              (label.length > 2 ? (label === 'Offset' ? 'w-36 pl-14' : 'w-32 pl-12') : 'w-26 pl-6')
             }
             onFocus={(e) => {
               e.currentTarget.select();
@@ -181,13 +188,7 @@ export function Fields({
             <Command label='Switch keypad side' onClick={flip}>
               <ArrowRightIcon className={right ? 'rotate-180' : ''} />
             </Command>
-            <Command
-              label='Hide keypad'
-              onClick={() => {
-                inputs.current[pad]?.blur();
-                onPad();
-              }}
-            >
+            <Command label='Hide keypad' onClick={hidePad}>
               <ChevronDownIcon />
             </Command>
           </div>
@@ -214,7 +215,6 @@ export function Fields({
                 type='button'
                 key={key}
                 variant='surface'
-                disabled={key === 'Next' && (!items[1 - pad] || items[1 - pad]?.disabled)}
                 className={
                   'min-h-11 border border-borderColor tabular-nums disabled:opacity-30 ' +
                   (key === 'Next'
@@ -225,7 +225,7 @@ export function Fields({
                 }
                 onClick={() => press(key)}
               >
-                {key === 'Next' ? items[1 - pad]?.label ?? 'Next' : key}
+                {key === 'Next' ? (canAdvance ? items[1 - pad]?.label : 'done') : key}
               </Button>
             ))}
           </div>

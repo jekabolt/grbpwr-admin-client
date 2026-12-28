@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+  type KeyboardEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   Input,
@@ -35,6 +43,7 @@ import {
   alongOutline,
   moveStations,
   normalDelta,
+  outwardNormal,
   zoneLimit,
   ringDistances,
   constrainHandle,
@@ -76,6 +85,14 @@ type Gesture = {
   touch: boolean;
   old: Selection;
   initialReach: Reach;
+  resume?: {
+    draft: Draft;
+    tab: Tab;
+    absolute: boolean;
+    polar?: { length: string; angle: string };
+    direction?: Point;
+    error: string;
+  };
   moved?: boolean;
   held?: boolean;
   timer?: number;
@@ -116,6 +133,7 @@ type Props = {
   authored?: readonly WorkspaceOutlineCurve[];
   imported: readonly WorkspaceOutlineCurve[];
   onInsert: (index: number, ratio: number) => string;
+  canDelete: (key: string) => boolean;
   onDelete?: (id: string) => void;
   onNotch: (at: Point) => void;
   onRound: (id: string) => void;
@@ -154,6 +172,7 @@ export function ShirtPieceHandles({
   imported,
   onInsert,
   onDelete,
+  canDelete,
   onNotch,
   onRound,
 }: Props) {
@@ -232,7 +251,22 @@ export function ShirtPieceHandles({
   const lengthPoints =
     selection.edge && edgeLengthSpan(vertices, selection.edge.startId, selection.edge.endId);
   const measured = lengthPoints ? polylineLength(lengthPoints.map((v) => v.pointMm)) : 0;
-  const result = useContourReview(fixture, id, draft?.proposal, prepare, skipped);
+  const normalAxis = useMemo(
+    () =>
+      first < 0
+        ? undefined
+        : outwardNormal(vertices, selection.edge?.index ?? first, !!selection.edge),
+    [vertices, first, selection.edge],
+  );
+  const normalAmount = (d: Point) => (normalAxis ? normalAxis.x * d.x + normalAxis.y * d.y : 0);
+  // Pointer and key samples already have a local preview. Only validate the settled draft.
+  const result = useContourReview(
+    fixture,
+    id,
+    draft?.cursor || arrow.current ? undefined : draft?.proposal,
+    prepare,
+    skipped,
+  );
   const exact = result?.proposal === draft?.proposal ? result : undefined;
   const offsets = new Map(draft?.proposal.move.offsets?.map((o) => [o.vertexId, o]));
   const lengthMap = draft?.proposal.target
@@ -293,11 +327,21 @@ export function ShirtPieceHandles({
       (touch ? 16 : 7) * unit,
     );
   }, [vertices, unit, touch, raw, cornerIds, count]);
+  const [roving, setRoving] = useState('');
   const visible = (i: number) =>
     markers.has(i) ||
     (selection.edge || selection.chain
       ? i === first || i === last
       : selected.has(vertices[i]!.vertexId));
+  const fallbackIndex = first >= 0 ? first : markers.values().next().value ?? 0;
+  const [focusType, focusIndex] = roving.split(':');
+  const focusValid =
+    focusType === 'point'
+      ? !!vertices[Number(focusIndex)] && visible(Number(focusIndex))
+      : focusType === 'edge' &&
+        !!vertices[Number(focusIndex)] &&
+        runs.get(Number(focusIndex))?.startId === vertices[Number(focusIndex)]!.vertexId;
+  const tabStop = focusValid ? roving : 'point:' + fallbackIndex;
   function range(a: string, b: string) {
     return edgeLengthSpan(vertices, a, b)?.map((v) => v.vertexId) ?? [];
   }
@@ -389,7 +433,10 @@ export function ShirtPieceHandles({
     if (!next || (next === draft && (error || exact?.error))) return;
     release();
     guard(() => {
-      prepare(next.proposal).apply();
+      // Only reuse a validated plan while both its input and parent snapshot match.
+      const plan =
+        exact?.proposal === next.proposal && exact.prepare === prepare ? exact.plan : undefined;
+      (plan ?? prepare(next.proposal)).apply();
       if (dock.current?.contains(document.activeElement)) canvas?.focus({ preventScroll: true });
       clearDraft();
     });
@@ -532,6 +579,15 @@ export function ShirtPieceHandles({
       setPending(true);
     });
   }
+  function setNormalTravel(text: string) {
+    setDistance(text);
+    setPending(true);
+    setError('');
+    setDraft(undefined);
+    const d = num(text);
+    if (!normalAxis || !Number.isFinite(d) || !d) return;
+    guard(() => setDraft(deltaDraft(selection, { x: normalAxis.x * d, y: normalAxis.y * d })));
+  }
   function setTravel(text: string) {
     setDistance(text);
     setPending(true);
@@ -656,16 +712,54 @@ export function ShirtPieceHandles({
     setPanel(undefined);
     setPad(undefined);
     const zone = e.target.hasAttribute('data-contour-limit');
-    if (!zone && pending && draft) {
-      canvas?.focus({ preventScroll: true });
-      return;
-    }
-    if (!zone && (pending || error)) clearDraft();
+    if (!zone && !draft && (pending || error)) clearDraft();
     const matrix = e.currentTarget.getScreenCTM()?.inverse();
     if (!matrix) return;
     const client = { x: e.clientX, y: e.clientY },
       from = local(client, matrix);
     const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
+    // A second drag refines the same proposal, in the coordinates of the preview.
+    if (!zone && pending && draft) {
+      const tolerance = (isTouch ? 22 : 6) * unit;
+      let hit: Hit | undefined;
+      if (draft.grips && activeGrip && dist(gripTo(activeGrip), from) <= tolerance) {
+        hit = { kind: 'handle', grip: activeGrip };
+      } else if (!draft.grips && !draft.proposal.target) {
+        if (selection.edge || selection.chain) {
+          const index = Number(e.target.getAttribute('data-contour-index') ?? -1);
+          if (
+            index >= 0 &&
+            selected.has(vertices[index]!.vertexId) &&
+            selected.has(vertices[(index + 1) % count]!.vertexId)
+          )
+            hit = { kind: 'edge', edge: selection.edge ?? edgeAt(index) };
+        }
+        if (!hit) {
+          const index = positions.findIndex(
+            (p, i) => selected.has(vertices[i]!.vertexId) && dist(p, from) <= tolerance,
+          );
+          if (index >= 0) hit = { kind: 'point', id: vertices[index]!.vertexId };
+        }
+      }
+      canvas?.focus({ preventScroll: true });
+      if (!hit) return;
+      gesture.current = {
+        hit,
+        started: e.timeStamp,
+        pointerId: e.pointerId,
+        client,
+        from,
+        matrix,
+        selection,
+        old: selection,
+        additive: false,
+        touch: isTouch,
+        initialReach: reach,
+        resume: { draft, tab, absolute, polar, direction: typedDirection.current, error },
+      };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
     const hits = findHits(from, e.target, isTouch);
     let hit = hits[0]!;
     const additive = e.shiftKey || multi;
@@ -761,6 +855,16 @@ export function ShirtPieceHandles({
   }
   function cancel() {
     const g = release();
+    if (g?.resume) {
+      const previous = g.resume;
+      setDraft(previous.draft);
+      setTab(previous.tab);
+      setAbsolute(previous.absolute);
+      setPolar(previous.polar);
+      typedDirection.current = previous.direction;
+      setError(previous.error);
+      return;
+    }
     if (g) {
       setReach(g.initialReach);
       setSelection(g.old);
@@ -806,12 +910,19 @@ export function ShirtPieceHandles({
     if (Number.isFinite(best)) changeSide(side, val(Math.min(limit, mm)));
   }
   function sample(g: Gesture, client: Point, alt: boolean, ctrl: boolean): Draft | undefined {
-    if (g.held || (typedDirection.current && g.hit.kind !== 'zone')) return;
+    if (g.held || (!g.resume && typedDirection.current && g.hit.kind !== 'zone')) return;
     if (!g.moved && dist(client, g.client) < (g.touch ? 5 : 3)) return;
     g.moved = true;
     window.clearTimeout(g.timer);
     const point = local(client, g.matrix);
-    const delta = { x: point.x - g.from.x, y: point.y - g.from.y };
+    if (g.resume) {
+      typedDirection.current = undefined;
+      setPolar(undefined);
+    }
+    const delta = plus(g.resume?.draft.delta ?? zero, {
+      x: point.x - g.from.x,
+      y: point.y - g.from.y,
+    });
     const hit = g.hit;
     if (hit.kind === 'box') {
       setBox(moveBox(g, client));
@@ -864,7 +975,7 @@ export function ShirtPieceHandles({
       change = sample(g, client, e.altKey, e.ctrlKey || e.metaKey);
     });
     release();
-    if (g.held || typedDirection.current) return;
+    if (g.held || typedDirection.current || (g.resume && !g.moved)) return;
     if (hit.kind === 'box') {
       if (!g.moved) {
         choose(empty);
@@ -885,7 +996,8 @@ export function ShirtPieceHandles({
     if (g.moved) {
       lastTap.current = undefined;
       if (!change || Math.hypot(change.delta.x, change.delta.y) < 0.005) {
-        setDraft(undefined);
+        if (g.resume && !change) setDraft(g.resume.draft);
+        else clearDraft();
         return;
       }
       setDraft({ ...change, cursor: undefined });
@@ -893,6 +1005,7 @@ export function ShirtPieceHandles({
       setTab(change.grips ? 'curve' : tab === 'zone' ? 'zone' : 'move');
       setAbsolute(false);
       setTyped({ x: val(change.delta.x), y: val(change.delta.y) });
+      if (normal) setDistance(val(normalAmount(change.delta)));
       return;
     }
     if (g.additive) {
@@ -923,6 +1036,33 @@ export function ShirtPieceHandles({
   function key(e: KeyboardEvent<SVGElement>, hit: Hit) {
     if (e.metaKey || e.ctrlKey || pending || gesture.current) return;
     const k = e.key.toLowerCase();
+    if (
+      ['PageUp', 'PageDown', 'Home', 'End'].includes(e.key) ||
+      e.code === 'BracketLeft' ||
+      e.code === 'BracketRight'
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      const items = Array.from(
+        group.current?.querySelectorAll<SVGElement>('[data-contour-nav]') ?? [],
+      );
+      const at = items.indexOf(e.currentTarget);
+      const step = e.key === 'PageUp' || e.code === 'BracketLeft' ? -1 : 1;
+      const next =
+        e.key === 'Home'
+          ? 0
+          : e.key === 'End'
+            ? items.length - 1
+            : (at + step + items.length) % items.length;
+      items[next]?.focus({ preventScroll: true });
+      return;
+    }
+    if (e.key === 'F10' && e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      showMenu(hit);
+      return;
+    }
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       e.stopPropagation();
@@ -937,7 +1077,7 @@ export function ShirtPieceHandles({
       e.preventDefault();
       e.stopPropagation();
       if (k === 'x') split(edgeAt(indexOf(hit.id)));
-      else if (onDelete)
+      else if (onDelete && canDelete(hit.id))
         guard(() => {
           onDelete(hit.id);
           choose(empty);
@@ -1095,6 +1235,54 @@ export function ShirtPieceHandles({
     else if (pending || gesture.current) cancel();
   }, [indexById]);
 
+  // A fitted piece can leave less room than a dimension label at either edge.
+  // Read the settled labels together, then move them in their own SVG coordinates.
+  useLayoutEffect(() => {
+    const layer = group.current;
+    if (!layer || draft?.cursor || !selection.ids.length) return;
+    const labels = Array.from(layer.querySelectorAll('text'));
+    if (!labels.length || !layer.ownerSVGElement) return;
+    const bounds = layer.ownerSVGElement.getBoundingClientRect();
+    const occupied: DOMRect[] = [];
+    for (const label of labels) label.removeAttribute('transform');
+    const offsets = labels.map((label) => {
+      const box = label.getBoundingClientRect();
+      const matrix = label.getScreenCTM();
+      if (
+        !matrix ||
+        !box.width ||
+        box.right < bounds.left ||
+        box.left > bounds.right ||
+        box.bottom < bounds.top ||
+        box.top > bounds.bottom
+      )
+        return;
+      const left = Math.max(bounds.left + 5, Math.min(box.left, bounds.right - box.width - 5));
+      const minY = bounds.top + 5,
+        maxY = bounds.bottom - box.height - 5;
+      const y = Math.max(minY, Math.min(box.top, maxY));
+      const step = box.height + 4;
+      const top =
+        [y, y - step, y + step, y - 2 * step, y + 2 * step].find(
+          (t) =>
+            t >= minY &&
+            t <= maxY &&
+            occupied.every(
+              (b) =>
+                left > b.right + 3 ||
+                left + box.width < b.left - 3 ||
+                t > b.bottom + 2 ||
+                t + box.height < b.top - 2,
+            ),
+        ) ?? y;
+      occupied.push(new DOMRect(left, top, box.width, box.height));
+      return new DOMPoint(left - box.left, top - box.top, 0, 0).matrixTransform(matrix.inverse());
+    });
+    offsets.forEach((offset, i) => {
+      if (offset && (offset.x || offset.y))
+        labels[i]!.setAttribute('transform', 'translate(' + offset.x + ' ' + offset.y + ')');
+    });
+  });
   const sourcePoints = vertices.map((v) => v.pointMm);
   const pts = (keys: string[]) =>
     coords(keys.map((k) => positions[indexOf(k)]).filter((p): p is Point => !!p));
@@ -1228,12 +1416,13 @@ export function ShirtPieceHandles({
     }
     const p = abs && only ? plus(only.pointMm, d) : d;
     setTyped({ x: val(p.x), y: val(p.y) });
-    if (draft && mode === 'normal')
-      guard(() => {
-        const change = deltaDraft(selection, d, true);
-        setDraft(change);
-        setTyped({ x: val(change.delta.x), y: val(change.delta.y) });
-      });
+    if (mode === 'normal') {
+      setDistance(val(normalAmount(d)));
+      if (draft)
+        guard(() =>
+          setDraft(Math.abs(normalAmount(d)) > 1e-6 ? deltaDraft(selection, d, true) : undefined),
+        );
+    }
   }
   function fields(): NumberField[] {
     if (!edits) return [];
@@ -1267,6 +1456,15 @@ export function ShirtPieceHandles({
         { label: 'Length', value: length ?? val(measured), update: (text) => previewLength(text) },
       ];
     if (typedDirection.current) return [{ label: 'Distance', value: distance, update: setTravel }];
+    if (normal)
+      return [
+        {
+          label: 'Offset',
+          value: draft?.cursor ? val(normalAmount(draft.delta)) : distance,
+          update: setNormalTravel,
+          disabled: !normalAxis,
+        },
+      ];
     return (['x', 'y'] as const).map((axis) => ({
       label: (absolute ? '' : 'Δ') + axis.toUpperCase(),
       value: draft?.cursor ? val(draft.delta[axis]) : typed[axis],
@@ -1288,10 +1486,10 @@ export function ShirtPieceHandles({
           ? 'Range'
           : absolute
             ? 'Position'
-            : normal
-              ? 'Normal'
-              : typedDirection.current
-                ? 'Distance'
+            : typedDirection.current
+              ? 'Distance'
+              : normal
+                ? 'Normal'
                 : 'Move';
   const sideName = right ? 'right-3' : 'left-3';
   const curveKey = tab === 'curve' ? activeGrip?.vertexId : only?.vertexId;
@@ -1307,7 +1505,7 @@ export function ShirtPieceHandles({
               if (p.id !== id) onPiece(p.id);
             }}
           >
-            {p.label}
+            <span className='normal-case'>{p.label}</span>
           </Command>
         ));
       case 'select':
@@ -1345,7 +1543,9 @@ export function ShirtPieceHandles({
                 Position · X / Y
               </Command>
             )}
-            <Command onClick={() => motion('normal')}>Normal</Command>
+            <Command disabled={!normalAxis} onClick={() => motion('normal')}>
+              Normal
+            </Command>
             {draft && <Command onClick={() => motion('distance')}>Distance</Command>}
             {ordered && <Command onClick={() => view('zone')}>Range</Command>}
             {selection.edge && !dirty && (
@@ -1361,9 +1561,9 @@ export function ShirtPieceHandles({
           <>
             {(
               [
-                ['start', 'Fix A'],
-                ['end', 'Fix B'],
-                ['center', 'Move both'],
+                ['start', 'fix A'],
+                ['end', 'fix B'],
+                ['center', 'move both'],
               ] as const
             ).map(([k, label]) => (
               <Command
@@ -1374,7 +1574,7 @@ export function ShirtPieceHandles({
                   open();
                 }}
               >
-                {label}
+                <span className='normal-case'>{label}</span>
               </Command>
             ))}
             <label className='flex min-h-11 items-center gap-2 px-2'>
@@ -1399,10 +1599,10 @@ export function ShirtPieceHandles({
                   open();
                 }}
               >
-                {handleName(g)} · P{indexOf(g.vertexId) + 1}
+                {handleName(g)} · <span className='normal-case'>P{indexOf(g.vertexId) + 1}</span>
               </Command>
             ))}
-            <Command disabled={dirty} onClick={() => view('move')}>
+            <Command disabled={dirty} onClick={() => motion('move')}>
               Move
             </Command>
           </>
@@ -1529,6 +1729,10 @@ export function ShirtPieceHandles({
             )}
             {panel === 'actions' && edge && (
               <>
+                <Command onClick={() => chooseHit({ kind: 'edge', edge })}>Set length</Command>
+                <span className='block border-t border-borderColor px-2 py-1 text-control text-labelColor'>
+                  Applies immediately · Undo available
+                </span>
                 <Command
                   onClick={() => {
                     open();
@@ -1545,8 +1749,7 @@ export function ShirtPieceHandles({
                 >
                   Notch
                 </Command>
-                <Command onClick={() => chooseHit({ kind: 'edge', edge })}>Set length</Command>
-                {only && onDelete && (
+                {only && onDelete && canDelete(only.vertexId) && (
                   <Command
                     onClick={() =>
                       guard(() => {
@@ -1572,7 +1775,7 @@ export function ShirtPieceHandles({
                   {val(dist(pickMarks[0]!.p, pickMarks[1]!.p))} mm apart
                 </span>
               )}
-              <Command onClick={() => open()}>Cancel</Command>
+              <Command onClick={() => open()}>Close</Command>
             </div>
             <DetailView
               points={sourcePoints}
@@ -1588,8 +1791,12 @@ export function ShirtPieceHandles({
                 return (
                   <div key={i} onMouseEnter={() => setHighlight(i)} className='[&>button]:w-full'>
                     <Command pressed={i === highlight} onClick={() => pick(i)}>
-                      {hit.kind === 'point' ? 'P' + (indexOf(hit.id) + 1) : 'Edge'}
-                      <span className='ml-auto tabular-nums'>
+                      {hit.kind === 'point' ? (
+                        <span className='normal-case'>P{indexOf(hit.id) + 1}</span>
+                      ) : (
+                        'Edge'
+                      )}
+                      <span className='ml-auto tabular-nums normal-case'>
                         X {val(p.x)} · Y {val(p.y)}
                       </span>
                     </Command>
@@ -1608,7 +1815,13 @@ export function ShirtPieceHandles({
       <g
         data-shirt-inline-edit=''
         aria-label='Inline contour editing'
+        data-contour-detail={tab === 'zone' || tab === 'curve' || draft ? '' : undefined}
         ref={group}
+        onFocusCapture={(event) => {
+          const nav = event.target.getAttribute('data-contour-nav');
+          if (nav && !nav.startsWith('grip:')) setRoving(nav);
+        }}
+        aria-description='Page Up and Page Down navigate. Enter selects. Arrows move. Shift F10 opens actions.'
         className='touch-none select-none [-webkit-touch-callout:none]'
         onPointerDown={down}
         onPointerMove={move}
@@ -1739,16 +1952,18 @@ export function ShirtPieceHandles({
               </g>
             );
           })}
-        {vertices.map(({ vertexId, pointMm: a }, i) => {
+        {vertices.map(({ vertexId }, i) => {
           const b = vertices[(i + 1) % count]!;
+          const p = positions[i]!,
+            q = positions[(i + 1) % count]!;
           const keyboard = runs.get(i)?.startId === vertexId;
           return (
             <line
               key={vertexId}
-              x1={a.x}
-              y1={-a.y}
-              x2={b.pointMm.x}
-              y2={-b.pointMm.y}
+              x1={p.x}
+              y1={-p.y}
+              x2={q.x}
+              y2={-q.y}
               data-edit-edge-start={vertexId}
               data-edit-edge-end={b.vertexId}
               data-contour-index={i}
@@ -1757,7 +1972,8 @@ export function ShirtPieceHandles({
               vectorEffect='non-scaling-stroke'
               pointerEvents='stroke'
               className='cursor-move focus:outline-none focus-visible:stroke-highlightColor'
-              tabIndex={keyboard ? 0 : -1}
+              data-contour-nav={keyboard ? 'edge:' + i : undefined}
+              tabIndex={keyboard && tabStop === 'edge:' + i ? 0 : -1}
               role={keyboard ? 'button' : undefined}
               aria-label={keyboard ? 'Select outline edge at point ' + (i + 1) : undefined}
               onKeyDown={(e) => key(e, { kind: 'edge', edge: edgeAt(i) })}
@@ -1775,7 +1991,8 @@ export function ShirtPieceHandles({
                 data-contour-point={vertexId}
                 role='button'
                 aria-label={'Contour point ' + (i + 1)}
-                tabIndex={0}
+                data-contour-nav={'point:' + i}
+                tabIndex={tabStop === 'point:' + i ? 0 : -1}
                 aria-pressed={active}
                 x={x - r}
                 y={-y - r}
@@ -1878,10 +2095,11 @@ export function ShirtPieceHandles({
                   (handle === 'startControl' ? ' start' : ' end') +
                   ' handle'
                 }
-                tabIndex={0}
+                data-contour-nav={'grip:' + i}
+                tabIndex={-1}
                 onKeyDown={(e) => key(e, { kind: 'handle', grip })}
               />
-              {tab === 'curve' && (
+              {tab === 'curve' && !draft?.cursor && (
                 <g
                   pointerEvents='none'
                   fill={stroke}
@@ -2023,7 +2241,7 @@ export function ShirtPieceHandles({
                 >
                   <path d='M3 7h10v8H3ZM5 7V5a3 3 0 0 1 6 0v2M8 10v2' />
                 </svg>
-                <span className='max-w-36 truncate'>
+                <span className='max-w-36 truncate normal-case'>
                   {pieces.find((p) => p.id === id)?.label ?? id}
                 </span>
               </Command>
@@ -2075,7 +2293,16 @@ export function ShirtPieceHandles({
                     />
                   </div>
                 )}
-                ΔX {signed(draft.delta.x)} · ΔY {signed(draft.delta.y)}
+                {draft.grips && activeGrip ? (
+                  <>
+                    {mm(Number(handleValues(activeGrip).length))} · {handleValues(activeGrip).angle}
+                    °
+                  </>
+                ) : (
+                  <>
+                    ΔX {signed(draft.delta.x)} · ΔY {signed(draft.delta.y)}
+                  </>
+                )}
                 {!!measured && (
                   <div>
                     Cut {mm(nextLength)} ({signed(nextLength - measured)})
@@ -2126,7 +2353,7 @@ export function ShirtPieceHandles({
                 )}
               </div>
             )}
-            <footer>
+            <footer data-editing={edits ? '' : undefined}>
               <div
                 className='flex min-w-0 flex-1 items-center gap-1 overflow-x-auto'
                 data-shirt-edge-length={tab === 'length' ? '' : undefined}
@@ -2141,7 +2368,7 @@ export function ShirtPieceHandles({
                     <span className='hidden md:inline'>
                       {touch
                         ? '  ·  Hold for actions  ·  Pinch to zoom'
-                        : '  ·  Shift to add  ·  Right-click for actions'}
+                        : '  ·  Shift to add  ·  Right-click for actions  ·  PgUp / PgDn to browse'}
                     </span>
                   </span>
                 ) : (
@@ -2158,7 +2385,7 @@ export function ShirtPieceHandles({
                             open('pick');
                           }}
                         >
-                          {title}
+                          <span className='normal-case'>{title}</span>
                         </Command>
                       ) : (
                         <span className='shrink-0 px-1 text-labelColor'>{title}</span>
@@ -2184,8 +2411,29 @@ export function ShirtPieceHandles({
                       right={right}
                       flip={() => setRight(!right)}
                     />
-                    {tab !== 'curve' && (
-                      <span className='hidden px-1 text-micro text-labelColor lg:block'>mm</span>
+                    {modeName === 'Normal' ? (
+                      <span
+                        data-normal-vector=''
+                        className='shrink-0 px-1 text-control tabular-nums'
+                        aria-live='polite'
+                      >
+                        {draft ? (
+                          <>
+                            ΔX {signed(draft.delta.x)}
+                            <br />
+                            ΔY {signed(draft.delta.y)}
+                          </>
+                        ) : (
+                          <>
+                            + outside
+                            <br />− inside
+                          </>
+                        )}
+                      </span>
+                    ) : (
+                      tab !== 'curve' && (
+                        <span className='hidden px-1 text-micro text-labelColor lg:block'>mm</span>
+                      )
                     )}
                     {tab === 'curve' && activeGrip ? (
                       <Command
@@ -2209,15 +2457,21 @@ export function ShirtPieceHandles({
                               );
                           }}
                         >
-                          A = B
+                          <span className='normal-case'>A = B</span>
                         </Command>
-                        <Command disabled={!!error} onClick={() => view('move')}>
+                        <Command disabled={!!error} onClick={() => motion('move')}>
                           Move
                         </Command>
                       </>
                     ) : tab === 'length' ? (
                       <Command menu onClick={() => open('anchor')}>
-                        {anchor === 'center' ? 'Move both' : anchor === 'start' ? 'Fix A' : 'Fix B'}
+                        <span className='normal-case'>
+                          {anchor === 'center'
+                            ? 'move both'
+                            : anchor === 'start'
+                              ? 'fix A'
+                              : 'fix B'}
+                        </span>
                       </Command>
                     ) : (
                       <>
@@ -2239,11 +2493,14 @@ export function ShirtPieceHandles({
                   </>
                 )}
               </div>
+              {!worst && <div className='ml-auto' />}
               {worst && (
                 <Command label='Seam changes' menu onClick={() => open('seams')}>
-                  <span className='hidden max-w-40 truncate xl:inline'>{worst.name}</span>
-                  <span className='tabular-nums'>
-                    {worst.delta === undefined ? 'Check seam' : 'Δ ' + signed(worst.delta)}
+                  <span className='hidden max-w-40 truncate normal-case xl:inline'>
+                    {worst.name}
+                  </span>
+                  <span className='tabular-nums normal-case'>
+                    {worst.delta === undefined ? 'check seam' : 'Δ ' + signed(worst.delta)}
                   </span>
                 </Command>
               )}

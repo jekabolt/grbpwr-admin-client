@@ -171,7 +171,7 @@ import {
 import { defaultPieceEdit } from './piece-editor';
 import { ShirtPieceHandles } from './contour-editor';
 import { appendContourMove } from './contour-geometry';
-import { insertContourStations } from './contour-insert';
+import { insertContourStations, removeContourInsertion } from './contour-insert';
 import {
   authoredPrecisionDivision,
   precisionTools,
@@ -7218,6 +7218,28 @@ function ShirtWorkbench({
       setError(true);
       setMessage(reason instanceof Error ? reason.message : String(reason));
     }
+  }
+
+  function deleteInsertedPoint(piece: ShirtFixture['pieces'][number], edit: ShirtPieceEdit, key: string) {
+    const { pieceId } = piece;
+    const next = removeContourInsertion(workspacePattern, pieceId, key, edit);
+    if (baseFixture.authoredLayers?.some(l => l.sourceId === pieceId || l.pieceId === pieceId) ||
+      JSON.stringify([customSeams, patternMarks, pointsOfMeasure, fasteners, darts, elasticOperations]).includes(JSON.stringify(key)))
+      throw new Error('Detach the layer, seam or mark using this point first.');
+    const plan = prepareWorkspaceGeometry(next);
+    const ring = plan.edited.pieces.find(p => p.pieceId === pieceId)?.contours[0].vertices;
+    const before = piece.contours[0].vertices.filter(v => v.vertexId !== key);
+    if (!ring || before.length !== ring.length || ring.some((v,i) => {
+      const prior = before[i]!;
+      return prior.vertexId !== v.vertexId || Math.hypot(prior.pointMm.x-v.pointMm.x,prior.pointMm.y-v.pointMm.y)>0.02;
+    })) throw new Error('Removing this point would change another outline point.');
+    // Compare each short imported segment to the same pair of remaining vertices.
+    assertPatternOutline(ring.map(v => v.pointMm), before.map(v => v.pointMm));
+    const candidate = previewPrecisionFixture(plan.edited, plan.nextSeams, patternMarks);
+    for (const mark of patternMarks)
+      if (mark.pieceId === pieceId && internalMarkModes.some(mode => mode === mark.mode))
+        assertPreciseMark(candidate, mark);
+    commitWorkspacePattern(plan);
   }
 
   function changeContourStations(
@@ -14962,6 +14984,7 @@ function ShirtWorkbench({
   // The text and annotation layers share the positions for this render and zoom.
   const edgeLabels = new Map<string, { unit: number; labels: ReturnType<typeof patternEdgeLabels> }>();
   function lengthsOnPiece(pieceId: string, unit: number) {
+    if (editingCurve && pieceId !== curvePieceId) return [];
     const cached = edgeLabels.get(pieceId);
     if (cached?.unit === unit) return cached.labels;
     const piece = fixture.pieces.find((p) => p.pieceId === pieceId);
@@ -14970,7 +14993,7 @@ function ShirtWorkbench({
     return labels;
   }
   const sheetMarks = createSheetPomLayout(
-    pieceRows.map((piece) => ({
+    (editingCurve ? [] : pieceRows).map((piece) => ({
       pieceId: piece.identity.pieceId,
       transform: cadTablePieceRigidTransformV1(piece),
       rotationDegrees: piece.rotationDegrees,
@@ -19117,7 +19140,9 @@ function ShirtWorkbench({
           )
         }
         shellProps={{
-          viewMode,
+          // During a rotation the rails can briefly leave too little room for a split.
+          // Keep the 2D canvas mounted so the local contour draft survives.
+          viewMode: editingCurve ? 'desktop-only' : viewMode,
           measurementUnit: canvasUnits,
           onMeasurementUnitChange: setCanvasUnits,
           rulerInCanvasTools: true,
@@ -21001,6 +21026,8 @@ function ShirtWorkbench({
                             )
                     }
                     pieceAppearance={(pieceId, unit, zoom) => {
+                      // The focused editor hides the rest of the sheet, including every annotation.
+                      if (editingCurve && pieceId !== curvePieceId) return {};
                       if (chestActive && chestMeasure)
                         return {
                           fillCss: 'var(--lekalo-pattern-fill)',
@@ -22071,11 +22098,11 @@ function ShirtWorkbench({
                                     patternPiece.contours[0].vertices.findIndex(v => v.vertexId === key),
                                     { kind: 'smooth' })
                                 }
-                                onDelete={
-                                  authoredPiece && !authoredPiece.sewing
-                                    ? (key) => editOutlinePoint(pieceId, key, 'delete', 0.5, true)
-                                    : undefined
-                                }
+                                canDelete={(key) => authoredPiece ? !authoredPiece.sewing :
+                                  !!workspacePattern.outlineInsertions?.some(p => p.pieceId === pieceId && p.id === key && key.startsWith(pieceId + ':point:'))}
+                                onDelete={(key) => authoredPiece
+                                  ? editOutlinePoint(pieceId, key, 'delete', 0.5, true)
+                                  : deleteInsertedPoint(patternPiece, currentEdit, key)}
                                 onNotch={(at) => {
                                   const mark = notchNear(patternPiece, at);
                                   if (!mark) throw new Error('Choose a point on the cutting line.');
