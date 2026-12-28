@@ -176,11 +176,14 @@ try {
     }
     assert.equal(await outline(), shape);
     await snap('picked');
-    const anchor = await center(page.locator('[data-contour-point][aria-pressed=true]').first());
-    await page.mouse.move(anchor.x, anchor.y);
-    for (let i = 0; i < 11; i++) {
-      await page.mouse.wheel(0, -100);
-      await page.waitForTimeout(70);
+    // Mobile WebKit has no mouse wheel. Exercise the same handles at fit scale.
+    if (!touch || !useWebKit) {
+      const anchor = await center(page.locator('[data-contour-point][aria-pressed=true]').first());
+      await page.mouse.move(anchor.x, anchor.y);
+      for (let i = 0; i < 11; i++) {
+        await page.mouse.wheel(0, -100);
+        await page.waitForTimeout(70);
+      }
     }
     await press(/^Actions$/i);
     await press(/^Curve handles$/i);
