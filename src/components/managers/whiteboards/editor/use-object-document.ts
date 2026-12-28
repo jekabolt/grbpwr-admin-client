@@ -10,7 +10,18 @@ import { resolveConnections, type BoardObject } from '../model/objects';
 
 // A failed local write may still fit in this tab's separate session store. Never
 // promote the draft to the latest shared revision just because the page reloaded.
-function readDraft(key: string): WhiteboardDocument | null {
+type Draft = WhiteboardDocument & { copyTitle?: string };
+// Internal navigation unmounts the editor without beforeunload. When both
+// stores reject a write, retain the newest snapshot for this tab's lifetime.
+const volatileDrafts = new Map<string, Draft>();
+function warnOnUnload(event: BeforeUnloadEvent) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+function readDraft(key: string): Draft | null {
+  const latest = volatileDrafts.get(key);
+  if (latest) return latest;
   try {
     const draft = JSON.parse(wsSession.getItem(key) ?? 'null');
     return Array.isArray(draft?.objects) && Number.isInteger(draft.revision) ? draft : null;
@@ -18,14 +29,20 @@ function readDraft(key: string): WhiteboardDocument | null {
     return null;
   }
 }
-function storeDraft(key: string, draft: WhiteboardDocument | null) {
+function storeDraft(key: string, draft: Draft | null) {
   try {
     if (draft) wsSession.setItem(key, JSON.stringify(draft));
     else wsSession.removeItem(key);
-    return true;
   } catch {
-    return false;
+    if (draft) {
+      volatileDrafts.set(key, draft);
+      window.addEventListener('beforeunload', warnOnUnload);
+      return false;
+    }
   }
+  volatileDrafts.delete(key);
+  if (!volatileDrafts.size) window.removeEventListener('beforeunload', warnOnUnload);
+  return true;
 }
 
 export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, writable: boolean) {
@@ -37,7 +54,21 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
   const [unsaved, setUnsaved] = useState(!!restored);
   const failed = useRef(!!restored);
   const [conflict, setConflict] = useState(!!restored && restored.revision !== board.revision);
-  const [memoryOnly, setMemoryOnly] = useState(false);
+  const copyTitle = useRef(restored?.copyTitle);
+  const [memoryOnly, setMemoryOnly] = useState(() => !!restored && volatileDrafts.has(draftKey));
+  function backup() {
+    setMemoryOnly(
+      !storeDraft(draftKey, {
+        objects: current.current,
+        revision: revision.current,
+        copyTitle: copyTitle.current,
+      }),
+    );
+  }
+  function renameCopy(name: string) {
+    copyTitle.current = name;
+    backup();
+  }
   useEffect(() => {
     if (!unsaved) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -113,9 +144,7 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
         // Keep both the live editor and its undo stack. A newer edit may have
         // arrived while the rejected snapshot was waiting in the write queue.
         setConflict(error instanceof WhiteboardConflict);
-        setMemoryOnly(
-          !storeDraft(draftKey, { objects: current.current, revision: revision.current }),
-        );
+        backup();
         if (!failed.current) notifyFailure('WHITEBOARD', 'Changes could not be saved.', error);
         failed.current = true;
         setUnsaved(true);
@@ -189,7 +218,7 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
     const original = qc.getQueryData<Whiteboard>(whiteboardKeys.detail(board.uuid));
     try {
       const copy = await whiteboardService.AddWhiteboard(
-        { title: (original?.title || 'untitled') + ' (copy)' },
+        { title: copyTitle.current || (original?.title || 'untitled') + ' (copy)' },
         current.current,
       );
       storeDraft(draftKey, null);
@@ -213,6 +242,8 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
     unsaved,
     memoryOnly,
     conflict,
+    copyTitle: copyTitle.current,
+    renameCopy,
     retry,
     saveCopy,
   };

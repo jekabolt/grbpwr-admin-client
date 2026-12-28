@@ -1,5 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import {
+  assignSections,
+  removeSelection,
   createObject,
   duplicateItems,
   resolveConnections,
@@ -50,4 +52,35 @@ it('detaches orphans without breaking surviving mind map edges or mutating undo 
   expect(result[0].parentNode).toBeUndefined();
   expect(result[1]).toBe(leaf);
   expect(child.parentNode).toBe(parent.id);
+});
+
+it('prefers the innermost matching section and ignores an entire hidden branch on drop', () => {
+  const make = (kind: 'section' | 'sticky') => createObject(kind, { x: 20, y: 20 }, 'user');
+  const outer = make('section'),
+    inner = { ...make('section'), sectionId: outer.id };
+  const sticky = make('sticky');
+  const moved = new Set([sticky.id]);
+  expect(assignSections([outer, inner], new Set([inner.id]))[1].sectionId).toBe(outer.id);
+  expect(assignSections([outer, inner, sticky], moved)[2].sectionId).toBe(inner.id);
+  expect(
+    assignSections([{ ...outer, contentsHidden: true }, inner, sticky], moved)[2].sectionId,
+  ).toBeUndefined();
+  expect(
+    assignSections([outer, { ...inner, contentsHidden: true }, sticky], moved)[2].sectionId,
+  ).toBe(outer.id);
+});
+
+it('preserves locked objects and subtrees when their section is removed', () => {
+  const section = () => createObject('section', { x: 0, y: 0 }, 'user');
+  const parent = section(),
+    child = { ...section(), sectionId: parent.id };
+  const locked = { ...section(), sectionId: child.id, locked: true };
+  const note = { ...createObject('sticky', { x: 2, y: 3 }, 'user'), sectionId: locked.id };
+  const loose = { ...note, id: 'loose', sectionId: child.id };
+  const items = [parent, child, locked, note, loose];
+  const { gone, remaining } = removeSelection(items, new Set([child.id]));
+  expect(gone).toEqual(new Set([child.id, loose.id]));
+  expect(remaining).toEqual([parent, { ...locked, sectionId: parent.id }, note]);
+  expect(locked.sectionId).toBe(child.id);
+  expect(removeSelection(items, new Set([locked.id])).gone.size).toBe(0);
 });

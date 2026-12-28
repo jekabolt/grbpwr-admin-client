@@ -262,6 +262,9 @@ function ShapeMenu({
 }
 
 export function ToolDock({
+  onInteract,
+  hiddenTray,
+  setHiddenTray,
   drag,
   tool,
   writable,
@@ -275,6 +278,9 @@ export function ToolDock({
   above,
   children,
 }: {
+  onInteract: () => void;
+  hiddenTray: Tool | null;
+  setHiddenTray: (tool: Tool | null) => void;
   tool: Tool;
   writable: boolean;
   onTool: (t: Tool) => void;
@@ -291,7 +297,6 @@ export function ToolDock({
   /** FigJam's "+", after the last button. */
   children?: ReactNode;
 }) {
-  const [hiddenTray, setHiddenTray] = useState<Tool | null>(null);
   const [lastPen, setLastPen] = useState<Pen>('marker');
   const pen = (PENS as readonly string[]).includes(tool) ? (tool as Pen) : undefined;
   const shown = pen ?? lastPen;
@@ -344,6 +349,10 @@ export function ToolDock({
       <div
         role='toolbar'
         aria-label='Tools'
+        onPointerDownCapture={onInteract}
+        onClickCapture={(event) => {
+          if (event.detail === 0) onInteract();
+        }}
         className={cn(
           BAR,
           'whiteboard-dock absolute bottom-2 left-1/2 w-max -translate-x-1/2 max-sm:grid max-sm:grid-cols-[repeat(6,auto)] max-sm:justify-items-center',

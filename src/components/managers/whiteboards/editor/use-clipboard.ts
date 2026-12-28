@@ -5,6 +5,7 @@ import {
   createObject,
   normaliseLink,
   duplicateItems,
+  removeSelection,
   withChildren,
   assignSections,
   bounds,
@@ -50,6 +51,11 @@ const object = z.object({
   height: z.number().positive(),
   text: z.string(),
   autoWidth: z.boolean().optional(),
+  fontSize: z.number().positive().optional(),
+  authorHidden: z.boolean().optional(),
+  rotation: z.number().finite().optional(),
+  contentsHidden: z.boolean().optional(),
+  stickyGrowth: z.object({ base: z.number().positive(), height: z.number().positive() }).optional(),
   monsterStamp: z.string().max(64).optional(),
   stampLook: z.object({ color: hex, cut: z.string().max(32).optional() }).optional(),
   imageSrc: z
@@ -167,17 +173,16 @@ export function useBoardClipboard(
     function copy(e: ClipboardEvent) {
       if (ignore(e) || !e.clipboardData || !selected.length || (e.type === 'cut' && !writable))
         return;
-      const roots = new Set(
-        selected.filter((id) => e.type !== 'cut' || !items.find((o) => o.id === id)?.locked),
-      );
-      const ids = withChildren(items, roots),
+      const roots = new Set(selected);
+      const cut = e.type === 'cut' ? removeSelection(items, roots) : undefined;
+      const ids = cut?.gone ?? withChildren(items, roots),
         rows = items.filter((o) => ids.has(o.id));
       if (!rows.length) return;
       e.preventDefault();
       e.clipboardData.setData(mime, JSON.stringify(rows));
       copied = rows;
       e.clipboardData.setData('text/plain', rows.map((o) => o.text).join('\n'));
-      if (e.type === 'cut' && commit(items.filter((o) => !ids.has(o.id)))) select([]);
+      if (cut && commit(cut.remaining)) select([]);
     }
     function paste(e: ClipboardEvent) {
       if (ignore(e) || !e.clipboardData || !writable) return;
@@ -234,15 +239,17 @@ export function useBoardClipboard(
     (at: Point, replace?: BoardObject[]) => {
       if (!writable || !copied.length) return;
       const targets = replace?.filter((o) => !o.locked) ?? [];
-      const gone = withChildren(items, new Set(targets.map((o) => o.id)));
+      if (replace && !targets.length) return;
+      const remaining = replace
+        ? removeSelection(items, new Set(targets.map((o) => o.id))).remaining
+        : items;
       const copies = targets.length
         ? targets.flatMap((o) =>
             placed(copied, author, { x: o.x + o.width / 2, y: o.y + o.height / 2 }),
           )
         : placed(copied, author, at);
       const ids = new Set(copies.map((o) => o.id));
-      if (commit(assignSections([...items.filter((o) => !gone.has(o.id)), ...copies], ids)))
-        select([...ids]);
+      if (commit(assignSections([...remaining, ...copies], ids))) select([...ids]);
     },
     [items, author, writable, commit, select],
   );

@@ -22,6 +22,7 @@ export function BoardFind({
   const field = useRef<HTMLInputElement>(null);
   const [query, search] = useState(''),
     [replacement, replace] = useState('');
+  const [skipped, setSkipped] = useState(false);
   const needle = query.toLowerCase();
   const hits = findText(items, needle);
   function preview(text: string) {
@@ -32,7 +33,8 @@ export function BoardFind({
   }
   const editable = hits.some(({ item }) => !item.locked);
   function replaceAll() {
-    commit(replaceText(items, hits, query, replacement));
+    setSkipped(false);
+    commit(replaceText(items, hits, query, replacement, () => setSkipped(true)));
   }
   return (
     <Popover.Root
@@ -63,6 +65,7 @@ export function BoardFind({
             placeholder='Find text'
             value={query}
             onChange={(e: ChangeEvent<HTMLInputElement>) => {
+              setSkipped(false);
               search(e.target.value);
               e.currentTarget.closest('[data-popover-scroll]')?.scrollTo({ top: 0 });
             }}
@@ -74,7 +77,10 @@ export function BoardFind({
                 aria-label='Replace with'
                 placeholder='Replace with'
                 value={replacement}
-                onChange={(e: ChangeEvent<HTMLInputElement>) => replace(e.target.value)}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                  setSkipped(false);
+                  replace(e.target.value);
+                }}
               />
               <Button
                 variant='secondary'
@@ -88,6 +94,11 @@ export function BoardFind({
             </div>
           )}
         </div>
+        {skipped && (
+          <Text component='p' variant='label' className='py-2' role='status'>
+            Skipped links that would have an invalid address.
+          </Text>
+        )}
         {query && !hits.length && (
           <Text component='p' variant='label' className='py-2' role='status'>
             No results

@@ -37,7 +37,7 @@ import {
 import { useDockDrag } from './dock-tools';
 import { ToolDock, type DockStyle } from './tool-dock';
 import { InsertMenu } from './insert-menu';
-import { typing, useCamera } from './use-camera';
+import { typing, useCamera, type Tool } from './use-camera';
 import { ZoomControl } from './zoom-control';
 
 import type { WhiteboardDocument } from '../api/types';
@@ -50,6 +50,7 @@ import {
   assignSections,
   type DrawingTool,
   duplicateItems,
+  removeSelection,
   withChildren,
   hiddenContents,
   sectionLock,
@@ -83,7 +84,6 @@ import {
 } from '../model/table';
 import { tableFor } from '../objects/table/defaults';
 import { ObjectView, turn } from '../objects/board-object';
-import { StickerOutline } from '../objects/monster-stamp';
 import { StampBurst } from '../objects/stamp';
 import { placement, placementKind, ToolPreview } from './tool-preview';
 import { BoardZoom } from '../objects/section';
@@ -153,7 +153,7 @@ export function Canvas({
   author: string;
   writable: boolean;
   /** The board's name and badges, shown after the main menu in the top-left pill. */
-  title?: ReactNode;
+  title?: (renameCopy?: (name: string) => void, copyTitle?: string) => ReactNode;
   saved?: ReactNode;
 }) {
   const navigate = useNavigate();
@@ -375,6 +375,7 @@ export function Canvas({
   }
   const [finding, setFinding] = useState(false);
   const [recentActions, setRecentActions] = useState<string[]>([]);
+  const [hiddenTray, setHiddenTray] = useState<Tool | null>(null);
   const [actions, setActions] = useState(false);
   // What the bottom toolbar's trays chose: pens, sticky colour, shape, its fill and the stamp.
   const [dock, setDockState] = useState<DockStyle>({
@@ -544,11 +545,8 @@ export function Canvas({
     },
     remove() {
       const items = doc.current.current;
-      const gone = withChildren(
-        items,
-        new Set(items.filter((o) => selectedIds.has(o.id) && !o.locked).map((o) => o.id)),
-      );
-      if (gone.size && doc.commit(items.filter((o) => !gone.has(o.id)))) select([]);
+      const { gone, remaining } = removeSelection(items, selectedIds);
+      if (gone.size && doc.commit(remaining)) select([]);
     },
     order(forward: boolean, end: boolean) {
       doc.commit(reorder(doc.current.current, selectedIds, forward, end));
@@ -585,19 +583,35 @@ export function Canvas({
       for (let at = parent, need: Rect = section; at; ) {
         const outer = grown.get(at) ?? items.find((o) => o.id === at);
         if (!outer) break;
-        const box = bounds([outer, need])!;
+        // Leave room to select both borders even when wrapping the same text twice.
+        const box = bounds([
+          outer,
+          {
+            x: need.x - pad,
+            y: need.y - pad,
+            width: need.width + 2 * pad,
+            height: need.height + 2 * pad,
+          },
+        ])!;
         grown.set(at, box);
         need = box;
         at = items.find((o) => o.id === at)?.sectionId;
       }
-      const first = items.findIndex((o) => selectedIds.has(o.id));
+      // A second wrap can have exactly the same bounds as its parent.
+      // Assign the selected roots explicitly, preserving any nested sections.
+      const roots = new Set(inside.map((o) => o.id));
+      const first = items.findIndex((o) => roots.has(o.id));
       const next = [
         ...items.slice(0, first),
         { ...section, sectionId: parent },
         ...items.slice(first),
-      ].map((o) => (grown.has(o.id) ? { ...o, ...grown.get(o.id) } : o));
-      if (doc.commit(assignSections(next, withChildren(next, new Set(inside.map((o) => o.id))))))
-        select([section.id]);
+      ].map((o) => {
+        if (grown.has(o.id)) return { ...o, ...grown.get(o.id) };
+        if (roots.has(o.id) && !(o.sectionId && roots.has(o.sectionId)))
+          return { ...o, sectionId: section.id };
+        return o;
+      });
+      if (doc.commit(next)) select([section.id]);
     },
     lock() {
       changeSelected({ locked: !selection.every((o) => o.locked) }, true);
@@ -1368,13 +1382,13 @@ export function Canvas({
       label ? { y: label.y - 20 * camera.zoom, height: 40 * camera.zoom } : undefined,
     );
 
-  const touchActions = gesture.showActions &&
+  const touchActions = (touch || gesture.showActions) &&
     movableFrame &&
     writable &&
     !active &&
     cam.tool === 'select' && (
       <span data-touch-actions='' className='flex items-center gap-1'>
-        {canTurn && (
+        {canTurn && gesture.showActions && (
           <Button
             data-rotate='ne'
             type='button'
@@ -1603,7 +1617,6 @@ export function Canvas({
         style={
           {
             '--board-zoom': camera.zoom,
-            '--sticker-outline': `url(#${gridId}-sticker)`,
           } as CSSProperties
         }
         aria-label='Whiteboard objects'
@@ -1613,6 +1626,8 @@ export function Canvas({
           drawing.clearSnap();
         }}
         onPointerDownCapture={(e) => {
+          // Collapse inline trays without swallowing the first stroke or placement.
+          setHiddenTray(cam.tool);
           setHovering(false);
           if (cam.startTouch(e)) {
             gesture.cancelGesture();
@@ -1858,7 +1873,6 @@ export function Canvas({
         }}
       >
         <defs>
-          <StickerOutline id={`${gridId}-sticker`} />
           <pattern
             id={gridId}
             width={step}
@@ -2242,6 +2256,7 @@ export function Canvas({
         aria-hidden
         data-dismiss-tools=''
         onPointerDown={() => {
+          setHiddenTray(cam.tool);
           if (renamingSection)
             viewport.current
               ?.querySelector<HTMLInputElement>('input[name="section-title"]')
@@ -2293,7 +2308,7 @@ export function Canvas({
             <path d='M2 4h16M2 10h16M2 16h16' />
           </svg>
         </Button>
-        {title}
+        {title?.(doc.conflict ? doc.renameCopy : undefined, doc.copyTitle)}
         {inlineZoom && zoomControl}
       </div>
       {boardMenu && (
@@ -2338,6 +2353,9 @@ export function Canvas({
             <ContextToolbar
               editLabel={() => single && startEditing(single.id)}
               touchActions={touchActions}
+              compact={touch || inlineZoom}
+              editing={!!active}
+              held={gesture.showActions}
               items={selection.filter((o) => !o.locked)}
               single={single?.locked && single.kind !== 'section' ? undefined : single}
               below={toolbarAt.y + barHeight / 2 < cam.size.height / 2}
@@ -2426,6 +2444,17 @@ export function Canvas({
         />
       )}
       <ToolDock
+        hiddenTray={hiddenTray}
+        setHiddenTray={setHiddenTray}
+        onInteract={() => {
+          if (editing) {
+            (document.activeElement as HTMLElement | null)?.blur();
+            setEditing(null);
+            setEmptyText(undefined);
+          }
+          if (picked.length) select([]);
+          gesture.dismissActions();
+        }}
         drag={dragTool}
         writable={writable}
         tool={cam.tool}
