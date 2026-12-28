@@ -522,7 +522,7 @@ function applyImportedOutlineInsertions(
         normalizedArc: a.normalizedArc + (endArc - a.normalizedArc) * ratio,
       });
     }
-    const cut = { ...source, vertices };
+    const cut = { ...source, vertices: vertices.map((v, ordinal) => ({ ...v, ordinal })) };
     cuts.set(piece.pieceId, cut);
     return { ...piece, contours: [cut, ...piece.contours.slice(1)] };
   });

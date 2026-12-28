@@ -16,7 +16,7 @@ Open [Shirt Workbench](http://127.0.0.1:4470/scripts/cloth/lekalo-shirt/). To ru
 
 ## Workspace
 
-- **Form:** click a piece to edit its points directly on the 2D canvas. The selected piece's name and dimensions are editable in Piece Summary. Drawing adds internal lines, rectangles and ellipses or drafts a separate rectangle or ellipse pattern piece. Scissors splits a piece whose contour and features can be partitioned. The selected-piece toolbar duplicates, mirrors or deletes eligible pieces. Mirror creates an independent piece.
+- **Form:** select a piece and choose **Edit contour** to edit its points on the 2D canvas. The selected piece's name and dimensions are editable in Piece Summary. Drawing adds internal lines, rectangles and ellipses or drafts a separate rectangle or ellipse pattern piece. Scissors splits a piece whose contour and features can be partitioned. The selected-piece toolbar duplicates, mirrors or deletes eligible pieces. Mirror creates an independent piece.
 - **Library:** choose fabric or color and apply a PNG or text artwork. The graphic inspector changes position, size, rotation, ratio, flips and repeat. The colorway menu stores named variations with individual piece colors.
 - **Techpack → Measurements / Callouts:** draw point, line and edge measurements, or place a numbered construction note. Select a row to see its location. Click a canvas mark, then click its new position. Use Add measurement → Across pattern pieces to add one section per panel for a torso measurement. On fitted cloth, Measure in 3D can record a straight distance, a line along the fabric, or a closed torso section at the height you click. View options includes separate switches for each type of mark in 2D and 3D. Turn on the 3D marks you want to see. In 3D-only view, the switches are under Stage.
 - **2D / Both / 3D / Techpack:** switch views from the bottom center. In 3D, drag the background to orbit, right-drag to pan and scroll to zoom. Alt-drag orbits over a piece. The bottom-right Quality, Stage and Body menus control renderer resolution, scene appearance and the mannequin.
@@ -24,6 +24,29 @@ Open [Shirt Workbench](http://127.0.0.1:4470/scripts/cloth/lekalo-shirt/). To ru
 - **Assembly Order** opens in the right rail. The original size M opens with its 20 operations. Segment Sewing and Free Sewing add operations to that same ordered graph. Choose an operation to highlight its spans in 2D and 3D. Undo and Redo step through geometry, marks, sewing and colorway edits. During Arrange, placement history takes priority.
 - **Play** starts or resumes the fitting. **Pause** freezes available playback. **Initial layout** returns to the arranged pieces. Once the interactive fit is ready, drag and release the fabric to let it settle. The browser restores the last completed fit when the pattern, placement, mannequin and fitting settings still match.
 - **File → Import DXF** accepts files with recognized closed DXF pattern blocks. The exact shirt sample loads its authored operations and placements. Other files open their detected sample size and start with an empty Assembly Order. The active DXF and edits are retained in the browser. **Export** offers the original and edited DXF, pattern PNG/JPG, single-view PNG/JPG or a four-view ZIP, Tech Pack PDF, applied artwork, project ZIP and fitted GLB.
+
+## Edit contour
+
+Select a piece in 2D and choose **Edit contour** or press **Z**. The piece stays in place until you leave the tool. A permanent movement lock stays in effect after you leave.
+
+| Task | Mouse and keyboard | Touch or Pencil |
+| --- | --- | --- |
+| Move a point or edge | Drag and release | Drag, lift, then tap **Apply** |
+| Enter coordinates | Click a point and click its X/Y readout | Tap a point and tap its X/Y readout |
+| Set a displacement | Enter ΔX and ΔY, or type a distance during a drag | Enter ΔX and ΔY, or drag and choose **Distance** |
+| Move along the normal | Alt-drag | Enable **Normal** before dragging |
+| Select several points | Shift-click or drag a box from inside the piece | Enable **Multi** and tap points, or drag a box from inside |
+| Insert a point | Double-click the line | Double-tap the line |
+| Smooth, split, add a notch or set length | Right-click the contour | Hold the contour or tap **Actions** |
+| Cancel a gesture | Esc | Tap **Cancel** or begin a two-finger pinch |
+
+**Range** sets the limits of the deformation along the outline. Drag A and B or use the sliders. **Point only** keeps every other station fixed. Select two points and choose **Chain** to include the path between them. **Reverse** selects the other path. Use **All points** for dense imports and **Pick** to resolve overlapping targets.
+
+For a fitted curve, **Smooth** links adjacent handles at the selected join. **Corner** allows independent adjustment. **Lock tangent** holds the handle direction. On a straight-sided corner, **Smooth** rounds the corner in one undoable step.
+
+The dashed line shows the previous outline. The seam preview lists changes in millimetres and highlights other pieces affected by existing links. Planned ease and sections between notches appear when available. Cut length and stitch length are separate measurements.
+
+Run `node scripts/lekalo-contour-smoke.mjs` from the repository root with Playwright Chromium installed to exercise both input modes on the bundled sample.
 
 ## Workspace UI rule
 
