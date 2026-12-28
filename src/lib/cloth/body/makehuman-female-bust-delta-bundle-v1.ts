@@ -1,5 +1,5 @@
 import femaleBustDeltaBundleUrl from '../../../assets/cloth/makehuman-hm08-female-bust-deltas-v1.bin?url';
-import { sha256Hex } from '../../features/sha256';
+import { fileSha256Hex as sha256Hex } from '../../features/sha256';
 
 export const MAKEHUMAN_FEMALE_BUST_DELTA_BUNDLE_V1 =
   'makehuman-female-bust-delta-bundle/v1' as const;

@@ -48,6 +48,7 @@ export function InterliningMatchModal({
 }) {
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -117,6 +118,7 @@ export function InterliningPlaceModal({
   const selectedPiece = pieces.find((piece) => piece.pieceLineKey === selected);
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open
       onOpenChange={(open) => {
         if (!open) onSkip();

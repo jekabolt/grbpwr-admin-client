@@ -276,7 +276,7 @@ export function ApplyStep({
           <thead>
             <tr>
               <th>piece</th>
-              <th>× garment</th>
+              <th title='pieces per garment'>qty</th>
               <th
                 data-align='left'
                 title='new pieces are cut identical: the file already carries both hands of a pair and the unfolded fold piece. an existing piece marked mirrored or on fold keeps its mark unless the conversion drew both hands or unfolded it.'

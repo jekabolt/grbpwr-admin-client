@@ -1,7 +1,8 @@
+import { BlockListActions } from 'components/shared/block-list-actions';
 import { emailBlockTypes } from 'constants/email-campaign';
 import { useState } from 'react';
 import { useFieldArray, useFormContext, useWatch } from 'react-hook-form';
-import { Button, AddDoor, ConfirmationModal, Text, Close } from 'ui';
+import { AddDoor, Text } from 'ui';
 import { ProductSelectionApi } from '../../hero/components/useProductSelection';
 import { BlockEditor } from './block-editor';
 import { CampaignSchema } from './schema';
@@ -45,31 +46,20 @@ export function BlockListField({ prefix, side, featuredProducts }: BlockListFiel
         const child = items[i];
         return (
           <div key={f.id} className='border border-borderColor'>
-            <div className='flex items-center justify-between gap-2 border-b border-borderColor px-2 py-1'>
-              <Text variant='uppercase' size='small' className='truncate'>
+            <div className='@container flex flex-wrap items-center justify-between gap-1 border-b border-borderColor bg-bgColor p-1'>
+              <Text
+                variant='uppercase'
+                size='small'
+                className='min-w-0 flex-1 px-1 wrap-anywhere @max-3xs:basis-full'
+              >
                 #{i + 1} {typeLabel(child?.type)}
               </Text>
-              <div className='flex items-center gap-1'>
-                <Button
-                  size='xs'
-                  aria-label='move up'
-                  disabled={i === 0}
-                  onClick={() => fa.move(i, i - 1)}
-                  className='px-1.5 leading-none text-borderColor hover:text-textColor disabled:opacity-30'
-                >
-                  ↑
-                </Button>
-                <Button
-                  size='xs'
-                  aria-label='move down'
-                  disabled={i === items.length - 1}
-                  onClick={() => fa.move(i, i + 1)}
-                  className='px-1.5 leading-none text-borderColor hover:text-textColor disabled:opacity-30'
-                >
-                  ↓
-                </Button>
-                <Close size='sm' aria-label='delete block' onClick={() => fa.remove(i)} />
-              </div>
+              <BlockListActions
+                index={i}
+                count={fa.fields.length}
+                move={fa.move}
+                remove={fa.remove}
+              />
             </div>
             <div className='p-2'>
               {child && (
@@ -86,21 +76,15 @@ export function BlockListField({ prefix, side, featuredProducts }: BlockListFiel
 
       <AddDoor onClick={() => setAddOpen(true)}>{side}</AddDoor>
 
-      <ConfirmationModal
+      <SelectEmailType
         open={addOpen}
         onOpenChange={setAddOpen}
         title={'add to ' + side + ' column'}
         description='Choose a block for this column. Nested columns are unavailable.'
-        onConfirm={() => setAddOpen(false)}
-        width='lg'
-        hideActions
-      >
-        <SelectEmailType
-          append={fa.append}
-          excludeTypes={['EMAIL_BLOCK_TYPE_TWO_COLUMN']}
-          onAdded={() => setAddOpen(false)}
-        />
-      </ConfirmationModal>
+        append={fa.append}
+        excludeTypes={['EMAIL_BLOCK_TYPE_TWO_COLUMN']}
+        onAdded={() => setAddOpen(false)}
+      />
     </div>
   );
 }

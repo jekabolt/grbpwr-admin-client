@@ -474,6 +474,16 @@ body:has(.lk-preview) .tsqd-parent-container {
   background: transparent;
   translate: none;
 }
+/* These illustration controls have no visible text to underline. */
+.lk-preview .lp-marker:focus-visible::after,
+.lk-preview .lk-study-stage:has(> .lp-paper-toggle:focus-visible)::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--lk-highlight);
+  pointer-events: none;
+}
 .lk-preview .lp-sheet-board {
   display: block;
   position: relative;

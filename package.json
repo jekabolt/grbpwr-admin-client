@@ -15,7 +15,7 @@
     "build": "vite build",
     "build:check": "tsc && vite build",
     "check:expand": "node --experimental-strip-types scripts/check-expand-drag.ts",
-    "check:finding-seen": "node --experimental-strip-types --test scripts/finding-seen-check.ts",
+    "check:finding-seen": "vite-node scripts/finding-seen-check.ts",
     "test:ui-kit": "playwright test",
     "fusing:dxf": "node scripts/fusing-dxf/test.mjs",
     "preview": "vite preview",
@@ -234,6 +234,7 @@
     "tailwindcss": "^4.0.9",
     "typescript": "^5.9.3",
     "vite": "^6.0.7",
+    "vite-node": "3.2.4",
     "vitest": "3.2.7"
   },
   "dependencies": {

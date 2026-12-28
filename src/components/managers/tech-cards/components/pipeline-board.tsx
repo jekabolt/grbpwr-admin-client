@@ -172,7 +172,7 @@ export function PipelineBoard() {
                 {more > 0 && (
                   <Link
                     to={`/tech-cards?view=list&stage=${stage}`}
-                    className='flex shrink-0 items-center px-2 whitespace-nowrap text-micro tracking-label text-labelColor uppercase underline hover:text-textColor'
+                    className='flex shrink-0 items-center px-2 whitespace-nowrap text-micro tracking-label text-labelColor uppercase underline hover:text-textColor [@media(pointer:coarse)]:min-h-8 [@media(pointer:coarse)]:self-center'
                   >
                     see all {count} →
                   </Link>

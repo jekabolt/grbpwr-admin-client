@@ -297,7 +297,7 @@ export function useCanvasCurves(
   }
   const controls = mode && <div className='pointer-events-auto flex max-w-full flex-wrap items-center gap-2 border border-borderColor bg-bgColor px-2 py-1 text-micro'>
     <Text component='span' size='micro' role={error ? 'alert' : 'status'}>{error ||
-      (mode === 'curve' ? 'Click an edge to bow it, or drag to bend it.'
+      (mode === 'curve' ? 'Pick an edge or drag to bend it.'
         : !start ? 'Pick the start of the curve on an edge.'
           : !end ? 'Pick the end on the same piece.'
             : `Curve ${(length(cubicSamples(frenchCurves(previewMarks))) / 10).toFixed(1)} cm · Replaces ${((swap ? total - spanMm : spanMm) / 10).toFixed(1)} cm`)}</Text>

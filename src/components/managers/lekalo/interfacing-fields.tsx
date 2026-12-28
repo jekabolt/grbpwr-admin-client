@@ -60,15 +60,17 @@ function FusingModeBar({ surface, pieceId, manual, controls, children }: {
 }) {
   const box = useRef<HTMLDivElement>(null);
   const positionPanel = useRef<() => void>(() => {});
-  const drag = useRef<{ id: number; offset: PanelPoint } | null>(null);
+  const drag = useRef<{ id: number; offset: PanelPoint; x: number; y: number; moved: boolean } | null>(null);
   function panelStart(event: PointerEvent<HTMLButtonElement>) {
     if (event.button !== 0 || !box.current) return;
     const rect = box.current.getBoundingClientRect();
-    drag.current = { id: event.pointerId, offset: { x: event.clientX - rect.left, y: event.clientY - rect.top } };
+    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, offset: { x: event.clientX - rect.left, y: event.clientY - rect.top } };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
   function panelMove(event: PointerEvent<HTMLButtonElement>) {
     if (drag.current?.id !== event.pointerId) return;
+    if (!drag.current.moved && Math.hypot(event.clientX - drag.current.x, event.clientY - drag.current.y) < 4) return;
+    drag.current.moved = true;
     const area = surface.getBoundingClientRect();
     manual.current = {
       x: event.clientX - area.left - drag.current.offset.x,
@@ -77,7 +79,12 @@ function FusingModeBar({ surface, pieceId, manual, controls, children }: {
     positionPanel.current();
   }
   function panelEnd(event: PointerEvent<HTMLButtonElement>) {
-    if (drag.current?.id === event.pointerId) drag.current = null;
+    if (drag.current?.id !== event.pointerId) return;
+    if (!drag.current.moved && event.type === 'pointerup' && event.pointerType !== 'mouse') {
+      manual.current = null;
+      positionPanel.current();
+    }
+    drag.current = null;
   }
   useLayoutEffect(() => {
     const svg = surface.querySelector('svg[data-sheet-viewport]');
@@ -130,7 +137,7 @@ function FusingModeBar({ surface, pieceId, manual, controls, children }: {
     <div className='flex items-stretch gap-1'>
       {controls}
       <Button type='button' size='xs' variant='secondary' aria-label='Move Fusing panel'
-        title='Drag to move panel · Home to reset'
+        title='Drag to move. Tap to reset.'
         className='grid! h-7 w-7 shrink-0 cursor-grab touch-none place-items-center p-0! active:cursor-grabbing'
         onPointerDown={panelStart} onPointerMove={panelMove} onPointerUp={panelEnd}
         onLostPointerCapture={panelEnd} onPointerCancel={panelEnd}

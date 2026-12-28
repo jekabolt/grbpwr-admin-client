@@ -433,6 +433,11 @@ export async function inspectAdmin({
       await tap(page.getByText('map tree', { exact: true }));
       await tap(page.getByText('A4', { exact: true }).first());
       await capture('map');
+      if (process.env.FILLED) {
+        const tree = await page.locator('.ap-stage').textContent();
+        assert.match(tree, /3 units/i);
+        assert.match(tree, /assembly check:\s*complete/i);
+      }
       await tap(btn(/^100 %$/i));
       await capture('one');
       const visibleText = await page.locator('.ap-stage').evaluate((e) =>
@@ -464,6 +469,11 @@ export async function inspectAdmin({
             1,
           );
         assert.equal(await btn(/^fit width$/i).isVisible(), false);
+        assert.equal(
+          await page.locator('.tsqd-parent-container :visible').count(),
+          0,
+          'development toolbar excluded from print',
+        );
         if (engine.name() === 'chromium') {
           const pdf = await page.pdf({
             path: out + '-' + key + '.pdf',
@@ -531,7 +541,32 @@ export async function inspectAdmin({
           .scrollIntoViewIfNeeded({ timeout: 2600 });
         await capture('last');
         break;
+      case 'whiteboard': {
+        const board = await page.locator('input[name=whiteboard-title]').boundingBox();
+        const zoom = await page.getByRole('group', { name: 'Zoom', exact: true }).boundingBox();
+        assert.ok(
+          board && zoom && (board.x + board.width <= zoom.x || board.y + board.height <= zoom.y),
+          'board and zoom overlap',
+        );
+        const title = page.locator('input[name="whiteboard-title"]');
+        const long = 'Alpine sketch ' + 'VeryLongName'.repeat(8);
+        await title.fill(long);
+        await title.press('Enter');
+        await wait(550);
+        await tap(btn(/^zoom in$/i));
+        await capture('zoom');
+        await go('/whiteboards');
+        await settle();
+        await page.getByText(long, { exact: true }).first().waitFor({ timeout: 6000 });
+        await capture('saved');
+        await page.getByLabel('Search whiteboards').fill('Missing sketch');
+        await wait(400);
+        await capture('search');
+        assert.match(await page.locator('body').innerText(), /no whiteboard matches/i);
+        break;
+      }
       case 'orderDetails':
+        assert.doesNotMatch(await page.locator('body').innerText(), /1\.\.\.1/);
         await tap(btn(/^refund$/i));
         await capture('refund');
         await esc();
@@ -590,6 +625,20 @@ export async function inspectAdmin({
       case 'singleFitting':
         await tap(page.getByRole('radio', { name: /^freehand$/i }));
         await capture('ink');
+        if (page.viewportSize().height <= 320) {
+          const image = await page
+            .getByAltText('fitting photo', { exact: true })
+            .first()
+            .boundingBox();
+          const tool = await page.getByRole('radio', { name: /^freehand$/i }).boundingBox();
+          assert.ok(
+            image &&
+              tool &&
+              tool.y >= 56 &&
+              image.y + image.height <= page.viewportSize().height - 54,
+            'drawing area ' + JSON.stringify({ tool, image }),
+          );
+        }
         await tap(btn(/^photo 3$/i));
         await capture('photo');
         const image = page.getByAltText('fitting photo', { exact: true }).first();
@@ -606,14 +655,68 @@ export async function inspectAdmin({
           ];
         });
         console.log('photo dimensions', fitted.join('/'));
+        const box = await image.boundingBox();
+        assert.ok(
+          box && box.y >= 56 && box.y + box.height <= page.viewportSize().height - 48,
+          'selected photo is clear of the header and footer',
+        );
         assert.ok(
           fitted[0] > 170 && Math.abs(fitted[0] / fitted[1] - fitted[4] / fitted[5]) < 0.02,
         );
         assert.ok(Math.abs(fitted[0] - fitted[2]) < 1 && Math.abs(fitted[1] - fitted[3]) < 1);
+        if (process.env.LONG_FITTING) {
+          for (const i of [24, 1]) {
+            const thumb = btn(new RegExp('^photo ' + i + '$', 'i'));
+            await tap(thumb);
+            await capture('filmstrip-' + i);
+            assert.equal(await thumb.getAttribute('aria-current'), 'true');
+            assert.ok((await image.getAttribute('src')).includes('frame=' + (i + 70)));
+            const dimensions = await image.evaluate((img) => {
+              const rect = img.getBoundingClientRect();
+              const frame = img.parentElement.getBoundingClientRect();
+              return [
+                rect.top,
+                rect.bottom,
+                rect.width / rect.height,
+                Math.abs(frame.width - rect.width) + Math.abs(frame.height - rect.height),
+              ];
+            });
+            assert.ok(
+              dimensions[0] >= 56 &&
+                dimensions[1] <= page.viewportSize().height - 48 &&
+                Math.abs(dimensions[2] - (i === 24 ? 0.75 : 4 / 3)) < 0.02 &&
+                dimensions[3] < 1,
+              'photo ' + i + ' bounds and ratio ' + dimensions.join('/'),
+            );
+          }
+        }
         await tap(btn(/^details$/i));
         await capture('details');
         break;
       case 'singleTechCard':
+        const chain = page.locator('[data-step][aria-current=step]').first();
+        if ((await chain.isVisible()) && page.viewportSize().width < 768) {
+          const next = await page
+            .locator('[data-step=mood]')
+            .first()
+            .boundingBox({ timeout: 2000 });
+          assert.ok(
+            next && next.x + next.width <= page.viewportSize().width - 20,
+            'next step inside progress rail',
+          );
+          const finalStep = page.locator('[data-step=threed]').first();
+          if (await finalStep.isVisible()) {
+            await finalStep.scrollIntoViewIfNeeded();
+            await capture('progress-end');
+            const finalBounds = await finalStep.boundingBox();
+            assert.ok(
+              finalBounds &&
+                finalBounds.x >= 0 &&
+                finalBounds.x + finalBounds.width <= page.viewportSize().width - 20,
+              'last progress step visible',
+            );
+          }
+        }
         await tap(page.getByText('sizes', { exact: true }).first());
         await capture('sizes');
         const sections = page.getByLabel('Tech card sections').first();
@@ -624,6 +727,10 @@ export async function inspectAdmin({
         assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= page.viewportSize().width);
         break;
       case 'techCardCareLabels':
+        assert.match(
+          (await page.locator('[data-print-composition]').innerText()).replace(/\s/g, ''),
+          /total\+5%2121212121105/i,
+        );
         if (process.env.DEEP) {
           assert.match(await page.locator('body').innerText(), /105/);
           const [file] = await Promise.all([
@@ -635,6 +742,21 @@ export async function inspectAdmin({
         }
         await tap(page.getByRole('radio', { name: /^simplex$/i }));
         await capture('simplex');
+        if (page.viewportSize().height === 320) {
+          const total = page.locator('[data-print-composition] [data-row-total]');
+          const visible = await total.evaluate(
+            (el) =>
+              new Promise((resolve) => {
+                const observer = new IntersectionObserver(([entry]) => {
+                  observer.disconnect();
+                  resolve(entry.intersectionRatio);
+                });
+                observer.observe(el);
+              }),
+          );
+          console.log('visible total after download', visible);
+          assert.ok(visible > 0.99, 'total clear of saved ZIP hint');
+        }
         await tap(btn(/^cancel$/i));
         await tap(page.getByRole('radio', { name: /^horizontal$/i }));
         await capture('horizontal');
@@ -665,6 +787,7 @@ export async function inspectAdmin({
           const frame = pan.getBoundingClientRect();
           const rect = selected.getBoundingClientRect();
           return (
+            frame.bottom <= innerHeight + 1 &&
             rect.left < frame.right &&
             rect.right > frame.left &&
             rect.top < frame.bottom &&
@@ -712,6 +835,20 @@ export async function inspectAdmin({
         }
         await tap(btn(/2 · materials/i));
         await capture('materials');
+        const issue = await page
+          .locator('#run-step-2')
+          .getByRole('button', { name: /^issue/i })
+          .first()
+          .boundingBox({ timeout: 2600 });
+        assert.ok(
+          issue && issue.x >= 0 && issue.x + issue.width <= page.viewportSize().width,
+          'issue reachable without scrolling sideways',
+        );
+        const step = await page.locator('#run-step-2').boundingBox();
+        assert.ok(
+          step && step.y >= 56 && step.y < page.viewportSize().height - 32,
+          'materials step visible ' + JSON.stringify(step),
+        );
         break;
     }
   };

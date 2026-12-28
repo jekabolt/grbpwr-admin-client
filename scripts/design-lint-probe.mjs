@@ -34,10 +34,23 @@ tester.run('design/no-double-header-gap', design.rules['no-double-header-gap'], 
 tester.run('design/no-raw-control', design.rules['no-raw-control'], {
   valid: [
     { filename, code: "const view = <Button type='button'>save</Button>;" },
+    { filename, code: "const view = <><Button>edit</Button><Close/></>;" },
+    { filename, code: "const view = <span>label<Close size='sm'/></span>;" },
+    { filename, code: "const view = <Button><Close asChild aria-hidden='true'/></Button>;" },
     { filename, code: "const close = <Close aria-label='remove row' />;" },
     { filename, code: "const picker = <input type='file' hidden />;" },
   ],
   invalid: [
+    {
+      filename,
+      code: "const view = <Button>{ok && <Close asChild/>}</Button>;",
+      errors: [{ message: 'Place Close beside the button so both actions can receive focus.' }],
+    },
+    {
+      filename,
+      code: "const view = <div><Button>edit</Button><Close size='sm'/></div>;",
+      errors: [{ message: 'Use default Close next to Button to keep the hit targets separate.' }],
+    },
     {
       filename,
       code: "const view = <><button>save</button><input type='checkbox' /><input type='checkbox' role='switch' /><select /><textarea /></>;",
@@ -127,6 +140,16 @@ tester.run('design/no-focus-ring', design.rules['no-focus-ring'], {
       filename,
       code: "const view = <button className={cn('focus-visible:outline-2', 'has-[:focus-visible]:outline', 'focus:ring-1')} />;",
       errors: 3,
+    },
+    {
+      filename,
+      code: "const field = 'max-w-full focus-visible:[outline:2px_solid_var(--color-highlightColor)]!'; const view = <><select className={field}/><input className={field + ' w-20'}/></>;",
+      errors: 1,
+    },
+    {
+      filename,
+      code: "const view = <a className='focus:[outline-offset:-2px] focus-within:[box-shadow:0_0_2px_black]' />;",
+      errors: 2,
     },
   ],
 });

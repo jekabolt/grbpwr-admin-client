@@ -1,5 +1,5 @@
-import { Button, ChevronDownIcon, GenericPopover } from 'ui';
-import { useCallback, useState, useRef, type ReactNode } from 'react';
+import { Button, ChevronDownIcon, Close, GenericPopover } from 'ui';
+import { useCallback, useState, useRef, type ReactNode, type PointerEvent, type Ref } from 'react';
 
 export const touchPanel =
   ' [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11 [@media(pointer:coarse)]:[&_input:not([type=checkbox])]:min-h-11 [@media(pointer:coarse)]:[&_select]:min-h-11';
@@ -8,29 +8,37 @@ export const canvasToolPanelClass =
   'cad-bottom-panel cad-tool-form mb-[var(--cad-dock,3rem)] flex min-h-0 max-h-[min(50%,19rem)] shrink-0 flex-col overflow-y-auto overscroll-contain border-t border-borderColor bg-bgColor [&>form]:mx-auto [&>form]:w-full [&>form]:max-w-[48rem]';
 export const canvasPanelFooterClass =
   'cad-panel-actions flex shrink-0 flex-wrap gap-2 border-t border-hairline px-2 py-1.5 md:px-3';
-export const canvasPanelHeaderClass =
-  'cad-panel-header relative flex shrink-0 cursor-row-resize touch-none select-none flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-hairline pb-1 [&>div.flex]:flex-wrap';
+const canvasPanelHeaderClass =
+  'cad-panel-header relative flex shrink-0 cursor-row-resize touch-none select-none flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-hairline pb-1 [overflow-wrap:anywhere] [&>div.flex]:flex-wrap';
 export const canvasPanelBodyClass =
   'cad-panel-body min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2 md:px-3';
 
 export function CanvasBottomPanel({
   id,
   label,
+  header,
+  back,
+  closeLabel,
   resizeLabel,
   compactDetail = false,
   height,
   onHeight,
   onClose,
+  onEscape = onClose,
   className = '',
   children,
 }: {
   id: string;
   label: string;
+  header?: ReactNode;
+  back?: { label: string; onClick: () => void; ref?: Ref<HTMLButtonElement> };
+  closeLabel: string;
   resizeLabel: string;
   compactDetail?: boolean;
   height: number;
   onHeight: (height: number) => void;
   onClose: () => void;
+  onEscape?: () => void;
   className?: string;
   children: ReactNode;
 }) {
@@ -38,6 +46,8 @@ export function CanvasBottomPanel({
   const drag = useRef<{
     pointerId: number;
     y: number;
+    resetOnTap: boolean;
+    moved: boolean;
     height: number;
     parentHeight: number;
     initial: number;
@@ -51,6 +61,32 @@ export function CanvasBottomPanel({
     setResized(true);
     onHeight(Math.round(Math.min(max, Math.max(min, next))));
   };
+
+  function cancelResize(pointerId: number) {
+    const start = drag.current;
+    if (start?.pointerId !== pointerId) return;
+    drag.current = null;
+    setResized(start.resized);
+    onHeight(start.initial);
+  }
+
+  function resize(event: PointerEvent<HTMLDivElement>) {
+    const start = drag.current;
+    if (start?.pointerId !== event.pointerId) return;
+    const released = event.type === 'pointerup';
+    const dy = start.y - event.clientY;
+    if (released) drag.current = null;
+    if (!start.moved && Math.abs(dy) < 4) {
+      if (released && start.resetOnTap) {
+        setResized(false);
+        onHeight(defaultCanvasPanelHeight);
+      }
+      return;
+    }
+    // The final sample of a quick drag can arrive only on pointerup.
+    start.moved = true;
+    setHeight(start.height + (100 * dy) / start.parentHeight);
+  }
 
   return (
     <section
@@ -66,7 +102,14 @@ export function CanvasBottomPanel({
         // Keep the whole title draggable without putting a hit box above its controls.
         const target = event.target;
         const handle = grip.current;
-        if (!handle || !(target instanceof Element) || event.button !== 0 || drag.current) return;
+        if (
+          !handle ||
+          !(target instanceof Element) ||
+          event.button !== 0 ||
+          !event.isPrimary ||
+          drag.current
+        )
+          return;
         if (
           !handle.contains(target) &&
           (!target.closest('.cad-panel-header') ||
@@ -81,25 +124,26 @@ export function CanvasBottomPanel({
         drag.current = {
           pointerId: event.pointerId,
           y: event.clientY,
+          resetOnTap: handle.contains(target) && event.pointerType !== 'mouse',
+          moved: false,
           height: startHeight,
           initial: height,
           resized,
           parentHeight,
         };
         handle.setPointerCapture(event.pointerId);
+        handle.focus({ preventScroll: true });
         event.preventDefault();
       }}
       onKeyDown={(event) => {
-        if (event.key !== 'Escape') return;
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
         event.preventDefault();
         event.stopPropagation();
         if (drag.current) {
-          setResized(drag.current.resized);
-          onHeight(drag.current.initial);
-          drag.current = null;
+          cancelResize(drag.current.pointerId);
           return;
         }
-        onClose();
+        onEscape();
       }}
     >
       <div
@@ -114,25 +158,11 @@ export function CanvasBottomPanel({
         aria-valuetext={height + '% of the canvas area'}
         tabIndex={0}
         data-cad-resize='horizontal'
-        className='relative h-2 shrink-0'
-        onPointerMove={(event) => {
-          const start = drag.current;
-          if (start?.pointerId !== event.pointerId) return;
-          if (event.buttons === 0) {
-            drag.current = null;
-            return;
-          }
-          setHeight(start.height + (100 * (start.y - event.clientY)) / start.parentHeight);
-        }}
-        onPointerUp={() => {
-          drag.current = null;
-        }}
-        onPointerCancel={() => {
-          drag.current = null;
-        }}
-        onLostPointerCapture={() => {
-          drag.current = null;
-        }}
+        className='sticky top-0 z-10 h-2 shrink-0 bg-bgColor'
+        onPointerMove={resize}
+        onPointerUp={resize}
+        onPointerCancel={(event) => cancelResize(event.pointerId)}
+        onLostPointerCapture={(event) => cancelResize(event.pointerId)}
         onDoubleClick={() => {
           setResized(false);
           onHeight(defaultCanvasPanelHeight);
@@ -154,6 +184,29 @@ export function CanvasBottomPanel({
           setHeight(next);
         }}
       />
+      <header className={canvasPanelHeaderClass + (back ? ' gap-x-1!' : '')}>
+        {back && (
+          <Button
+            ref={back.ref}
+            type='button'
+            variant='surface'
+            size='xs'
+            aria-label={back.label}
+            title={back.label}
+            className='grid! size-[var(--panel-action)] shrink-0 place-items-center p-0!'
+            onClick={back.onClick}
+          >
+            <ChevronDownIcon className='size-4 rotate-90' aria-hidden />
+          </Button>
+        )}
+        {header ?? <h2 className='text-small font-semibold'>{label}</h2>}
+        <Close
+          type='button'
+          className='cad-panel-close'
+          aria-label={closeLabel}
+          onClick={onClose}
+        />
+      </header>
       {children}
     </section>
   );

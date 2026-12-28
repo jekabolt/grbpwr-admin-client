@@ -27,6 +27,7 @@ import {
   useTasks,
 } from '../hooks/useTasks';
 import { openBlockers, RELATION_LABEL, relationsOfKind } from '../utils/relations';
+import { excludedTaskIds } from '../utils/pick-state';
 import { taskPath } from '../utils/task-path';
 import { TaskCardBody } from './task-card';
 import { STATUS_LABEL } from '../utils/meta';
@@ -134,16 +135,22 @@ function TaskRow({
  */
 function TaskCombobox({
   placeholder,
-  exclude,
+  task,
+  subtasks,
   onPick,
 }: {
   placeholder: string;
-  exclude: Set<number>;
+  task: Task;
+  subtasks: Task[];
   onPick: (id: number) => void;
 }) {
   // The parent picker mounts only after the user opens “make subtask of”.
   const { data, isLoading, isError, refetch } = useTasks(ALL_TASKS);
   const tasks = data?.tasks ?? EMPTY_TASKS;
+  const exclude = useMemo(
+    () => excludedTaskIds('parent', task, tasks, subtasks),
+    [task, tasks, subtasks],
+  );
 
   const filter = useMemo(
     () =>
@@ -197,13 +204,6 @@ export function ParentPicker({ task, onDone }: { task: Task; onDone: () => void 
   const childQuery = useChildren(task.id);
   const children = childQuery.data?.tasks ?? EMPTY_TASKS;
 
-  // Нельзя предложить себя (петля) и собственных детей.
-  const exclude = useMemo(() => {
-    const s = new Set<number>([task.id]);
-    for (const c of children) s.add(c.id);
-    return s;
-  }, [task.id, children]);
-
   return (
     <div className='flex flex-col items-stretch gap-2 sm:flex-row sm:items-center'>
       {setParent.isPending ? (
@@ -215,7 +215,8 @@ export function ParentPicker({ task, onDone }: { task: Task; onDone: () => void 
       ) : (
         <TaskCombobox
           placeholder='make this a subtask of…'
-          exclude={exclude}
+          task={task}
+          subtasks={children}
           onPick={(id) =>
             setParent.mutate({ id: task.id, parentTaskId: id }, { onSuccess: () => onDone() })
           }
@@ -416,16 +417,14 @@ export function BlockerMark({ task, canWrite }: { task: Task; canWrite: boolean 
  */
 function TaskAddSlot({
   noun,
-  boardId,
-  exclude,
+  task,
+  subtasks = EMPTY_TASKS,
   onCreate,
   onPick,
 }: {
-  noun: string;
-  /** Доска карточки: без запроса поиск показывает её задачи. */
-  boardId: number;
-  /** Кого нельзя выбрать: сама карточка и те, с кем связь уже есть. */
-  exclude: Set<number>;
+  noun: 'subtask' | 'blocker';
+  task: Task;
+  subtasks?: Task[];
   onCreate?: (title: string) => Promise<void>;
   onPick: (task: Task) => Promise<void>;
 }) {
@@ -439,6 +438,11 @@ function TaskAddSlot({
   // Вся доска читается только в режиме поиска — тот же замок, что у TaskCombobox.
   const { data, isLoading, isError, refetch } = useTasks(ALL_TASKS, open && searching);
 
+  const { boardId } = task;
+  const exclude = useMemo(
+    () => excludedTaskIds(noun, task, data?.tasks ?? EMPTY_TASKS, subtasks),
+    [noun, task, data, subtasks],
+  );
   const q = draft.trim().toLowerCase();
   const matches = useMemo(() => {
     if (!searching) return [];
@@ -696,14 +700,6 @@ export function TaskRelations({
   const done = children.filter((c) => c.status === 'TASK_STATUS_DONE').length;
   const openCount = openBlockers(blockedBy).length;
 
-  // Себя, своих детей и родителя в сабтаски не предложить (петля); уже стоящих блокеров — тоже.
-  const subtaskExclude = new Set<number>([
-    task.id,
-    task.parentTaskId,
-    ...children.map((c) => c.id),
-  ]);
-  const blockerExclude = new Set<number>([task.id, ...blockedBy.map((r) => r.taskId)]);
-
   return (
     <>
       {(canWrite ||
@@ -765,8 +761,8 @@ export function TaskRelations({
               {canWrite && !childQuery.isLoading && !childQuery.isError && (
                 <TaskAddSlot
                   noun='subtask'
-                  boardId={task.boardId}
-                  exclude={subtaskExclude}
+                  task={task}
+                  subtasks={children}
                   onCreate={onCreate}
                   onPick={pickSubtask}
                 />
@@ -802,14 +798,7 @@ export function TaskRelations({
                   }
                 />
               ))}
-              {canWrite && (
-                <TaskAddSlot
-                  noun='blocker'
-                  boardId={task.boardId}
-                  exclude={blockerExclude}
-                  onPick={pickBlocker}
-                />
-              )}
+              {canWrite && <TaskAddSlot noun='blocker' task={task} onPick={pickBlocker} />}
             </div>
           )}
         </Section>

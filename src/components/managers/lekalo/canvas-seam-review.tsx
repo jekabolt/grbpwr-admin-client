@@ -443,7 +443,11 @@ export function CanvasSeamLayer({
 
 function SeamMatch({ review, compact = false }: { review: SeamReview; compact?: boolean }) {
   if (review.skipped)
-    return <span className='whitespace-nowrap text-labelColor'>Skipped in fitting</span>;
+    return (
+      <span className='whitespace-nowrap text-labelColor' title='Skipped in fitting'>
+        {compact ? 'Skipped' : 'Skipped in fitting'}
+      </span>
+    );
   return (
     <span
       data-seam-match={review.matches ? 'matched' : 'unmatched'}
@@ -640,7 +644,10 @@ export function CanvasSeamActions({
       className='z-20 w-[calc(100%-1rem)] min-w-0 text-control'
     >
       {(measurements || allowancePress) && (
-        <div data-seam-details='' className='cad-bottom-panel mx-auto mb-1 max-h-[25vh] max-w-[38rem] overflow-y-auto overscroll-contain border border-borderColor bg-bgColor'>
+        <div
+          data-seam-details=''
+          className='cad-bottom-panel mx-auto mb-1 max-h-[25vh] max-w-[38rem] overflow-y-auto overscroll-contain border border-borderColor bg-bgColor'
+        >
           {measurements && <CanvasSeamLengths review={review} {...measurements} />}
           {allowancePress && <div className='border-t border-hairline p-2'>{allowancePress}</div>}
         </div>
@@ -740,7 +747,12 @@ export function CanvasSeamActions({
         }
         trailing={
           dismiss && (
-            <Close size='sm' title='Clear seam focus' aria-label='Clear focus' onClick={dismiss} />
+            <Close
+              className='ui-hit p-0'
+              title='Clear seam focus'
+              aria-label='Clear focus'
+              onClick={dismiss}
+            />
           )
         }
       >
@@ -775,7 +787,7 @@ function CanvasSeamLengths({
       className='grid grid-cols-3 gap-x-3 gap-y-1 border-t border-hairline bg-pageBg px-3 py-2'
     >
       {rows.map(({ name, length, side }) => (
-        <div key={side}>
+        <div key={side} className='flex min-w-0 flex-col justify-between'>
           <dt className='min-w-0 break-words text-labelColor'>
             {side} · {name}
           </dt>
@@ -784,7 +796,7 @@ function CanvasSeamLengths({
           </dd>
         </div>
       ))}
-      <div>
+      <div className='flex min-w-0 flex-col justify-between'>
         <dt className='text-labelColor'>Difference</dt>
         <dd className='m-0 font-semibold tabular-nums' data-canvas-seam-delta=''>
           {canvasLength(delta, unit, 2)}

@@ -33,8 +33,9 @@ type Gesture = {
   turnTap?: Point;
   hold?: { timer: number; x: number; y: number };
   stampTap?: { art: SVGGElement; x: number; y: number };
-  mode: 'box' | 'move' | 'resize' | 'rotate';
+  mode: 'box' | 'move' | 'resize' | 'rotate' | 'hold';
   start: Point;
+  lastMove?: BoardObject[];
   base: BoardObject[];
   ids: Set<string>;
   original: string[];
@@ -153,16 +154,24 @@ export function useObjectGestures(
     const roots = new Set(ids.filter((key) => e.altKey || !base.find((o) => o.id === key)?.locked));
     const members = resize ? roots : withChildren(base, roots);
     const movable = base.filter((o) => members.has(o.id));
-    select(!id && !resize && e.shiftKey ? selected : ids);
     const mode = rotate ? 'rotate' : resize ? 'resize' : id || movingFrame ? 'move' : 'box';
-    if (mode !== 'box' && (!writable || !movable.length)) return;
-    if (
-      !e.altKey &&
+    // Anchored lines move only by their handles. A hold on the line itself
+    // must still offer Delete, without dragging or detaching either endpoint.
+    const anchored =
+      !e.altKey && mode === 'move' && movable.length === 1 && (hit?.startAnchor || hit?.endAnchor);
+    const canHold =
+      e.pointerType === 'touch' &&
       mode === 'move' &&
-      movable.length === 1 &&
-      (hit?.startAnchor || hit?.endAnchor)
-    )
-      return;
+      !e.shiftKey &&
+      !e.altKey &&
+      (movingFrame || (hit && !hit.locked && selected.includes(hit.id))) &&
+      ids.length === selected.length &&
+      ids.every((key) => selected.includes(key));
+    // Keep the existing selection on a hold. The canvas derives a filtered
+    // array from picked IDs, so a newly passed array is never the visible one.
+    if (!canHold) select(!id && !resize && e.shiftKey ? selected : ids);
+    if (mode !== 'box' && (!writable || !movable.length)) return;
+    if (anchored && !canHold) return;
     const art =
       hit?.kind === 'stamp' && mode === 'move' && !e.shiftKey && !e.altKey
         ? object?.querySelector<SVGGElement>('[data-stamp-art]')
@@ -175,7 +184,7 @@ export function useObjectGestures(
           ? { x: e.clientX, y: e.clientY }
           : undefined,
       stampTap: art ? { art, x: e.clientX, y: e.clientY } : undefined,
-      mode,
+      mode: anchored ? 'hold' : mode,
       start: point,
       base,
       ids: new Set(movable.map((o) => o.id)),
@@ -197,31 +206,23 @@ export function useObjectGestures(
       corner: corner ?? 'se',
       uniform: false,
     };
-    // A hold only offers actions for the existing selection, never on a first tap.
-    if (
-      e.pointerType === 'touch' &&
-      mode === 'move' &&
-      !e.shiftKey &&
-      !e.altKey &&
-      (movingFrame || (hit && !hit.locked && selected.includes(hit.id))) &&
-      ids.length === selected.length &&
-      ids.every((key) => selected.includes(key))
-    ) {
+    if (canHold) {
       const drag = active.current;
       drag.hold = {
         x: e.clientX,
         y: e.clientY,
         timer: window.setTimeout(() => {
           if (active.current !== drag) return;
-          active.current = null;
-          setActionsFor(ids);
+          // A hold reveals actions but the same finger can still start moving.
+          drag.stampTap = undefined;
+          setActionsFor(selected);
         }, 500),
       };
     }
   }
   function update(point: Point, quarterTurn = false) {
     const g = active.current;
-    if (!g) return;
+    if (!g || g.mode === 'hold') return;
     const dx = point.x - g.start.x,
       dy = point.y - g.start.y;
     if (g.mode === 'box') {
@@ -332,6 +333,7 @@ export function useObjectGestures(
       if (Math.hypot(e.clientX - drag.hold.x, e.clientY - drag.hold.y) < 8) return;
       clearTimeout(drag.hold.timer);
       drag.hold = undefined;
+      setActionsFor(null);
     }
     if (drag.turnTap) {
       if (isTap(drag.turnTap, e)) return;
@@ -345,36 +347,50 @@ export function useObjectGestures(
     if (e.altKey && drag.mode === 'move' && drag.base === doc.current.current)
       drag.duplicate = true;
     const next = update(point);
+    if (drag.mode === 'move') drag.lastMove = next;
     if (next) doc.preview(resolveConnections(next, doc.current.current));
   }
   function cancelGesture() {
     const g = active.current;
     if (!g) return;
     clearTimeout(g.hold?.timer);
+    setActionsFor(null);
     doc.preview(doc.current.current);
     select(g.original);
     active.current = null;
     setBox(null);
+  }
+  function finish(g: Gesture, next?: BoardObject[]) {
+    clearTimeout(g.hold?.timer);
+    active.current = null;
+    setBox(null);
+    if (!next) return;
+    if (next === doc.current.current) doc.preview(next);
+    else doc.commit(assignSections(next, g.ids));
+  }
+  function lostCapture(e: PointerEvent<Element>) {
+    const g = active.current;
+    if (!g || g.pointer !== e.pointerId || e.target !== e.currentTarget) return;
+    // Capture can be lost before pointerup on a fast drop. WebKit reports
+    // (0, 0) here. Keep the last preview, never the lost-capture coordinates.
+    // An explicit pointercancel or pinch has already cleared the gesture.
+    if (g.lastMove) finish(g, g.lastMove);
+    else cancelGesture();
   }
   function end(e: PointerEvent<Element>, point: Point, cancel = false) {
     const g = active.current;
     if (g?.pointer !== e.pointerId) return;
     if (cancel) return cancelGesture();
     if (g.hold) {
-      clearTimeout(g.hold.timer);
       if (Math.hypot(e.clientX - g.hold.x, e.clientY - g.hold.y) < 8) point = g.start;
+      else setActionsFor(null);
     }
     if (g.stampTap && isTap(g.stampTap, e)) {
       reactToStamp(g.stampTap.art);
     } else if (g.mode !== 'box' || point.x !== g.start.x || point.y !== g.start.y) {
-      const next = update(point, !!g.turnTap && isTap(g.turnTap, e));
-      if (next) {
-        doc.preview(doc.current.current);
-        doc.commit(next === doc.current.current ? next : assignSections(next, g.ids));
-      }
+      return finish(g, update(point, !!g.turnTap && isTap(g.turnTap, e)));
     }
-    active.current = null;
-    setBox(null);
+    finish(g);
   }
   return {
     active,
@@ -382,6 +398,7 @@ export function useObjectGestures(
     begin,
     move,
     end,
+    lostCapture,
     cancelGesture,
     showActions:
       !!actionsFor &&

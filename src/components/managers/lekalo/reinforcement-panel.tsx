@@ -1,7 +1,11 @@
 import { useId, useState } from 'react';
 import { FinishOptionGrid } from './finish-option-grid';
 import { FinishCategoryTabs } from './finish-category-tabs';
-import { FinishNumberSetting, type FinishFieldValidation } from './finish-number-setting';
+import {
+  finishColourClass,
+  FinishNumberSetting,
+  type FinishFieldValidation,
+} from './finish-number-setting';
 import { FinishToolHint, FinishToolMenuAction, FinishToolPicker } from './finish-tool-picker';
 import { FinishMaterialField } from './catalog-picker';
 import type { FinishMaterial } from './finish-material';
@@ -278,6 +282,7 @@ export function ReinforcementFields({
           Tape colour
           <Input
             type='color'
+            className={finishColourClass}
             value={value.color}
             onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
               onChange({ ...value, color: event.target.value })
@@ -309,10 +314,10 @@ export function ReinforcementFields({
       {!compact && (
         <Text component='p' size='micro'>
           {mode === 'interfacing'
-            ? 'Click the piece or drag between two points on its edge.'
+            ? 'Pick a piece or drag along an edge.'
             : mode === 'tape'
-              ? 'Click an edge or drag along part of it.'
-              : 'Draw a channel inside a piece. Enter finishes it.'}
+              ? 'Tap an edge or drag a span.'
+              : 'Draw inside a piece, then select Finish line.'}
         </Text>
       )}
     </div>

@@ -4,6 +4,10 @@
   :is(
       .editor,
       [data-tech-card-dialog],
+      [data-cad-mannequin-view-toolbar],
+      [data-assembly-screen],
+      [data-seam-walk],
+      [data-seam-picker],
       [role='dialog']:has([data-tech-card-panel]),
       :global(.tech-card-popover)
     ) {
@@ -18,7 +22,11 @@
         [role='button'][aria-haspopup]
       ):not(
         :where(
-            .workbench *,
+            .workbench *:not([data-cad-mannequin-view-toolbar] *),
+            /* The callout row and destructive actions keep the shared touch target. */
+            [data-callout-toggle],
+            [data-callout-remove],
+            [data-card-remove],
             [role='checkbox'],
             [role='switch'],
             [role='grid'] *,
@@ -32,13 +40,18 @@
       --menu-row: calc(var(--spacing) * 8);
     }
 
+    /* The whole label is the target. Keep the checkbox itself square in menus. */
+    & label:global(.ui-menu-row) > [role='checkbox'] {
+      min-height: 0;
+    }
+
     & [data-section-collapsed],
     & :global(.ui-menu-row.md\:py-stack):not(.workbench *),
     & :global(.ui-menu-row.border-dashed.w-full) {
       padding-block: var(--spacing);
     }
 
-    & :global(.ui-menu-row.size-8):not(.workbench *) {
+    & :global(.ui-menu-row.size-8):not(.workbench *, [data-callout-remove], [data-card-remove]) {
       --menu-row: calc(var(--spacing) * 8);
       min-width: var(--menu-row);
     }

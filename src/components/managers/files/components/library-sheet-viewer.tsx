@@ -1,19 +1,27 @@
+import { SheetView } from 'components/managers/tasks/task-detail/file-view/sheet-view';
+import { useSheetEditor } from 'components/managers/tasks/task-detail/file-view/use-sheet-editor';
 import { SheetViewer } from 'components/managers/tasks/task-detail/file-view/task-file-viewer';
 import type { LibraryFile } from 'api/proto-http/admin';
-import { usePasteFiles } from 'components/managers/media/utils/usePasteFiles';
 import { useLibrarySheetSource } from '../hooks/useLibrarySheetSource';
 
-/** Library full view starts the shared editor as soon as the parsed sheet allows it. */
+// Keep a single content query and editor as the file moves between card and full view.
 export function LibrarySheetViewer({
   file,
   writable,
+  open,
   onClose,
 }: {
   file: LibraryFile;
   writable: boolean;
+  open: boolean;
   onClose: () => void;
 }) {
-  usePasteFiles({ claims: true, accepts: false, accept: 'any' }, () => {});
   const source = useLibrarySheetSource(file.id ?? 0, writable);
-  return <SheetViewer file={file} source={source} where='library-full' onClose={onClose} />;
+  const editor = useSheetEditor(file, source, onClose);
+  return (
+    <>
+      <SheetView file={file} where='library-preview' editor={editor} />
+      {open && <SheetViewer file={file} where='library-full' editor={editor} />}
+    </>
+  );
 }

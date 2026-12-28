@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { wsLocal, wsSession } from 'lib/workspace/storage';
 import { useDockBottom } from 'hooks/useDockBottom';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
@@ -28,6 +29,7 @@ import { cn } from 'lib/utility';
 import { TASKS_PAGE_LIMIT } from './api/tasksService';
 import { emptyFormValues, Task, TaskBoardEntry, TaskFormValues, TaskStatus } from './api/types';
 import { Board } from './components/board';
+import { BoardSearch, BOARD_SEARCH_MIN } from './components/board-search';
 import { BoardNameField } from './components/board-name-field';
 import { SortableBoardRow, SortableBoards } from './components/board-order';
 import { BoardSkeleton } from './components/board-skeleton';
@@ -56,6 +58,7 @@ import { TaskSearchField, TaskSearchResults, TaskSearchScope } from './component
 import { useSearchQuery } from './hooks/useSearchQuery';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import {
+  tasksKeys,
   useAddTaskBoard,
   useDeleteTaskBoard,
   useRenameTaskBoard,
@@ -183,6 +186,7 @@ export function Tasks() {
 
   // tskTabs v2 — the board is chosen from a left rail, persisted as before. Boards come from
   // ListTaskBoards; the stored value is migrated from the old enum to the id on first read.
+  const qc = useQueryClient();
   const boardsQuery = useTaskBoards(canView);
   const boards = useMemo(() => boardsQuery.data ?? [], [boardsQuery.data]);
   const [storedBoard, setStoredBoard] = useState(readStoredBoard);
@@ -363,8 +367,14 @@ export function Tasks() {
   const isError = tasksQuery.isError || boardsQuery.isError;
   const error = tasksQuery.error ?? boardsQuery.error;
   const refetch = () => (boardsQuery.isError ? boardsQuery.refetch() : tasksQuery.refetch());
-  const isLoading =
-    tasksQuery.isLoading || boardsQuery.isLoading || (!activeBoard && !boardsQuery.isError);
+  const noBoards = onBoard && boardsQuery.isSuccess && !boards.length;
+  const isLoading = boardsQuery.isPending || (boardReady && tasksQuery.isPending);
+  // refetch() reuses an in-flight initial request. Reset only the stalled
+  // query so Retry starts a fresh read and the previous signal is aborted.
+  const retryLoading = () => {
+    const queryKey = boardsQuery.isPending ? tasksKeys.boards() : tasksKeys.list(filter);
+    void qc.resetQueries({ queryKey, exact: true });
+  };
   const tasks = data?.tasks ?? [];
 
   // Per-board open-task counts for the rail — one all-boards, active-only read. Сужение
@@ -393,11 +403,11 @@ export function Tasks() {
     }
     return m;
   }, [countsData]);
+  const boardCount = (id: number) => (countsData ? counts.get(id) ?? 0 : undefined);
   const myCount = useMemo(
     () =>
-      (countsData?.tasks ?? []).filter(
-        (t) => !t.archivedAt && !!me && t.task.assignees.includes(me),
-      ).length,
+      countsData?.tasks.filter((t) => !t.archivedAt && !!me && t.task.assignees.includes(me))
+        .length,
     [countsData, me],
   );
   const projectCounts = useMemo(() => {
@@ -427,17 +437,20 @@ export function Tasks() {
     [projectCounts, projectCountsData, projectId, projectTopics],
   );
   // Phone: the board list is a sheet (it also carries the drag grips).
+  // A popover anchored on the chip row leaves only one result in phone landscape.
+  const shortScreen = useMediaQuery('(max-height: 480px)');
   const [boardSheetOpen, setBoardSheetOpen] = useState(false);
+  useEffect(() => setBoardSheetOpen(false), [phoneScreen, railShown]);
   const phoneBoardLabel = closedView
     ? railView === CALENDAR_VIEW
       ? `${CALENDAR_VIEW} · all boards`
       : CLOSED_VIEW
     : myWork
-      ? `${MY_WORK_LABEL} · ${myCount}`
+      ? `${MY_WORK_LABEL} · ${myCount ?? '…'}`
       : activeEntry
-        ? `${activeEntry.name} · ${counts.get(activeEntry.id) ?? 0}`
+        ? `${activeEntry.name} · ${boardCount(activeEntry.id) ?? '…'}`
         : 'board';
-  const pickPhoneBoard = (
+  const pickBoard = (
     value: number | typeof CLOSED_VIEW | typeof CALENDAR_VIEW | typeof ADD_BOARD | typeof MY_WORK,
   ) => {
     setBoardSheetOpen(false);
@@ -552,7 +565,9 @@ export function Tasks() {
 
   // The create modal; `null` = closed. Column seeds the new card's status.
   const [creating, setCreating] = useState<TaskStatus | null>(null);
-  const openNew = useCallback(() => setCreating('TASK_STATUS_TODO'), []);
+  const openNew = useCallback(() => {
+    if (boards.length) setCreating('TASK_STATUS_TODO');
+  }, [boards.length]);
 
   // Заводя карточку на суженной проектом доске, человек заводит её ПО ЭТОМУ ПРОЕКТУ:
   // преселект ссылки — то же самое, что преселект колонки, из которой нажали «+».
@@ -586,11 +601,11 @@ export function Tasks() {
   if (unknownBoard && !closedView) {
     return (
       <Section title='tasks'>
-        {boardsQuery.isLoading ? (
-          <SkeletonLine />
+        {boardsQuery.isPending ? (
+          <BoardSkeleton compact onRetry={retryLoading} />
         ) : boardsQuery.isError ? (
           <Button variant='secondary' size='sm' onClick={() => void boardsQuery.refetch()}>
-            Couldn’t load boards. Retry
+            couldn’t load boards. retry
           </Button>
         ) : (
           <div className='flex flex-wrap items-center gap-2'>
@@ -601,7 +616,7 @@ export function Tasks() {
               className='[@media(pointer:coarse)]:min-h-11'
               onClick={() => editParams((next) => next.delete('board'))}
             >
-              Back to tasks
+              back to tasks
             </Button>
           </div>
         )}
@@ -609,16 +624,40 @@ export function Tasks() {
     );
   }
 
+  const boardSearchProps = {
+    boards,
+    activeId: onBoard ? activeBoard : undefined,
+    boardCount,
+    onPick: pickBoard,
+  };
+  const boardFinder = !phoneScreen && boards.length >= BOARD_SEARCH_MIN && (
+    <PickerSheet
+      phone={shortScreen}
+      open={boardSheetOpen}
+      onOpenChange={setBoardSheetOpen}
+      title='boards'
+      trigger={
+        <Button
+          type='button'
+          variant={railShown ? 'default' : 'secondary'}
+          aria-label='search boards'
+          title='search boards'
+          className='ui-menu-row flex size-8 shrink-0 items-center justify-center p-0 [@media(pointer:coarse)]:size-[var(--menu-row,2.75rem)]'
+        >
+          <Glyph name='search' className='size-4' />
+        </Button>
+      }
+    >
+      <BoardSearch {...boardSearchProps} />
+    </PickerSheet>
+  );
+
   const editingHeader =
     !phoneScreen &&
     ((renamingBoard && onBoard && activeEntry && (renameInHead || !railShown)) ||
       (addingBoard && !railShown));
-  const taskCount = myWork
-    ? myCount
-    : onBoard && activeEntry
-      ? counts.get(activeBoard) ?? 0
-      : undefined;
-  const countLabel = taskCount !== undefined && countsData && (
+  const taskCount = myWork ? myCount : onBoard && activeEntry ? boardCount(activeBoard) : undefined;
+  const countLabel = taskCount !== undefined && (
     <span className='whitespace-nowrap tabular-nums'>
       {taskCount} {taskCount === 1 ? 'task' : 'tasks'}
     </span>
@@ -677,7 +716,8 @@ export function Tasks() {
               variant='main'
               size='sm'
               className='[@media(pointer:coarse)]:min-h-11'
-              onClick={() => setCreating('TASK_STATUS_TODO')}
+              disabled={!boards.length}
+              onClick={openNew}
             >
               + new task
             </Button>
@@ -697,10 +737,11 @@ export function Tasks() {
                 className={cn(RAIL_ROW, 'mb-stack', myWork && RAIL_ROW_ON)}
               />
             )}
-            <div className={cn(RAIL_ROW, 'mb-stack flex items-center justify-between pr-1')}>
-              <Text variant='label' component='span'>
+            <div className={cn(RAIL_ROW, 'mb-stack flex items-center gap-1 pr-1')}>
+              <Text variant='label' component='span' className='mr-auto'>
                 boards
               </Text>
+              {railShown && boardFinder}
               {writable && (
                 <Button
                   type='button'
@@ -757,7 +798,7 @@ export function Tasks() {
                   >
                     <SideRailItem
                       label={<span title={board.name}>{board.name}</span>}
-                      count={counts.get(board.id) ?? 0}
+                      count={boardCount(board.id)}
                       selected={onBoard && board.id === activeBoard}
                       onClick={() => setActiveBoard(board.id)}
                       className={cn(RAIL_ROW, onBoard && board.id === activeBoard && RAIL_ROW_ON)}
@@ -836,7 +877,7 @@ export function Tasks() {
               <div className='flex items-center gap-2'>
                 <PickerSheet
                   phone
-                  open={boardSheetOpen}
+                  open={phoneScreen && boardSheetOpen}
                   onOpenChange={setBoardSheetOpen}
                   title='boards'
                   action={
@@ -845,7 +886,7 @@ export function Tasks() {
                         type='button'
                         variant='default'
                         aria-label='new board'
-                        onClick={() => pickPhoneBoard(ADD_BOARD)}
+                        onClick={() => pickBoard(ADD_BOARD)}
                         className='ui-menu-row flex size-8 items-center justify-center text-labelColor [@media(pointer:coarse)]:size-[var(--menu-row,2.75rem)]'
                       >
                         <Glyph name='plus' className='size-4' />
@@ -865,69 +906,77 @@ export function Tasks() {
                     </Button>
                   }
                 >
-                  {!!me && (
-                    <OptionRow
-                      selected={myWork}
-                      onClick={() => pickPhoneBoard(MY_WORK)}
-                      className={cn('mb-stack border-b-0', myWork && SHEET_ROW_ON)}
-                    >
-                      <span className='min-w-0 truncate'>{MY_WORK_LABEL}</span>
-                      <Text
-                        size='micro'
-                        variant='label'
-                        component='span'
-                        className='ml-auto tabular-nums'
+                  <BoardSearch {...boardSearchProps}>
+                    {!!me && (
+                      <OptionRow
+                        selected={myWork}
+                        onClick={() => pickBoard(MY_WORK)}
+                        className={cn('mb-stack border-b-0', myWork && SHEET_ROW_ON)}
                       >
-                        {myCount}
-                      </Text>
-                    </OptionRow>
-                  )}
-                  <SortableBoards ids={boardIds} onReorder={reorderBoards.mutate}>
-                    {boards.map((board) => (
-                      <SortableBoardRow
-                        key={board.id}
-                        id={board.id}
-                        name={board.name}
-                        handle={writable && boards.length > 1}
-                        phone
-                      >
-                        <OptionRow
-                          selected={onBoard && board.id === activeBoard}
-                          onClick={() => pickPhoneBoard(board.id)}
-                          className={cn(
-                            writable && boards.length > 1 ? 'border-b-0 pl-1' : 'border-b-0',
-                            onBoard && board.id === activeBoard && SHEET_ROW_ON,
-                          )}
+                        <span className='min-w-0 truncate'>{MY_WORK_LABEL}</span>
+                        <Text
+                          size='micro'
+                          variant='label'
+                          component='span'
+                          className='ml-auto tabular-nums'
                         >
-                          <span className='min-w-0 truncate'>{board.name}</span>
-                          <Text
-                            size='micro'
-                            variant='label'
-                            component='span'
-                            className='ml-auto tabular-nums'
+                          {myCount}
+                        </Text>
+                      </OptionRow>
+                    )}
+                    <SortableBoards ids={boardIds} onReorder={reorderBoards.mutate}>
+                      {boards.map((board) => (
+                        <SortableBoardRow
+                          key={board.id}
+                          id={board.id}
+                          name={board.name}
+                          handle={writable && boards.length > 1}
+                          phone
+                        >
+                          <OptionRow
+                            selected={onBoard && board.id === activeBoard}
+                            onClick={() => pickBoard(board.id)}
+                            className={cn(
+                              writable && boards.length > 1 ? 'border-b-0 pl-1' : 'border-b-0',
+                              onBoard && board.id === activeBoard && SHEET_ROW_ON,
+                            )}
                           >
-                            {counts.get(board.id) ?? 0}
-                          </Text>
-                        </OptionRow>
-                      </SortableBoardRow>
-                    ))}
-                  </SortableBoards>
-                  <OptionRow
-                    selected={railView === CLOSED_VIEW}
-                    onClick={() => pickPhoneBoard(CLOSED_VIEW)}
-                    className={cn('mt-stack border-b-0', railView === CLOSED_VIEW && SHEET_ROW_ON)}
-                  >
-                    {CLOSED_VIEW}
-                  </OptionRow>
-                  <OptionRow
-                    selected={railView === CALENDAR_VIEW}
-                    onClick={() => pickPhoneBoard(CALENDAR_VIEW)}
-                    className={cn('border-b-0', railView === CALENDAR_VIEW && SHEET_ROW_ON)}
-                  >
-                    {CALENDAR_VIEW}
-                  </OptionRow>
+                            <span className='min-w-0 truncate'>{board.name}</span>
+                            {boards.length >= BOARD_SEARCH_MIN && (
+                              <span className='shrink-0 text-micro'>{board.ticker}</span>
+                            )}
+                            <Text
+                              size='micro'
+                              variant='label'
+                              component='span'
+                              className='ml-auto tabular-nums'
+                            >
+                              {boardCount(board.id)}
+                            </Text>
+                          </OptionRow>
+                        </SortableBoardRow>
+                      ))}
+                    </SortableBoards>
+                    <OptionRow
+                      selected={railView === CLOSED_VIEW}
+                      onClick={() => pickBoard(CLOSED_VIEW)}
+                      className={cn(
+                        'mt-stack border-b-0',
+                        railView === CLOSED_VIEW && SHEET_ROW_ON,
+                      )}
+                    >
+                      {CLOSED_VIEW}
+                    </OptionRow>
+                    <OptionRow
+                      selected={railView === CALENDAR_VIEW}
+                      onClick={() => pickBoard(CALENDAR_VIEW)}
+                      className={cn('border-b-0', railView === CALENDAR_VIEW && SHEET_ROW_ON)}
+                    >
+                      {CALENDAR_VIEW}
+                    </OptionRow>
+                  </BoardSearch>
                 </PickerSheet>
-                {writable && onBoard && (
+                {writable && onBoard && activeEntry && (
                   <Button
                     type='button'
                     variant='default'
@@ -961,7 +1010,8 @@ export function Tasks() {
           </Section>
 
           {/* Между sm и lg рельса нет: доски остаются строкой чипов из v1. */}
-          <div className='hidden sm:block lg:hidden'>
+          <div className='hidden min-w-0 items-center gap-1.5 sm:flex lg:hidden'>
+            {!railShown && boardFinder}
             <ChipRow scroll className='gap-1.5'>
               {!!me && (
                 <Chip selected={myWork} pressed={myWork} onClick={openMyWork} className={TAP}>
@@ -977,7 +1027,7 @@ export function Tasks() {
                   className={cn(TAP, 'max-w-full')}
                   title={board.name}
                 >
-                  <span className='truncate'>{board.name}</span> {counts.get(board.id) ?? 0}
+                  <span className='truncate'>{board.name}</span> {boardCount(board.id)}
                 </Chip>
               ))}
               {writable && !addingBoard && (
@@ -1063,8 +1113,27 @@ export function Tasks() {
             ) : (
               <TaskSearchResults hits={hits} query={search.query} onOpen={openHit} />
             )
-          ) : isLoading ? (
-            <BoardSkeleton />
+          ) : noBoards ? (
+            <div role='status' className='flex flex-wrap items-center gap-2'>
+              <Text size='micro' variant='label'>
+                No boards yet.
+              </Text>
+              <Button
+                type='button'
+                variant='secondary'
+                size='sm'
+                className={TAP}
+                disabled={boardsQuery.isFetching}
+                onClick={() => void boardsQuery.refetch()}
+              >
+                retry
+              </Button>
+            </div>
+          ) : isLoading && !isError ? (
+            <BoardSkeleton
+              key={boardsQuery.isPending ? 'boards' : activeBoard}
+              onRetry={retryLoading}
+            />
           ) : isError ? (
             <div className='flex items-center gap-3'>
               <Text size='micro' variant='error' tracking='label' component='span'>
@@ -1134,7 +1203,8 @@ export function Tasks() {
             variant='main'
             size='lg'
             className='min-h-11 w-full uppercase tracking-label'
-            onClick={() => setCreating('TASK_STATUS_TODO')}
+            disabled={!boards.length}
+            onClick={openNew}
           >
             + new task
           </Button>

@@ -298,6 +298,7 @@ function SampleCard({
           </Button>
         ) : (
           <Close
+            data-card-remove=''
             aria-label='delete sample'
             disabled={locked}
             onClick={(e: React.MouseEvent) => {

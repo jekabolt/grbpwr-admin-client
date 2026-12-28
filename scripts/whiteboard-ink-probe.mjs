@@ -137,6 +137,7 @@ export async function checkWhiteboardInk(page, snapshot = async () => {}) {
     await expect(art).toHaveAttribute('stroke-width', '4');
     await pick(...pts[11]);
     await check('tap ink in marker mode');
+    await expect(trash).toBeVisible();
     await snapshot('SELECTED');
     const before = await bounds();
     await act(props.getByRole('button', { name: 'Stroke width' }));
@@ -280,7 +281,8 @@ export async function checkWhiteboardInk(page, snapshot = async () => {}) {
     await box(356);
     await expect.poll(cornerY).toBeCloseTo(428, 0);
     await snapshot('THIN');
-    await page.keyboard.press('Delete');
+    await expect(trash).toBeVisible();
+    await act(trash);
     console.log('thin', engine, touch, 'remaining', await stroke.count());
     await expect(stroke).toHaveCount(1);
     await expect.poll(async () => (await geometry(0)).y).toBeCloseTo(540, 0);
@@ -375,16 +377,21 @@ export async function checkWhiteboardInk(page, snapshot = async () => {}) {
     await pick(w / 2, 290);
     const stamp = page.locator('[data-object][aria-label=stamp]');
     await expect(stamp).toHaveCount(1);
-    await expect(props).toHaveCount(touch ? 1 : 0);
+    await expect(props).toHaveCount(1);
     await page.keyboard.press('Escape');
     await act(stamp);
     await expect(page.locator('g[data-resize]')).toHaveCount(4);
-    await expect(props).toHaveCount(touch ? 1 : 0);
+    await expect(props).toHaveCount(1);
     const rotate = page.getByRole('button', { name: 'Rotate selection' });
     await expect(rotate).toHaveCount(0);
     await snapshot('STAMP');
-    if (touch) await expect(trash).toBeVisible();
-    else await expect(trash).toHaveCount(0);
+    await expect(trash).toBeVisible();
+    if (!touch) {
+      await act(trash);
+      await expect(stamp).toHaveCount(0);
+      await undo();
+      await expect(stamp).toHaveCount(1);
+    }
     if (cd) {
       const center = async () => {
         // Measure the stationary frame, not the mascot bouncing after a tap.
@@ -544,7 +551,7 @@ export async function checkWhiteboardInk(page, snapshot = async () => {}) {
     await field.press('Escape');
     await dimensions(270, 180);
     await snapshot('SHORTNOTE');
-    await page.keyboard.press('Delete');
+    await act(trash);
     await expect(note).toHaveCount(0);
     // On the fresh QA board, two notes 30 units apart must keep a gap even
     // when the lower-right corner is pulled almost to the opposite corner.

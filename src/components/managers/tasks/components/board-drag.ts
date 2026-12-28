@@ -48,28 +48,74 @@ export function dropPosition(
 }
 
 /**
- * The lane under the cursor; off every lane, the nearest one. A lane hidden on a narrow screen has
- * no box and never wins.
+ * Only visible lanes are eligible. Inside the board the nearest lane also covers its header and gaps.
  */
 export const cursorThenNearest: CollisionDetection = (args) => {
   const droppableContainers = args.droppableContainers.filter(
     (container) => (args.droppableRects.get(container.id)?.width ?? 0) > 0,
   );
+  const point = args.pointerCoordinates;
+  if (!point) return closestCenter({ ...args, droppableContainers });
+
+  // Off the scrollport, even a lane scrolled out of sight can win closestCenter.
+  const board = droppableContainers[0]?.node.current
+    ?.closest('.task-board')
+    ?.getBoundingClientRect();
+  if (
+    !board ||
+    point.x < board.left ||
+    point.x > board.right ||
+    point.y < board.top ||
+    point.y > board.bottom
+  )
+    return [];
+
   const within = pointerWithin({ ...args, droppableContainers });
-  return within.length > 0 ? within : closestCenter({ ...args, droppableContainers });
+  if (within.length) return within;
+  // Over a header or gutter, use the finger's x rather than the centre of a wide card.
+  return closestCenter({
+    ...args,
+    droppableContainers,
+    collisionRect: {
+      left: point.x,
+      top: point.y,
+      right: point.x,
+      bottom: point.y,
+      width: 0,
+      height: 0,
+    },
+  });
 };
 
-const KEY_STEP: Record<string, readonly [number, number]> = {
-  ArrowDown: [0, 72],
-  ArrowUp: [0, -72],
-  ArrowRight: [296, 0],
-  ArrowLeft: [-296, 0],
-};
-
-/** Arrows: a card's height down the lane, one lane across. */
-export const keyboardStep: KeyboardCoordinateGetter = (event, { currentCoordinates }) => {
-  const step = KEY_STEP[event.code];
-  if (!step) return undefined;
+// The gap and cards are in visual order. Aim just inside the far half of the
+// neighbour so a single keypress crosses its midpoint even with a tall cover.
+export const keyboardStep: KeyboardCoordinateGetter = (event, { currentCoordinates, context }) => {
+  const horizontal = event.code === 'ArrowLeft' || event.code === 'ArrowRight';
+  if (!horizontal && event.code !== 'ArrowUp' && event.code !== 'ArrowDown') return;
   event.preventDefault();
-  return { x: currentCoordinates.x + step[0], y: currentCoordinates.y + step[1] };
+  const { over, collisionRect, droppableContainers, droppableRects } = context;
+  if (!over || !collisionRect) return;
+  const direction = event.code === 'ArrowLeft' || event.code === 'ArrowUp' ? -1 : 1;
+  if (horizontal) {
+    const lanes = Array.from(droppableRects.values())
+      .filter((rect) => rect.width > 0)
+      .sort((a, b) => a.left - b.left);
+    const current = droppableRects.get(over.id);
+    if (!current) return;
+    const index = lanes.indexOf(current);
+    const target = lanes[index + direction];
+    if (index < 0 || !target) return;
+    return { x: target.left + (target.width - collisionRect.width) / 2, y: currentCoordinates.y };
+  }
+  const lane = droppableContainers.get(over.id)?.node.current;
+  if (!lane) return;
+  const entries = Array.from(
+    lane.querySelectorAll(':scope > [data-task-card], :scope > [data-drop-slot]'),
+  );
+  const gap = entries.findIndex((entry) => entry.hasAttribute('data-drop-slot'));
+  const next = entries[gap + direction];
+  if (gap < 0 || !next) return;
+  const box = next.getBoundingClientRect();
+  const y = box.top + box.height * (direction > 0 ? 0.75 : 0.25);
+  return { x: currentCoordinates.x, y: y - collisionRect.height / 2 };
 };

@@ -3,7 +3,7 @@ import { useTechCard } from 'components/managers/tech-cards/components/useTechCa
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { useMemo, useState } from 'react';
 import { useFieldArray, useFormContext, useFormState, useWatch } from 'react-hook-form';
-import { Button, Close, GroupLabel, Input, Select, Text } from 'ui';
+import { Button, Close, GroupLabel, Input, Pencil1Icon, Select, Text } from 'ui';
 import { DxfQuickViewModal } from 'components/managers/tech-card/patterns/dxf-quick-view-modal';
 import { PatternUploadButton } from 'components/managers/tech-card/patterns/pattern-upload-button';
 import { MAX_PATTERN_NAME, clampPatternName, formatBytes, isDxfUrl } from 'utils/pattern';
@@ -117,7 +117,7 @@ export function PatternsFields({ sampleSizeId }: { sampleSizeId?: number }) {
           no files
         </Text>
       ) : (
-        <ul className='grid gap-2'>
+        <ul className='@container grid min-w-0 grid-cols-1 gap-2'>
           {fields.map((f, index) => {
             // Structure/key from the snapshot, values live (see liveRows above).
             const row = { ...(f as Row), ...liveRows[index] };
@@ -128,9 +128,9 @@ export function PatternsFields({ sampleSizeId }: { sampleSizeId?: number }) {
             return (
               <li
                 key={f.id}
-                className='grid grid-cols-[minmax(0,1fr)_7rem_auto_auto] items-center gap-2 border-b border-hairline pb-2'
+                className='grid grid-cols-[minmax(0,1fr)_auto_auto] @sm:grid-cols-[minmax(0,1fr)_7rem_auto_auto] items-center gap-2 border-b border-hairline pb-2'
               >
-                <div className='min-w-0'>
+                <div className='col-span-full min-w-0 @sm:col-span-1'>
                   {editing?.index === index ? (
                     <Input
                       name={`fitting-pattern-rename-${index}`}
@@ -153,31 +153,23 @@ export function PatternsFields({ sampleSizeId }: { sampleSizeId?: number }) {
                     />
                   ) : (
                     <>
-                      {isDxfUrl(row.url) ? (
-                        <Button
-                          type='button'
-                          onClick={() => setViewingDxf(row)}
-                          className='block max-w-full truncate text-left underline hover:opacity-70'
-                          title={row.filename}
-                        >
-                          {label}
-                        </Button>
-                      ) : (
-                        <Button
-                          type='button'
-                          disabled={!row.url}
-                          onClick={() =>
-                            row.url &&
+                      <Button
+                        type='button'
+                        variant='underline'
+                        disabled={!row.url}
+                        onClick={() => {
+                          if (!row.url) return;
+                          if (isDxfUrl(row.url)) setViewingDxf(row);
+                          else
                             openMediaInNewTab(row.url).catch((e) =>
                               notifyFailure('PATTERN', 'not opened', e),
-                            )
-                          }
-                          className='block max-w-full truncate text-left text-textBaseSize underline hover:opacity-70'
-                          title={row.filename}
-                        >
-                          {label}
-                        </Button>
-                      )}
+                            );
+                        }}
+                        className='block min-h-8 max-w-full truncate text-left hover:opacity-70'
+                        title={row.filename}
+                      >
+                        {label}
+                      </Button>
                       {sub && (
                         <span className='block truncate text-nano text-labelColor'>{sub}</span>
                       )}
@@ -186,6 +178,7 @@ export function PatternsFields({ sampleSizeId }: { sampleSizeId?: number }) {
                 </div>
                 <Select
                   name={`patterns.${index}.sizeId`}
+                  aria-label='pattern size'
                   items={sizeOptions}
                   fullWidth
                   value={String(row.sizeId ?? 0)}
@@ -196,14 +189,19 @@ export function PatternsFields({ sampleSizeId }: { sampleSizeId?: number }) {
                 <Button
                   type='button'
                   variant='secondary'
+                  className='flex size-8 items-center justify-center p-0'
                   aria-label='rename pattern'
                   title='rename'
                   disabled={isSubmitting}
                   onClick={() => setEditing({ index, value: row.name ?? '' })}
                 >
-                  ✎
+                  <Pencil1Icon aria-hidden className='size-4' />
                 </Button>
-                <Close size='sm' aria-label='remove pattern' onClick={() => remove(index)} />
+                <Close
+                  disabled={isSubmitting}
+                  aria-label='remove pattern'
+                  onClick={() => remove(index)}
+                />
               </li>
             );
           })}

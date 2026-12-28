@@ -1,5 +1,6 @@
 import { Button, InfoCircledIcon } from 'ui';
 import type { ReactNode } from 'react';
+import { useCadKeyboardHints } from './use-cad-keyboard-hints';
 
 type ToolOption<T extends string> = { value: T; label: string; keycap: string; icon: ReactNode };
 
@@ -30,6 +31,7 @@ export function ToolHelp({
   onToggle: () => void;
   shortcut?: string;
 }) {
+  const keyboardHints = useCadKeyboardHints();
   return (
     <div className='ml-auto flex shrink-0 items-center gap-1'>
       <Button
@@ -43,7 +45,7 @@ export function ToolHelp({
       >
         <InfoCircledIcon width={15} height={15} aria-hidden />
       </Button>
-      {shortcut && <ToolShortcut>{shortcut}</ToolShortcut>}
+      {keyboardHints && shortcut && <ToolShortcut>{shortcut}</ToolShortcut>}
     </div>
   );
 }
@@ -61,6 +63,7 @@ export function FinishToolPicker<T extends string>({
   onChange: (value: T) => void;
   columns?: 1 | 2;
 }) {
+  const keyboardHints = useCadKeyboardHints();
   return (
     <div
       role='group'
@@ -77,14 +80,17 @@ export function FinishToolPicker<T extends string>({
           aria-keyshortcuts={option.keycap}
           onClick={() => onChange(option.value)}
           className={
-            'grid min-h-8 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center bg-bgColor px-2 ' +
+            'grid min-h-8 w-full items-center bg-bgColor px-2 ' +
+            (keyboardHints
+              ? 'grid-cols-[auto_minmax(0,1fr)_auto] '
+              : 'grid-cols-[auto_minmax(0,1fr)] ') +
             'text-left text-control hover:bg-pageBg aria-pressed:bg-pageBg aria-pressed:text-highlightColor ' +
             (columns === 2 ? 'gap-1.5' : 'gap-2')
           }
         >
           {option.icon}
           <span>{option.label}</span>
-          <ToolShortcut compact={columns === 2}>{option.keycap}</ToolShortcut>
+          {keyboardHints && <ToolShortcut compact={columns === 2}>{option.keycap}</ToolShortcut>}
         </Button>
       ))}
     </div>

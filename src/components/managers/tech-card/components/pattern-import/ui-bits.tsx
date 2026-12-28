@@ -1,3 +1,4 @@
+import './import-wizard.css';
 // Small shared pieces of the wizard, all built on the admin's own primitives (Text, Input, the
 // Input field metric for native selects). Nothing here is new design: these are the metrics of
 // ui/components/input.tsx and the panel grammar of assembly-fullscreen.tsx, named once.
@@ -338,7 +339,7 @@ export function Panel({
           >
             {title}
           </Text>
-          {aside && <span className='ml-auto flex items-baseline gap-1.5'>{aside}</span>}
+          {aside && <span className='ml-auto flex min-w-0 items-baseline gap-1.5'>{aside}</span>}
         </div>
       )}
       <div className={cn('min-h-0 flex-1 overflow-y-auto p-2', bodyClassName)}>{children}</div>
@@ -353,7 +354,7 @@ export function SplitStage({
   side,
   sideWidth = 360,
   sideShare = 42,
-  stackOnNarrow = false,
+  stackOnNarrow = true,
 }: {
   canvas: React.ReactNode;
   side: React.ReactNode;
@@ -367,10 +368,11 @@ export function SplitStage({
     <div
       className={cn(
         'grid h-full min-h-0 gap-2 [&>*]:min-h-0 [&>*]:min-w-0',
-        stackOnNarrow &&
-          'max-md:grid-cols-1! max-md:grid-rows-[minmax(15rem,45%)_minmax(16rem,1fr)] max-md:overflow-auto',
+        stackOnNarrow && 'import-split',
       )}
-      style={{ gridTemplateColumns: `minmax(0,1fr) min(${sideWidth}px, ${sideShare}%)` }}
+      style={{
+        gridTemplateColumns: `var(--import-columns, minmax(0,1fr) min(${sideWidth}px, ${sideShare}%))`,
+      }}
     >
       {canvas}
       {side}

@@ -321,11 +321,11 @@ export function EdgeFinishLibrary({
   const [invalid, setInvalid] = useState(false);
   return (
     <ConfirmationModal
+      contentData={{ 'data-cad-dialog': '' }}
       open
       title='Edge finish'
-      lowercase
       sheet
-      confirmLabel={isBandFinish(value) ? 'Draft band' : 'Apply edge finish'}
+      confirmLabel={isBandFinish(value) ? 'Draft band' : 'Apply'}
       closeOnConfirm={false}
       confirmDisabled={invalid}
       onCancel={onClose}

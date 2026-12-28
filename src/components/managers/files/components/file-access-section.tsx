@@ -284,7 +284,7 @@ export function FileAccessSection({
                   return (
                     <Chip
                       key={person.id}
-                      className={`normal-case tracking-normal ${touchClass ?? ''}`}
+                      className={ACCESS_CHIP}
                       onRemove={
                         mayEdit && !busy && !uploader
                           ? () => setPeople(peopleIds.filter((other) => other !== id))
@@ -319,7 +319,7 @@ export function FileAccessSection({
                       key={person.id}
                       dashed
                       disabled={busy}
-                      className={`normal-case tracking-normal ${touchClass ?? ''}`}
+                      className={ACCESS_CHIP}
                       onClick={() => addPerson(person.id)}
                     >
                       + {who(person.username).label}
@@ -336,11 +336,11 @@ export function FileAccessSection({
             <AccessKey phone={phone}>link</AccessKey>
             <AccessValue phone={phone}>
               {shownUrl ? (
-                <div className='flex items-start gap-1 border border-borderColor py-1 pl-2'>
+                <div className='flex items-center gap-1 border border-borderColor pl-2'>
                   <Text
                     size='micro'
                     component='span'
-                    className='min-w-0 flex-1 select-all break-all py-0.5'
+                    className='min-w-0 flex-1 select-all break-all py-1'
                   >
                     {shownUrl}
                   </Text>
@@ -350,9 +350,7 @@ export function FileAccessSection({
                     aria-label='copy link'
                     title='copy link'
                     onClick={copyLink}
-                    className={`flex shrink-0 items-center justify-center text-labelColor hover:text-textColor ${
-                      phone ? 'size-11 -my-2' : 'size-6'
-                    }`}
+                    className={`${ACCESS_ICON} text-labelColor hover:text-textColor`}
                   >
                     <CopyIcon />
                   </Button>
@@ -394,7 +392,7 @@ export function FileAccessSection({
                     size='micro'
                     variant='label'
                     component='span'
-                    className='whitespace-nowrap tabular-nums'
+                    className='break-words tabular-nums'
                   >
                     · opened {opened} {plural(opened, 'time')}
                     {link?.lastAccessAt ? ` · ${formatWhenShort(link.lastAccessAt)}` : ''}
@@ -410,9 +408,7 @@ export function FileAccessSection({
                     rotate.reset();
                     setConfirmRotate(true);
                   }}
-                  className={`ml-auto flex shrink-0 items-center justify-center text-labelColor hover:text-textColor disabled:cursor-not-allowed disabled:text-borderColor ${
-                    phone ? 'size-11 -my-2' : 'size-6'
-                  }`}
+                  className={`${ACCESS_ICON} ml-auto text-labelColor hover:text-textColor disabled:cursor-not-allowed disabled:text-borderColor`}
                 >
                   <RotateCounterClockwiseIcon />
                 </Button>
@@ -498,6 +494,10 @@ export function FileAccessSection({
   );
 }
 
+export const ACCESS_CHIP =
+  'max-w-full whitespace-normal text-left normal-case tracking-normal [overflow-wrap:anywhere]';
+export const ACCESS_ICON =
+  'ui-menu-row flex size-8 shrink-0 items-center justify-center [@media(pointer:coarse)]:size-[var(--menu-row,2.75rem)]';
 /** One label column for the whole menu: the file card's rows above use the same width. */
 export const ACCESS_GRID =
   'grid grid-cols-[64px_minmax(0,1fr)] max-md:grid-cols-[72px_minmax(0,1fr)]';

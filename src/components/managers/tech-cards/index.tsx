@@ -4,6 +4,7 @@ import { useWorkspace } from 'lib/workspace/use-workspace';
 import { Suspense, lazy, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button, ViewSwitch, Text, Toolbar, ToolbarSpacer } from 'ui';
+import commands from './commands.module.css';
 import { AttentionBadge } from './components/attention-badge';
 import { FabricDirectionReport } from './components/fabric-direction-report';
 import { PipelineBoard } from './components/pipeline-board';
@@ -51,7 +52,7 @@ export function TechCards() {
   const openDirectionLines = openLines(gapCounts.data);
 
   return (
-    <div className='flex flex-col gap-gutter pb-16'>
+    <div className={`${commands.compact} flex flex-col gap-gutter pb-16`}>
       {/* 6.3 — title, view toggle, the attention counter and the page actions on one bar. */}
       <Toolbar
         layout='page'

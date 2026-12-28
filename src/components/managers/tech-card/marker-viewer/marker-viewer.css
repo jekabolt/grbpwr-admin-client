@@ -209,7 +209,7 @@
 }
 
 .marker-viewer-pan[data-zoomed='true'] svg {
-  min-width: 42.5rem;
+  min-width: 40rem;
   width: 200%;
   max-height: none;
 }
@@ -235,6 +235,26 @@
 
   .marker-viewer-piece-list {
     max-height: none;
+  }
+}
+
+@media (min-width: 40rem) and (max-width: 51.25rem) and (height < 30rem) {
+  .marker-viewer-workspace {
+    grid-template-columns: minmax(0, 1fr) 15rem;
+    gap: var(--spacing-stack);
+  }
+
+  .marker-viewer-piece-list {
+    max-height: 48svh;
+  }
+
+  .marker-viewer-piece-button {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-stack);
+    min-height: 2rem;
+    padding-block: 0.25rem;
   }
 }
 

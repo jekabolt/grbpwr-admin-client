@@ -1,3 +1,5 @@
+import { useCadKeyboardHints } from './use-cad-keyboard-hints';
+import { v4 as uuidv4 } from 'uuid';
 import { canvasPanelFooterClass } from './canvas-bottom-panel';
 import { ToolHelp } from './finish-tool-picker';
 import { useEffect, useRef, useState, type PointerEvent, type ChangeEvent, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
@@ -84,8 +86,8 @@ export function DartMenu({ mode, style, width, profile, onMode, onStyle, onWidth
   return (
     <div className='space-y-2' aria-label='Dart tools'>
       {([
-        ['edge', 'Dart', 'D', 'Click the opening on an edge, then the point inside the piece. Drag the second click sideways to set the width.'],
-        ['fish-eye', 'Fish-eye dart', 'Y', 'Click the top point and the bottom point inside the piece. Drag sideways from the second point to set the width.'],
+        ['edge', 'Dart', 'D', 'Pick an edge, then an inner point. Drag sideways for width.'],
+        ['fish-eye', 'Fish-eye dart', 'Y', 'Pick both tips inside the piece. Drag the second sideways for width.'],
       ] as const).map(([kind, label, key, instructions]) => (
         <div key={kind}>
           <div className='grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1'>
@@ -161,6 +163,7 @@ export function useDartTool(
   findSnap: FindDartSnap,
 ) {
   const [mode, setMode] = useState<DartKind>();
+  const [noSnap, setNoSnap] = useState(false);
   const [last, setLast] = useState<DartKind>('edge');
   const [style, setStyle] = useState<DartStyle>('take-in');
   const [edgeWidth, setEdgeWidth] = useState(25);
@@ -240,7 +243,7 @@ export function useDartTool(
     setError('');
     setRotationNotice('');
     setRotationAim(undefined);
-    setRotation({ sourceId: source.id, operationId: 'dart-' + crypto.randomUUID(), amount: '100', length: '', fixed: 'before' });
+    setRotation({ sourceId: source.id, operationId: 'dart-' + uuidv4(), amount: '100', length: '', fixed: 'before' });
   }
   function clearRotationDraft() {
     if (rotation) {
@@ -271,7 +274,7 @@ export function useDartTool(
     })?.hit;
     if (hit?.piece.pieceId !== pieceId) return;
     const ring = hit.piece.contours[0].vertices.map(({ pointMm }) => pointMm);
-    const snap = !event.altKey && findSnap(event, pieceId, 'cut');
+    const snap = !event.altKey && !noSnap && findSnap(event, pieceId, 'cut');
     return { at: closestOnPolyline(snap ? snap.local : pointOnAddPointSpan(hit), ring, true).q,
       snapLabel: snap ? snap.label : undefined };
   }
@@ -293,6 +296,7 @@ export function useDartTool(
   function begin(next?: DartKind) {
     cancelDrag();
     setMode(next);
+    if (!next) setNoSnap(false);
     if (next) setLast(next);
     setStart(undefined);
     setHover(undefined);
@@ -350,7 +354,7 @@ export function useDartTool(
     return true;
   }
   function create(piece: Piece, start: Start, end: ShirtPoint, width: number): ShirtDart {
-    const id = 'dart-' + crypto.randomUUID();
+    const id = 'dart-' + uuidv4();
     if (start.edge) return { id, pieceId: piece.pieceId, kind: 'edge', widthMm: width,
       style, ...start.edge, tip: toPieceFraction(piece, end) };
     const bottom = { x: start.at.x, y: end.y };
@@ -432,7 +436,7 @@ export function useDartTool(
     const piece = hit.piece;
     const at = pointOnAddPointSpan(hit);
     const sewing = takeIn ? shirtStitchingContour(base, piece.pieceId) : undefined;
-    const snap = !event.altKey && findSnap(event, piece.pieceId, sewing ? 'stitch' : 'cut');
+    const snap = !event.altKey && !noSnap && findSnap(event, piece.pieceId, sewing ? 'stitch' : 'cut');
     const onEdge = snap ? snap.local : sewing ? projectOnRing(at, sewing).p : at;
     const native = piece.contours[0].vertices.map(({ pointMm }) => pointMm);
     const projected = closestOnPolyline(onEdge, native, true);
@@ -441,14 +445,14 @@ export function useDartTool(
       index: projected.seg,
       picked: projected.q,
       at: onEdge,
-      snapLabel: snap ? snap.label : event.altKey ? undefined : sewing ? 'Stitch line' : 'Cut edge',
+      snapLabel: snap ? snap.label : event.altKey || noSnap ? undefined : sewing ? 'Stitch line' : 'Cut edge',
     };
   }
 
   function placementPoint(
     event: PointerEvent<HTMLDivElement>, pieceId: string, raw: ShirtPoint, edit = drag.current?.edit,
   ): Pick<Start, 'at' | 'snapLabel'> {
-    if (event.altKey || edit?.handle === 'width' || edit?.handle === 'width-left') return { at: raw };
+    if (noSnap || event.altKey || edit?.handle === 'width' || edit?.handle === 'width-left') return { at: raw };
     const piece = base.pieces.find((piece) => piece.pieceId === pieceId);
     if (!piece) return { at: raw };
     if (edit?.dart.kind === 'edge' && edit.handle === 'mouth') {
@@ -492,7 +496,7 @@ export function useDartTool(
       } else {
         const target = rotationEdge(event, rotating.source.pieceId);
         if (target) updateRotation({ destination: target.at });
-        else setError('Click an edge or another dart on this piece.');
+        else setError('Pick an edge or dart on this piece.');
       }
       return true;
     }
@@ -516,13 +520,13 @@ export function useDartTool(
     setSelectedId(undefined);
     if (mode === 'edge') {
       const hit = locateEdge(event);
-      if (!hit) { setError('Click an edge where the dart opens.'); return true; }
+      if (!hit) { setError('Pick the dart opening edge.'); return true; }
       try {
         setStart({ pieceId: hit.piece.pieceId, at: hit.at, snapLabel: hit.snapLabel, edge: dartEdge(hit.piece, hit.index, hit.picked, style === 'take-in') });
       } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
     } else if (group && at && group.dataset.cadZeroConnectPiece) {
       setStart({ pieceId: group.dataset.cadZeroConnectPiece, ...placementPoint(event, group.dataset.cadZeroConnectPiece, at) });
-    } else setError('Click inside a pattern piece to place the top point.');
+    } else setError('Place the apex inside a piece.');
     return true;
   }
   function move(event: PointerEvent<HTMLDivElement>) {
@@ -678,7 +682,7 @@ export function useDartTool(
     const outline = visibleOutline(dart.pieceId);
     if (!foldDartOutline(outline, guide[0]!, [left[0]!, right[0]!], dart.foldToward ?? 'start')) {
       setErrorArea('fold');
-      setError('This opening cannot close cleanly. Move it away from the corner or reduce its width.');
+      setError('Move the dart away from the corner or reduce its width.');
       return;
     }
     setClosedId(dart.id);
@@ -752,7 +756,7 @@ export function useDartTool(
       {(error || rotationError) ? <p role='alert' className='text-error'>{error || rotationError}</p> :
         <p role='status' className='text-labelColor'>
           {rotationPreview ? `Opening ${fmt(rotationPreview.darts.find(({ dart }) => dart.id === rotationPreview.id)!.dart.widthMm)} mm · ${fmt(Math.abs(rotationPreview.result.angle) * 180 / Math.PI)}° transferred` :
-            rotating.destination === undefined ? 'Click an edge or another dart on this piece.' : 'Set the transfer and review the outline.'}
+            rotating.destination === undefined ? 'Pick an edge or dart on this piece.' : 'Set the transfer and review the outline.'}
         </p>}
     </div>
     <footer className={canvasPanelFooterClass}>
@@ -774,11 +778,11 @@ export function useDartTool(
     <div role={!sample && (error || rejected) ? 'alert' : 'status'}
       className='pointer-events-auto max-w-full border border-borderColor bg-bgColor px-2 py-1 text-micro'>
       {sample ? `${fmt(sample.dart.widthMm)} mm wide · ${fmt(sample.lengthMm)} mm long` :
-        error || placementHint || rejected?.reason || (start ? start.edge ? 'Click the point inside the piece. Drag sideways to set the width.'
-          : 'Click straight below the top point. Drag sideways to set the width.'
-          : mode === 'edge' ? 'Choose a dart to edit or click an edge to start one.' : 'Click the top point inside the piece.')}
+        error || placementHint || rejected?.reason || (start ? start.edge ? 'Pick a point inside. Drag sideways to set the width.'
+          : 'Pick a spot below the apex. Drag sideways to set the width.'
+          : mode === 'edge' ? 'Pick a dart to edit or an edge to start.' : 'Place the apex inside the piece.')}
     </div>;
-  return { mode, last, style, setStyle, profile, setProfile, edgeWidth, setEdgeWidth,
+  return { mode, last, noSnap, setNoSnap, style, setStyle, profile, setProfile, edgeWidth, setEdgeWidth,
     closedId: activeClosedId, rotationActive, begin, escape, clearRotationDraft, remove, pick, move, finish, overlay, controls, inspector,
     clearHover: () => { if (!drag.current) setHover(undefined); },
   };
@@ -918,6 +922,7 @@ function DartFields({
   onEqualize: () => void;
   rotateButton: React.Ref<HTMLButtonElement>;
 }) {
+  const keyboardHints = useCadKeyboardHints();
   const { dart } = selected;
   const fixedMouth = dart.kind === 'edge' && dart.fixedMouth;
   const canEditWidth = !closed && !fixedMouth;
@@ -981,7 +986,7 @@ function DartFields({
               className='h-full min-w-0 border-0! text-control tabular-nums' />
             {widthDirty ? <Button type='submit' size='xs' variant='main'
               className='grid! size-7 shrink-0 place-items-center p-0!' disabled={!widthChanged}
-              aria-label='Apply width' title='Apply width (Enter)'><CheckIcon width={14} height={14} /></Button>
+              aria-label='Apply width' title={keyboardHints ? 'Apply width (Enter)' : 'Apply width'}><CheckIcon width={14} height={14} /></Button>
               : <span aria-hidden='true' className='px-2 text-labelColor'>mm</span>}
           </div>
         </div> : <dl className='grid content-start gap-1 tabular-nums'>

@@ -1,6 +1,7 @@
 // F12 · IR page builder shared by the HPGL and SVG adapters: interns styles per page, numbers
 // paths/texts, keeps layer order, drops degenerate polylines. Coordinates arrive FINAL (mm, y-up).
 
+import { fileSha256Hex as sha256Hex } from '../../../features/sha256';
 import type {
   BoxMm,
   FileId,
@@ -133,11 +134,7 @@ export function bboxOf(pts: PtMm[]): BoxMm {
   return { minX, minY, maxX, maxY };
 }
 
-/** SHA-256 hex via WebCrypto — present in workers, browsers and node ≥ 19. */
-export async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
-  const d = await globalThis.crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, '0')).join('');
-}
+export { sha256Hex };
 
 export async function fileInfo(
   file: { id: FileId; name: string; bytes: ArrayBuffer },

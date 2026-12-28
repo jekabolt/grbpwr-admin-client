@@ -39,9 +39,10 @@ const { outputFiles } = await build({
     import {SewnLabelRow} from 'components/managers/tech-card/components/sewn-label-row';
     import {LabelFoldEditor} from 'components/managers/tech-card/components/label-fold-editor';
     function LabelPages(){
+      const [label,setLabel]=useState({fold:'half',stitchLinesMm:'8,14'});
       return <div data-label-pages style={{maxWidth:650,padding:12}}>
-        <LabelFoldEditor widthMm={35} heightMm={80} widthValue="35" heightValue="80" fold="half" stitchLinesMm="8,14"
-          composition pages={12} disabled={false} onChange={patch=>{window.labelPatch=patch}}/>
+        <LabelFoldEditor widthMm={35} heightMm={80} widthValue="35" heightValue="80" {...label}
+          composition pages={12} disabled={false} onChange={patch=>{window.labelPatch=patch;setLabel(old=>({...old,...patch}))}}/>
       </div>
     }
     import {PackagingShelf} from 'components/managers/tech-card/components/packaging-shelf';
@@ -416,7 +417,9 @@ const { outputFiles } = await build({
       const [ink,edit]=useState({id:'m',kind:'drawing',drawing:'marker',x:10,y:15,width:180,height:60,
         points:[{x:0,y:0},{x:1,y:1}]});
       const [selected,select]=useState(false);
-      const drawing=useDrawing([ink],'Editor',()=>{throw Error('tap added a stroke')},()=>select(true));
+      const drawing=useDrawing([ink], 'Editor', 1,
+        () => { throw Error('tap added a stroke') },
+        hit => select(hit.id === ink.id));
       return <div className="flex h-dvh flex-col items-center justify-center">
         <svg width="200" height="90"
           onPointerDown={e=>drawing.begin(e,{x:100,y:45},'marker')}
@@ -496,13 +499,23 @@ const { outputFiles } = await build({
     import {CadWorkbenchFittingToolbarV1 as FittingBar} from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-fitting-toolbar-v1';
     import {SheetForm,SheetRow,SheetInput,SheetFoot,SheetSubmit,SheetLink,AgreeRow} from 'components/auth/sheet';
     import {AddressField} from 'components/auth/address';
-    import {ConfirmationModal} from 'ui';
+    import {ConfirmationModal,TooltipProvider} from 'ui';
     import {ImportCsvModal} from 'components/managers/accounting/bank/components/import-csv-modal';
     import {BlockEditorDialog} from 'components/shared/block-editor-dialog';
     function DialogCase({mode}){
       const [open,setOpen]=useState(true);
       const [busy,setBusy]=useState(false);
       if(!open)return null;
+      if(mode==='file-preview')return <ConfirmationModal
+        open title={'LongFile'.repeat(60)+'.txt'} preview width="lg" fullScreen={innerWidth<768}
+        onOpenChange={setOpen} onConfirm={noop} hideActions
+        headerActions={<Button size="sm" aria-label="more">…</Button>}
+        footerActions={<>
+          <Button size="sm" variant="secondary" className="ui-menu-row">open</Button>
+          <Button size="sm" variant="main" className="ui-menu-row" asChild><a href="#file">download</a></Button>
+        </>}>
+        <div data-preview style={{height:'100%',overflow:'auto'}}><div style={{height:1600}}/></div>
+      </ConfirmationModal>;
       if(mode==='csv') return <ImportCsvModal onClose={()=>setOpen(false)}/>;
       if(mode==='block-draft')return <BlockEditorDialog editingUid="1" index={0} block={{type:'text',translations:[{body:'draft'}]}} typeLabel="text" isNew open onOpenChange={setOpen}>draft</BlockEditorDialog>;
       return <ConfirmationModal title={'X'.repeat(300)} footerHint={'Keep this reason visible. '.repeat(5)} open onOpenChange={setOpen}
@@ -530,12 +543,22 @@ const { outputFiles } = await build({
     }
     import {useFacingTool} from 'components/managers/lekalo/facing-tool';
     import {canvasToolPanelClass} from 'components/managers/lekalo/canvas-bottom-panel';
+    import {CanvasSeamActions} from 'components/managers/lekalo/canvas-seam-review';
+    function SeamActions(){
+      const review={seam:{name:'Right sleeve '.repeat(14)},lengths:[200,208],ease:8,matches:false,
+        sides:[[{pieceId:'SL_R'}],[{pieceId:'Right front upper armhole'}]]};
+      return <div style={{margin:10}}>
+        <CanvasSeamActions review={review} changeRatio={noop} edit={noop}
+          measurements={{fixture:{pieceDisplayNames:new Map()},unit:'cm'}}
+          walk={noop} trueCurves={noop} dismiss={()=>window.clearedSeam=true}/>
+      </div>
+    }
     function Facing(){
       const vertices=[[0,0],[200,0],[200,100],[0,100]].map(([x,y],i)=>({vertexId:String(i),pointMm:{x,y}}));
       const pieces=[{pieceId:'front',pieceLineKey:'1',contours:[{role:'cut-boundary',closed:true,vertices}]}];
       const fixture={pieces,tableProjection:{pieces},pieceFeatures:new Map(),unverifiedStitchContours:new Set(),seams:[]};
       const tool=useFacingTool({fixture,pieceLabels:new Map([['front','Front']]),onClose:noop,onFocusPiece:noop});
-      return <div className="@container" style={{height:530,maxWidth:'calc(100vw - 20px)'}}>
+      return <div data-lekalo-local-shirt="" className="@container" style={{height:530,maxWidth:'calc(100vw - 20px)'}}>
         {tool.active ? <div className={canvasToolPanelClass}>{tool.controls}</div>
           : <Button onClick={()=>tool.begin()}>Facing</Button>}
       </div>
@@ -594,7 +617,7 @@ const { outputFiles } = await build({
         data-zoom={camera.zoom} data-object={x} onClick={()=>setX(5000)} />;
     }
     function Photos({count}){
-      const ids=count===1?[1]:[1,2];
+      const ids=Array.from({ length: count }, (_, i) => i + 1);
       const form=useForm({defaultValues:{mediaIds:ids,callouts:[{mediaId:1,kind:'pin',number:1,note:'Keep'}]}});
       const [currentMediaId,setCurrentMediaId]=useState(1);
       const [hotNumber,setHotNumber]=useState(null);
@@ -622,7 +645,11 @@ const { outputFiles } = await build({
     import {Combobox} from 'ui';
     function ManyOptions(){
       return <div style={{width:240}}><Combobox name="names" size="sm" placeholder="select name"
-        filter={()=>[{key:'A',label:'Name',options:Array.from({length:16},(_,i)=>({value:String(i),label:'Name '+i}))}]}
+        filter={query=>[{
+          key:'A',label:'Name',
+          options:Array.from({length:16},(_,i)=>({value:String(i),label:'Name '+i}))
+            .filter(option=>option.label.toLowerCase().includes(query.toLowerCase()))
+        }]}
         onSelect={value=>window.pickedName=value}/></div>
     }
     function People(){
@@ -639,7 +666,10 @@ const { outputFiles } = await build({
       kind:'TASK_LINK_KIND_BLOCKED_BY',taskId:i+1,title:task(i+1).task.title,boardId:1,assignees:[],status:'TASK_STATUS_TODO'
     }))};
     qc.setQueryData(tasksKeys.list({parentTaskId:1003}),{tasks:Array.from({length:16},(_,i)=>task(101+i))});
-    qc.setQueryData(tasksKeys.list({}),{tasks:Array.from({length:16},(_,i)=>task(201+i))});
+    qc.setQueryData(tasksKeys.list({}),{tasks:[
+      ...Array.from({length:16},(_,i)=>task(201+i)),
+      {...task(217),relations:[{kind:'TASK_LINK_KIND_BLOCKED_BY',taskId:many.id}]},
+    ]});
     qc.setQueryData(accountsKeys.current(),{account:{username:'qa',isSuper:false}});
     qc.setQueryData(tasksKeys.comments(1001),[]);
     qc.setQueryData(tasksKeys.comments(1002),Array.from({length:35},(_,i)=>({
@@ -651,13 +681,15 @@ const { outputFiles } = await build({
       qc.setQueryData(tasksKeys.boards(),[{id:1,name:'development',legacyBoard:'TASK_BOARD_DEVELOPMENT'}]);
       qc.setQueryData(tasksKeys.list({techCardId:71}),{tasks:Array.from({length:25},(_,i)=>({
         ...task(i+1),status:'TASK_STATUS_IN_PROGRESS',archivedAt:i===24?'2026-01-01':'',
-        task:{...task(i+1).task,assignee:'Z'.repeat(90),priority:'TASK_PRIORITY_URGENT',dueDate:'2025-01-01'},
+        task:{...task(i+1).task,assignee:i===0?'':'Z'.repeat(90),
+          assignees:i===0?[]:i===1?['Z'.repeat(90)]:['Z'.repeat(90),...Array.from({length:11},(_,n)=>'team'+n)],
+          priority:'TASK_PRIORITY_URGENT',dueDate:'2025-01-01'},
       }))});
       root.render(<MemoryRouter key={access} initialEntries={['/tech-cards/71?tab=cost'+(deep?'&tasks=1':'')]}>
         <QueryClientProvider client={qc}><TaskPanelProbe/></QueryClientProvider>
       </MemoryRouter>);
     };
-    window.show=mode=>root.render(<MemoryRouter key={mode==='nested-rows'?'rows':'workspace'}><QueryClientProvider client={qc}>
+    window.show=mode=>root.render(<TooltipProvider><MemoryRouter key={mode==='nested-rows'?'rows':'workspace'}><QueryClientProvider client={qc}>
       {mode==='pack-edit'||mode==='pack-read'?<PackRows key={mode} editable={mode==='pack-edit'}/>:mode==='label-pages'?<LabelPages/>:mode==='labels-read'||mode==='labels-write'?<LabelRows key={mode} editable={mode==='labels-write'}/>:mode==='read-costs'?<ReadOnlyCosts/>:
        mode==='nested-rows'?<NestedRows/>:
        mode==='short-login'?<LoginBlock/>:
@@ -672,7 +704,7 @@ const { outputFiles } = await build({
           value={{current:'one',choices:[{id:'one',name:'Ш'.repeat(64)}]}}/>}
         workspaceViewAction={<Button variant="secondary" size="xs">Techpack</Button>}
         /></div>:typeof mode==='number'?<Photos key={mode} count={mode}/>:
-        ['csv','block-draft','busy-dialog'].includes(mode)?<DialogCase key={mode} mode={mode}/>:
+        ['csv','block-draft','busy-dialog','file-preview'].includes(mode)?<DialogCase key={mode} mode={mode}/>:
         mode==='voice-end'||mode==='voice-center'?<div data-voice-position={mode.slice(6)}><Dictation align={mode.slice(6)} key={mode}/></div>:
         mode==='layout'||mode==='layout-locked'?<fieldset data-layout-mode={mode} disabled={mode==='layout-locked'} style={{height:700,minWidth:0}}>
           <TechShell key={mode} editingLocked={mode==='layout-locked'} defaultOperationsMode='collapsed' desktop={<div>Pattern canvas</div>} mannequin={<div>Preview stage</div>} operationsPanel={<div>Steps</div>}/>
@@ -805,6 +837,7 @@ const { outputFiles } = await build({
           <DueField label="due" overdue canWrite value="2025-01-20T12:00:00Z" onChange={v=>window.clearedDate=v===undefined}/>
           <DatePicker boxed onChange={noop}/>
           <FilterDates onChange={noop}/>
+          <DatePicker value={new Date()} disabled onChange={noop}/>
         </div>:
         mode==='library-menu'?<ItemMenu bulk actions={{
           color:'', topics:[], assignedTopics:[{id:17,name:'Tag'.repeat(60)}],
@@ -854,6 +887,7 @@ const { outputFiles } = await build({
         mode==='blocked-collar'?<div style={{height:730}}>
           <CollarUnitPanel neckline={[{mm:200}]} linked={false} blocker='Stand (marks)' onClear={noop} onPreview={noop} onApply={noop} onClose={noop}/>
         </div>:
+        mode==='seam-actions'?<SeamActions/>:
         mode==='facing'?<Facing/>:
         mode==='grades'?<Grades/>:
         mode==='drawing'?<Drawing/>:
@@ -882,12 +916,14 @@ const { outputFiles } = await build({
             </SheetFoot>
           </SheetForm>
         </EntryPage></div>}
-    </QueryClientProvider></MemoryRouter>);
+    </QueryClientProvider></MemoryRouter></TooltipProvider>);
     window.show('view');
   `,
   },
   bundle: true,
   write: false,
+  // CSS modules imported by CAD controls produce a sibling stylesheet in memory.
+  outfile: 'workspace-controls.js',
   jsx: 'automatic',
   nodePaths: [resolve('src')],
   alias: { '@': resolve('src') },
@@ -923,7 +959,7 @@ for (const engine of [webkit, chromium]) {
         errors.push(err.message);
         console.error(err.message.slice(0, 200));
       });
-      p.setDefaultTimeout(5000);
+      p.setDefaultTimeout(15000);
       await p.route('**/*', (r) =>
         r.request().isNavigationRequest()
           ? r.fulfill({
@@ -939,9 +975,33 @@ for (const engine of [webkit, chromium]) {
       await p.addStyleTag({ path: 'src/components/managers/lekalo/canvas-seam-style.css' });
       for (const file of ['site', 'public-pages'])
         await p.addStyleTag({ path: 'src/components/public-site/' + file + '.css' });
-      await p.addScriptTag({ content: outputFiles[0].text });
+      for (const file of outputFiles.filter((file) => file.path.endsWith('.css')))
+        await p.addStyleTag({ content: file.text });
+      await p.addScriptTag({ content: outputFiles.find((file) => file.path.endsWith('.js')).text });
       const group = p.locator('[aria-label="Workspace view"]');
       await group.waitFor();
+      if (width === 1032) {
+        await p.evaluate(() => window.show(14));
+        await p.getByLabel('photo 14', { exact: true }).tap();
+        const active = p.getByLabel('remove photo 14', { exact: true });
+        await active.waitFor();
+        for (const w of [390, 320, 1032]) {
+          await p.setViewportSize({ width: w, height: 900 });
+          // Don't use scrollIntoView or a Playwright action to reveal the active tile.
+          await p.waitForFunction(() => {
+            const tile = document.querySelector('[aria-label="photo 14"]');
+            const bounds = tile.parentElement.parentElement.getBoundingClientRect();
+            const box = tile.getBoundingClientRect();
+            return box.left >= bounds.left - 1 && box.right <= bounds.right + 1;
+          });
+        }
+        await active.evaluate((node) => (node.parentElement.parentElement.scrollLeft = 0));
+        await p.waitForTimeout(100);
+        assert.equal(await active.evaluate((node) => node.parentElement.parentElement.scrollLeft), 0);
+        console.log('fitting strip', engine.name(), '14 photos, rotation and manual scroll');
+        await p.evaluate(() => window.show('view'));
+        await group.waitFor();
+      }
       const sizes = await group.locator(':scope > div > *').evaluateAll((nodes) =>
         nodes.map((e) => {
           const { height, width, x, right, y } = e.getBoundingClientRect(),
@@ -1078,6 +1138,25 @@ for (const engine of [webkit, chromium]) {
         assert.equal(await p.evaluate(()=>window.readPack().packaging.packedMediaId),2);
         await activate(undo);
         assert.deepEqual(await p.evaluate(()=>window.readPack().packaging.packedMediaIds),Array.from({length:18},(_,i)=>i+1));
+        for (const index of [18, 9]) {
+          const remove = button('remove photo ' + index);
+          await remove.scrollIntoViewIfNeeded();
+          await activate(remove);
+          await rail.evaluate(node => { node.scrollLeft = 0; });
+          await activate(undo);
+          // Read the bounds before interacting with the restored tile. A tap
+          // from Playwright would scroll it into view even on a broken build.
+          assert.ok(await rail.evaluate((node, at) => {
+            const b = node.getBoundingClientRect();
+            const r = node.children[at].getBoundingClientRect();
+            return r.left >= b.left - 1 && r.right <= b.right + 1;
+          }, index - 1), 'restored package photo ' + index + ' in view');
+          assert.deepEqual(await p.evaluate(()=>window.readPack().packaging.packedMediaIds),Array.from({length:18},(_,i)=>i+1));
+          await rail.evaluate(node => { node.scrollLeft = 0; });
+          await wide.fill('36');
+          assert.equal(await rail.evaluate(node => node.scrollLeft), 0);
+          await wide.fill('38');
+        }
         assert.equal(await p.evaluate(()=>!!window.packSubmitted),false);
         await p.evaluate(()=>window.show('pack-read'));
         await pack.locator('fieldset[disabled]').waitFor();
@@ -1179,8 +1258,10 @@ for (const engine of [webkit, chromium]) {
           assert.equal(await mark.evaluate((node,pos)=>document.elementFromPoint(pos.x,pos.y)===node,start),true);
           if(engine===chromium && hasTouch){
             const cdp=await p.context().newCDPSession(p);
-            for(const [type,touchPoints] of [['touchStart',[start]],['touchMove',[end]],['touchEnd',[]]])
-              await cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
+            await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[start]});
+            for(let step=1;step<=5;step++)
+              await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{...start,y:start.y+delta*step/5}]});
+            await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
             await cdp.detach();
           }else{
             await p.mouse.move(start.x,start.y);
@@ -1189,6 +1270,12 @@ for (const engine of [webkit, chromium]) {
             await p.mouse.up();
           }
         };
+        const setMarks=async value=>{
+          const input=pages.getByLabel('stitch at',{exact:true});
+          await input.fill(value);
+          await input.blur();
+        };
+        const marks=()=>pages.getByLabel('stitch at',{exact:true}).inputValue();
         const fold=canvas.locator('[data-label-grip="fold"]');
         assert.equal(await fold.evaluate(el=>getComputedStyle(el).touchAction),'none');
         await dragMark(fold,15,18);
@@ -1200,7 +1287,18 @@ for (const engine of [webkit, chromium]) {
         // Both strokes overlap here. Start close to the first, under the second hit box.
         await dragMark(stitches.last(),-10,-5);
         assert.equal(await p.evaluate(()=>window.labelPatch.stitchLinesMm?.endsWith('14')),true);
-        console.log(engine.name(),width,'label grip',changed);
+        await setMarks('12,14,30');
+        await dragMark(stitches.nth(1),-10,-5);
+        assert.ok((await marks()).endsWith(',14,30'),'custom loop stitches kept');
+        await setMarks('8,72');
+        await dragMark(stitches.first(),0,6);
+        const pair=(await marks()).split(',').map(Number);
+        assert.ok(pair[0]>8 && pair[0]+pair[1]===80,'paired loop still mirrors');
+        await activate(pages.getByRole('button',{name:'half',exact:true}));
+        await setMarks('8,14');
+        await dragMark(stitches.last(),-10,24);
+        assert.ok((await marks()).startsWith('14,'),'crossing preserves adjacent stitch');
+        console.log(engine.name(),width,'label grip',changed,await marks());
         console.log(engine.name(),width,'sewn labels OK');
       }
       {
@@ -1767,7 +1865,8 @@ for (const engine of [webkit, chromium]) {
 
       await p.evaluate(() => window.show('task-media'));
       const openMedia=p.getByText('Open attachment',{exact:true});
-      await activate(openMedia);
+      await openMedia.focus();
+      await p.keyboard.press('Enter');
       const mediaScreen=p.locator('[data-media-viewer]');
       const otherFiles=mediaScreen.getByRole('button',{name:'Show other attachments (19)'});
       await otherFiles.waitFor();
@@ -1776,10 +1875,14 @@ for (const engine of [webkit, chromium]) {
       const counter=mediaScreen.getByText('media 2 / 13',{exact:true}).filter({visible:true});
       await counter.waitFor();
       assert.ok(await counter.evaluate(n=>n.scrollWidth<=n.clientWidth));
+      await p.keyboard.press('ArrowRight');
+      await mediaScreen.getByText('media 3 / 13',{exact:true}).filter({visible:true}).waitFor();
       await p.keyboard.press('Escape');
       await mediaScreen.waitFor({state:'detached'});
+      await p.waitForFunction(()=>document.activeElement?.textContent==='Open attachment');
       assert.equal(await p.locator('[data-section-collapsed]').count(),1);
-      await activate(openMedia);
+      await p.keyboard.press('Enter');
+      await counter.waitFor();
       await activate(otherFiles);
       await mediaScreen.waitFor({state:'detached'});
       await p.waitForFunction(()=>document.activeElement?.textContent==='First drawing');
@@ -2504,7 +2607,7 @@ for (const engine of [webkit, chromium]) {
         await alt.waitFor({ state: 'hidden' });
         const opener = p.getByText('Open board menu');
         const main = p.getByRole('menu', { name: 'Board', exact: true });
-        const view = p.getByRole('menuitem', { name: 'View', exact: true });
+        const view = p.getByRole('menuitem', { name: /^view$/i });
         const child = p.getByRole('menu', { name: 'View', exact: true });
         await activate(opener);
         await main.waitFor();
@@ -2793,7 +2896,35 @@ for (const engine of [webkit, chromium]) {
       await p.evaluate(() => window.show('facing'));
       await activate(p.getByRole('button', { name: 'Facing', exact: true }));
       const facing = p.getByRole('form', { name: 'Facing from edge' });
-      await facing.getByRole('combobox', { name: 'Source edge' }).selectOption({ index: 1 });
+      const sourceEdge = facing.getByRole('combobox', { name: 'Source edge' });
+      await sourceEdge.selectOption({ index: 1 });
+      const fieldHeights = await facing.locator('select,input[type="number"]').evaluateAll((fields) =>
+        fields.map((el) => el.getBoundingClientRect().height));
+      const panelFieldHeight = width < 768 ? 36 : hasTouch ? 44 : 32;
+      assert.deepEqual(fieldHeights, Array(4).fill(panelFieldHeight), 'match number and select heights');
+      console.log(engine.name(), width, 'Facing', fieldHeights);
+      // A focused field changes its own border, without drawing a second box.
+      for (const field of [sourceEdge, facing.getByRole('spinbutton', { name: 'Width (mm)' })]) {
+        await field.focus();
+        await field.evaluate(async (el) => {
+          void getComputedStyle(el).borderTopColor;
+          await Promise.all(el.getAnimations().map((anim) => anim.finished));
+        });
+        const frame = await field.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return [el === document.activeElement, style.outlineStyle, style.boxShadow, style.borderTopColor === style.color];
+        });
+        assert.deepEqual(frame, [true, 'none', 'none', true], 'single focused field frame');
+      }
+      const edgeOptions = await sourceEdge.evaluate((el) => ({
+        labels: Array.from(el.options).slice(1).map((option) => option.text),
+        overflow: getComputedStyle(el).textOverflow,
+      }));
+      assert.equal(edgeOptions.overflow, 'ellipsis');
+      assert.equal(edgeOptions.labels.length, 4);
+      edgeOptions.labels.forEach((text, i) => {
+        assert.ok(text.startsWith('#' + (i + 1) + ' · ') && text.endsWith(' mm'), text);
+      });
       const samples = facing.locator('[data-facing-lengths]');
       await samples.waitFor();
       const spacing = await samples.evaluate((row) => {
@@ -2806,7 +2937,48 @@ for (const engine of [webkit, chromium]) {
       });
       assert.deepEqual(spacing, [[16, 16], [16, 16]], 'Facing comparison spacing');
       assert.ok(await facing.evaluate((form) => form.scrollWidth <= form.clientWidth));
+      if (width === 1032) {
+        await p.setViewportSize({ width: 667, height: 320 });
+        const footer = facing.locator('footer');
+        await footer.scrollIntoViewIfNeeded();
+        const actions = await footer.getByRole('button').evaluateAll((buttons) =>
+          buttons.map((el) => {
+            const box = el.getBoundingClientRect();
+            const top = box.y + box.height / 2;
+            return [box.height, el.contains(document.elementFromPoint(box.x + box.width / 2, top))];
+          }));
+        assert.deepEqual(actions, Array(5).fill([32, true]), 'landscape Facing actions');
+        await p.setViewportSize({ width, height: 900 });
+      }
       await activate(facing.getByRole('button', { name: 'Cancel' }));
+      await p.evaluate(() => window.show('seam-actions'));
+      const seamActions = p.getByRole('toolbar', { name: 'Selected seam actions' });
+      await seamActions.waitFor();
+      const seamLengths = p.locator('[aria-label="Selected seam lengths"]');
+      const valueTops = await seamLengths.locator('dd').evaluateAll((values) =>
+        values.map((value) => value.getBoundingClientRect().top));
+      assert.equal(valueTops.length, 3);
+      assert.ok(Math.max(...valueTops) - Math.min(...valueTops) < 1, 'Align lengths under wrapped labels');
+      assert.ok(await seamLengths.evaluate((row) => row.scrollWidth <= row.clientWidth));
+      await p.waitForFunction(() => {
+        const bar = document.querySelector('[aria-label="Selected seam actions"]');
+        return !!bar.querySelector('[data-true-selected-seam]') === (bar.parentElement.clientWidth >= 480);
+      });
+      const seamTargets = await seamActions.evaluate((bar) => {
+        const buttons = [...bar.querySelectorAll('button')];
+        const misses = buttons.filter((button) => {
+          const r = button.getBoundingClientRect();
+          return [r.left + 2, r.right - 2].some((x) =>
+            !button.contains(document.elementFromPoint(x, r.top + r.height / 2)));
+        });
+        const close = buttons.at(-1);
+        return [bar.scrollWidth - bar.clientWidth, misses.length, close.offsetWidth, close.offsetHeight];
+      });
+      console.log(engine.name(), width, 'seam targets', JSON.stringify(seamTargets));
+      assert.deepEqual(seamTargets.slice(0, 2), [0, 0]);
+      assert.ok(Math.min(...seamTargets.slice(2)) >= (hasTouch ? toolSize : 28));
+      await activate(seamActions.getByRole('button', { name: 'Clear focus' }));
+      assert.equal(await p.evaluate(() => window.clearedSeam), true);
       await p.evaluate(() => window.show('grades'));
       const fit = p.getByRole('button', { name: 'Fit piece' });
       await fit.waitFor();
@@ -2976,10 +3148,14 @@ for (const engine of [webkit, chromium]) {
           let misses=0;
           for(let x=0;x<rect.width;x++)for(let y=0;y<rect.height;y++)
             if(!n.contains(document.elementFromPoint(rect.x+x+.5,rect.y+y+.5)))misses++;
-          return [rect.width,rect.height,misses,photo.contains(document.elementFromPoint(a.x+a.width/2,a.y+a.height/2)),a.width,a.height,door?.offsetWidth,door?.offsetHeight];
+          return [rect.width,rect.height,misses,photo.contains(document.elementFromPoint(a.x+a.width/2,a.y+a.height/2)),a.width,a.height,door?.offsetWidth,door?.offsetHeight,n.parentElement.parentElement.clientWidth];
         });
         console.log('photo-controls',engine.name(),width,hits.join(','));
-        assert.deepEqual(hits,hasTouch?[menuSize,menuSize,0,true,72,96,72,96]:[32,32,0,true,64,80,64,80]);
+        assert.deepEqual(hits.slice(0,4), [menuSize,menuSize,0,true]);
+        // Four tiles, three 8px gaps and 2px padding at each end on narrow phones.
+        const tile = width < 376 ? (hits[8] - 28) / 4 : 72;
+        assert.ok(Math.abs(hits[4] - tile) < 0.5 && Math.abs(hits[5] - tile * 4 / 3) < 0.5);
+        assert.deepEqual(hits.slice(6,8), [Math.round(hits[4]), Math.round(hits[5])]);
       }
       if (hasTouch) {
         const boxes = await p
@@ -3000,7 +3176,7 @@ for (const engine of [webkit, chromium]) {
         await row.getByText('Adjusted', { exact: true }).waitFor();
         await activate(p.getByLabel('Select mark', { exact: true }));
         await activate(p.getByRole('option').filter({ hasText: 'Keep' }));
-        await activate(p.getByText('Move pin', { exact: true }));
+        await activate(p.getByRole('button', { name: /^move pin$/i }));
         await activate(p.locator('img[alt="fitting photo"]'));
         const marks = await p.evaluate(() => window.photoForm.getValues('callouts'));
         assert.equal(marks.length, 1);
@@ -3106,9 +3282,9 @@ for (const engine of [webkit, chromium]) {
         assert.equal(cleared[0].note, 'Keep');
         await activate(p.getByLabel('Select mark', { exact: true }));
         await activate(p.getByRole('option').filter({ hasText: 'No photo' }));
-        const place = p.getByRole('button', { name: 'Place pin', exact: true });
+        const place = p.getByRole('button', { name: 'place pin', exact: true });
         await activate(place);
-        await activate(p.getByRole('button', { name: 'Cancel move', exact: true }));
+        await activate(p.getByRole('button', { name: 'cancel move', exact: true }));
         assert.deepEqual(await saved(), cleared);
         await activate(place);
         await activate(p.locator('img[alt="fitting photo"]'));
@@ -3119,7 +3295,7 @@ for (const engine of [webkit, chromium]) {
         assert.equal(restored[0].note, 'Keep');
         assert.ok(Math.abs(Number(restored[0].posX) - 0.5) < 0.02);
         assert.ok(Math.abs(Number(restored[0].posY) - 0.5) < 0.02);
-        await p.getByRole('button', { name: 'Move pin', exact: true }).waitFor();
+        await p.getByRole('button', { name: 'move pin', exact: true }).waitFor();
         assert.ok(await p.evaluate(() => !window.pendingMark));
       }
       for (const align of ['end', 'center']) {
@@ -3172,6 +3348,17 @@ for (const engine of [webkit, chromium]) {
         await activate(review);
         const remove = p.getByRole('button', { name: /Deselect /i });
         assert.equal(await remove.count(), 69);
+        await remove.last().scrollIntoViewIfNeeded();
+        const searchBar = await p.getByLabel('search selected attachments').evaluate((field) => {
+          const bar = field.closest('.sticky');
+          let body = bar.parentElement;
+          while (body && getComputedStyle(body).overflowY !== 'auto') body = body.parentElement;
+          const frame = body.getBoundingClientRect();
+          const rect = bar.getBoundingClientRect();
+          return [Math.round(rect.top - frame.top), body.scrollTop > 0,
+            bar.contains(document.elementFromPoint(frame.x + frame.width / 2, frame.top + 2))];
+        });
+        assert.deepEqual(searchBar, [0, true, true], 'Rows must not peek above the sticky search');
         await activate(remove.last());
         assert.equal(await remove.count(), 68);
         const dialog = p.getByRole('dialog').last();
@@ -3330,6 +3517,13 @@ for (const engine of [webkit, chromium]) {
         assert.equal((await options.first().boundingBox()).height, menuSize);
         await search.press('ArrowUp');
         await checkActive(search, options.last());
+        await search.fill('no-matching-option');
+        assert.equal(await options.count(), 0);
+        await search.press('Escape');
+        await search.waitFor({ state: 'detached' });
+        assert.ok(await trigger.evaluate((node) => document.activeElement === node));
+        await trigger.press('Enter');
+        assert.equal(await search.inputValue(), '');
         await search.fill('Name');
         await checkActive(search, options.first());
         await search.press('Enter');
@@ -3411,6 +3605,7 @@ for (const engine of [webkit, chromium]) {
         assert.equal(await block.getByRole('option').count(), 8);
         await activate(block.getByText(/Show more.*8 of 16/i));
         assert.equal(await block.getByRole('option').count(), 16);
+        assert.equal(await block.getByRole('option').filter({ hasText: 'QA-217' }).count(), 0);
         const search = p.getByLabel('find blocker');
         await search.press('ArrowUp');
         await checkActive(search, block.getByRole('option').last());
@@ -3551,9 +3746,9 @@ for (const engine of [webkit, chromium]) {
           return { width, height, top: edge(1), bottom: edge(height - 2) };
         }),
       );
-      assert.equal(dateRects.length, 5, 'No interactive date on a read-only task');
+      assert.equal(dateRects.length, 8, 'No interactive date on a read-only task');
       assert.ok(
-        dateRects.every((r, i) => (i < 3 ? r.height >= checkSize : r.height === menuSize) && r.top && r.bottom),
+        dateRects.every((r, i) => (i === 4 || i === 5 ? r.height === menuSize : r.height >= checkSize) && r.top && r.bottom),
         JSON.stringify(dateRects),
       );
       assert.equal((await dates.locator('label').first().boundingBox()).height, hasTouch ? 44 : 32);
@@ -3561,7 +3756,31 @@ for (const engine of [webkit, chromium]) {
       await p.locator('.rdp-root').waitFor();
       await p.keyboard.press('Escape');
       await p.locator('.rdp-root').waitFor({ state: 'hidden' });
-      await activate(dates.getByLabel('clear date', { exact: true }));
+      const overdue = dates.getByRole('button', { name: /overdue ·/ });
+      const clearDates = dates.getByRole('button', { name: 'clear date', exact: true });
+      assert.equal(await clearDates.count(), 2);
+      assert.ok(await clearDates.last().isDisabled());
+      const clearDate = clearDates.first();
+      const deadline = await overdue.boundingBox();
+      const clearBox = await clearDate.boundingBox();
+      assert.ok(clearBox.width >= checkSize && clearBox.x >= deadline.x + deadline.width);
+      const nearEdge = deadline.x + deadline.width - 2;
+      const middle = deadline.y + deadline.height / 2;
+      if (hasTouch) await p.touchscreen.tap(nearEdge, middle);
+      else await p.mouse.click(nearEdge, middle);
+      await p.locator('.rdp-root').waitFor();
+      assert.equal(await p.evaluate(() => window.clearedDate), undefined);
+      await p.keyboard.press('Escape');
+      await p.locator('.rdp-root').waitFor({ state: 'hidden' });
+      // Radix restores focus asynchronously after the portal unmounts.
+      await p.waitForFunction((trigger) => document.activeElement === trigger, await overdue.elementHandle());
+      await p.keyboard.press(engine === webkit ? 'Alt+Tab' : 'Tab');
+      assert.ok(await clearDate.evaluate((el) => el === document.activeElement));
+      await p.keyboard.press('Enter');
+      assert.equal(await p.evaluate(() => window.clearedDate), true);
+      assert.ok(await overdue.evaluate((el) => el === document.activeElement));
+      await p.evaluate(() => { window.clearedDate = false; });
+      await activate(clearDate);
       assert.equal(await p.evaluate(() => window.clearedDate), true);
       assert.equal(await p.locator('.rdp-root').count(), 0);
       const normalViewport = p.viewportSize();
@@ -3825,6 +4044,48 @@ for (const engine of [webkit, chromium]) {
       await activate(cancel);
       await modal.waitFor({ state: 'hidden' });
 
+      // A file preview scrolls inside its own frame. Width editing must not cover the actions.
+      await p.setViewportSize({ width, height: width < 768 ? 320 : 720 });
+      await p.evaluate(() => window.show('file-preview'));
+      const preview = modal.locator('[data-preview]');
+      await preview.waitFor();
+      const checkPreview = async () => {
+        const report = await modal.evaluate((dialog) => {
+          const preview = dialog.querySelector('[data-preview]');
+          const actions = [...dialog.querySelectorAll('button,a')].filter((el) =>
+            /^(open|download)$/i.test(el.textContent.trim()),
+          );
+          return {
+            overflow: dialog.scrollWidth - dialog.clientWidth,
+            scroll: preview.parentElement.scrollHeight - preview.parentElement.clientHeight,
+            height: preview.clientHeight,
+            actions: actions.map((el) => {
+              const r = el.getBoundingClientRect();
+              return [r.width, r.height, el.contains(document.elementFromPoint(r.x + r.width/2, r.bottom-2))];
+            }),
+          };
+        });
+        assert.ok(report.height >= 100 && report.overflow <= 1 && report.scroll <= 1, JSON.stringify(report));
+        assert.equal(report.actions.length, 2);
+        for (const [,height,hit] of report.actions) {
+          assert.equal(height, menuSize);
+          assert.ok(hit, JSON.stringify(report));
+        }
+        if(width < 768)assert.ok(report.actions.every(([w]) => w > width * 0.4));
+      };
+      await checkPreview();
+      if(width >= 768){
+        await activate(modal.getByRole('button',{name:/^width$/i}));
+        const slider = modal.getByRole('slider');
+        await slider.press('Home');
+        await checkPreview();
+        await slider.press('End');
+        await checkPreview();
+      }
+      await activate(close);
+      await modal.waitFor({state:'hidden'});
+      await p.setViewportSize(normalViewport);
+
       await p.evaluate(() => window.show('busy-dialog'));
       const save = modal.getByRole('button', { name: /^save changes$/i });
       await save.waitFor();
@@ -3907,38 +4168,54 @@ for (const engine of [webkit, chromium]) {
         await p.setViewportSize({width,height:900});
       }
       // Tech cards have a 280px drawer even when the viewport is very wide.
-      await p.evaluate(() => window.techTasks('WRITE'));
-      const taskBadge = p.getByRole('button', { name: 'linked tasks', exact: true });
-      await taskBadge.waitFor();
-      assert.equal(await taskBadge.innerText().then(s => s.toLowerCase()), 'tasks · 24');
-      await activate(taskBadge);
-      const taskDrawer = p.getByRole('dialog', { name: 'tasks', exact: true });
-      await taskDrawer.waitFor();
-      const taskLinks = taskDrawer.locator('a[href*="/tasks/"]');
-      assert.equal(await taskLinks.count(), 24);
-      assert.equal(await p.locator('[data-search]').getAttribute('data-search'), '?tab=cost&tasks=1');
-      assert.ok(await taskLinks.evaluateAll(links => links.every(el =>
-        el.clientWidth >= 200 && el.scrollWidth <= el.clientWidth + 1 &&
-        el.offsetLeft === links[0].offsetLeft)));
-      await taskLinks.last().scrollIntoViewIfNeeded();
-      assert.ok(await taskDrawer.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-      await taskDrawer.getByRole('link', {name:'open board'}).waitFor();
-      const addLinked = taskDrawer.getByRole('button', { name: '+ task', exact:true });
-      await activate(addLinked);
-      await p.getByLabel('task title', {exact:true}).waitFor();
-      await p.keyboard.press('Escape');
-      await p.getByLabel('task title', {exact:true}).waitFor({state:'hidden'});
-      await p.keyboard.press('Escape');
-      await taskDrawer.waitFor({state:'hidden'});
-      await p.waitForFunction(() => document.activeElement?.ariaLabel === 'linked tasks');
-      assert.equal(await p.locator('[data-search]').getAttribute('data-search'), '?tab=cost');
-      await p.evaluate(() => window.techTasks('READ', true));
-      await taskDrawer.waitFor();
-      assert.equal(await addLinked.count(), 0);
-      assert.equal(await taskLinks.count(), 24);
-      await p.evaluate(() => window.techTasks('NONE', true));
-      await taskDrawer.waitFor({state:'hidden'});
-      assert.equal(await taskBadge.count(), 0);
+      {
+        await p.evaluate(() => window.techTasks('WRITE'));
+        const taskBadge = p.getByRole('button', { name: 'linked tasks', exact: true });
+        await taskBadge.waitFor();
+        assert.equal(await taskBadge.innerText().then(s => s.toLowerCase()), 'tasks · 24');
+        await activate(taskBadge);
+        const taskDrawer = p.getByRole('dialog', { name: 'tasks', exact: true });
+        await taskDrawer.waitFor();
+        const taskLinks = taskDrawer.locator('a[href*="/tasks/"]');
+        assert.equal(await taskLinks.count(), 24);
+        assert.equal(await p.locator('[data-search]').getAttribute('data-search'), '?tab=cost&tasks=1');
+        assert.ok(await taskLinks.evaluateAll(links => links.every(el =>
+          el.clientWidth >= 200 && el.scrollWidth <= el.clientWidth + 1 &&
+          el.offsetLeft === links[0].offsetLeft)));
+        await taskLinks.last().scrollIntoViewIfNeeded();
+        assert.ok(await taskDrawer.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+        await taskDrawer.getByRole('link', {name:'open board'}).waitFor();
+        const addLinked = taskDrawer.getByRole('button', { name: '+ task', exact:true });
+        const openBoard = taskDrawer.getByRole('link', {name:'open board'});
+        const actions = await Promise.all([openBoard,addLinked].map(el=>el.boundingBox()));
+        const taskByNumber = n => taskDrawer.locator('a[href$="/tasks/QA-'+n+'"]');
+        const count = await taskByNumber(3).getByText('+11',{exact:true}).count();
+        console.log(engine.name(),width,'extra assignees',count,'actions',JSON.stringify(actions));
+        assert.equal(count,1);
+        assert.ok(await taskByNumber(3).locator('[title*="team10"]').count());
+        assert.ok((await taskByNumber(2).innerText()).includes('@'+'Z'.repeat(90)));
+        assert.ok(!(await taskByNumber(2).innerText()).includes('+1'));
+        assert.ok((await taskByNumber(1).innerText()).includes('unassigned'));
+        const pageHeight = p.viewportSize().height;
+        assert.ok(actions.every(r=>r.y>=0 && r.y+r.height<=pageHeight && r.height===menuSize));
+        assert.ok(Math.abs(actions[0].y-actions[1].y)<1 && Math.abs(actions[0].width-actions[1].width)<1);
+        await activate(addLinked);
+        await p.getByLabel('task title', {exact:true}).waitFor();
+        await p.keyboard.press('Escape');
+        await p.getByLabel('task title', {exact:true}).waitFor({state:'hidden'});
+        await p.keyboard.press('Escape');
+        await taskDrawer.waitFor({state:'hidden'});
+        await p.waitForFunction(() => document.activeElement?.ariaLabel === 'linked tasks');
+        assert.equal(await p.locator('[data-search]').getAttribute('data-search'), '?tab=cost');
+        await p.evaluate(() => window.techTasks('READ', true));
+        await taskDrawer.waitFor();
+        assert.equal(await addLinked.count(), 0);
+        assert.ok((await openBoard.boundingBox()).width >= 250);
+        assert.equal(await taskLinks.count(), 24);
+        await p.evaluate(() => window.techTasks('NONE', true));
+        await taskDrawer.waitFor({state:'hidden'});
+        assert.equal(await taskBadge.count(), 0);
+      }
       if (width === 320) {
         await p.setViewportSize({width:320,height:190});
         await p.evaluate(() => window.show('short-login'));

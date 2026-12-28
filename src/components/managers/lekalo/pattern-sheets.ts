@@ -1,6 +1,6 @@
 import { distanceToPolyline, dist } from 'lib/grade-map/geom';
 import { PATIMPORT, type NotchFeature } from 'lib/pattern-import/types';
-import { sha256Hex } from 'lib/features/sha256';
+import { fileSha256Hex as sha256Hex } from 'lib/features/sha256';
 import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import { readManifestBytes } from 'lib/pattern-import/manifest';
 import { patternImportDxfPhaseECadTablePieceKeyV1 as featuresKey } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';

@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { wsLocal } from 'lib/workspace/storage';
 import { z } from 'zod';
 import { ringStrictlyInside } from 'components/managers/lekalo/vendor/lib/fusing-dxf/spline';
@@ -158,9 +159,7 @@ export function projectShirtSizeChest(
           pieceId,
           role: contour.role,
           points,
-          vertexIds: stations.map(
-            ({ vertexId }) => vertexId ?? pieceId + ':width:' + crypto.randomUUID(),
-          ),
+          vertexIds: stations.map(({ vertexId }) => vertexId ?? pieceId + ':width:' + uuidv4()),
           ...(contour.role === 'cut-boundary' && { features: mapped }),
         },
       ];

@@ -518,9 +518,32 @@ ck(
   (await page.locator('[data-skeleton-door="empty"]').count()) === 1,
   'the empty state carries the second door',
 );
+const headerDoor = page.locator('[data-skeleton-door="header"]');
+await headerDoor.focus();
+await page.keyboard.press('Enter');
+await page.waitForSelector('[data-skeleton-check="0"]');
+await closePanel();
+await page.waitForTimeout(100);
+ck(
+  await headerDoor.evaluate((el) => el === document.activeElement),
+  'Escape returns focus to header',
+);
 await openPanel('empty');
 const shownSteps = await page.locator('[data-skeleton-step]').count();
 ck(shownSteps === 6, 'the proposal shows 6 steps', `shown ${shownSteps}`);
+const tick = page.locator('[data-skeleton-check="0"]');
+const stepLabel = tick.locator('..');
+const area = await stepLabel.boundingBox();
+ck(
+  area?.width >= 44 && area.height >= 32,
+  'step number and checkbox have one target',
+  JSON.stringify(area),
+);
+const prevTick = await tick.getAttribute('aria-checked');
+await stepLabel.locator(':scope > span').last().click();
+ck((await tick.getAttribute('aria-checked')) !== prevTick, 'clicking the number toggles its step');
+await tick.click();
+ck((await tick.getAttribute('aria-checked')) === prevTick, 'clicking the box restores its step');
 await shot('a-panel');
 // fiddle: untick, switch press open, pick the second reading — still nothing written
 await page.click('[data-skeleton-press]');
@@ -543,6 +566,10 @@ await page.waitForFunction(
 await page.click('[data-skeleton-press]');
 await closePanel();
 await page.waitForTimeout(200);
+ck(
+  await page.evaluate(() => document.activeElement?.dataset.skeletonDoor === 'empty'),
+  'Escape returns focus to the empty state',
+);
 ck(JSON.stringify(await ops()) === before, 'operations unchanged after look + fiddle + close');
 ck((await requests()).length === 0, 'autosave never asked', JSON.stringify(await requests()));
 ck(!(await isDirty()), 'the form is not dirty');
@@ -1232,6 +1259,10 @@ const U_OWN = [
   }
   await page.click('[data-skeleton-apply-all]');
   await page.waitForSelector('[data-skeleton-applied]', { timeout: 5000 });
+  ck(
+    await page.locator('[data-skeleton-replace-loses]').isVisible(),
+    'replace still explains what the next press removes after a successful apply',
+  );
   // The applied machine step opens and gets the thread suggested too (strict undo: gone); open the
   // applied press step instead — the suggestion is revoked and the batch is as applied again.
   await closePanel();
@@ -1856,6 +1887,28 @@ if (!blazer) {
   await mount({ real: blazer });
   await page.click('[data-skeleton-door="header"]');
   await page.waitForSelector('[data-skeleton-step="0"]', { timeout: 20000 });
+  const desktop = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 568 });
+  const panel = page.locator('[data-skeleton-panel]');
+  const mobileCounts = panel.locator('[data-modal-body] [data-skeleton-to-decide]');
+  await mobileCounts.waitFor();
+  const headHeight =
+    (await panel.locator('[data-modal-body]').boundingBox()).y - (await panel.boundingBox()).y;
+  ck(
+    headHeight <= 58 && (await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)),
+    '320px: compact proposal header, counts beside options',
+    String(headHeight),
+  );
+  const optionsLines = await panel
+    .getByRole('button', { name: /^options$/i })
+    .evaluate((button) => {
+      const label = document.createRange();
+      label.selectNodeContents(button.firstChild);
+      return label.getClientRects().length;
+    });
+  ck(optionsLines === 1, '320px: OPTIONS stays on a single line', String(optionsLines));
+  await page.setViewportSize(desktop);
+  await mobileCounts.waitFor({ state: 'detached' });
   const first = page.locator('[data-skeleton-variants]').first();
   const at = await first.getAttribute('data-skeleton-variants');
   const before = await page.locator('[data-skeleton-step]').allInnerTexts();
@@ -1889,6 +1942,20 @@ if (!blazer) {
     JSON.stringify(hard).slice(0, 300),
   );
   await shot('k-blazer-second-reading', '[data-skeleton-panel]');
+  // Saving compacts unit blocks. A generated sequence must not jump to a
+  // different order here or the strict undo check will reject its own batch.
+  const beforeSave = (await ops()).map((row) => row.historyKey);
+  await page.evaluate(() => window.__sk.settleLikeAutosave());
+  await page.waitForTimeout(300);
+  const afterSave = (await ops()).map((row) => row.historyKey);
+  ck(
+    beforeSave.length > 0 && JSON.stringify(afterSave) === JSON.stringify(beforeSave),
+    'blazer: every generated step keeps its position across autosave',
+  );
+  ck(
+    (await page.locator('[data-skeleton-undo]').count()) === 1,
+    'blazer: still undoable across autosave',
+  );
   await closePanel();
 }
 

@@ -28,7 +28,7 @@ export function TopCategories() {
     .sort((a, b) => (a.id || 0) - (b.id || 0));
 
   return (
-    <div className='flex w-full min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain'>
+    <div className='flex w-full min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain empty:hidden'>
       {topCategories?.map((category, index) => {
         const categoryName = getTopCategoryName(categories, category.id || 0);
         const originalCategoryName = category.name?.toLowerCase() || '';

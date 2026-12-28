@@ -1,5 +1,5 @@
 import torsoShapeDeltaBundleUrl from '../../../assets/cloth/makehuman-hm08-torso-shape-deltas-v1.bin?url';
-import { sha256Hex } from '../../features/sha256';
+import { fileSha256Hex as sha256Hex } from '../../features/sha256';
 
 export const MAKEHUMAN_TORSO_SHAPE_DELTA_BUNDLE_V1 =
   'makehuman-torso-shape-delta-bundle/v1' as const;

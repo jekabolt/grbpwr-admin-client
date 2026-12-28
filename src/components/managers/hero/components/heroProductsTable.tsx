@@ -21,7 +21,7 @@ import { useNavigate } from 'react-router-dom';
 import { Button, Close, Media, Text } from 'ui';
 import { COLORWAY_STATUS_LABEL } from './productPickerModal';
 import { HeroSchema } from './schema';
-import { SortableEntity } from './sortable-entity';
+import { SortableEntity } from 'components/shared/sortable-entity';
 
 interface HeroProductTableData {
   products: common_Colorway[];

@@ -19,7 +19,6 @@ import {
   StatGrid,
   Text,
   Toolbar,
-  ToolbarSpacer,
 } from 'ui';
 import { deriveOrderCounts, overviewToCounts, type OrderStat } from './components/order-stats';
 import { OrdersList } from './components/orders-list';
@@ -202,7 +201,7 @@ export function OrdersCatalog() {
       </StatGrid>
 
       {/* filter toolbar (ordFilters v3) — one smart box + a sort toggle */}
-      <Toolbar className='max-sm:[&>*]:w-full max-sm:[&>:nth-child(2)]:hidden'>
+      <Toolbar className='max-sm:[&>*]:w-full sm:flex-nowrap'>
         <Input
           name='search'
           type='text'
@@ -211,9 +210,8 @@ export function OrdersCatalog() {
           aria-label='search order #, email or reference'
           value={search}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
-          className='w-72 max-w-full max-sm:w-full'
+          className='w-full min-w-0 sm:flex-1'
         />
-        <ToolbarSpacer />
         <Button
           variant='secondary'
           size='sm'

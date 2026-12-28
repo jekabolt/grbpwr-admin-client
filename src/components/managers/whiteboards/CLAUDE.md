@@ -36,7 +36,7 @@ the `Board` primitive in `ui`. Everything in this feature is `whiteboard`:
 - Canvas: pan (Space or H plus drag, wheel), zoom under the cursor (⌘ plus wheel, Shift+1 fit, Shift+2 selection).
 - Editing: box select, move, resize, ⌘Z, ⌘D, Alt-drag duplicate, z-order (`]`, `[`, ⌘] and ⌘[), align, lock.
 - Sticky: 240×240, height grows with the text, fixed palette, author line, `S`, ⌘Enter for the next one.
-- Shape with text: six basic shapes. Older boards retain their original shapes.
+- Shape with text: six basic shapes. Older boards retain their original shapes. Text starts at the top left of the usable area. The editor and the caption share the same line box and both alignment axes. Extra lines remain editable and the preview shows an ellipsis without resizing the shape.
 - Text.
 - Connector: elbow, straight or curved; 5 end caps; a label; bound to object sides.
 - Section.

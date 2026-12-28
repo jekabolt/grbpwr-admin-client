@@ -23,7 +23,7 @@ export function ShirtConstructionFields({
       <div className='grid grid-cols-2 gap-1 pt-2' aria-label='Draw on pattern' role='group'>
         {actions.filter(([mode]) => mode !== 'sewing' || canSetContours).map(([mode, label]) => (
           <Button key={mode} type='button' size='xs' variant='secondary'
-            className='min-h-7 justify-start! normal-case!' onClick={() => onDraw(mode)}>
+            className='min-h-7 justify-start!' onClick={() => onDraw(mode)}>
             {label}
           </Button>
         ))}

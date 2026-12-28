@@ -741,7 +741,7 @@ export function Canvas({
   function mainMenu(): MenuEntry[] {
     const none = !selection.length;
     const locked = selection.every((o) => o.locked);
-    return [
+    const entries: MenuEntry[] = [
       { label: 'Back to whiteboards', run: () => navigate(ROUTES.whiteboards) },
       'divider',
       writable
@@ -752,8 +752,8 @@ export function Canvas({
         label: 'Edit',
         disabled: !writable,
         items: [
-          { label: 'Undo', keys: '⌘Z', run: () => doc.undo(false) },
-          { label: 'Redo', keys: '⇧⌘Z', run: () => doc.undo(true) },
+          { label: 'Undo', keys: '⌘Z', disabled: !doc.canUndo, run: () => doc.undo(false) },
+          { label: 'Redo', keys: '⇧⌘Z', disabled: !doc.canRedo, run: () => doc.undo(true) },
           'divider',
           {
             label: 'Paste to replace',
@@ -826,6 +826,7 @@ export function Canvas({
         ],
       },
     ];
+    return writable ? entries : entries.filter((entry) => entry === 'divider' || !entry.disabled);
   }
   // What ⌘K searches, besides the tools: the main menu's commands and the text ones, greyed
   // where they do not apply, as FigJam lists them.
@@ -1474,11 +1475,10 @@ export function Canvas({
       label ? { y: label.y - 20 * camera.zoom, height: 40 * camera.zoom } : undefined,
     );
 
-  const touchActions = (touch || gesture.showActions) &&
-    movableFrame &&
+  const selectionActions = movableFrame &&
     writable &&
-    !active &&
-    cam.tool === 'select' && (
+    (!active || TEXT_KINDS.includes(active.kind)) &&
+    (cam.tool === 'select' || (loneConnector && isConnector(cam.tool))) && (
       <span data-touch-actions='' className='flex items-center gap-1'>
         {canTurn && gesture.showActions && (
           <Button
@@ -1505,14 +1505,18 @@ export function Canvas({
           </Button>
         )}
         <Button
-          data-touch-delete=''
+          data-touch-delete={gesture.showActions ? 'held' : 'ready'}
           type='button'
           variant='simpleReverse'
           size='sm'
           aria-label='Delete selection'
-          className='flex size-11 items-center justify-center p-0'
+          className={cn(
+            'flex size-8 items-center justify-center p-0',
+            gesture.showActions && 'bg-pageBg',
+          )}
           onClick={() => {
             gesture.dismissActions();
+            setEditing(null);
             commands.remove();
           }}
         >
@@ -1952,7 +1956,7 @@ export function Canvas({
         onLostPointerCapture={(e) => {
           if (pendingDrop.current?.pointer === e.pointerId) pendingDrop.current = null;
           if (erasing.current?.pointer === e.pointerId) finishErase(true);
-          gesture.end(e, point(e), true);
+          gesture.lostCapture(e);
         }}
         onDoubleClick={(e) => {
           // A quick tap followed by a hold can also synthesize a double click on release.
@@ -2448,7 +2452,7 @@ export function Canvas({
       )}
       {writable &&
         !renamingSection &&
-        (single?.kind !== 'stamp' || touchActions) &&
+        (single?.kind !== 'stamp' || selectionActions) &&
         selection.length > 0 &&
         !drawing.preview &&
         toolbarAt && (
@@ -2464,7 +2468,7 @@ export function Canvas({
           >
             <ContextToolbar
               editLabel={() => single && startEditing(single.id)}
-              touchActions={touchActions}
+              selectionActions={selectionActions}
               compact={touch || inlineZoom}
               editing={!!active}
               held={gesture.showActions}

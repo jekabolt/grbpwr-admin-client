@@ -1333,7 +1333,7 @@ export function DetailsStep({
           key: `qty:${seed}`,
           seed,
           kind: 'qty',
-          label: `${pieceWord(seed)}: How many ${d.pair ? 'pairs' : 'copies'} should be cut for one garment?`,
+          label: `${pieceWord(seed)}: How many ${d.pair ? 'pairs' : 'copies'} per garment?`,
         });
       if (open.name.some((u) => u.seed === seed) || open.aiNames.some((n) => n.seed === seed))
         problems.push({
@@ -1418,7 +1418,7 @@ export function DetailsStep({
             : g === 'code'
               ? `codes of ${n} pieces?`
               : g === 'qty'
-                ? `${n} counts right?`
+                ? `Check ${n} counts`
                 : 'names right?',
       });
     }
@@ -1634,7 +1634,7 @@ export function DetailsStep({
           disabled={busy}
           onClick={() => answer(acceptProposals())}
         >
-          Accept {plural(reviewed.length, 'grainline')}
+          accept ({reviewed.length})
         </Button>
         <Button variant='underline' size='xs' onClick={() => setReviewing(false)}>
           back
@@ -1728,7 +1728,7 @@ export function DetailsStep({
           </span>
         );
       } else if (p.group === 'qty') {
-        why = 'no sheet text gives these counts';
+        why = 'No quantities printed.';
         // each piece with the count it is built with now and why it is asked; [all right]
         // confirms exactly these shown entries (a count that changed since is left open)
         const entries = p.seeds.flatMap((sd) => {
@@ -2038,7 +2038,7 @@ export function DetailsStep({
         <span className='flex flex-col items-stretch gap-1.5'>
           <Text size='micro' component='span'>
             {d.pair
-              ? 'One pair means one left and one right piece.'
+              ? 'One left and one right per pair.'
               : 'Check the cutting list or the label on the pattern for “Cut 1” or “Cut 2”.'}
           </Text>
           <Button
@@ -2280,7 +2280,7 @@ export function DetailsStep({
           {p.kind === 'cutlist'
             ? 'Which pieces are cut on fold?'
             : p.kind === 'outline'
-              ? 'Is the seam allowance included?'
+              ? 'Seam allowance included?'
               : rowPhrase(p)}
         </strong>
         {why && (p.kind === 'gate' || p.kind === 'cutlist' || p.kind === 'group') && <p>{why}</p>}
@@ -2478,7 +2478,7 @@ export function DetailsStep({
             <Panel
               title={
                 <span title='every proposal on its piece (blue, dashed) with why it was proposed — accept them all here, or go back and draw the wrong ones by hand'>
-                  proposed grainlines
+                  grainlines
                 </span>
               }
               aside={
@@ -2487,13 +2487,13 @@ export function DetailsStep({
                     back
                   </Chip>
                   <Chip {...ask('details-grain-accept')} onClick={() => answer(acceptProposals())}>
-                    Accept {plural(reviewed.length, 'grainline')}
+                    accept ({reviewed.length})
                   </Chip>
                 </span>
               }
               bodyClassName='p-0 flex flex-col'
             >
-              <div className='min-h-120 flex-1'>
+              <div className='min-h-0 flex-1'>
                 <SheetViewport key='review' bbox={reviewBox} focus={null}>
                   {({ unit }) => (
                     <>
@@ -2554,8 +2554,9 @@ export function DetailsStep({
                       `fabrics proposed: ${nameOf(sel)?.suggestion?.fabrics.length ?? '—'}`,
                     ].join(' · ')}
                   >
-                    {mark(sel)} · {pieceWord(sel, reviewSpec?.identity)} · size{' '}
-                    {selectedSize ?? tokenOfRank(selCand?.rank ?? selRank)}
+                    {mark(sel)} ·{' '}
+                    <span className='max-sm:hidden'>{pieceWord(sel, reviewSpec?.identity)} · </span>
+                    size {selectedSize ?? tokenOfRank(selCand?.rank ?? selRank)}
                   </span>
                 ) : (
                   'all pieces'
@@ -2565,32 +2566,35 @@ export function DetailsStep({
                 <>
                   {
                     // a piece without a grainline draws it from the one button under the drawing
-                    sel != null && !grade && !readback && blockedOf(sel)?.reason !== 'no-grain' && (
-                      <Chip
-                        quiet
-                        selected={drawing}
-                        pressed={drawing}
-                        onClick={() => {
-                          setGrainA(null);
-                          setPickingFold(false);
-                          setDrawing((d) => !d);
-                        }}
-                      >
-                        {drawing ? 'drawing grainline…' : 'draw grainline'}
-                      </Chip>
-                    )
+                    sel != null &&
+                      !drawing &&
+                      !grade &&
+                      !readback &&
+                      blockedOf(sel)?.reason !== 'no-grain' && (
+                        <Chip
+                          quiet
+                          onClick={() => {
+                            setGrainA(null);
+                            setPickingFold(false);
+                            setDrawing((d) => !d);
+                          }}
+                        >
+                          draw grainline
+                        </Chip>
+                      )
                   }
                   {sel != null && !drawing && !pickingFold && !grade && !readback && (
                     <Button
                       variant='underline'
                       size='xs'
+                      aria-label='all pieces'
                       data-testid='flat-board-back'
                       onClick={() => {
                         setHighlight(null);
                         setSel(null);
                       }}
                     >
-                      all pieces
+                      all
                     </Button>
                   )}
                 </>
@@ -2659,8 +2663,8 @@ export function DetailsStep({
                           'data-ask-zone': '',
                           'data-ask-label': drawing
                             ? grainA
-                              ? 'now click the other end'
-                              : 'click one end of the grain'
+                              ? 'pick the other end'
+                              : 'pick a grainline end'
                             : 'click the fold edge',
                         }
                       : {})}
@@ -2668,9 +2672,9 @@ export function DetailsStep({
                     {drawing && (
                       <div
                         data-testid='details-canvas-banner'
-                        className='pointer-events-none absolute inset-x-0 top-0 z-10 bg-warning/90 px-3 py-2 text-center text-lg leading-tight text-bgColor'
+                        className='pointer-events-none absolute inset-x-0 top-0 z-10 bg-warning/90 px-2 py-1 text-center text-micro text-bgColor'
                       >
-                        {grainA ? 'now click the other end' : 'click one end of the grain'}
+                        {grainA ? 'pick the other end' : 'pick a grainline end'}
                       </div>
                     )}
                     {selAsk && !drawing && !pickingFold && (
@@ -2885,8 +2889,11 @@ export function DetailsStep({
                   },
                   {
                     key: 'allowance',
-                    label: 'Line & allowance',
-                    value: `${fileAllowance.meaning} · ${fileAllowance.allowanceMm} mm`,
+                    label: 'allowance',
+                    value:
+                      fileAllowance.meaning === 'cut'
+                        ? 'included'
+                        : `+${fileAllowance.allowanceMm} mm`,
                   },
                 ]}
               />
@@ -2911,7 +2918,7 @@ export function DetailsStep({
           >
             {section && queue.length > 0 && (
               <Button variant='underline' className='m-3' onClick={() => setSection(null)}>
-                Back to questions
+                back to questions
               </Button>
             )}
             {!section && (
@@ -2958,10 +2965,10 @@ export function DetailsStep({
                     {drawing ? (
                       <>
                         <strong>Draw the grainline</strong>
-                        <p>Click the two ends of the grainline on the piece.</p>
+                        <p>Pick both ends on the piece.</p>
                         {grainA && (
                           <Button variant='underline' onClick={() => setGrainA(null)}>
-                            Undo point ⌘Z
+                            undo point <kbd>⌘Z</kbd>
                           </Button>
                         )}
                       </>
@@ -3003,8 +3010,7 @@ export function DetailsStep({
                   !drawing &&
                   !pickingFold && (
                     <div className='details-card py-6 text-center'>
-                      <p className='mb-2 font-bold'>Nothing is left on this step.</p>
-                      <p>{plural(rows.length, 'piece')} read. Continue in the bar below.</p>
+                      <p className='font-bold'>{plural(rows.length, 'piece')} ready.</p>
                     </div>
                   )}
                 {grade &&
@@ -3035,7 +3041,7 @@ export function DetailsStep({
                         disabled={!!session.busy}
                         onClick={() => keys.current.undo()}
                       >
-                        Undo ⌘Z
+                        undo <kbd>⌘Z</kbd>
                       </Button>
                     )}
                   </AnswerStatus>
@@ -3055,7 +3061,7 @@ export function DetailsStep({
                       disabled={!!session.busy || drawing}
                       onClick={() => keys.current.undo()}
                     >
-                      Undo ⌘Z
+                      undo <kbd>⌘Z</kbd>
                     </Button>
                   </AnswerStatus>
                 )}

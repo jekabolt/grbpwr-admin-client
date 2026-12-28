@@ -1,10 +1,6 @@
 import { useId } from 'react';
-import { Button, Close, EmptyCell } from 'ui';
-import {
-  CanvasBottomPanel,
-  canvasPanelBodyClass,
-  canvasPanelHeaderClass,
-} from './canvas-bottom-panel';
+import { Button, EmptyCell } from 'ui';
+import { CanvasBottomPanel, canvasPanelBodyClass } from './canvas-bottom-panel';
 import type { CapReviewSelection, CapSector, SleeveSide } from './sleeve-cap-review';
 import type { sleeveCapReviews } from './sleeve-cap-review';
 import type { ShirtSeam } from './fixture';
@@ -20,7 +16,7 @@ function signed(value: number) {
   return Math.abs(value) < 0.005 ? '0' : (value < 0 ? '\u2212' : '+') + mm(Math.abs(value));
 }
 
-const cell = 'py-1.5 pl-1 text-right tabular-nums';
+const cell = 'whitespace-nowrap py-1.5 pl-2 text-right tabular-nums';
 function LengthCells({ lengths }: { lengths?: Lengths }) {
   return (
     <>
@@ -63,33 +59,18 @@ export function SleeveCapPanel({
       label='Sleeve cap ease'
       resizeLabel='Sleeve cap panel height'
       className='@container/sleeve'
-      height={height}
-      onHeight={onHeight}
-      onClose={onBack}
-    >
-      <header className={canvasPanelHeaderClass}>
-        <div className='flex min-w-0 items-center gap-2'>
-          <Button
-            type='button'
-            size='xs'
-            variant='underline'
-            className='min-h-8 px-0!'
-            onClick={onBack}
-            aria-label='Back to sewing lengths'
-          >
-            <span aria-hidden>{'\u2190'}</span> Back
-            <span className='sr-only'> to sewing lengths</span>
-          </Button>
+      closeLabel='Close sleeve cap check'
+      back={{ label: 'Back to sewing lengths', onClick: onBack }}
+      header={
+        <>
           <h2
             id={titleId}
             data-sleeve-cap-title=''
             tabIndex={-1}
-            className='text-small font-semibold'
+            className='min-w-0 flex-1 text-center text-small font-semibold'
           >
             Sleeve cap ease
           </h2>
-        </div>
-        <div className='ml-auto flex items-center gap-1.5'>
           <div role='group' aria-label='Sleeve' className='flex gap-0.5'>
             {reviews.map(({ side }) => (
               <Button
@@ -105,143 +86,153 @@ export function SleeveCapPanel({
               </Button>
             ))}
           </div>
-          <Close type='button' className='cad-panel-close' aria-label='Close sleeve cap check' onClick={onClose} />
-        </div>
-      </header>
+        </>
+      }
+      height={height}
+      onHeight={onHeight}
+      onClose={onClose}
+      onEscape={onBack}
+    >
       <div className={canvasPanelBodyClass + ' text-micro'}>
         {!report ? (
           <p role='status'>Connect the sleeve to the armhole to compare the stitch lengths.</p>
         ) : (
           <>
-            <table
-              aria-labelledby={titleId}
-              className='w-full table-fixed border-collapse text-left'
-              data-sleeve-cap-table=''
-            >
-              <thead className='text-labelColor'>
-                <tr className='border-b border-hairline'>
-                  <th scope='col' className='w-[43%] py-1 pr-1 font-medium'>
-                    Section (mm)
-                  </th>
-                  <th scope='col' className='pl-1 text-right font-medium'>
-                    Cap
-                  </th>
-                  <th scope='col' className='pl-1 text-right font-medium'>
-                    Armhole
-                  </th>
-                  <th scope='col' className='pl-1 text-right font-medium'>
-                    Ease
-                  </th>
-                </tr>
-              </thead>
-              {report.regions.map(({ key, sectors, sum, warnings }) => {
-                const expanded = selection.region === key;
-                const selected = sectors.find(({ id }) => id === selection.section);
-                const activeSeam = selected?.seam;
-                const notices = [
-                  ...new Set(sectors.flatMap(({ warning }) => (warning ? [warning] : []))),
-                ];
-                return (
-                  <tbody key={key} data-cap-region={key}>
-                    <tr className='border-b border-hairline bg-pageBg font-semibold'>
-                      <th scope='row'>
-                        <Button
-                          variant='surface'
-                          aria-expanded={expanded}
-                          className='flex min-h-8 w-full items-center gap-1.5 pr-1 text-left hover:bg-bgColor'
-                          onClick={() =>
-                            onSelect(
-                              expanded
-                                ? { side: selection.side }
-                                : { side: selection.side, region: key },
-                            )
-                          }
-                        >
-                          <span aria-hidden className='w-2.5 text-labelColor'>
-                            {expanded ? '\u25be' : '\u203a'}
-                          </span>
-                          {labels[key]}
-                        </Button>
-                      </th>
-                      <LengthCells lengths={sum} />
-                    </tr>
-                    {expanded &&
-                      sectors.map((sector) => (
-                        <tr
-                          key={sector.id}
-                          data-cap-section={sector.id}
-                          className={
-                            'border-b border-hairline' + (sector === selected ? ' bg-pageBg' : '')
-                          }
-                        >
-                          <th scope='row' className='pr-1 font-normal'>
-                            <Button
-                              variant='surface'
-                              aria-pressed={sector === selected}
-                              className='min-h-8 w-full py-0.5 pl-4 text-left hover:bg-pageBg aria-pressed:font-semibold'
-                              onClick={() =>
-                                onSelect({ side: selection.side, region: key, section: sector.id })
-                              }
-                            >
-                              {sector.title}
-                            </Button>
-                          </th>
-                          <LengthCells lengths={sector} />
-                        </tr>
-                      ))}
-                    {expanded && (warnings.length > 0 || notices.length > 0 || selected) && (
-                      <tr>
-                        <td colSpan={4} className='space-y-1 px-1 py-1.5'>
-                          {warnings.map(({ message, seam }) => (
-                            <div key={message}>
-                              <p role='status' className='text-labelColor'>
-                                {message}
-                              </p>
-                              {seam && (
-                                <Button
-                                  type='button'
-                                  size='xs'
-                                  variant='underline'
-                                  className='min-h-7 px-0!'
-                                  onClick={() => onInspect(seam)}
-                                >
-                                  Check {seam.name}
-                                </Button>
-                              )}
-                            </div>
-                          ))}
-                          {notices.map((warning) => (
-                            <p role='status' key={warning} className='text-labelColor'>
-                              {warning}
-                            </p>
-                          ))}
-                          {selected && <CapSectorDetails sector={selected} />}
-                          {activeSeam && (
-                            <Button
-                              type='button'
-                              size='xs'
-                              variant='underline'
-                              className='min-h-7 px-0!'
-                              onClick={() => onInspect(activeSeam)}
-                            >
-                              Open seam check
-                            </Button>
-                          )}
-                        </td>
+            <div className='overflow-x-auto'>
+              <table
+                aria-labelledby={titleId}
+                className='w-full border-collapse text-left text-control'
+                data-sleeve-cap-table=''
+              >
+                <thead className='text-labelColor'>
+                  <tr className='border-b border-hairline'>
+                    <th scope='col' className='py-1 pr-1 font-medium'>
+                      Section (mm)
+                    </th>
+                    <th scope='col' className='w-1/5 pl-2 text-right font-medium'>
+                      Cap
+                    </th>
+                    <th scope='col' className='w-1/5 pl-2 text-right font-medium'>
+                      Armhole
+                    </th>
+                    <th scope='col' className='w-1/5 pl-2 text-right font-medium'>
+                      Ease
+                    </th>
+                  </tr>
+                </thead>
+                {report.regions.map(({ key, sectors, sum, warnings }) => {
+                  const expanded = selection.region === key;
+                  const selected = sectors.find(({ id }) => id === selection.section);
+                  const activeSeam = selected?.seam;
+                  const notices = [
+                    ...new Set(sectors.flatMap(({ warning }) => (warning ? [warning] : []))),
+                  ];
+                  return (
+                    <tbody key={key} data-cap-region={key}>
+                      <tr className='border-b border-hairline bg-pageBg font-semibold'>
+                        <th scope='row'>
+                          <Button
+                            variant='surface'
+                            aria-expanded={expanded}
+                            className='flex min-h-8 w-full items-center gap-1.5 pr-1 text-left hover:bg-bgColor'
+                            onClick={() =>
+                              onSelect(
+                                expanded
+                                  ? { side: selection.side }
+                                  : { side: selection.side, region: key },
+                              )
+                            }
+                          >
+                            <span aria-hidden className='w-2.5 text-labelColor'>
+                              {expanded ? '\u25be' : '\u203a'}
+                            </span>
+                            {labels[key]}
+                          </Button>
+                        </th>
+                        <LengthCells lengths={sum} />
                       </tr>
-                    )}
-                  </tbody>
-                );
-              })}
-              <tfoot>
-                <tr className='font-semibold'>
-                  <th scope='row' className='py-1.5 text-left'>
-                    Whole cap
-                  </th>
-                  <LengthCells lengths={report.sum} />
-                </tr>
-              </tfoot>
-            </table>
+                      {expanded &&
+                        sectors.map((sector) => (
+                          <tr
+                            key={sector.id}
+                            data-cap-section={sector.id}
+                            className={
+                              'border-b border-hairline' + (sector === selected ? ' bg-pageBg' : '')
+                            }
+                          >
+                            <th scope='row' className='pr-1 font-normal'>
+                              <Button
+                                variant='surface'
+                                aria-pressed={sector === selected}
+                                className='min-h-8 w-full py-0.5 pl-4 text-left [overflow-wrap:anywhere] hover:bg-pageBg aria-pressed:font-semibold'
+                                onClick={() =>
+                                  onSelect({
+                                    side: selection.side,
+                                    region: key,
+                                    section: sector.id,
+                                  })
+                                }
+                              >
+                                {sector.title}
+                              </Button>
+                            </th>
+                            <LengthCells lengths={sector} />
+                          </tr>
+                        ))}
+                      {expanded && (warnings.length > 0 || notices.length > 0 || selected) && (
+                        <tr>
+                          <td colSpan={4} className='space-y-1 px-1 py-1.5'>
+                            {warnings.map(({ message, seam }) => (
+                              <div key={message}>
+                                <p role='status' className='text-labelColor'>
+                                  {message}
+                                </p>
+                                {seam && (
+                                  <Button
+                                    type='button'
+                                    size='xs'
+                                    variant='underline'
+                                    className='min-h-7 px-0!'
+                                    onClick={() => onInspect(seam)}
+                                  >
+                                    Check {seam.name}
+                                  </Button>
+                                )}
+                              </div>
+                            ))}
+                            {notices.map((warning) => (
+                              <p role='status' key={warning} className='text-labelColor'>
+                                {warning}
+                              </p>
+                            ))}
+                            {selected && <CapSectorDetails sector={selected} />}
+                            {activeSeam && (
+                              <Button
+                                type='button'
+                                size='xs'
+                                variant='underline'
+                                className='min-h-7 px-0!'
+                                onClick={() => onInspect(activeSeam)}
+                              >
+                                Open seam check
+                              </Button>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  );
+                })}
+                <tfoot>
+                  <tr className='font-semibold'>
+                    <th scope='row' className='py-1.5 text-left'>
+                      Whole cap
+                    </th>
+                    <LengthCells lengths={report.sum} />
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
             <p className='pb-1 text-labelColor'>
               Ease = cap length {'\u2212'} armhole length, along the stitch lines. Lengths and ease
               are rounded separately.

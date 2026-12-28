@@ -201,11 +201,6 @@ export function isPatternImportDxfPhaseEPreparedGeometryIdentityCurrentV2(
   );
 }
 
-const LazyDollColumn = lazy(async () => {
-  const module = await import('../../assembly-doll/doll-column');
-  return { default: module.DollColumn };
-});
-
 export const PATTERN_IMPORT_DXF_PHASE_E_MULTISEAM_ASSEMBLY_ORDER_ENTRY_CONTRACT_V2 = Object.freeze({
   mountedFromSelectedAssemblyOrderOperation: true,
   boundedSeamCardinality: 2,
@@ -213,7 +208,6 @@ export const PATTERN_IMPORT_DXF_PHASE_E_MULTISEAM_ASSEMBLY_ORDER_ENTRY_CONTRACT_
   createsSecondTopologyEditor: false,
   oneTwoDimensionalDesktop: true,
   assemblyAndPatternModesSharePreparedSource: true,
-  existingAssemblyDollOwnerReused: true,
   techCardBaseModelPickerReused: true,
   mannequinModelPickerMountedBeforeGeometryPreparation: true,
   measurementDrivenModelPreviewReused: true,
@@ -2647,30 +2641,6 @@ export function PatternImportDxfPhaseEMultiseamAssemblyOrderEntryV2({
                         ...nextSelection,
                       }),
                   }}
-                  paperDoll={
-                    <Suspense
-                      fallback={
-                        <div className='flex h-full items-center justify-center'>
-                          <Text component='p' size='micro' variant='label'>
-                            Loading sewn cloth preview…
-                          </Text>
-                        </div>
-                      }
-                    >
-                      <LazyDollColumn
-                        variant='workbench'
-                        selection={
-                          selection
-                            ? {
-                                operationNumber: selection.operationNumber,
-                                pieceId: selection.pieceId,
-                                seamId: selection.seamId,
-                              }
-                            : null
-                        }
-                      />
-                    </Suspense>
-                  }
                 />
                 {physicalHost?.viewport ? (
                   <CadWorkbenchPhysicalHostPanelV1>
@@ -2935,32 +2905,6 @@ export function PatternImportDxfPhaseEMultiseamAssemblyOrderEntryV2({
                             ...nextSelection,
                           }),
                       }}
-                      paperDoll={
-                        prepared && state ? (
-                          <Suspense
-                            fallback={
-                              <div className='flex h-full items-center justify-center'>
-                                <Text component='p' size='micro' variant='label'>
-                                  Loading sewn cloth preview…
-                                </Text>
-                              </div>
-                            }
-                          >
-                            <LazyDollColumn
-                              variant='workbench'
-                              selection={
-                                selection
-                                  ? {
-                                      operationNumber: selection.operationNumber,
-                                      pieceId: selection.pieceId,
-                                      seamId: selection.seamId,
-                                    }
-                                  : null
-                              }
-                            />
-                          </Suspense>
-                        ) : null
-                      }
                     />
                   )}
                 </PatternImportDxfPhaseECadMannequinSavedTwoSeamProductionMountV1>

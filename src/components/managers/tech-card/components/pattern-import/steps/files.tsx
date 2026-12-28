@@ -3,7 +3,7 @@
 // its CONTENT (adapters/sniff `pickExtractor`), so the "read as" column before reading is only the
 // extension's guess. Reading IS the stage's primary ("read 2 files", the wizard footer). After
 // reading the pages panel shows only the pages that ask (a doubtful role) — the rest is a count.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { gradeRefusalDetail, refusalMessage } from 'lib/pattern-import/adapters/sniff/errors';
 import { refusalForName } from 'lib/pattern-import/adapters/sniff/native';
 import type { PageClass } from 'lib/pattern-import/types';
@@ -58,11 +58,13 @@ export function FilesStep({
   api,
   stub,
   onToggleStub,
+  onDirtyChange,
 }: {
   api: ImportSessionApi;
   stub: boolean;
   /** Dev builds only: switch between the real worker and the F13 fixture. */
   onToggleStub?: () => void;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const { session, inputs, extracted } = api;
   const [staged, setStaged] = useState<File[]>(inputs.fileList);
@@ -80,23 +82,26 @@ export function FilesStep({
   const read = session.files.length > 0 && session.scale.candidates.length > 0;
   const dirty =
     staged.length !== inputs.fileList.length || staged.some((f, i) => f !== inputs.fileList[i]);
+  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   const eps = staged.some((f) => f.name.toLowerCase().endsWith('.eps'));
   const rulAlone = rulAloneOf(staged);
 
   // reading the staged files IS the stage's primary; once read, the shell's "use N pages" is
   useWizardPrimary(
-    staged.length > 0 && (!read || dirty)
-      ? {
-          label: `${read ? 're-read' : 'read'} ${plural(staged.length, 'file')}`,
-          onClick: () => void api.dispatch({ type: 'files', files: staged }),
-          disabled: !!session.busy || eps || rulAlone,
-          title: eps
-            ? 'EPS is not read — export the pattern as PDF or AI'
-            : rulAlone
-              ? 'a .rul is read with its one base DXF'
-              : undefined,
-        }
-      : null,
+    !staged.length
+      ? { label: 'choose files', onClick: () => pick.current?.click() }
+      : !read || dirty
+        ? {
+            label: `${read ? 're-read' : 'read'} ${plural(staged.length, 'file')}`,
+            onClick: () => void api.dispatch({ type: 'files', files: staged }),
+            disabled: !!session.busy || eps || rulAlone,
+            title: eps
+              ? 'EPS is not read — export the pattern as PDF or AI'
+              : rulAlone
+                ? 'a .rul is read with its one base DXF'
+                : undefined,
+          }
+        : null,
   );
 
   const add = (list: FileList | File[] | null) => {
@@ -123,7 +128,12 @@ export function FilesStep({
     : [];
 
   return (
-    <div className='grid h-full min-h-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 [&>*]:min-h-0'>
+    <div
+      className={cn(
+        'grid h-full min-h-0 grid-cols-1 gap-2 [&>*]:min-h-0 [&>*]:min-w-0',
+        read && 'import-files grid-rows-2 md:grid-cols-2 md:grid-rows-1',
+      )}
+    >
       <Panel
         title='files'
         aside={
@@ -163,9 +173,9 @@ export function FilesStep({
             title='vector PDF · DXF from CLO / Gerber / Optitex · PLT / HPGL · SVG · AI · scans (PNG, JPG, TIFF with a known dpi) — several files are read as one file per size'
             style={PLACEHOLDER_SURFACE}
             className={cn(
-              'flex min-h-28 cursor-pointer flex-col items-center justify-center gap-1 border border-dashed px-4 text-center',
+              'flex cursor-pointer flex-col items-center justify-center gap-1 border border-dashed px-4 text-center',
               'border-borderColor',
-              staged.length === 0 && 'flex-1',
+              staged.length === 0 ? 'min-h-16' : 'h-8 shrink-0',
             )}
           >
             <span
@@ -177,9 +187,11 @@ export function FilesStep({
               <Text size='micro' variant='label' tracking='label' component='span'>
                 {staged.length ? '+ add files' : 'drop pattern files'}
               </Text>
-              <Text size='nano' variant='label' component='span'>
-                pdf · dxf · plt · svg · ai · scans
-              </Text>
+              {!staged.length && (
+                <Text size='nano' variant='label' component='span'>
+                  pdf · dxf · plt · svg · ai · scans
+                </Text>
+              )}
             </span>
           </div>
 
@@ -187,8 +199,8 @@ export function FilesStep({
             <DataTable>
               <thead>
                 <tr>
-                  <th>file</th>
-                  <th data-align='left'>read as</th>
+                  <th className='w-2/5'>file</th>
+                  <th data-align='left'>type</th>
                   <th>size</th>
                   <th aria-label='remove' />
                 </tr>
@@ -199,7 +211,9 @@ export function FilesStep({
                   const kind = kindOfName(f.name);
                   return (
                     <tr key={f.name}>
-                      <td className='max-w-0 truncate'>{f.name}</td>
+                      <td title={f.name} className='max-w-0 truncate'>
+                        {f.name}
+                      </td>
                       <td data-align='left'>
                         {ext === 'rul' ? (
                           rulAlone ? (
@@ -259,7 +273,7 @@ export function FilesStep({
               with the export that makes it importable (the worker says the same after sniffing). */}
           {rulAlone && (
             <Text size='micro' component='p' className='text-warning'>
-              a .rul holds only the grading — add the DXF it grades
+              Add the matching DXF for this RUL.
             </Text>
           )}
           {staged.some((f) => byNameRefused(f.name)) && (
@@ -274,7 +288,7 @@ export function FilesStep({
               })}
             </CalloutBox>
           )}
-          {read && dirty && (
+          {read && dirty && staged.length > 0 && (
             <Text size='micro' component='p' className='text-warning'>
               ! the list changed — read again
             </Text>
@@ -320,79 +334,78 @@ export function FilesStep({
         </div>
       </Panel>
 
-      <Panel
-        title='pages'
-        aside={
-          <>
-            {counts.length > 0 && (
-              <Text
-                size='micro'
-                variant='label'
-                component='span'
-                className='uppercase tracking-label'
-              >
-                {counts.map(([c, n]) => `${n} ${c}`).join(' · ')}
-              </Text>
-            )}
-            <HeaderWarnings items={warnings} />
-          </>
-        }
-      >
-        {read && (
-          <>
-            {!extracted.presegmented && (
-              <PageRoles
-                api={api}
-                shown={shownPage}
-                onShow={(k) => {
-                  // the tile is drawn with its mask in the files panel's fold
-                  setShownPage(k);
-                  setKindsOpen(true);
-                }}
-              />
-            )}
-            <DebugFold>
-              {session.files.map((f) => (
-                <div key={f.id}>
-                  <GroupLabel flush>
-                    {f.name} · {KIND_LABEL[f.kind] ?? f.kind} · {plural(f.pages, 'page')}
-                  </GroupLabel>
-                  <DataTable>
-                    <thead>
-                      <tr>
-                        <th>page</th>
-                        <th data-align='left'>read as</th>
-                        <th>sure</th>
-                        <th data-align='left'>why</th>
-                        <th title='lines set aside on this page before reading'>set aside</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {session.pages
-                        .filter((p) => p.file === f.id)
-                        .map((p) => (
-                          <tr key={p.page}>
-                            <td>{p.page + 1}</td>
-                            <td data-align='left'>{p.cls}</td>
-                            <td className={p.confidence < 0.7 ? 'text-warning' : undefined}>
-                              {fmtPct(p.confidence, 0)}
-                            </td>
-                            <td data-align='left' className='text-labelColor'>
-                              {p.why}
-                            </td>
-                            <td className='tabular-nums'>
-                              {masks.get(`${p.file}:${p.page}`) || <EmptyCell />}
-                            </td>
-                          </tr>
-                        ))}
-                    </tbody>
-                  </DataTable>
-                </div>
-              ))}
-            </DebugFold>
-          </>
-        )}
-      </Panel>
+      {read && (
+        <Panel
+          title='pages'
+          className='import-pages'
+          aside={
+            <>
+              {counts.length > 0 && (
+                <Text
+                  size='micro'
+                  variant='label'
+                  component='span'
+                  className='text-right uppercase tracking-label'
+                >
+                  {counts.map(([c, n]) => `${n} ${c}`).join(' · ')}
+                </Text>
+              )}
+              <HeaderWarnings items={warnings} />
+            </>
+          }
+        >
+          {!extracted.presegmented && (
+            <PageRoles
+              api={api}
+              shown={shownPage}
+              onShow={(k) => {
+                // the tile is drawn with its mask in the files panel's fold
+                setShownPage(k);
+                setKindsOpen(true);
+              }}
+            />
+          )}
+          <DebugFold>
+            {session.files.map((f) => (
+              <div key={f.id}>
+                <GroupLabel flush>
+                  {f.name} · {KIND_LABEL[f.kind] ?? f.kind} · {plural(f.pages, 'page')}
+                </GroupLabel>
+                <DataTable>
+                  <thead>
+                    <tr>
+                      <th>page</th>
+                      <th data-align='left'>type</th>
+                      <th>sure</th>
+                      <th data-align='left'>why</th>
+                      <th title='lines set aside on this page before reading'>set aside</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {session.pages
+                      .filter((p) => p.file === f.id)
+                      .map((p) => (
+                        <tr key={p.page}>
+                          <td>{p.page + 1}</td>
+                          <td data-align='left'>{p.cls}</td>
+                          <td className={p.confidence < 0.7 ? 'text-warning' : undefined}>
+                            {fmtPct(p.confidence, 0)}
+                          </td>
+                          <td data-align='left' className='text-labelColor'>
+                            {p.why}
+                          </td>
+                          <td className='tabular-nums'>
+                            {masks.get(`${p.file}:${p.page}`) || <EmptyCell />}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </DataTable>
+              </div>
+            ))}
+          </DebugFold>
+        </Panel>
+      )}
     </div>
   );
 }

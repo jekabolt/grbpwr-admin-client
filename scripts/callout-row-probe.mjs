@@ -145,6 +145,20 @@ async function checkStyle(host, width, coarse) {
   check(name + ' no horizontal clipping', !metrics.overflowX && metrics.left >= 0 && metrics.right <= width
     && metrics.top >= 0 && metrics.bottom <= host.viewportSize().height);
   if (SHOTS) await panel.screenshot({path: coarse ? SHOTS.replace('.png', '-' + width + '.png') : SHOTS});
+  await control('white').focus();
+  for (const key of ['Delete', 'Backspace']) {
+    await host.keyboard.press(key);
+    const intact = await panel.isVisible() && await trigger.isVisible();
+    check(name + ' ' + key + ' leaves selection intact in style menu', intact);
+    if (!intact) {
+      console.error({ page: host.url(), visible: await trigger.count(), menu: await panel.count() });
+      throw new Error('Lost selection in style menu');
+    }
+  }
+  await control('white').evaluate((el) => el.blur());
+  await host.keyboard.press('Delete');
+  check(name + ' menu owns shortcuts even after a button loses focus',
+    await panel.isVisible() && await trigger.isVisible());
   await hit(control('white'));
   check(name + ' white checkmark', await control('white').locator('svg').count() === 1);
   await hit(control('red'));
@@ -152,6 +166,7 @@ async function checkStyle(host, width, coarse) {
   await hit(control('dashed'));
   for (const pick of ['red','bracket','dashed']) check(name + ' selected ' + pick, await control(pick).getAttribute('aria-pressed') === 'true');
   await close();
+  check(name + ' Escape closes only style menu', await trigger.isVisible());
   await host.waitForFunction(el => el === document.activeElement, await trigger.elementHandle(), {timeout: 2000});
   check(name + ' returns to trigger with new colour', (await trigger.getAttribute('title')).includes('red') &&
     await trigger.evaluate(el => el === document.activeElement));
@@ -162,6 +177,14 @@ async function checkStyle(host, width, coarse) {
     await control('bracket').getAttribute('aria-pressed') === 'true' &&
     await control('red').getAttribute('aria-pressed') === 'true');
   await close();
+  const row = rail.locator('[data-callout-toggle]').nth(2);
+  await row.press('Enter');
+  check(name + ' Enter on the expanded row collapses it', !await trigger.isVisible());
+  await row.press('Enter');
+  check(name + ' Enter opens the row again', await trigger.isVisible());
+  await host.keyboard.press('Escape');
+  await trigger.waitFor({state: 'hidden', timeout: 2000});
+  check(name + ' canvas handles Escape again after the menu closes', !await trigger.isVisible());
   await hit(host.locator(B('zone')).locator('[data-style-door]'));
   const hatch = panel.getByRole('switch', {name:'hatching'});
   await hit(hatch);

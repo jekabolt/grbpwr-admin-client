@@ -511,6 +511,8 @@ export function useUpdateTechCard() {
 export function useDeleteTechCard() {
   const queryClient = useQueryClient();
   return useMutation({
+    // A destructive request must not be replayed by the global mutation retry.
+    retry: false,
     mutationFn: (id: number) => adminService.DeleteTechCard({ id }),
     onSuccess: (_data, id) => {
       queryClient.removeQueries({ queryKey: techCardKeys.detail(id) });

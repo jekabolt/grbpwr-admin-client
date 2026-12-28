@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { StepButtons } from 'components/shared/zoom-controls';
-import { ConfirmationModal, Input, Text } from 'ui';
+import { Button, ConfirmationModal, FIELD_FRAME, FIELD_HEIGHT, Input, Text } from 'ui';
+
+// Native colour pickers use the same frame and touch target as the adjacent inputs.
+export const finishColourClass = `${FIELD_FRAME} ${FIELD_HEIGHT} ui-menu-row block cursor-pointer p-1`;
 
 export function FinishNumberSetting({
   label,
@@ -11,6 +14,7 @@ export function FinishNumberSetting({
   stepButtons,
   integer = false,
   readOnly = false,
+  disabled = false,
   commitOnBlur = false,
   onChange,
   onInvalid,
@@ -23,6 +27,7 @@ export function FinishNumberSetting({
   stepButtons?: { name: string; step: number };
   integer?: boolean;
   readOnly?: boolean;
+  disabled?: boolean;
   commitOnBlur?: boolean;
   onChange: (value: number) => void;
   onInvalid?: (invalid: boolean) => void;
@@ -47,6 +52,7 @@ export function FinishNumberSetting({
       max={max}
       step={stepButtons?.step ?? (integer ? 1 : 'any')}
       readOnly={readOnly}
+      disabled={disabled}
       value={draft ?? Number(value.toFixed(3))}
       aria-label={label}
       aria-invalid={invalid || undefined}
@@ -91,8 +97,8 @@ export function FinishNumberSetting({
         <StepButtons
           decreaseLabel={`Decrease ${label}`}
           increaseLabel={`Increase ${label}`}
-          canDecrease={!readOnly && value - step >= min}
-          canIncrease={!readOnly && (max === undefined || value + step <= max)}
+          canDecrease={!disabled && !readOnly && value - step >= min}
+          canIncrease={!disabled && !readOnly && (max === undefined || value + step <= max)}
           onDecrease={() => change(value - step)}
           onIncrease={() => change(value + step)}
         >
@@ -129,7 +135,27 @@ export function useFinishFieldValidation() {
   };
 }
 
-export function FinishValidationNotice() {
+export function FinishValidationNotice({ fieldError }: { fieldError: boolean }) {
+  if (fieldError) {
+    return (
+      <Button
+        type='button'
+        size='sm'
+        variant='underline'
+        className='w-full shrink-0 border-t border-hairline text-center text-error'
+        onClick={(event) => {
+          const field = event.currentTarget
+            .closest('[data-cad-dialog]')
+            ?.querySelector<HTMLInputElement>('input[aria-invalid="true"]:not(:disabled)');
+          field?.focus({ preventScroll: true });
+          field?.scrollIntoView({ block: 'center', inline: 'nearest' });
+        }}
+      >
+        show invalid field
+      </Button>
+    );
+  }
+
   return (
     <p role='status' className='border-t border-hairline px-2.5 py-1.5 text-micro text-error'>
       Check the highlighted fields.
@@ -148,6 +174,7 @@ export function FinishSettingsDialog({
   return (
     <ConfirmationModal
       {...props}
+      contentData={{ ...props.contentData, 'data-cad-dialog': '', 'data-finishing-dialog': '' }}
       confirmDisabled={!validation.valid || props.confirmDisabled}
       onCloseAutoFocus={
         props.onCloseAutoFocus ??
@@ -161,7 +188,13 @@ export function FinishSettingsDialog({
           opener.current.focus({ preventScroll: true });
         })
       }
-      dock={validation.valid && !props.confirmDisabled ? props.dock : <FinishValidationNotice />}
+      dock={
+        validation.valid && !props.confirmDisabled ? (
+          props.dock
+        ) : (
+          <FinishValidationNotice fieldError={!validation.valid} />
+        )
+      }
     >
       {children(validation.report)}
     </ConfirmationModal>

@@ -1,3 +1,5 @@
+import { RowOrder } from './row-order';
+import { v4 as uuidv4 } from 'uuid';
 import { HorizontalPaging } from 'components/managers/tech-card/components/horizontal-paging';
 import { useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { GenericPopover, BackLink, CheckboxCommon, Select, Button, DataTable, Input, Text, ViewSwitch } from 'ui';
@@ -225,7 +227,7 @@ export function ShirtPomTable({
         rows.map(({ pom }) => pom),
         sizes,
         unit,
-        () => 'pom-' + crypto.randomUUID(),
+        () => 'pom-' + uuidv4(),
       );
       onImport(imported.rows, imported.sizes);
       setCreating(false);
@@ -255,7 +257,7 @@ export function ShirtPomTable({
         className='[@media(pointer:coarse)]:[&_button]:min-h-11 flex flex-wrap items-center justify-between gap-2 border-b border-hairline py-1.5'>
         <GenericPopover title='Add measurement' contentProps={{ 'aria-label': 'Add measurement' }} noTail open={addMenu} onOpenChange={setAddMenu}
           triggerRef={addTrigger}
-          triggerProps={{ className: 'min-h-8 border border-textColor bg-textColor px-2 text-control font-bold text-bgColor' }}
+          triggerProps={{ className: 'min-h-8 border border-textColor bg-textColor px-2 text-control font-bold text-bgColor uppercase' }}
           openElement={<>Add measurement <span aria-hidden='true' className='ml-2'>⌄</span></>}>
           <div className='grid gap-1'>
             <Button type='button' size='xs' variant='underline' className={menuItem}
@@ -270,7 +272,7 @@ export function ShirtPomTable({
               disabled={!canMeasure3D} onClick={() => { setAddMenu(false); onMeasure3D(); }}>
               {measuring3D ? 'Cancel 3D measurement' : 'Measure in 3D'}
             </Button>
-            {!canMeasure3D && <p className='px-2 text-micro text-labelColor'>Run a fitting to measure the garment.</p>}
+            {!canMeasure3D && <p className='px-2 text-micro text-labelColor'>Run a fitting to measure in 3D.</p>}
             <Button type='button' size='xs' variant='underline' className={menuItem}
               onClick={addSpec}>Enter spec</Button>
           </div>
@@ -282,7 +284,7 @@ export function ShirtPomTable({
         <GenericPopover title={tableMenu === 'sizes' ? 'Sizes' : 'Table actions'} noTail
           contentProps={{ 'aria-label': tableMenu === 'sizes' ? 'Sizes' : 'Table actions' }}
           open={tableMenu !== undefined} onOpenChange={(open) => setTableMenu(open ? 'actions' : undefined)}
-          triggerProps={{ className: 'min-h-8 border border-borderColor bg-bgColor px-2 text-control',
+          triggerProps={{ className: 'min-h-8 border border-borderColor bg-bgColor px-2 text-control uppercase',
             'aria-label': 'Measurement table actions' }}
           openElement={<>Table <span aria-hidden='true' className='ml-2'>⌄</span></>}>
           {tableMenu === 'sizes' ? (
@@ -391,7 +393,7 @@ export function ShirtPomTable({
             const numeric = String(fields.get('sample') ?? '');
             if (!name) return;
             const row: ShirtPom = {
-              id: 'pom-' + crypto.randomUUID(), code: nextPomCode(rows.map(({ pom }) => pom.code)),
+              id: 'pom-' + uuidv4(), code: nextPomCode(rows.map(({ pom }) => pom.code)),
               name, parts: [], manual: true, grade: { type: 'manual' },
               specMm: numeric ? { [base]: Number(numeric) * ratio } : undefined,
             };
@@ -524,7 +526,7 @@ export function ShirtPomTable({
       </div>
       {!rows.length ? (
         <Text component='p' variant='label' className='py-3'>
-          Draw a point or path on the pattern, or add a spec value.
+          Draw a point or path, or enter a spec.
         </Text>
       ) : (
         <div onPointerMove={(event) => {
@@ -640,28 +642,14 @@ export function ShirtPomTable({
                           className='col-start-3 row-start-1 min-h-8 justify-self-end px-0 normal-case!'
                           aria-label='Adjust half chest' data-chest-adjustment-trigger='' onClick={onAdjustChest}>Adjust</Button>
                       )}
-                      <Button variant='surface'
-                        draggable={rows.length > 1}
-                        aria-label={`Reorder ${pom.name} with Up or Down`}
-                        title='Drag to reorder or press Up / Down'
-                        className='size-8 cursor-grab text-labelColor'
-                        onKeyDown={(event) => {
-                          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-                          event.preventDefault();
-                          event.stopPropagation();
-                          moveRow(pom.id, index + (event.key === 'ArrowUp' ? -1 : 1));
-                        }}
-                        onDragStart={(event) => {
-                          dragged.current = pom.id;
-                          event.dataTransfer.effectAllowed = 'move';
-                          event.dataTransfer.setData('text/plain', pom.code);
-                        }}
-                        onDragEnd={() => {
-                          dragged.current = undefined;
-                        }}
-                      >
-                        ⠿
-                      </Button>
+                      <RowOrder
+                        id={pom.id}
+                        label={pom.name}
+                        index={index}
+                        count={rows.length}
+                        dragged={dragged}
+                        move={moveRow}
+                      />
                       <div className='col-span-2 col-start-2 flex items-center justify-end gap-1'>
                         <MeasurementRowMenu pom={pom} sample={values[sampleIndex]} base={base} unit={unit} ratio={ratio}
                           bodyRows={bodyRows} onOpen={() => onShow(pom.id)} change={changeRow} />
@@ -725,7 +713,7 @@ function MeasurementNumberCell({ label, display, value, ratio, change }: {
 }) {
   const [editing, setEditing] = useState(false);
   // Keep the column stable when a compact value becomes an editable number.
-  const metrics = 'h-8 px-1 text-right tabular-nums [@media(pointer:coarse)]:h-11 ' +
+  const metrics = 'h-8 px-1 text-right tabular-nums ' +
     (display.length > 6 ? 'w-28' : display.length > 4 ? 'w-20' : 'w-14');
   const numberButton = useRef<HTMLButtonElement>(null);
   const abort = useRef(false);

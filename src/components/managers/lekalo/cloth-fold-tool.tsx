@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { useMemo, useRef, useState, type ChangeEvent, type PointerEvent, type Ref } from 'react';
 import { Select, Button, Input } from 'ui';
 import { distanceToPolyline } from 'lib/grade-map/geom';
@@ -242,7 +243,7 @@ export function useClothFoldTool(
       } else {
         const piece = fixture.pieces.find(({ pieceId }) => pieceId === selection.pieceId);
         if (!fold || !piece) return;
-        const id = crypto.randomUUID();
+        const id = uuidv4();
         onChange([
           ...marks,
           {
@@ -365,7 +366,7 @@ export function useClothFoldTool(
       title.startsWith('Drawn fold'),
     ).length;
     const line = {
-      id: crypto.randomUUID(),
+      id: uuidv4(),
       pieceId,
       path,
       axis,
@@ -580,8 +581,8 @@ export function useClothFoldTool(
           {message ||
             (drawing
               ? first
-                ? 'Click the second point.'
-                : 'Click the first point.'
+                ? 'Pick the second point.'
+                : 'Pick the first point.'
               : 'Choose a straight internal line on the pattern.')}
         </span>
       )}

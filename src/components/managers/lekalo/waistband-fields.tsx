@@ -1,4 +1,8 @@
-import { FinishNumberSetting, type FinishFieldValidation } from './finish-number-setting';
+import {
+  finishColourClass,
+  FinishNumberSetting,
+  type FinishFieldValidation,
+} from './finish-number-setting';
 import { FinishMaterialField } from './catalog-picker';
 import { useId, type ChangeEvent } from 'react';
 import { FinishOptionGrid } from './finish-option-grid';
@@ -319,6 +323,7 @@ export function WaistbandFields({
               Logo colour
               <Input
                 type='color'
+                className={finishColourClass}
                 value={waistbandLogoColor(value, value.fabricColor ?? garmentColor)}
                 onChange={(event: ChangeEvent<HTMLInputElement>) =>
                   onChange({
@@ -353,6 +358,7 @@ export function WaistbandFields({
           Band colour
           <Input
             type='color'
+            className={finishColourClass}
             value={value.fabricColor ?? garmentColor}
             onChange={(event: ChangeEvent<HTMLInputElement>) =>
               onChange({ ...value, fabricColor: event.currentTarget.value })
@@ -373,6 +379,7 @@ export function WaistbandFields({
           Stitch colour
           <Input
             type='color'
+            className={finishColourClass}
             value={value.color}
             onChange={(event: ChangeEvent<HTMLInputElement>) =>
               onChange({ ...value, color: event.currentTarget.value })

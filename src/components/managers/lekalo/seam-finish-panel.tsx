@@ -187,15 +187,15 @@ export function SeamFinishLibrary({
 }) {
   return (
     <ConfirmationModal
+      contentData={{ 'data-cad-dialog': '' }}
       open
       title='Seam finish'
-      lowercase
       sheet
       onCancel={onClose}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      confirmLabel='Apply seam finish'
+      confirmLabel='Apply'
       onConfirm={onDone}
     >
       {target && (

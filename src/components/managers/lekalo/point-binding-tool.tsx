@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { canvasPanelFooterClass } from './canvas-bottom-panel';
 import {
   useLayoutEffect,
@@ -354,7 +355,7 @@ export function usePointBindingTool({
       midpoints: false,
     })?.hit;
     if (!hit) {
-      setError('Click an edge or internal line on this piece.');
+      setError('Pick an edge or line on this piece.');
       return true;
     }
     const at = pointOnAddPointSpan(hit);
@@ -383,7 +384,7 @@ export function usePointBindingTool({
   function save() {
     if (!candidate || validationError) return;
     try {
-      onCommit(candidate.id ? candidate : { ...candidate, id: crypto.randomUUID() });
+      onCommit(candidate.id ? candidate : { ...candidate, id: uuidv4() });
       cancel();
       onClose();
     } catch (reason) {
@@ -410,7 +411,7 @@ export function usePointBindingTool({
     }
   }
 
-  const field = 'max-w-full focus-visible:[outline:2px_solid_var(--color-highlightColor)]!';
+  const field = 'max-w-full';
   const originalPoint = mark && patternMarkControls(fixture, mark).points[draft?.index ?? 0];
   const controls = draft && (
     <form
@@ -552,7 +553,7 @@ export function usePointBindingTool({
               setPickOnCanvas((active) => !active);
             }}
           >
-            {pickOnCanvas ? 'Click a reference line' : 'Pick line on pattern'}
+            {pickOnCanvas ? 'Pick a reference line' : 'Pick line on pattern'}
           </Button>
         </div>
         <div className='grid grid-cols-2 items-end gap-2'>

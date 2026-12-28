@@ -46,7 +46,7 @@ export function CutMenu({ active, onMode }: { active?: CutMode; onMode: (mode: C
         {mode === 'cut' && <ToolHelp label='Cut' expanded={help} onToggle={() => setHelp((open) => !open)} />}
       </div>
     ))}
-    {help && <Text component='p' size='micro' className='px-1 pt-1'>Choose an internal line or start at an edge. Click inside the piece to add a bend or drag to curve it. Click the finishing edge to cut.</Text>}
+    {help && <Text component='p' size='micro' className='px-1 pt-1'>Pick an internal line or start at an edge. Tap to bend, drag to curve. End on an edge.</Text>}
   </div>;
 }
 
@@ -257,7 +257,7 @@ export function useCutTool(
         reset();
         return true;
       }
-      fail(anchors.length ? 'Keep the cut on the same piece.' : 'Click the edge where the cut starts.');
+      fail(anchors.length ? 'Keep the cut on the same piece.' : 'Pick the starting edge.');
       return true;
     }
     const reason = blocked(target.pieceId);
@@ -309,9 +309,13 @@ export function useCutTool(
     {!activeGuide && !resultNotice && <span className='font-semibold'>{modes[mode]}</span>}
     <span role={guideError ? 'alert' : 'status'}>{guideError || resultNotice || (proposed && !proposed.ok ? proposed.detail : undefined) ||
       (proposed?.ok ? `Cut length ${Number((mm / 10).toFixed(2))} cm` :
-      anchors.length ? 'Click the finishing edge. Click or drag inside to shape the cut.' :
-        mode === 'cut' || mode === 'cut-only' ? 'Choose an internal line or a starting edge on a single-size piece.' :
-          `Click the ${mode}, then the waist edge. Add a point at the bust to shape the princess seam.`)}</span>
+      anchors.length ? 'Pick the end edge. Tap or drag inside to shape the cut.' :
+        mode === 'cut' || mode === 'cut-only' ? 'Pick a line or edge on a single-size piece.' :
+          `Pick the ${mode}, then the waist edge. Add a point at the bust to shape the princess seam.`)}</span>
+    {anchors.length > 0 && !activeGuide && <>
+      <Button type='button' size='xs' variant='secondary' onClick={back}>Undo point</Button>
+      <Button type='button' size='xs' variant='underline' onClick={reset}>Cancel cut</Button>
+    </>}
     {activeGuide && <>
       <Button type='button' size='xs' variant='main' aria-keyshortcuts='Enter' onClick={enter}>
         {mode === 'cut-only' ? 'Cut only' : 'Cut & sew'}

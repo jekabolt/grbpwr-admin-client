@@ -19,6 +19,7 @@ import { useSnackBarStore } from 'lib/stores/store';
 import type { PasteAccept } from 'components/managers/media/utils/usePasteFiles';
 
 type MountOpts = {
+  allowFiles?: boolean;
   limit?: number;
   accept?: PasteAccept;
   lockAspect?: boolean;
@@ -40,6 +41,7 @@ type IntakeProbe = {
   hostOpen: () => boolean;
   /** Сколько РАЗ позвали владельца слота: пачка обязана прийти одним вызовом, а не тремя. */
   calls: () => number;
+  attachedFiles: () => number[];
   /** id всего доставленного, по порядку. Число, а не наличие. */
   delivered: () => number[];
   /** Клики по соседнему полю: страница под свёрнутой отправкой обязана оставаться живой. */
@@ -89,7 +91,12 @@ function Harness({ opts }: { opts: MountOpts }) {
   const [hostOpen, setHostOpen] = useState(true);
   probe.hostOpen = () => hostOpen;
 
+  const [attachedFiles, setAttachedFiles] = useState<number[]>([]);
+  probe.attachedFiles = () => attachedFiles;
   const intake = useMediaIntake({
+    onFiles: opts.allowFiles
+      ? (files) => setAttachedFiles((ids) => [...ids, ...files.map((file) => Number(file.id))])
+      : undefined,
     enabled: true,
     accept: opts.accept ?? 'image',
     limit: opts.limit,
@@ -112,6 +119,7 @@ function Harness({ opts }: { opts: MountOpts }) {
         style={{ width: 240, height: 160, border: '1px solid' }}
       >
         slot
+        <input hidden type="file" multiple onChange={(e) => intake.openFiles(Array.from(e.target.files ?? []))} />
       </div>
       <button type='button' data-neighbour onClick={() => setClicks((c) => c + 1)}>
         neighbour field
@@ -146,7 +154,7 @@ function EngineHarness() {
   probe.engineAdd = (count) => {
     const bin = Uint8Array.from(
       atob(
-        'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8z8DAwMDAwMDEAAMADgIBAWiJ8fMAAAAASUVORK5CYII=',
+        'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR4AWL6z8DwH4SZGKAAAAAA//8qMqaOAAAABklEQVQDADYSBAFv606fAAAAAElFTkSuQmCC',
       ),
       (c) => c.charCodeAt(0),
     );

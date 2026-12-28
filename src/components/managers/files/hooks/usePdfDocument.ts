@@ -133,6 +133,7 @@ export function usePdfDocument(
 
     (async () => {
       const pdfjs = await loadPdfjs();
+      if (cancelled) return;
       let loaded: PDFDocumentProxy;
       try {
         task = pdfjs.getDocument({ url });
@@ -148,10 +149,8 @@ export function usePdfDocument(
         task = pdfjs.getDocument({ url, disableRange: true });
         loaded = await task.promise;
       }
-      if (cancelled) {
-        loaded.destroy();
-        return;
-      }
+      // Cleanup already owns the loading task and its document.
+      if (cancelled) return;
       setDoc(loaded);
       setStatus('ready');
 

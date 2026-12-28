@@ -217,7 +217,7 @@ export function ScaleStep({ api }: { api: ImportSessionApi }) {
                 )}
                 {!!nominal && (
                   <Fold
-                    label='printed it? measure to double-check'
+                    label='measure print'
                     open={measureOpen ?? false}
                     onOpenChange={setMeasureOpen}
                     className='mt-0'
@@ -262,7 +262,7 @@ export function ScaleStep({ api }: { api: ImportSessionApi }) {
                           }
                           title={c.evidence?.text ? `“${c.evidence.text}”` : undefined}
                           className={cn(
-                            'flex w-full items-start gap-2 px-1 py-1.5 text-left',
+                            'flex w-full items-center gap-2 px-1 py-1 text-left',
                             on ? 'bg-pageBg' : 'hover:bg-pageBg',
                           )}
                         >
@@ -273,7 +273,7 @@ export function ScaleStep({ api }: { api: ImportSessionApi }) {
                               on ? 'border-textColor bg-textColor' : 'border-borderColor',
                             )}
                           />
-                          <span className='min-w-0 flex-1'>
+                          <span className='flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2'>
                             <Text
                               size='control'
                               variant='uppercase'
@@ -290,7 +290,7 @@ export function ScaleStep({ api }: { api: ImportSessionApi }) {
                                 component='span'
                                 className='block tabular-nums'
                               >
-                                {fmtMm(c.measuredMm)} · nominal {fmtMm(c.declaredMm, 0)}
+                                {c.measuredMm.toFixed(2)} / {fmtMm(c.declaredMm, 0)}
                               </Text>
                             )}
                           </span>

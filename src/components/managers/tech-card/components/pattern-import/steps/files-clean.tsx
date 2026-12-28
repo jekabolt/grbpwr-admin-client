@@ -359,7 +359,7 @@ function PageToggle({
         'cursor-pointer hover:border-textColor',
         'disabled:cursor-wait',
         unsure ? 'border-warning' : 'border-borderColor',
-        small ? 'w-22' : 'w-30',
+        small ? 'w-18' : 'w-22',
       )}
     >
       <svg
@@ -857,7 +857,7 @@ export function PageRoles({
     />
   );
   const n = asking.length;
-  const grid = 'grid gap-3';
+  const grid = 'grid gap-2';
 
   return (
     <div className='flex flex-col gap-4 text-textBaseSize'>
@@ -909,7 +909,7 @@ export function PageRoles({
               </span>
             </div>
           )}
-          <div className={cn(grid, 'grid-cols-[repeat(auto-fill,minmax(min(100%,7.5rem),1fr))]')}>
+          <div className={cn(grid, 'grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))]')}>
             {main.map((it) => tile(it))}
           </div>
         </div>
@@ -929,7 +929,7 @@ export function PageRoles({
             <span className='underline'>{moreOpen ? 'hide' : 'show'}</span>
           </Button>
           {moreOpen && (
-            <div className={cn(grid, 'grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))]')}>
+            <div className={cn(grid, 'grid-cols-[repeat(auto-fill,minmax(min(100%,4.5rem),1fr))]')}>
               {more.map((it) => tile(it, true))}
             </div>
           )}

@@ -216,6 +216,7 @@ export function MergeSizesModal({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={open}
       onOpenChange={(o) => {
         if (!o && !busy) onClose();

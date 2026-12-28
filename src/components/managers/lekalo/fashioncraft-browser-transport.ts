@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 type WorkerInput =
   | { type: 'fit'; wasmUrl: string; request: ArrayBuffer }
   | { type: 'commands'; commands: ArrayBuffer };
@@ -100,7 +101,7 @@ export function startFashionCraftBrowserFit(
   wasmUrl = fashionCraftWasmUrl(),
 ) {
   signal.throwIfAborted();
-  const id = crypto.randomUUID();
+  const id = uuidv4();
   const worker = spawn();
   let session: Session;
   const body = new ReadableStream<Uint8Array>({

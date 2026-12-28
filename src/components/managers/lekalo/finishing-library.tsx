@@ -1,4 +1,8 @@
-import { FinishValidationNotice, useFinishFieldValidation } from './finish-number-setting';
+import {
+  finishColourClass,
+  FinishValidationNotice,
+  useFinishFieldValidation,
+} from './finish-number-setting';
 import { FinishMaterialField } from './catalog-picker';
 import type { FinishMaterial } from './finish-material';
 import { useId, useRef, useState } from 'react';
@@ -24,7 +28,7 @@ import {
   type FinishStitchMode,
 } from './stitch-finish-panel';
 import { finishingThreadTex, stitchRowsTooWide, type StitchSettings } from './stitch-finish';
-import { ZipperFields, type ZipperMeasurement } from './zipper-panel';
+import { ZipperFields } from './zipper-panel';
 import type { ZipperSettings } from './zipper';
 import type { WaistbandKind } from './waistband';
 import { FinishOptionGrid } from './finish-option-grid';
@@ -78,12 +82,12 @@ export function FinishingLibraryIcon() {
 const actions: Record<FinishingLibraryCategory, string> = {
   'Seam types': 'Choose seam',
   'Edges & hems': 'Pick free edge',
-  Waistbands: 'Choose waist edge',
-  Stitches: 'Use stitch settings',
-  Threads: 'Use thread settings',
-  Buttons: 'Place button pair',
+  Waistbands: 'Pick waist edge',
+  Stitches: 'Use stitches',
+  Threads: 'Use thread',
+  Buttons: 'Place pair',
   Zippers: 'Pick sewn edge',
-  Tapes: 'Place reinforcement',
+  Tapes: 'Place on piece',
   Hardware: 'Place hardware',
   Labels: 'Place label',
 };
@@ -106,10 +110,6 @@ export function FinishingLibrary({
   const [category, setCategory] = useState(start);
   const stitchId = useId();
   const [draft, setDraft] = useState(value);
-  const [invalidButton, setInvalidButton] = useState<
-    Partial<Record<'diameter' | 'angle' | 'underbutton', boolean>>
-  >({});
-  const [invalidZip, setInvalidZip] = useState<Partial<Record<ZipperMeasurement, boolean>>>({});
   const validation = useFinishFieldValidation();
   const [invalidEdge, setInvalidEdge] = useState(false);
   const returnFocus = useRef(returnFocusTo ?? document.activeElement);
@@ -221,6 +221,7 @@ export function FinishingLibrary({
               Thread colour
               <Input
                 type='color'
+                className={finishColourClass}
                 value={draft.stitch.finish.color}
                 onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
                   update('stitch', {
@@ -237,9 +238,7 @@ export function FinishingLibrary({
           <ButtonFinishFields
             value={draft.button}
             onChange={(next) => update('button', next)}
-            onInvalid={(field, invalid) =>
-              setInvalidButton((prior) => ({ ...prior, [field]: invalid }))
-            }
+            onInvalid={validation.report}
           />
         );
       case 'Zippers':
@@ -247,9 +246,7 @@ export function FinishingLibrary({
           <ZipperFields
             value={draft.zipper}
             onChange={(next) => update('zipper', next)}
-            onInvalid={(field, invalid) =>
-              setInvalidZip((prior) => ({ ...prior, [field]: invalid }))
-            }
+            onInvalid={validation.report}
           />
         );
       case 'Tapes':
@@ -287,19 +284,17 @@ export function FinishingLibrary({
     (category === 'Stitches' &&
       draft.stitchMode === 'topstitch' &&
       stitchRowsTooWide(draft.stitch)) ||
-    (category === 'Buttons' && Object.values(invalidButton).some(Boolean)) ||
-    (category === 'Edges & hems' && invalidEdge) ||
-    (category === 'Zippers' && Object.values(invalidZip).some(Boolean));
+    (category === 'Edges & hems' && invalidEdge);
   return (
     <ConfirmationModal
+      contentData={{ 'data-cad-dialog': '', 'data-finishing-dialog': '' }}
       title='Finishing library'
       open
       sheet
       anchorSheetTop
-      lowercase
       confirmLabel={actions[category]}
       confirmDisabled={invalid}
-      dock={invalid && <FinishValidationNotice />}
+      dock={invalid && <FinishValidationNotice fieldError={!validation.valid} />}
       onCancel={onClose}
       onCloseAutoFocus={(event) => {
         if (returnFocus.current instanceof HTMLElement && returnFocus.current.isConnected) {
@@ -324,8 +319,6 @@ export function FinishingLibrary({
               const next = categories.find((name) => name === selected);
               if (!next) return;
               setInvalidEdge(false);
-              setInvalidButton({});
-              setInvalidZip({});
               validation.reset();
               setCategory(next);
             }}

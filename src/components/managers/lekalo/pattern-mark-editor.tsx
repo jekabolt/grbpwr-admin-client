@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { useId, useState, type ChangeEvent, type PointerEvent } from 'react';
 import { Button, Input, Select, Text } from 'ui';
 import type { ShirtFixture, ShirtPoint } from './fixture';
@@ -275,7 +276,7 @@ export function ShirtPatternMarkEditor({
           return;
         }
         try {
-          onSave({ ...draft, id: crypto.randomUUID() });
+          onSave({ ...draft, id: uuidv4() });
           onClose();
         } catch (reason) {
           setError(reason instanceof Error ? reason.message : String(reason));

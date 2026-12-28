@@ -165,11 +165,11 @@ export function ShirtArtworkPanel({
       ) : (
         <AddDoor
           shape='tile'
-          className='w-full py-3'
+          className='min-h-8 w-full py-1 uppercase'
           disabled={disabled}
           onClick={() => inputRef.current?.click()}
         >
-          upload PNG
+          Upload PNG
         </AddDoor>
       )}
       {artwork.status === 'loading' || artwork.status === 'saving' ? (

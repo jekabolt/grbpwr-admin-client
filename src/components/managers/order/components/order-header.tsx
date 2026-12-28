@@ -68,14 +68,11 @@ export function OrderHeader({
   const showRefund = REFUNDABLE_STATUSES.includes(orderStatus || '');
   const showCancel = CANCELLABLE_STATUSES.includes(orderStatus || '');
 
-  const identity = [
-    [buyer?.firstName, buyer?.lastName].filter(Boolean).join(' '),
-    buyer?.email,
-    formatDateShort(order?.placed, true)?.replaceAll(' ', '\u00a0'),
-  ]
+  const identity = [[buyer?.firstName, buyer?.lastName].filter(Boolean).join(' '), buyer?.email]
     .filter(Boolean)
     .join(' · ');
 
+  const placed = formatDateShort(order?.placed, true);
   const refundLabel =
     selectedUnits > 0 ? `refund ${selectedUnits} unit${selectedUnits === 1 ? '' : 's'}` : 'refund';
 
@@ -87,13 +84,19 @@ export function OrderHeader({
           <Text variant='uppercase' tracking='label' className='font-bold'>
             order #{order?.id ?? <EmptyCell />}
           </Text>
-          {identity && (
+          {(identity || placed) && (
             <Text
               size='micro'
               variant='label'
               className='wrap-anywhere max-md:col-span-full max-md:row-start-2'
             >
               {identity}
+              {placed && (
+                <span className='max-sm:block sm:whitespace-nowrap'>
+                  {identity && <span className='max-sm:hidden'> · </span>}
+                  {placed}
+                </span>
+              )}
             </Text>
           )}
         </div>

@@ -34,6 +34,7 @@ import {
   type Edit,
   type Point,
 } from '../utils/intake-edits';
+import { useThumbnailStrip } from '../utils/useThumbnailStrip';
 import { usePendingFiles, type PreviewItem } from '../utils/usePendingFiles';
 import { IntakePaint, type PaintMode } from './intake-paint';
 import { Stage } from './intake-stage';
@@ -95,7 +96,7 @@ export type MediaIntakeDialogProps = {
   /** Закрыли, ничего не приняв (или бросили остаток очереди). */
   onCancel: () => void;
   /** Очередь изменилась изнутри: убрали строку, доставили пачку, остались отказы. */
-  onQueueChange?: (files: File[]) => void;
+  onRemoveFiles: (files: Set<File>) => void;
   /** «⋯ → grouped / ungrouped»: только там, где пачка ложится галереей (текст). */
   grouping?: boolean;
   /** Есть — в подвале выбор «media | file»; «file» кладёт файлы в библиотеку и отдаёт их сюда. */
@@ -171,15 +172,12 @@ function tool(
     <Button
       key={label}
       size='sm'
-      variant='main'
+      variant={opts.pressed ? 'main' : 'secondary'}
       aria-label={label}
       title={label}
       aria-pressed={opts.pressed}
       disabled={opts.disabled}
-      className={cn(
-        'flex size-8 items-center justify-center p-0 [@media(pointer:coarse)]:size-11',
-        opts.pressed && 'border border-textColor',
-      )}
+      className='flex size-8 shrink-0 items-center justify-center p-0 [@media(pointer:coarse)]:size-9 md:[@media(pointer:coarse)]:size-11'
       onClick={onClick}
     >
       {icon}
@@ -194,7 +192,7 @@ export function MediaIntakeDialog({
   purpose,
   onDone,
   onCancel,
-  onQueueChange,
+  onRemoveFiles,
   grouping = false,
   onFiles,
 }: MediaIntakeDialogProps) {
@@ -212,6 +210,9 @@ export function MediaIntakeDialog({
   const [kind, setKind] = useState<IntakeKind>('media');
   const [baking, setBaking] = useState(false);
   const [filing, setFiling] = useState(0);
+  // A metadata request can fail after upload. Retry the lookup without uploading again.
+  const uploadedIds = useRef(new WeakMap<File, number>());
+  const [fileFailures, setFileFailures] = useState<Set<File>>(new Set());
   /** Файлы, уже отданные движку. Диф по личности объекта: одинаковые скриншоты — разные File. */
   const seenRef = useRef<Set<File>>(new Set());
   /** Отправку начинали. Без флага доставка сработала бы на пустой пачке ещё до нажатия. */
@@ -242,6 +243,8 @@ export function MediaIntakeDialog({
     if (!files.length) {
       seenRef.current = new Set();
       startedRef.current = false;
+      setSelId(null);
+      setFileFailures(new Set());
       setCollapsed(false);
       setPaint(null);
       setCropOn(false);
@@ -331,7 +334,7 @@ export function MediaIntakeDialog({
 
     engine.removeFile(done.map(({ index }) => index));
     if (media.length) onDone(media, { grouped: groupedRef.current });
-    onQueueChange?.(files.filter((f) => !doneFiles.has(f)));
+    onRemoveFiles(doneFiles);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previews, live]);
 
@@ -343,6 +346,11 @@ export function MediaIntakeDialog({
   const selEdit = sel ? edits[sel.id] : undefined;
   const selView = sel ? views[sel.id] : undefined;
   const single = previews.length === 1;
+  const { activeRef } = useThumbnailStrip(!paint && !collapsed && !single ? sel?.id : undefined);
+  const retryFiles =
+    kind === 'file' &&
+    pendingFiles.length > 0 &&
+    pendingFiles.every((file) => fileFailures.has(file));
   const editable = !!sel && canEdit(sel) && kind === 'media' && !!selEdit && !!selView;
 
   const patchEdit = (id: string, fn: (e: Edit) => Edit) =>
@@ -350,8 +358,11 @@ export function MediaIntakeDialog({
 
   function dropAt(index: number) {
     const file = pendingFiles[index];
+    if (selIndex === index) {
+      setSelId((previews[index + 1] ?? previews[index - 1])?.id ?? null);
+    }
     engine.removeFile(index);
-    onQueueChange?.(files.filter((f) => f !== file));
+    onRemoveFiles(new Set([file]));
   }
 
   // ОТПРАВКА: сначала впекаются правки (поворот, зеркало, кроп, рисунок, текст), потом пачка
@@ -391,27 +402,36 @@ export function MediaIntakeDialog({
     setFiling(batch.length);
     setCollapsed(true);
     const got: LibraryFile[] = [];
-    let failed = 0;
+    const failed = new Set<File>();
+    const delivered = new Set<File>();
     for (const f of batch) {
       try {
         // eslint-disable-next-line no-await-in-loop
-        const id = await uploadLibraryFile(f);
+        const id = uploadedIds.current.get(f) ?? (await uploadLibraryFile(f));
+        uploadedIds.current.set(f, id);
         // eslint-disable-next-line no-await-in-loop
         const { file } = await filesService.getFile(id);
-        if (file) got.push(file);
+        if (file) {
+          got.push(file);
+          delivered.add(f);
+        } else failed.add(f);
       } catch {
-        failed += 1;
+        failed.add(f);
       }
       setFiling((n) => Math.max(0, n - 1));
     }
     if (got.length) onFiles(got);
-    if (failed) showMessage(`${failed} of ${batch.length} did not upload`, 'error');
+    setFileFailures(failed);
+    if (failed.size)
+      showMessage(`${failed.size} of ${batch.length} could not be attached`, 'error');
     setFiling(0);
-    onCancel();
+    onRemoveFiles(delivered);
+    setCollapsed(false);
   }
 
   function handleOpenChange(next: boolean) {
     if (next) return;
+    if (baking) return;
     if (live) {
       setCollapsed(true);
       return;
@@ -476,16 +496,24 @@ export function MediaIntakeDialog({
       onCrop={(crop) => patchEdit(sel.id, (e) => ({ ...e, crop }))}
       maxHeight={single ? 'max(100px, 90dvh - 205px)' : 'max(100px, 90dvh - 275px)'}
     >
-      {statusPill(sel) && <div className='absolute left-2 top-2'>{statusPill(sel)}</div>}
+      {kind === 'file'
+        ? fileFailures.has(pendingFiles[selIndex]) && (
+            <div className='absolute left-2 top-2'>
+              <Pill tone='warn'>failed</Pill>
+            </div>
+          )
+        : statusPill(sel) && <div className='absolute left-2 top-2'>{statusPill(sel)}</div>}
     </Stage>
   );
 
   const note =
-    sel?.status === 'blocked' && sel.blockers?.length
-      ? sel.blockers.join(' · ')
-      : sel?.status === 'error'
-        ? sel.error
-        : '';
+    kind === 'file'
+      ? ''
+      : sel?.status === 'blocked' && sel.blockers?.length
+        ? sel.blockers.join(' · ')
+        : sel?.status === 'error'
+          ? sel.error
+          : '';
 
   const menu = (
     <GenericPopover
@@ -498,7 +526,7 @@ export function MediaIntakeDialog({
       }
       contentProps={{ align: 'end' }}
     >
-      <div className='flex flex-col'>
+      <div className='flex flex-col gap-1'>
         {(
           [
             ['with compression', !verbatim, () => setVerbatim(false)],
@@ -514,7 +542,7 @@ export function MediaIntakeDialog({
           <Button
             key={label}
             size='sm'
-            variant='main'
+            variant={on ? 'main' : 'secondary'}
             aria-pressed={on}
             className='flex min-h-8 items-center justify-between gap-4 [@media(pointer:coarse)]:min-h-11'
             onClick={act}
@@ -561,11 +589,13 @@ export function MediaIntakeDialog({
       confirmLoading={live || baking}
       confirmDisabled={kind === 'file' ? !pendingFiles.length : !sendable}
       confirmLabel={
-        kind === 'media' && tally.error > 0 && !tally.wait
-          ? `retry (${tally.error})`
-          : single || kind === 'file'
-            ? 'upload'
-            : `upload (${sendable})`
+        retryFiles
+          ? `retry (${pendingFiles.length})`
+          : kind === 'media' && tally.error > 0 && !tally.wait
+            ? `retry (${tally.error})`
+            : single || kind === 'file'
+              ? 'upload'
+              : `upload (${sendable})`
       }
       onConfirm={() => void (kind === 'file' ? uploadFiles() : uploadMedia())}
       closeOnConfirm={false}
@@ -575,12 +605,12 @@ export function MediaIntakeDialog({
           <>
             {stage}
             {(editable || single) && (
-              <div className='mt-1.5 flex flex-wrap justify-center gap-1'>
+              <div className='ui-command-strip mt-2 flex flex-wrap justify-center gap-1'>
                 {tools}
                 {single &&
                   sel &&
                   tool('remove', <TrashIcon />, () => dropAt(0), {
-                    disabled: sel.status === 'sending',
+                    disabled: baking || sel.status === 'sending',
                   })}
               </div>
             )}
@@ -597,16 +627,19 @@ export function MediaIntakeDialog({
                     <div
                       role='listitem'
                       key={item.id}
+                      ref={item.id === sel?.id ? activeRef : undefined}
                       className='flex shrink-0 items-center border border-hairline'
                     >
                       <Button
-                        variant='main'
+                        variant='surface'
                         aria-label={item.name}
                         aria-current={item.id === sel?.id}
                         onClick={() => setSelId(item.id)}
                         className={cn(
-                          'block size-14 min-h-0 overflow-hidden border p-0',
-                          item.id === sel?.id ? 'border-textColor' : 'border-borderColor',
+                          'block size-14 overflow-hidden border bg-pageBg p-0',
+                          item.id === sel?.id
+                            ? 'border-2 border-textColor'
+                            : 'border-transparent hover:border-textColor',
                         )}
                       >
                         <Media
@@ -619,7 +652,7 @@ export function MediaIntakeDialog({
                       </Button>
                       <Close
                         aria-label={`remove ${item.name}`}
-                        disabled={item.status === 'sending'}
+                        disabled={baking || item.status === 'sending'}
                         onClick={() => dropAt(index)}
                       />
                     </div>

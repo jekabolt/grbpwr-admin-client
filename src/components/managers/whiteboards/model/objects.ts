@@ -219,6 +219,7 @@ export type BoardObject = Rect & {
   stroke?: string;
   strokeStyle?: 'Solid' | 'Dashed' | 'Dotted' | 'None';
   textColor?: string;
+  verticalAlignment?: 'top' | 'middle' | 'bottom';
   alignment?: 'left' | 'center' | 'right';
   marks?: import('./text').TextMark[];
   /** Text size in board units; FigJam's Small (16) when absent. */

@@ -247,7 +247,7 @@ function RailListItem({
             checked={selected}
             onChange={onToggleSelection}
             aria-label={`Include ${label} in selection`}
-            className='min-h-8 w-8 shrink-0 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:w-11'
+            className='size-8 shrink-0'
           />
         )}
         {onClick ? (

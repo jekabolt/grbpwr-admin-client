@@ -27,6 +27,9 @@ export function ZoomControl({
         inline
           ? 'ml-1 border-l border-borderColor pl-2 max-[23.75rem]:[&_.ui-menu-row]:w-9 max-[22.5rem]:ml-0 max-[22.5rem]:border-0 max-[22.5rem]:pl-0'
           : 'absolute bottom-2 right-2 border border-borderColor bg-bgColor p-1 max-xl:bottom-auto max-xl:top-18',
+        // Touch history needs room beside the centered dock even when an edit temporarily hides it.
+        !inline &&
+          'max-[84rem]:[@media(pointer:coarse)]:bottom-auto max-[84rem]:[@media(pointer:coarse)]:top-18',
       )}
       onPointerDown={(e) => e.stopPropagation()}
     >

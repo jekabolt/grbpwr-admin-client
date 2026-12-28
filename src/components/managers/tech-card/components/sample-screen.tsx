@@ -505,6 +505,7 @@ export function SampleScreen({
             )}
             {canEdit && ownPhoto && (
               <Close
+                data-card-remove=''
                 aria-label='remove the photo'
                 onClick={() => set({ mediaIds: [] })}
                 className='absolute right-0 top-0 bg-bgColor'

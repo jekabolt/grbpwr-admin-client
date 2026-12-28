@@ -84,11 +84,11 @@ import type { InsertFoldPress } from './assembly-folds/piece-fold';
 const GRID_GAP = 8;
 
 /**
- * Свёрнутая полка = ровно её шапка, и число обязано совпадать с `h-6` этой шапки
+ * Свёрнутая полка = ровно её шапка, и число обязано совпадать с `h-8` этой шапки плюс две границы
  * (`assembly-shelf.tsx`). Меньше — шапку обрежет, больше — под ней ляжет полоса пустоты, которая
  * читается как «полка сломалась, а не свёрнута».
  */
-const SHELF_HEAD = 24;
+const SHELF_HEAD = 34;
 
 /**
  * Ghost детали, которую несут из полки на полотно.
@@ -648,11 +648,35 @@ export function AssemblyFullscreen({
   const [helpOpen, setHelpOpen] = useState(false);
 
   const { prefs: panels, set: setPanels } = usePanelPrefs();
-  const dockH = panels.dockH ?? DOCK_DEFAULT;
-  const shelfH = panels.shelfH ?? SHELF_DEFAULT;
-  // Полка по умолчанию РАЗВЁРНУТА: она отвечает на вопрос «всё ли собрано», с которого экран и
-  // открывают. Свёрнутость — выбор человека, и он живёт на пользователя, а не на карточку.
-  const shelfCollapsed = panels.shelfCollapsed ?? false;
+  // The tool strip, warnings and saved panel heights can otherwise consume the
+  // entire canvas after a rotation. Fit the live tracks without rewriting preferences.
+  const [room, setRoom] = useState<number | null>(null);
+  const observeGrid = useCallback((grid: HTMLDivElement | null) => {
+    gridRef.current = grid;
+    const header = grid?.querySelector('header');
+    if (!grid || !header) return;
+    const measure = () => setRoom(grid.clientHeight - header.offsetHeight);
+    const observer = new ResizeObserver(measure);
+    observer.observe(grid);
+    observer.observe(header);
+    measure();
+    return () => {
+      observer.disconnect();
+      gridRef.current = null;
+    };
+  }, []);
+  const available = (room ?? DOCK_MAX + SHELF_MAX + 240) - GRID_GAP * (dockOpen ? 3 : 2);
+  const shelfCollapsed = panels.shelfCollapsed ?? (dockOpen && available < 340);
+  const shelfMin = shelfCollapsed ? SHELF_HEAD : SHELF_MIN;
+  const canvasMin = Math.min(240, Math.max(96, Math.floor(available / 3)));
+  const panelSpace = Math.max(shelfMin + (dockOpen ? DOCK_MIN : 0), available - canvasMin);
+  const shelfH = Math.min(panels.shelfH ?? SHELF_DEFAULT, panelSpace - (dockOpen ? DOCK_MIN : 0));
+  const dockMax = Math.max(
+    DOCK_MIN,
+    Math.min(DOCK_MAX, panelSpace - (shelfCollapsed ? SHELF_HEAD : shelfH)),
+  );
+  const dockH = Math.min(panels.dockH ?? DOCK_DEFAULT, dockMax);
+  const shelfMax = Math.max(SHELF_MIN, Math.min(SHELF_MAX, panelSpace - (dockOpen ? dockH : 0)));
 
   const toggleShelf = useCallback(
     () => setPanels({ shelfCollapsed: !shelfCollapsed }),
@@ -1621,7 +1645,7 @@ export function AssemblyFullscreen({
   // схлопывается до шапки, но трек её сплиттера ОСТАЁТСЯ — 8px пустоты между шапкой и полотном
   // дешевле, чем ещё одна пара нулей в списке.
   const rows = [
-    'auto',
+    'max-content',
     `${GRID_GAP}px`,
     shelfCollapsed ? `${SHELF_HEAD}px` : `var(--shelf-h, ${SHELF_DEFAULT}px)`,
     `${GRID_GAP}px`,
@@ -1643,8 +1667,14 @@ export function AssemblyFullscreen({
           // По этому признаку экран находят те, кому надо вернуть ему фокус после своей модалки:
           // порталы у `document.body` до него не дотягиваются ни `closest`, ни ref-ом.
           {...{ [SCREEN_MARK]: '' }}
-          className='fixed inset-0 z-[var(--z-modal)] bg-pageBg p-block focus:outline-none'
+          className='fixed inset-0 z-[var(--z-modal)] bg-pageBg p-block focus:outline-none max-md:p-2 [@media(height<30rem)]:p-1'
           onEscapeKeyDown={(e) => {
+            // Radix listens during capture. Let InlineUnitName cancel its own draft
+            // before a subsequent Escape changes the selection or leaves fullscreen.
+            if (e.target instanceof Element && e.target.closest('[data-unit-name-input]')) {
+              e.preventDefault();
+              return;
+            }
             // ESC-ЛЕСТНИЦА, каноническая и единая для всех фаз: find → шпаргалка → режим добора →
             // выделение → выход. Каждый Esc гасит верхнюю НЕПУСТУЮ ступень; ступени, чьей фазы ещё
             // нет, просто пусты. ВЫШЕ ВСЕЙ ЛЕСТНИЦЫ стоит ЖИВОЙ ЖЕСТ — драг ноды и маркиза гасят
@@ -1693,7 +1723,7 @@ export function AssemblyFullscreen({
               причине, только по вертикали: без него панель не умеет стать ниже своего содержимого и
               вылезает из трека. */}
           <div
-            ref={gridRef}
+            ref={observeGrid}
             className='grid h-full grid-cols-[minmax(0,1fr)] [&>*]:min-h-0 [&>*]:min-w-0'
             style={{
               gridTemplateRows: rows,
@@ -1703,47 +1733,49 @@ export function AssemblyFullscreen({
           >
             {/* ── хром ─────────────────────────────────────────────────────────────────────── */}
             <header className='flex flex-col gap-1 border border-borderColor bg-bgColor px-2 py-1.5'>
-              <div className='flex flex-wrap items-center gap-2'>
-                <Text
-                  size='micro'
-                  variant='uppercase'
-                  tracking='label'
-                  component='span'
-                  className='font-bold'
-                >
-                  assembly
-                </Text>
-                <CardIdentity />
-                {/* СЧЁТЧИКИ — ТЕКСТ, А НЕ ОРГАНЫ: нажимать здесь не на что, и выглядеть кнопкой
+              <div className='flex min-w-0 items-center gap-2 max-lg:flex-col max-lg:items-stretch max-lg:gap-1'>
+                <span className='flex min-w-0 items-center gap-2 whitespace-nowrap [@media(height<30rem)]:hidden'>
+                  <Text
+                    size='micro'
+                    variant='uppercase'
+                    tracking='label'
+                    component='span'
+                    className='font-bold'
+                  >
+                    assembly
+                  </Text>
+                  <CardIdentity />
+                  {/* СЧЁТЧИКИ — ТЕКСТ, А НЕ ОРГАНЫ: нажимать здесь не на что, и выглядеть кнопкой
                     они не должны. */}
-                <Text size='micro' variant='label' component='span' className='tabular-nums'>
-                  {pieces.length} {pieces.length === 1 ? 'piece' : 'pieces'} · {steps.length}{' '}
-                  {steps.length === 1 ? 'operation' : 'operations'}
-                </Text>
-                <UnsavedBadge />
-
-                <span className='ml-auto flex flex-wrap items-center gap-1'>
-                  {/* ПЕРЕКЛЮЧАТЕЛЬ ВИДА — ТОГГЛ, НЕСУЩИЙ СВОЁ СОСТОЯНИЕ, как чип эскиза рядом:
+                  <Text size='micro' variant='label' component='span' className='tabular-nums'>
+                    {pieces.length} {pieces.length === 1 ? 'piece' : 'pieces'} · {steps.length}{' '}
+                    {steps.length === 1 ? 'operation' : 'operations'}
+                  </Text>
+                  <UnsavedBadge />
+                </span>
+                <span className='ml-auto flex min-w-0 items-center gap-1 max-lg:w-full'>
+                  <span className='flex min-w-0 gap-1 overflow-x-auto overscroll-x-contain whitespace-nowrap [scrollbar-width:none] [&>*]:shrink-0'>
+                    {/* ПЕРЕКЛЮЧАТЕЛЬ ВИДА — ТОГГЛ, НЕСУЩИЙ СВОЁ СОСТОЯНИЕ, как чип эскиза рядом:
                       орган, меняющий вид и молчащий о том, какой вид сейчас, читается как не
                       сработавший. `nonForm` — он ЧИТАЮЩИЙ: вид это способ смотреть, а не правка, и
                       на выпущенной карточке он обязан работать (R10). Пишет он в предпочтения
                       карточки, и вместе с ⌘L это ЕДИНСТВЕННЫЙ писатель `prefs.mode` на экране:
                       вход в фулскрин и выход из него режим не трогают. */}
-                  <Chip
-                    nonForm
-                    dashed
-                    selected={listMode}
-                    pressed={listMode}
-                    onClick={toggleMode}
-                    title={
-                      listMode
-                        ? 'back to the schematic — the assembly on a canvas (⌘l)'
-                        : 'the sequence as a list — the rail and the open step (⌘l)'
-                    }
-                  >
-                    list
-                  </Chip>
-                  {/* ЧИПЫ ИСТОРИИ — НАСТОЯЩИЕ КНОПКИ (`nonForm` тут был бы ошибкой): они ПИШУТ, и
+                    <Chip
+                      nonForm
+                      dashed
+                      selected={listMode}
+                      pressed={listMode}
+                      onClick={toggleMode}
+                      title={
+                        listMode
+                          ? 'back to the schematic — the assembly on a canvas (⌘l)'
+                          : 'the sequence as a list — the rail and the open step (⌘l)'
+                      }
+                    >
+                      list
+                    </Chip>
+                    {/* ЧИПЫ ИСТОРИИ — НАСТОЯЩИЕ КНОПКИ (`nonForm` тут был бы ошибкой): они ПИШУТ, и
                       всё пишущее обязано умирать под `<fieldset disabled>`, если однажды окажется
                       под ним. Задизейблены без записи — обещать отмену, которой нет, значит
                       предлагать заведомый отказ.
@@ -1754,32 +1786,32 @@ export function AssemblyFullscreen({
                       жест, который вернёт, а не отказывать заранее. Что чип живёт вне обоих
                       `<fieldset disabled>` (хром — не форма), проверено стендом: отмена
                       перестановки на RELEASED доезжает и мышью, и клавишей. */}
-                  <Chip dashed disabled={!canUndo} onClick={onUndo} title={undoTitle}>
-                    undo
-                  </Chip>
-                  <Chip dashed disabled={!canRedo} onClick={onRedo} title={redoTitle}>
-                    redo
-                  </Chip>
-                  <Chip nonForm dashed onClick={openFind} title='find a piece or a unit (⌘f)'>
-                    find
-                  </Chip>
-                  {/* ЧИП ЭСКИЗА — `nonForm`, как и весь читающий хром: стикер ничего не пишет и
+                    <Chip dashed disabled={!canUndo} onClick={onUndo} title={undoTitle}>
+                      undo
+                    </Chip>
+                    <Chip dashed disabled={!canRedo} onClick={onRedo} title={redoTitle}>
+                      redo
+                    </Chip>
+                    <Chip nonForm dashed onClick={openFind} title='find a piece or a unit (⌘f)'>
+                      find
+                    </Chip>
+                    {/* ЧИП ЭСКИЗА — `nonForm`, как и весь читающий хром: стикер ничего не пишет и
                       обязан работать на выпущенной карточке. И он ТОГГЛ, поэтому несёт своё
                       состояние заливкой и `aria-pressed`: орган, открывающий панель и молчащий о
                       том, что она уже открыта, читается как не сработавший. */}
-                  {hasSketch && (
-                    <Chip
-                      nonForm
-                      dashed
-                      selected={sketchOpen}
-                      pressed={sketchOpen}
-                      onClick={toggleSketch}
-                      title='the construction sketch, floating over the canvas (s)'
-                    >
-                      sketch
-                    </Chip>
-                  )}
-                  {/* СЛОВО, А НЕ ГЛИФ — И ЭТО РЕШЕНИЕ ЗАМЕРА, а не вкуса. Пиксельный замер на
+                    {hasSketch && (
+                      <Chip
+                        nonForm
+                        dashed
+                        selected={sketchOpen}
+                        pressed={sketchOpen}
+                        onClick={toggleSketch}
+                        title='the construction sketch, floating over the canvas (s)'
+                      >
+                        sketch
+                      </Chip>
+                    )}
+                    {/* СЛОВО, А НЕ ГЛИФ — И ЭТО РЕШЕНИЕ ЗАМЕРА, а не вкуса. Пиксельный замер на
                       настоящем FeatureMono (не на фолбэчной гельветике) говорит, что «?» стоял в
                       своей коробке РОВНО: центр чернил на −0.03px (DPR 4) и −0.16px (DPR 1) от
                       центра чипа — точнее, чем у соседнего «find» (−0.23 и −0.60). Вертикальный
@@ -1793,40 +1825,46 @@ export function AssemblyFullscreen({
                       чипов он единственный такой. Слово снимает класс целиком — чип становится
                       таким же, как соседи (замер: dx −0.10, dy как у всего ряда). Клавишу называет
                       подпись: она и была единственным местом, где про неё сказано. */}
-                  <Chip
-                    nonForm
-                    dashed
-                    onClick={() => setHelpOpen(true)}
-                    title='keyboard shortcuts (?)'
-                  >
-                    help
-                  </Chip>
-                  <Chip nonForm dashed onClick={() => setResetOpen(true)}>
-                    reset layout
-                  </Chip>
-                  {frozen ? (
-                    <Pill
-                      tone='mut'
-                      title='the card is released — it can be read and laid out, not edited'
+                    <Chip
+                      nonForm
+                      dashed
+                      onClick={() => setHelpOpen(true)}
+                      title='keyboard shortcuts (?)'
                     >
-                      released · read-only
-                    </Pill>
-                  ) : onSave ? (
-                    <Button
-                      type='button'
-                      variant='main'
-                      size='sm'
-                      onClick={onSave}
-                      disabled={saving}
-                      loading={saving}
-                    >
-                      save
-                    </Button>
-                  ) : null}
-                  {/* Без глифа: «⤡» в подключённом моноширинном не нарисован и приезжает
+                      help
+                    </Chip>
+                    <Chip nonForm dashed onClick={() => setResetOpen(true)}>
+                      reset layout
+                    </Chip>
+                    {frozen ? (
+                      <Pill
+                        tone='mut'
+                        title='the card is released — it can be read and laid out, not edited'
+                      >
+                        released · read-only
+                      </Pill>
+                    ) : onSave ? (
+                      <Button
+                        type='button'
+                        variant='main'
+                        size='sm'
+                        onClick={onSave}
+                        disabled={saving}
+                        loading={saving}
+                      >
+                        save
+                      </Button>
+                    ) : null}
+                    {/* Без глифа: «⤡» в подключённом моноширинном не нарисован и приезжает
                       подстановкой из системного шрифта — рядом с «⤢» на чипе входа это читается
                       как две разные иконки об одном действии. */}
-                  <Chip nonForm onClick={onExit} title='leave fullscreen (esc)'>
+                  </span>
+                  <Chip
+                    nonForm
+                    className='shrink-0'
+                    onClick={onExit}
+                    title='leave fullscreen (esc)'
+                  >
                     exit fullscreen
                   </Chip>
                 </span>
@@ -1834,7 +1872,7 @@ export function AssemblyFullscreen({
 
               {/* СТРОКА ЗАРЕЗЕРВИРОВАНА ПОСТОЯННО. Появляясь по факту наведения, она сдвигала бы
                   полотно вниз посреди жеста — вместе с системой координат под рукой. */}
-              <div className='min-h-4'>
+              <div className='min-h-4 [@media(height<30rem)]:empty:hidden'>
                 {hint && (
                   <Text size='micro' variant='label' className={cn(hint.bad && 'text-error')}>
                     {hint.text}
@@ -1893,7 +1931,7 @@ export function AssemblyFullscreen({
             <SplitBar
               value={shelfH}
               min={SHELF_MIN}
-              max={SHELF_MAX}
+              max={shelfMax}
               // +1: сплиттер стоит ПОД полкой, и движение вниз обязано её растить.
               dir={1}
               active={!shelfCollapsed}
@@ -1908,15 +1946,16 @@ export function AssemblyFullscreen({
                 отдельным треком грида, но тогда сцена перестала бы быть системой координат
                 стикера — а стикер в списке нужен ровно так же, как на полотне: пины эскиза и
                 строки рельса светятся друг от друга, и без эскиза светиться нечему. */}
-            <div ref={stageRef} className='relative grid min-h-0 min-w-0'>
+            <div
+              ref={stageRef}
+              className='relative grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]'
+            >
               {listMode ? (
                 /* ── список: рельс и колонка редактора ──────────────────────────────────────
-                   ДВЕ КОЛОНКИ, СКРОЛЛЯЩИЕСЯ ПОРОЗНЬ. Рельс на карточке в сорок шагов длиннее
-                   экрана, а редактор шага — сам по себе высокий: общий скролл увозил бы один,
-                   пока читают другой. Ровно та же геометрия, что у инлайна (520px + остаток),
-                   только высоту здесь задаёт трек грида, а не страница. */
-                <div className='flex min-h-0 min-w-0 gap-2'>
-                  <div className='flex min-h-0 w-130 shrink-0 flex-col overflow-y-auto'>
+                   Список и редактор прокручиваются отдельно. На телефоне редактор под списком,
+                   на широком экране справа от него. */
+                <div className='grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,2fr)_minmax(0,3fr)] gap-2 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:grid-rows-[minmax(0,1fr)]'>
+                  <div className='flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain'>
                     {/* ТОТ ЖЕ МОДУЛЬ, ЧТО У ИНЛАЙНА, и те же данные — они приезжают пропами из
                         `OperationsField`. Второго рельса на те же шаги здесь нет и быть не может:
                         два списка одних и тех же операций разъезжаются первой же правкой, и «шаг
@@ -1991,7 +2030,7 @@ export function AssemblyFullscreen({
                   <fieldset
                     disabled={frozen}
                     onFocus={onDockEdit}
-                    className='min-h-0 min-w-0 flex-1 overflow-y-auto border border-borderColor bg-bgColor p-2'
+                    className='min-h-0 min-w-0 overflow-y-auto overscroll-contain border border-borderColor bg-bgColor p-2'
                   >
                     {/* ВЕРХНЯЯ ГРАНИЦА ОБЯЗАТЕЛЬНА, и слова те же, что в доке: `selected`
                         родителя всегда ≥ 0, и без неё колонка монтировала бы редактор
@@ -2062,7 +2101,7 @@ export function AssemblyFullscreen({
             <SplitBar
               value={dockH}
               min={DOCK_MIN}
-              max={DOCK_MAX}
+              max={dockMax}
               // −1: сплиттер стоит НАД доком, и движение вверх обязано его растить.
               dir={-1}
               active={dockOpen}
@@ -2341,10 +2380,13 @@ export function AssemblyFullscreen({
                 aria-label='keyboard shortcuts'
                 onClick={(e) => e.stopPropagation()}
               >
-                <Text size='micro' variant='uppercase' tracking='label' className='font-bold'>
-                  keyboard
-                </Text>
-                <dl className='mt-2 grid grid-cols-[auto,1fr] gap-x-3 gap-y-1'>
+                <div className='sticky top-0 flex items-center justify-between bg-bgColor'>
+                  <Text size='micro' variant='uppercase' tracking='label' className='font-bold'>
+                    keyboard
+                  </Text>
+                  <Close aria-label='close keyboard shortcuts' onClick={() => setHelpOpen(false)} />
+                </div>
+                <dl className='mt-2 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-3 gap-y-1'>
                   {/* Только клавиши ЭТОГО вида: строка про мёртвую в списке `v` — та же ложь, что
                       подпись про несуществующую клавишу. */}
                   {HELP_KEYS.filter(
@@ -2352,7 +2394,7 @@ export function AssemblyFullscreen({
                       where === 'both' || where === (listMode ? 'list' : 'schematic'),
                   ).map(([keys, what]) => (
                     <Fragment key={keys}>
-                      <dt className='whitespace-nowrap'>
+                      <dt className='break-words'>
                         <Text size='micro' component='span' className='tabular-nums'>
                           {keys}
                         </Text>
@@ -2367,8 +2409,7 @@ export function AssemblyFullscreen({
                 </dl>
                 <div className='mt-2'>
                   <Text size='micro' variant='label'>
-                    esc closes this; each esc after it drops the top layer — adding pieces, then the
-                    selection, then fullscreen itself
+                    Esc closes the top layer.
                   </Text>
                 </div>
               </div>
@@ -2475,6 +2516,8 @@ function SplitBar({
   const endGesture = (e: React.PointerEvent) => {
     const g = gesture.current;
     if (!g || e.pointerId !== g.pointerId) return;
+    // A quick release can be the first event at the final position.
+    if (e.type === 'pointerup') write(g.base + dir * (e.clientY - g.fromY));
     gesture.current = null;
     setDragging(false);
     // Захват снимается и здесь: на пути «отпускание не доехало» браузер сам его не отдаст, а
@@ -2485,7 +2528,8 @@ function SplitBar({
     } catch {
       /* указатель уже отпущен */
     }
-    onCommit(live.current);
+    if (e.type === 'pointercancel' || e.type === 'lostpointercapture') write(g.base);
+    else onCommit(live.current);
   };
 
   // ЖИВОЙ ЖЕСТ ПОЛОСЫ — ВЫШЕ ВСЕЙ ESC-ЛЕСТНИЦЫ, как драг ноды, маркиза, плитка из полки и стикер:
@@ -2494,8 +2538,8 @@ function SplitBar({
   // единственным живым жестом экрана без своего слушателя, Radix ловил Escape на документе и при
   // пустой лестнице закрывал оверлей, не дав жесту кончиться). Потеря окна и потеря видимости —
   // аварийные концы: `pointerup` после них может не прийти никогда, и незакрытый жест оставил бы
-  // высоту панели живущей мимо предпочтений до следующего касания. Аварийный конец закрывается как
-  // `pointercancel` — коммитом достигнутой высоты; отменяет (возвращает высоту ДО жеста) только Esc.
+  // высоту панели живущей мимо предпочтений до следующего касания. При уходе из окна сохраняем
+  // последнюю высоту. Esc, отмена указателя и потеря захвата возвращают исходную высоту.
   useEffect(() => {
     if (!dragging) return;
     const finish = (commit: boolean) => {
@@ -2543,12 +2587,13 @@ function SplitBar({
       aria-valuemin={min}
       aria-valuemax={max}
       tabIndex={active ? 0 : -1}
-      className='group relative cursor-row-resize'
-      style={{ touchAction: 'none', visibility: active ? undefined : 'hidden' }}
+      data-cad-resize='horizontal'
+      className='relative z-10 before:absolute before:left-1/2 before:top-1/2 before:size-6 before:-translate-x-1/2 before:-translate-y-1/2 [@media(pointer:coarse)]:before:size-11'
+      style={{ visibility: active ? undefined : 'hidden' }}
       onPointerDown={(e) => {
-        if (!active || e.button !== 0) return;
+        if (!active || e.button !== 0 || gesture.current) return;
         gesture.current = { pointerId: e.pointerId, fromY: e.clientY, base: live.current };
-        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        e.currentTarget.setPointerCapture(e.pointerId);
         setDragging(true);
         e.preventDefault();
       }}
@@ -2568,6 +2613,7 @@ function SplitBar({
       }}
       onPointerUp={endGesture}
       onPointerCancel={endGesture}
+      onLostPointerCapture={endGesture}
       onDoubleClick={onCollapse}
       onKeyDown={(e) => {
         if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
@@ -2575,12 +2621,11 @@ function SplitBar({
         // фулскрина и двигали бы выбранные ноды, пока человек меняет высоту панели.
         e.preventDefault();
         e.stopPropagation();
+        if (gesture.current) return;
         write(live.current + dir * (e.key === 'ArrowDown' ? 12 : -12));
         onCommit(live.current);
       }}
-    >
-      <span className='pointer-events-none absolute left-1/2 top-1/2 h-[3px] w-8 -translate-x-1/2 -translate-y-1/2 border-y border-borderColor transition-colors group-hover:border-textColor' />
-    </div>
+    />
   );
 }
 
@@ -2826,7 +2871,7 @@ function SketchSticker({
     >
       <div
         className={cn(
-          'flex h-6 shrink-0 cursor-move select-none items-center gap-1 px-1',
+          'flex min-h-8 shrink-0 cursor-move select-none items-center gap-1',
           // Внутреннее правило — только когда под ним есть что отделять: у свёрнутого стикера оно
           // легло бы вплотную к его собственной рамке и читалось бы одной жирной чертой.
           !folded && 'border-b border-hairline',
@@ -2841,7 +2886,7 @@ function SketchSticker({
           aria-expanded={!folded}
           aria-label={folded ? 'open the sketch' : 'collapse the sketch to its head'}
           title={folded ? 'open the sketch' : 'collapse the sketch to its head'}
-          className='text-labelColor transition-colors hover:text-textColor'
+          className='flex size-8 items-center justify-center p-0 text-labelColor transition-colors hover:text-textColor'
         >
           <FoldCaret open={!folded} className='ml-0' />
         </Button>
@@ -2855,7 +2900,6 @@ function SketchSticker({
           sketch
         </Text>
         <Close
-          size='sm'
           onClick={close}
           aria-label='hide the sketch'
           title='hide the sketch (s)'

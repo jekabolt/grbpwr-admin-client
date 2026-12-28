@@ -399,7 +399,7 @@ const candidateSides = (candidate: SeamCandidate): SeamSides => ({
 /**
  * The seams of one operation as the step picture reads them, without the layout: the rows stored
  * on the step, the card's reading across its inputs (`crossSeams`) and, when that says nothing,
- * the model's proposal (`proposalSeams`). The paper doll sews a rowless step from the same guess.
+ * the model's proposal (`proposalSeams`).
  */
 export function stepSeamsOfOp(
   op: SceneOp | undefined,

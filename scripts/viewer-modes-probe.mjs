@@ -201,7 +201,14 @@ const shot = async (page, name) => {
 const rect = (page, sel) =>
   page.$eval(sel, (el) => {
     const r = el.getBoundingClientRect();
-    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    return {
+      top: r.top,
+      bottom: r.bottom,
+      left: r.left,
+      right: r.right,
+      width: r.width,
+      height: r.height,
+    };
   });
 const mode = (page) =>
   page.$eval('[data-media-viewer]', (el) => el.getAttribute('data-viewer-mode'));
@@ -214,7 +221,52 @@ const words = (page, sel) =>
   const { page, errors } = await stand({ width: 375, height: 812 }, true);
   await page.evaluate(() => window.__viewer.mountViewer({ slot: true }));
   await page.waitForSelector('[data-probe=viewer-image]');
-  await page.waitForTimeout(300);
+  const landscape = async (label, width = 667) => {
+    await page.setViewportSize({ width, height: 320 });
+    await page.waitForTimeout(360);
+    const sizes = await page.evaluate(() => {
+      const photo = document.querySelector('[data-probe=viewer-image]');
+      const image = photo.getBoundingClientRect();
+      const clip = photo.parentElement.getBoundingClientRect();
+      const panel = document.querySelector('[data-probe=viewer-mode-panel]');
+      const canvas = document.querySelector('canvas[aria-label="Drawing surface"]');
+      const controls = panel ? [...panel.querySelectorAll('button,input')] : [];
+      const reachable = controls.every((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return (
+          height >= 32 && el.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+        );
+      });
+      return {
+        photo: image.height,
+        wrapper: clip.height,
+        panel: panel?.offsetHeight,
+        bottom: image.bottom,
+        limit: panel?.getBoundingClientRect().top || innerHeight,
+        canvas: canvas?.getBoundingClientRect().height,
+        reachable,
+      };
+    });
+    ck(
+      Math.abs(sizes.photo - sizes.wrapper) < 1 &&
+        sizes.bottom <= sizes.limit + 1 &&
+        (!sizes.canvas || Math.abs(sizes.canvas - sizes.photo) < 1),
+      'landscape ' + label + ' shows the entire image',
+      JSON.stringify(sizes),
+    );
+    if (sizes.panel)
+      ck(
+        sizes.panel <= 64 && sizes.reachable,
+        'landscape ' + label + ' has one row with accessible controls',
+        String(sizes.panel),
+      );
+  };
+  const portrait = async () => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.waitForTimeout(320);
+  };
+  await landscape('view');
+  await portrait();
   await shot(page, 'phone-1-view');
 
   const strip = await page.$$eval('[role=toolbar][aria-label="Media tools"] button', (els) =>
@@ -232,13 +284,36 @@ const words = (page, sel) =>
   await page.waitForTimeout(300);
   await shot(page, 'phone-2-adjust');
   ck((await mode(page)) === 'adjust', 'П2 adjust открыт');
-  ck(
-    await page.$eval(
-      '[role=toolbar] button[aria-label="adjust"]',
-      (b) => b.getAttribute('aria-pressed') === 'true' && b.getBoundingClientRect().height > 40,
-    ),
-    'П1 полоса видна в режиме, adjust вывернут',
-  );
+  // The compact tool strip uses 36px on phones and 44px on touch tablets.
+  // Check the whole row and actual pointer targets while editing.
+  for (const [width, height, size] of [[820, 1180, 44], [375, 812, 36]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const row = await page.$$eval('[role=toolbar][aria-label="Media tools"] button', (buttons) =>
+      buttons.map((b) => {
+        const r = b.getBoundingClientRect();
+        return {
+          name: b.getAttribute('aria-label'),
+          active: b.getAttribute('aria-pressed') === 'true',
+          background: getComputedStyle(b).backgroundColor,
+          height: r.height,
+          top: r.top,
+          hit: [0.15, 0.5, 0.85].every((f) =>
+            b.contains(document.elementFromPoint(r.left + r.width * f, r.top + r.height / 2))),
+        };
+      }),
+    );
+    const active = row.filter((b) => b.active);
+    ck(
+      row.length === 5 && row.every((b) => b.height === size && b.top === row[0].top && b.hit) &&
+        active.length === 1 && active[0].name === 'adjust' && active[0].background !== row[0].background,
+      'П1 полоса видна в режиме, adjust вывернут',
+      width + 'px / ' + row.map((b) => b.height).join(','),
+    );
+  }
+  await landscape('adjust on small phone', 568);
+  await landscape('adjust');
+  await portrait();
   const img = await rect(page, '[data-probe=viewer-image]');
   const panel = await rect(page, '[data-probe=viewer-mode-panel]');
   ck(
@@ -289,6 +364,34 @@ const words = (page, sel) =>
   await page.mouse.down();
   await page.mouse.move(c.left + 140, c.top + 120, { steps: 8 });
   await page.mouse.up();
+  await landscape('draw on small phone', 568);
+  await landscape('draw');
+  const inkAt = (x, y) =>
+    page.evaluate(
+      ([x, y]) => {
+        const canvas = document.querySelector('canvas[aria-label="Drawing surface"]');
+        const ctx = canvas.getContext('2d');
+        return ctx.getImageData(Math.floor(canvas.width * x), Math.floor(canvas.height * y), 1, 1)
+          .data[3];
+      },
+      [x, y],
+    );
+  const x = 90 / c.width,
+    y = 80 / c.height;
+  ck((await inkAt(x, y)) > 0, 'existing stroke stays on the photo after rotation');
+  const wide = await rect(page, 'canvas[aria-label="Drawing surface"]');
+  await page.touchscreen.tap(wide.left + wide.width * 0.7, wide.top + wide.height * 0.65);
+  await portrait();
+  ck((await inkAt(0.7, 0.65)) > 0, 'second stroke survives the return to portrait');
+  await page.click('[data-probe=viewer-mode-panel] button:has-text("undo")');
+  ck(
+    (await inkAt(0.7, 0.65)) === 0 && (await inkAt(x, y)) > 0,
+    'undo removes only the second stroke',
+  );
+  await page.setViewportSize({ width: 1032, height: 790 });
+  await page.waitForTimeout(350);
+  ck((await inkAt(x, y)) > 0, 'stroke survives the change to desktop controls');
+  await landscape('draw after undo');
   await shot(page, 'phone-4-draw');
   await page.click('[data-probe=viewer-save]');
   await page.waitForSelector('[data-probe=viewer-replace]', { timeout: 5000 }).catch(() => {});
@@ -301,6 +404,38 @@ const words = (page, sel) =>
   );
   await page.click('[data-probe=viewer-replace]');
   await page.waitForTimeout(400);
+  const saved = await page.evaluate(
+    async ([x, y]) => {
+      const img = new Image();
+      img.src = window.__viewer.lastExport;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const px = x * canvas.width;
+      const py = y * canvas.height;
+      const strip = ctx.getImageData(px, py - 15, 1, 31).data;
+      const thickness = strip.filter((value, i) => i % 4 === 2 && value < 80).length;
+      return {
+        pixel: [canvas.width, canvas.height, ...ctx.getImageData(px, py, 1, 1).data],
+        thickness,
+      };
+    },
+    [x, y],
+  );
+  ck(
+    saved.pixel.join() === '800,1000,255,0,0,255',
+    'PNG retains original dimensions and red ink position',
+    saved.pixel.join(),
+  );
+  const expected = (800 / c.width) * 3 * Math.hypot(1, 80 / 100);
+  ck(
+    Math.abs(saved.thickness - expected) < 1.5,
+    'PNG keeps the initial thin pen width across rotations',
+    String(saved.thickness),
+  );
   const rep = await page.evaluate(() => window.__viewer.replaces());
   ck(
     rep.length === 1 && rep[0].head.startsWith('data:image/png'),
@@ -495,6 +630,64 @@ for (const [name, vp, mobile] of [
   const chip = await page.evaluate(() => /callouts\s·\s\d/i.test(document.body.innerText));
   ck(chip, 'П6 чип «callouts · N»');
   ck(errors.length === 0, 'нет ошибок страницы', errors.join(' | '));
+  await page.close();
+}
+
+// Pinch, interrupt a swipe and rotate a zoomed photo using Chromium touch events.
+if (ENGINE === 'chromium') {
+  const { page, errors } = await stand({ width: 375, height: 812 }, true);
+  await page.evaluate(() => window.__viewer.mountViewer({ slot: false }));
+  const photo = page.locator('[data-probe=viewer-image]');
+  await photo.waitFor();
+  await page.waitForTimeout(380);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const drag = async (x, y, dx, dy, end = 'touchEnd') => {
+    await touch('touchStart', { x, y, id: 1 });
+    for (let i = 1; i <= 5; i++)
+      await touch('touchMove', { x: x + (dx * i) / 5, y: y + (dy * i) / 5, id: 1 });
+    await touch(end);
+    await page.waitForTimeout(350);
+  };
+  const pinch = async (from, to) => {
+    const pair = (r) => [{ x: 187 - r, y: 402, id: 1 }, { x: 187 + r, y: 402, id: 2 }];
+    await touch('touchStart', ...pair(from));
+    for (let i = 1; i <= 5; i++) await touch('touchMove', ...pair(from + ((to - from) * i) / 5));
+    await touch('touchEnd');
+    await page.waitForTimeout(300);
+  };
+  await drag(187, 390, -110, 0, 'touchCancel');
+  ck((await photo.getAttribute('alt')) === 'picture 1', 'cancel does not page');
+  await drag(187, 390, 0, 100, 'touchCancel');
+  ck(await photo.isVisible(), 'cancel does not close');
+  await drag(187, 390, -110, 0);
+  ck((await photo.getAttribute('alt')) === 'picture 2', 'next swipe still works');
+  await pinch(27, 115);
+  for (let i = 0; i < 3; i++) await drag(187, 390, 0, 301);
+  const checkFrame = () => photo.evaluate((img) => {
+    const r = img.getBoundingClientRect();
+    const vp = img.closest('.media-viewer-stage').parentElement.getBoundingClientRect();
+    return {
+      scale: r.width / parseFloat(getComputedStyle(img).width),
+      center: (vp.y + vp.height / 2 - r.y) / r.height,
+      visible: r.top <= vp.top + 1 && r.bottom >= vp.bottom - 1,
+      page: visualViewport.scale,
+    };
+  });
+  const before = await checkFrame();
+  await page.setViewportSize({ width: 667, height: 320 });
+  await page.waitForTimeout(480);
+  const after = await checkFrame();
+  ck(before.scale > 4 && after.page === 1 && Math.abs(after.scale - before.scale) < 0.01,
+    'rotation preserves image zoom without zooming the page');
+  ck(after.visible && Math.abs(before.center - after.center) < 0.01,
+    'the same area is visible after rotation', JSON.stringify({ before, after }));
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.waitForTimeout(400);
+  await pinch(130, 23);
+  await drag(187, 390, 0, 96);
+  ck(!(await photo.isVisible()), 'vertical swipe closes after zooming out');
+  ck(errors.length === 0, 'no errors during touch gestures', errors.join(' | '));
   await page.close();
 }
 

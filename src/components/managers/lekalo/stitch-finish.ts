@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { z } from 'zod';
 import { finishMaterialSchema } from './finish-material';
 import { inside } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
@@ -153,7 +154,7 @@ export function resizeEdgeStitchRows(
       const row = run[index];
       return {
         ...(row ?? run[0]!),
-        id: row?.id ?? crypto.randomUUID(),
+        id: row?.id ?? uuidv4(),
         offsetMm: stitchRowOffset(settings, index),
       };
     }),
@@ -169,7 +170,7 @@ export function newStitchLine(
   stitchMm: number,
 ): PatternMark {
   return {
-    id: crypto.randomUUID(),
+    id: uuidv4(),
     mode: 'line',
     pieceId: piece.pieceId,
     points: points.map((point) => toPieceFraction(piece, point)),

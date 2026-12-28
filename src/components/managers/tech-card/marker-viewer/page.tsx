@@ -215,7 +215,14 @@ export function TechCardMarkerViewer() {
                     pressed={zoomed}
                     selected={zoomed}
                     onClick={() => {
-                      if (!zoomed) panRef.current?.scrollIntoView({ block: 'nearest' });
+                      const pane = panRef.current;
+                      if (
+                        !zoomed &&
+                        pane &&
+                        pane.getBoundingClientRect().bottom > window.innerHeight
+                      ) {
+                        pane.closest('section')?.scrollIntoView({ block: 'start' });
+                      }
                       setZoomed(!zoomed);
                     }}
                   >

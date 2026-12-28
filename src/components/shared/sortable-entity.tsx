@@ -15,12 +15,7 @@ interface SortableEntityProps {
   children: (props: SortableRenderProps) => ReactNode;
 }
 
-/**
- * Thin wrapper around dnd-kit's useSortable — owns only the sortable mechanics
- * (node ref, transform, drag listeners) and hands them back through a render
- * prop. Self-contained fork of hero/components/sortable-entity.tsx so the email
- * scaffold does not couple to the hero builder.
- */
+// Keep the row in the sortable layout when its drag handle is disabled.
 export function SortableEntity({ uid, disabled = false, children }: SortableEntityProps) {
   const { setNodeRef, transform, transition, isDragging, attributes, listeners } = useSortable({
     id: uid,

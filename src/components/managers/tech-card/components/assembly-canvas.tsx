@@ -12,7 +12,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Button, Chip, Text } from 'ui';
+import { Button, Chip, CursorArrowIcon, HandIcon, Text } from 'ui';
 
 import type { AssemblyBlock } from './assembly-blocks';
 import type { AssemblyResult, AssemblyStep } from './assembly-frontier';
@@ -1916,9 +1916,9 @@ export const AssemblyCanvas = forwardRef<CanvasHandle, AssemblyCanvasProps>(func
           масштабируется вместе с содержимым, перестаёт быть органом. */}
       <div
         data-canvas-chrome
-        className='pointer-events-none absolute inset-x-2 bottom-2 flex items-end gap-1.5'
+        className='pointer-events-none absolute inset-x-2 bottom-2 flex flex-wrap-reverse items-end gap-1.5'
       >
-        <div className='pointer-events-auto flex items-center gap-1.5'>
+        <div className='ui-command-strip pointer-events-auto flex shrink-0 items-center gap-1.5'>
           {/* БУКВЫ ВЕРНУЛИСЬ В ПОДПИСИ вместе с клавишами: Ф3 сняла их ровно с формулировкой «Ф4,
               заводя клавиши, возвращает их». Подсказка, обещающая мёртвую клавишу, — ложь; молчащая
               о живой — потеря. */}
@@ -1928,14 +1928,14 @@ export const AssemblyCanvas = forwardRef<CanvasHandle, AssemblyCanvasProps>(func
               onClick={() => setTool('select')}
               title='select — click and drag the nodes (v)'
             >
-              ▣
+              <CursorArrowIcon aria-hidden />
             </HudButton>
             <HudButton
               pressed={hand}
               onClick={() => setTool('hand')}
               title='pan the canvas (h, or hold space)'
             >
-              ✋
+              <HandIcon aria-hidden />
             </HudButton>
           </HudGroup>
           <HudGroup>
@@ -2001,20 +2001,16 @@ export const AssemblyCanvas = forwardRef<CanvasHandle, AssemblyCanvasProps>(func
             кнопка, которая молча выбросит заполненную форму (`appendStep` выходит на первой
             строке), хуже отсутствующей кнопки. Остаются предложение и `clear`. */}
         {picked.length > 0 && (
-          <div className='pointer-events-auto ml-auto flex max-w-[60%] flex-wrap items-center gap-1 border border-textColor bg-bgColor px-1.5 py-1'>
+          <div className='pointer-events-auto ml-auto flex min-w-0 max-w-full items-center gap-1 border border-textColor bg-bgColor md:max-w-[60%] md:px-1.5 md:py-1 [&>button]:shrink-0'>
             {/* ПРЕДЛОЖЕНИЕМ, а не капслоком: строка бывает длиннее четырёх слов, а капслок в этом
                 приложении носят только вещи в четыре слова и короче. */}
-            <Text size='micro' variant='label' component='span' className='shrink-0'>
-              {selectionSentence(picked)}
-            </Text>
-            <Text size='micro' variant='label' component='span' className='min-w-0 truncate'>
-              {picked.map(pieceNameOf).join(' + ')}
-            </Text>
-            {clothLine(picked.filter((k) => !res.units.has(k))) && (
-              <Text size='micro' variant='label' component='span' className='shrink-0'>
-                {clothLine(picked.filter((k) => !res.units.has(k)))}
-              </Text>
-            )}
+            <span
+              className='min-w-0 truncate px-1 text-micro text-labelColor max-md:sr-only'
+              title={selectionSentence(picked)}
+            >
+              {selectionSentence(picked)} · {picked.map(pieceNameOf).join(' + ')}
+              {clothLine(picked.filter((k) => !res.units.has(k)))}
+            </span>
             {/* ЧИПЫ СЧИТАЮТ И БЕРУТ `pickedFree`, А НЕ ВЕСЬ ВЫБОР. С тех пор как рамка берёт что
                 угодно, в выделении законно лежат съеденные ноды — входами они не годятся (правило 2
                 движка), и передать их в диалог значило бы собрать форму, которую сервер отвергнет.
@@ -2133,8 +2129,9 @@ function HudButton({
       disabled={disabled}
       title={title}
       aria-pressed={pressed}
+      aria-label={pressed == null ? undefined : title}
       className={cn(
-        '-ml-px inline-flex h-5 min-w-6 items-center justify-center border border-borderColor px-1.5 text-micro uppercase tracking-label transition-colors first:ml-0',
+        '-ml-px inline-flex h-8 min-w-8 items-center justify-center border border-borderColor px-1.5 text-micro uppercase tracking-label transition-colors first:ml-0',
         pressed
           ? 'border-textColor bg-textColor text-bgColor'
           : 'text-labelColor hover:text-textColor',

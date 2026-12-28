@@ -11,7 +11,6 @@ export const PATTERN_IMPORT_DXF_PHYSICAL_CLOTH_PREVIEW_STATUS_V1 =
   'pattern-import-dxf-physical-cloth-preview-status/1' as const;
 
 export const PATTERN_IMPORT_DXF_PHYSICAL_CLOTH_PREVIEW_STATUS_CLAIMS_V1 = Object.freeze({
-  existingDollColumnReused: true,
   createsDataOwner: false,
   createsFormOwner: false,
   createsPhysicalSolver: false,

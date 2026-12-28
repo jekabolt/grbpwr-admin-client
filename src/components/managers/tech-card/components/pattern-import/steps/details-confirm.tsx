@@ -117,7 +117,7 @@ export function OutlineQuestion({
             Yes, included
           </Text>
           <Text size='micro' variant='label' component='span'>
-            Cut on the printed outline. No extra width.
+            Cut on the line.
           </Text>
         </Button>
       </span>
@@ -138,11 +138,11 @@ export function OutlineQuestion({
             No, add allowance
           </Text>
           <Text size='micro' variant='label' component='span'>
-            Cut {mm} mm outside the printed seam.
+            Cut {mm} mm outside.
           </Text>
         </Button>
         <Text size='micro' variant='label' component='span'>
-          Or choose a width to add it immediately
+          Select width to apply
         </Text>
         <ChipRow>
           {MM_CHIPS.map((v) => (
@@ -199,8 +199,8 @@ export function OutlineQuestion({
     <span className='flex w-full flex-col items-start gap-2' title={why}>
       <Text size='micro' component='span'>
         {prefill === 'cut'
-          ? 'The file labels these outlines as cut lines. Choose Yes to keep them.'
-          : 'Check the pattern instructions for “seam allowance included” or “add seam allowance”. The outline alone cannot tell you.'}
+          ? 'File says cut line. Choose Yes to keep it.'
+          : 'Check the pattern instructions.'}
       </Text>
       {/* a clash between the layer word and the sheet, or why the layer word cannot answer:
           the reason the question is asked at all — stays on screen */}
@@ -216,7 +216,7 @@ export function OutlineQuestion({
 
 const MM_CHIPS = [7, 10, 15];
 const OUTLINE_CARD =
-  'grid w-full cursor-pointer grid-cols-[64px_1fr] items-center gap-x-3 gap-y-1 border border-borderColor bg-bgColor p-2 text-left [&>svg]:row-span-2 hover:border-textColor disabled:cursor-default disabled:opacity-50';
+  'grid w-full cursor-pointer details-outline-choice items-center gap-x-2 border border-borderColor bg-bgColor p-2 text-left [&>svg]:row-span-2 hover:border-textColor disabled:cursor-default disabled:opacity-50';
 
 /**
  * One answer's picture: the piece fitted whole in a compact square. `cut` — the outline solid ink
@@ -224,7 +224,7 @@ const OUTLINE_CARD =
  * blue outside it (a stroke-ring offset, wide enough to read at this size — not to scale).
  */
 function OutlinePicture({ outer, kind }: { outer: readonly PtMm[]; kind: 'cut' | 'seam' }) {
-  const S = 64;
+  const S = 36;
   if (outer.length < 3) return <span style={{ width: S, height: S }} />;
   const xs = outer.map((p) => p.x);
   const ys = outer.map((p) => vy(p.y));
@@ -253,14 +253,14 @@ function OutlinePicture({ outer, kind }: { outer: readonly PtMm[]; kind: 'cut' |
             points={pts}
             fill='none'
             stroke={SHEET_INK.blue}
-            strokeWidth={px * 14}
+            strokeWidth={px * 8}
             strokeLinejoin='round'
           />
           <polygon
             points={pts}
             fill='none'
             stroke='var(--color-bgColor)'
-            strokeWidth={px * 11}
+            strokeWidth={px * 5}
             strokeLinejoin='round'
           />
         </>
@@ -276,7 +276,7 @@ function OutlinePicture({ outer, kind }: { outer: readonly PtMm[]; kind: 'cut' |
         <text
           x={top.x}
           y={vy(top.y)}
-          fontSize={px * 22}
+          fontSize={px * 14}
           textAnchor='middle'
           dominantBaseline='central'
           fill={SHEET_INK.ink}

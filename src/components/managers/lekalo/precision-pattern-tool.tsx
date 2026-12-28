@@ -780,7 +780,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
         <p>
           {selection.length
             ? `${selection.length} selected · First point is the anchor`
-            : 'Click the anchor, then the points to align.'}
+            : 'Pick the anchor, then the points to align.'}
         </p>
       ) : (
         <p>

@@ -20,6 +20,7 @@ export function DxfSheetViewer({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={files != null}
       onOpenChange={(o: boolean) => {
         if (!o) onClose();

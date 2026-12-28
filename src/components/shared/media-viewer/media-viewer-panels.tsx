@@ -192,7 +192,7 @@ function shownValue(key: AdjustKnob, v: number): string {
 }
 
 /**
- * Phone (frame 2): three chips pick the knob, ONE big slider drives it, `reset` under it.
+ * Phone: three chips and reset share a row, with the slider alongside when space permits.
  * Desk (frame 6): all three sliders stacked, `reset` in the column's title row.
  */
 export function AdjustTools({
@@ -226,8 +226,12 @@ export function AdjustTools({
   if (layout === 'phone') {
     const active = KNOBS.find((k) => k.key === knob) ?? KNOBS[0]!;
     return (
-      <>
-        <div role='radiogroup' aria-label='Adjustment' className='flex flex-wrap gap-1.5'>
+      <div className='flex flex-wrap items-center gap-x-2 gap-y-1 min-[34rem]:gap-x-4'>
+        <div
+          role='radiogroup'
+          aria-label='Adjustment'
+          className='mr-auto flex flex-wrap gap-1 min-[34rem]:mr-0'
+        >
           {KNOBS.map((k) => (
             <Chip
               key={k.key}
@@ -240,7 +244,7 @@ export function AdjustTools({
             </Chip>
           ))}
         </div>
-        <div className='flex items-center gap-3'>
+        <div className='order-last flex w-full items-center gap-3 min-[34rem]:order-none min-[34rem]:min-w-40 min-[34rem]:flex-1'>
           <AdjustRange
             big
             name={active.name}
@@ -256,13 +260,13 @@ export function AdjustTools({
             {shownValue(active.key, values[active.key])}
           </span>
         </div>
-        <div className='flex min-h-8 items-center justify-between gap-2'>
-          {note ?? <span />}
+        <div className='ml-auto flex min-h-8 items-center gap-2'>
+          {note}
           <ViewerWord probe='adjust-reset' disabled={adjustIsZero(values)} onClick={onReset}>
             reset
           </ViewerWord>
         </div>
-      </>
+      </div>
     );
   }
 
@@ -375,13 +379,13 @@ export function DrawTools({
 
   if (layout === 'phone') {
     return (
-      <>
-        <div className='flex flex-wrap items-center justify-between gap-1'>
+      <div className='flex flex-col gap-1 min-[34rem]:flex-row min-[34rem]:items-center min-[34rem]:justify-center min-[34rem]:gap-6'>
+        <div className='flex flex-wrap items-center justify-between gap-1 min-[34rem]:gap-6'>
           {swatches}
           {weights}
         </div>
         {edits}
-      </>
+      </div>
     );
   }
   return (

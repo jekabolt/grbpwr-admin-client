@@ -857,21 +857,10 @@ export function SewnLabelModal({
         </span>
         {canEdit ? (
           <>
-            <Button
-              type='button'
-              variant='secondary'
-              size='sm'
-              className='h-7'
-              onClick={onPickMaterial}
-            >
+            <Button type='button' variant='secondary' size='sm' onClick={onPickMaterial}>
               change
             </Button>
-            <Close
-              size='sm'
-              className='size-7 border border-borderColor'
-              aria-label='unpick stock'
-              onClick={clearMaterial}
-            />
+            <Close aria-label='unpick stock' onClick={clearMaterial} />
           </>
         ) : null}
       </div>
@@ -897,15 +886,10 @@ export function SewnLabelModal({
       </span>
       {canEdit ? (
         <>
-          <Button type='button' variant='secondary' size='sm' className='h-7' onClick={openFiles}>
+          <Button type='button' variant='secondary' size='sm' onClick={openFiles}>
             change
           </Button>
-          <Close
-            size='sm'
-            className='size-7 border border-borderColor'
-            aria-label='remove file'
-            onClick={() => patch({ files: [] })}
-          />
+          <Close aria-label='remove file' onClick={() => patch({ files: [] })} />
         </>
       ) : null}
     </div>

@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { useState, type ChangeEvent, type PointerEvent } from 'react';
 import { Button, Input } from 'ui';
 import { ptsAttr } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
@@ -164,7 +165,7 @@ export function usePieceTools(
       settings = stiff ? { hold: { stiffnessMultiplier: size.data } } : { meshMm: size.data };
     }
     const mark: PatternMark = {
-      id: saved?.id ?? crypto.randomUUID(),
+      id: saved?.id ?? uuidv4(),
       pieceId: selected,
       mode: 'line',
       points: [],

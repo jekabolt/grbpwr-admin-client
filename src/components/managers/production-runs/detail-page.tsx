@@ -921,7 +921,15 @@ export function ProductionRunDetail() {
           <RunConveyor
             steps={steps}
             active={activeStep}
-            onSelect={setPickedStep}
+            onSelect={(id) => {
+              setPickedStep(id);
+              // The summary precedes the steps in the stacked layout. Only jump on explicit selection.
+              if (window.matchMedia('(width < 64rem)').matches) {
+                requestAnimationFrame(() =>
+                  document.getElementById(stepDomId(id))?.scrollIntoView({ block: 'start' }),
+                );
+              }
+            }}
             panelId={stepDomId}
           />
 
@@ -930,7 +938,7 @@ export function ProductionRunDetail() {
           an operator came to do below the fold. They are one ledger column now, and it stays in
           view while the panel beside it scrolls. */}
           <div className='grid gap-gutter lg:grid-cols-[minmax(0,1fr)_16rem]'>
-            <div className='flex min-w-0 flex-col gap-6'>
+            <div className='flex min-w-0 flex-col gap-6 [&_[id^=run-step-]]:scroll-mt-16'>
               {/* The phases' panels: ONE keyed list, active phase first, everything else hidden. See
               mountedPanels — the list is what keeps a draft alive across a phase change, so
               nothing here may move a panel to another place in the tree. */}

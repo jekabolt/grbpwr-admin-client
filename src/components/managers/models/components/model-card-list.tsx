@@ -146,13 +146,6 @@ export function ModelCardList() {
             const showing3d = id !== null && activePreviewModelId === id;
             const idIssueLabel =
               identity.status === 'duplicate' ? 'duplicate model ID' : 'invalid model ID';
-            const meta = [
-              genderLabel(insert?.gender),
-              `sizes ${sizesLabel(insert?.defaultSizeIds)}`,
-              `${insert?.measurements?.length ?? 0}\u00a0meas.`,
-            ]
-              .filter(Boolean)
-              .join(' · ');
             return (
               <div
                 key={identity.key}
@@ -188,12 +181,13 @@ export function ModelCardList() {
                     <Pill tone={id === null ? 'warn' : 'mut'}>
                       {id === null ? idIssueLabel : `#${id}`}
                     </Pill>
-                  </div>
-                  {meta && (
-                    <Text size='nano' variant='label' className='mt-1 wrap-anywhere uppercase'>
-                      {meta}
+                    <Text size='nano' variant='label' className='uppercase whitespace-nowrap'>
+                      {insert?.measurements?.length ?? 0} meas.
                     </Text>
-                  )}
+                  </div>
+                  <Text size='nano' variant='label' className='mt-1 wrap-anywhere uppercase'>
+                    {genderLabel(insert?.gender)} · sizes {sizesLabel(insert?.defaultSizeIds)}
+                  </Text>
                 </Tile>
                 <div className='absolute top-2 left-2 z-10'>
                   <Button

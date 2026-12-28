@@ -17,18 +17,17 @@ function isNeverSoldGhost(row: SlowMoverRow): boolean {
 export const SlowMoversTable: FC<SlowMoversTableProps> = ({ slowMovers }) => {
   const [showNoSalesProducts, setShowNoSalesProducts] = useState(false);
 
-  if (!slowMovers || slowMovers.length === 0) return null;
-
-  const topSlowMovers = useMemo(() => {
-    const filtered = showNoSalesProducts
-      ? slowMovers
-      : slowMovers.filter((row) => !isNeverSoldGhost(row));
-    return filtered.slice(0, 20);
+  const { topSlowMovers, hiddenGhostCount } = useMemo(() => {
+    const rows = slowMovers ?? [];
+    const sold = rows.filter((row) => !isNeverSoldGhost(row));
+    return {
+      topSlowMovers: (showNoSalesProducts ? rows : sold).slice(0, 20),
+      hiddenGhostCount: rows.length - sold.length,
+    };
   }, [slowMovers, showNoSalesProducts]);
 
-  const hiddenGhostCount = useMemo(() => slowMovers.filter(isNeverSoldGhost).length, [slowMovers]);
-  // Margin tells you how much room there is to mark a slow mover down before it stops paying.
-  const anyCosted = useMemo(() => topSlowMovers.some((r) => r.hasCost), [topSlowMovers]);
+  if (!slowMovers?.length) return null;
+  const anyCosted = topSlowMovers.some((row) => row.hasCost);
 
   return (
     <div>
@@ -38,12 +37,11 @@ export const SlowMoversTable: FC<SlowMoversTableProps> = ({ slowMovers }) => {
           hiddenGhostCount > 0 ? (
             <Button
               variant='underline'
+              aria-pressed={showNoSalesProducts}
               onClick={() => setShowNoSalesProducts((v) => !v)}
               className='text-labelColor hover:text-textColor'
             >
-              {showNoSalesProducts
-                ? 'Hide products with no sales'
-                : `Show products with no sales (${hiddenGhostCount})`}
+              {showNoSalesProducts ? 'hide unsold' : `show unsold (${hiddenGhostCount})`}
             </Button>
           ) : undefined
         }
@@ -53,7 +51,7 @@ export const SlowMoversTable: FC<SlowMoversTableProps> = ({ slowMovers }) => {
       {topSlowMovers.length === 0 ? (
         <p className='text-textBaseSize text-labelColor'>
           No slow movers in this merchandising view (all rows are products with no recorded sales).
-          Turn on &quot;Show products with no sales&quot; to include them.
+          Select &quot;show unsold&quot; to include them.
         </p>
       ) : (
         <div className='overflow-x-auto'>

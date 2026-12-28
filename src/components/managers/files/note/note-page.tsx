@@ -1,3 +1,4 @@
+import { IS_MAC, isTextField, selectNoteText } from './note-selection';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -73,39 +74,6 @@ interface ConflictState {
 const PORTAL_UI =
   '[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[data-radix-popper-content-wrapper]';
 const OPEN_MODAL = '[role="dialog"][data-state="open"],[role="alertdialog"][data-state="open"]';
-
-const IS_MAC =
-  typeof navigator !== 'undefined' &&
-  /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent);
-
-/**
- * Живое текстовое поле — то, у которого своя работа с клавишами.
- *
- * `input` НЕ РАВЕН «полю ввода текста»: флажок, радиокнопка, ползунок и выбор файла — это тоже
- * `input`, и своего «выделить всё» у них нет. Считая их полями, экран отдавал бы им ⌘A, то есть
- * возвращал бы выделение всей страницы при фокусе на флажке.
- */
-const NON_TEXT_INPUT = new Set([
-  'checkbox',
-  'radio',
-  'file',
-  'range',
-  'color',
-  'button',
-  'submit',
-  'reset',
-  'image',
-]);
-
-function isTextField(node: EventTarget | null): boolean {
-  const el = node as HTMLElement | null;
-  if (!el || typeof el.tagName !== 'string') return false;
-  const tag = el.tagName.toLowerCase();
-  if (tag === 'textarea') return true;
-  if (tag === 'input')
-    return !NON_TEXT_INPUT.has(((el as HTMLInputElement).type || 'text').toLowerCase());
-  return el.isContentEditable === true;
-}
 
 export function NotePage() {
   const { who } = usePeopleDirectory();
@@ -276,7 +244,10 @@ export function NotePage() {
       setName(server);
       return;
     }
-    if (server === serverNameRef.current) return;
+    if (server === serverNameRef.current) {
+      if (server === name.trim()) setRenamedElsewhere('');
+      return;
+    }
     const untouched = name === serverNameRef.current;
     serverNameRef.current = server;
     if (untouched) setName(server);
@@ -288,6 +259,7 @@ export function NotePage() {
 
   const nameDirty = !!file && name.trim() !== (file.fileName ?? '') && !!name.trim();
   const dirty = contentDirty || nameDirty;
+  const nameConflict = nameDirty && !!renamedElsewhere && renamedElsewhere !== name.trim();
 
   const bytes = useMemo(() => byteLength(value), [value]);
   const tooBig = bytes > NOTE_MAX_BYTES;
@@ -310,7 +282,7 @@ export function NotePage() {
     /** `true` — записано всё, что было грязным; `false` — отказ, конфликт или ошибка. По нему
      * «save» в окне выхода из правки решает, уходить ли из правки. */
     async (force: boolean): Promise<boolean> => {
-      if (!file?.id || saving) return false;
+      if (!file?.id || saving || nameConflict) return false;
       // Право проверяется ЗДЕСЬ, а не только на кнопках. Баннер конфликта живёт и в чтении, и
       // переживает Esc: без этой строки «всё равно записать поверх» оставался бы нажимаемым
       // после того, как раздел переключили в режим чтения, — обход заморозки писателей.
@@ -362,7 +334,19 @@ export function NotePage() {
           // переименование сняло бы его молча, без всякого экрана конфликта. Поэтому файл
           // перечитывается вплотную к записи.
           const fresh = await fileQuery.refetch();
-          const topics = fresh.data?.file?.topics ?? file.topics ?? [];
+          // A failed refetch can still carry cached data. Never replace labels from it.
+          if (fresh.isError || fresh.data?.file?.id !== file.id) {
+            showMessage("couldn't check the latest labels. name not saved, try again", 'error');
+            return false;
+          }
+          // The file endpoint replaces the name and labels together. Check the name again
+          // after the refresh, before committing either field.
+          const latest = fresh.data.file.fileName ?? '';
+          if (latest && latest !== file.fileName && latest !== name.trim()) {
+            setRenamedElsewhere(latest);
+            return false;
+          }
+          const topics = fresh.data.file.topics ?? [];
           await filesService.updateFile({
             id: file.id,
             fileName: name.trim(),
@@ -394,6 +378,7 @@ export function NotePage() {
       file,
       fileQuery,
       name,
+      nameConflict,
       nameDirty,
       qc,
       saving,
@@ -457,7 +442,7 @@ export function NotePage() {
   // `!!file?.id` — не украшение: запись идёт ПО НОМЕРУ ФАЙЛА, и без прочитанной карточки
   // `save` выходит первой же строкой. Пока этого условия не было, кнопка «save» оставалась
   // активной и на нажатие не делала ничего и молча — замерено: ноль запросов, ноль сообщений.
-  const canSave = dirty && !tooBig && writable && !!file?.id;
+  const canSave = dirty && !nameConflict && !tooBig && writable && !!file?.id;
 
   /** Выход из правки. Снимает каретку ДО размонтирования редактора — иначе снимать её будет не с
    * чего, и возврат по ⌘E ставил бы её в начало заметки. */
@@ -467,35 +452,31 @@ export function NotePage() {
     setAsText(false);
   }, []);
 
-  /**
-   * ВЫХОД С НЕСОХРАНЁННЫМ СПРАШИВАЕТ: save / discard / cancel. Сохранение ручное (решение
-   * владельца 2026-10-19), и раньше выход молча оставлял набранное висеть «not saved» в чтении —
-   * на телефоне «done» читается как «готово, записано», а не записано ничего. Без правок —
-   * выходим сразу. Так теперь только телефонный «done»; Esc, клик мимо и ⌘E выходят сразу
-   * (владелец 17.12): буфер и черновик остаются, метка «not saved» — до ⌘S.
-   */
-  const [confirmLeave, setConfirmLeave] = useState(false);
-  const leaveEdit = useCallback(() => {
-    if (dirty) setConfirmLeave(true);
-    else exitEdit();
-  }, [dirty, exitEdit]);
-
-  const saveAndLeave = useCallback(async () => {
-    const ok = await save(false);
-    setConfirmLeave(false);
-    // Конфликт или ошибка — остаёмся в правке: баннер конфликта стоит над полем.
-    if (ok) exitEdit();
-  }, [exitEdit, save]);
-
-  /** НАЗАД — В МОДАЛКУ ПРОСМОТРА (владелец 17.12): туда, откуда открыли (`state.back` ставит
-   * «open» модалки), иначе — модалка этого файла поверх библиотеки. Несохранённое не теряется:
-   * черновик дописывается при уходе со страницы. */
+  // Back returns to the viewer. Done in the phone block editor switches to reading.
   const goBack = useCallback(() => {
     const back = (location.state as { back?: unknown } | null)?.back;
     navigate(typeof back === 'string' && back ? back : `${ROUTES.files}/${id}`, {
       replace: true,
     });
   }, [id, location.state, navigate]);
+
+  const [confirmLeave, setConfirmLeave] = useState<'read' | 'back' | null>(null);
+  const leaveEdit = useCallback(() => {
+    if (dirty) setConfirmLeave('read');
+    else exitEdit();
+  }, [dirty, exitEdit]);
+
+  // The local draft contains the body only. A changed name would be lost on navigation.
+  const backFromNote = () => (nameDirty ? setConfirmLeave('back') : goBack());
+  const finishLeave = () => {
+    setConfirmLeave(null);
+    if (confirmLeave === 'back') goBack();
+    else exitEdit();
+  };
+  const saveAndLeave = async () => {
+    if (await save(false)) finishLeave();
+    else setConfirmLeave(null);
+  };
 
   /** SAVE СОХРАНЯЕТ И ВОЗВРАЩАЕТ ТУДА ЖЕ. */
   const saveAndReturn = useCallback(async () => {
@@ -504,7 +485,8 @@ export function NotePage() {
 
   /** «discard»: буфер и имя — к тому, что лежит на сервере, и выход. Черновик снимет эффект
    * черновика сам: буфер сравнялся с сервером. */
-  const discardAndLeave = useCallback(() => {
+  const discardAndLeave = () => {
+    draft.clear();
     setValue(serverContent);
     setName(file?.fileName ?? '');
     if (conflict) {
@@ -513,9 +495,8 @@ export function NotePage() {
       setShowDiff(false);
       void contentQuery.refetch();
     }
-    setConfirmLeave(false);
-    exitEdit();
-  }, [conflict, contentQuery, exitEdit, file, serverContent]);
+    finishLeave();
+  };
 
   /**
    * Подставить черновик в поле.
@@ -538,58 +519,7 @@ export function NotePage() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // ── ⌘A ВЫДЕЛЯЕТ ДОКУМЕНТ, А НЕ СТРАНИЦУ ─────────────────────────────────────────────
-      //
-      // Просьба владельца: «когда нажимаешь cmd + a в md файле, чтобы выделялся только текст
-      // маркдауна, а не весь сайт». Браузерное «выделить всё» вне поля берёт документ целиком —
-      // меню, шапку, кнопки, — и скопированное приходится чистить руками.
-      //
-      // В ПОЛЕ ВВОДА — РОДНОЕ ПОВЕДЕНИЕ: в поле правки ⌘A и так выделяет ровно текст разметки, а
-      // в поле имени — имя. В ДИАЛОГЕ — тоже родное: его содержимое не документ заметки.
-      // Вне поля выделяется ТО, ЧТО ЧИТАЮТ: в чтении — отрисованный документ, в правке —
-      // панель показа рядом с полем. Поле правки при этом НЕ получает фокус и не выделяется:
-      // выделенный целиком текст в поле стирается первой же случайной клавишей, а человек,
-      // щёлкнувший мимо поля, не ждёт, что следующая буква заменит всю заметку.
-      //
-      // Модификатор — по системе: на маке ⌘ (Ctrl+A там ничего не выделяет), на прочих Ctrl.
-      // `code` рядом с `key` — та же русская раскладка, что у ⌘S: физическая A приходит «ф».
-      if (
-        (IS_MAC ? e.metaKey : e.ctrlKey) &&
-        !e.shiftKey &&
-        !e.altKey &&
-        (e.code === 'KeyA' || e.key.toLowerCase() === 'a')
-      ) {
-        if (isTextField(e.target)) return;
-        /**
-         * СЛОЙ ПОВЕРХ СТРАНИЦЫ ВЫДЕЛЯЕТ СЕБЯ, А НЕ ЗАМЕТКУ ПОД НИМ И НЕ ВЕСЬ САЙТ.
-         *
-         * Диалог, меню и выпадающий список — такие же отдельные слои, и «выделить всё» при
-         * фокусе на их кнопке относится к ним. Отдать жест браузеру здесь нельзя: он выделит
-         * документ целиком, вместе с меню сайта, — ровно то, на что жаловался владелец.
-         */
-        const layer = (e.target as HTMLElement | null)?.closest?.(
-          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"]',
-        );
-        e.preventDefault();
-        const doc = layer ?? document.querySelector('[data-note-document]');
-        // ПУСТАЯ ЗАМЕТКА — ВЫДЕЛЯТЬ НЕЧЕГО, и это не повод отдавать жест браузеру: он выделил бы
-        // ровно то, на что жаловался владелец, — меню, шапку и кнопки.
-        if (!doc) {
-          window.getSelection()?.removeAllRanges();
-          return;
-        }
-        const range = document.createRange();
-        range.selectNodeContents(doc);
-        const selection = window.getSelection();
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-        return;
-      }
-
-      // ⌘A СТОИТ ВЫШЕ ЭТОГО ВЫХОДА СОЗНАТЕЛЬНО. Выход глушит ⌘S и ⌘E, пока открыто
-      // подтверждение, — и это верно: записывать и выходить из правки в этот момент нечего.
-      // Но «выделить всё» при открытом подтверждении остаётся законным жестом, и отданное
-      // браузеру оно снова выделяло бы всю страницу — ровно ту жалобу, ради которой всё это.
+      if (selectNoteText(e)) return;
       if (confirmOverwrite || confirmRestore || confirmLeave) return;
       const mod = e.metaKey || e.ctrlKey;
 
@@ -667,7 +597,7 @@ export function NotePage() {
     })(),
   );
   useEffect(() => {
-    if (!editing) return;
+    if (!editing || blocksLayer) return;
     const at = clickTextRef.current;
     clickTextRef.current = null;
     // По прямой ссылке редактор ещё не создан, когда правка уже включена: фокус повторяется по
@@ -682,12 +612,7 @@ export function NotePage() {
     };
     place();
     return () => cancelAnimationFrame(frame);
-  }, [editing]);
-
-  // Из блоков в сырое поле — фокус в поле: человек пришёл туда писать.
-  useEffect(() => {
-    if (asText) editorRef.current?.focus();
-  }, [asText]);
+  }, [editing, blocksLayer]);
 
   /* ── отказы ───────────────────────────────────────────────────────────────────────────── */
 
@@ -805,8 +730,7 @@ export function NotePage() {
       {draft.blocked && (
         <CalloutBox tone='note' className='bg-bgColor'>
           <Text size='micro'>
-            the browser won't let the draft be saved (a private window or full storage) — until
-            “save” is pressed the text lives only in this tab
+            This browser cannot store a draft. Save the note before closing this tab.
           </Text>
         </CalloutBox>
       )}
@@ -817,8 +741,7 @@ export function NotePage() {
         <CalloutBox tone='note' className='bg-bgColor'>
           <div className='flex flex-wrap items-baseline gap-2'>
             <Text size='micro' component='span'>
-              re-reading the note didn't work out — on the screen is the last version read, your
-              text is intact. saving will still check the digests.
+              Could not refresh the note. Your edits are here. Saving will check for newer changes.
             </Text>
             <Button
               size='xs'
@@ -864,26 +787,25 @@ export function NotePage() {
       {/* Имя поменял кто-то другой, а своё уже правили. Молчать нельзя дважды: человек не увидел
           бы нового имени вообще, а его сохранение вернуло бы старое — без всякого конфликта,
           потому что имя едет обычным UpdateLibraryFile, без сравнения отпечатков. */}
-      {renamedElsewhere && renamedElsewhere !== name.trim() && (
+      {nameConflict && (
         <CalloutBox tone='warning'>
-          <div className='flex flex-wrap items-baseline gap-2'>
+          <div role='alert' className='grid min-w-0 gap-2 [overflow-wrap:anywhere]'>
             <Text size='micro' component='span'>
-              <b>the file was renamed while you were editing the name.</b> now it is called “
-              {renamedElsewhere}”, in your field — “{name}”. saving will set yours: the name has no
-              version comparison, the way the text does.
+              The name changed to <b>“{renamedElsewhere}”</b> while you were editing. Your name is{' '}
+              <b>“{name}”</b>. Choose which name to keep.
             </Text>
-            <div className='ml-auto flex gap-1.5'>
+            <div className='grid grid-cols-2 gap-1.5'>
               <Button
-                size='xs'
+                size='sm'
                 variant='secondary'
                 onClick={() => {
                   setName(renamedElsewhere);
                   setRenamedElsewhere('');
                 }}
               >
-                take the new name
+                use theirs
               </Button>
-              <Button size='xs' variant='secondary' onClick={() => setRenamedElsewhere('')}>
+              <Button size='sm' variant='secondary' onClick={() => setRenamedElsewhere('')}>
                 keep mine
               </Button>
             </div>
@@ -897,8 +819,8 @@ export function NotePage() {
         <CalloutBox tone='error' className='bg-bgColor'>
           <div className='flex flex-wrap items-baseline gap-2'>
             <Text size='micro' component='span'>
-              <b>the file card didn't read — saving won't work out.</b> the text is intact, it is on
-              the screen and in the browser draft; saving will come back as soon as the card reads.
+              <b>Could not load file details.</b> Your text is still here. Reload the details to
+              save.
             </Text>
             <Button
               size='xs'
@@ -992,7 +914,7 @@ export function NotePage() {
             canSave={canSave}
             onSave={() => void saveAndReturn()}
             onLeaveEdit={leaveEdit}
-            onBack={goBack}
+            onBack={backFromNote}
             sizeHint={sizeHint}
             banners={banners}
             wrapLines={wrapLines}
@@ -1002,7 +924,7 @@ export function NotePage() {
       ) : (
         <div className='flex flex-col gap-gutter'>
           <Toolbar className='grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 md:hidden'>
-            <Button size='sm' variant='underline' onClick={goBack}>
+            <Button size='sm' variant='underline' onClick={backFromNote}>
               back
             </Button>
 
@@ -1059,7 +981,7 @@ export function NotePage() {
             <ToolbarSpacer />
             {dirty && <Pill tone='attention'>not saved</Pill>}
             {/* «back» справа рядом с save (владелец 17.12). */}
-            <Button size='sm' variant='underline' onClick={goBack}>
+            <Button size='sm' variant='underline' onClick={backFromNote}>
               back
             </Button>
             {writable ? (
@@ -1147,8 +1069,10 @@ export function NotePage() {
       </ConfirmationModal>
 
       <ConfirmationModal
-        open={confirmLeave}
-        onOpenChange={setConfirmLeave}
+        open={!!confirmLeave}
+        onOpenChange={(open) => {
+          if (!open && !saving) setConfirmLeave(null);
+        }}
         onConfirm={() => {}}
         // Отмена вернула бы фокус в `body`; правка продолжается — фокус обратно в поле.
         onCloseAutoFocus={(e) => {
@@ -1159,11 +1083,16 @@ export function NotePage() {
         hideActions
         width='sm'
       >
-        <div className='flex justify-end gap-1.5'>
-          <Button size='sm' variant='secondary' onClick={() => setConfirmLeave(false)}>
+        <div className='grid grid-cols-3 gap-1.5'>
+          <Button
+            size='sm'
+            variant='secondary'
+            disabled={saving}
+            onClick={() => setConfirmLeave(null)}
+          >
             cancel
           </Button>
-          <Button size='sm' variant='secondary' onClick={discardAndLeave}>
+          <Button size='sm' variant='secondary' disabled={saving} onClick={discardAndLeave}>
             discard
           </Button>
           <Button

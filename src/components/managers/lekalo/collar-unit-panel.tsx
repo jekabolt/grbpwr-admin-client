@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Input, Button, Close } from 'ui';
+import { Input, Button } from 'ui';
 import {
   CanvasBottomPanel,
   defaultCanvasPanelHeight,
   canvasPanelBodyClass,
-  canvasPanelHeaderClass,
   canvasPanelFooterClass,
 } from './canvas-bottom-panel';
 import { type linkCollarGeometry, type readCollarNeckline } from './collar-unit';
@@ -56,6 +55,7 @@ export function CollarUnitPanel({
       label='Collar unit'
       resizeLabel='Collar unit panel height'
       className='@container/collar'
+      closeLabel='Close collar unit'
       height={height}
       onHeight={setHeight}
       onClose={onClose}
@@ -67,10 +67,6 @@ export function CollarUnitPanel({
           if (enabled && !result) onPreview(Number(drop));
         }}
       >
-        <header className={canvasPanelHeaderClass}>
-          <h2 className='text-small font-semibold'>Collar unit</h2>
-          <Close type='button' className='cad-panel-close' aria-label='Close collar unit' onClick={onClose} />
-        </header>
         <div
           className={
             canvasPanelBodyClass +

@@ -536,23 +536,24 @@ try {
     const shape = await outline();
     const origin = await pos();
     const field = tools.locator('footer input').first();
-    const footer = tools.locator('footer');
     const check = async (name) => {
-      const issues = await footer.evaluate((el, isTouch) => {
+      const issues = await tools.evaluate((root, isTouch) => {
         const list = [];
-        for (const n of el.querySelectorAll('button,input')) {
-          const b = n.getBoundingClientRect();
-          if (!b.width) continue;
-          if (isTouch && (b.width < 44 || b.height < 44))
-            list.push('small ' + (n.getAttribute('aria-label') || n.textContent));
-          if (
-            !n.disabled &&
-            !n.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
-          )
-            list.push('blocked ' + (n.getAttribute('aria-label') || n.textContent));
+        for (const el of root.querySelectorAll('header, footer, [data-contour-keypad]')) {
+          for (const n of el.querySelectorAll('button,input')) {
+            const b = n.getBoundingClientRect();
+            if (!b.width) continue;
+            if (isTouch && (b.width < 44 || b.height < 44))
+              list.push('small ' + (n.getAttribute('aria-label') || n.textContent));
+            if (
+              !n.disabled &&
+              !n.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
+            )
+              list.push('blocked ' + (n.getAttribute('aria-label') || n.textContent));
+          }
+          if (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight)
+            list.push('overflow ' + el.tagName);
         }
-        if (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight)
-          list.push('overflow');
         return list;
       }, touch);
       await snap(name);
@@ -576,6 +577,11 @@ try {
           [768, 1024],
           [744, 1024],
           [600, 820],
+          [481, 768],
+          [390, 844],
+          [320, 640],
+          [375, 667],
+          [640, 320],
           [512, 768],
         ]
       : [
@@ -610,6 +616,24 @@ try {
       const pad = tools.locator('[data-contour-keypad]');
       await pad.getByRole('button', { name: '4', exact: true }).tap();
       await check('compact-keypad');
+      for (const [width, height] of [
+        [320, 640],
+        [640, 320],
+        [512, 768],
+      ]) {
+        await page.setViewportSize({ width, height });
+        await press(/^Fit piece$/i);
+        await check('keypad-' + width);
+        if (width === 640) {
+          const box = await pad.boundingBox();
+          assert.ok(box.width < width / 2);
+          const flip = pad.getByRole('button', { name: 'Switch keypad side' });
+          await flip.tap();
+          assert.ok(Math.abs((await pad.boundingBox()).x - box.x) > box.width);
+          await flip.tap();
+        }
+        assert.equal(await offset.inputValue(), '4');
+      }
       await pad.getByRole('button', { name: 'done' }).tap();
       assert.equal(await pad.count(), 0);
     } else await offset.fill('4');

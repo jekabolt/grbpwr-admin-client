@@ -3,10 +3,9 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { chromium, webkit, expect } from '@playwright/test';
 import { build } from './probe-esbuild.mjs';
-import { readProbeStyles } from './probe-styles.mjs';
+import { readTechCardStyles } from './probe-styles.mjs';
 
-const css = readProbeStyles({ inlineFonts: true });
-assert(css, 'Build the client first');
+const css = readTechCardStyles();
 const { outputFiles } = await build({
   stdin: {
     resolveDir: process.cwd(),
@@ -22,6 +21,9 @@ const { outputFiles } = await build({
       import {adminService} from 'api/api';
       import {CalloutRail} from 'components/managers/tech-card/components/design/callout-rail';
       import {SamplesTab} from 'components/managers/tech-card/components/samples-tab';
+      import {ConstructionDraft} from 'components/managers/tech-card/components/design/head/construction-draft';
+      import {DesignCapabilityProvider} from 'components/managers/tech-card/components/design/capability';
+      import {techCardDefaultData} from 'components/managers/tech-card/components/schema';
       import {Makes} from 'components/managers/tech-card/components/output-variants-field';
       const qc=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
       const photo={mediaUrl:'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='};
@@ -54,13 +56,25 @@ const { outputFiles } = await build({
       };
       adminService.DeleteSample=async q=>{window.deletes.push(q);return {blockers:[{reason:'test'}]}};
       const callouts=[{kind:'pin',number:1,description:'Front '.repeat(60)},{kind:'pin',number:2,description:'Back'}];
+      function Draft(){
+        const form=useForm({defaultValues:techCardDefaultData});
+        const [disabled,setDisabled]=useState(true);
+        window.disableDraft=setDisabled;
+        return <DesignCapabilityProvider value={false}><FormProvider {...form}>
+          <ConstructionDraft disabled={disabled} techCardId={7} conceptMax={2000}
+            guide={{next:true,onLanded:()=>{}}} />
+        </FormProvider></DesignCapabilityProvider>
+      }
       function Fixture(){
+        const [draft,setDraft]=useState(false);
+        window.openDraft=()=>setDraft(true);
         const [edit,setEdit]=useState(true);
         window.readOnly=()=>setEdit(false);
         const form=useForm({defaultValues:{callouts}});
         const [selected,select]=useState(null);
         const [hover,setHover]=useState(null);
-        return <div style={{padding:12,maxWidth:540}}>
+        if(draft)return <Draft />;
+        return <div data-tech-card-dialog="" style={{padding:12,maxWidth:540}}>
           <FormProvider {...form}>
             <CalloutRail rows={callouts.map((c,index)=>({c,index,where:'front'}))}
              selected={selected} onSelect={select} hoverIndex={hover} onHover={setHover}
@@ -196,6 +210,14 @@ for (const engine of [chromium, webkit]) {
       await press(toggle);
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
       assert.deepEqual(await p.evaluate(() => window.deletes), []);
+      await p.evaluate(() => window.openDraft());
+      const gate = p.locator('[data-c19-draft-next] [data-inert]');
+      await expect(gate).toHaveAttribute('data-inert', /read-only/);
+      await p.evaluate(() => window.disableDraft(false));
+      await expect(gate).toHaveAttribute('data-inert', /does not serve/);
+      await p.evaluate(() => window.disableDraft(true));
+      await expect(gate).toHaveAttribute('data-inert', /read-only/);
+      console.log(engine.name(), width, 'draft gate follows read-only changes');
       assert.deepEqual(errors, []);
       await p.close();
     }

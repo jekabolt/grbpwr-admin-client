@@ -26,10 +26,6 @@
   pointer-events: none;
   user-select: none;
 }
-.lk-preview .lp-comparison .lp-paper-toggle:focus-visible {
-  outline: 2px solid var(--lk-highlight);
-  outline-offset: -2px;
-}
 .lk-preview .lp-comparison :is(.lp-flat-layer, .lp-photo-layer) {
   transition: opacity 520ms ease-in-out;
 }

@@ -127,6 +127,7 @@ const object = z.object({
         .optional(),
     })
     .optional(),
+  verticalAlignment: z.enum(['top', 'middle', 'bottom']).optional(),
   alignment: z.enum(['left', 'center', 'right']).optional(),
   marks: z
     .array(

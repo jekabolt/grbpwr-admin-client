@@ -82,6 +82,11 @@ export function useCamera(
     [viewport],
   );
 
+  // A permissions change can leave a drawing tool active without its dock.
+  useEffect(() => {
+    if (!writable) setTool((current) => (current === 'hand' ? current : 'select'));
+  }, [writable]);
+
   // Wheel: React's onWheel is passive, and a passive listener cannot stop the page from
   // zooming on pinch — hence the native listener. ⌘/Ctrl + wheel (and trackpad pinch, which the
   // browser reports as ctrl + wheel) zooms under the cursor; a plain wheel or two-finger swipe pans.
@@ -89,6 +94,14 @@ export function useCamera(
     const el = viewport.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
+      // Let overlaid lists and text fields scroll independently of the drawing.
+      if (
+        e.defaultPrevented ||
+        typing(e.target) ||
+        (e.target instanceof Element &&
+          e.target.closest('[role="toolbar"],[role="dialog"],[role="listbox"]'))
+      )
+        return;
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) {
         const anchor = local(e.clientX, e.clientY);

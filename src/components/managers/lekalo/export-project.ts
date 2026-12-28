@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { skippedSeamIdsSchema } from './fitting-operations';
 import { allowancePressSchema, sectionEaseSchema } from './seam-pressing';
 import { layoutSchema } from './torso-placement';
@@ -18,7 +19,7 @@ import {
   type ClothMaterialV1,
   validateClothMaterialV1,
 } from 'lib/cloth/material/cloth-material-v1';
-import { sha256Hex } from 'lib/features/sha256';
+import { fileSha256Hex as sha256Hex } from 'lib/features/sha256';
 import { makeShirtGradedCutsDxf, makeShirtSlotDxfs, makeShirtPatternDxf } from './export-pattern';
 import { shirtLayerGuideSchema } from './layer-guides';
 import { workspacePatternSchema, type WorkspacePatternGeometry } from './workspace-pieces';
@@ -1021,7 +1022,7 @@ export async function readShirtProjectArchive(archive: File) {
     ));
   const rules = project.gradingRules;
   const rul = rules ? new File([await verified(rulesPath, rules)], rules.fileName) : undefined;
-  const id = crypto.randomUUID();
+  const id = uuidv4();
   const document: ActivePatternSource = project.editable.draftName
     ? { kind: 'draft', id, name: project.editable.draftName, size: project.size }
     : {

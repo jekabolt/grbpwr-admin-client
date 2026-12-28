@@ -649,6 +649,7 @@ export function MarkersSection({
       )}
 
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={deleting != null}
         onOpenChange={(o) => {
           if (!o && !deleteBusy) setDeleting(null);

@@ -299,7 +299,7 @@ export function FilePicker(props: FilePickerProps) {
         review && (
           <div inert={attaching} className='flex min-h-[60vh] min-w-0 flex-col gap-1'>
             {(count > 1 || query || cleared) && (
-              <div className='sticky top-0 z-10 flex min-w-0 flex-wrap items-center gap-2 bg-bgColor'>
+              <div className='sticky -top-2.5 z-10 -mt-2.5 flex min-w-0 flex-wrap items-center gap-2 bg-bgColor pt-2.5 pb-1'>
                 {(count > 10 || query) && (
                   <TaskSearchField
                     className='min-w-40 flex-1'

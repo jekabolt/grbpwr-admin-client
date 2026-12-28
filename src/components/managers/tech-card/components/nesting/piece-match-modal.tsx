@@ -3245,6 +3245,7 @@ export function PieceMatchModal({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={files != null}
       onOpenChange={(o: boolean) => {
         if (!o && !saving) onClose(false);

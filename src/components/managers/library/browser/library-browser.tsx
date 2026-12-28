@@ -510,9 +510,7 @@ export function LibraryBrowser({
   }, [emit]);
   // Pick mode: «open» on a tile previews it without choosing it (host's onOpen, else our viewer).
   const viewer = useMediaViewer();
-  const pressTimer = useRef<number | undefined>(undefined);
   const pressFired = useRef(false);
-  useEffect(() => () => window.clearTimeout(pressTimer.current), []);
   const viewerMedia = useMemo(() => items.flatMap((i) => (i.media ? [i.media] : [])), [items]);
   const pendingPictures = usePendingPictures();
   // Picture FILES join the media in the viewer, after them (pick mode only); every other file —
@@ -1292,7 +1290,6 @@ export function LibraryBrowser({
   useDragAutoScroll(!!marqueeRect, scroller, 'pointer', marqueePointerY, updateMarqueeAfterScroll);
 
   const longPress = useRef<LongPressState>({ phase: 'idle' });
-  const longPressKey = useRef<string | null>(null);
   const longPressTimer = useRef<number | null>(null);
   const longPressVisited = useRef(new Set<string>());
   const [touchSelecting, setTouchSelecting] = useState(false);
@@ -1300,7 +1297,29 @@ export function LibraryBrowser({
     if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current);
     longPressTimer.current = null;
   }, []);
-  useEffect(() => () => clearLongPressTimer(), [clearLongPressTimer]);
+  useEffect(() => {
+    // The second finger can land outside the library, including on the modal header.
+    const cancelMultiTouch = (event: globalThis.PointerEvent) => {
+      const press = longPress.current;
+      if (
+        event.pointerType !== 'touch' ||
+        press.phase === 'idle' ||
+        press.pointerId === event.pointerId
+      )
+        return;
+      clearLongPressTimer();
+      longPress.current = { phase: 'idle' };
+      if (press.phase === 'active') {
+        longPressVisited.current.clear();
+        setTouchSelecting(false);
+      }
+    };
+    window.addEventListener('pointerdown', cancelMultiTouch, true);
+    return () => {
+      window.removeEventListener('pointerdown', cancelMultiTouch, true);
+      clearLongPressTimer();
+    };
+  }, [clearLongPressTimer]);
   // iOS ignores a touch-action change mid-gesture: block the scroll while the slide selects.
   useEffect(() => {
     const surface = selectionSurfaceRef.current;
@@ -1329,18 +1348,19 @@ export function LibraryBrowser({
   );
 
   const onSelectionPointerDownCapture = (event: PointerEvent<HTMLDivElement>) => {
-    if (!page || event.pointerType !== 'touch' || bulk || event.button !== 0) return;
+    if (event.pointerType !== 'touch' || !event.isPrimary || event.button !== 0 || (page && bulk))
+      return;
     const target = event.target as HTMLElement;
     if (target.closest('[data-selection-ignore]')) return;
-    const selectable = target.closest<HTMLElement>('[data-selection-key]');
-    const key = selectable?.dataset.selectionKey;
-    if (!key) return;
+    const key = target.closest<HTMLElement>('[data-selection-key]')?.dataset.selectionKey;
+    const offset = target.closest<HTMLElement>('[data-offset]')?.dataset.offset;
+    const item = !page && offset !== undefined ? items[Number(offset)] : undefined;
+    if (page ? !key : !item || !canPreview(item)) return;
     clearLongPressTimer();
     longPress.current = longPressTransition(
       { phase: 'idle' },
       { type: 'start', pointerId: event.pointerId, point: pointerPoint(event) },
     );
-    longPressKey.current = key;
     const pointerId = event.pointerId;
     longPressTimer.current = window.setTimeout(() => {
       const next = longPressTransition(longPress.current, {
@@ -1348,9 +1368,16 @@ export function LibraryBrowser({
         pointerId,
       });
       longPress.current = next;
-      if (next.phase !== 'active' || !longPressKey.current) return;
-      selectionAnchor.current = longPressKey.current;
-      longPressVisited.current = new Set([longPressKey.current]);
+      if (next.phase !== 'active') return;
+      if (item) {
+        longPress.current = { phase: 'idle' };
+        pressFired.current = true;
+        preview(item);
+        return;
+      }
+      if (!key) return;
+      selectionAnchor.current = key;
+      longPressVisited.current = new Set([key]);
       applySelectionKeys(longPressVisited.current);
       setTouchSelecting(true);
       try {
@@ -1396,7 +1423,6 @@ export function LibraryBrowser({
       longPress.current = next;
       if (next.phase === 'idle') {
         clearLongPressTimer();
-        longPressKey.current = null;
       } else if (next.phase === 'active') {
         event.preventDefault();
         const element = document.elementFromPoint(
@@ -1439,7 +1465,6 @@ export function LibraryBrowser({
         pointerId: event.pointerId,
       });
       clearLongPressTimer();
-      longPressKey.current = null;
       longPressVisited.current.clear();
       setTouchSelecting(false);
       if (wasActive) suppressNextClick();
@@ -1733,24 +1758,6 @@ export function LibraryBrowser({
       upload
     </AddDoor>
   );
-  // Picker on a phone: a long press opens the file instead of choosing it.
-  const pickHold = (item: LibraryItem) => ({
-    onPointerDown: (e: PointerEvent) => {
-      if (e.pointerType !== 'touch' || (e.target as Element).closest('[data-selection-ignore]'))
-        return;
-      window.clearTimeout(pressTimer.current);
-      pressTimer.current = window.setTimeout(() => {
-        pressFired.current = true;
-        preview(item);
-      }, LONG_PRESS_MS);
-    },
-    onPointerUp: () => window.clearTimeout(pressTimer.current),
-    onPointerCancel: () => window.clearTimeout(pressTimer.current),
-    onPointerLeave: () => window.clearTimeout(pressTimer.current),
-    onContextMenu: (e: ReactMouseEvent) => {
-      if (pressFired.current) e.preventDefault();
-    },
-  });
   const itemTiles = items.map((item, i) => {
     const ref = refOf(item);
     if (!ref) return null;
@@ -1779,7 +1786,9 @@ export function LibraryBrowser({
         onPointerDownCapture={() => {
           pressFired.current = false;
         }}
-        {...(page || !canPreview(item) ? {} : pickHold(item))}
+        onContextMenu={(event) => {
+          if (pressFired.current) event.preventDefault();
+        }}
       >
         <ItemThumb
           item={item}

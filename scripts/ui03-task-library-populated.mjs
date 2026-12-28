@@ -6,10 +6,16 @@ export function populated(origin) {
   const long = 'AlpineWool'.repeat(7),
     decimal = (value) => ({ value: String(value) });
   const prices = [{ currency: 'EUR', price: decimal(148) }];
-  const media = rows(8, (id) => {
-    const info = { mediaUrl: origin + '/sample.png?frame=' + (id + 70), width: 128, height: 96 };
+  const photos = rows(process.env.LONG_FITTING ? 24 : 8, (id) => {
+    const info = {
+      mediaUrl: origin + '/sample.png?frame=' + (id + 70),
+      width: id === 24 ? 96 : 128,
+      height: id === 24 ? 128 : 96,
+    };
     return { id, createdAt: at, media: { fullSize: info, thumbnail: info, compressed: info } };
   });
+  const media = photos.slice(0, 8);
+  const fittingPhotos = process.env.LONG_FITTING ? photos : photos.slice(0, 3);
   const sizes = ['XS', 'S', 'M', 'L', 'XL'].map((name, i) => ({ name, id: i + 1, skuOrd: i + 1 }));
   const languages = ['en', 'fr', 'de', 'it', 'ja', 'cn', 'kr'].map((code, i) => ({
     id: i + 1,
@@ -60,7 +66,7 @@ export function populated(origin) {
         { sizeId: 2, fitNote: 'Add ease through the sleeve' },
         { sizeId: 3, fitNote: 'Ready for sample' },
       ],
-      mediaIds: [1, 2, 3],
+      mediaIds: fittingPhotos.map((item) => item.id),
       changeRequests: rows(6, (id) => ({
         id,
         note: 'Check stitch allowance ' + id,
@@ -68,7 +74,7 @@ export function populated(origin) {
         resolved: id === 1,
       })),
     },
-    media: media.slice(0, 3),
+    media: fittingPhotos,
   };
   const translations = languages.map(({ id }) => ({
     languageId: id,
@@ -290,6 +296,16 @@ export function populated(origin) {
     kind: 'TECH_CARD_MEDIA_KIND_' + side,
     media: media[i],
   }));
+  const assembly = [
+    ['', 'piece-1'],
+    ['', 'piece-2'],
+    ['', 'piece-3'],
+    ['', 'piece-4'],
+    ['Body', 'piece-1', 'piece-2'],
+    ['Set sleeves', 'unit-5', 'piece-3'],
+    ['Finished jacket', 'unit-6', 'piece-4'],
+    ['', 'unit-7'],
+  ];
   const techCard = {
     resolvedTechnicalMedia: drawings,
     ...base,
@@ -323,7 +339,10 @@ export function populated(origin) {
         machineType: 'TECH_CARD_MACHINE_TYPE_LOCKSTITCH',
         note: 'Join panel ' + id,
         work: 'Straight stitch ' + id,
-        pieceLineKeys: ['piece-' + (1 + (id % 4))],
+        inputKeys: assembly[id - 1].slice(1),
+        pieceLineKeys: assembly[id - 1].slice(1).filter((key) => key.startsWith('piece-')),
+        outputUnitKey: assembly[id - 1][0] ? 'unit-' + id : '',
+        outputUnitName: assembly[id - 1][0],
         bomLineKeys: ['fabric-1'],
         seamAllowanceMm: decimal(10),
         smv: decimal(3),

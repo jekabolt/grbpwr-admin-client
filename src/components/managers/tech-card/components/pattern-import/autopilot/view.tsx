@@ -348,7 +348,7 @@ export function AutopilotPill({
     <GenericPopover
       open={open}
       onOpenChange={setOpen}
-      className='w-80'
+      className='tech-card-popover w-80 max-w-[calc(100vw-1rem)]'
       triggerProps={{
         title: 'the importer answered some questions itself — open to see what',
         className:
@@ -399,7 +399,7 @@ export function GuessesPill({
     <GenericPopover
       open={open}
       onOpenChange={setOpen}
-      className='w-80'
+      className='tech-card-popover w-80 max-w-[calc(100vw-1rem)]'
       triggerProps={{
         title: 'skip answered these questions for you — open to see what',
         className:

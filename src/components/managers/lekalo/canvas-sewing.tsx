@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { ToolHelp } from './finish-tool-picker';
 import { useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { Button, CheckIcon, Text } from 'ui';
@@ -13,10 +14,10 @@ import { dist, pathOf, pointAt } from 'lib/grade-map/geom';
 import { hitTestNotchOutline, sectionAround, sewingSectionStops, validateNotchSection, type NotchDisplayOutline } from './notch-sections';
 
 const options = [
-  ['whole', 'Whole edge', 'Click near the start of each edge to sew them corner to corner. Use Extend to add adjacent edges.'],
-  ['notches', 'Notch sections', 'Click one section on each side. Notches and corners set the section ends.'],
-  ['free', 'Free', 'Click a start and end on each outline. Use Other way round for the longer path.'],
-  ['ratio', 'Multi-edge (M:N)', 'Pick edges in sewing order on each side. Drag to select part of an edge. The two sides are matched in proportion to their lengths.'],
+  ['whole', 'Whole edge', 'Pick each edge near its start. Extend adds adjacent edges.'],
+  ['notches', 'Notch sections', 'Pick one section per side, between notches or corners.'],
+  ['free', 'Free', 'Pick both ends on each outline. Other way round takes the longer path.'],
+  ['ratio', 'Multi-edge (M:N)', 'Pick edges in order. Drag for a partial edge. Sides match by length ratio.'],
 ] as const;
 export type CanvasSewMode = (typeof options)[number][0];
 type Piece = ShirtFixture['pieces'][number];
@@ -232,7 +233,7 @@ export function useCanvasSewing(
     const proportional = mode === 'ratio' ? true : undefined;
     const plan = proportional && proportionalSewingPlan(fixture, resolveProportionalSeam(fixture, runs, direction));
     const seam: ShirtCustomSeam = {
-      id: existing?.id ?? crypto.randomUUID(),
+      id: existing?.id ?? uuidv4(),
       name: existing?.name ?? `Seam ${fixture.seams.length + 1}`,
       direction,
       stitchOn: 'sewing',
@@ -338,7 +339,7 @@ export function useCanvasSewing(
     event.preventDefault(); event.stopPropagation();
     event.currentTarget.focus({ preventScroll: true });
     const found = locate(event);
-    if (!found) { setError('Click an edge of the pattern.'); return true; }
+    if (!found) { setError('Pick a pattern edge.'); return true; }
     if (mode === 'ratio') {
       dragging.current = { id: event.pointerId, x: event.clientX, y: event.clientY, edge: found.hit, root: event.currentTarget };
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -356,7 +357,7 @@ export function useCanvasSewing(
     try {
       if (!found || (mode === 'free' && !start)) setHover(undefined);
       else if (drag && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 4)
-        setHover(walkBetween(anchor(drag.edge), anchor(found.hit), event.shiftKey));
+        setHover(walkBetween(anchor(drag.edge), anchor(found.hit), event.shiftKey || extend));
       else if (start) {
         const matrix = found.target.getScreenCTM();
         const scale = matrix ? Math.hypot(matrix.a, matrix.b) : 1;
@@ -375,9 +376,9 @@ export function useCanvasSewing(
       complete(drag.edge, false, 1); return true;
     }
     try {
-      const span = found && walkBetween(anchor(drag.edge), anchor(found.hit), event.shiftKey);
+      const span = found && walkBetween(anchor(drag.edge), anchor(found.hit), event.shiftKey || extend);
       if (!span) throw new Error('Drag between two points on the same outline.');
-      extendRatio(span); setError('');
+      extendRatio(span); setExtend(false); setError('');
     } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
     return true;
   }
@@ -453,19 +454,22 @@ export function useCanvasSewing(
   const lastPicked = `${side ? 'B' : 'A'}${side && reversed ? 1 : chains[side].length}`;
   const savedNotice = notice && fixture.seams.some(({ id }) => id === notice.id) ? notice : undefined;
   const status = mode && <div className='pointer-events-auto flex max-w-full flex-wrap gap-2 border border-borderColor bg-bgColor px-2 py-1 text-micro'>
-    {((mode === 'free' && start) || ((mode === 'whole' || mode === 'notches') && (chains[0].length || previous))) ?
+    {(mode === 'ratio' || (mode === 'free' && start) || ((mode === 'whole' || mode === 'notches') && (chains[0].length || previous))) ?
       <Button type='button' size='xs' variant={extend ? 'main' : 'secondary'} aria-pressed={extend}
         onClick={() => setExtend((prior) => !prior)}>
-        {mode === 'free' ? 'Other way round' : previous ? 'Extend last seam' : 'Extend side A'}
+        {mode === 'free' || mode === 'ratio' ? 'Other way round' : previous ? 'Extend last seam' : 'Extend side A'}
       </Button> : null}
     <span role={error || planError ? 'alert' : 'status'}>{error || planError || savedNotice?.label || (mode === 'ratio'
       ? `Pick side ${side ? 'B' : 'A'} in sewing order.`
-      : mode === 'free' ? `Click the ${start ? 'end' : 'start'} of side ${side ? 'B' : 'A'}.`
-        : mode === 'notches' ? `Click section ${side ? 'B' : 'A'} between notches or corners.`
-          : `Click near the start of the ${side ? 'second' : 'first'} edge.`)}</span>
+      : mode === 'free' ? `Pick the ${start ? 'end' : 'start'} of side ${side ? 'B' : 'A'}.`
+        : mode === 'notches' ? `Pick section ${side ? 'B' : 'A'} between notches or corners.`
+          : `Pick the start of the ${side ? 'second' : 'first'} edge.`)}</span>
     {a > 0 && <span data-sew-length='A'>A {mm(a)}</span>}
     {b > 0 && <span data-sew-length='B'>B {mm(b)} · Difference {mm(Math.abs(b - a))}</span>}
     {proportionalPlan && <span data-sew-section-count>{proportionalPlan.sections.length} {proportionalPlan.sections.length === 1 ? 'section' : 'sections'}</span>}
+    {mode !== 'ratio' && (start || side === 1 || chains[0].length > 0) && (
+      <Button type='button' size='xs' variant='secondary' onClick={back}>Back</Button>
+    )}
     {mode === 'ratio' && chains[side].length > 0 &&
       <Button variant='underline' size='xs' onClick={reverseLastSpan}>Flip {lastPicked}</Button>}
     {mode === 'ratio' && (chains[side].length > 0 || side === 1) &&

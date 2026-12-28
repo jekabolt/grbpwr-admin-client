@@ -1,7 +1,10 @@
 import { FinishMaterialField } from './catalog-picker';
-import { memo, useEffect, useMemo, useRef, useId, useState } from 'react';
-import { zipperHardwareParts, type ZipperHardware } from 'components/managers/lekalo/vendor/lib/cloth/material/zipper-hardware-v1';
-import { ConfirmationModal, ChevronDownIcon, Input, Select, Text } from 'ui';
+import { memo, useEffect, useMemo, useRef, useId } from 'react';
+import {
+  zipperHardwareParts,
+  type ZipperHardware,
+} from 'components/managers/lekalo/vendor/lib/cloth/material/zipper-hardware-v1';
+import { Input, Select, Text } from 'ui';
 import { ptsAttr } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
 import type { ShirtFixture, ShirtSeam } from './fixture';
 import {
@@ -25,7 +28,11 @@ import {
 } from './zipper';
 import { zipperInstallationLayout, zipperLaneColor } from './zipper-installation';
 import { FinishOptionGrid } from './finish-option-grid';
-import { FinishNumberSetting, FinishValidationNotice } from './finish-number-setting';
+import {
+  finishColourClass,
+  FinishNumberSetting,
+  FinishSettingsDialog,
+} from './finish-number-setting';
 
 export type ZipperMeasurement = 'lengthMm' | 'tapeMm' | 'teethMm';
 const installationView: Record<
@@ -310,28 +317,20 @@ export function ZipperLibrary({
   onClose: () => void;
   onDone: () => void;
 }) {
-  const [invalid, setInvalid] = useState<Partial<Record<ZipperMeasurement, boolean>>>({});
-  const blocked = Object.values(invalid).some(Boolean);
   return (
-    <ConfirmationModal
+    <FinishSettingsDialog
       open
       title='Edit zipper'
-      lowercase
       sheet
       confirmLabel='Apply zipper'
-      confirmDisabled={blocked}
       dock={
-        blocked ? (
-          <FinishValidationNotice />
-        ) : (
-          error && (
-            <p
-              role='alert'
-              className='border-t border-hairline px-stack py-1.5 text-micro text-error'
-            >
-              {error}
-            </p>
-          )
+        error && (
+          <p
+            role='alert'
+            className='border-t border-hairline px-stack py-1.5 text-micro text-error'
+          >
+            {error}
+          </p>
         )
       }
       closeOnConfirm={false}
@@ -341,12 +340,8 @@ export function ZipperLibrary({
       }}
       onConfirm={onDone}
     >
-      <ZipperFields
-        value={value}
-        onChange={onChange}
-        onInvalid={(field, invalid) => setInvalid((prior) => ({ ...prior, [field]: invalid }))}
-      />
-    </ConfirmationModal>
+      {(report) => <ZipperFields value={value} onChange={onChange} onInvalid={report} />}
+    </FinishSettingsDialog>
   );
 }
 
@@ -444,15 +439,17 @@ export function ZipperFields({
           />
         </label>
         {value.lengthMm !== undefined && (
-          <FinishNumberSetting
-            label='Length (mm)'
-            min={15}
-            max={3000}
-            value={value.lengthMm}
-            error='Enter 15–3000 mm.'
-            onChange={(length) => pick('lengthMm', length)}
-            onInvalid={(invalid) => onInvalid('lengthMm', invalid)}
-          />
+          <div className='col-span-2'>
+            <FinishNumberSetting
+              label='Length (mm)'
+              min={15}
+              max={3000}
+              value={value.lengthMm}
+              error='Enter 15–3000 mm.'
+              onChange={(length) => pick('lengthMm', length)}
+              onInvalid={(invalid) => onInvalid('lengthMm', invalid)}
+            />
+          </div>
         )}
       </div>
       <FinishMaterialField
@@ -461,99 +458,74 @@ export function ZipperFields({
         label='Zipper article'
         onChange={(choice) => pick('article', choice?.article)}
       />
-      <details className='group border-t border-hairline'>
-        <summary
-          className='flex min-h-8 cursor-pointer list-none items-center gap-2 text-control
-            hover:bg-pageBg
-            [&::-webkit-details-marker]:hidden'
-        >
-          <ZipperIcon />
-          <span className='flex-1'>Zipper details</span>
-          <ChevronDownIcon
-            width={14}
-            height={14}
-            className='mr-1 group-open:rotate-180'
-            aria-hidden
+      <div className='grid grid-cols-2 gap-2' role='group' aria-label='Slider and puller'>
+        {(
+          [
+            ['sliderType', 'Slider', zipperSliders],
+            ['puller', 'Puller', zipperPullers],
+          ] as const
+        ).map(([field, label, options]) => (
+          <label key={field} className='grid min-w-0 gap-1 text-micro'>
+            {label}
+            <Select
+              name={'zip-' + field}
+              value={value[field]}
+              aria-label={'Zipper ' + label.toLowerCase()}
+              items={[...new Set<string>([...options, value[field]])].map((value) => ({
+                value,
+                label: value,
+              }))}
+              onValueChange={(selected) => pick(field, selected as ZipperSettings[typeof field])}
+            />
+          </label>
+        ))}
+      </div>
+      <div className='grid grid-cols-2 gap-2' role='group' aria-label='Widths'>
+        {(
+          [
+            ['tapeMm', 'Tape width (mm)', 8, 80],
+            ['teethMm', 'Teeth width (mm)', 1, 16],
+          ] as const
+        ).map(([field, label, min, max]) => (
+          <FinishNumberSetting
+            key={field === 'teethMm' ? field + value.size : field}
+            label={label}
+            min={min}
+            max={max}
+            value={value[field]}
+            error={'Enter ' + min + '–' + max + ' mm.'}
+            onChange={(width) => pick(field, width)}
+            onInvalid={(invalid) => onInvalid(field, invalid)}
           />
-        </summary>
-        <div className='grid gap-3 pb-1 pt-2'>
-          <div className='grid grid-cols-2 gap-2' role='group' aria-label='Slider and puller'>
-            {(
-              [
-                ['sliderType', 'Slider', zipperSliders],
-                ['puller', 'Puller', zipperPullers],
-              ] as const
-            ).map(([field, label, options]) => (
-              <label key={field} className='grid min-w-0 gap-1 text-micro'>
-                {label}
-                <Select
-                  name={'zip-' + field}
-                  value={value[field]}
-                  aria-label={'Zipper ' + label.toLowerCase()}
-                  items={[...new Set<string>([...options, value[field]])].map((value) => ({
-                    value,
-                    label: value,
-                  }))}
-                  onValueChange={(selected) =>
-                    pick(field, selected as ZipperSettings[typeof field])
-                  }
-                />
-              </label>
-            ))}
-          </div>
-          <div className='grid grid-cols-2 gap-2' role='group' aria-label='Widths'>
-            {(
-              [
-                ['tapeMm', 'Tape width (mm)', 8, 80],
-                ['teethMm', 'Teeth width (mm)', 1, 16],
-              ] as const
-            ).map(([field, label, min, max]) => (
-              <FinishNumberSetting
-                key={field === 'teethMm' ? field + value.size : field}
-                label={label}
-                min={min}
-                max={max}
-                value={value[field]}
-                error={'Enter ' + min + '–' + max + ' mm.'}
-                onChange={(width) => pick(field, width)}
-                onInvalid={(invalid) => onInvalid(field, invalid)}
-              />
-            ))}
-          </div>
-          <fieldset className='m-0 grid min-w-0 grid-cols-3 gap-2 border-0 p-0'>
-            <legend className='mb-1 text-micro text-labelColor'>Colours</legend>
-            {(
-              [
-                ['tapeColor', 'Tape'],
-                ['teethColor', 'Teeth'],
-                ['hardwareColor', 'Slider'],
-              ] as const
-            ).map(([field, label]) => (
-              <label key={field} className='grid min-w-0 gap-1 text-micro'>
-                <span>{label}</span>
-                <span
-                  className='flex min-h-8 min-w-0 items-center gap-1 border border-borderColor px-1
-                  focus-within:border-textColor'
-                >
-                  <Input
-                    type='color'
-                    aria-label={label + ' colour'}
-                    className='box-border h-6 w-6 shrink-0 cursor-pointer border-0 p-0
-                      [&::-webkit-color-swatch-wrapper]:p-0.5 [&::-webkit-color-swatch]:border-borderColor'
-                    value={value[field]}
-                    onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
-                      pick(field, event.target.value)
-                    }
-                  />
-                  <span aria-hidden className='hidden truncate tabular-nums min-[440px]:inline'>
-                    {value[field].toUpperCase()}
-                  </span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-        </div>
-      </details>
+        ))}
+      </div>
+      <fieldset className='m-0 grid min-w-0 grid-cols-3 gap-2 border-0 p-0'>
+        <legend className='mb-1 text-micro text-labelColor'>Colours</legend>
+        {(
+          [
+            ['tapeColor', 'Tape'],
+            ['teethColor', 'Teeth'],
+            ['hardwareColor', 'Slider'],
+          ] as const
+        ).map(([field, label]) => (
+          <label key={field} className='grid min-w-0 gap-1 text-micro'>
+            <span>{label}</span>
+            <Input
+              type='color'
+              className={finishColourClass}
+              aria-label={label + ' colour'}
+              value={value[field]}
+              title={value[field].toUpperCase()}
+              onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                pick(field, event.target.value)
+              }
+            />
+            <span aria-hidden className='truncate tabular-nums text-labelColor'>
+              {value[field].toUpperCase()}
+            </span>
+          </label>
+        ))}
+      </fieldset>
       <ZipperDetailPreview value={value} />
     </div>
   );
@@ -743,7 +715,7 @@ function ZipperTracksView({
                 aria-label={zipperFieldLabel(kind) + (part.key.startsWith('0:') ? ' on side A' : ' on side B')}
                 aria-pressed={selected}
                 aria-disabled={!onSelect}
-                className='cursor-grab outline-none focus-visible:drop-shadow-[0_0_2px_var(--color-highlightColor)]'
+                className='group/zip cursor-grab outline-none'
                 onKeyDown={(event) => {
                   if (!onSelect || (event.key !== 'Enter' && event.key !== ' ')) return;
                   event.preventDefault();
@@ -765,6 +737,7 @@ function ZipperTracksView({
                   fill='var(--color-bgColor)' stroke={selected ? 'var(--color-highlightColor)' : 'var(--color-textColor)'}
                   strokeWidth={selected ? 2 : 1} vectorEffect='non-scaling-stroke' pointerEvents='none' />}
                 <circle data-zip-handle={kind} data-zip-seam={seam.id} data-zip-part={part.key}
+                  className='group-focus-visible/zip:fill-highlightColor/30'
                   cx={grip.x} cy={-grip.y} r={Math.max(7 * unit, stop ? 0 : 7)}
                   fill='transparent' />
               </g>

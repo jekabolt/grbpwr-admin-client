@@ -252,6 +252,33 @@ function RatifyPanelBody({ frozen, onClose, catalog, blanks, onOpenStep }: Ratif
    */
   const [renamedFrom, setRenamedFrom] = useState<ReadonlyMap<number, string>>(new Map());
 
+  // A turn to landscape can hide the suggestion Enter would accept behind the footer.
+  // Only scroll this dialog on resize, and leave the user's manual scrolling alone.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const observer = new ResizeObserver(() => {
+      const row = document.activeElement;
+      if (
+        !(row instanceof HTMLElement) ||
+        !body.contains(row) ||
+        !row.hasAttribute('data-ratify-row')
+      )
+        return;
+      const proposal = row.querySelector('[data-ratify-proposal]');
+      if (!proposal) return;
+      const bounds = body.getBoundingClientRect();
+      const whole = row.getBoundingClientRect();
+      const target = whole.height <= bounds.height ? whole : proposal.getBoundingClientRect();
+      if (target.top < bounds.top) body.scrollTop -= Math.ceil(bounds.top - target.top);
+      else if (target.bottom > bounds.bottom)
+        body.scrollTop += Math.ceil(target.bottom - bounds.bottom);
+    });
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, []);
+
   const rowRefs = useRef(new Map<number, HTMLDivElement | null>());
   const focusRow = useCallback((index: number) => {
     rowRefs.current.get(index)?.focus();
@@ -480,8 +507,9 @@ function RatifyPanelBody({ frozen, onClose, catalog, blanks, onOpenStep }: Ratif
       open
       width='lg'
       title='name the steps'
+      bodyRef={bodyRef}
       description='every step of the card with the name it prints today and what the record says about it'
-      contentData={{ 'data-ratify-panel': '1' }}
+      contentData={{ 'data-tech-card-dialog': '', 'data-ratify-panel': '1' }}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}

@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { useCallback, useMemo, useState, type PointerEvent } from 'react';
 import { distanceToPolyline } from 'lib/grade-map/geom';
 import {
@@ -43,13 +44,9 @@ export function useCollarFall(
   fixture: ShirtFixture,
   marks: readonly PatternMark[],
   onChange: (marks: readonly PatternMark[]) => void,
-  showTool = true,
 ) {
   const geometry = useMemo(() => collarFallGeometry(fixture), [fixture]);
-  const range = useMemo(
-    () => (showTool && geometry ? collarFallRange(geometry) : undefined),
-    [geometry, showTool],
-  );
+  const range = useMemo(() => (geometry ? collarFallRange(geometry) : undefined), [geometry]);
   const mark = marks.find(isCollarFall);
   // the pattern's stitch (carried to the collar's edges) and the line the mark sits on now
   const lines = useMemo(() => {
@@ -83,7 +80,7 @@ export function useCollarFall(
       fixture,
       geometry,
       clamp(offset),
-      mark?.id ?? crypto.randomUUID(),
+      mark?.id ?? uuidv4(),
       mark?.clothFold,
     );
     if (!next) return;

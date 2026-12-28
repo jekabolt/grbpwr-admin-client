@@ -48,7 +48,14 @@ type FoldChange = Pick<
 >;
 
 type Drag =
-  | { kind: 'fold' | 'stitch'; index: number; pointerId: number; offset: number }
+  | {
+      kind: 'fold' | 'stitch';
+      index: number;
+      pointerId: number;
+      offset: number;
+      marks: readonly number[];
+      mirrored: boolean;
+    }
   | { kind: 'print'; index: number; pointerId: number; dx: number; dy: number };
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -429,23 +436,23 @@ export function LabelFoldEditor({
     if (!point) return;
     const raw = Math.round((widthAxis ? point.x : point.y) - active.offset);
     if (active.kind === 'fold') {
-      const next = [...lines];
+      const next = [...active.marks];
       next[active.index] = isTee
         ? active.index === 0
           ? clamp(raw, 2, teeB - 2)
           : clamp(raw, teeA + 2, axisMm - 2)
         : clamp(raw, 1, Math.max(1, axisMm - 1));
-      emitLines(next);
+      if (new Set(next).size === next.length) emitLines(next);
       return;
     }
-    if (fold === 'loop') {
+    if (active.mirrored) {
       const first = clamp(active.index === 0 ? raw : axisMm - raw, 0, axisMm / 2);
       emitStitches(first === axisMm - first ? [first] : [first, axisMm - first]);
       return;
     }
-    const next = [...stitches];
+    const next = [...active.marks];
     next[active.index] = clamp(raw, 0, active.index === 0 ? axisMm / 2 : axisMm);
-    emitStitches(next);
+    if (new Set(next).size === next.length) emitStitches(next);
   };
 
   const stopDrag = (event: ReactPointerEvent<SVGSVGElement>) => {
@@ -469,7 +476,20 @@ export function LabelFoldEditor({
     );
     event.preventDefault();
     svg.setPointerCapture(event.pointerId);
-    drag.current = { kind, index, pointerId: event.pointerId, offset: pos - marks[index] };
+    // The form sorts and deduplicates on every move. Keep the grabbed mark's identity
+    // through crossings, and mirror only an actual loop pair, never a custom list.
+    const mirrored =
+      kind === 'stitch' &&
+      fold === 'loop' &&
+      (marks.length === 1 || (marks.length === 2 && Math.abs(marks[0] + marks[1] - axisMm) < 0.05));
+    drag.current = {
+      kind,
+      index,
+      pointerId: event.pointerId,
+      offset: pos - marks[index],
+      marks,
+      mirrored,
+    };
   };
 
   const grip = (kind: 'fold' | 'stitch', left: number, top: number) => (

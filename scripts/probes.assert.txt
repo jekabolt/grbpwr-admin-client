@@ -6,6 +6,7 @@ scripts/assembly-views-probe.mjs
 scripts/aux-header-fields-probe.mjs
 scripts/bench-choice-probe.mjs
 scripts/bench-tile-probe.mjs
+scripts/block-picker-probe.mjs
 scripts/bom-pantone-probe.mjs
 scripts/bom-residue-probe.mjs
 scripts/callout-row-probe.mjs
@@ -84,3 +85,8 @@ scripts/work-picker-probe.mjs
 scripts/md-roundtrip-probe.mjs
 scripts/auth-address-proof-probe.mjs
 scripts/whiteboard-table-probe.mjs
+scripts/note-rename-probe.mjs
+scripts/finishing-fields-probe.mjs
+scripts/canvas-panel-resize-probe.mjs
+scripts/whiteboard-touch-probe.mjs
+scripts/whiteboard-layout-probe.mjs

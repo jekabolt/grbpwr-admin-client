@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { boardPaints, type BoardObject } from '../model/objects';
+import type { shapeTextBox } from './shape';
 import { RichText } from './rich-text';
 import { stickyPlaceholder, stickyStrip, textStyle } from '../model/text';
 
@@ -49,25 +50,30 @@ export function Caption({
   item,
   editing,
   preview,
-  inset = 8,
+  textBox,
   className = '',
   footer,
-}: ViewProps & { inset?: number; className?: string; footer?: ReactNode }) {
+}: ViewProps & {
+  textBox?: ReturnType<typeof shapeTextBox>;
+  className?: string;
+  footer?: ReactNode;
+}) {
   if (editing && !footer) return null;
   const hint = item.kind === 'sticky' && !preview && !item.text;
   return (
     <foreignObject
-      x={inset}
-      width={Math.max(1, item.width - 2 * inset)}
+      x={textBox?.x ?? 8}
+      width={textBox?.width ?? Math.max(1, item.width - 16)}
       height={item.height}
       pointerEvents='none'
     >
       <div
         style={{
           ...textStyle(item),
-          paddingTop: item.kind === 'sticky' ? stickyStrip(item) + 8 : undefined,
+          paddingTop: item.kind === 'sticky' ? stickyStrip(item) + 8 : textBox?.top,
+          paddingBottom: textBox?.bottom,
           whiteSpace: item.autoWidth ? 'pre' : undefined,
-          textAlign: item.alignment,
+          textAlign: item.alignment ?? (item.kind === 'shape' ? 'left' : undefined),
           color: item.textColor ?? boardPaints.Black,
         }}
         className={`flex h-full flex-col overflow-hidden whitespace-pre-wrap break-words py-2 text-reading ${className}`}
@@ -78,7 +84,17 @@ export function Caption({
               {stickyPlaceholder}
             </span>
           ) : (
-            <span>
+            <span
+              className={textBox && 'overflow-hidden'}
+              style={
+                textBox && {
+                  ...textBox.style,
+                  display: '-webkit-box',
+                  WebkitBoxOrient: 'vertical',
+                  WebkitLineClamp: textBox.lines,
+                }
+              }
+            >
               <RichText text={item.text} marks={item.marks} />
             </span>
           ))}

@@ -79,7 +79,6 @@ export const PATTERN_IMPORT_DXF_PHASE_E_CAD_MANNEQUIN_MODEL_PICKER_CLAIMS_V1 = O
   createsSecondFormOwner: false,
   createsCameraAuthority: false,
   createsModelWriteOwner: false,
-  paperDollClaimsMeasurementShape: false,
   ordinarySelectionPersistsThroughExistingTechCardSave: true,
   workbenchSelectionPersistsThroughExistingArrangementSave: true,
   neutralPoseCreatesSessionOwner: true,
@@ -164,7 +163,7 @@ export function PatternImportDxfPhaseECadMannequinViewToolbarV1({
         </Button>
       ) : null}
       {!hidePoseEditing && (
-        <label className='ml-auto flex min-h-8 cursor-pointer select-none items-center gap-1.5 px-1 text-micro font-bold [@media(pointer:coarse)]:min-h-11'>
+        <label className='ml-auto flex min-h-8 cursor-pointer select-none items-center gap-1.5 px-1 text-micro font-bold'>
           <CheckboxCommon
             name='cad-mannequin-change-pose'
             checked={poseEditing}
@@ -216,7 +215,6 @@ export type PatternImportDxfPhaseECadMannequinModelPickerViewPropsV1 = Readonly<
   disabled?: boolean;
   sizeName: (id: number) => string;
   onModelChange: (modelId: number) => void;
-  paperDoll?: ReactNode;
   stagedPieces?: ReactNode;
   patternPieceScene?: PatternImportDxfPhaseECadMannequinPatternPieceSceneV1 | null;
   poseBinding?: ModelOpenReferenceDirectPoseBindingV9;
@@ -484,7 +482,6 @@ export function PatternImportDxfPhaseECadMannequinModelPickerViewV1({
   disabled = false,
   sizeName,
   onModelChange,
-  paperDoll = null,
   stagedPieces = null,
   patternPieceScene = null,
   poseBinding,
@@ -1269,17 +1266,6 @@ export function PatternImportDxfPhaseECadMannequinModelPickerViewV1({
           {stagedPieces}
         </div>
       )}
-
-      {!ownsFittingPlacement && paperDoll ? (
-        <details className='shrink-0 border-t border-borderColor bg-bgColor' data-cad-paper-doll=''>
-          <summary className='cursor-pointer px-2 py-1.5 text-micro font-bold uppercase'>
-            Pattern paper doll
-          </summary>
-          <div className='max-h-[26rem] overflow-auto border-t border-hairline p-2'>
-            {paperDoll}
-          </div>
-        </details>
-      ) : null}
     </section>
   );
 }
@@ -1290,7 +1276,6 @@ export function PatternImportDxfPhaseECadMannequinModelPickerViewV1({
  */
 export function PatternImportDxfPhaseECadMannequinModelPickerV1({
   disabled = false,
-  paperDoll = null,
   stagedPieces = null,
   patternPieceScene = null,
   onDisplayedBodyInputV1,
@@ -1304,7 +1289,6 @@ export function PatternImportDxfPhaseECadMannequinModelPickerV1({
   arrangementSourceKey,
 }: Readonly<{
   disabled?: boolean;
-  paperDoll?: ReactNode;
   stagedPieces?: ReactNode;
   patternPieceScene?: PatternImportDxfPhaseECadMannequinPatternPieceSceneV1 | null;
   onDisplayedBodyInputV1?: CadMannequinDisplayedBodyInputObserverV1;
@@ -1377,7 +1361,6 @@ export function PatternImportDxfPhaseECadMannequinModelPickerV1({
           shouldValidate: true,
         });
       }}
-      paperDoll={paperDoll}
       stagedPieces={stagedPieces}
       patternPieceScene={patternPieceScene}
       poseBinding={poseSession.binding}

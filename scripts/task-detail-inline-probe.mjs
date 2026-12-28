@@ -92,7 +92,7 @@ if (!CSS) dieNotRun('нет dist/assets/index-*.css — сначала `yarn bui
 // Сервер ведёт себя как настоящий: UpdateTask заменяет содержимое ЦЕЛИКОМ. Неизвестный вызов
 // не висит и не падает — отвечает пусто, чтобы страница смонтировалась целиком.
 const STUB_MARKER = 'PROBE_STUB_TASK_DETAIL_NETWORK';
-const REAL_API_MARKER = 'Grpc-Metadata-Authorization';
+const REAL_API_MODULE = 'src/api/api.ts';
 const STUB_SOURCE = `
 globalThis.__PROBE_STUB = '${STUB_MARKER}';
 const state = (globalThis.__server = globalThis.__server || { task: null, updates: [], gets: 0 });
@@ -118,6 +118,7 @@ const service = new Proxy({}, {
     : undefined),
 });
 export const adminService = service;
+export const abortableAdminService = () => service;
 export const authService = service;
 export const frontendService = service;
 export const requestHandler = () => Promise.reject(new Error('${STUB_MARKER}'));
@@ -125,13 +126,19 @@ export const requestHandler = () => Promise.reject(new Error('${STUB_MARKER}'));
 const stub = {
   name: 'stub-network-layer',
   setup(b) {
-    b.onResolve({ filter: /(^|\/)api\/api$/ }, () => ({ path: 'stub', namespace: 'probe-stub' }));
+    // Resolve both api/api and the relative imports inside src/api.
+    b.onResolve({ filter: /(?:^|\/)api$/ }, ({ path, resolveDir }) => {
+      if (path === 'api/api' || resolve(resolveDir, path) === resolve(REPO, 'src/api/api')) {
+        return { path: 'stub', namespace: 'probe-stub' };
+      }
+    });
     b.onLoad({ filter: /.*/, namespace: 'probe-stub' }, () => ({ contents: STUB_SOURCE, loader: 'js' }));
   },
 };
 
 const outfile = resolve(tmpdir(), `task-detail-inline-${process.pid}.js`);
-await esbuild({
+const { metafile } = await esbuild({
+  metafile: true,
   entryPoints: [resolve(HERE, 'task-detail-inline-probe-entry.tsx')],
   bundle: true,
   platform: 'browser',
@@ -156,7 +163,9 @@ await esbuild({
 let bundle = readFileSync(outfile, 'utf8');
 rmSync(outfile, { force: true });
 if (!bundle.includes(STUB_MARKER)) dieNotRun(`в сборке нет «${STUB_MARKER}» — сетевой слой НЕ заглушен`);
-if (bundle.includes(REAL_API_MARKER)) dieNotRun(`в сборке есть «${REAL_API_MARKER}» — настоящий api-слой внутри`);
+if (Object.keys(metafile.inputs).some(path => path === REAL_API_MODULE || path.endsWith('/' + REAL_API_MODULE))) {
+  dieNotRun('настоящий api-слой внутри');
+}
 
 function mutate(name, needle, replacement) {
   const n = bundle.split(needle).length - 1;

@@ -1,7 +1,9 @@
 import { useContext } from 'react';
 import { BoardZoom } from './section';
 import { Frame, Caption, type ViewProps } from './frame';
-import { boardPaints, type Shape } from '../model/objects';
+import { boardPaints, type BoardObject, type Shape } from '../model/objects';
+import { textStyle } from '../model/text';
+
 export const shapePaths: Record<Shape, string> = {
   Rectangle: 'M1 1H99V99H1Z',
   'Rounded rectangle': 'M10 1H90Q99 1 99 10V90Q99 99 90 99H10Q1 99 1 90V10Q1 1 10 1Z',
@@ -42,16 +44,72 @@ export const shapeNames: Partial<Record<Shape, string>> = {
   'Left parallelogram': 'Left-leaning parallelogram',
   'Downward triangle': 'Downward-pointing triangle',
 };
-// FigJam's new shape: 176 square, white fill, a 4 px dark-grey outline.
+
+// Keep explicit outlines and legacy unfilled shapes visible.
+export const shapeLineStyle = (item: BoardObject) =>
+  item.strokeStyle ?? (item.stroke || item.fillOpacity === 0 ? 'Solid' : 'None');
+
+// The SVG label and the text editor must use the same area inside each silhouette.
+export function shapeTextBox(item: BoardObject) {
+  const { shape, width, height } = item;
+  const requested = textStyle(item);
+  const box = (x: number, top: number, bottom = top, right = x) => {
+    const room = Math.max(1, Math.floor(height - top - bottom));
+    const innerWidth = Math.max(1, width - x - right);
+    // Keep at least one glyph visible in a compressed shape. Resizing it back
+    // restores the chosen size because the stored font size never changes.
+    const leading = requested.lineHeight ?? 1.5;
+    const fontSize = Math.min(requested.fontSize, innerWidth, room / leading);
+    const line = Math.max(1, Math.round(fontSize * leading));
+    const lines = Math.max(1, Math.floor(room / line));
+    return {
+      x,
+      width: innerWidth,
+      top,
+      bottom,
+      lines,
+      style: { fontSize, lineHeight: `${line}px`, maxHeight: lines * line },
+    };
+  };
+  switch (shape) {
+    case 'Rectangle':
+    case 'Rounded rectangle':
+      return box(8, 8);
+    case 'Speech bubble':
+      return box(8, 8, height * 0.25 + 8);
+    case 'Triangle':
+      return box(width * 0.28, height * 0.48, 8);
+    case 'Diamond':
+      return box(width * 0.26, height * 0.26);
+    case 'Arrow':
+    case 'Left arrow': {
+      // At y=34 and y=66 the sloped tip starts about 14% in from the edge.
+      const tip = Math.max(8, width * 0.17);
+      const side = height * 0.34;
+      return shape === 'Arrow' ? box(8, side, side, tip) : box(tip, side, side, 8);
+    }
+    default:
+      return box(width * 0.2, height * 0.15);
+  }
+}
 export const shapeDefaults = () => ({ width: 176, height: 176 });
 export function ShapeView(props: ViewProps) {
   const { item } = props;
-  const { width } = item;
   return (
     <Frame {...props}>
       <ShapeGeometry item={item} />
       {item.text && (
-        <Caption {...props} inset={width * 0.2} className='justify-center text-center' />
+        <Caption
+          {...props}
+          textBox={shapeTextBox(item)}
+          className={
+            item.verticalAlignment === 'bottom'
+              ? 'justify-end'
+              : item.verticalAlignment === 'middle'
+                ? 'justify-center'
+                : 'justify-start'
+          }
+        />
       )}
     </Frame>
   );
@@ -69,7 +127,8 @@ function ShapeGeometry({ item }: Pick<ViewProps, 'item'>) {
         style={{
           fill: item.fill ?? boardPaints.White,
           fillOpacity: item.fillOpacity,
-          stroke: item.strokeStyle === 'None' ? 'none' : item.stroke ?? boardPaints['Dark gray'],
+          stroke:
+            shapeLineStyle(item) === 'None' ? 'none' : item.stroke ?? boardPaints['Dark gray'],
           // A non-scaling stroke is drawn in screen pixels; the canvas zoom brings it back to
           // the 4 board units FigJam uses, so the outline thickens with the shape on zoom.
           strokeWidth: 4 * zoom,

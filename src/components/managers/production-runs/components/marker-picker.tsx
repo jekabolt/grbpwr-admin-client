@@ -95,7 +95,7 @@ export function MarkerPicker({
         disabled,
         'aria-label': 'select a marker',
         className: cn(
-          'flex w-50 items-center gap-2 border bg-bgColor px-2 py-1 text-left',
+          'flex min-h-8 w-50 max-w-full items-center gap-2 border bg-bgColor px-2 py-1 text-left @max-xl:w-full [@media(pointer:coarse)]:min-h-[var(--menu-row,2.75rem)]',
           // Секция без раскладки не сохранится — поле краснеет сразу, а не после отказа сервера.
           selected ? 'border-borderColor' : 'border-error',
         ),
@@ -104,7 +104,7 @@ export function MarkerPicker({
         <>
           <span className='min-w-0 flex-1'>
             <Text component='span' size='control' className='block truncate'>
-              {selected ? selected.name || `#${selected.id}` : '— select a marker —'}
+              {selected ? selected.name || `#${selected.id}` : 'select marker'}
             </Text>
             {selected ? (
               <Text component='span' size='micro' variant='label' className='block truncate'>
@@ -234,8 +234,8 @@ export function MarkerPicker({
             живёт в тех-карте и получает проп production_run_id отдельной задачей; до тех пор
             путь описан словами, а не кнопкой, которая никуда не ведёт. */}
         <Text size='micro' variant='label'>
-          a new marker is captured in the tech card's “markers” section — once captured for this
-          run, it shows up here.
+          a new marker is captured in the tech card&apos;s “markers” section — once captured for
+          this run, it shows up here.
         </Text>
       </div>
     </GenericPopover>

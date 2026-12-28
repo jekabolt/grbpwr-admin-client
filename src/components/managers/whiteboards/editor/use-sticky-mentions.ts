@@ -44,6 +44,7 @@ function caret(field: HTMLTextAreaElement) {
   return {
     left: rect.left + (pos.left * rect.width) / field.offsetWidth,
     top: rect.top + (pos.top * rect.height) / field.offsetHeight,
+    height: (pos.height * rect.height) / field.offsetHeight,
   };
 }
 
@@ -56,6 +57,7 @@ export function useStickyMentions(enabled: boolean) {
     query: string;
     left: number;
     top: number;
+    height: number;
   } | null>(null);
   const dismissed = useRef<typeof trigger>(null);
   const [index, setIndex] = useState(0);
@@ -90,6 +92,7 @@ export function useStickyMentions(enabled: boolean) {
           query: trigger.query,
           left: trigger.left,
           top: trigger.top,
+          height: trigger.height,
           pick,
           dismiss: () => {
             dismissed.current = trigger;

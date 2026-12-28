@@ -47,13 +47,14 @@ const formatFor = (width: number, base: number) => (width >= (base * (1 + WIDE))
 export const minimumStickyWidth = (item: BoardObject) => 48 * stickyRatio(item);
 
 export function stickyRatio(item: BoardObject) {
-  const base = item.stickyGrowth?.height === item.height ? item.stickyGrowth.base : item.height;
+  const growth = item.stickyGrowth;
+  const base = growth && growth.height === item.height ? growth.base : item.height;
   return formatFor(item.width, base);
 }
 
-export function fitSticky(item: BoardObject, ratio = stickyRatio(item)): BoardObject {
+export function fitSticky(item: BoardObject, ratio?: number): BoardObject {
   if (item.kind !== 'sticky') return item;
-  const base = item.width / ratio;
+  const base = item.width / (ratio ?? stickyRatio(item));
   const footer = item.authorHidden ? 0 : 24;
   const content = item.text
     ? measureText(item, item.width - 16).height +

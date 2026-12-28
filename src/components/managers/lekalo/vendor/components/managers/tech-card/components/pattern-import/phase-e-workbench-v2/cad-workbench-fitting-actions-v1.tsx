@@ -2,6 +2,7 @@ import { type ReactNode, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ROUTES } from 'constants/routes';
 import { GenericPopover, Button, buttonVariants, ChevronDownIcon, Glyph, Text } from 'ui';
+import commands from './cad-commands.module.css';
 
 type Action = Readonly<{ label: string; run: () => void; disabled?: boolean }>;
 
@@ -29,15 +30,14 @@ export function CadWorkbenchFittingActionsV1({
   return (
     <Container
       className={
-        fileTitle
-          ? 'min-w-0 max-w-56'
-          : 'flex flex-wrap items-center gap-1 [&>button]:min-h-8 [@media(pointer:coarse)]:[&>button]:min-h-11 [@media(pointer:coarse)]:[&>button]:min-w-11'
+        fileTitle ? 'min-w-0 max-w-56' : 'flex flex-wrap items-center gap-1 [&>button]:min-h-8'
       }
       aria-label={fileTitle || 'Workbench actions'}
       role={fileTitle ? undefined : 'group'}
     >
       {part !== 'history' && (
         <GenericPopover
+          className={commands.fileMenu}
           open={open}
           onOpenChange={setOpen}
           openElement={
@@ -79,7 +79,7 @@ export function CadWorkbenchFittingActionsV1({
                 size='xs'
                 variant='underline'
                 disabled={disabled}
-                className='min-h-7 justify-start text-left [@media(pointer:coarse)]:min-h-11'
+                className='min-h-7 justify-start text-left'
                 onClick={() => {
                   setOpen(false);
                   run();
@@ -169,7 +169,7 @@ export function CadWorkbenchFittingCardActionsV1({
           <Button
             size='xs'
             variant='underline'
-            className='min-h-7 justify-start text-left [@media(pointer:coarse)]:min-h-11'
+            className='min-h-7 justify-start text-left'
             onClick={() => goToTab('bom')}
           >
             Materials
@@ -177,7 +177,7 @@ export function CadWorkbenchFittingCardActionsV1({
           <Button
             size='xs'
             variant='underline'
-            className='min-h-7 justify-start text-left [@media(pointer:coarse)]:min-h-11'
+            className='min-h-7 justify-start text-left'
             onClick={() => goToTab('colorways')}
           >
             Colorways
@@ -185,7 +185,7 @@ export function CadWorkbenchFittingCardActionsV1({
           <Button
             size='xs'
             variant='underline'
-            className='min-h-7 justify-start text-left [@media(pointer:coarse)]:min-h-11'
+            className='min-h-7 justify-start text-left'
             onClick={() => goToTab('studio')}
           >
             Graphics and artwork

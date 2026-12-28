@@ -167,9 +167,9 @@ export function HistoryGlyph() {
   );
 }
 
-/** The framed 24px icon button of the file row (download, history). */
+/** File row actions share the same target as the adjacent close button. */
 export const ROW_ICON_BTN =
-  'inline-flex h-6 min-w-6 items-center justify-center border border-borderColor bg-bgColor px-1 text-micro hover:opacity-70';
+  'ui-menu-row inline-flex size-8 min-w-8 items-center justify-center border border-borderColor bg-bgColor px-1 text-micro hover:opacity-70';
 
 /** A small «⤓» trigger with the list — the per-file menu on the patterns tab. */
 export function PatternExportMenu({
@@ -195,7 +195,7 @@ export function PatternExportMenu({
       noTail
       open={open}
       onOpenChange={setOpen}
-      className='w-44'
+      className='tech-card-popover w-44'
       contentProps={{ align: 'end', side: 'bottom', sideOffset: 4 }}
       triggerProps={{
         'aria-label': `download ${label}`,

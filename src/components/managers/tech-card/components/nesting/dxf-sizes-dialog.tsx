@@ -39,6 +39,7 @@ export function DxfSizesDialog({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={!!ask}
       width='sm'
       title='map file sizes to card sizes'

@@ -41,9 +41,6 @@ export function TaskChecklist({
   const total = items.length;
   const done = items.filter((i) => i.isDone).length;
 
-  // Nothing to read and nothing to do: a reader sees no empty block.
-  if (!canWrite && total === 0) return null;
-
   const submit = useSingleSubmit(async () => {
     const content = draft.trim();
     // Guard against a double-submit (two fast Enters).
@@ -55,6 +52,9 @@ export function TaskChecklist({
       /* snackbar shown by the mutation */
     }
   });
+
+  // Nothing to read and nothing to do: a reader sees no empty block.
+  if (!canWrite && total === 0) return null;
 
   return (
     <Section

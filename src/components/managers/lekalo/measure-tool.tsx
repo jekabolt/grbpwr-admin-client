@@ -240,7 +240,7 @@ export function useCanvasMeasure(
     const point = locate(event);
     if (!point) return false;
     event.preventDefault(); event.stopPropagation();
-    if (pomMode && !point.anchor) { setPomError('Click an outline, an internal line or the fabric of a piece.'); return true; }
+    if (pomMode && !point.anchor) { setPomError('Pick an outline, line or fabric.'); return true; }
     if (pomMode && points.length >= 64 && (acrossPieces || event.shiftKey || appendNext)) { setPomError('Use up to 64 points per measure.'); return true; }
     setPomError('');
     setFreePoint(false);
@@ -250,7 +250,7 @@ export function useCanvasMeasure(
   function append(point: At, extend: boolean) {
     if (acrossPieces) {
       if (sectionOpen && point.anchor?.pieceId !== points.at(-1)?.anchor?.pieceId) {
-        setPomError('Click the end on the same piece.');
+        setPomError('End on the same piece.');
         return;
       }
       if (!sectionOpen && points.length > 0 && !appendNext && !extend) {
@@ -342,7 +342,7 @@ export function useCanvasMeasure(
   if (pomMode && pomMode !== 'pin' && points.length >= 2) {
     try {
       if (points.some(({ anchor }) => !anchor))
-        throw new Error('Every saved point needs a piece. Click to start a new measurement.');
+        throw new Error('Start a new measurement on a piece.');
       const anchors = shownPoints.map(({ anchor }) => anchor!);
       pomParts = acrossPieces
         ? anchors.slice(0, sectionCount * 2).flatMap((anchor, index) => index % 2
@@ -452,16 +452,16 @@ export function useCanvasMeasure(
     {acrossPieces ? <div className='basis-full space-y-0.5'>
       <Text component='p' className='font-bold'>Across pattern pieces</Text>
       <Text component='p' role='status' size='control'>
-        {sectionOpen ? 'Click the end on the same piece.' : !sectionCount ? 'Click the start on the first piece.'
-          : appendNext ? 'Click the start on the next piece.'
+        {sectionOpen ? 'End on the same piece.' : !sectionCount ? 'Start on the first piece.'
+          : appendNext ? 'Start on the next piece.'
             : `${sectionCount} ${sectionCount === 1 ? 'section' : 'sections'} · ${pomPreview ? formatLength(pomPreview.mm, pomUnit).formatted : '—'} total`}
       </Text>
       {!points.length && <Text component='p' size='micro' variant='label'>
-        For a torso measurement, mark the same height on each panel. Use sewing edges.
+        Measure each panel at the same height along sewing edges.
       </Text>}
     </div> : <Text component='span' role='status' size='micro'>{pomPreview ? formatLength(pomPreview.mm, pomUnit).formatted :
-      pomMode === 'pin' ? (pin ? 'Point placed' : 'Click a point on a piece.') :
-      points.length === 0 ? 'Click the start on a piece.' : points.length === 1 ? 'Click the end on the same piece.' : 'Drag a point to adjust the line.'}</Text>}
+      pomMode === 'pin' ? (pin ? 'Point placed' : 'Pick a point on a piece.') :
+      points.length === 0 ? 'Start on a piece.' : points.length === 1 ? 'End on the same piece.' : 'Drag a point to adjust the line.'}</Text>}
     <label className='flex items-center gap-1'>Method
       <Select native ref={pomMethod}
         value={pomMode} onChange={(event) => {
@@ -495,7 +495,7 @@ export function useCanvasMeasure(
       {!acrossPieces && <>
         <Button type='button' size='xs' variant='secondary' aria-pressed={appendNext}
           onClick={() => setAppendNext((prior) => !prior)}>Extend line</Button>
-        {appendNext && <span className='basis-full'>Click the next point to extend the measure.</span>}
+        {appendNext && <span className='basis-full'>Pick the next point to extend.</span>}
       </>}</>}
       <Button type='submit' size='xs' variant='main' disabled={!readyForSave || !name.trim() || !(pin || pomPreview)}>Save POM</Button>
     </>}

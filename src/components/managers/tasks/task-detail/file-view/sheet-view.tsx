@@ -1,6 +1,6 @@
 import type { LibraryFile } from 'api/proto-http/admin';
 import { formatBytes } from 'components/managers/files/utils/format';
-import { Button, Close, Text, Toolbar, ToolbarSpacer } from 'ui';
+import { Button, ChipRow, Close, Text, Toolbar, ToolbarSpacer } from 'ui';
 import { sheetByline } from './sheet-doc';
 import { Centered, SheetTable, type SheetEditing } from './sheet-table';
 import type { SheetEditor } from './use-sheet-editor';
@@ -31,10 +31,11 @@ export function SheetView({
 }: {
   file: LibraryFile;
   editor: SheetEditor;
-  where: 'full' | 'embed' | 'library-full';
+  where: 'full' | 'embed' | 'library-full' | 'library-preview';
   onOpen?: () => void;
 }) {
   const taskFull = where === 'full';
+  const preview = where === 'library-preview';
   const libraryFull = where === 'library-full';
   const full = taskFull || libraryFull;
   const { session, data, sheet, sheets, query, book } = editor;
@@ -61,7 +62,7 @@ export function SheetView({
       : '';
   const truncated = sheet ? rowsNote(sheet.rows.length, sheet.totalRows) : undefined;
 
-  const conflict = session.conflict;
+  const conflict = editor.canEdit && session.conflict;
   const closingHere = full && session.closing;
 
   const selected = session.sel && book ? book.cell(editor.bookIndex, session.sel) : null;
@@ -69,7 +70,7 @@ export function SheetView({
     session.sel && selected ? selected.formula ?? editor.draft[session.sel] ?? selected.input : '';
 
   const editing: SheetEditing | undefined =
-    session.editing && book && editor.bookIndex >= 0
+    !preview && editor.canEdit && session.editing && book && editor.bookIndex >= 0
       ? {
           book,
           bookIndex: editor.bookIndex,
@@ -87,10 +88,10 @@ export function SheetView({
 
   let body;
   if (query.isLoading && !data) body = <Centered label='loading…' />;
-  else if (data?.tooLarge) body = <Centered label='too large' />;
+  else if (data?.tooLarge) body = <Centered label='file too large to preview' />;
   else if (query.isError && !data) {
     body = (
-      <Centered label='not opened'>
+      <Centered label={query.isFetching ? 'loading…' : 'file unavailable'}>
         <Button
           size='xs'
           variant='secondary'
@@ -101,70 +102,108 @@ export function SheetView({
         </Button>
       </Centered>
     );
-  } else if (editor.failed) body = <Centered label='not opened' />;
+  } else if (editor.failed) body = <Centered label='could not read this spreadsheet' />;
   else if (!editor.doc) body = <Centered label='loading…' />;
   else if (!sheet || sheet.rows.length === 0) body = <Centered label='empty' />;
   else body = <SheetTable sheet={sheet} editing={editing} />;
+
+  const tabs = sheets.length > 1 && (
+    <ChipRow scroll className='flex-1 basis-28'>
+      {sheets.map((tab, i) => (
+        <Button
+          key={tab.name}
+          size='xs'
+          variant={i === editor.sheetIndex ? 'default' : 'secondary'}
+          aria-pressed={i === editor.sheetIndex}
+          disabled={busy}
+          onClick={() => editor.setSheet(i)}
+        >
+          {tab.name}
+        </Button>
+      ))}
+    </ChipRow>
+  );
+  if (preview) {
+    return (
+      <>
+        {(tabs || truncated) && (
+          <Toolbar sticky className='gap-1 px-2 py-1'>
+            {tabs}
+            {truncated && <Note>{truncated}</Note>}
+          </Toolbar>
+        )}
+        <div className='min-h-0 flex-1 overflow-auto bg-bgColor'>{body}</div>
+      </>
+    );
+  }
 
   return (
     <div
       data-sheet-embed={full ? undefined : true}
       className={full ? 'flex min-h-0 flex-1 flex-col' : 'my-2 flex w-full min-w-0 flex-col'}
     >
-      {libraryFull ? (
-        <Toolbar sticky>
-          {sheets.length > 1 &&
-            sheets.map((tab, i) => (
+      {closingHere ? (
+        <Toolbar sticky className='gap-1 border-b-error px-2 py-1'>
+          <Text size='micro' component='span' className='min-w-0 flex-auto text-error'>
+            {editor.count} unsaved
+          </Text>
+          <div className='flex max-w-full flex-auto flex-wrap gap-1 sm:flex-none'>
+            {editor.canEdit && (
               <Button
-                key={tab.name}
                 size='xs'
-                variant={i === editor.sheetIndex ? 'default' : 'secondary'}
-                aria-pressed={i === editor.sheetIndex}
-                onClick={() => editor.setSheet(i)}
+                variant='main'
+                className='flex-auto'
+                disabled={busy}
+                onClick={editor.save}
               >
-                {tab.name}
+                save
               </Button>
-            ))}
-          {truncated && <Note>{truncated}</Note>}
-          {!session.editing && editor.doc && <Note>view only</Note>}
-          {session.error && <Note error>{session.error}</Note>}
-          <ToolbarSpacer />
-          {session.editing && (
+            )}
             <Button
               size='xs'
-              variant='main'
-              disabled={editor.count === 0 || busy}
-              onClick={editor.save}
+              variant='secondary'
+              className='flex-auto'
+              disabled={busy}
+              onClick={editor.discard}
             >
-              save
+              discard
             </Button>
-          )}
-          {close}
+            <Button
+              size='xs'
+              variant='secondary'
+              className='flex-auto'
+              disabled={busy}
+              autoFocus
+              onClick={editor.keepEditing}
+            >
+              {editor.canEdit ? 'keep editing' : 'back'}
+            </Button>
+          </div>
         </Toolbar>
       ) : (
-        <Toolbar sticky>
-          <b className='max-w-[34ch] truncate'>{file.fileName ?? 'file'}</b>
-          {full && <Note>{formatBytes(Number(file.sizeBytes ?? 0))}</Note>}
-          {sheets.length > 1 &&
-            sheets.map((tab, i) => (
-              <Button
-                key={tab.name}
-                size='xs'
-                variant={i === editor.sheetIndex ? 'default' : 'secondary'}
-                aria-pressed={i === editor.sheetIndex}
-                onClick={() => editor.setSheet(i)}
-              >
-                {tab.name}
-              </Button>
-            ))}
+        <Toolbar sticky className='gap-1 px-2 py-1'>
+          {(!libraryFull || sheets.length <= 1) && (
+            <b className='min-w-0 max-w-[34ch] flex-1 basis-24 truncate' title={file.fileName}>
+              {file.fileName ?? 'file'}
+            </b>
+          )}
+          {taskFull && <Note>{formatBytes(Number(file.sizeBytes ?? 0))}</Note>}
+          {tabs}
           {truncated && <Note>{truncated}</Note>}
-          {!session.editing && editor.viewOnly && <Note>view only</Note>}
-          {!session.editing && !editor.viewOnly && edited && <Note>{edited}</Note>}
+          {(editor.viewOnly || (libraryFull && !session.editing && editor.doc)) && (
+            <Note>view only</Note>
+          )}
+          {!libraryFull && !session.editing && !editor.viewOnly && edited && <Note>{edited}</Note>}
           {session.error && <Note error>{session.error}</Note>}
           <ToolbarSpacer />
-          {session.editing ? (
+          {session.editing && !editor.canEdit && editor.count > 0 && (
+            <Note>{editor.count} unsaved</Note>
+          )}
+          {session.editing && editor.canEdit ? (
             <>
-              <Note>{editor.count ? `${editor.count} changed` : 'no changes'}</Note>
+              {!libraryFull && (
+                <Note>{editor.count ? `${editor.count} changed` : 'no changes'}</Note>
+              )}
               <Button
                 size='xs'
                 variant='main'
@@ -173,40 +212,25 @@ export function SheetView({
               >
                 save
               </Button>
-              <Button size='xs' variant='secondary' disabled={busy} onClick={editor.cancel}>
-                cancel
-              </Button>
-              {open}
-              {close}
-            </>
-          ) : (
-            <>
-              {editor.canEdit && (
-                <Button size='xs' variant='secondary' onClick={editor.startEdit}>
-                  edit
+              {!libraryFull && (
+                <Button size='xs' variant='secondary' disabled={busy} onClick={editor.cancel}>
+                  cancel
                 </Button>
               )}
-              {open}
-              {download}
-              {close}
             </>
-          )}
+          ) : !libraryFull && editor.canEdit ? (
+            <Button size='xs' variant='secondary' onClick={editor.startEdit}>
+              edit
+            </Button>
+          ) : null}
+          {/* Keep the same trigger mounted when saving or discarding ends the shared edit. */}
+          {open}
+          {!libraryFull && !session.editing && download}
+          {close}
         </Toolbar>
       )}
 
-      {closingHere ? (
-        <Banner text={`${editor.count} unsaved`}>
-          <Button size='xs' variant='main' disabled={busy} onClick={editor.save}>
-            save
-          </Button>
-          <Button size='xs' variant='secondary' disabled={busy} onClick={editor.discard}>
-            discard
-          </Button>
-          <Button size='xs' variant='secondary' disabled={busy} onClick={editor.keepEditing}>
-            keep editing
-          </Button>
-        </Banner>
-      ) : conflict ? (
+      {!closingHere && conflict ? (
         <Banner text={conflictText(conflict.by, conflict.at)}>
           <Button size='xs' variant='secondary' disabled={busy} onClick={editor.takeTheirs}>
             use theirs
@@ -220,15 +244,18 @@ export function SheetView({
         </Banner>
       ) : null}
 
-      {session.editing && (
+      {session.editing && editor.canEdit && (
         <div className='flex min-h-6 min-w-0 items-center gap-2.5 border border-t-0 border-borderColor bg-bgColor px-2.5 py-0.5 text-micro'>
           <span className='min-w-[4ch] text-labelColor'>{session.sel}</span>
-          <span className='min-w-0 flex-1 truncate'>{selectedValue}</span>
+          <span className='min-w-0 flex-1 overflow-x-auto overscroll-x-contain whitespace-nowrap'>
+            {selectedValue}
+          </span>
           {selected?.locked && <Note>locked</Note>}
         </div>
       )}
 
       <div
+        inert={closingHere || busy}
         className={
           full
             ? 'min-h-0 flex-1 overflow-auto border border-t-0 border-borderColor bg-bgColor'
