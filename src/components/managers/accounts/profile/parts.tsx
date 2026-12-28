@@ -79,7 +79,7 @@ export function PlainRow({
   );
 }
 
-export const PROFILE_FIELD = 'min-h-11';
+export const PROFILE_FIELD = 'ui-menu-row min-h-11';
 
 export function SignInValue({ value, children }: { value: string; children?: ReactNode }) {
   return (

@@ -9,7 +9,7 @@ import { visualKinds } from 'components/managers/library/picker/refs';
 import { useCopyToMedia } from 'components/managers/library/picker/use-copy-to-media';
 import { matchesSlotRatio, parseAspect, readSlotAspect } from '../utils/calculate-aspect';
 import { mergeQueue } from '../utils/intake-queue';
-import { acceptOf, filesOfKind, refusalOf, usePasteFiles } from '../utils/usePasteFiles';
+import { acceptOf, filesOfKind, refusalOf } from '../utils/usePasteFiles';
 import { isSvgMedia, isSvgUrl, useUploadMedia } from '../utils/useUploadMedia';
 import { MediaCropper } from './cropper';
 import { MediaIntakeDialog } from './media-intake-dialog';
@@ -284,13 +284,6 @@ export function MediaSelector({
     [resolveToMedia, selectedMedia, handleSelectionChange, trayMode],
   );
 
-  // ⌘V ПРЯМО В ДИАЛОГЕ. Скриншот уже в буфере: заставлять сохранять его файлом, чтобы потом
-  // искать в библиотеке, — три шага ради картинки, которая в руках. Вставленное проходит ту же
-  // приёмную модалку, что и вставка в слот: превью, кроп по соотношению этого слота,
-  // подтверждение, — и только потом уходит владельцу тем же путём, что выбранное мышью.
-  //
-  // Включено, только пока диалог открыт и не в режиме кропа: там ⌘V означал бы вставку поверх
-  // кадрируемого снимка, а этого никто не просил.
   /**
    * ЕДИНСТВЕННЫЕ ВОРОТА ПРИЁМКИ — и предел живёт ровно здесь, на всех трёх дорогах сразу: ⌘V,
    * «выбрать файл…» и бросок в сетку.
@@ -328,22 +321,6 @@ export function MediaSelector({
       setPasted(merged.queue);
     },
     [oneAtATime, allowMultiple, accept, showMessage],
-  );
-
-  usePasteFiles(
-    {
-      // ОЧЕРЕДЬ ДЕРЖИТСЯ ВСЁ ВРЕМЯ, ПОКА ДИАЛОГ ОТКРЫТ, а принимается вставка только вне кропа и
-      // приёмки. Отдать очередь на это время значило бы уронить ⌘V в галерею ПОД диалогом: она
-      // осталась «горячей» (появление модалки само по себе не шлёт `pointerleave`), и картинка
-      // прикрепилась бы туда мимо кропа, ради которого диалог и открыт.
-      claims: open,
-      // Приёмка БОЛЬШЕ НЕ ГЛУШИТ ВСТАВКУ: она копит. Гасится только кроп — там ⌘V означал бы
-      // вставку поверх кадрируемого снимка, а этого никто не просил.
-      accepts: open && !cropMedia,
-      // A vector-only dialog hears photos too, so takeFiles can say why it refuses them.
-      accept: accept === 'vector' ? 'image+svg' : accept,
-    },
-    takeFiles,
   );
 
   const handleCropSave = async (croppedDataUrl: string) => {
@@ -447,6 +424,9 @@ export function MediaSelector({
       accept='visual'
       kinds={kinds}
       targetRatios={targetRatios}
+      // LibraryBrowser owns paste while mounted, including the hidden grid during crop.
+      // Route it through the same slot checks and queue as drops and file picks.
+      pasteSelects
       onUpload={takeFiles}
       selected={selectedRefs}
       multiple={trayMode}

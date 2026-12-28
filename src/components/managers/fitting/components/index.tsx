@@ -20,7 +20,7 @@ import { notify } from 'lib/stores/store';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, UseFormReturn, useWatch } from 'react-hook-form';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { BackLink, Button, Form, Section, Text } from 'ui';
+import { Toolbar, BackLink, Button, Form, Section, Text } from 'ui';
 import { fittingOrdinal, fittingTitleParts } from 'components/managers/fittings/components/utils';
 import { FittingTitle } from 'components/managers/fittings/components/fitting-title';
 import { DetailsDrawer } from './details-drawer';
@@ -173,18 +173,13 @@ function FittingStart() {
 
   return (
     <Form {...form}>
-      <div className='mx-auto flex w-full max-w-screen-2xl flex-col gap-gutter md:px-4 pt-6 pb-32'>
-        <div className='flex flex-wrap items-baseline gap-3'>
+      <div className='mx-auto flex w-full max-w-screen-2xl flex-col gap-gutter pb-32'>
+        <Toolbar layout='page' className='justify-start'>
           <BackLink to={returnTo || ROUTES.fittings} />
-          <Text
-            component='h1'
-            variant='uppercase'
-            tracking='section'
-            className='font-bold md:text-lg'
-          >
+          <Text component='h1' variant='uppercase' size='large'>
             New fitting
           </Text>
-        </div>
+        </Toolbar>
         {!techCardId ? (
           <Section title='tech card'>
             <TechCardTiles onPick={pickCard} />
@@ -338,15 +333,15 @@ function FittingWorkspaceScreen({
   return (
     <Form {...form}>
       <FittingWorkspaceContext.Provider value={workspace}>
-        <div className='mx-auto flex w-full max-w-screen-2xl flex-col gap-gutter md:px-4 pt-6 pb-32'>
+        <div className='mx-auto flex w-full max-w-screen-2xl flex-col gap-gutter pb-32'>
           <div className='flex flex-col gap-2'>
-            <div className='flex flex-wrap items-baseline gap-x-3 gap-y-2 md:flex-nowrap'>
+            <Toolbar layout='page'>
               <BackLink to={returnTo || ROUTES.fittings} className='shrink-0' />
               <Text
                 component='h1'
                 variant='uppercase'
                 tracking='section'
-                className='order-last min-w-0 basis-full font-bold md:order-none md:flex-1 md:basis-auto'
+                className='min-w-0 flex-1 font-bold max-sm:wrap-anywhere'
               >
                 {garment ? <FittingTitle parts={title} /> : `fitting\u00a0${fittingId}`}
               </Text>
@@ -358,9 +353,9 @@ function FittingWorkspaceScreen({
                 aria-expanded={detailsOpen}
                 onClick={() => setDetailsOpen(true)}
               >
-                Details
+                details
               </Button>
-            </div>
+            </Toolbar>
           </div>
 
           <div className='flex flex-col gap-gutter lg:flex-row lg:items-start'>

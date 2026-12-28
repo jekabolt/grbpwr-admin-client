@@ -1,3 +1,4 @@
+import { HorizontalPaging } from 'components/managers/tech-card/components/horizontal-paging';
 import { wsLocal } from 'lib/workspace/storage';
 import { common_TechCardListItem, common_TechCardStage } from 'api/proto-http/admin';
 import { useState } from 'react';
@@ -52,6 +53,18 @@ function readCollapsed(): string[] {
   }
 }
 
+function StageStrip({ stage, children }: { stage: string; children: React.ReactNode }) {
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  return (
+    <div className='flex min-w-0 flex-col gap-1'>
+      <HorizontalPaging viewport={viewport} label={`${stageLabelOf(stage)} cards`} />
+      <div ref={setViewport} className='flex gap-2 overflow-x-auto'>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export function PipelineBoard() {
   const { data, isLoading, isError } = useStylePipeline(6);
   const [collapsed, setCollapsed] = useState<string[]>(readCollapsed);
@@ -76,7 +89,7 @@ export function PipelineBoard() {
     return (
       <div className='flex justify-center py-20'>
         <Text variant='label' className='uppercase'>
-          failed to load the pipeline — refresh to retry
+          board unavailable. reload to retry.
         </Text>
       </div>
     );
@@ -132,11 +145,11 @@ export function PipelineBoard() {
                 <Pill tone='mut'>{count}</Pill>
                 {stuck > 0 ? (
                   <Pill tone='warn'>
-                    {stuck} stuck {oldest} d
+                    {stuck} stuck · {oldest}d
                   </Pill>
                 ) : oldest > 0 ? (
                   <Text size='micro' variant='label' component='span'>
-                    oldest {oldest} d
+                    oldest {oldest}d
                   </Text>
                 ) : null}
               </>
@@ -147,7 +160,7 @@ export function PipelineBoard() {
                 empty
               </Text>
             ) : (
-              <div className='flex gap-1.5 overflow-x-auto'>
+              <StageStrip stage={stage}>
                 {cards.map((card: common_TechCardListItem) => (
                   <TechCardTile
                     key={card.id}
@@ -164,7 +177,7 @@ export function PipelineBoard() {
                     see all {count} →
                   </Link>
                 )}
-              </div>
+              </StageStrip>
             )}
           </Accordion>
         );

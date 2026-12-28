@@ -150,10 +150,10 @@ function ConstructionSummary() {
   ).size;
 
   return (
-    <StatGrid min={130}>
+    <StatGrid min={96}>
       <Stat label='operations' value={opCount} />
-      <Stat label='total SMV' value={`${totalSam.toFixed(1)} min`} />
-      <Stat label='zones covered' value={`${zonesCovered} / ${TOTAL_CONSTRUCTION_ZONES}`} />
+      <Stat label='SMV' value={`${totalSam.toFixed(1)} min`} />
+      <Stat label='zones' value={`${zonesCovered} / ${TOTAL_CONSTRUCTION_ZONES}`} />
     </StatGrid>
   );
 }

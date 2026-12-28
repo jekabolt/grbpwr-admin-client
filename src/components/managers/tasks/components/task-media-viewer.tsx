@@ -12,8 +12,8 @@ import type { TaskMedia, TaskMediaAnnotations } from '../api/types';
 import type { MediaRef } from './task-text';
 
 /**
- * Tiles, descriptions and comments share one viewer. Keep unresolved media
- * in place so inline references retain their indexes. Non-media files and
+ * Tiles, descriptions and comments keep the original attachment positions.
+ * The viewer skips unresolved entries, mapping each tile to its playable frame. Non-media files and
  * folders stay in the task and are reachable from the viewer header.
  */
 const NO_ANNOTATIONS: AnnotationValue[] = [];
@@ -84,17 +84,25 @@ export function useTaskMediaViewer({
   // листает кадры, а положение в ряду — текст `1 / 2` из самого просмотрщика.
   const viewable = useMemo(() => files.filter((f) => viewerKindOf(f)), [files]);
 
+  const frames = useMemo(
+    () =>
+      media.flatMap((m, position) => {
+        const src = m.fullSize || m.thumbnail;
+        return src ? [{ m, src, position }] : [];
+      }),
+    [media],
+  );
+
   const items = useMemo<MediaViewerItem[]>(
     () => [
-      ...media.map((m, i): MediaViewerItem => {
-        const src = m.fullSize || m.thumbnail || '';
+      ...frames.map(({ m, src, position }): MediaViewerItem => {
         return {
           src,
           thumbnail: m.thumbnail,
           pixelPreview: m.pixelPreview,
           blurhash: m.blurhash,
           type: isVideo(src) ? 'video' : 'image',
-          alt: `attachment ${i + 1}`,
+          alt: `attachment ${position + 1}`,
         };
       }),
       ...viewable.map(
@@ -106,7 +114,7 @@ export function useTaskMediaViewer({
         }),
       ),
     ],
-    [media, viewable],
+    [frames, viewable],
   );
 
   const openAt = useCallback((i: number) => {
@@ -114,12 +122,20 @@ export function useTaskMediaViewer({
     setOpen(true);
   }, []);
 
+  const openIndex = useCallback(
+    (position: number) => {
+      const index = frames.findIndex((frame) => frame.position === position);
+      if (index >= 0) openAt(index);
+    },
+    [frames, openAt],
+  );
+
   const openMedia = useCallback(
     (ref: MediaRef) => {
-      const i = media.findIndex((m) => m.id === ref.mediaId);
+      const i = frames.findIndex(({ m }) => m.id === ref.mediaId);
       if (i >= 0) openAt(i);
     },
-    [media, openAt],
+    [frames, openAt],
   );
 
   /** Opens a library file in the carousel; false when it is not a picture or a video. */
@@ -127,10 +143,10 @@ export function useTaskMediaViewer({
     (id: number | undefined) => {
       const j = viewable.findIndex((f) => f.id === id);
       if (j < 0) return false;
-      openAt(media.length + j);
+      openAt(frames.length + j);
       return true;
     },
-    [viewable, media.length, openAt],
+    [viewable, frames.length, openAt],
   );
 
   const otherCount = files.length - viewable.length + folderCount;
@@ -183,5 +199,5 @@ export function useTaskMediaViewer({
     />
   ) : null;
 
-  return { sectionId, openIndex: openAt, openMedia, openFile, node };
+  return { sectionId, openIndex, openMedia, openFile, node };
 }

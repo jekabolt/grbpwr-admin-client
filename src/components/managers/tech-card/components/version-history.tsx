@@ -3,7 +3,7 @@ import { adminService } from 'api/api';
 import type { TechCardSnapshotListItem } from 'api/proto-http/admin';
 import { techCardKeys } from 'components/managers/tech-cards/components/useTechCardQuery';
 import { useMemo, useRef, useState } from 'react';
-import { Button, GroupLabel, Text } from 'ui';
+import { Button, FoldCaret, GroupLabel, Text } from 'ui';
 
 const PAGE_SIZE = 24;
 
@@ -69,7 +69,7 @@ export function shortVersionChanges(values: readonly string[] | undefined, fallb
   const out: string[] = [];
   let words = 0;
   for (const raw of values ?? []) {
-    const label = raw.trim().toLocaleLowerCase().replace(/\s+/g, ' ');
+    const label = raw.trim().replace(/\s+/g, ' ');
     if (!label) continue;
     const parts = label.split(' ');
     if (out.length === 0 && parts.length > 3) return parts.slice(0, 3).join(' ');
@@ -78,7 +78,7 @@ export function shortVersionChanges(values: readonly string[] | undefined, fallb
     words += parts.length;
   }
   if (out.length > 0) return out.join(' · ');
-  const clean = fallback.trim().toLocaleLowerCase().replace(/\s+/g, ' ');
+  const clean = fallback.trim().replace(/\s+/g, ' ');
   return clean.split(' ').slice(0, 3).join(' ') || 'saved';
 }
 
@@ -87,6 +87,8 @@ type VersionRow = {
   snapshotId?: number;
   date: Date;
   author: string;
+  fullAuthor?: string;
+  details?: string;
   changes: string;
   pinned: boolean;
   current: boolean;
@@ -150,6 +152,7 @@ function rowsOf(
       key: 'current',
       date: currentDate,
       author: authorLabel(current.authorLabel),
+      fullAuthor: current.authorLabel,
       changes: 'saved',
       pinned: false,
       current: true,
@@ -159,6 +162,8 @@ function rowsOf(
       snapshotId: item.snapshotId,
       date: validDate(item.createdAt, currentDate),
       author: authorLabel(item.authorLabel),
+      fullAuthor: item.authorLabel,
+      details: item.changes?.join(' · ') || item.reason,
       changes:
         restoredLabel(item, items) ?? shortVersionChanges(item.changes, item.reason || 'saved'),
       pinned: !!item.pinned,
@@ -222,32 +227,46 @@ export function VersionHistoryList({
             {group.rows.map((row) => (
               <li
                 key={row.key}
-                tabIndex={row.current ? undefined : 0}
-                className={`group flex min-w-0 items-center gap-2 border-b border-hairline py-1 last:border-b-0`}
+                className='flex min-w-0 items-start gap-2 border-b border-hairline py-1 last:border-b-0'
                 data-version-row={row.current ? 'current' : row.snapshotId}
               >
-                <Text size='micro' component='span' className='w-10 shrink-0 tabular-nums'>
-                  {timeLabel(row.date)}
-                </Text>
-                <Text
-                  size='micro'
-                  variant='label'
-                  component='span'
-                  className='w-12 shrink-0 truncate'
-                  title={row.author}
-                >
-                  {row.author}
-                </Text>
-                <Text size='micro' component='span' className='min-w-0 flex-1 truncate'>
-                  {row.changes}
-                </Text>
-                {row.pinned ? (
-                  <Text size='nano' variant='label' component='span' className='shrink-0'>
-                    pinned
-                  </Text>
-                ) : null}
+                <details className='group min-w-0 flex-1'>
+                  <summary className='flex list-none items-center gap-2'>
+                    <Text size='micro' component='span' className='shrink-0 tabular-nums'>
+                      {timeLabel(row.date)}
+                    </Text>
+                    <span className='min-w-0 flex-1'>
+                      <Text size='micro' component='span' className='block truncate'>
+                        {row.changes}
+                      </Text>
+                      <Text
+                        size='micro'
+                        variant='label'
+                        component='span'
+                        className='block truncate'
+                      >
+                        {row.author}
+                      </Text>
+                    </span>
+                    {row.pinned && (
+                      <Text size='nano' variant='label' component='span'>
+                        pinned
+                      </Text>
+                    )}
+                    <FoldCaret open='details' />
+                  </summary>
+                  <div className='select-text py-1 text-micro whitespace-pre-wrap [overflow-wrap:anywhere]'>
+                    <div className='text-labelColor'>{row.fullAuthor || row.author}</div>
+                    {row.details && <div>{row.details}</div>}
+                  </div>
+                </details>
                 {row.current ? (
-                  <Text size='nano' variant='label' component='span' className='shrink-0'>
+                  <Text
+                    size='nano'
+                    variant='label'
+                    component='span'
+                    className='shrink-0 self-center'
+                  >
                     current
                   </Text>
                 ) : (
@@ -255,8 +274,9 @@ export function VersionHistoryList({
                     type='button'
                     variant='underline'
                     size='xs'
-                    className='shrink-0 md:pointer-events-none md:opacity-0 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100'
+                    className='shrink-0'
                     disabled={!canRestore || restoringId !== null}
+                    loading={restoringId === row.snapshotId}
                     onClick={() => void restore(row)}
                     data-restore-version={row.snapshotId}
                   >

@@ -41,24 +41,29 @@ export function strokeOf(item: BoardObject) {
 /** Washi tape fills: small repeating drawings of our own, one per tape. */
 export function TapePattern({ id, tape, size = 16 }: { id: string; tape: Tape; size?: number }) {
   const s = size;
-  const body: Record<Tape, ReactNode> = {
+  const { paper, ink } = tapePaints[tape];
+  const motif =
+    tape === 'Fine grid'
+      ? 'Grid'
+      : tape === 'Hatching'
+        ? 'Stripes'
+        : tape === 'Checkerboard'
+          ? 'Checks'
+          : tape;
+  const body: Record<typeof motif, ReactNode> = {
     Grid: (
       <>
-        <rect width={s} height={s} fill={tapePaints.Grid.paper} />
-        <path
-          d={`M0 ${s / 2}H${s}M${s / 2} 0V${s}`}
-          stroke={tapePaints.Grid.ink}
-          strokeWidth={s / 16}
-        />
+        <rect width={s} height={s} fill={paper} />
+        <path d={`M0 ${s / 2}H${s}M${s / 2} 0V${s}`} stroke={ink} strokeWidth={s / 16} />
       </>
     ),
     Confetti: (
       <>
-        <rect width={s} height={s} fill={tapePaints.Confetti.paper} />
+        <rect width={s} height={s} fill={paper} />
         <path
           d='M2 3l3 2M10 2l2 3M4 11l3-1M11 10l3 2'
           transform={`scale(${s / 16})`}
-          stroke={tapePaints.Confetti.ink}
+          stroke={ink}
           strokeWidth={1.4}
         />
         <path
@@ -71,42 +76,42 @@ export function TapePattern({ id, tape, size = 16 }: { id: string; tape: Tape; s
     ),
     Checks: (
       <>
-        <rect width={s} height={s} fill={tapePaints.Checks.paper} />
+        <rect width={s} height={s} fill={paper} />
         <path
           d={`M0 0h${s / 2}v${s / 2}H0zM${s / 2} ${s / 2}h${s / 2}v${s / 2}h-${s / 2}z`}
-          fill={tapePaints.Checks.ink}
+          fill={ink}
         />
       </>
     ),
     Night: (
       <>
-        <rect width={s} height={s} fill={tapePaints.Night.paper} />
-        <circle cx={s / 4} cy={s / 4} r={s / 16} fill={tapePaints.Night.ink} />
+        <rect width={s} height={s} fill={paper} />
+        <circle cx={s / 4} cy={s / 4} r={s / 16} fill={ink} />
         <circle cx={(s * 3) / 4} cy={(s * 5) / 8} r={s / 12} fill={tapePaints.Night.accent} />
       </>
     ),
     Stripes: (
       <>
-        <rect width={s} height={s} fill={tapePaints.Stripes.paper} />
+        <rect width={s} height={s} fill={paper} />
         <path
           d={`M0 ${s}L${s} 0M${-s / 2} ${s / 2}L${s / 2} ${-s / 2}M${s / 2} ${(s * 3) / 2}L${(s * 3) / 2} ${s / 2}`}
-          stroke={tapePaints.Stripes.ink}
+          stroke={ink}
           strokeWidth={s / 6}
         />
       </>
     ),
     Dots: (
       <>
-        <rect width={s} height={s} fill={tapePaints.Dots.paper} />
-        <circle cx={s / 2} cy={s / 2} r={s / 6} fill={tapePaints.Dots.ink} />
+        <rect width={s} height={s} fill={paper} />
+        <circle cx={s / 2} cy={s / 2} r={s / 6} fill={ink} />
       </>
     ),
     Waves: (
       <>
-        <rect width={s} height={s} fill={tapePaints.Waves.paper} />
+        <rect width={s} height={s} fill={paper} />
         <path
           d={`M0 ${s / 2}q${s / 4} -${s / 4} ${s / 2} 0t${s / 2} 0`}
-          stroke={tapePaints.Waves.ink}
+          stroke={ink}
           strokeWidth={s / 10}
           fill='none'
         />
@@ -114,14 +119,14 @@ export function TapePattern({ id, tape, size = 16 }: { id: string; tape: Tape; s
     ),
     Kraft: (
       <>
-        <rect width={s} height={s} fill={tapePaints.Kraft.paper} />
-        <path d={`M0 ${s / 3}H${s}`} stroke={tapePaints.Kraft.ink} strokeWidth={s / 10} />
+        <rect width={s} height={s} fill={paper} />
+        <path d={`M0 ${s / 3}H${s}`} stroke={ink} strokeWidth={s / 10} />
       </>
     ),
   };
   return (
     <pattern id={id} width={s} height={s} patternUnits='userSpaceOnUse'>
-      {body[tape]}
+      {body[motif]}
     </pattern>
   );
 }
@@ -167,7 +172,11 @@ export function DrawingView(props: ViewProps) {
         d={d}
         fill='none'
         stroke='transparent'
-        strokeWidth={Math.max(18, weight)}
+        strokeWidth={18}
+        className='[@media(pointer:coarse)]:[stroke-width:30]'
+        strokeLinecap='round'
+        strokeLinejoin='round'
+        vectorEffect='non-scaling-stroke'
         pointerEvents='stroke'
       />
       <path
@@ -190,7 +199,18 @@ export function DrawingView(props: ViewProps) {
           strokeLinejoin='round'
         />
       )}
-      {selected && (
+      {selected && !isConnector(tool) && (
+        <rect
+          width={width}
+          height={height}
+          fill='none'
+          pointerEvents='none'
+          strokeWidth={2}
+          className='stroke-highlightColor'
+          vectorEffect='non-scaling-stroke'
+        />
+      )}
+      {selected && isConnector(tool) && (
         <path
           d={d}
           fill='none'

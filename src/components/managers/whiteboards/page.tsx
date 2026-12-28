@@ -7,11 +7,9 @@ import {
   Button,
   Chip,
   ChipRow,
-  HeaderCount,
   Input,
   Placeholder,
   PLACEHOLDER_SURFACE,
-  SectionHeader,
   Text,
   Tile,
   Tiles,
@@ -72,7 +70,7 @@ export function Whiteboards() {
       <div role='alert' className='flex flex-wrap items-center gap-2'>
         <Text>Could not read whiteboards in this browser. Check site storage and try again.</Text>
         <Button variant='secondary' className='min-h-11' onClick={() => void refetch()}>
-          Retry
+          retry
         </Button>
       </div>
     );
@@ -83,11 +81,16 @@ export function Whiteboards() {
 
   return (
     <div className='flex w-full flex-col gap-gutter pb-10'>
-      <SectionHeader
-        className='mb-0'
-        title='whiteboards'
-        action={<HeaderCount n={whiteboards.length} noun='whiteboard' />}
-      />
+      <Toolbar layout='page'>
+        <Text variant='uppercase' size='large'>
+          whiteboards
+        </Text>
+        {!isLoading && (
+          <Text variant='label' size='small'>
+            {whiteboards.length}
+          </Text>
+        )}
+      </Toolbar>
 
       <Text component='p' variant='label' size='micro'>
         Whiteboards are saved only in this browser on this device.
@@ -98,12 +101,12 @@ export function Whiteboards() {
         writable ? (
           <AddDoor
             shape='tile'
-            className='min-h-60 w-full gap-2'
+            className='ui-menu-row min-h-11 w-full gap-2'
             style={PLACEHOLDER_SURFACE}
             onClick={create}
             disabled={add.isPending}
           >
-            Create whiteboard
+            create whiteboard
           </AddDoor>
         ) : (
           <Placeholder className='min-h-60' label='no whiteboards yet' />

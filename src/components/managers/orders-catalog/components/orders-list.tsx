@@ -40,16 +40,14 @@ export function OrdersList({ orders, isLoading, activeFilters, onClearFilters }:
 
   const open = (order: common_Order) => navigate(`${ROUTES.orders}/${order.uuid}`);
 
-  const copyReference = (uuid: string) => {
-    navigator.clipboard
-      .writeText(uuid)
-      .then(() => {
-        setCopiedUuid(uuid);
-        copied.flash();
-      })
-      .catch(() =>
-        notify({ sev: 'error', subject: `ORDER ${shortUuid(uuid)}`, text: 'not copied' }),
-      );
+  const copyReference = async (uuid: string) => {
+    try {
+      await navigator.clipboard.writeText(uuid);
+      setCopiedUuid(uuid);
+      copied.flash();
+    } catch {
+      notify({ sev: 'error', subject: `ORDER $ref {shortUuid(uuid)}`, text: 'not copied' });
+    }
   };
 
   if (isLoading && !orders.length) {
@@ -63,7 +61,12 @@ export function OrdersList({ orders, isLoading, activeFilters, onClearFilters }:
           {activeFilters.length ? 'no orders match' : 'no orders yet'}
         </Text>
         {activeFilters.length > 0 && (
-          <Text size='micro' variant='label' component='span'>
+          <Text
+            size='micro'
+            variant='label'
+            component='span'
+            className='min-w-0 max-w-full line-clamp-2 [overflow-wrap:anywhere]'
+          >
             — {activeFilters.join(' + ')}
           </Text>
         )}
@@ -98,6 +101,7 @@ export function OrdersList({ orders, isLoading, activeFilters, onClearFilters }:
             aria-label={`order ${order.id ?? uuid}`}
             onClick={() => open(order)}
             onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
+              if (e.target !== e.currentTarget) return;
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
                 open(order);
@@ -128,13 +132,14 @@ export function OrdersList({ orders, isLoading, activeFilters, onClearFilters }:
                         variant='underline'
                         size='xs'
                         title='copy order reference'
+                        aria-label={`copy order reference ${uuid}`}
                         done={copied.on && copiedUuid === uuid && 'copied'}
                         onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
                           e.stopPropagation();
                           copyReference(uuid);
                         }}
                       >
-                        {shortUuid(uuid)}
+                        ref {shortUuid(uuid)}
                       </Button>
                     )}
                     {order.refundReason?.trim() && (

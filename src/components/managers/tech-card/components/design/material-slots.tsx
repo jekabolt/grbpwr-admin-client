@@ -442,10 +442,9 @@ export function MaterialSlots({
              ячеек, поэтому ни длина имени, ни пилюля семейства, ни выбранное назначение не двигают
              соседние колонки. Ширина колонки оси — по самому длинному известному ярлыку
              («mesh / second layer»), остальное режется многоточием с полным текстом в `title`.
-             `min-w` включается с `sm`; на телефоне вторичные composition / estimate / cut / from
-             сняты, и четыре рабочих колонки помещаются без горизонтальной прокрутки. */
-          <DataTable className='min-w-0 table-fixed [&_td]:py-stack sm:min-w-293.5'>
-            <colgroup>
+             На телефоне имя и действия занимают первую строку, назначение и норма — вторую. */
+          <DataTable className='min-w-0 table-fixed sm:min-w-293.5 sm:[&_td]:py-stack max-sm:block max-sm:[&>tbody]:block max-sm:[&>tbody>tr>td]:border-b-0 max-sm:[&>tbody>tr>td]:p-0 max-sm:[&>tbody>tr>td]:min-w-0'>
+            <colgroup className='max-sm:hidden'>
               <col />
               <col className='w-20 sm:w-50' />
               <col className='hidden sm:table-column sm:w-[18%]' />
@@ -456,7 +455,7 @@ export function MaterialSlots({
               <col className='hidden sm:table-column sm:w-22.5' />
               <col className='w-16 sm:w-27.5' />
             </colgroup>
-            <thead>
+            <thead className='max-sm:sr-only'>
               <tr>
                 <th data-align='left'>component</th>
                 {/* ОДНА КОЛОНКА НА ДВЕ ВЗАИМОИСКЛЮЧАЮЩИЕ ОСИ: назначение бывает только у
@@ -535,6 +534,7 @@ export function MaterialSlots({
         )}
       </div>
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={!!confirmLine}
         onOpenChange={(o) => {
           if (!o) setConfirm(null);
@@ -740,7 +740,10 @@ function SlotRow({
     <tr
       data-b16-row={index}
       data-drafted={drafted || undefined}
-      className={drafted ? 'bg-warning/5' : undefined}
+      className={cn(
+        'max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_6rem] max-sm:items-center max-sm:gap-2 max-sm:border-b max-sm:border-hairline max-sm:py-stack',
+        drafted && 'bg-warning/5',
+      )}
       onFocusCapture={() => {
         if (sigAtFocus.current === null) sigAtFocus.current = rowSig;
       }}
@@ -770,7 +773,12 @@ function SlotRow({
         <div className='flex items-stretch gap-1.5'>
           <div className='min-w-0 flex-1'>
             {readOnly ? (
-              <Text component='span' className='font-bold' data-b16-name={index}>
+              <Text
+                component='span'
+                className='block truncate font-bold'
+                title={line.name}
+                data-b16-name={index}
+              >
                 {line.name?.trim() || 'unnamed'}
               </Text>
             ) : (
@@ -810,7 +818,7 @@ function SlotRow({
           триггера и ярлык чтения не переносятся, лишнее — многоточием, полный текст — в `title`. */}
       <td
         data-align='left'
-        className='align-top [&_button>span:first-child]:min-w-0 [&_button>span:first-child]:truncate [&_button]:whitespace-nowrap'
+        className='align-top max-sm:col-start-1 max-sm:row-start-2 [&_button>span:first-child]:min-w-0 [&_button>span:first-child]:truncate [&_button]:whitespace-nowrap'
         data-b16-axis-cell={index}
         title={axisTitle}
       >
@@ -1004,7 +1012,10 @@ function SlotRow({
         )}
       </td>
       {auxMode !== 'bought' && (
-        <td className='align-top text-right' data-b16-norm={index}>
+        <td
+          className='align-top text-right max-sm:col-start-2 max-sm:row-start-2'
+          data-b16-norm={index}
+        >
           {topstitch ? (
             norm || (
               <Text size='micro' variant='label'>
@@ -1159,17 +1170,18 @@ function SlotRow({
           data-provenance='drafted'
         />
       </td>
-      <td className='align-top'>
-        <div className='flex items-start justify-end gap-1'>
+      <td className='align-top max-sm:col-start-2 max-sm:row-start-1'>
+        <div className='flex items-center justify-end gap-1'>
           {onGo && (
             <Button
               type='button'
               variant='secondary'
               size='xs'
+              className='whitespace-nowrap'
               data-b16-go={index}
               onClick={() => onGo(line)}
             >
-              bom ›
+              bom
             </Button>
           )}
           {/* ✕ ИНЕРТЕН, А НЕ СПРЯТАН, КОГДА СТРОКУ РЕЖЕТ КОЛОРВЕЙ. Диалог со списком колорвеев уже
@@ -1177,7 +1189,6 @@ function SlotRow({
               запись, и он ведёт ровно туда, где отказ разрешается. */}
           {!readOnly && (
             <Close
-              size='sm'
               aria-label='remove material slot'
               disabled={blocked}
               data-b16-remove={index}

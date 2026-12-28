@@ -320,7 +320,7 @@ function ExpandedDetails({
   const minValue = decimalToInput(row.minStock);
 
   return (
-    <div className='ml-11 min-w-0 py-3' data-testid={`expanded-${materialId}`}>
+    <div className='min-w-0 py-2 md:ml-11 md:py-3' data-testid={`expanded-${materialId}`}>
       {canEdit ? (
         <div className='flex w-full flex-wrap items-stretch gap-1 md:flex-nowrap md:gap-1.5'>
           <div className='relative w-full min-w-0 basis-full md:w-40 md:basis-auto'>
@@ -331,7 +331,7 @@ function ExpandedDetails({
               value={amount}
               aria-label='quantity'
               data-testid='movement-quantity'
-              className='h-11 min-h-11 pr-7 text-right md:h-9 md:min-h-9'
+              className='pr-7 text-right'
               onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
                 onAmount(sanitizeDecimal(event.target.value))
               }
@@ -349,7 +349,7 @@ function ExpandedDetails({
             size='xs'
             variant='secondary'
             loading={receive.isPending}
-            className='flex h-11 min-h-11 flex-1 items-center justify-center md:h-9 md:min-h-9 md:flex-none'
+            className='min-h-8 flex-1 md:flex-none'
             onClick={applyReceive}
           >
             in
@@ -357,7 +357,7 @@ function ExpandedDetails({
           <Button
             size='xs'
             variant='secondary'
-            className='flex h-11 min-h-11 flex-1 items-center justify-center md:h-9 md:min-h-9 md:flex-none'
+            className='min-h-8 flex-1 md:flex-none'
             onClick={applyIssue}
           >
             out
@@ -365,7 +365,7 @@ function ExpandedDetails({
           <Button
             size='xs'
             variant='secondary'
-            className='flex h-11 min-h-11 flex-1 items-center justify-center md:h-9 md:min-h-9 md:flex-none'
+            className='min-h-8 flex-1 md:flex-none'
             onClick={onConvert}
           >
             convert
@@ -374,7 +374,7 @@ function ExpandedDetails({
             <Button
               size='xs'
               variant='secondary'
-              className='flex h-11 min-h-11 flex-1 items-center justify-center md:h-9 md:min-h-9 md:flex-none'
+              className='min-h-8 flex-1 md:flex-none'
               onClick={onShrink}
             >
               shrink
@@ -408,7 +408,7 @@ function ExpandedDetails({
             <Button
               variant='surface'
               aria-label={`edit min ${material?.name ?? ''}`}
-              className='relative text-micro hover:underline max-md:before:absolute max-md:before:-inset-x-1 max-md:before:-inset-y-3.5'
+              className='ui-menu-row min-h-8 text-micro hover:underline'
               onClick={onStartMin}
             >
               min {minValue ? quantity(row.minStock) : <EmptyCell />} {unit}
@@ -700,6 +700,7 @@ export function StockTab() {
                       className={expanded ? 'cursor-pointer bg-pageBg' : 'cursor-pointer'}
                       onClick={() => toggleExpanded(id)}
                       onKeyDown={(event) => {
+                        if (event.target !== event.currentTarget) return;
                         if (event.key !== 'Enter' && event.key !== ' ') return;
                         event.preventDefault();
                         toggleExpanded(id);

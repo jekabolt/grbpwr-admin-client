@@ -139,7 +139,7 @@ export function Headline({
         component='h1'
         size={compact ? undefined : 'large'}
         title={title}
-        className={`min-w-0 ${phone ? 'shrink-0' : 'max-w-full [overflow-wrap:anywhere]'} ${compact ? '' : 'font-bold'}`}
+        className={`min-w-0 ${folder ? '' : 'uppercase'} ${phone ? 'shrink-0' : 'max-w-full [overflow-wrap:anywhere]'} ${compact ? '' : 'font-bold'}`}
       >
         {title}
       </Text>

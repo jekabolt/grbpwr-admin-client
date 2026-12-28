@@ -387,7 +387,7 @@ const ErrorFallback = ({ error, resetErrorBoundary }: FallbackProps) => {
       <h2 className='text-lg'>
         {stale ? 'This tab is running an old version' : 'Something went wrong'}
       </h2>
-      <pre className='mt-block overflow-auto text-error'>
+      <pre className='mt-stack max-h-[50dvh] overflow-auto whitespace-pre-wrap text-error [overflow-wrap:anywhere]'>
         {stale
           ? 'The app was updated while this tab was open. Reload to get the current version.'
           : error instanceof Error
@@ -397,7 +397,7 @@ const ErrorFallback = ({ error, resetErrorBoundary }: FallbackProps) => {
       <Button
         size='sm'
         variant='secondary'
-        className='mt-4'
+        className='mx-auto mt-stack max-md:w-full'
         onClick={stale ? () => window.location.reload() : resetErrorBoundary}
       >
         {stale ? 'Reload' : 'Try again'}
@@ -445,6 +445,9 @@ const ProtectedLayout = () => (
             </EntryGuard>
           </Suspense>
         </Layout>
+        {/* WorkspaceEntry redirects signed-out visitors. Starting the devtools lazy
+            import before the auth gate leaves a rejected module load in WebKit. */}
+        {HOST_KIND === 'team' && <ReactQueryDevtools initialIsOpen={false} />}
       </WorkspaceProvider>
     </DictionaryProvider>
   </ProtectedRoute>
@@ -746,7 +749,7 @@ const app = (
               </Routes>
             </HostRoutes>
           </BrowserRouter>
-          <ReactQueryDevtools initialIsOpen={false} />
+          {HOST_KIND !== 'team' && <ReactQueryDevtools initialIsOpen={false} />}
         </QueryClientProvider>
       </ContextProvider>
     </ErrorBoundary>

@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
+  Toolbar,
   BackLink,
   Button,
   Section,
@@ -268,9 +269,15 @@ export function CampaignBuilder() {
 
   return (
     <Form {...form}>
-      <form onSubmit={(e) => e.preventDefault()} className='flex flex-col'>
-        <div className='sticky top-0 z-10 -mx-2.5 mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-borderColor bg-bgColor px-stack py-3'>
-          <div className='flex items-baseline gap-2'>
+      <form
+        onSubmit={(e) => e.preventDefault()}
+        className='flex flex-col max-md:pb-[calc(5rem+env(safe-area-inset-bottom))]'
+      >
+        <Toolbar
+          layout='page'
+          className='mb-gutter md:sticky md:top-[var(--shell-offset)] md:z-10 md:bg-pageBg'
+        >
+          <div className='flex min-w-0 flex-wrap items-center gap-2'>
             <BackLink onClick={() => navigate(ROUTES.emailCampaigns)}>campaigns</BackLink>
             <Text variant='uppercase' size='large'>
               {routeId > 0 ? 'edit campaign' : 'new campaign'}
@@ -288,7 +295,10 @@ export function CampaignBuilder() {
               </span>
             )}
           </div>
-          <div className='flex items-center gap-2'>
+          <Toolbar
+            layout='actions'
+            className='md:static md:flex md:border-0 md:bg-transparent md:p-0'
+          >
             <Button
               type='button'
               variant='secondary'
@@ -310,7 +320,8 @@ export function CampaignBuilder() {
                   : 'Fill the other languages from English via AI — translates the SAVED copy, so save first. Review before sending.'
               }
             >
-              auto-translate
+              <span className='md:hidden'>translate</span>
+              <span className='hidden md:inline'>auto-translate</span>
             </Button>
             <Button
               type='button'
@@ -335,8 +346,8 @@ export function CampaignBuilder() {
             >
               save
             </Button>
-          </div>
-        </div>
+          </Toolbar>
+        </Toolbar>
 
         {readOnly && (
           <div className='mb-4 border border-warning p-2'>

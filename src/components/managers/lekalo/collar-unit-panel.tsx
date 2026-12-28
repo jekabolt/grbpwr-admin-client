@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Input, Button, Close } from 'ui';
 import {
   CanvasBottomPanel,
+  defaultCanvasPanelHeight,
   canvasPanelBodyClass,
   canvasPanelHeaderClass,
+  canvasPanelFooterClass,
 } from './canvas-bottom-panel';
 import { type linkCollarGeometry, type readCollarNeckline } from './collar-unit';
 import type { ShirtPoint } from './fixture';
@@ -13,7 +15,7 @@ type Neckline = ReturnType<typeof readCollarNeckline>;
 const number = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
 const mm = (value: number) => number.format(value) + ' mm';
 const points = (line: readonly ShirtPoint[]) => line.map(({ x, y }) => x + ',' + -y).join(' ');
-const small = 'min-h-8 normal-case!';
+const small = 'min-h-8';
 
 export function CollarUnitPanel({
   neckline,
@@ -36,7 +38,7 @@ export function CollarUnitPanel({
   onApply: () => void;
   onClose: () => void;
 }) {
-  const [height, setHeight] = useState(() => (matchMedia('(max-width: 420px)').matches ? 76 : 56));
+  const [height, setHeight] = useState(defaultCanvasPanelHeight);
   const [drop, setDrop] = useState('0');
   const input = useRef<HTMLInputElement>(null);
   const apply = useRef<HTMLButtonElement>(null);
@@ -67,12 +69,12 @@ export function CollarUnitPanel({
       >
         <header className={canvasPanelHeaderClass}>
           <h2 className='text-small font-semibold'>Collar unit</h2>
-          <Close type='button' aria-label='Close collar unit' onClick={onClose} />
+          <Close type='button' className='cad-panel-close' aria-label='Close collar unit' onClick={onClose} />
         </header>
         <div
           className={
             canvasPanelBodyClass +
-            ' grid content-start gap-3 px-3 py-2 text-micro @min-[38rem]/collar:grid-cols-2'
+            ' grid content-start gap-3 text-micro @min-[38rem]/collar:grid-cols-2'
           }
         >
           <section
@@ -143,7 +145,7 @@ export function CollarUnitPanel({
             </dl>
           )}
         </div>
-        <footer className='flex shrink-0 items-center justify-between gap-2 border-t border-hairline px-3 py-1.5'>
+        <footer className={canvasPanelFooterClass}>
           <Button type='button' size='xs' variant='secondary' className={small} onClick={onClose}>
             Cancel
           </Button>

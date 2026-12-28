@@ -555,10 +555,9 @@ function LabelStepLink({
     { value: NEW_STEP, label: 'new step' },
   ];
   return linked ? (
-    <Button
-      type='button'
-      variant='default'
-      className='flex min-h-5.5 w-full min-w-0 items-center justify-start gap-1.5 border border-borderColor bg-bgColor px-1.75 py-0.75 text-left hover:border-textColor press:!bg-bgColor press:!text-textColor'
+    <Chip
+      nonForm
+      className='w-full min-w-0 justify-start gap-1.5 text-left'
       title={pieceName || summary}
       onClick={() => openSteps()}
     >
@@ -568,7 +567,7 @@ function LabelStepLink({
         boxPx={{ w: 16, h: 16 }}
       />
       <span className='min-w-0 truncate'>{summary}</span>
-    </Button>
+    </Chip>
   ) : (
     <span ref={trigger} data-placement-select=''>
       <Select
@@ -799,7 +798,7 @@ export function SewnLabelModal({
   const artwork = !built && artworkIntent(row);
   const source = built ? 'built' : artwork ? 'artwork' : 'stock';
   const [filePicker, setFilePicker] = useState(false);
-  useLabelSizeAutofill(row, material, labelKey);
+  useLabelSizeAutofill(row, canEdit ? material : undefined, labelKey);
   const file = row.files?.[0];
   const fileId = wireInt(file?.libraryFileId);
   const fileQuery = useLibraryFile(fileId || undefined);
@@ -919,6 +918,7 @@ export function SewnLabelModal({
   return (
     <>
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={open}
         onOpenChange={onOpenChange}
         onConfirm={() => undefined}
@@ -1135,7 +1135,7 @@ export function SewnLabelRow({
     TechCardFormData['bomItems']
   >;
   const row = rows.find((candidate) => sameKey(candidate.key, labelKey)) ?? virtualRow(labelKey);
-  useLabelSizeAutofill(row, material, labelKey);
+  useLabelSizeAutofill(row, canEdit ? material : undefined, labelKey);
   const line = labelBomLine(row, bomItems);
   const unit = material?.unit?.trim() || line?.unit?.trim() || '';
   const quantities = quantityFacts(row, unit, material ? onHand : undefined, plannedQty);
@@ -1192,29 +1192,28 @@ export function SewnLabelRow({
     setFilePicker(true);
   };
 
-  const openPlaced = (event?: { preventDefault: () => void; stopPropagation: () => void }) => {
-    event?.preventDefault();
-    event?.stopPropagation();
-    if (!expanded) setExpanded(true);
-    setPlacementRequest((request) => request + 1);
-  };
+  // The placement shortcut is a one-off request, including when another row closes this one.
+  useEffect(() => {
+    if (!expanded) setPlacementRequest(0);
+  }, [expanded]);
 
-  const locationValue = location ? (
-    location
-  ) : (
-    <span
-      role='button'
-      tabIndex={0}
-      className='cursor-pointer text-error underline underline-offset-2'
-      onClick={openPlaced}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        openPlaced(event);
-      }}
-    >
-      no location
-    </span>
-  );
+  const locationValue =
+    location ||
+    (canEdit && !step ? (
+      <Button
+        variant='underline'
+        size='xs'
+        className='relative max-w-full whitespace-normal px-0 text-error'
+        onClick={() => {
+          if (!expanded) setExpanded(true);
+          setPlacementRequest((request) => request + 1);
+        }}
+      >
+        no location
+      </Button>
+    ) : (
+      <Miss>no location</Miss>
+    ));
 
   const artworkAction =
     generated?.action ??
@@ -1237,13 +1236,7 @@ export function SewnLabelRow({
       data-label-source={row.source || (made ? 'make' : 'legacy')}
     >
       {generated ? <LabelRowsHead /> : null}
-      <Button
-        type='button'
-        variant='default'
-        className={`${ROW_GRID} px-0 py-2 text-left press:!bg-transparent press:!text-textColor`}
-        aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}
-      >
+      <div className={`${ROW_GRID} relative select-none py-2 hover:bg-pageBg`}>
         {material ? (
           <MaterialThumb material={material} size='sm' className='size-12' />
         ) : (
@@ -1252,22 +1245,33 @@ export function SewnLabelRow({
           </span>
         )}
         <span className='min-w-0'>
-          <Text
-            size='control'
-            tracking='label'
-            component='span'
-            className='block truncate uppercase'
+          {/* Stretch the disclosure to the row. Placement is a separate, editable target. */}
+          <Chip
+            nonForm
+            quiet
+            aria-expanded={expanded}
+            title={title}
+            onClick={() => setExpanded(!expanded)}
+            className='flex w-full min-w-0 flex-col items-start gap-0 p-0 text-left text-textColor no-underline after:absolute after:inset-0 press:translate-none!'
           >
-            {title}
-          </Text>
-          <Text size='micro' variant='label' component='span' className='block truncate'>
-            {made ? row.madeBy || <Miss>made by</Miss> : kindWord}
-            <span className='sm:hidden'>
-              {' '}
-              {' · '}
-              {locationValue}
-            </span>
-          </Text>
+            <Text
+              size='control'
+              tracking='label'
+              component='span'
+              className='block w-full truncate uppercase'
+            >
+              {title}
+            </Text>
+            <Text
+              size='micro'
+              variant='label'
+              component='span'
+              className='block w-full truncate normal-case'
+            >
+              {made ? row.madeBy || <Miss>made by</Miss> : kindWord}
+            </Text>
+          </Chip>
+          <span className='block truncate text-micro sm:hidden'>{locationValue}</span>
           {generated?.pills}
         </span>
         <Text component='span' className='hidden min-w-0 truncate sm:block'>
@@ -1293,7 +1297,7 @@ export function SewnLabelRow({
           )}
         </Text>
         <FoldCaret open={expanded} className='ml-0 text-labelColor' />
-      </Button>
+      </div>
 
       {expanded ? (
         <div className='pb-3 pl-0 sm:pl-10'>

@@ -125,6 +125,7 @@ export function NewDetailModal({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={open}
       onOpenChange={onOpenChange}
       onConfirm={create}
@@ -164,8 +165,8 @@ export function NewDetailModal({
               )}
             </span>
             <Text size='micro' variant='label' component='p' className='min-w-0 flex-1'>
-              <b>{pictureHandle(picture)}</b> will stand in the new slot. A detail is addressed by
-              its own id from the moment it is born, so renaming it later never moves the plate.
+              <b>{pictureHandle(picture)}</b> will fill this slot. Renaming keeps the image in
+              place.
             </Text>
           </div>
         )}

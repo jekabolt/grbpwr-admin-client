@@ -5,10 +5,11 @@
 
 import type { TechCardAnalysisFinding } from 'api/proto-http/admin';
 import type { ReactNode } from 'react';
-import { Chip, GroupLabel, Text } from 'ui';
+import { Chip, GroupLabel } from 'ui';
 import type { Gap } from '../techpack/gaps';
 import { gapKey } from '../techpack/gaps';
 import { gapSection } from '../techpack/gap-findings';
+import { CardValue } from './card-value';
 import { isSeen, seenByLine } from './finding-seen';
 
 export type GapRow = { gap: Gap; finding: TechCardAnalysisFinding };
@@ -50,11 +51,15 @@ export function PdfGapsGroup({
             title={seen ? seenByLine(finding) : undefined}
             data-gap-row={gapKey(gap)}
           >
-            <Text size='control' className='min-w-0'>
+            <div className='min-w-0 flex-[1_1_9rem] text-control [overflow-wrap:anywhere]'>
               <span className='text-labelColor'>{gapSection(gap)}</span>
-              {` · ${gap.label}`}
-              {subject && <span data-gap-subject=''>{` · ${subject}`}</span>}
-            </Text>
+              {gapSection(gap) !== gap.label && ` · ${gap.label}`}
+              {subject && (
+                <div data-gap-subject=''>
+                  <CardValue label='item' value={subject} />
+                </div>
+              )}
+            </div>
             {gap.refs
               .filter((r) => r.startsWith('op:'))
               .map((r) => (

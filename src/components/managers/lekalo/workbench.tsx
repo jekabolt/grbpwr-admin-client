@@ -802,7 +802,7 @@ import {
   projectAllowance,
   type AllowanceProfile,
 } from './seam-allowance';
-import { canvasCommandClass, CanvasSelectionBar, defaultCanvasPanelHeight, touchPanel } from './canvas-bottom-panel';
+import { canvasCommandClass, CanvasSelectionBar, canvasToolPanelClass, defaultCanvasPanelHeight, touchPanel } from './canvas-bottom-panel';
 import { AllowanceCanvasTargets } from './allowance-canvas-targets';
 import {
   AllowanceIcon,
@@ -1718,12 +1718,12 @@ function ShirtWorkbench({
   const [fitMapLimits, setFitMapLimits] = useState({ strain: 20, pressure: 5 });
   const [fitMapPoint, setFitMapPoint] = useState<MeasurementSurfaceAcceptedClothPointV1>();
   const clearFitMapPoint = useCallback(() => setFitMapPoint(undefined), []);
-  const fitMapButton = useRef<HTMLButtonElement>(null);
+  const fittingSettingsButton = useRef<HTMLButtonElement>(null);
 
   function closeFitMap() {
     setFitMapKind(undefined);
     setFitMapPoint(undefined);
-    fitMapButton.current?.focus({ preventScroll: true });
+    fittingSettingsButton.current?.focus({ preventScroll: true });
   }
   const [surfaceName, setSurfaceName] = useState('');
   const [surfaceError, setSurfaceError] = useState('');
@@ -2115,7 +2115,7 @@ function ShirtWorkbench({
     selection: CapReviewSelection;
     trace: boolean;
   }>();
-  const [capPanelHeight, setCapPanelHeight] = useState(55);
+  const [capPanelHeight, setCapPanelHeight] = useState(defaultCanvasPanelHeight);
   const [seamRepairPreview, setSeamRepairPreview] = useState<SeamRepairPreview>();
   const [seamRepairNotice, setSeamRepairNotice] = useState<{ message: string; error?: true }>();
 
@@ -16733,7 +16733,26 @@ function ShirtWorkbench({
   // A seam, mark or measurement can keep its parent piece selected.
   // Never offer to delete that piece while the child owns the action area.
   const showSeamActions = seamActionsOpen && !facingTool.active && !bindingTool.active;
+  const adjustingPattern =
+    collarUnitOpen || sizeRangeOpen || chestActive || shoulderBalance.active || backWidth.active;
+  const bottomPanelOpen = Boolean(
+    dartTool.inspector ||
+    showSeamActions ||
+    gradeLengthsOpen ||
+    seamLengthCheckOpen ||
+    allowanceOpen ||
+    adjustingPattern ||
+    (narrowViewport && precision.mode) ||
+    (compactTruing && trueCurveDraft) ||
+    bindingTool.active ||
+    facingTool.active ||
+    markTool.mode === 'notch' ||
+    measure.controls ||
+    buttonPairPanel ||
+    connectionCard
+  );
   const pieceCommandsAvailable =
+    !adjustingPattern &&
     !seamActionsOpen &&
     !seamLengthCheckOpen &&
     !connectionCard &&
@@ -16750,8 +16769,6 @@ function ShirtWorkbench({
     !capCanvasActive &&
     !facingTool.active &&
     markTool.mode !== 'notch' &&
-    !shoulderBalance.active &&
-    !backWidth.active &&
     finishTool !== 'button-stand' &&
     focusedPiece &&
     !techPackOpen &&
@@ -19125,23 +19142,8 @@ function ShirtWorkbench({
           workspaceControlsAtBottom: true,
           fixedWorkspaceControls: true,
           keepMannequinMounted: true,
-          workspaceStartAction:
-            dartTool.inspector ||
-            walkSeam ||
-            focusedSeam ||
-            gradeLengthsOpen ||
-            seamLengthCheckOpen ||
-            allowanceOpen ||
-            (narrowViewport && precision.mode) ||
-            (compactTruing && trueCurveDraft) ||
-            bindingTool.active ||
-            facingTool.active ||
-            shoulderBalance.active ||
-            backWidth.active ||
-            chestActive ||
-            sizeRangeOpen ||
-            collarUnitOpen ||
-            markTool.mode === 'notch' ? undefined : (
+          hideWorkspaceDock: bottomPanelOpen,
+          workspaceStartAction: bottomPanelOpen ? undefined : (
               <ShirtColorwayMenu
                 key={fixture.sha256}
                 size={fixture.projection.sizeToken}
@@ -20524,7 +20526,7 @@ function ShirtWorkbench({
                   )}
                   {measure.popup}
                   {measure.controls && (
-                    <div className={'pointer-events-none absolute bottom-[var(--cad-dock,3rem)] right-2 left-2 z-20 flex max-h-[45%] justify-center [&>*]:overflow-y-auto [&>*]:overscroll-contain' + touchPanel}>
+                    <div className='cad-bottom-panel pointer-events-none absolute bottom-[var(--cad-dock,3rem)] right-2 left-2 z-20 flex max-h-[45%] justify-center [&>*]:overflow-y-auto [&>*]:overscroll-contain'>
                       {measure.controls}
                     </div>
                   )}
@@ -22344,6 +22346,7 @@ function ShirtWorkbench({
                   )}
                   {viewMode === 'desktop-only' &&
                     selectionNavigation &&
+                    !adjustingPattern &&
                     !bindingTool.active &&
                     !facingTool.active &&
                     !editingPattern &&
@@ -22361,7 +22364,7 @@ function ShirtWorkbench({
                 {compactTruing && curveTruingPanel && (
                   <div
                     ref={trueCurvePanelSlot}
-                    className='mb-[var(--cad-dock,3rem)] max-h-[min(48%,19rem)] shrink-0 overflow-y-auto overscroll-contain border-t border-borderColor bg-bgColor [&>form]:w-full [&>form]:border-0'
+                    className='cad-bottom-panel mb-[var(--cad-dock,3rem)] max-h-[min(48%,19rem)] shrink-0 overflow-y-auto overscroll-contain border-t border-borderColor bg-bgColor [&>form]:w-full [&>form]:border-0'
                   >
                     {curveTruingPanel}
                   </div>
@@ -22371,8 +22374,7 @@ function ShirtWorkbench({
                     ref={notchDock}
                     data-lekalo-notch-dock=''
                     className={
-                      'absolute inset-x-2 z-20 max-h-[42%] overflow-y-auto overscroll-contain bg-bgColor' +
-                      touchPanel +
+                      'cad-bottom-panel absolute inset-x-2 z-20 max-h-[42%] overflow-y-auto overscroll-contain bg-bgColor' +
                       (markTool.dockAtTop ? ' top-2' : ' bottom-[var(--cad-dock,3rem)]')
                     }
                     onKeyDown={(event) => {
@@ -22458,26 +22460,26 @@ function ShirtWorkbench({
                   />
                 )}
                 {backWidth.active && (
-                  <div className={'mb-[var(--cad-dock,3rem)] flex h-64 min-h-0 max-h-[50%] shrink-0 flex-col border-t border-borderColor bg-bgColor @min-[34rem]:h-72' + touchPanel}>
+                  <div className={canvasToolPanelClass}>
                     {backWidth.controls}
                   </div>
                 )}
                 {shoulderBalance.active && (
-                  <div className={'mb-[var(--cad-dock,3rem)] flex h-64 min-h-0 max-h-[50%] shrink-0 flex-col border-t border-borderColor bg-bgColor @min-[29rem]:h-72' + touchPanel}>
+                  <div className={canvasToolPanelClass}>
                     {shoulderBalance.controls}
                   </div>
                 )}
                 {(bindingTool.active || facingTool.active) && (
-                  <div className='mb-[var(--cad-dock,3rem)] flex min-h-0 max-h-[min(48%,19rem)] shrink-0 flex-col border-t border-borderColor bg-bgColor'>
+                  <div className={canvasToolPanelClass}>
                     {facingTool.active ? facingTool.controls : bindingTool.controls}
                   </div>
                 )}
                 {narrowViewport && precision.mode && (
-                  <div className='mb-[var(--cad-dock,3rem)] max-h-[min(44%,16rem)] shrink-0 overflow-y-auto overscroll-contain border-t border-borderColor bg-bgColor [&>form]:w-full [&>form]:border-0'>
+                  <div className='cad-bottom-panel mb-[var(--cad-dock,3rem)] max-h-[min(44%,16rem)] shrink-0 overflow-y-auto overscroll-contain border-t border-borderColor bg-bgColor [&>form]:w-full [&>form]:border-0'>
                     {precision.controls}
                   </div>
                 )}
-                {connectionCard && <div className='shrink-0 px-2 pb-10'>{connectionCard}</div>}
+                {connectionCard && <div className='cad-bottom-panel mb-[var(--cad-dock,3rem)] max-h-[42%] shrink-0 overflow-y-auto overscroll-contain px-2'>{connectionCard}</div>}
                 {gradeLengthsOpen && (
                   <ShirtGradeLengthPanel
                     baseSize={fixture.projection.sizeToken}
@@ -22881,26 +22883,6 @@ function ShirtWorkbench({
                       <span className="whitespace-nowrap">Inside<span className="@max-[22rem]:hidden"> view</span></span>
                     </Button>
                   )}
-                  {!poseEditing && !insideGeometry && (
-                    <Button
-                      ref={fitMapButton}
-                      type='button'
-                      size='xs'
-                      variant={fitMapKind ? 'main' : 'secondary'}
-                      aria-expanded={Boolean(fitMapKind)}
-                      aria-controls={fitMapKind ? 'lekalo-fit-map' : undefined}
-                      className='ml-auto inline-flex min-h-8 items-center justify-center gap-1.5 whitespace-nowrap bg-bgColor text-control! aria-expanded:bg-textColor aria-expanded:text-bgColor'
-                      onClick={() => {
-                        if (fitMapKind) closeFitMap();
-                        else {
-                          finishSurfaceMeasure();
-                          setFitMapKind('strain');
-                        }
-                      }}
-                    >
-                      <FitMapIcon /> <span className='@max-[22rem]:sr-only'>Fit map</span>
-                    </Button>
-                  )}
                 </div>
                 {!poseEditing && !insideGeometry && fitMapKind && (
                   <ShirtFitMapPanel
@@ -23135,7 +23117,30 @@ function ShirtWorkbench({
                         )}
                       </>
                     }
-                    settings={stageMenu}
+                    settingsTriggerRef={fittingSettingsButton}
+                    settings={(close) => (
+                      <>
+                        {stageMenu}
+                        <Button
+                          type='button'
+                          size='xs'
+                          variant={fitMapKind ? 'main' : 'secondary'}
+                          aria-expanded={Boolean(fitMapKind)}
+                          aria-controls={fitMapKind ? 'lekalo-fit-map' : undefined}
+                          className='col-span-2 flex! items-center justify-center gap-1.5 text-control!'
+                          onClick={() => {
+                            close();
+                            if (fitMapKind) closeFitMap();
+                            else {
+                              finishSurfaceMeasure();
+                              setFitMapKind('strain');
+                            }
+                          }}
+                        >
+                          <FitMapIcon /> Fit map
+                        </Button>
+                      </>
+                    )}
                     mannequin={mannequinMenu}
                   >
                     <Button

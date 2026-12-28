@@ -3,8 +3,10 @@ import { Input, Button, Close, EmptyCell } from 'ui';
 import type { ShirtPoint } from './fixture';
 import {
   CanvasBottomPanel,
+  defaultCanvasPanelHeight,
   canvasPanelBodyClass,
   canvasPanelHeaderClass,
+  canvasPanelFooterClass,
 } from './canvas-bottom-panel';
 import { chestDropMm, type readShirtChest } from './chest-adjustment';
 import type { PrecisionPreview } from './precision-pattern-preview';
@@ -15,7 +17,7 @@ const number = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
 const mm = (value: number) => number.format(value) + ' mm';
 const points = (line: readonly ShirtPoint[]) => line.map(({ x, y }) => x + ',' + -y).join(' ');
 const field = 'tabular-nums';
-const small = 'min-h-8 normal-case!';
+const small = 'min-h-8';
 
 export function ChestAdjustmentPanel({
   before,
@@ -49,7 +51,7 @@ export function ChestAdjustmentPanel({
   const [target, setTarget] = useState(String(Number(startingTarget.toFixed(2))));
   const [share, setShare] = useState('50');
   const [showSeams, setShowSeams] = useState(false);
-  const [height, setHeight] = useState(() => (matchMedia('(max-width: 420px)').matches ? 70 : 56));
+  const [height, setHeight] = useState(defaultCanvasPanelHeight);
   const targetField = useRef<HTMLInputElement>(null);
   const applyButton = useRef<HTMLButtonElement>(null);
   useEffect(() => targetField.current?.focus({ preventScroll: true }), []);
@@ -95,20 +97,20 @@ export function ChestAdjustmentPanel({
                 type='button'
                 size='xs'
                 variant='secondary'
-                className='min-h-7 px-1.5 normal-case! @min-[38rem]/chest:hidden!'
+                className='min-h-7 px-1.5 @min-[38rem]/chest:hidden!'
                 aria-expanded={showSeams}
                 onClick={() => setShowSeams(!showSeams)}
               >
                 {showSeams ? 'Edit target' : 'Seams (' + preview.impact.seams.length + ')'}
               </Button>
             )}
-            <Close type='button' aria-label='Close chest adjustment' onClick={onClose} />
+            <Close type='button' className='cad-panel-close' aria-label='Close chest adjustment' onClick={onClose} />
           </div>
         </header>
         <div
           role='group'
           aria-label='Focus chest panel'
-          className='flex shrink-0 flex-wrap gap-1 border-b border-hairline px-3 py-1'
+          className='flex shrink-0 flex-wrap gap-1 border-b border-hairline px-2 py-1 md:px-3'
         >
           {[{ id: undefined, label: 'All' }, ...pieces].map(({ id, label }) => (
             <Button
@@ -117,7 +119,7 @@ export function ChestAdjustmentPanel({
               size='xs'
               aria-pressed={id === activePiece}
               variant={id === activePiece ? 'main' : 'secondary'}
-              className='min-h-7 px-1.5 normal-case!'
+              className='min-h-7 px-1.5'
               onClick={() => onFocusPiece(id)}
             >
               {label}
@@ -127,7 +129,7 @@ export function ChestAdjustmentPanel({
         {preview && (
           <div
             aria-label='Contour legend'
-            className='flex shrink-0 flex-wrap gap-x-3 border-b border-hairline px-3 py-1 text-micro text-labelColor'
+            className='flex shrink-0 flex-wrap gap-x-3 border-b border-hairline px-2 py-1 md:px-3 text-micro text-labelColor'
           >
             <span className='inline-flex items-center gap-1.5'>
               <i aria-hidden className='w-4 border-t border-textColor' />
@@ -142,7 +144,7 @@ export function ChestAdjustmentPanel({
         <div
           className={
             canvasPanelBodyClass +
-            ' grid content-start gap-3 px-3 py-2 text-micro @min-[38rem]/chest:grid-cols-[minmax(0,1fr)_minmax(15rem,1fr)]'
+            ' grid content-start gap-3 text-micro @min-[38rem]/chest:grid-cols-[minmax(0,1fr)_minmax(15rem,1fr)]'
           }
         >
           <div
@@ -163,7 +165,7 @@ export function ChestAdjustmentPanel({
                 </dd>
               </div>
             </dl>
-            <div className='grid grid-cols-2 gap-2'>
+            <div className='grid grid-cols-2 items-end gap-2'>
               <label className='grid min-w-0 gap-1'>
                 Target (mm)
                 <Input
@@ -262,7 +264,7 @@ export function ChestAdjustmentPanel({
             </section>
           )}
         </div>
-        <footer className='flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-hairline px-3 py-1.5'>
+        <footer className={canvasPanelFooterClass}>
           <Button type='button' size='xs' variant='secondary' className={small} onClick={onClose}>
             Cancel
           </Button>

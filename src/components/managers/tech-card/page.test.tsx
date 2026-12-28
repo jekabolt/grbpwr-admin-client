@@ -10,10 +10,6 @@ vi.mock('components/managers/tech-cards/components/useTechCardQuery', () => ({
   useTechCard: useTechCardMock,
 }));
 
-vi.mock('components/managers/tasks/components/related-tasks', () => ({
-  RelatedTasks: () => <div>related-tasks</div>,
-}));
-
 vi.mock('./components', () => ({
   TechCardForm: () => <div>editor-present</div>,
 }));

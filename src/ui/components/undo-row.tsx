@@ -1,3 +1,4 @@
+import { Button } from './button';
 import { cn } from 'lib/utility';
 import { useEffect, useRef, useState } from 'react';
 
@@ -88,14 +89,16 @@ export function UndoRow({
   const body = (
     <>
       <s className='min-w-0 flex-1 truncate'>{name}</s>
-      <button
+      <Button
         ref={btn}
         type='button'
         onClick={undo}
-        className='px-1.5 py-1 text-micro uppercase tracking-label text-textColor underline underline-offset-2'
+        variant='underline'
+        size='xs'
+        className='shrink-0 text-textColor underline-offset-2'
       >
         undo
-      </button>
+      </Button>
       <i
         aria-hidden
         className='pointer-events-none absolute inset-x-0 -bottom-px h-px origin-left bg-textColor motion-reduce:hidden'

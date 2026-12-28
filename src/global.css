@@ -838,7 +838,7 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
 /* Limit selection suppression to controls. Links, comments and editable content
    retain the browser's selection, context menu and copy behavior. */
 @layer base {
-  :where(button, details > summary, [role='tab'], [role='switch'], [role='checkbox'], [role='radio'], [data-task-card]):not([contenteditable]) {
+  :where(button, details > summary, [role='button']:not(a, input, textarea), [role='tab'], [role='switch'], [role='checkbox'], [role='radio'], [role='option']:not(a, input, textarea), [data-task-card]):not([contenteditable]) {
     user-select: none;
     -webkit-touch-callout: none;
   }

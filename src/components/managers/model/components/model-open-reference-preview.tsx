@@ -133,7 +133,7 @@ import {
   ChipRow,
   type HeaderWarning,
   Pill,
-  Placeholder,
+  Loader,
   SkeletonBlocks,
   Text,
 } from 'ui';
@@ -3782,7 +3782,9 @@ function ModelOpenReferenceFullBodyPreviewEditor<Pose extends object>({
     !displayedBuilt &&
     resolution.ok;
   const stagePlaceholder = waitingForStage ? (
-    <Placeholder className={stageClassName} aria-hidden />
+    <div className={`${stageClassName} flex items-center justify-center`} aria-hidden>
+      <Loader label='building mannequin…' />
+    </div>
   ) : null;
 
   return (

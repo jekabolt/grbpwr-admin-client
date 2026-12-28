@@ -2,11 +2,11 @@ import { common_TechCardMachineType } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
 import { Fragment } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
-import { Button, Text, EmptyCell } from 'ui';
+import { AddDoor, Text, EmptyCell } from 'ui';
 import { parseDecimalNumber } from 'utils/decimal';
 
 import type { AssemblyBlock } from './assembly-blocks';
-import type { AssemblyResult } from './assembly-frontier';
+import { canInsertIntoUnit, type AssemblyResult } from './assembly-frontier';
 import { stateWord } from './assembly-node-views';
 import { type FoundPiece } from './nesting/dxf-geometry';
 import { operationHeading } from './operation-options';
@@ -79,13 +79,6 @@ export function unitDockFacts(block: AssemblyBlock, smv: string): string {
 /** Экранный номер шага. Номера позиционные всюду: сервер пересчитывает их при сохранении. */
 const stepNumber = (index: number) => (index + 1) * 10;
 
-/**
- * ЧТО ЛЕЖИТ НА СТОЛЕ ПЕРЕД ШАГОМ `k`. За концом массива — конечный фронтир: позиция «после
- * последнего шага» законна, и молчать о ней значило бы терять единственную точку вставки у узла,
- * которого никто не съел.
- */
-const frontierAt = (res: AssemblyResult, k: number) => res.frontierBefore[k] ?? res.frontier;
-
 export function AssemblyUnitEditor({
   block,
   blocks,
@@ -148,7 +141,7 @@ export function AssemblyUnitEditor({
   // этот момент уже на столе и ещё не съеден: тогда шаг с ключом узла во входах проекция отнесёт
   // именно к нему. Раньше производящего шага узла не существует вовсе, и вставка «в узел» там —
   // обещание, которого не сдержать ничем.
-  const canInsertAt = (k: number) => !frozen && frontierAt(res, k).includes(block.key);
+  const canInsertAt = (k: number) => !frozen && canInsertIntoUnit(res, block.key, k);
 
   // Причина отсутствия точки вставки в голове списка называется ОДИН РАЗ, а не над каждой строкой:
   // она одна на всю область заготовительных шагов, и повторённая пять раз стала бы шумом.
@@ -165,55 +158,50 @@ export function AssemblyUnitEditor({
           this unit has no steps — nothing produces it
         </Text>
       )}
-      {rows.map((index, i) => {
-        const next = rows[i + 1];
-        const at = index + 1;
-        const offered = canInsertAt(at);
-        const gap = next === undefined ? '' : gapWords(index, next);
-        // Заготовительная область: узла ещё нет на столе, и сказать об этом надо один раз.
-        const notYet = !offered && !frozen && block.producedAt >= at;
-        const sayNotYet = notYet && !saidNotYet;
-        if (sayNotYet) saidNotYet = true;
-        return (
-          <Fragment key={index}>
-            <UnitStepRow
-              index={index}
-              selected={index === selectedIndex}
-              pieceShapes={pieceShapes}
-              onSelect={() => onPickStep(index)}
-              workCatalog={workCatalog}
-            />
-            {(offered || gap || sayNotYet) && next !== undefined && (
-              <InsertSlot
-                at={at}
-                afterNumber={stepNumber(index)}
-                unitName={displayName}
-                offered={offered}
-                gap={gap}
-                note={
-                  sayNotYet
-                    ? `▣ ${displayName} appears at step ${stepNumber(block.producedAt)}`
-                    : ''
-                }
-                onInsert={onInsert}
+      <div className='grid grid-cols-[minmax(0,1fr)_auto] items-stretch gap-1'>
+        {rows.map((index, i) => {
+          const next = rows[i + 1];
+          const at = index + 1;
+          const offered = canInsertAt(at);
+          const gap = next === undefined ? '' : gapWords(index, next);
+          // Заготовительная область: узла ещё нет на столе, и сказать об этом надо один раз.
+          const notYet = !offered && !frozen && block.producedAt >= at;
+          const sayNotYet = notYet && !saidNotYet;
+          if (sayNotYet) saidNotYet = true;
+          return (
+            <Fragment key={index}>
+              <UnitStepRow
+                index={index}
+                selected={index === selectedIndex}
+                pieceShapes={pieceShapes}
+                onSelect={() => onPickStep(index)}
+                workCatalog={workCatalog}
               />
-            )}
-          </Fragment>
-        );
-      })}
-      {/* ХВОСТОВАЯ ТОЧКА ВСТАВКИ — после последнего шага узла, и она же самая частая: «дошить ещё
-          одну операцию в этот узел» кончается именно здесь. */}
-      {rows.length > 0 && canInsertAt(rows[rows.length - 1] + 1) && (
-        <InsertSlot
-          at={rows[rows.length - 1] + 1}
-          afterNumber={stepNumber(rows[rows.length - 1])}
-          unitName={displayName}
-          offered
-          gap=''
-          note=''
-          onInsert={onInsert}
-        />
-      )}
+              {offered && (
+                <AddDoor
+                  shape='inline'
+                  className='min-h-8 justify-center self-stretch'
+                  aria-label={`insert a step after step ${stepNumber(index)}`}
+                  title={`insert after ${stepNumber(index)} in ${displayName}`}
+                  onClick={() => onInsert(at)}
+                >
+                  step
+                </AddDoor>
+              )}
+              {next !== undefined && (gap || sayNotYet) && (
+                <Text
+                  size='micro'
+                  variant='label'
+                  component='span'
+                  className='col-span-full min-w-0 [overflow-wrap:anywhere]'
+                >
+                  {gap || `unit available from step ${stepNumber(block.producedAt)}`}
+                </Text>
+              )}
+            </Fragment>
+          );
+        })}
+      </div>
       {/* КУДА УЗЕЛ ДЕВАЕТСЯ ДАЛЬШЕ — последней строкой, и это не украшение: ею же объясняется,
           почему после неё вставлять уже некуда. Слова — те же, что на полотне (`stateWord`): два
           органа, называющие одно состояние по-разному, читаются как два разных состояния. */}
@@ -225,98 +213,18 @@ export function AssemblyUnitEditor({
               ? ` takes it at step ${stepNumber(eatenAt)}`
               : ''}
           </Text>
-          <Text size='micro' variant='label' component='span' className='ml-auto shrink-0 truncate'>
+          <Text
+            size='micro'
+            variant='label'
+            component='span'
+            className='ml-auto min-w-0 max-w-[50%] truncate'
+            title={displayName}
+          >
             {displayName}
           </Text>
         </div>
       )}
     </div>
-  );
-}
-
-/**
- * ТОЧКА ВСТАВКИ — ВОЛОСЯНАЯ ЛИНЕЙКА, А НЕ ПЛАВАЮЩАЯ КНОПКА: в этом языке кнопки, висящей над
- * содержимым, нет вовсе. В покое между строками стоит правило толщиной в пиксель; под курсором и
- * под фокусом оно становится пунктирным и называет себя словами.
- *
- * НАСТОЯЩАЯ `<button>`, а не `div` с ролью, и это ровно тот случай, для которого правило R4
- * оставляет исключение: орган ПИШЕТ (жест кончается новым шагом), и внешний `<fieldset disabled>`
- * дока ОБЯЗАН его глушить. Строка выше — наоборот, `role="button"` на спане: открыть шаг это
- * чтение, и на выпущенной карточке оно законно.
- *
- * Подпись появляется прозрачностью, а не занимает место по наведению: сдвиг соседних строк под
- * курсором превратил бы список в дрожащий. `motion-reduce:transition-none` — тем же приёмом, что
- * во всех остальных появлениях по наведению в этом дереве.
- */
-function InsertSlot({
-  at,
-  afterNumber,
-  unitName,
-  offered,
-  gap,
-  note,
-  onInsert,
-}: {
-  at: number;
-  /** Номер шага, ПОСЛЕ которого встанет новый: точка вставки означает позицию сразу за ним. */
-  afterNumber: number;
-  unitName: string;
-  offered: boolean;
-  /** Разрыв: чужие шаги, стоящие между этими двумя строками узла. Пусто — разрыва нет. */
-  gap: string;
-  /** Почему вставить сюда нельзя. Пусто — либо можно, либо причина уже названа выше. */
-  note: string;
-  onInsert: (at: number) => void;
-}) {
-  const words = gap || note;
-  if (!offered) {
-    // ТОЧКИ, ВЕДУЩЕЙ В ОТКАЗ, НЕ СУЩЕСТВУЕТ. Остаётся линейка и, если есть что сказать, слова:
-    // молчаливая пустота на месте органа объясняет меньше, чем названная причина.
-    return (
-      <div className='flex h-4.5 items-center gap-1.5'>
-        {words && (
-          <Text size='micro' variant='label' component='span' className='min-w-0 shrink truncate'>
-            {words}
-          </Text>
-        )}
-        <span className='h-0 min-w-3 flex-1 border-t border-hairline' />
-      </div>
-    );
-  }
-  return (
-    <Button
-      variant='surface'
-      onClick={() => onInsert(at)}
-      aria-label={`insert a step after step ${afterNumber}`}
-      title={`a new step right after ${afterNumber}, inside ▣ ${unitName} — you pick what it does`}
-      className='group relative flex h-4.5 w-full items-center gap-1.5 text-left'
-    >
-      {words && (
-        <Text size='micro' variant='label' component='span' className='min-w-0 shrink truncate'>
-          {words}
-        </Text>
-      )}
-      {/* ДВЕ ЛИНЕЙКИ ОДНА ПОВЕРХ ДРУГОЙ, А НЕ ОДНА СО СМЕНОЙ СТИЛЯ. Смена `border-style` мгновенна
-          и переключается рывком; наложенные волосяная и пунктирная переходят друг в друга той же
-          прозрачностью, что и подпись, то есть весь орган оживает одним движением. Высота нулевая
-          у обеих — линия рисуется верхней границей, и переход ничего не двигает. */}
-      <span className='relative h-0 min-w-3 flex-1'>
-        <span className='absolute inset-x-0 top-0 border-t border-hairline transition-opacity group-hover:opacity-0 group-focus-visible:opacity-0 motion-reduce:transition-none' />
-        <span className='absolute inset-x-0 top-0 border-t border-dashed border-textColor opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none' />
-      </span>
-      {/* ПОДПИСЬ ЛОЖИТСЯ ПОВЕРХ ЛИНЕЙКИ, А НЕ ОТНИМАЕТ У НЕЁ МЕСТО. В потоке она держала бы за
-          собой пустой хвост в покое — линейка обрывалась бы, не доходя до края, у каждой строки
-          одинаково и без причины. Своим фоном подпись разрывает линию ровно там, где стоит. */}
-      <Text
-        size='micro'
-        variant='uppercase'
-        tracking='label'
-        component='span'
-        className='absolute inset-y-0 right-0 flex items-center bg-bgColor pl-1.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none'
-      >
-        + insert here
-      </Text>
-    </Button>
   );
 }
 
@@ -399,7 +307,7 @@ function UnitStepRow({
       aria-current={selected}
       title={`${label} — open this step in the editor`}
       className={cn(
-        'flex min-w-0 cursor-pointer items-center gap-1.5 border px-1 py-1 text-left transition-colors',
+        'ui-hit ui-menu-row col-start-1 flex min-h-8 min-w-0 cursor-pointer select-none items-center gap-1.5 border px-1 py-1 text-left transition-colors',
         selected ? 'border-textColor bg-pageBg' : 'border-transparent hover:border-borderColor',
       )}
     >

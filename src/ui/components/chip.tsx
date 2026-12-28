@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import { cva, VariantProps } from 'class-variance-authority';
 
 import { cn } from 'lib/utility';
@@ -6,7 +6,7 @@ import { Close } from './close';
 import { HEADER_TEXT } from './section-header';
 
 const CHIP_PRESS =
-  'ui-hit justify-center select-none press:translate-y-px ' +
+  'ui-hit ui-menu-row justify-center select-none press:translate-y-px ' +
   'press:border-textColor ' +
   'press:bg-textColor ' +
   'press:text-bgColor';
@@ -163,7 +163,11 @@ export function Chip({
             event.stopPropagation();
             onRemove();
           }}
-          className={cn(!quiet && '-my-px', selected && !quiet && 'text-bgColor')}
+          className={cn(
+            '[@media(pointer:coarse)]:h-[var(--menu-row,2.75rem)] [@media(pointer:coarse)]:py-1',
+            !quiet && '-my-px',
+            selected && !quiet && 'text-bgColor',
+          )}
         />
       </span>
     );
@@ -184,9 +188,71 @@ export function Chip({
 export function ChipRow({
   children,
   className,
+  scroll,
 }: {
   children: React.ReactNode;
   className?: string;
+  /** A horizontal strip keeps the full width of every label, even with touch target minima. */
+  scroll?: boolean;
 }) {
-  return <div className={cn('flex flex-wrap items-center gap-1', className)}>{children}</div>;
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const row = ref.current;
+    if (!scroll || !row) return;
+
+    // Reveal a restored filter locally. scrollIntoView would also move the page or modal.
+    // Leave manual scrolling alone when counts or other labels update.
+    const current = () => row.querySelector<HTMLElement>(':scope > [aria-pressed="true"]');
+    let active = current();
+    let revealedAt = row.scrollLeft;
+    const reveal = () => {
+      if (active && row.scrollWidth > row.clientWidth) {
+        const bounds = row.getBoundingClientRect();
+        const item = active.getBoundingClientRect();
+        if (item.left < bounds.left) row.scrollLeft -= Math.ceil(bounds.left - item.left);
+        else if (item.right > bounds.right) row.scrollLeft += Math.ceil(item.right - bounds.right);
+      }
+      revealedAt = row.scrollLeft;
+    };
+    // Counts, fonts and the "my work" chip can arrive after selection is restored.
+    // Follow those shifts only while the user hasn't scrolled away.
+    const resize = new ResizeObserver((entries) => {
+      if (row.scrollLeft === revealedAt || entries.some(({ target }) => target === row)) reveal();
+    });
+    reveal();
+    resize.observe(row);
+    for (const chip of Array.from(row.children)) resize.observe(chip);
+    const changes = new MutationObserver((records) => {
+      const next = current();
+      if (next !== active) {
+        active = next;
+        reveal();
+      }
+      for (const record of records) {
+        if (record.type !== 'childList' || record.target !== row) continue;
+        for (const node of Array.from(record.removedNodes))
+          if (node instanceof Element) resize.unobserve(node);
+        for (const node of Array.from(record.addedNodes))
+          if (node instanceof Element) resize.observe(node);
+      }
+    });
+    changes.observe(row, { childList: true, subtree: true, attributeFilter: ['aria-pressed'] });
+    return () => {
+      resize.disconnect();
+      changes.disconnect();
+    };
+  }, [scroll]);
+
+  return (
+    <div
+      ref={ref}
+      className={cn(
+        'flex min-w-0 items-center gap-1',
+        scroll ? 'flex-nowrap overflow-x-auto overscroll-x-contain [&>*]:shrink-0' : 'flex-wrap',
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
 }

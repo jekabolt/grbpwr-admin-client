@@ -149,7 +149,7 @@ export function NoteEditor({
       {phone ? (
         // ОДНА СТРОКА: выход слева, что правится и в каком оно состоянии — по центру, запись
         // справа. Подсказок про ⌘ на телефоне нет: клавиш там нет.
-        <Toolbar className='gap-2 px-1.5 py-1'>
+        <Toolbar className='ui-command-strip gap-1 px-1.5 py-1.5'>
           <Button
             size='sm'
             variant='underline'
@@ -212,7 +212,7 @@ export function NoteEditor({
                 variant='default'
                 aria-label='rename'
                 onClick={() => setRenameDraft(name)}
-                className='max-w-full truncate font-bold'
+                className='ui-menu-row max-w-full truncate font-bold'
               >
                 {name || namePlaceholder || 'note'}
               </Button>

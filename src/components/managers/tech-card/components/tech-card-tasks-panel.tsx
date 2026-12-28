@@ -1,44 +1,24 @@
-import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { CardValue } from './card-value';
+import { useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
-import {
-  emptyFormValues,
-  Task,
-  TaskFormValues,
-  TaskStatus,
-} from 'components/managers/tasks/api/types';
+import { emptyFormValues, Task, TaskFormValues } from 'components/managers/tasks/api/types';
 import { TaskCreateModal } from 'components/managers/tasks/components/task-create-modal';
 import {
   boardIdForLegacy,
   useTaskBoards,
   useTasks,
 } from 'components/managers/tasks/hooks/useTasks';
-import { dueMeta, PRIORITY_LABEL, STATUS_LABEL } from 'components/managers/tasks/utils/meta';
-import { SECTION } from 'constants/routes';
+import {
+  dueMeta,
+  PRIORITY_LABEL,
+  STATUS_LABEL,
+  STATUS_TONE,
+} from 'components/managers/tasks/utils/meta';
+import { ROUTES, SECTION } from 'constants/routes';
 import { cn } from 'lib/utility';
-import { Button, Text } from 'ui';
+import { Button, Drawer, EmptyCell, Pill, Text } from 'ui';
 import { taskPath } from 'components/managers/tasks/utils/task-path';
-
-// TASKS hub panel (#75) — this tech card as a working hub: the work items linked to it, at a
-// glance, without leaving the card. Mounted in the tech-card FORM (near the lifecycle strip) so
-// it's visible regardless of which tab is open, unlike the minimal read-only `RelatedTasks`
-// summary tasks/related-tasks.tsx already renders at the very bottom of tech-card/page.tsx (a
-// dense text list, no create affordance, no per-row deep link — kept as-is; out of this
-// component's edit scope). This panel reuses the tasks domain's own hooks/modal/utils end to end
-// (useTasks, TaskCreateModal, the meta label/due helpers) rather than re-deriving
-// task business logic, and adds the one thing neither existing surface has: a scannable card grid
-// with a status chip per card (owner preference — cards over dense lists) plus a "+ new task"
-// affordance that pre-links techCardId. Each card deep-links to /tasks/:id; the reverse link back
-// to this tech card already exists for free on that page (TaskDetail renders `taskLinks(t)` via
-// LinkChip, which resolves techCardId into a "техкарта: <name>" chip — no tasks/ edits needed).
-const STATUS_STYLE: Record<TaskStatus, string> = {
-  TASK_STATUS_UNKNOWN: 'border-borderColor text-labelColor',
-  TASK_STATUS_BACKLOG: 'border-borderColor text-labelColor',
-  TASK_STATUS_TODO: 'border-textColor text-textColor',
-  TASK_STATUS_IN_PROGRESS: 'border-textColor bg-textColor text-bgColor',
-  TASK_STATUS_REVIEW: 'border-textColor text-textColor',
-  TASK_STATUS_DONE: 'border-success text-success',
-};
 
 function TaskTile({ task }: { task: Task }) {
   const t = task.task;
@@ -50,17 +30,10 @@ function TaskTile({ task }: { task: Task }) {
   return (
     <Link
       to={taskPath(task)}
-      className='flex flex-col gap-1.5 border border-borderColor bg-bgColor p-stack outline-none transition-[border-color,transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:border-textColor motion-reduce:hover:translate-y-0'
+      className='flex flex-col min-w-0 gap-2 border border-borderColor bg-bgColor p-stack hover:border-textColor focus-visible:border-textColor'
     >
-      <div className='flex items-center justify-between gap-2'>
-        <span
-          className={cn(
-            'border px-1.5 py-px text-micro uppercase leading-4',
-            STATUS_STYLE[task.status],
-          )}
-        >
-          {STATUS_LABEL[task.status]}
-        </span>
+      <div className='flex flex-wrap items-center justify-between gap-2'>
+        <Pill tone={STATUS_TONE[task.status]}>{STATUS_LABEL[task.status]}</Pill>
         {t.priority !== 'TASK_PRIORITY_UNKNOWN' && (
           <span className='shrink-0 text-micro uppercase text-labelColor'>
             {PRIORITY_LABEL[t.priority]}
@@ -68,11 +41,15 @@ function TaskTile({ task }: { task: Task }) {
         )}
       </div>
 
-      <Text size='small' className='leading-snug'>
+      <Text
+        size='small'
+        className='line-clamp-2 leading-snug [overflow-wrap:anywhere]'
+        title={t.title}
+      >
         {t.title || 'untitled task'}
       </Text>
 
-      <div className='flex items-center justify-between gap-2 text-micro uppercase text-labelColor'>
+      <div className='flex items-center justify-between gap-2 text-micro text-labelColor'>
         <span className='truncate'>{t.assignee || 'unassigned'}</span>
         {due.state !== 'none' && (
           <span
@@ -115,17 +92,42 @@ function sortForHub(tasks: Task[]): Task[] {
   });
 }
 
-export function TechCardTasksPanel({ techCardId }: { techCardId: number }) {
+export function TechCardTasksPanel({
+  techCardId,
+  styleNumber,
+}: {
+  techCardId: number;
+  styleNumber?: string;
+}) {
   const { canRead, canWrite, resolved } = usePermissions();
   const canView = !resolved || canRead(SECTION.tasks);
   const writable = canWrite(SECTION.tasks);
 
-  const filter = useMemo(() => ({ techCardId }), [techCardId]);
-  const { data, isLoading, isError, refetch } = useTasks(filter);
-  const tasks = useMemo(() => sortForHub(data?.tasks ?? []), [data]);
-
+  const [params, setParams] = useSearchParams();
+  const open = params.get('tasks') === '1';
+  const trigger = useRef<HTMLButtonElement>(null);
   const [creating, setCreating] = useState(false);
-  const { data: boards } = useTaskBoards();
+  const setOpen = (next: boolean) => {
+    if (!next) setCreating(false);
+    setParams(
+      (prev) => {
+        const updated = new URLSearchParams(prev);
+        if (next) updated.set('tasks', '1');
+        else updated.delete('tasks');
+        return updated;
+      },
+      { replace: true, preventScrollReset: true },
+    );
+  };
+
+  const filter = useMemo(() => ({ techCardId }), [techCardId]);
+  const { data, isLoading, isError, refetch } = useTasks(filter, canView);
+  const tasks = useMemo(
+    () => sortForHub((data?.tasks ?? []).filter((task) => !task.archivedAt)),
+    [data],
+  );
+
+  const { data: boards } = useTaskBoards(canView && writable && open);
   const seedBoardId = boardIdForLegacy(boards, 'TASK_BOARD_DEVELOPMENT');
   // Pre-linked create: techCardId is baked into the initial values, so a task opened from this
   // panel is scoped to this style from the start (the modal's own "links" section still lets the
@@ -141,61 +143,88 @@ export function TechCardTasksPanel({ techCardId }: { techCardId: number }) {
   if (!canView) return null;
 
   return (
-    <div className='-mx-2.5 flex flex-col gap-2 border-b border-borderColor px-stack py-3'>
-      <div className='flex flex-wrap items-center justify-between gap-2'>
-        <div className='flex items-baseline gap-2'>
-          <Text variant='uppercase' size='small'>
-            tasks
-          </Text>
-          {tasks.length > 0 && (
-            <Text variant='inactive' size='small'>
-              {tasks.length}
+    <>
+      <Button
+        ref={trigger}
+        variant='surface'
+        aria-haspopup='dialog'
+        aria-expanded={open}
+        aria-label='linked tasks'
+        className='flex w-fit max-w-full items-center'
+        onClick={() => setOpen(true)}
+      >
+        <Pill tone={tasks.length ? 'ink' : 'mut'} className='hover:bg-textColor hover:text-bgColor'>
+          tasks · {isLoading ? '…' : isError ? <EmptyCell /> : tasks.length}
+        </Pill>
+      </Button>
+      <Drawer
+        open={open}
+        onOpenChange={setOpen}
+        title='tasks'
+        onCloseAutoFocus={(event) => {
+          if (!trigger.current) return;
+          event.preventDefault();
+          trigger.current.focus({ preventScroll: true });
+        }}
+        footer={
+          <Button asChild size='xs' variant='underline'>
+            <Link to={ROUTES.tasks}>open board</Link>
+          </Button>
+        }
+      >
+        <div data-tech-card-panel='' className='flex min-w-0 flex-col gap-stack'>
+          <div className='flex flex-wrap items-center justify-between gap-2'>
+            <div className='flex min-w-0 flex-1 items-center gap-2'>
+              <div className='min-w-0 flex-1'>
+                <CardValue value={styleNumber || 'tech card'} label='style' />
+              </div>
+              {tasks.length > 0 && (
+                <Text variant='label' size='small'>
+                  {tasks.length}
+                </Text>
+              )}
+            </div>
+            {writable && (
+              <Button type='button' variant='secondary' size='sm' onClick={() => setCreating(true)}>
+                + task
+              </Button>
+            )}
+          </div>
+
+          {isLoading ? (
+            <Text variant='label' size='small'>
+              loading tasks…
             </Text>
+          ) : isError ? (
+            <div className='flex flex-wrap items-center gap-2'>
+              <Text variant='error' size='small'>
+                failed to load tasks
+              </Text>
+              <Button
+                variant='underline'
+                onClick={() => refetch()}
+                className='uppercase hover:text-textColor'
+              >
+                retry
+              </Button>
+            </div>
+          ) : tasks.length === 0 ? (
+            <Text variant='label' size='small'>
+              no linked tasks
+            </Text>
+          ) : (
+            <div className='grid grid-cols-1 gap-2'>
+              {tasks.map((task) => (
+                <TaskTile key={task.id} task={task} />
+              ))}
+            </div>
+          )}
+
+          {writable && (
+            <TaskCreateModal open={creating} onOpenChange={setCreating} initial={initial} />
           )}
         </div>
-        {writable && (
-          <Button
-            type='button'
-            variant='secondary'
-            size='lg'
-            className='uppercase'
-            onClick={() => setCreating(true)}
-          >
-            + new task
-          </Button>
-        )}
-      </div>
-
-      {isLoading ? (
-        <Text variant='inactive' size='small'>
-          loading tasks…
-        </Text>
-      ) : isError ? (
-        <div className='flex items-center gap-3'>
-          <Text variant='error' size='small'>
-            failed to load tasks
-          </Text>
-          <Button
-            variant='underline'
-            onClick={() => refetch()}
-            className='uppercase hover:text-textColor'
-          >
-            retry
-          </Button>
-        </div>
-      ) : tasks.length === 0 ? (
-        <Text variant='inactive' size='small'>
-          no tasks linked to this tech card yet — use “+ new task” to start tracking work here.
-        </Text>
-      ) : (
-        <div className='grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'>
-          {tasks.map((task) => (
-            <TaskTile key={task.id} task={task} />
-          ))}
-        </div>
-      )}
-
-      <TaskCreateModal open={creating} onOpenChange={setCreating} initial={initial} />
-    </div>
+      </Drawer>
+    </>
   );
 }

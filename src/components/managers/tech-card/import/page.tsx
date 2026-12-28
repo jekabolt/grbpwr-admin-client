@@ -32,6 +32,7 @@ import {
   Toolbar,
   ToolbarSpacer,
 } from 'ui';
+import { CardValue } from '../components/card-value';
 import { ImportReportCounters, ImportReportTable } from './import-report-table';
 
 const UPLOAD_PATH = '/api/techcard-archive/upload';
@@ -66,7 +67,7 @@ async function uploadFailure(res: Response): Promise<string> {
     /* тело не прочиталось */
   }
   if (serverSaid) return serverSaid;
-  if (res.status === 413) return 'the archive is larger than the 256 MiB this server accepts';
+  if (res.status === 413) return 'ZIP exceeds 256 MiB.';
   return `upload failed (${res.status})`;
 }
 
@@ -146,7 +147,7 @@ export function TechCardImport() {
       const body =
         (await uploadArchiveDirect(archive, file.name)) ??
         (await uploadArchivePost(archive, file.name));
-      if (!body.import_id) throw new Error('the server accepted the archive but named no import');
+      if (!body.import_id) throw new Error('Missing import ID.');
       // `dry_run` — НЕ УКРАШЕНИЕ (так и сказано в `techcard_archive_upload.go`): тело заливки
       // повторяет тело фиксации минус id карты, и отличить «что БЫЛО БЫ» от «что СТАЛО» клиент
       // обязан по этому полю, а не по отсутствующему ключу. Обещание экрана «ничего не записано»
@@ -177,7 +178,7 @@ export function TechCardImport() {
     onSuccess: (res) => {
       const id = res.techCardId ?? 0;
       if (!id) {
-        setRefusal('the import finished but named no card');
+        setRefusal('Import complete. Missing card ID.');
         return;
       }
       // An imported card gets its roles and joins map by itself (§5a).
@@ -206,14 +207,15 @@ export function TechCardImport() {
     // заливку. От брошенной первой остаются строка `tech_card_import` и объект в бакете, на
     // которые уже никто не смотрит: их некому ни зафиксировать, ни убрать.
     if (upload.isPending) {
-      setRefusal('an archive is already being read — wait for it to finish');
+      setRefusal('Wait for the current upload.');
       return;
     }
     const file = files?.[0];
     if (!file) return;
     setRefusal(null);
     if (!file.name.toLowerCase().endsWith('.zip')) {
-      setRefusal('only a .zip archive can be imported');
+      setFileName('');
+      setRefusal('Choose a ZIP file.');
       return;
     }
     setFileName(file.name);
@@ -231,7 +233,7 @@ export function TechCardImport() {
   if (!canWrite(SECTION.techCards)) {
     return (
       <div className='flex flex-col items-center gap-4 py-20'>
-        <Text variant='uppercase'>importing a tech card needs write access</Text>
+        <Text variant='uppercase'>Write access required</Text>
         <BackLink to={ROUTES.techCards}>tech cards</BackLink>
       </div>
     );
@@ -241,41 +243,45 @@ export function TechCardImport() {
   const counters = result?.report?.counters ?? [];
 
   return (
-    <div className='flex flex-col gap-2.5 pb-16'>
+    <div className='flex min-w-0 flex-col gap-2.5 pb-16 [&_button]:min-h-8!'>
       <Toolbar>
         <BackLink to={ROUTES.techCards}>tech cards</BackLink>
         <Text component='h1' variant='uppercase' tracking='section' className='font-bold'>
-          import tech card
+          import
         </Text>
         <ToolbarSpacer />
         {result ? (
-          <Button type='button' variant='secondary' size='sm' onClick={reset}>
-            choose another file
+          <Button
+            type='button'
+            variant='secondary'
+            size='sm'
+            disabled={commit.isPending}
+            onClick={reset}
+          >
+            new zip
           </Button>
         ) : null}
       </Toolbar>
 
       <SectionStack>
         {!result ? (
-          <Section
-            title='archive'
-            question='which .zip should this base read? nothing is written until you confirm.'
-          >
+          <Section title='archive' question='Review before importing.'>
             {/* Дропзона — <div>, а не <button>: внутрь кладётся текст в две строки, а кнопка в
                 этой системе меряется по содержимому и ложится поверх соседей. Клавиатурный путь
                 закрыт отдельной кнопкой ниже, а не ролью на контейнере. */}
-            <Placeholder dashed className='flex-col gap-2.5 p-10 text-center'>
+            <Placeholder dashed className='min-w-0 flex-col gap-2.5 px-2.5 py-6 text-center'>
               <Text size='micro' variant='label' className={placeholderClass({ part: 'plate' })}>
-                {upload.isPending ? 'reading the archive…' : 'drop a .zip here'}
+                {upload.isPending ? 'reading ZIP…' : 'drop a ZIP here'}
               </Text>
-              <Text size='micro' variant='label' className={placeholderClass({ part: 'plate' })}>
-                {fileName || 'one archive, up to 256 MiB'}
-              </Text>
+              <div className='w-full min-w-0'>
+                <CardValue label='archive' value={fileName || '256 MiB max'} />
+              </div>
               <Button
                 type='button'
                 variant='secondary'
                 size='sm'
                 loading={upload.isPending}
+                disabled={upload.isPending}
                 onClick={() => inputRef.current?.click()}
               >
                 choose file
@@ -285,12 +291,15 @@ export function TechCardImport() {
                 type='file'
                 accept='.zip,application/zip'
                 className='hidden'
-                onChange={(e) => accept(e.target.files)}
+                onChange={(e) => {
+                  accept(e.target.files);
+                  e.target.value = '';
+                }}
               />
             </Placeholder>
             {refusal && (
-              <CalloutBox tone='error' className='mt-2.5'>
-                {refusal}
+              <CalloutBox tone='error' className='mt-2.5 [overflow-wrap:anywhere]'>
+                <CardValue label='error' value={refusal} />
               </CalloutBox>
             )}
           </Section>
@@ -301,23 +310,23 @@ export function TechCardImport() {
             <div className='flex flex-col gap-2.5'>
               <Text size='micro' variant='label'>
                 {result.dryRun
-                  ? 'a dry run — nothing is written until «import».'
-                  : 'the server did not call this a dry run — read the report before importing.'}{' '}
-                {fileName}
-                {result.report?.styleNumber ? ` · ${result.report.styleNumber}` : ''}
+                  ? 'Preview · nothing saved'
+                  : 'Preview unconfirmed. Check before importing.'}
               </Text>
+              <CardValue label='archive' value={fileName} />
+              {result.report?.styleNumber && (
+                <CardValue label='style' value={result.report.styleNumber} />
+              )}
               <ImportReportCounters counters={counters} />
             </div>
 
             <Section
               title='report'
-              question='every row the import could not take whole, and what closes it.'
               action={
                 <Button
                   type='button'
-                  variant='underline'
-                  size='xs'
-                  className='text-labelColor hover:text-textColor'
+                  variant='main'
+                  size='sm'
                   loading={commit.isPending}
                   // `loading` в этом примитиве — ТОЛЬКО содержимое кнопки: ни `disabled`, ни
                   // `pointer-events-none` он не ставит (см. `ui/components/button.tsx`), и второй
@@ -338,16 +347,14 @@ export function TechCardImport() {
                   словами; отсутствующий отчёт не означает ничего, и сказать за него «nothing
                   needs attention» значило бы поручиться за проверку, которой не было. */}
               {refusal && (
-                <CalloutBox tone='error' className='mb-2.5'>
-                  {refusal}
+                <CalloutBox tone='error' className='mb-2.5 [overflow-wrap:anywhere]'>
+                  <CardValue label='error' value={refusal} />
                 </CalloutBox>
               )}
               {result.report ? (
                 <ImportReportTable lines={lines} />
               ) : (
-                <Text variant='uppercase'>
-                  the server sent no report — nothing here says this import is clean
-                </Text>
+                <Text variant='uppercase'>No report. Import issues unknown.</Text>
               )}
             </Section>
           </>

@@ -235,10 +235,7 @@ export function SampleAssemblyMap({ techCard }: { techCard?: common_TechCard }) 
   if (operations.length === 0 && callouts.length === 0) {
     return (
       <CalloutBox tone='note'>
-        <Text size='micro'>
-          nothing to map yet — pin callouts on the technical sketch and describe the operations on
-          the construction tab, and they meet here
-        </Text>
+        <Text size='micro'>Add sketch callouts and construction steps to build the map.</Text>
       </CalloutBox>
     );
   }

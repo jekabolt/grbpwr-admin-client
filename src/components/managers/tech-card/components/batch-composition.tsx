@@ -366,8 +366,7 @@ export function BatchComposition({
 
       {editable && !isNew ? (
         <Text size='micro' variant='label'>
-          a draft commits nothing — neither a fabric reserve nor a run pack; the reserve, the
-          readiness gate and the run pack are attached when it moves to plan
+          Moving to plan checks readiness, reserves fabric and creates the run pack.
         </Text>
       ) : null}
 

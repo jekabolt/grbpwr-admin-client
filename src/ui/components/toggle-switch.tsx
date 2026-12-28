@@ -50,7 +50,7 @@ export function ToggleSwitch({
         disabled={disabled}
         aria-invalid={invalid || undefined}
         onCheckedChange={onCheckedChange}
-        className='group/switch ui-hit flex min-h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center disabled:cursor-not-allowed'
+        className='group/switch ui-hit ui-menu-row flex min-h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center disabled:cursor-not-allowed'
       >
         <span className='flex h-3 w-6 items-center border border-textColor bg-bgColor'>
           <Switch.Thumb data-moving={moving || undefined} className={THUMB} />
@@ -59,7 +59,7 @@ export function ToggleSwitch({
       {label && (
         <Label
           htmlFor={id}
-          className='flex min-h-8 min-w-0 flex-1 cursor-pointer select-none items-center pl-1 [@media(pointer:coarse)]:min-h-11'
+          className='ui-menu-row flex min-h-8 min-w-0 flex-1 cursor-pointer select-none items-center pl-1 [@media(pointer:coarse)]:min-h-11'
         >
           <Text component='span' className='min-w-0 [overflow-wrap:anywhere]'>
             {label}

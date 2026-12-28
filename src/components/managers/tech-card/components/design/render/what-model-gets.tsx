@@ -337,11 +337,8 @@ export function WhatModelGetsRenderModal({
            door was dead; it is true, and it belongs beside the inventory instead of in place of
            it — a person reading this list must know it is the PAYLOAD and not the whole prompt. */
         <>
-          <b>this is what this CARD contributes.</b> The prompt itself is assembled server-side from
-          a prompt PROFILE — server configuration, not a card field — and the profile's name and
-          version reach this screen only as the stamp on a run that has already happened. So the
-          wording around these facts is not shown here, because it is not knowable here. The facts
-          are, and they are the part you are paying for.
+          <b>Card inputs</b>. The server adds the prompt. Its profile and version appear in the run
+          history.
         </>
       }
     >
@@ -622,8 +619,7 @@ function RenderBody({
                   return st === 'media' || st === 'drawn';
                 }) && (
                   <>
-                    ; each <b>mockup</b> follows its map — the cloth on that flat at its true
-                    repeat, read for WHERE and HOW BIG, never for its flat, unlit look
+                    · each <b>mockup</b> shows placement and scale at the true fabric repeat
                   </>
                 )}
               </>
@@ -635,10 +631,7 @@ function RenderBody({
           origin={stated.photo ? 'recipe' : undefined}
           text={
             stated.photo ? (
-              <>
-                media {recipe?.fabricMediaId} — goes out as an image; the weave, texture and drape
-                are read from it
-              </>
+              <>media {recipe?.fabricMediaId} shows weave, texture and drape</>
             ) : (
               <span className='text-labelColor'>none — no material is stated by a picture</span>
             )
@@ -656,13 +649,7 @@ function RenderBody({
         <InventoryLine
           name='garment'
           origin='linked'
-          text={
-            garment || (
-              <span className='text-error'>
-                the card states no description; the render goes in unexplained
-              </span>
-            )
-          }
+          text={garment || <span className='text-error'>No garment description will be sent.</span>}
         />
       </div>
 
@@ -751,7 +738,7 @@ function RecolorBody({
       >
         {shots.length === 0 ? (
           <Text size='micro' variant='inactive' component='p' className='py-1 normal-case'>
-            No photograph is in the menu, so there is nothing to recolour and nothing to buy.
+            Choose a photo to recolour.
           </Text>
         ) : (
           shots.map((media, index) => (
@@ -998,7 +985,7 @@ function ThreedBody({
                 )}
                 {threed?.modelId ? (
                   <span className='text-labelColor'>
-                    the chosen model is recorded on the run and is not described to the generator
+                    The run records the chosen model separately from the prompt.
                   </span>
                 ) : (
                   <span className='text-labelColor'>no model named</span>

@@ -6,7 +6,7 @@ import { useFormContext, useWatch } from 'react-hook-form';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { FIELD_REVEAL_EVENT, type FieldRevealDetail } from 'utils/field-errors';
 import type { EditHistory } from 'components/managers/tech-card/annotation/history';
-import { Button, Text, Section, SectionStack } from 'ui';
+import { Button, Text, Section, SectionStack, FoldCaret } from 'ui';
 import { ConstructionGeneralInfo } from '../construction-general-info';
 import type { TechCardFormData } from '../schema';
 import { auxKind } from '../aux-card';
@@ -110,6 +110,7 @@ export function StudioTab({
   techCardId,
   disabled,
   cardDetails,
+  quizOpen,
   constructionAspects,
   navTo,
   labelMedia,
@@ -193,6 +194,7 @@ export function StudioTab({
    *     `activeTab === 'studio'` it would silently roll those fields back on every other tab.
    */
   cardDetails?: ReactNode;
+  quizOpen?: boolean;
 }) {
   /* ═══ EVERY HOOK STANDS ABOVE THE ONE RETURN, AND THERE IS NO EARLY RETURN LEFT ═══════════════
      Below an early return a hook runs on some renders and not on others; React answers with
@@ -532,7 +534,7 @@ export function StudioTab({
           gate={
             stepDone('render', ctx)
               ? { ok: true }
-              : { ok: false, reason: 'a fabric render on the bench first' }
+              : { ok: false, reason: 'add a fabric render first' }
           }
           onGo={() => goKind('threed')}
         />
@@ -641,10 +643,9 @@ export function StudioTab({
     // A card that has not been created yet has no band and cannot have one: every write below is
     // keyed by tech_card_id. Saying so is more useful than rendering seven empty organs.
     screen = (
-      <Section title='studio' question='· what this style looks like, before it is frozen'>
+      <Section title='studio'>
         <Text variant='inactive' size='control'>
-          Save this tech card first. The studio hangs off the card, so there is nothing to hang it
-          on yet — card details is the one step it has.
+          Save card details to unlock Studio.
         </Text>
       </Section>
     );
@@ -931,7 +932,16 @@ export function StudioTab({
   return (
     <DraftedProvider techCardId={techCardId}>
       <SectionStack>
-        {rail}
+        {quizOpen && !techCardId && decided === 'card' ? (
+          <details className='group'>
+            <summary className='flex min-h-8 list-none items-center gap-2 uppercase'>
+              <FoldCaret open='details' /> Studio steps
+            </summary>
+            {rail}
+          </details>
+        ) : (
+          rail
+        )}
         {screen}
       </SectionStack>
     </DraftedProvider>
@@ -980,12 +990,9 @@ export function ArtifactsTab({
             пустого экрана значило бы звать человека к органу, которого нет. Ждёт эта заглушка
             ровно одного — сохранённой карточки: пластины живут в её медиа, а у несохранённой
             карточки медиа некуда положить. */}
-        <Section
-          title='artifacts'
-          question='— the pictures of this card, and the sheet the factory prints'
-        >
+        <Section title='artifacts'>
           <Text variant='inactive' size='control'>
-            Save this tech card first — pictures are kept on a card that exists.
+            Save the card to add pictures.
           </Text>
         </Section>
       </SectionStack>

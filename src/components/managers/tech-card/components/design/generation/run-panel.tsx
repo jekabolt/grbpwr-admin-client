@@ -257,7 +257,7 @@ export function RunPanel({
               <HeaderCount
                 n={platesShown}
                 noun={run.kind === 'threed' ? 'render plate' : 'plate'}
-                title='plates the run took off the bench by itself; the rest are the card’s references'
+                title='Images from the bench. Other inputs come from card references.'
               />
             )}
             <HeaderCount n={sent.length} noun='character' />
@@ -348,7 +348,7 @@ export function RunPanel({
           variant='label'
           component='p'
           className='mt-1'
-          title='the views and layout this run requested, and the fit the card carried at launch'
+          title='Requested views, layout and fit at launch'
         >
           asked · {asked}
         </Text>
@@ -370,7 +370,7 @@ export function RunPanel({
               onClick={() => setTextOpen((v) => !v)}
               aria-expanded={textOpen}
               aria-label={`${textOpen ? 'hide' : 'show'} the prompt of run ${run.id ?? ''}`}
-              title='the base instruction the worker composed and stored at dispatch, before the first paid attempt. A per-view run appends its own view line to each call and a 3D run is cut to the texture ceiling, so on those two routes this is the base and not a transcript.'
+              title='Base prompt before paid attempts. View instructions and 3D length limits can change the final prompt.'
             >
               {textOpen ? 'hide' : 'show'}
               <FoldCaret open={textOpen} />
@@ -425,9 +425,7 @@ export function RunPanel({
               {/* `unknown` means the money was POSSIBLY taken and the outcome is not knowable from
                   our side. Collapsing it into «failed» would be a lie about the ledger. */}
               {(attempt.state ?? '') === 'unknown' && (
-                <GapPill title='the provider did not answer; the money may or may not have been taken'>
-                  outcome not knowable
-                </GapPill>
+                <GapPill title='No response. Payment status unknown.'>outcome not knowable</GapPill>
               )}
             </span>
           ))}

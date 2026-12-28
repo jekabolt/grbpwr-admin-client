@@ -1,18 +1,6 @@
-import { useState } from 'react';
-import { matchesPerson, personTag, usePeopleDirectory } from 'components/people/directory';
+import { AssigneeFilter } from 'components/people/person';
 import { cn } from 'lib/utility';
-import {
-  Avatar,
-  Button,
-  CheckIcon,
-  Chip,
-  ChipRow,
-  Close,
-  GenericPopover,
-  GroupLabel,
-  Input,
-  Text,
-} from 'ui';
+import { Button, Chip, ChipRow, GenericPopover, GroupLabel, Text } from 'ui';
 import { isPast } from 'components/home/model';
 import { Task, TaskPriority } from '../api/types';
 import { PRIORITIES, PRIORITY_LABEL } from '../utils/meta';
@@ -41,8 +29,8 @@ import { isBlocked } from '../utils/relations';
  * по зажжённому.
  */
 
-/** Keep 44px targets on touch screens, including landscape tablets. */
-export const TAP = 'ui-hit min-h-8 shrink-0';
+/** Compact commands on phones and short screens, full touch height on tablets. */
+export const TAP = 'ui-hit ui-menu-row min-h-8 shrink-0';
 
 export interface TaskFilters {
   priority: TaskPriority | '';
@@ -226,89 +214,8 @@ export function assigneePiles(
   return [...withUnassigned, { name: keep, count: 0 }];
 }
 
-const filterChip = 'min-h-11 justify-center px-1 sm:[@media(pointer:fine)]:min-h-8';
+const filterChip = 'ui-menu-row min-h-11 justify-center px-1 sm:[@media(pointer:fine)]:min-h-8';
 const filterLabel = 'mb-2 border-0 pb-0';
-
-function AssigneeFilter({
-  people,
-  selected,
-  onSelect,
-}: {
-  people: { name: string; count: number }[];
-  selected?: string;
-  onSelect: (name?: string) => void;
-}) {
-  const { who } = usePeopleDirectory();
-  const [query, setQuery] = useState('');
-  const needle = query.trim().toLowerCase();
-  const shown = people.filter(({ name }) => !needle || matchesPerson(who(name), needle));
-  const choose = (name: string) => {
-    onSelect(name === selected ? undefined : name);
-    setQuery('');
-  };
-  return (
-    <div role='group' aria-label='assignees' className='mt-2 flex min-w-0 flex-col'>
-      <div className='relative mb-1'>
-        <Input
-          type='text'
-          value={query}
-          inputMode='search'
-          placeholder='search assignees'
-          aria-label='search assignees'
-          autoComplete='off'
-          autoCapitalize='none'
-          spellCheck={false}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
-          onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing && needle && shown.length === 1) {
-              e.preventDefault();
-              choose(shown[0].name);
-            }
-          }}
-          className='h-11 pr-11 sm:[@media(pointer:fine)]:h-8 sm:[@media(pointer:fine)]:pr-8'
-        />
-        {query && (
-          <Close
-            type='button'
-            aria-label='clear assignee search'
-            onClick={() => setQuery('')}
-            className='absolute top-0 right-0 size-11 sm:[@media(pointer:fine)]:size-8'
-          />
-        )}
-      </div>
-      {!shown.length && (
-        <Text component='span' variant='label' role='status' className='px-2 py-2'>
-          no matching assignees
-        </Text>
-      )}
-      {shown.map(({ name, count }) => {
-        const person = who(name);
-        const tag = personTag(person);
-        const active = name === selected;
-        return (
-          <Button
-            key={name}
-            type='button'
-            aria-pressed={active}
-            aria-label={`${tag} ${count}`}
-            onClick={() => choose(name)}
-            className={cn(
-              'flex min-h-11 w-full min-w-0 items-center gap-2.5 px-2 py-1 text-left sm:[@media(pointer:fine)]:min-h-8',
-              active ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg focus-visible:bg-pageBg',
-            )}
-          >
-            <Avatar name={tag} identity={name} src={person.avatarUrl} size={24} title={tag} />
-            <span className='min-w-0 flex-1 normal-case [overflow-wrap:anywhere]'>{tag}</span>
-            {active && <CheckIcon aria-hidden className='size-4 shrink-0' />}
-            <span className={cn('shrink-0 text-right tabular-nums', !active && 'text-labelColor')}>
-              {count}
-            </span>
-          </Button>
-        );
-      })}
-    </div>
-  );
-}
 
 /**
  * БОКС ФИЛЬТРОВ (п.8, выбор владельца C): приоритет, люди, состояние — внутри одного бокса.
@@ -380,6 +287,7 @@ function FilterGroups({
       </ChipRow>
       {named.length > 0 && (
         <AssigneeFilter
+          className='mt-2'
           people={named}
           selected={filters.assignee}
           onSelect={(name) => set({ assignee: name })}
@@ -541,7 +449,7 @@ export function PhoneFilterGroups({
                   selected={selected}
                   pressed={selected}
                   onClick={() => onProjectChange(selected ? 0 : project.id)}
-                  className='min-h-11'
+                  className='ui-menu-row min-h-11'
                 >
                   {project.label}
                   {project.count === undefined ? '' : ` ${project.count}`}
@@ -566,7 +474,7 @@ export function PhoneFilterGroups({
           size='xs'
           onClick={onClear}
           disabled={!dirty}
-          className='min-h-9 items-center text-labelColor hover:text-textColor'
+          className='ui-menu-row min-h-9 items-center text-labelColor hover:text-textColor'
         >
           clear
         </Button>

@@ -8,7 +8,7 @@ import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, ConfirmationModal, Text, Loader } from 'ui';
+import { Toolbar, Button, ConfirmationModal, Text, Loader } from 'ui';
 import { useDeleteSegment, useSegments } from './components/useCampaign';
 
 function formatCount(n: number | undefined): string | undefined {
@@ -113,23 +113,25 @@ export function EmailSegments() {
   };
 
   return (
-    <div className='flex flex-col gap-6'>
-      <div className='flex flex-wrap items-center justify-between gap-3'>
+    <div className='flex flex-col gap-gutter pb-[calc(4rem+env(safe-area-inset-bottom))]'>
+      <Toolbar layout='page'>
         <Text variant='uppercase' size='large'>
           email segments
         </Text>
         {canEdit && (
-          <Button
-            type='button'
-            variant='main'
-            size='lg'
-            className='uppercase'
-            onClick={() => navigate(`${ROUTES.emailSegments}/new`)}
-          >
-            + new segment
-          </Button>
+          <Toolbar layout='actions'>
+            <Button
+              type='button'
+              variant='main'
+              size='lg'
+              className='uppercase'
+              onClick={() => navigate(`${ROUTES.emailSegments}/new`)}
+            >
+              + create
+            </Button>
+          </Toolbar>
         )}
-      </div>
+      </Toolbar>
 
       {isLoading ? (
         <Loader label='loading segments…' />
@@ -143,17 +145,6 @@ export function EmailSegments() {
       ) : segments.length === 0 ? (
         <div className='flex flex-col items-center gap-3 py-20'>
           <Text variant='label'>no segments yet.</Text>
-          {canEdit && (
-            <Button
-              type='button'
-              variant='secondary'
-              size='lg'
-              className='uppercase'
-              onClick={() => navigate(`${ROUTES.emailSegments}/new`)}
-            >
-              create your first segment
-            </Button>
-          )}
         </div>
       ) : (
         <div className='grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'>

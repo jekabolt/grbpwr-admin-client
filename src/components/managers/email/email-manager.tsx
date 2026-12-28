@@ -28,13 +28,13 @@ export function EmailManager() {
   };
 
   return (
-    <div className='flex flex-col gap-gutter'>
+    <div className='flex flex-col gap-2'>
       <ViewSwitch
         label='email view'
         value={tab}
         options={TABS.map(({ id, label }) => ({ value: id, label }))}
         onChange={setTab}
-        className='max-w-full flex-wrap self-start'
+        className='w-full [&>*]:flex-1 [&>*]:justify-center md:w-auto md:self-start'
       />
 
       {tab === 'campaigns' ? <EmailCampaigns /> : <EmailSegments />}

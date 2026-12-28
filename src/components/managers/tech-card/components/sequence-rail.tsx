@@ -381,6 +381,7 @@ function RailStep({
                   <Text
                     size='micro'
                     variant={problem ? 'error' : 'label'}
+                    data-rail-draft={status === 'draft' ? index : undefined}
                     component='span'
                     className='shrink-0 uppercase'
                   >

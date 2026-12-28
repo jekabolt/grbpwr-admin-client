@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { v4 as uuidv4 } from 'uuid';
 import {
+  Toolbar,
   Button,
   CalloutBox,
   ConfirmationModal,
@@ -395,7 +396,10 @@ export function Hero() {
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(handleSubmit, onError)} className='flex flex-col'>
-        <div className='sticky top-0 z-10 -mx-2.5 mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-borderColor bg-bgColor px-stack py-3'>
+        <Toolbar
+          layout='page'
+          className='sticky top-[var(--shell-offset)] z-10 mb-gutter bg-pageBg'
+        >
           <div className='flex items-baseline gap-2'>
             <Text variant='uppercase' size='large'>
               hero
@@ -409,7 +413,7 @@ export function Hero() {
             )}
           </div>
           {canWrite(SECTION.hero) && (
-            <div className='flex items-center gap-2'>
+            <div className='flex flex-wrap items-center gap-1'>
               {/* H9: frontend-only "undo" — loads the state from right before the
                   last publish back into the editor for review. */}
               {revertAvailable && (
@@ -451,7 +455,7 @@ export function Hero() {
               </Button>
             </div>
           )}
-        </div>
+        </Toolbar>
 
         {formError && (
           <CalloutBox tone='error' className='mb-6'>

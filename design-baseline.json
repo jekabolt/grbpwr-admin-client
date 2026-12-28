@@ -203,8 +203,7 @@
     "design/no-hex-color": 1
   },
   "src/components/managers/materials/components/material-picker.tsx": {
-    "design/no-local-primitive": 1,
-    "design/no-radius-shadow": 1
+    "design/no-local-primitive": 1
   },
   "src/components/managers/opex/components/opex-wizard.tsx": {
     "design/no-local-primitive": 1
@@ -336,8 +335,7 @@
     "design/no-local-primitive": 1
   },
   "src/components/managers/tech-card/components/assembly-skeleton-panel.tsx": {
-    "design/no-local-primitive": 1,
-    "design/no-radius-shadow": 1
+    "design/no-local-primitive": 1
   },
   "src/components/managers/tech-card/components/cloth-hatch.tsx": {
     "design/no-hex-color": 1
@@ -454,8 +452,7 @@
     "design/no-local-primitive": 4
   },
   "src/components/managers/tech-card/components/operations-ratify-panel.tsx": {
-    "design/no-local-primitive": 1,
-    "design/no-radius-shadow": 1
+    "design/no-local-primitive": 1
   },
   "src/components/managers/tech-card/components/output-variants-field.tsx": {
     "design/no-local-primitive": 2

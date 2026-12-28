@@ -1,3 +1,5 @@
+import { PageEnd } from 'components/shared/page-end';
+import { LoadError } from 'components/shared/load-error';
 import {
   common_Category,
   common_SeasonEnum,
@@ -16,11 +18,9 @@ import { SECTION } from 'constants/routes';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { notify } from 'lib/stores/store';
 import { getCategoriesByParentId } from 'lib/utility';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useInView } from 'react-intersection-observer';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  Loader,
   Button,
   Close,
   Chip,
@@ -33,17 +33,21 @@ import {
   Text,
   Tiles,
   Toolbar,
-  ToolbarSpacer,
+  FoldCaret,
 } from 'ui';
-import { seasonLabel, seasonParam, TechCardTile } from './tech-card-tile';
+import { compactStageLabel, seasonLabel, seasonParam, TechCardTile } from './tech-card-tile';
+import { CardValue } from 'components/managers/tech-card/components/card-value';
 import { stageLabel } from './utils';
 import { useDeleteTechCard, useInfiniteTechCards, useTechCard } from './useTechCardQuery';
 
 const LIMIT = 30;
+const purposes = techCardPurposeFilterOptions.map(({ value, label }) => ({
+  value,
+  label: value === 'auxiliary' ? 'auxiliary' : value === 'sellable' ? 'sellable' : label,
+}));
 const ALL_STAGES = 'TECH_CARD_STAGE_UNKNOWN';
 const DEFAULT_PURPOSE = TECH_CARD_PURPOSE_ALL;
-// Потолок добора пула коллекций: 40 страниц по LIMIT. Не производительность, а ПРЕДОХРАНИТЕЛЬ —
-// провалившийся fetchNextPage оставляет hasNextPage=true, и без счётчика цикл добора стал бы вечным.
+// Limit an explicit collection scan even if a changing total keeps adding pages.
 const MAX_POOL_PAGES = 40;
 
 // ?season=FW-2026. Parsed strictly — a mangled value is dropped rather than filtering to nothing.
@@ -99,8 +103,7 @@ export function TechCardList() {
     ? (purposeParam as string)
     : DEFAULT_PURPOSE;
 
-  const purposeLabel =
-    techCardPurposeFilterOptions.find((o) => o.value === purpose)?.label ?? purpose;
+  const purposeLabel = purposes.find((o) => o.value === purpose)?.label ?? purpose;
 
   const season = useMemo(() => parseSeason(searchParams.get('season')), [searchParams]);
 
@@ -121,27 +124,29 @@ export function TechCardList() {
     return Number.isInteger(id) && id > 0 ? id : undefined;
   }, [searchParams]);
 
-  const { data, isLoading, isError, fetchNextPage, hasNextPage, isFetchingNextPage } =
-    useInfiniteTechCards(
-      {
-        name: name.trim() || undefined,
-        stage: stage === ALL_STAGES ? undefined : stage,
-        purpose: purpose === TECH_CARD_PURPOSE_ALL ? undefined : purpose,
-        skuSeason: season,
-        collection,
-        // One id whatever level it came from: the server matches category_id OR top/sub/type.
-        categoryIds: categoryId ? [categoryId] : undefined,
-      },
-      LIMIT,
-    );
-  const { ref, inView } = useInView({ rootMargin: '200px' });
+  const query = useInfiniteTechCards(
+    {
+      name: name.trim() || undefined,
+      stage: stage === ALL_STAGES ? undefined : stage,
+      purpose: purpose === TECH_CARD_PURPOSE_ALL ? undefined : purpose,
+      skuSeason: season,
+      collection,
+      // One id whatever level it came from: the server matches category_id OR top/sub/type.
+      categoryIds: categoryId ? [categoryId] : undefined,
+    },
+    LIMIT,
+  );
+  const {
+    data,
+    isLoading,
+    isError,
+    isFetchNextPageError,
+    refetch,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = query;
   const [pendingDelete, setPendingDelete] = useState<{ id: number; label: string } | null>(null);
-
-  useEffect(() => {
-    if (inView && hasNextPage && !isFetchingNextPage) {
-      fetchNextPage();
-    }
-  }, [inView, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   // Every filter is now server-side, so `total` is the true matching count and this reads
   // "loaded of matching".
@@ -218,7 +223,7 @@ export function TechCardList() {
   const poolAttempts = useRef(0);
   useEffect(() => {
     if (!completingPool) return;
-    if (!hasNextPage || poolAttempts.current >= MAX_POOL_PAGES) {
+    if (isError || !hasNextPage || poolAttempts.current >= MAX_POOL_PAGES) {
       setCompletingPool(false);
       return;
     }
@@ -226,7 +231,7 @@ export function TechCardList() {
       poolAttempts.current += 1;
       fetchNextPage();
     }
-  }, [completingPool, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [completingPool, isError, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const seasonOptions = useMemo(() => {
     const pool = [...seasonPool];
@@ -268,14 +273,16 @@ export function TechCardList() {
     purpose !== TECH_CARD_PURPOSE_ALL;
 
   // One request, on an explicitly destructive action: the cascade counts come off the full card.
+  const deleteTrigger = useRef<HTMLElement | null>(null);
   const pendingCard = useTechCard(pendingDelete?.id);
   const cascade = pendingCard.data?.techCard;
 
   function confirmDelete() {
-    if (!pendingDelete) return;
+    if (!pendingDelete || deleteTechCard.isPending) return;
     const id = pendingDelete.id;
     // The tile leaving the list is the receipt.
     deleteTechCard.mutate(id, {
+      onSuccess: () => setPendingDelete(null),
       onError: (error) =>
         notify({
           sev: 'error',
@@ -284,11 +291,10 @@ export function TechCardList() {
           detail: error instanceof Error ? error.message : undefined,
         }),
     });
-    setPendingDelete(null);
   }
 
   return (
-    <div className='flex flex-col gap-stack'>
+    <div className='flex flex-col gap-gutter'>
       {/* 6.4 — one chip bar. Every filter is a chip; what is narrowing the list is literally
           readable, and an active one is removable in a single click. */}
       <Toolbar>
@@ -298,19 +304,25 @@ export function TechCardList() {
             value={name}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
             inputMode='search'
-            placeholder='search style № / name'
+            placeholder='style № or name'
             aria-label='search tech cards'
             className='[@media(pointer:coarse)]:min-h-11'
           />
         </div>
-        <ChipRow className='[@media(pointer:coarse)]:[&>button]:min-h-11'>
+        <ChipRow
+          className={`max-w-full max-lg:[&>*]:grow max-md:[&>*]:basis-[26%] [@media(pointer:coarse)]:[&>button]:min-h-11 ${
+            collection || categoryId
+              ? 'max-lg:order-last max-lg:w-full'
+              : 'max-md:order-last max-md:w-full'
+          }`}
+        >
           <PickerChip
             title='purpose'
             // Название ОПЦИИ, а не голое значение URL: чип показывал «all», не называя, ЧЕМУ это
             // «all» — и владелец не увидел фильтра aux/не-aux, который тут всё это время был.
             label={purposeLabel}
             selected
-            options={techCardPurposeFilterOptions.map((o) => ({ value: o.value, label: o.label }))}
+            options={techCardPurposeFilterOptions}
             // The default stays OUT of the URL (a clean ?-less link is the full list); sellable and
             // auxiliary are written explicitly, so a narrowed view survives a reload and a share.
             onSelect={(v) => setParam('purpose', v === DEFAULT_PURPOSE ? undefined : v)}
@@ -323,8 +335,8 @@ export function TechCardList() {
               onSelect={(v) => setParam('stage', v)}
             />
           ) : (
-            <Chip selected onRemove={() => setParam('stage', undefined)}>
-              {stageLabel(stage)}
+            <Chip selected title={stageLabel(stage)} onRemove={() => setParam('stage', undefined)}>
+              {compactStageLabel(stage)}
             </Chip>
           )}
           {!season ? (
@@ -337,7 +349,11 @@ export function TechCardList() {
               />
             )
           ) : (
-            <Chip selected onRemove={() => setParam('season', undefined)}>
+            <Chip
+              selected
+              className='min-w-25! md:min-w-28!'
+              onRemove={() => setParam('season', undefined)}
+            >
               {seasonLabel(season)}
             </Chip>
           )}
@@ -349,10 +365,15 @@ export function TechCardList() {
                 options={collectionOptions}
                 onSelect={(v) => setParam('collection', v)}
                 footer={
-                  hasNextPage ? (
+                  isError ? (
+                    <LoadError
+                      subject='collections'
+                      retry={isFetchNextPageError ? fetchNextPage : refetch}
+                    />
+                  ) : hasNextPage ? (
                     <>
                       <Text size='micro' variant='label'>
-                        {`names come from the ${techCards.length} of ${total} rows loaded — a collection that appears only further down the list is not offered yet`}
+                        {`${techCards.length} of ${total} cards loaded`}
                       </Text>
                       <Button
                         size='sm'
@@ -367,20 +388,25 @@ export function TechCardList() {
                         <Text size='control' component='span' className='uppercase'>
                           {completingPool
                             ? 'loading…'
-                            : `load the remaining ${Math.max(total - techCards.length, 0)}`}
+                            : `load remaining ${Math.max(total - techCards.length, 0)}`}
                         </Text>
                       </Button>
                     </>
                   ) : (
                     <Text size='micro' variant='label'>
-                      {`all ${total} matching rows are loaded — these are every collection named in them`}
+                      {isLoading ? 'loading…' : `all ${techCards.length} loaded`}
                     </Text>
                   )
                 }
               />
             )
           ) : (
-            <Chip selected onRemove={() => setParam('collection', undefined)}>
+            <Chip
+              selected
+              className='max-w-48! normal-case max-md:max-w-[calc(50%_-_0.125rem)]!'
+              title={collection}
+              onRemove={() => setParam('collection', undefined)}
+            >
               {collectionLabel(collection)}
             </Chip>
           )}
@@ -394,42 +420,29 @@ export function TechCardList() {
               />
             )
           ) : (
-            <Chip selected onRemove={() => setParam('category', undefined)}>
+            <Chip
+              selected
+              className='max-w-48! normal-case max-md:max-w-[calc(50%_-_0.125rem)]!'
+              title={categoryLabel}
+              onRemove={() => setParam('category', undefined)}
+            >
               {categoryLabel || `#${categoryId}`}
             </Chip>
           )}
         </ChipRow>
-        <ToolbarSpacer />
-        <Text size='micro' variant='label' className='tabular-nums'>
+        <Text size='micro' variant='label' className='ml-auto whitespace-nowrap tabular-nums'>
           {techCards.length} of {total}
         </Text>
       </Toolbar>
 
       {isLoading ? (
         <Tiles min={140} loading />
-      ) : isError ? (
-        <div className='flex justify-center py-20'>
-          <Text variant='label' className='uppercase'>
-            failed to load tech cards — refresh to retry
-          </Text>
-        </div>
       ) : techCards.length === 0 ? (
-        <div className='flex justify-center py-20'>
-          {/* The purpose chip is ALWAYS set to something, so `narrowed` is true in the default view
-              too — and "nothing matches these filters" alone would read as a mystery on a genuinely
-              empty database. Naming the chip makes one sentence true in both cases: the list is
-              empty AND here is the filter that is deciding what counts. */}
-          <Text variant='label' className='uppercase'>
-            {narrowed
-              ? `nothing matches these filters — purpose is «${purpose}»${
-                  // Коллекция названа В КАВЫЧКАХ и целиком: краевой пробел в имени HTML при
-                  // отрисовке схлопнул бы, и « SS25» стало бы неотличимо от «SS25» — ровно та
-                  // пара, на которой пустой лист и выглядит необъяснимым.
-                  collection ? `, collection is «${collection}»` : ''
-                }`
-              : 'no tech cards'}
-          </Text>
-        </div>
+        !isError && (
+          <div className='flex justify-center py-gutter'>
+            <Text variant='label'>{narrowed ? 'no matching cards' : 'no tech cards'}</Text>
+          </div>
+        )
       ) : (
         // 6.1 — thumbnail cards. A style with no sketch still gets a tile; the striped
         // placeholder is the point.
@@ -446,9 +459,10 @@ export function TechCardList() {
                     {canEdit ? (
                       <Close
                         aria-label='delete tech card'
-                        className='bg-bgColor'
-                        onClick={(e: React.MouseEvent) => {
+                        className='bg-bgColor bg-clip-content'
+                        onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
                           e.stopPropagation();
+                          deleteTrigger.current = e.currentTarget;
                           setPendingDelete({
                             id,
                             label: tc.styleNumber || tc.name || '',
@@ -464,35 +478,45 @@ export function TechCardList() {
         </Tiles>
       )}
 
-      {hasNextPage && (
-        <div ref={ref} className='flex justify-center py-4'>
-          {isFetchingNextPage && <Loader />}
-        </div>
-      )}
+      <PageEnd query={query} subject='tech cards' paused={completingPool} />
 
       {/* 6.5 — show exactly what dies, then make the hand type the style number. Slow on purpose. */}
       {pendingDelete && (
         <ConfirmationModal
           open
           width='sm'
-          onOpenChange={(open) => !open && setPendingDelete(null)}
+          onOpenChange={(open) => {
+            if (!open && !deleteTechCard.isPending) setPendingDelete(null);
+          }}
+          onCloseAutoFocus={(event) => {
+            if (!deleteTrigger.current?.isConnected) return;
+            event.preventDefault();
+            deleteTrigger.current.focus();
+          }}
+          closeOnConfirm={false}
+          confirmLoading={deleteTechCard.isPending}
           onConfirm={confirmDelete}
-          title={pendingDelete.label ? `delete ${pendingDelete.label}?` : 'delete tech card'}
+          title='delete tech card?'
           confirmLabel='delete'
           cancelLabel='cancel'
           typeToConfirm={pendingDelete.label || undefined}
         >
+          {pendingDelete.label && (
+            <div className='mb-stack font-bold'>
+              <CardValue label='card' value={pendingDelete.label} />
+            </div>
+          )}
           {pendingCard.isLoading ? (
             <Text size='micro' variant='label' className='uppercase'>
-              loading what this deletes…
+              checking links…
             </Text>
           ) : pendingCard.isError ? (
-            <Text size='micro' variant='label' className='uppercase'>
-              could not read the card contents — everything under it still cascades
+            <Text size='micro' variant='label'>
+              Counts unavailable. Linked records will be deleted.
             </Text>
           ) : (
             <>
-              <Row label='BOM articles' value={cascade?.bomItems?.length ?? 0} />
+              <Row label='BOM items' value={cascade?.bomItems?.length ?? 0} />
               <Row label='colourways & recipes' value={pendingCard.data?.colorways?.length ?? 0} />
               <Row
                 label='sign-offs · issues'
@@ -500,8 +524,8 @@ export function TechCardList() {
               />
             </>
           )}
-          <Text size='micro' variant='label' className='mt-2 uppercase'>
-            all of it cascades and this cannot be undone
+          <Text size='micro' variant='label' className='mt-stack'>
+            This cannot be undone.
           </Text>
         </ConfirmationModal>
       )}
@@ -590,34 +614,97 @@ function PickerChip({
       title={title}
       triggerProps={{
         'aria-label': `filter by ${title}`,
-        className: '[@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11',
+        className:
+          'ui-menu-row [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11',
       }}
       openElement={
-        <Chip className='[@media(pointer:coarse)]:min-h-11' selected={selected} dashed={!selected}>
+        <Chip
+          className='ui-menu-row w-full justify-center [@media(pointer:coarse)]:min-h-11'
+          selected={selected}
+          dashed={!selected}
+        >
           {label}
         </Chip>
       }
     >
       <div className='flex flex-col'>
-        {options.map((o) => (
-          <Button
-            variant='surface'
-            key={o.value}
-            onClick={() => {
-              onSelect(o.value);
+        {options.map((option) => (
+          <PickerRow
+            key={option.value}
+            option={option}
+            userValue={title === 'category' || title === 'collection'}
+            onPick={() => {
+              onSelect(option.value);
               setOpen(false);
             }}
-            className={`w-full border-b border-hairline py-1 text-left [overflow-wrap:anywhere] [@media(pointer:coarse)]:min-h-11 last:border-b-0 ${
-              OPTION_INDENT[o.depth ?? 0] ?? ''
-            }`}
-          >
-            <Text size='control' component='span' className='uppercase'>
-              {o.label}
-            </Text>
-          </Button>
+          />
         ))}
         {footer && <div className='mt-1.5 border-t border-hairline pt-1.5'>{footer}</div>}
       </div>
     </GenericPopover>
+  );
+}
+
+// A long catalogue name is still one choice. Reading it must not apply the filter.
+function PickerRow({
+  option,
+  userValue,
+  onPick,
+}: {
+  option: PickerOption;
+  userValue: boolean;
+  onPick: () => void;
+}) {
+  const row = useRef<HTMLDivElement>(null);
+  const [clipped, setClipped] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  useLayoutEffect(() => {
+    const el = row.current;
+    const label = el?.querySelector('span');
+    if (!userValue || !el || !label || expanded) return;
+    const measure = () => setClipped(label.scrollWidth > el.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [expanded, option.label, userValue]);
+  return (
+    <div
+      className={`[&:not(:last-child)_button]:border-b ${OPTION_INDENT[option.depth ?? 0] ?? ''}`}
+    >
+      <div ref={row} className='flex items-start'>
+        <Button
+          variant='surface'
+          title={option.label}
+          className='ui-menu-row min-w-0 flex-1 border-hairline py-1 text-left'
+          onClick={onPick}
+        >
+          <Text
+            size='control'
+            component='span'
+            className={
+              userValue
+                ? expanded
+                  ? 'block whitespace-pre-wrap normal-case [overflow-wrap:anywhere]'
+                  : 'block truncate whitespace-pre normal-case'
+                : 'block uppercase'
+            }
+          >
+            {option.label}
+          </Text>
+        </Button>
+        {clipped && (
+          <Button
+            variant='surface'
+            className='ui-menu-row flex min-w-11 items-center justify-center border-hairline'
+            aria-expanded={expanded}
+            aria-label={expanded ? 'collapse name' : 'show full name'}
+            onClick={() => setExpanded(!expanded)}
+          >
+            <FoldCaret open={expanded} className='ml-0' />
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }

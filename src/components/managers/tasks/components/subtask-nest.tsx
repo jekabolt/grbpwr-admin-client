@@ -1,6 +1,7 @@
 import { cn } from 'lib/utility';
 import { createContext, useContext, useMemo } from 'react';
-import { Button, Text } from 'ui';
+import { LoadError } from 'components/shared/load-error';
+import { Button, Loader, Text } from 'ui';
 import type { Task } from '../api/types';
 import { useTask, useTasks } from '../hooks/useTasks';
 import { STATUS_LABEL } from '../utils/meta';
@@ -78,7 +79,7 @@ export function SubtaskCounter({
           e.stopPropagation();
           onToggle();
         }}
-        className='flex ui-hit items-center gap-1.5 text-left'
+        className='ui-menu-row flex ui-hit items-center gap-1.5 text-left'
       >
         <Text size='micro' component='span' className='tabular-nums'>
           {done}/{total}
@@ -102,7 +103,7 @@ const EMPTY: Task[] = [];
 /** The open list inside the parent card: ticker, title, the subtask's own status. */
 export function SubtaskList({ task, onOpen }: { task: Task; onOpen: (task: Task) => void }) {
   const filter = useMemo(() => ({ parentTaskId: task.id }), [task.id]);
-  const { data, isLoading } = useTasks(filter);
+  const { data, isLoading, isError, refetch } = useTasks(filter);
   const children = data?.tasks ?? EMPTY;
   return (
     <div
@@ -111,11 +112,8 @@ export function SubtaskList({ task, onOpen }: { task: Task; onOpen: (task: Task)
       onTouchStart={stop}
       onKeyDown={stop}
     >
-      {isLoading && (
-        <Text size='micro' variant='label' component='span' className='px-2.5 py-2'>
-          …
-        </Text>
-      )}
+      {isLoading && <Loader label='loading subtasks' />}
+      {isError && <LoadError subject='subtasks' retry={refetch} />}
       {children.map((c) => {
         const done = c.status === 'TASK_STATUS_DONE';
         const here = c.status === task.status;
@@ -127,7 +125,7 @@ export function SubtaskList({ task, onOpen }: { task: Task; onOpen: (task: Task)
               e.stopPropagation();
               onOpen(c);
             }}
-            className='flex min-h-11 w-full items-center gap-2 border-b border-hairline px-2.5 text-left last:border-b-0 hover:bg-bgColor sm:[@media(pointer:fine)]:min-h-8'
+            className='ui-menu-row flex min-h-11 w-full items-center gap-2 border-b border-hairline px-2.5 text-left last:border-b-0 hover:bg-bgColor sm:[@media(pointer:fine)]:min-h-8'
           >
             {c.ticker && (
               <Text

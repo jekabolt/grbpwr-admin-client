@@ -13,7 +13,7 @@ import {
   GroupLabel,
   Input,
   Pill,
-  SectionHeader,
+  Section,
   Text,
   InputField,
   SelectField,
@@ -211,11 +211,11 @@ function SignoffSectionCard({
   return (
     <div
       className={cn(
-        'flex flex-col gap-1.5 border p-2',
+        'flex min-w-0 flex-col gap-2 border p-2 [overflow-wrap:anywhere]',
         changed ? 'border-error' : 'border-borderColor',
       )}
     >
-      <div className='flex flex-wrap items-center gap-1.5'>
+      <div className='flex flex-wrap items-center gap-2'>
         <Button
           variant='underline'
           size='xs'
@@ -262,7 +262,7 @@ function SignoffSectionCard({
               would otherwise be inexplicable is the section turning red for it. */}
           {legacyKeys && state === APPROVED && (
             <Text size='micro' variant='label'>
-              ! next save re-keys old rows and marks this approval changed
+              ! next save will mark this approval as changed
             </Text>
           )}
 
@@ -273,13 +273,14 @@ function SignoffSectionCard({
           )}
 
           {rejecting && (
-            <div className='flex items-center gap-1.5'>
+            <div className='flex items-center gap-2'>
               <Input
                 name={`signoff-reason-${section}`}
                 value={reason}
                 autoFocus
                 autoComplete='off'
                 placeholder='reason'
+                aria-label={`reason for rejecting ${label}`}
                 className='min-w-0 flex-1'
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setReason(e.target.value)}
                 onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -296,7 +297,7 @@ function SignoffSectionCard({
                 disabled={!reason.trim() || !me}
                 onClick={reject}
               >
-                reject section
+                confirm
               </Button>
             </div>
           )}
@@ -328,7 +329,7 @@ function SignoffSectionCard({
                     disabled={state === PENDING}
                     onClick={resetPending}
                   >
-                    reset to pending
+                    reset
                   </Button>
                   <Button
                     type='button'
@@ -487,10 +488,8 @@ export function SignoffsField() {
     .join(' · ');
 
   return (
-    <div className='flex flex-col border border-borderColor bg-bgColor p-3'>
-      <SectionHeader title='sign-off' question={summary} />
-
-      <div className='grid grid-cols-1 gap-1.5 sm:grid-cols-2'>
+    <Section title='sign-off' question={summary}>
+      <div className='grid grid-cols-1 gap-2 sm:grid-cols-2'>
         {techCardSignoffSectionOptions.map((opt) => (
           <SignoffSectionCard
             key={opt.value}
@@ -514,11 +513,11 @@ export function SignoffsField() {
       {extraIndices.length > 0 && (
         <>
           <GroupLabel>other entries</GroupLabel>
-          <div className='flex flex-col gap-1.5'>
+          <div className='flex flex-col gap-2'>
             {extraIndices.map((index) => (
               <div
                 key={index}
-                className='grid grid-cols-1 items-end gap-1.5 border border-borderColor p-2 lg:grid-cols-5'
+                className='grid grid-cols-1 items-end gap-2 border border-borderColor p-2 lg:grid-cols-5'
               >
                 <SelectField
                   name={`signoffs.${index}.section`}
@@ -532,17 +531,17 @@ export function SignoffsField() {
                 />
                 <InputField name={`signoffs.${index}.signedBy`} label='signed by' />
                 <InputField name={`signoffs.${index}.signedAt`} type='date' label='signed at' />
-                <div className='flex items-end gap-1.5'>
-                  <div className='flex-1'>
+                <div className='flex min-w-0 items-end gap-2'>
+                  <div className='min-w-0 flex-1'>
                     <InputField name={`signoffs.${index}.note`} label='note' />
                   </div>
-                  <Close size='sm' aria-label='remove sign-off' onClick={() => remove(index)} />
+                  <Close aria-label='remove sign-off' onClick={() => remove(index)} />
                 </div>
               </div>
             ))}
           </div>
         </>
       )}
-    </div>
+    </Section>
   );
 }

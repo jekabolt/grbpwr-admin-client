@@ -96,7 +96,7 @@ export function TechCardField() {
           label={
             <div className='min-w-0'>
               <Text>{label(selected)}</Text>
-              <Text variant='inactive' size='small'>
+              <Text variant='label' size='small'>
                 #{selected.id}
                 {selected.stage ? ` · ${stageLabel(selected.stage)}` : ''}
               </Text>
@@ -105,7 +105,7 @@ export function TechCardField() {
           value={<Close size='sm' aria-label='clear tech card' onClick={clear} />}
         />
       ) : (
-        <Text variant='inactive' size='small'>
+        <Text variant='label' size='small'>
           no tech card linked
         </Text>
       )}
@@ -124,11 +124,11 @@ export function TechCardField() {
         {open && (
           <div className='absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-auto border border-borderColor bg-bgColor'>
             {isLoading ? (
-              <Text variant='inactive' size='small' className='block p-2'>
+              <Text variant='label' size='small' className='block p-2'>
                 searching…
               </Text>
             ) : results.length === 0 ? (
-              <Text variant='inactive' size='small' className='block p-2'>
+              <Text variant='label' size='small' className='block p-2'>
                 no tech cards
               </Text>
             ) : (
@@ -143,7 +143,7 @@ export function TechCardField() {
                   )}
                 >
                   <Text size='small'>{label(tc)}</Text>
-                  <Text variant='inactive' size='small'>
+                  <Text variant='label' size='small'>
                     #{tc.id}
                     {tc.brand ? ` · ${tc.brand}` : ''}
                     {tc.stage ? ` · ${stageLabel(tc.stage)}` : ''}

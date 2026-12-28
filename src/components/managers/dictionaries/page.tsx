@@ -10,6 +10,7 @@ import { notify } from 'lib/stores/store';
 import { cn } from 'lib/utility';
 import { FC, useMemo, useState } from 'react';
 import {
+  Toolbar,
   Button,
   CalloutBox,
   CheckboxCommon,
@@ -323,8 +324,8 @@ export const Dictionaries: FC = () => {
   }, [countries, countryQuery]);
 
   return (
-    <div className='flex flex-col gap-gutter px-stack pt-stack pb-24'>
-      <div className='flex flex-wrap items-center justify-between gap-2 border-b border-borderColor pb-stack'>
+    <div className='flex flex-col gap-gutter pb-24'>
+      <Toolbar layout='page'>
         <Text variant='uppercase' size='large'>
           dictionaries
         </Text>
@@ -335,16 +336,16 @@ export const Dictionaries: FC = () => {
             </Text>
           </span>
         )}
-      </div>
+      </Toolbar>
 
-      <div className='flex flex-wrap gap-2'>
+      <div className='flex flex-wrap gap-1 max-md:[&>button]:flex-auto'>
         {TABS.map((t) => (
           <Button
             key={t.key}
             type='button'
-            size='lg'
+            size='sm'
             variant={tab === t.key ? 'main' : 'secondary'}
-            className='uppercase'
+            className='ui-menu-row uppercase'
             onClick={() => setTab(t.key)}
           >
             {t.label}

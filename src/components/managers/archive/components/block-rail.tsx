@@ -298,7 +298,9 @@ export const BlockRail: FC<BlockRailProps> = ({
         </Placeholder>
       )}
 
-      <AddDoor onClick={onAddClick}>block</AddDoor>
+      <AddDoor className='min-h-14 py-4' onClick={onAddClick}>
+        block
+      </AddDoor>
     </Section>
   );
 };

@@ -53,14 +53,14 @@ export function Waitlist() {
 
   return (
     <SectionStack>
-      <div className='flex flex-wrap items-center justify-between gap-3'>
+      <Toolbar layout='page'>
         <div className='flex items-baseline gap-2'>
-          <Text variant='uppercase' size='large' component='h1' className='font-bold'>
+          <Text variant='uppercase' size='large' component='h1'>
             waitlist
           </Text>
           {total > 0 ? <Pill tone='mut'>{total.toLocaleString('en-US')} total</Pill> : null}
         </div>
-      </div>
+      </Toolbar>
 
       <Toolbar>
         <Input

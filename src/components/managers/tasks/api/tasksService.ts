@@ -196,7 +196,7 @@ function mapMedia(m: common_MediaFull): TaskMedia {
   return {
     id: m.id ?? 0,
     thumbnail: m.media?.thumbnail?.mediaUrl,
-    fullSize: m.media?.fullSize?.mediaUrl,
+    fullSize: m.media?.fullSize?.mediaUrl || m.media?.compressed?.mediaUrl,
     pixelPreview: m.media?.pixelPreview,
     blurhash: m.media?.blurhash,
   };

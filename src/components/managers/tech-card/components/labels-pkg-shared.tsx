@@ -227,6 +227,7 @@ export function StockPickerModal({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={open}
       onOpenChange={onOpenChange}
       onConfirm={() => undefined}
@@ -419,6 +420,7 @@ export function AuxCardPickerModal({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={open}
       onOpenChange={onOpenChange}
       onConfirm={confirm}
@@ -571,6 +573,7 @@ export function AuxCardMultiPickerModal({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={open}
       onOpenChange={onOpenChange}
       onConfirm={confirm}

@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Button, Close, GenericPopover, Text, Toolbar, ToolbarSpacer } from 'ui';
+import { Button, Close, GenericPopover, Glyph, Text, Toolbar, ToolbarSpacer } from 'ui';
 import { ItemMenu, type ItemMenuActions } from './folders';
 
 const PHONE_ACTION = 'w-full px-1 py-1 text-left';
-/** Phone bar: a thumb-sized 44px target on every control. */
-const PHONE_BAR_BUTTON = 'min-h-11 flex-auto whitespace-nowrap px-3';
+/** Keep secondary commands compact above the safe area. */
+const PHONE_BAR_BUTTON = 'ui-menu-row min-h-11 flex-auto whitespace-nowrap px-1.5';
 
 type PublishAction = {
   label: string;
@@ -64,9 +64,14 @@ export function SelectionBar({
       action();
     };
     return (
-      <div className='fixed inset-x-0 bottom-0 z-10 flex items-center gap-2 overflow-x-auto border-t border-borderColor bg-bgColor p-2.5'>
-        <Close aria-label='clear selection' disabled={busy} onClick={onClose} />
-        <Text size='control' component='span' className='shrink-0 pr-4 tabular-nums'>
+      <div className='fixed inset-x-0 bottom-0 z-10 flex items-center gap-1 overflow-x-auto border-t border-borderColor bg-bgColor px-2 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]'>
+        <Close
+          className='[@media(pointer:coarse)]:h-[var(--menu-row,2.75rem)] [@media(pointer:coarse)]:py-1'
+          aria-label='clear selection'
+          disabled={busy}
+          onClick={onClose}
+        />
+        <Text size='control' component='span' className='shrink-0 px-1 tabular-nums'>
           {count}
         </Text>
         <Button
@@ -96,14 +101,10 @@ export function SelectionBar({
             <Button
               variant='secondary'
               size='sm'
-              className='min-h-11 min-w-11 justify-center px-0'
+              className='ui-menu-row flex w-11 shrink-0 items-center justify-center p-0'
               aria-label='more actions'
             >
-              <span aria-hidden className='flex items-center gap-0.75'>
-                <span className='size-0.75 bg-current' />
-                <span className='size-0.75 bg-current' />
-                <span className='size-0.75 bg-current' />
-              </span>
+              <Glyph name='more' aria-hidden width={16} height={16} />
             </Button>
           }
         >
@@ -156,7 +157,7 @@ export function SelectionBar({
 
   return (
     <Toolbar>
-      <Close size='sm' aria-label='clear selection' disabled={busy} onClick={onClose} />
+      <Close aria-label='clear selection' disabled={busy} onClick={onClose} />
       <Text size='micro' component='span' className='uppercase tracking-label'>
         {count} selected
       </Text>

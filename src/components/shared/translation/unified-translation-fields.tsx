@@ -238,7 +238,7 @@ export function UnifiedTranslationFields({ fieldPrefix, fields, editMode = true 
   };
 
   return (
-    <div className='space-y-3 border border-borderColor p-3'>
+    <div className='min-w-0 space-y-2 border border-borderColor p-2 md:space-y-3 md:p-3'>
       <div className='flex flex-wrap items-center justify-between gap-2'>
         <div className='flex items-center gap-2'>
           <Text variant='uppercase'>translations</Text>
@@ -247,7 +247,7 @@ export function UnifiedTranslationFields({ fieldPrefix, fields, editMode = true 
           </Text>
         </div>
         {editMode && (
-          <div className='flex flex-wrap items-center gap-2'>
+          <div className='grid w-full grid-cols-2 gap-1 md:flex md:w-auto md:flex-wrap max-md:[&>button]:min-w-0 max-md:[&>button]:px-1 max-md:[&>button]:text-micro'>
             <Button
               type='button'
               variant='secondary'
@@ -330,18 +330,25 @@ export function UnifiedTranslationFields({ fieldPrefix, fields, editMode = true 
 
           return (
             <div key={field.name} className='space-y-1'>
-              <Input
-                value={fieldValue}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                  handleFieldChange(field.name, e.target.value)
-                }
-                placeholder={field.placeholder || name}
-                aria-label={name}
-                title={name}
-                aria-invalid={Boolean(errorMessage || over)}
-                readOnly={!editMode}
-              />
-              {count}
+              <div className='relative'>
+                <Input
+                  className={count ? 'pr-16' : undefined}
+                  value={fieldValue}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                    handleFieldChange(field.name, e.target.value)
+                  }
+                  placeholder={field.placeholder || name}
+                  aria-label={name}
+                  title={name}
+                  aria-invalid={Boolean(errorMessage || over)}
+                  readOnly={!editMode}
+                />
+                {count && (
+                  <div className='pointer-events-none absolute inset-y-0 right-2 flex items-center select-none tabular-nums'>
+                    {count}
+                  </div>
+                )}
+              </div>
               {errorMessage && <Text variant='error'>{errorMessage}</Text>}
             </div>
           );

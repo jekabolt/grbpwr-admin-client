@@ -12,6 +12,8 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
   const revision = useRef(board.revision ?? 0);
   const past = useRef<BoardObject[][]>([]);
   const future = useRef<BoardObject[][]>([]);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
   const [objects, preview] = useState(current.current);
 
   const confirmed = useRef(board.objects);
@@ -44,6 +46,8 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
         generation.current++;
         past.current = [];
         future.current = [];
+        setCanUndo(false);
+        setCanRedo(false);
         lastGroup.current = undefined;
         current.current = confirmed.current;
         preview(confirmed.current);
@@ -61,6 +65,8 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
     if (!group || group !== lastGroup.current) past.current = [...past.current.slice(-99), before];
     lastGroup.current = group;
     future.current = [];
+    setCanUndo(true);
+    setCanRedo(false);
     return true;
   }
   function undo(redo: boolean) {
@@ -72,7 +78,9 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
     if (next && save(next)) {
       from.pop();
       to.push(before);
+      setCanUndo(past.current.length > 0);
+      setCanRedo(future.current.length > 0);
     }
   }
-  return { current, objects, preview, commit, undo };
+  return { current, objects, preview, commit, undo, canUndo, canRedo };
 }

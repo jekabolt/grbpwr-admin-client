@@ -716,8 +716,7 @@ export function TechCardGallery({
             link pieces to callouts ({unlinked.length})
           </Button>
           <Text size='nano' variant='label' component='span'>
-            without the link a piece doesn't know its callout: the pin isn't drawn on “cut pieces”
-            and isn't printed in the tech pack
+            Link pieces to show pins in cut views and printed tech packs.
           </Text>
         </div>
       )}
@@ -727,10 +726,7 @@ export function TechCardGallery({
           callouts without an image · {strays.length}
         </Text>
         <Text size='nano' variant='label'>
-          they don't stand on any image — the shot was removed, or the callout came from an older
-          card. you can put it back on the sheet KEEPING ITS NUMBER: a piece, an operation and a
-          defect all reference that number, and “delete it and place it again” would tear those
-          references. the marker lands in the middle — drag it from there to where it belongs.
+          Reattach to keep callout numbers and links. Drag each pin from the centre into place.
         </Text>
         {strays.map(({ c, i }) => (
           <div key={i} className='flex items-baseline gap-1.5'>
@@ -877,18 +873,14 @@ export function SketchTab({
   if (view === 'moodboard') {
     return (
       <section className='flex flex-col gap-stack border border-borderColor bg-bgColor p-block'>
-        <SectionHeader
-          className='mb-0'
-          title='moodboard'
-          question='— mood, reference and swatch images; pin a note on any of them'
-        />
+        <SectionHeader className='mb-0' title='moodboard' />
         <TechCardGallery
           listName='moodboardMedia'
           mediaById={mediaById}
           onPickedMedia={onPicked}
           frozen={frozen}
-          emptyLabel='no moodboard images yet. add references to pin notes on them'
-          addLabel='add moodboard image'
+          emptyLabel='add a reference to pin notes'
+          addLabel='+ image'
           purpose='moodboard reference'
           cardPieces={pieces}
           shapeOf={shapeOf}
@@ -901,11 +893,7 @@ export function SketchTab({
 
   return (
     <section className='flex flex-col gap-stack border border-borderColor bg-bgColor p-block'>
-      <SectionHeader
-        className='mb-0'
-        title='technical sketch'
-        question='— front / back / detail views, each carrying the numbered callouts the construction tab points at'
-      />
+      <SectionHeader className='mb-0' title='technical sketch' />
       <TechCardGallery
         listName='technicalMedia'
         mediaById={mediaById}

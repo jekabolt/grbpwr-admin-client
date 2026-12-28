@@ -36,7 +36,7 @@ the `Board` primitive in `ui`. Everything in this feature is `whiteboard`:
 - Canvas: pan (Space or H plus drag, wheel), zoom under the cursor (⌘ plus wheel, Shift+1 fit, Shift+2 selection).
 - Editing: box select, move, resize, ⌘Z, ⌘D, Alt-drag duplicate, z-order (`]`, `[`, ⌘] and ⌘[), align, lock.
 - Sticky: 240×240, height grows with the text, fixed palette, author line, `S`, ⌘Enter for the next one.
-- Shape with text: the 14 basic shapes.
+- Shape with text: six basic shapes. Older boards retain their original shapes.
 - Text.
 - Connector: elbow, straight or curved; 5 end caps; a label; bound to object sides.
 - Section.
@@ -138,7 +138,7 @@ build the frontend against the adapter; they do not guess the backend's internal
 
 ### FigJam shortcuts and outstanding dependencies
 
-Option-drag on Mac and Alt-drag on Windows duplicate the objects in the selection. A copied section has its own children. Links between copied objects keep pointing into the copy. The Shortcuts panel lists selection, grouping, stacking, locking, quick create, drawing and tool-specific keyboard commands.
+Option-drag on Mac and Alt-drag on Windows duplicate the objects in the selection. A copied section has its own children. Links between copied objects keep pointing into the copy. Control/Command + Enter creates an adjacent sticky or a connected shape to the right of the selection.
 
 Step 02 now includes the local keyboard workflows originally sequenced under 03, 06 and 08. The later steps still own shared storage, multiplayer behavior and workspace resources. The current board stores objects on this browser and reuses the assembly canvas geometry and annotation path simplifier.
 

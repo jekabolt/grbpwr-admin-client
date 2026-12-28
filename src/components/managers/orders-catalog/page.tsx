@@ -1,10 +1,12 @@
+import { LoadError } from 'components/shared/load-error';
+import { usePageSentinel } from 'hooks/usePageSentinel';
 import { common_OrderStatusEnum } from 'api/proto-http/admin';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { statusOptions } from 'constants/filter';
 import { ROUTES, SECTION } from 'constants/routes';
 import { cn } from 'lib/utility';
 import { useDictionary } from 'lib/providers/dictionary-provider';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Button,
@@ -96,12 +98,22 @@ export function OrdersCatalog() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteOrders(
+  const query = useInfiniteOrders(
     50,
     orderFactor,
     status || undefined,
     debouncedSearch || undefined,
   );
+  const {
+    data,
+    isLoading,
+    isError,
+    isFetchNextPageError,
+    refetch,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = query;
   const orders = useMemo(() => data?.pages.flatMap((page) => page.orders) ?? [], [data]);
 
   // Counts strip is whole-table via GetOrdersOverview; deriveOrderCounts (loaded pages) is the
@@ -119,24 +131,7 @@ export function OrdersCatalog() {
   const total = data?.pages?.[0]?.total;
   const busy = isLoading || isFetchingNextPage;
 
-  // Infinite scroll (ordPaging v2): a sentinel below the list pulls the next page into
-  // view before the operator reaches the bottom. The manual button underneath stays as
-  // the keyboard/no-observer fallback.
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = sentinelRef.current;
-    if (!el || !hasNextPage) return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting && hasNextPage && !isFetchingNextPage) {
-          fetchNextPage();
-        }
-      },
-      { rootMargin: '400px' },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  const sentinelRef = usePageSentinel(query, data?.pages.length ?? 0, null, '400px');
 
   const toggleSort = () =>
     setOrderFactor((prev) =>
@@ -164,9 +159,9 @@ export function OrdersCatalog() {
   return (
     <div className='flex flex-col gap-gutter pb-16'>
       {/* header — identity + the whole-table order count, then the escape hatches */}
-      <div className='flex flex-wrap items-center justify-between gap-3'>
+      <Toolbar layout='page'>
         <div className='flex items-baseline gap-2'>
-          <Text variant='uppercase' size='large' component='h1' className='font-bold'>
+          <Text variant='uppercase' size='large' component='h1'>
             orders
           </Text>
           {total !== undefined ? (
@@ -175,7 +170,7 @@ export function OrdersCatalog() {
             orders.length > 0 && <Pill tone='mut'>{orders.length} loaded</Pill>
           )}
         </div>
-        <div className='flex flex-wrap items-center gap-2'>
+        <div className='flex flex-wrap items-center gap-1 max-sm:w-full max-sm:[&>*]:flex-auto'>
           <Button
             variant='secondary'
             size='sm'
@@ -190,7 +185,7 @@ export function OrdersCatalog() {
             </Button>
           )}
         </div>
-      </div>
+      </Toolbar>
 
       {/* counts strip (ordHead v2) — queue KPIs that double as one-click filters */}
       <StatGrid min={140}>
@@ -207,7 +202,7 @@ export function OrdersCatalog() {
       </StatGrid>
 
       {/* filter toolbar (ordFilters v3) — one smart box + a sort toggle */}
-      <Toolbar>
+      <Toolbar className='max-sm:[&>*]:w-full max-sm:[&>:nth-child(2)]:hidden'>
         <Input
           name='search'
           type='text'
@@ -216,13 +211,13 @@ export function OrdersCatalog() {
           aria-label='search order #, email or reference'
           value={search}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
-          className='w-72 max-w-full [@media(pointer:coarse)]:min-h-11'
+          className='w-72 max-w-full max-sm:w-full'
         />
         <ToolbarSpacer />
         <Button
           variant='secondary'
           size='sm'
-          className='uppercase [@media(pointer:coarse)]:min-h-11'
+          className='ui-menu-row uppercase max-sm:w-full'
           onClick={toggleSort}
         >
           {orderFactor === 'ORDER_FACTOR_DESC' ? 'newest first ↓' : 'oldest first ↑'}
@@ -230,7 +225,7 @@ export function OrdersCatalog() {
       </Toolbar>
 
       {/* status facets (ordFilters v3) — the full status set, chip toggles */}
-      <ChipRow className='[@media(pointer:coarse)]:[&>button]:min-h-11'>
+      <ChipRow className='max-md:[&>*]:flex-auto max-md:[&>*]:justify-center'>
         {statusOptions.map((opt) => (
           <Chip
             key={opt.value}
@@ -243,26 +238,33 @@ export function OrdersCatalog() {
         ))}
       </ChipRow>
 
-      <OrdersList
-        orders={orders}
-        isLoading={isLoading}
-        activeFilters={activeFilters}
-        onClearFilters={clearFilters}
-      />
-
-      {/* infinite-scroll sentinel + manual fallback */}
-      {hasNextPage && (
-        <div ref={sentinelRef} className='flex justify-center'>
-          <Button
-            variant='secondary'
-            size='sm'
-            onClick={() => fetchNextPage()}
-            disabled={isFetchingNextPage}
-            loading={isFetchingNextPage}
-          >
-            load more
-          </Button>
-        </div>
+      {(!isError || orders.length > 0) && (
+        <OrdersList
+          orders={orders}
+          isLoading={isLoading}
+          activeFilters={activeFilters}
+          onClearFilters={clearFilters}
+        />
+      )}
+      {isError ? (
+        <LoadError
+          subject={isFetchNextPageError ? 'more orders' : 'orders'}
+          retry={isFetchNextPageError ? fetchNextPage : refetch}
+        />
+      ) : (
+        hasNextPage && (
+          <div ref={sentinelRef} className='flex justify-center'>
+            <Button
+              variant='secondary'
+              size='sm'
+              onClick={() => fetchNextPage()}
+              disabled={isFetchingNextPage}
+              loading={isFetchingNextPage}
+            >
+              load more
+            </Button>
+          </div>
+        )
       )}
 
       <ConfirmationModal

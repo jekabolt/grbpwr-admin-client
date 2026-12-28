@@ -538,7 +538,7 @@ export function useBringOwnModel(techCardId: number): BringOwnModel {
         </>
       ) : (
         <Text size='nano' variant='label' component='span' className='min-w-0 normal-case'>
-          <b>free</b> · nothing is charged
+          <b>free upload</b>
         </Text>
       )}
     </div>

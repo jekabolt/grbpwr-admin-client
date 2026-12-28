@@ -178,7 +178,7 @@ export function AuxReceive({
   );
 }
 
-type Row = {
+type ReceiptRow = {
   lineKey: string;
   productId: number;
   sizeId: number;
@@ -230,7 +230,7 @@ export function ReceiveModal({
   const { canWriteCosting } = usePermissions();
   const receive = usePostRunReceipt();
 
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<ReceiptRow[]>([]);
   // Setting cost_price is a costing write — off (and disabled) without costing:write.
   const [updateCostPrice, setUpdateCostPrice] = useState(false);
   // Phase 5: checked = this receipt DECLARES THE RUN COMPLETE (the Phase 4 semantics, and the
@@ -250,7 +250,7 @@ export function ReceiveModal({
 
   // Group rows by product (colour-model) for display, keeping each row's flat index for handlers.
   const groups = useMemo(() => {
-    const out: { productId: number; items: { r: Row; i: number }[] }[] = [];
+    const out: { productId: number; items: { r: ReceiptRow; i: number }[] }[] = [];
     rows.forEach((r, i) => {
       const g = out.find((x) => x.productId === r.productId);
       if (g) g.items.push({ r, i });
@@ -319,7 +319,7 @@ export function ReceiveModal({
     // order, retired after them, anything unrecognised next, and a colourless line last. Two
     // screens listing the same run's colours in two different orders is a counting error waiting
     // to happen.
-    const rank = (r: Row) => {
+    const rank = (r: ReceiptRow) => {
       if (!variantMode) return 0;
       if (r.outputVariantId === 0) return 3_000_000;
       const i = outputVariants.findIndex((v) => v.id === r.outputVariantId);
@@ -473,7 +473,7 @@ export function ReceiveModal({
       onOpenChange={onOpenChange}
       description="Count the GOOD units and the defective ones per line, then post the good ones as stock into each line's product. Defects are NOT written off the materials a second time — the fabric is already in the run's cost; scrap is settled by accounting when the series closes, seconds go into B-stock of the same model."
       title={'receive PR-' + (run?.id ?? '')}
-      width='lg'
+      width='md'
       confirmLabel={isFinal ? 'receive' : 'receive the delivery'}
       onConfirm={submit}
       confirmDisabled={rows.length === 0}
@@ -489,7 +489,7 @@ export function ReceiveModal({
     >
       <div className='flex flex-col gap-2.5 min-w-0'>
         {rows.length === 0 ? (
-          <Text variant='inactive' size='small'>
+          <Text variant='label' size='small'>
             no lines planned — plan quantities on the run page first
           </Text>
         ) : null}
@@ -500,11 +500,9 @@ export function ReceiveModal({
                 defect count entered on top of a received count that already included it inflates
                 the warehouse by exactly the defective units. Say so where the numbers are typed. */}
         {rows.length > 0 ? (
-          <Text variant='inactive' size='small'>
-            “good received” — the units that go to the warehouse and on sale; this is exactly the
-            number posted to stock. “defect (won't go to stock)” — a separate counter, it is NOT
-            part of the good ones: the server computes the defect rate as defect / (good + defect),
-            and the cost of the defects is absorbed into the unit cost of the good units.
+          <Text variant='label' size='small'>
+            Only good units go into stock. Count defects separately. Defect rate = defects / (good +
+            defects). The cost of defects is included in the unit cost of good stock.
           </Text>
         ) : null}
 
@@ -517,16 +515,18 @@ export function ReceiveModal({
             <Text size='small'>
               → each colour into its own bucket · booked into the material warehouse
             </Text>
-            <div className='grid grid-cols-[1fr_auto_auto] items-center gap-2'>
-              <Text variant='uppercase' size='small'>
-                colour
-              </Text>
-              <Text variant='uppercase' size='small'>
-                good received
-              </Text>
-              <Text variant='uppercase' size='small' title="won't go to stock">
-                defect
-              </Text>
+            <div className='grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] items-center gap-2'>
+              <div className='hidden sm:contents'>
+                <Text variant='uppercase' size='small'>
+                  colour
+                </Text>
+                <Text variant='uppercase' size='small'>
+                  good received
+                </Text>
+                <Text variant='uppercase' size='small' title="won't go to stock">
+                  defect
+                </Text>
+              </div>
               {variantRows.map(({ r, i }) => {
                 const v = variantById.get(r.outputVariantId);
                 const stray = r.outputVariantId === 0;
@@ -575,16 +575,18 @@ export function ReceiveModal({
               → {auxDest || 'output material'}
               {auxUnit ? ` · ${auxUnit}` : ''} · booked into the material warehouse
             </Text>
-            <div className='grid grid-cols-[1fr_auto_auto] items-center gap-2'>
-              <Text variant='uppercase' size='small'>
-                quantity
-              </Text>
-              <Text variant='uppercase' size='small'>
-                good received
-              </Text>
-              <Text variant='uppercase' size='small' title="won't go to stock">
-                defect
-              </Text>
+            <div className='grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] items-center gap-2'>
+              <div className='hidden sm:contents'>
+                <Text variant='uppercase' size='small'>
+                  quantity
+                </Text>
+                <Text variant='uppercase' size='small'>
+                  good received
+                </Text>
+                <Text variant='uppercase' size='small' title="won't go to stock">
+                  defect
+                </Text>
+              </div>
               <RowInputs
                 label={auxUnit || 'units'}
                 planned={rows[auxIdx]?.plannedQty ?? 0}
@@ -615,23 +617,25 @@ export function ReceiveModal({
               <Text size='small'>
                 {g.productId ? `#${g.productId}` : '(unassigned — publish a product to book stock)'}
               </Text>
-              <div className='grid grid-cols-[1fr_auto_auto_auto] items-center gap-2'>
-                <Text variant='uppercase' size='small'>
-                  size
-                </Text>
-                <Text variant='uppercase' size='small'>
-                  good received
-                </Text>
-                <Text variant='uppercase' size='small' title="won't go into A-stock">
-                  defect
-                </Text>
-                <Text
-                  variant='uppercase'
-                  size='small'
-                  title='scrap — written off by the accounting rule; seconds — B-stock of the same model (marked down, not on sale yet)'
-                >
-                  defect disposition
-                </Text>
+              <div className='grid grid-cols-1 sm:grid-cols-[1fr_auto_auto_auto] items-center gap-2'>
+                <div className='hidden sm:contents'>
+                  <Text variant='uppercase' size='small'>
+                    size
+                  </Text>
+                  <Text variant='uppercase' size='small'>
+                    good received
+                  </Text>
+                  <Text variant='uppercase' size='small' title="won't go into A-stock">
+                    defect
+                  </Text>
+                  <Text
+                    variant='uppercase'
+                    size='small'
+                    title='scrap — written off by the accounting rule; seconds — B-stock of the same model (marked down, not on sale yet)'
+                  >
+                    defect disposition
+                  </Text>
+                </div>
                 {g.items.map(({ r, i }) => (
                   <RowInputs
                     key={`${r.productId}-${r.sizeId}`}
@@ -690,7 +694,7 @@ export function ReceiveModal({
           </label>
         ) : null}
         {!isFinal ? (
-          <Text variant='inactive' size='small'>
+          <Text variant='label' size='small'>
             partial receipt: this delivery is booked into stock and the run stays open — further
             deliveries are received with the same button, and a final receipt closes the series.
           </Text>
@@ -703,7 +707,7 @@ export function ReceiveModal({
               onChange={(nextChecked) => setUpdateCostPrice(nextChecked)}
             />
             <Text size='small'>
-              set each product’s cost_price from this run’s actual unit cost
+              set each product’s cost price from this run’s actual unit cost
               {run?.plannedUnitCost?.value
                 ? ` (planned ${decimalToInput(run.plannedUnitCost)} ${run.plannedCurrency || ''})`
                 : ''}
@@ -728,13 +732,13 @@ export function ReceiveModal({
           </label>
         )}
         {!isAux ? (
-          <Text variant='inactive' size='small'>
+          <Text variant='label' size='small'>
             Back-in-stock emails go to customers waitlisted on any size this receipt takes from 0 to
             in stock. Sent once — a page re-render happens regardless.
           </Text>
         ) : null}
 
-        <Text variant='inactive' size='small'>
+        <Text variant='label' size='small'>
           {isAux
             ? 'Receiving posts the GOOD quantity into the material warehouse (the defect count is recorded, not stocked) in one atomic step.'
             : "Receiving posts the GOOD quantity of each line into its own product (the defect count is recorded, not stocked) in one atomic step. A final receipt moves the run to received — after that it can't be deleted. If the whole output is defect, the run closes with a defect receipt and stock doesn't change."}
@@ -779,8 +783,8 @@ function RowInputs({
   onDisposition?: (v: string) => void;
 }) {
   return (
-    <>
-      <Text size='small'>
+    <div className='grid min-w-0 grid-cols-2 gap-2 border-t border-hairline pt-2 sm:contents'>
+      <Text size='small' className='max-sm:col-span-full'>
         {swatchHex !== undefined || sub !== undefined ? (
           <span
             aria-hidden
@@ -791,7 +795,7 @@ function RowInputs({
         ) : null}
         {label}
         {retired ? <span className='text-borderColor'> · retired</span> : null}{' '}
-        <span className='text-borderColor'>
+        <span className='text-labelColor'>
           {sub ? `· ${sub} ` : ''}· plan {planned}
           {alreadyGood > 0 || alreadyDefect > 0
             ? ` · already received ${alreadyGood}${alreadyDefect > 0 ? ` (+${alreadyDefect} defect)` : ''} · left ${Math.max(0, planned - alreadyGood)}`
@@ -802,37 +806,53 @@ function RowInputs({
           otherwise pass the >= 0 guard and 400 on the integer proto field mid-flow. */}
       {/* The column headings sit far from the inputs in a long grid, so each input names its own
           row and column — without it every field reads as an unlabelled box to a screen reader. */}
-      <Input
-        className='w-20'
-        inputMode='numeric'
-        aria-label={`${label} good received`}
-        value={received}
-        onChange={(e) => onReceived(e.target.value.replace(/[^0-9]/g, ''))}
-      />
-      <Input
-        className='w-20'
-        inputMode='numeric'
-        aria-label={`${label} defect`}
-        value={defect}
-        onChange={(e) => onDefect(e.target.value.replace(/[^0-9]/g, ''))}
-      />
+      <div className='flex min-w-0 flex-col gap-1 sm:contents'>
+        <Text variant='label' size='micro' className='uppercase sm:hidden'>
+          good received
+        </Text>
+        <Input
+          className='w-full sm:w-20'
+          inputMode='numeric'
+          aria-label={`${label} good received`}
+          value={received}
+          onChange={(e) => onReceived(e.target.value.replace(/[^0-9]/g, ''))}
+        />
+      </div>
+      <div className='flex min-w-0 flex-col gap-1 sm:contents'>
+        <Text variant='label' size='micro' className='uppercase sm:hidden'>
+          defect
+        </Text>
+        <Input
+          className='w-full sm:w-20'
+          inputMode='numeric'
+          aria-label={`${label} defect`}
+          value={defect}
+          onChange={(e) => onDefect(e.target.value.replace(/[^0-9]/g, ''))}
+        />
+      </div>
       {onDisposition ? (
         // Enabled only when defects are counted; scrap is the default and the only choice the
         // ledger resolves on its own (seconds need a published product+size — the server refuses
         // otherwise with an actionable message).
-        <Select
-          native
-          className='w-28'
-          value={disposition || 'scrap'}
-          disabled={(Number(defect) || 0) === 0}
-          onChange={(e) => onDisposition(e.target.value)}
-        >
-          <option value='scrap'>scrap</option>
-          {/* seconds books B-grade stock — impossible on a product-less planning line; hiding the
+        <div className='max-sm:col-span-full grid min-w-0 grid-cols-2 items-center gap-2 sm:contents'>
+          <Text variant='label' size='micro' className='uppercase sm:hidden'>
+            defect disposition
+          </Text>
+          <Select
+            native
+            aria-label={`${label} defect disposition`}
+            className='w-full sm:w-32'
+            value={disposition || 'scrap'}
+            disabled={(Number(defect) || 0) === 0}
+            onChange={(e) => onDisposition(e.target.value)}
+          >
+            <option value='scrap'>scrap</option>
+            {/* seconds books B-grade stock — impossible on a product-less planning line; hiding the
               option beats the server's opaque refusal (final-review) */}
-          {canSeconds ? <option value='seconds'>seconds → B</option> : null}
-        </Select>
+            {canSeconds ? <option value='seconds'>seconds → B</option> : null}
+          </Select>
+        </div>
       ) : null}
-    </>
+    </div>
   );
 }

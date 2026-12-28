@@ -9,6 +9,9 @@ const result = await build({
     resolveDir: process.cwd(),
   },
   bundle: true,
+  // The object registry also imports browser views. The storage probe needs no styles or Vite host.
+  loader: { '.css': 'empty' },
+  define: { 'import.meta.env': '{}' },
   platform: 'node',
   format: 'esm',
   write: false,
@@ -17,6 +20,8 @@ const {
   createObject,
   monsterStamp,
   stampContent,
+  stickers,
+  shuffleStickers,
   assignSections,
   duplicateItems,
   anchorAt,
@@ -75,12 +80,21 @@ assert.deepEqual(await service.GetWhiteboardDocument(other.uuid), { objects: [],
 // An emoji and its mascot can coexist on the same board, including after reload.
 const reactions = [
   'laugh', 'love', 'wink', 'surprise', 'skeptical', 'sleepy', 'sad', 'angry', 'dizzy',
-  'thumbs-up', 'thumbs-down', 'heart', 'broken-heart', 'question', 'plus-one', 'dot',
+  'seen', 'fire', 'ok', 'please',
+  'thumbs-up', 'thumbs-down', 'heart', 'broken-heart', 'question', 'plus-one', 'dot', 'star',
 ];
-const legacy = ['👍', '👎', '❤️', '❓', '•', '+1', '@ST'];
+assert.equal(stickers.length, 18);
+const firstLooks = shuffleStickers({});
+const nextLooks = shuffleStickers(firstLooks);
+for (const { id } of stickers) {
+  assert.ok(!['profile', 'sleepy', 'heart', 'broken-heart'].includes(id));
+  assert.notEqual(firstLooks[id].color, nextLooks[id].color);
+  if (firstLooks[id].cut) assert.notEqual(firstLooks[id].cut, nextLooks[id].cut);
+}
+const legacy = ['👍', '👎', '❤️', '❓', '•', '+1', '@ST', '⭐'];
 const stamps = [...reactions, ...legacy].map((choice, i) => ({
   ...createObject('stamp', { x: 60 * i, y: 0 }, 'author'),
-  ...stampContent(choice),
+  ...stampContent(firstLooks[choice] ? { id: choice, look: firstLooks[choice] } : choice),
 }));
 await service.SaveWhiteboardDocument(other.uuid, stamps, 0);
 const savedStamps = (await service.GetWhiteboardDocument(other.uuid)).objects;
@@ -88,6 +102,7 @@ assert.deepEqual(savedStamps, stamps);
 for (const [i, id] of reactions.entries()) {
   const stamp = monsterStamp(savedStamps[i].monsterStamp);
   assert.equal(stamp.id, id);
+  assert.deepEqual(savedStamps[i].stampLook, firstLooks[id]);
   if ('piece' in stamp) assert.ok(stamp.piece.cut && stamp.color);
   assert.equal(stamp.emoji, savedStamps[i].text);
 }

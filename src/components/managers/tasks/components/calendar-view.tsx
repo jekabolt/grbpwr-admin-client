@@ -4,17 +4,13 @@ import {
   DragEndEvent,
   DragOverlay,
   DragStartEvent,
-  PointerSensor,
-  PointerSensorOptions,
-  TouchSensor,
   useDraggable,
   useDroppable,
-  useSensor,
   useSensors,
 } from '@dnd-kit/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { format, isSameDay, isSameMonth, startOfDay } from 'date-fns';
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { notifyFailure } from 'components/shared/notify-failure';
 import { cn } from 'lib/utility';
 import { notify } from 'lib/stores/store';
@@ -41,6 +37,7 @@ import {
   shiftAnchor,
   visibleDays,
 } from '../utils/calendar';
+import { useTaskPointerSensors } from './task-sensors';
 import { AvatarStack } from './avatar-stack';
 
 const PHONE_QUERY = '(max-width: 639px)';
@@ -50,18 +47,6 @@ const OVERDUE_DROP = 'overdue';
 const FILTER: ListTasksFilter = { includeArchived: false };
 // Same key as the detail page's inline write: one card never takes two writes at once.
 const patchKey = (id: number) => ['task-inline-patch', id] as const;
-
-/** Mouse and pen only: on a phone a finger on a card scrolls (same rule as the board). */
-class MousePointerSensor extends PointerSensor {
-  static activators = [
-    {
-      eventName: 'onPointerDown' as const,
-      handler: (event: React.PointerEvent, options: PointerSensorOptions) =>
-        event.nativeEvent.pointerType !== 'touch' &&
-        PointerSensor.activators[0].handler(event, options),
-    },
-  ];
-}
 
 /** Drop on a day = that day becomes the due date; the read is fresh, the write full-content. */
 function useMoveDue() {
@@ -256,8 +241,18 @@ function Strip({
   onPick: (d: Date) => void;
   today: Date;
 }) {
+  const strip = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const row = strip.current;
+    const day = row?.querySelector<HTMLElement>('[aria-pressed=true]');
+    if (!row || !day) return;
+    row.scrollLeft = day.offsetLeft - (row.clientWidth - day.offsetWidth) / 2;
+  }, [selected]);
   return (
-    <div className='grid grid-cols-7 gap-1'>
+    <div
+      ref={strip}
+      className='relative grid grid-cols-7 gap-1 overflow-x-auto [@media(pointer:coarse)]:grid-cols-[repeat(7,minmax(2.75rem,1fr))]'
+    >
       {days.map((d) => {
         const on = isSameDay(d, selected);
         const n = counts.get(dayKey(d)) ?? 0;
@@ -266,6 +261,7 @@ function Strip({
             key={dayKey(d)}
             type='button'
             variant='default'
+            aria-label={format(d, 'EEEE, MMMM d')}
             aria-pressed={on}
             onClick={() => onPick(d)}
             className={cn(
@@ -343,10 +339,7 @@ export function CalendarView({
     return m;
   }, [byDay]);
 
-  const sensors = useSensors(
-    useSensor(MousePointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
-  );
+  const sensors = useSensors(...useTaskPointerSensors(6));
   const onDragStart = (e: DragStartEvent) => {
     const task = e.active.data.current?.task as Task | undefined;
     if (task) setDragging({ task, id: String(e.active.id) });
@@ -394,7 +387,7 @@ export function CalendarView({
         variant='default'
         aria-label='previous'
         onClick={() => step(-1)}
-        className='flex min-h-11 min-w-11 items-center justify-center sm:[@media(pointer:fine)]:min-h-7 sm:[@media(pointer:fine)]:min-w-7'
+        className='flex min-h-11 min-w-11 items-center justify-center sm:[@media(pointer:fine)]:min-h-8 sm:[@media(pointer:fine)]:min-w-8'
       >
         ‹
       </Button>
@@ -406,7 +399,7 @@ export function CalendarView({
         variant='default'
         aria-label='next'
         onClick={() => step(1)}
-        className='flex min-h-11 min-w-11 items-center justify-center sm:[@media(pointer:fine)]:min-h-7 sm:[@media(pointer:fine)]:min-w-7'
+        className='flex min-h-11 min-w-11 items-center justify-center sm:[@media(pointer:fine)]:min-h-8 sm:[@media(pointer:fine)]:min-w-8'
       >
         ›
       </Button>
@@ -414,7 +407,7 @@ export function CalendarView({
         type='button'
         variant='underline'
         size='xs'
-        className='[@media(pointer:coarse)]:min-h-11'
+        className='min-h-8 [@media(pointer:coarse)]:min-h-11'
         onClick={goToday}
       >
         today
@@ -423,23 +416,20 @@ export function CalendarView({
   );
 
   const chips = (
-    <ChipRow
-      className={cn(
-        '[@media(pointer:coarse)]:[&_button]:min-h-11',
-        phone && 'flex-nowrap overflow-x-auto',
-      )}
-    >
+    <ChipRow scroll className='ui-command-strip [&_button]:min-h-8'>
       <Chip selected={!boardId} pressed={!boardId} onClick={() => setBoardId(0)}>
         all boards
       </Chip>
       {boards.map((b) => (
         <Chip
           key={b.id}
+          title={b.name}
+          className='max-w-full'
           selected={boardId === b.id}
           pressed={boardId === b.id}
           onClick={() => setBoardId(boardId === b.id ? 0 : b.id)}
         >
-          {b.name}
+          <span className='truncate'>{b.name}</span>
         </Chip>
       ))}
       <Chip selected={mine} pressed={mine} onClick={() => setMine(!mine)} className='ml-2'>

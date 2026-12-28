@@ -330,7 +330,7 @@ export function MediaSlot({
     <div
       {...intake.regionHandlers}
       className={cn(
-        'relative overflow-hidden border',
+        '@container relative overflow-hidden border',
         intake.dragging ? 'border-textColor' : 'border-borderColor',
         sizeClass,
         className,
@@ -380,7 +380,7 @@ export function MediaSlot({
       )}
 
       {editMode && toolbar && (
-        <div className='absolute inset-x-0 bottom-0 z-10 flex flex-wrap items-center justify-between gap-1 border-t border-borderColor bg-bgColor/90 px-1.5 py-1'>
+        <div className='absolute inset-x-0 bottom-0 z-10 flex flex-wrap items-center justify-between gap-1 border-t border-borderColor bg-bgColor/90 px-1.5 py-1 @max-[9rem]:px-0.5 @max-[9rem]:[&_button]:px-1! @max-[9rem]:[&_button]:text-micro!'>
           <MediaSelector
             label='change'
             purpose={purpose}

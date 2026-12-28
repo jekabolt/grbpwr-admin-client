@@ -14,17 +14,15 @@ interface Props {
 
 export function Buyer({ buyer, locale, isPrinting }: Props) {
   return (
-    <div className='flex flex-col gap-1'>
+    <div className='flex min-w-0 flex-col gap-1 wrap-anywhere'>
       <Text variant='uppercase' className='font-bold'>
         buyer information:
       </Text>
       <Text className='flex items-center gap-2' variant='uppercase'>
-        {[
-          `email: `,
-          <Text component='span' className='lowercase select-all'>
-            <CopyToClipboard text={buyer?.email || ''} />
-          </Text>,
-        ]}
+        email:
+        <Text component='span' className='min-w-0 lowercase select-all wrap-anywhere'>
+          <CopyToClipboard text={buyer?.email || ''} />
+        </Text>
       </Text>
 
       <Text variant='uppercase'>
@@ -53,18 +51,13 @@ export function Buyer({ buyer, locale, isPrinting }: Props) {
           hidden: isPrinting,
         })}
       >
-        {[
-          `receive promo emails: `,
-          buyer?.receivePromoEmails ? (
-            <Text component='span' className={STATUS.confirmed}>
-              yes
-            </Text>
-          ) : (
-            <Text component='span' className={STATUS.denied}>
-              no
-            </Text>
-          ),
-        ]}
+        receive promo emails:{' '}
+        <Text
+          component='span'
+          className={buyer?.receivePromoEmails ? STATUS.confirmed : STATUS.denied}
+        >
+          {buyer?.receivePromoEmails ? 'yes' : 'no'}
+        </Text>
       </Text>
     </div>
   );

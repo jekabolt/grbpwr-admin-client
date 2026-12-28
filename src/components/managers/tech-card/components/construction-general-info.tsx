@@ -1,3 +1,4 @@
+import { CardValue } from './card-value';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { SECTION } from 'constants/routes';
 import { useDictionary } from 'lib/providers/dictionary-provider';
@@ -133,7 +134,6 @@ export function ConstructionGeneralInfo({
        грамматике макета: «· что это». */
     <Section
       title='general information'
-      question='· what this style is'
       action={<GeneralInformationAction techCardId={techCardId} />}
       /* ШОВ ОДИН НА ВЕСЬ ШАГ MOOD (r3b, M-1) — `GROUP_SEAM`, 20px: тот же стык «линейка блока →
          содержимое», что у CONSTRUCTION DRAFT и CONSTRUCTION по соседству. Штатные 10px `Section`
@@ -165,7 +165,7 @@ export function ConstructionGeneralInfo({
           <DetailTextField
             detailKey='silhouette'
             label='silhouette'
-            placeholder='what this garment is, before how it is made'
+            placeholder='shape and proportions'
             readOnly={readOnly}
             context={context}
             techCardId={techCardId}
@@ -175,7 +175,7 @@ export function ConstructionGeneralInfo({
           <DetailTextField
             detailKey='fabric'
             label='fabric'
-            placeholder='the cloth this style is cut from'
+            placeholder='fabric type and texture'
             readOnly={readOnly}
             context={context}
             techCardId={techCardId}
@@ -428,7 +428,7 @@ function StyleFacts({
               editable={canEdit}
               label='edit category'
               onEdit={() => openAt('meta')}
-              className='break-words'
+              className='line-clamp-2 normal-case [overflow-wrap:anywhere]'
               fact='category'
             >
               {categoryPath || <EmptyCell />}
@@ -462,6 +462,13 @@ function FactValue({
   fact: 'fit' | 'category';
   children: ReactNode;
 }): JSX.Element {
+  if (!editable && fact === 'category' && typeof children === 'string') {
+    return (
+      <div data-c19-fact={fact}>
+        <CardValue label={fact} value={children} />
+      </div>
+    );
+  }
   if (!editable) {
     return (
       <Text component='span' className={cn('block', className)} data-c19-fact={fact}>
@@ -473,7 +480,7 @@ function FactValue({
     <Button
       variant='underline'
       aria-label={label}
-      title={label}
+      title={typeof children === 'string' ? children : label}
       data-c19-facts-edit='edit'
       onClick={(e) => {
         // Двойной щелчок — одно нажатие.

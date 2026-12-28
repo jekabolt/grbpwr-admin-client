@@ -457,6 +457,16 @@ export function skeletonLabel(mode: 'append' | 'replace', count: number): string
  */
 const NOT_A_ROW_FACT: ReadonlySet<string> = new Set(['draft', 'review', 'operationNumber']);
 
+// The card reader fills these optional fields even when the writer received no value.
+// Only their empty defaults are equivalent to omission. Clearing a nonempty field is an edit.
+const EMPTY_STEP_LISTS: ReadonlySet<string> = new Set([
+  'seamKeys',
+  'poseKeys',
+  'foldKeys',
+  'layerOrder',
+  'topstitchLines',
+]);
+
 function canonRow(v: unknown, top: boolean): unknown {
   if (Array.isArray(v)) return v.map((x) => canonRow(x, false));
   if (v && typeof v === 'object') {
@@ -467,6 +477,8 @@ function canonRow(v: unknown, top: boolean): unknown {
       // undefined и null — «нет значения», как их видит сравнение автосейва: ключ, присутствующий
       // со значением undefined, и отсутствующий — одна и та же строка.
       if (x === undefined || x === null) continue;
+      if (top && k === 'seamToleranceMm' && x === '') continue;
+      if (top && EMPTY_STEP_LISTS.has(k) && Array.isArray(x) && x.length === 0) continue;
       out[k] = canonRow(x, false);
     }
     return out;

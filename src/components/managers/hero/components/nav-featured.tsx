@@ -5,7 +5,7 @@ import { useFormContext } from 'react-hook-form';
 import { Button, GroupLabel, Text, InputField } from 'ui';
 import { TranslationField } from 'components/shared/translation/translation-field';
 import { MediaPreviewWithSelector } from '../../media/components/media-preview-with-selector';
-import { ArchivePicker } from './archive-picker';
+import { ArchivePicker, useCanPickArchive } from './archive-picker';
 import { HeroSchema } from './schema';
 
 type MediaUrlsState = {
@@ -16,7 +16,7 @@ type MediaUrlsState = {
 interface GenderSectionProps {
   gender: 'men' | 'women';
   hero?: common_HeroFullWithTranslations;
-  onOpenArchivePicker: (gender: 'men' | 'women') => void;
+  onOpenArchivePicker?: (gender: 'men' | 'women') => void;
 }
 
 function GenderSection({ gender, hero, onOpenArchivePicker }: GenderSectionProps) {
@@ -64,14 +64,24 @@ function GenderSection({ gender, hero, onOpenArchivePicker }: GenderSectionProps
         </div>
         <div className='w-full flex flex-col gap-4'>
           <InputField name={`navFeatured.${gender}.featuredTag`} label='tag' />
-          <div className='flex items-center w-full border border-borderColor justify-between px-2 py-1'>
-            <Text variant='uppercase'>
-              {selectedArchiveId ? `archive id: ${selectedArchiveId}` : 'no archive selected'}
-            </Text>
-            <Button type='button' onClick={() => onOpenArchivePicker(gender)} className='p-2'>
-              select
-            </Button>
-          </div>
+          {(onOpenArchivePicker || !!selectedArchiveId) && (
+            <div className='flex items-center w-full border border-borderColor justify-between px-2 py-1'>
+              <Text variant='uppercase'>
+                {selectedArchiveId ? `archive id: ${selectedArchiveId}` : 'no archive selected'}
+              </Text>
+              {onOpenArchivePicker && (
+                <Button
+                  type='button'
+                  variant='secondary'
+                  size='sm'
+                  className='ui-menu-row uppercase'
+                  onClick={() => onOpenArchivePicker(gender)}
+                >
+                  select
+                </Button>
+              )}
+            </div>
+          )}
 
           <TranslationField
             label='explore text'
@@ -87,6 +97,7 @@ function GenderSection({ gender, hero, onOpenArchivePicker }: GenderSectionProps
 
 export function NavFeatured({ hero }: { hero?: common_HeroFullWithTranslations }) {
   const { setValue, watch } = useFormContext<HeroSchema>();
+  const canPickArchive = useCanPickArchive();
   const [openArchivePicker, setOpenArchivePicker] = useState<'men' | 'women' | null>(null);
   const [isCollapsed, setIsCollapsed] = useState(true);
   const values = watch();
@@ -129,14 +140,14 @@ export function NavFeatured({ hero }: { hero?: common_HeroFullWithTranslations }
               hero={hero}
               key={gender}
               gender={gender}
-              onOpenArchivePicker={setOpenArchivePicker}
+              onOpenArchivePicker={canPickArchive ? setOpenArchivePicker : undefined}
             />
           ))}
         </div>
       )}
 
       <ArchivePicker
-        open={!!openArchivePicker}
+        open={canPickArchive && !!openArchivePicker}
         onClose={() => setOpenArchivePicker(null)}
         onSave={(selectedArchive) => {
           if (openArchivePicker) {

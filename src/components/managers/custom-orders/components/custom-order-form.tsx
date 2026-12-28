@@ -273,7 +273,7 @@ export function CustomOrderForm({
 
             {/* action bar — sticky chrome, not a floating slab */}
             {canCreate && (
-              <Toolbar sticky className='sticky bottom-2 justify-between'>
+              <Toolbar sticky className='sticky bottom-2 justify-between max-md:[&>button]:w-full'>
                 <Text size='micro' variant='label' component='span' className='uppercase'>
                   {productCount === 0
                     ? 'add a product to begin'

@@ -17,7 +17,7 @@ import { useNavigate } from 'react-router-dom';
 import { ROUTES } from 'constants/routes';
 import { notifyFailure } from 'components/shared/notify-failure';
 import { cn } from 'lib/utility';
-import { Button, RotateCounterClockwiseIcon } from 'ui';
+import { Button, RotateCounterClockwiseIcon, TrashIcon } from 'ui';
 import { useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import {
   FIT_PADDING,
@@ -30,7 +30,8 @@ import {
   type Point,
   type Rect,
 } from '../model/camera';
-import { ToolDock, type DockStyle, type StampPanel } from './tool-dock';
+import { useDockDrag } from './dock-tools';
+import { ToolDock, type DockStyle } from './tool-dock';
 import { InsertMenu } from './insert-menu';
 import { typing, useCamera } from './use-camera';
 import { ZoomControl } from './zoom-control';
@@ -57,12 +58,12 @@ import {
   Shape,
   type TableData,
   isConnector,
-  outline,
+  isFreehand,
+  tapeChoices,
   turns,
 } from '../model/objects';
 import { BoardFind } from './find';
 import { BoardActions } from './actions';
-import { useShortcutsSheet } from './shortcuts';
 import { BoardTimer } from '../objects/timer';
 import { TableEditor } from '../objects/table';
 import {
@@ -75,12 +76,13 @@ import {
 } from '../model/table';
 import { tableFor } from '../objects/table/defaults';
 import { ObjectView, turn } from '../objects/board-object';
+import { StickerOutline } from '../objects/monster-stamp';
 import { StampBurst } from '../objects/stamp';
-import { stampContent } from '../model/stamps';
+import { placement, placementKind, ToolPreview } from './tool-preview';
 import { BoardZoom } from '../objects/section';
 import { SectionTitleEditor } from './section-title';
 import { textSizes, toggleMark } from '../model/text';
-import { withFontSize } from './text-fit';
+import { fitSticky, withFontSize } from './text-fit';
 import { LibraryPicker } from 'components/managers/library/picker/library-picker';
 import type { LibraryItem, LibraryRef } from 'components/managers/library/api/types';
 import { FileCardModal } from 'components/managers/files/components/file-card-modal';
@@ -102,7 +104,7 @@ import { useObjectGestures } from './use-object-gestures';
 
 /**
  * The infinite canvas: a dot grid that moves with the camera, one SVG world layer under a single
- * transform, with the readout, tools and zoom controls above it.
+ * transform, with the tools and zoom controls above it.
  */
 const CORNERS: Corner[] = ['nw', 'ne', 'sw', 'se'];
 // FigJam's align commands: our action, FigJam's name for it, and the letter after ⌥ that runs it.
@@ -122,51 +124,17 @@ const alignKeys: Record<'alt' | 'ctrl', Record<string, Arrangement | 'Tidy up'>>
 // Kinds whose text the toolbar sizes and aligns, and FigJam's ⌥⌘ digit for each size preset.
 const TEXT_KINDS: ObjectKind[] = ['sticky', 'shape', 'text'];
 const SIZE_KEYS: Record<string, number> = {
-  Digit0: textSizes.Small,
-  Digit4: textSizes.Medium,
-  Digit3: textSizes.Large,
-  Digit2: textSizes['Extra large'],
-  Digit1: textSizes.Huge,
+  Digit0: textSizes.S,
+  Digit4: textSizes.M,
+  Digit3: textSizes.L,
+  Digit2: textSizes.XL,
+  Digit1: textSizes.XXL,
 };
 const SIDES = ['n', 'e', 's', 'w'] as const;
 // A curved double arrow, FigJam's turn cursor; drawn white-edged so it reads on any fill.
 const ROTATE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><path d='M6 15a7 7 0 0 1 9-9m-3-2 3 2-2 3M18 9a7 7 0 0 1-9 9m3 2-3-2 2-3' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/><path d='M6 15a7 7 0 0 1 9-9m-3-2 3 2-2 3M18 9a7 7 0 0 1-9 9m3 2-3-2 2-3' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/></svg>",
 )}") 12 12, alias`;
-type Side = 'up' | 'right' | 'down' | 'left';
-type Anchor = { x: number; y: number };
-const SIDE_ANCHORS: Record<Side, [Anchor, Anchor]> = {
-  right: [
-    { x: 1, y: 0.5 },
-    { x: 0, y: 0.5 },
-  ],
-  left: [
-    { x: 0, y: 0.5 },
-    { x: 1, y: 0.5 },
-  ],
-  down: [
-    { x: 0.5, y: 1 },
-    { x: 0.5, y: 0 },
-  ],
-  up: [
-    { x: 0.5, y: 0 },
-    { x: 0.5, y: 1 },
-  ],
-};
-/** FigJam's quick-create gaps: 64 between stickies, 144 between shapes for the connector. */
-function sideOffset(item: BoardObject, side: Side) {
-  const gap = item.kind === 'shape' ? 144 : item.kind === 'sticky' ? 64 : 24;
-  const dx = item.width + gap,
-    dy = item.height + gap;
-  if (side === 'right') return { x: item.x + dx, y: item.y };
-  if (side === 'left') return { x: item.x - dx, y: item.y };
-  if (side === 'down') return { x: item.x, y: item.y + dy };
-  return { x: item.x, y: item.y - dy };
-}
-
-export const HEADER_BAR =
-  'pointer-events-auto flex items-center gap-2 border border-borderColor bg-bgColor p-1';
-
 export function Canvas({
   board,
   author,
@@ -261,8 +229,14 @@ export function Canvas({
   const single = selection.length === 1 ? selection[0] : undefined;
   const cropping = active?.kind === 'image' ? active : undefined;
   const startEditing = (id: string) => {
-    const kind = doc.current.current.find((o) => o.id === id)?.kind;
-    if (kind === 'link' || kind === 'stamp') return;
+    const item = doc.current.current.find((o) => o.id === id);
+    if (
+      !item ||
+      item.kind === 'link' ||
+      item.kind === 'stamp' ||
+      (item.kind === 'drawing' && !isConnector(item.drawing))
+    )
+      return;
     setEditing(id);
   };
   // Where the double-click that opened a table landed, and which of its cells are chosen.
@@ -271,14 +245,31 @@ export function Canvas({
   const [tableArea, setTableArea] = useState<Area | null>(null);
   const sectionStart = useRef<Point | null>(null);
   const [sectionRect, setSectionRect] = useState<BoardObject | null>(null);
-  // The table tool's ghost: where the pointer is, and the drag that sizes a new table.
-  const [tableHover, setTableHover] = useState<Point | null>(null);
+  const [hovering, setHovering] = useState(false);
+  const [dragPlacement, setDragPlacement] = useState<{
+    tool: 'sticky' | 'stamp';
+    at: Point;
+    style: DockStyle;
+  } | null>(null);
+  const dropKind = placementKind(cam.tool);
   const [tableDraft, setTableDraft] = useState<BoardObject | null>(null);
   const tableStart = useRef<Point | null>(null);
-  const drawing = useDrawing(doc.objects, author, (item) => {
-    const rows = doc.current.current;
-    doc.commit(assignSections([...rows, item], new Set([item.id])));
-  });
+  const drawing = useDrawing(
+    doc.objects,
+    author,
+    (item) => {
+      const rows = doc.current.current;
+      doc.commit(assignSections([...rows, item], new Set([item.id])));
+    },
+    (hit) => {
+      cam.setTool('select');
+      select(
+        hit.groupId
+          ? doc.current.current.filter((o) => o.groupId === hit.groupId).map((o) => o.id)
+          : [hit.id],
+      );
+    },
+  );
   function insert(item: BoardObject, additions: BoardObject[] = []) {
     const items = doc.current.current;
     // A new section takes in whatever lies inside it, even inside a larger section.
@@ -348,11 +339,11 @@ export function Canvas({
   const [dock, setDockState] = useState<DockStyle>({
     marker: { stroke: markerPaints.Black, strokeWidth: strokeWidths.marker.Thin },
     highlighter: { stroke: highlighterPaints.Yellow, strokeWidth: strokeWidths.highlighter.Thin },
-    tape: 'Grid',
+    tape: tapeChoices[0],
     sticky: 'Blue',
     shape: 'Rectangle',
     shapeFill: boardPaints.White,
-    stamp: 'thumbs-up',
+    stamp: { id: 'thumbs-up' },
   });
   const setDock = (patch: Partial<DockStyle>) => setDockState((d) => ({ ...d, ...patch }));
   const shapeChoice = dock.shape;
@@ -360,7 +351,7 @@ export function Canvas({
   const setShapeChoice = (shape: Shape) => setDock({ shape });
   const [keyboardPoint, setKeyboardPoint] = useState<Point | null>(null);
   const [lineStart, setLineStart] = useState<Point | null>(null);
-  const [stampPanel, setStampPanel] = useState<StampPanel>(null);
+  const [stampPanel, setStampPanel] = useState(false);
   // The right-click menu: where it opened on screen and on the board, and over what.
   const [boardMenu, setBoardMenu] = useState<{
     at: MenuAnchor;
@@ -368,7 +359,6 @@ export function Canvas({
     kind: 'object' | 'board' | 'main';
   } | null>(null);
   function place(kind: ObjectKind, point: Point, shape = shapeChoice, centered = false) {
-    const item = createObject(kind, point, author);
     if (kind === 'timer') {
       const existing = doc.current.current.find((object) => object.kind === 'timer');
       if (existing) {
@@ -378,20 +368,9 @@ export function Canvas({
         return;
       }
     }
-    if (kind === 'sticky') item.color = dock.sticky;
-    if (kind === 'shape') {
-      item.shape = shape;
-      if (dock.shapeFill !== boardPaints.White) item.fill = dock.shapeFill;
-    }
-    if (kind === 'stamp') Object.assign(item, stampContent(stamp));
-    if (cam.tool === 'ellipse') item.shape = 'Ellipse';
-    if (centered || kind === 'stamp') {
-      item.x -= item.width / 2;
-      item.y -= item.height / 2;
-    }
-    insert(item);
+    insert(placement(kind, point, author, dock, shape, centered));
   }
-  function quickCreate(item: BoardObject, sibling = false, side: Side = 'right') {
+  function quickCreate(item: BoardObject, sibling = false) {
     if (item.kind === 'mindmap') {
       const parentNode = sibling ? item.parentNode : item.id;
       const peers = doc.current.current.filter(
@@ -411,6 +390,7 @@ export function Canvas({
       });
       return;
     }
+    const gap = item.kind === 'shape' ? 144 : item.kind === 'sticky' ? 64 : 24;
     const next = {
       ...item,
       id: crypto.randomUUID(),
@@ -418,12 +398,10 @@ export function Canvas({
       text: '',
       marks: undefined,
       author,
-      ...sideOffset(item, side),
+      x: item.x + item.width + gap,
     };
     if (item.kind === 'shape') {
-      // The connector leaves the side that was clicked and enters the copy's opposite side.
-      const [from, to] = SIDE_ANCHORS[side];
-      const start = { x: item.x + item.width * from.x, y: item.y + item.height * from.y };
+      const start = { x: item.x + item.width, y: item.y + item.height / 2 };
       insert(next, [
         {
           ...createObject('drawing', start, author),
@@ -435,11 +413,11 @@ export function Canvas({
             { x: 1, y: 0 },
           ],
           sectionId: item.sectionId,
-          startAnchor: { id: item.id, ...from },
-          endAnchor: { id: next.id, ...to },
+          startAnchor: { id: item.id, x: 1, y: 0.5 },
+          endAnchor: { id: next.id, x: 0, y: 0.5 },
         },
       ]);
-    } else insert(next);
+    } else insert(fitSticky(next));
   }
   const [gridOrder, setGridOrder] = useState<string[]>([]);
   const [gridSelection, setGridSelection] = useState<string[]>([]);
@@ -810,21 +788,21 @@ export function Canvas({
       ...mainMenu().slice(4),
       { label: 'Bold', keys: '⌘B', run: () => commands.mark('bold'), disabled: !texts },
       { label: 'Strikethrough', keys: '⇧⌘X', run: () => commands.mark('strike'), disabled: !texts },
-      ...Object.entries(textSizes).map(([label, n]) => ({
-        label,
-        keys: `⌥⌘${Object.keys(SIZE_KEYS)
-          .find((code) => SIZE_KEYS[code] === n)
-          ?.slice(-1)}`,
-        run: () => commands.size(n),
-        disabled: !texts,
-      })),
+      ...Object.entries(textSizes).map(([label, n]) => {
+        const key = Object.keys(SIZE_KEYS).find((code) => SIZE_KEYS[code] === n);
+        return {
+          label: `Text size ${label}`,
+          keys: key ? `⌥⌘${key.slice(-1)}` : undefined,
+          run: () => commands.size(n),
+          disabled: !texts,
+        };
+      }),
       ...aligns.map(([alignment, key]) => ({
         label: `Text align ${alignment}`,
         keys: `⌥⌘${key}`,
         run: () => changeSelected({ alignment }),
         disabled: !texts,
       })),
-      { label: 'Keyboard shortcuts', keys: '⌃⇧?', run: useShortcutsSheet.getState().toggle },
     ];
   }
   function canvasMenu(at: Point): MenuEntry[] {
@@ -862,7 +840,7 @@ export function Canvas({
         stroke.group,
       );
   }
-  const [burst, setBurst] = useState<{ point: Point; emoji: string } | null>(null);
+  const [burst, setBurst] = useState<{ point: Point; stamp: DockStyle['stamp'] } | null>(null);
   useEffect(() => {
     if (!burst) return;
     const id = window.setTimeout(() => setBurst(null), 1200);
@@ -872,6 +850,46 @@ export function Canvas({
     const rect = viewport.current!.getBoundingClientRect();
     return screenToWorld(cam.camera, { x: e.clientX - rect.left, y: e.clientY - rect.top });
   };
+  const cancelDockDrag = () => {
+    setDragPlacement(null);
+    drawing.cancel();
+  };
+  const dragTool = useDockDrag((tool, event, drop) => {
+    const target = document.elementFromPoint(event.clientX, event.clientY);
+    // The open sheet shields the board from outside taps. A captured sticker
+    // drag may drop on that shield, but never on the sheet or another toolbar.
+    const overSheetBackdrop =
+      typeof tool === 'object' && stampPanel && target?.hasAttribute('data-dismiss-tools');
+    if (
+      !writable ||
+      !target ||
+      (!overSheetBackdrop && !target.closest('[data-board-surface]')) ||
+      !viewport.current?.contains(target)
+    ) {
+      cancelDockDrag();
+      return;
+    }
+    const position = point(event);
+    if (tool === 'sticky' || typeof tool === 'object') {
+      const kind = tool === 'sticky' ? 'sticky' : 'stamp';
+      const style = tool === 'sticky' ? dock : { ...dock, stamp: tool.stamp };
+      if (!drop) {
+        setDragPlacement({ tool: kind, at: position, style });
+        return;
+      }
+      setDragPlacement(null);
+      if (kind === 'stamp') {
+        setStampPanel(false);
+        setDock({ stamp: style.stamp });
+      }
+      insert(placement(kind, position, author, style, undefined, true));
+      return;
+    }
+    if (!drawing.update(event, position, drop) && !drop) {
+      drawing.begin(event, position, tool, dock[tool]);
+    }
+    if (drop) cam.setTool(tool);
+  }, cancelDockDrag);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.code === 'F6' && viewport.current) {
@@ -881,7 +899,7 @@ export function Canvas({
           viewport.current.querySelector<HTMLElement>(
             '[aria-label="Object properties"] button,[aria-label="Tools"] button',
           ),
-          viewport.current.querySelector<HTMLElement>('[aria-label="Zoom"] button'),
+          viewport.current.querySelector<HTMLElement>('[aria-label="Zoom"] button:enabled'),
         ].filter((el): el is HTMLElement => !!el);
         const here = stops.findIndex((el) => el === document.activeElement);
         e.preventDefault();
@@ -994,7 +1012,7 @@ export function Canvas({
         drawing.cancel();
         setLineStart(null);
         setKeyboardPoint(null);
-        setStampPanel(null);
+        setStampPanel(false);
         sectionStart.current = null;
         setSectionRect(null);
         select([]);
@@ -1021,7 +1039,7 @@ export function Canvas({
       if (e.altKey && !mod && e.code === 'Digit2') {
         e.preventDefault();
         setActions(false);
-        setStampPanel('emoji');
+        setStampPanel(true);
         return;
       }
       if (mod && e.altKey && !e.shiftKey && e.code in SIZE_KEYS && selection.length) {
@@ -1184,19 +1202,12 @@ export function Canvas({
   // useId's characters (colons, guillemets) vary by React version; url(#…) wants a plain name.
   const gridId = `wb-grid-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const { camera } = cam;
-  // Leave the edge grips free when the quick-add buttons are visible.
-  const addDistance = touch
-    ? 22 + Math.max(24, 46 - (Math.min(single?.width ?? 0, single?.height ?? 0) * camera.zoom) / 4)
-    : 24;
-
   // The grid is one SVG pattern tile, not a dot per cell: thousands of dots for the price of one,
   // and nothing to re-lay out. Its offset is the world origin's screen position, wrapped into a cell.
   const step = gridStep(camera.zoom);
   const ox = (((-camera.x * camera.zoom) % step) + step) % step;
   const oy = (((-camera.y * camera.zoom) % step) + step) % step;
 
-  // FigJam's toolbar floats 40 px over the selection, clear of the quick-create dot, and drops under it when the top would hide
-  // it behind the header pills; its centre stays far enough from the edges to fit on screen.
   // A selected table colours every cell; an open one colours and merges the chosen cells.
   const tableItem = single?.kind === 'table' && !single.locked ? single : undefined;
   const cellArea =
@@ -1232,40 +1243,153 @@ export function Canvas({
   // The height changes as editing commands wrap. Keep the selection controls between
   // the top bars and dock even when an object lies against an edge or fills the view.
   const toolbarRef = useRef<HTMLDivElement>(null);
-  const [barHeight, setBarHeight] = useState(54);
+  const [{ width: barWidth, height: barHeight, dockInset }, setBarSize] = useState({
+    width: 0,
+    height: 54,
+    dockInset: 96,
+  });
   const selectionKey = selected.join();
   const renamingSection = active?.kind === 'section';
   useLayoutEffect(() => {
     const bar = toolbarRef.current;
     if (!bar) return;
-    const measure = () => setBarHeight(bar.offsetHeight);
+    const dock = viewport.current?.querySelector<HTMLElement>('.whiteboard-dock');
+    const measure = () => {
+      // The pen and paper extend above the visible strip and are draggable there.
+      const rail = dock?.getBoundingClientRect();
+      const high = dock?.querySelector('.dock-sticky')?.getBoundingClientRect().top;
+      setBarSize({
+        width: bar.offsetWidth,
+        height: bar.offsetHeight,
+        dockInset: rail ? rail.bottom - (high ?? rail.top) + 16 : 96,
+      });
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(bar);
+    if (dock) observer.observe(dock);
     measure();
     return () => observer.disconnect();
-  }, [selectionKey, writable, renamingSection]);
+  }, [selectionKey, writable, renamingSection, gesture.showActions]);
   const topLimit = cam.size.width < 1280 ? 134 : 70;
-  const bottomLimit = cam.size.height - (cam.size.width < 768 ? 118 : 70) - barHeight;
+  const bottomLimit = cam.size.height - dockInset - barHeight;
+  const halfBar = barWidth / 2 + 8;
   const top = frame ? worldToScreen(camera, frame).y : 0;
-  const quickAdd = single?.kind === 'sticky' || single?.kind === 'shape';
-  const clearance = touch && quickAdd ? addDistance + 26 : 48;
-  const above = top - (touch && canTurn ? Math.max(clearance, 74) : clearance) - barHeight;
+  // Keep the bar close, with room for resize targets and the rotation grip.
+  const rotating = canTurn && !active && handleFrame;
+  const clearance =
+    touch && handleFrame && !active
+      ? 2 + (handleFrame.y - handleTarget(handleFrame, 'n', camera.zoom).y) * camera.zoom
+      : rotating
+        ? 20
+        : 12;
+  const above = top - clearance - barHeight;
   const below = top + (frame?.height ?? 0) * camera.zoom + clearance;
   const preferBelow =
     above < topLimit && (below <= bottomLimit || topLimit - above > below - bottomLimit);
   const toolbarAt = frame && {
-    x:
-      cam.size.width < 768
-        ? cam.size.width / 2
-        : Math.min(
-            Math.max(worldToScreen(camera, { x: frame.x + frame.width / 2, y: 0 }).x, 360),
-            cam.size.width - 360,
-          ),
+    x: Math.min(
+      Math.max(worldToScreen(camera, { x: frame.x + frame.width / 2, y: 0 }).x, halfBar),
+      cam.size.width - halfBar,
+    ),
     y: Math.max(topLimit, Math.min(preferBelow ? below : above, bottomLimit)),
   };
 
-  // The readout follows the cursor; with the cursor off the canvas it shows the view's centre.
+  const touchActions = gesture.showActions &&
+    movableFrame &&
+    writable &&
+    !active &&
+    cam.tool === 'select' && (
+      <span data-touch-actions='' className='flex items-center gap-1'>
+        {canTurn && (
+          <Button
+            data-rotate='ne'
+            type='button'
+            variant='simpleReverse'
+            size='sm'
+            aria-label='Rotate selection'
+            title='Rotate 90° or drag to rotate'
+            className='flex size-11 touch-none items-center justify-center p-0'
+            onPointerDown={(e) => {
+              if (e.isPrimary && e.button === 0) gesture.begin(e, point(e), writable);
+            }}
+            onPointerMove={(e) => gesture.move(e, point(e))}
+            onPointerUp={(e) => {
+              if (gesture.active.current?.pointer !== e.pointerId) return;
+              gesture.end(e, point(e));
+              gesture.dismissActions();
+            }}
+            onPointerCancel={(e) => gesture.end(e, point(e), true)}
+            onLostPointerCapture={(e) => gesture.end(e, point(e), true)}
+          >
+            <RotateCounterClockwiseIcon className='size-4' aria-hidden />
+          </Button>
+        )}
+        <Button
+          data-touch-delete=''
+          type='button'
+          variant='simpleReverse'
+          size='sm'
+          aria-label='Delete selection'
+          className='flex size-11 items-center justify-center p-0'
+          onClick={() => {
+            gesture.dismissActions();
+            commands.remove();
+          }}
+        >
+          <TrashIcon aria-hidden className='size-4 text-error' />
+        </Button>
+      </span>
+    );
+
+  const showPreview =
+    writable &&
+    hovering &&
+    cam.cursor &&
+    !cam.panning &&
+    !cam.dragging &&
+    !boardMenu &&
+    !actions &&
+    !finding &&
+    !stampPanel &&
+    !dragPlacement &&
+    !keyboardPoint;
   const at = screenToWorld(camera, cam.cursor ?? { x: cam.size.width / 2, y: cam.size.height / 2 });
+
+  const inkSelection = movable.length > 0 && movable.every(isFreehand);
+  const cornerSize = (inkSelection ? 12 : 8) / camera.zoom;
+  const sideGrips =
+    !inkSelection &&
+    handleFrame &&
+    writable &&
+    !active &&
+    SIDES.map((side) => {
+      if (single?.kind === 'sticky' && (side === 'n' || side === 's')) return null;
+      const f = handleFrame;
+      if (touch)
+        return (
+          <rect
+            key={side}
+            data-resize={side}
+            aria-label={`Resize selection from the ${side} side`}
+            {...handleTarget(f, side, camera.zoom, true)}
+            className='fill-transparent'
+          />
+        );
+      const grip = 8 / camera.zoom;
+      const across = side === 'n' || side === 's';
+      return (
+        <rect
+          key={side}
+          data-resize={side}
+          aria-label={`Resize selection from the ${side} side`}
+          x={across ? f.x : f.x + (side === 'e' ? f.width : 0) - grip / 2}
+          y={across ? f.y + (side === 's' ? f.height : 0) - grip / 2 : f.y}
+          width={across ? f.width : grip}
+          height={across ? grip : f.height}
+          className={cn('fill-transparent', across ? 'cursor-ns-resize' : 'cursor-ew-resize')}
+        />
+      );
+    });
 
   return (
     <div
@@ -1278,6 +1402,9 @@ export function Canvas({
         cam.dragging ? 'cursor-grabbing' : cam.panning ? 'cursor-grab' : 'cursor-default',
       )}
       {...cam.handlers}
+      onPointerDownCapture={(e) => {
+        if (!(e.target as Element).closest('[data-touch-actions]')) gesture.dismissActions();
+      }}
       onDragOver={(e) => {
         if (writable && e.dataTransfer.types.includes('Files')) e.preventDefault();
       }}
@@ -1384,13 +1511,25 @@ export function Canvas({
       <svg
         className='absolute inset-0 h-full w-full'
         // Read by strokes that keep FigJam's board-unit width under a non-scaling stroke.
-        style={{ '--board-zoom': camera.zoom } as CSSProperties}
+        style={
+          {
+            '--board-zoom': camera.zoom,
+            '--sticker-outline': `url(#${gridId}-sticker)`,
+          } as CSSProperties
+        }
         aria-label='Whiteboard objects'
+        data-board-surface=''
+        onPointerLeave={() => setHovering(false)}
         onPointerDownCapture={(e) => {
+          setHovering(false);
           if (cam.startTouch(e)) gesture.cancelGesture();
         }}
         onContextMenu={(e) => {
           if (!writable || typing(e.target)) return;
+          if (gesture.active.current?.hold || gesture.showActions) {
+            e.preventDefault();
+            return;
+          }
           const id = (e.target as Element).closest('[data-object]')?.getAttribute('data-object');
           const hit = doc.current.current.find((o) => o.id === id);
           e.preventDefault();
@@ -1425,10 +1564,12 @@ export function Canvas({
                   ? { tape: dock.tape }
                   : {},
             )
-          )
+          ) {
+            select([]);
             return;
+          }
           if (writable && cam.tool === 'stamp' && e.shiftKey) {
-            setBurst({ point: point(e), emoji: stamp });
+            setBurst({ point: point(e), stamp });
             return;
           }
           if (writable && cam.tool === 'eraser') {
@@ -1451,20 +1592,10 @@ export function Canvas({
             e.currentTarget.setPointerCapture(e.pointerId);
             return;
           }
-          if (
-            cam.tool === 'timer' ||
-            cam.tool === 'mindmap' ||
-            cam.tool === 'stamp' ||
-            cam.tool === 'comment' ||
-            cam.tool === 'code' ||
-            cam.tool === 'ellipse' ||
-            cam.tool === 'sticky' ||
-            cam.tool === 'shape' ||
-            cam.tool === 'text'
-          ) {
+          if (dropKind) {
             if (writable) {
               e.preventDefault();
-              place(cam.tool === 'ellipse' ? 'shape' : cam.tool, point(e));
+              place(dropKind, point(e), cam.tool === 'ellipse' ? 'Ellipse' : shapeChoice);
             }
           } else gesture.begin(e, point(e), writable);
         }}
@@ -1474,7 +1605,7 @@ export function Canvas({
             return;
           }
           if (drawing.update(e, point(e), false)) return;
-          if (cam.tool === 'table') setTableHover(point(e));
+          setHovering(e.pointerType !== 'touch' && e.buttons === 0 && !typing(e.target));
           const from = tableStart.current;
           if (from) {
             const end = point(e);
@@ -1514,7 +1645,6 @@ export function Canvas({
             insert(tableDraft);
             tableStart.current = null;
             setTableDraft(null);
-            setTableHover(null);
             return;
           }
           if (sectionStart.current && sectionRect) {
@@ -1544,6 +1674,8 @@ export function Canvas({
           gesture.end(e, point(e), true);
         }}
         onDoubleClick={(e) => {
+          // A quick tap followed by a hold can also synthesize a double click on release.
+          if (gesture.showActions) return;
           const id = document
             .elementFromPoint(e.clientX, e.clientY)
             ?.closest('[data-object]')
@@ -1560,6 +1692,7 @@ export function Canvas({
         }}
       >
         <defs>
+          <StickerOutline id={`${gridId}-sticker`} />
           <pattern
             id={gridId}
             width={step}
@@ -1580,6 +1713,18 @@ export function Canvas({
             {visibleEdges.map(({ id, ...line }) => (
               <line key={id} {...line} className='stroke-textColor' pointerEvents='none' />
             ))}
+            {/* Allow grabbing the whitespace inside selected ink, behind actual objects. */}
+            {inkSelection && handleFrame && writable && !active && cam.tool === 'select' && (
+              <rect
+                data-move-selection=''
+                x={handleFrame.x}
+                y={handleFrame.y}
+                width={handleFrame.width}
+                height={handleFrame.height}
+                transform={turnedHandles && turn(turnedHandles)}
+                className='cursor-move fill-transparent'
+              />
+            )}
             {visibleObjects.map((item) => (
               <ObjectView
                 key={item.id}
@@ -1597,7 +1742,7 @@ export function Canvas({
                 pointerEvents='none'
               />
             )}
-            {burst && <StampBurst {...burst.point} stamp={burst.emoji} />}
+            {burst && <StampBurst {...burst.point} stamp={burst.stamp} />}
             {writable &&
               gridOrder.length >= 3 &&
               gridOrder.every((id) => selectedIds.has(id)) &&
@@ -1642,9 +1787,22 @@ export function Canvas({
             {drawing.preview && (
               <ObjectView item={drawing.preview} selected={false} editing={false} />
             )}
-            {cam.tool === 'table' && writable && (tableDraft ?? tableHover) && (
+            {dragPlacement && (
+              <ToolPreview
+                tool={dragPlacement.tool}
+                at={dragPlacement.at}
+                dock={dragPlacement.style}
+                author={author}
+                zoom={camera.zoom}
+                centered
+              />
+            )}
+            {showPreview && cam.tool !== 'table' && (
+              <ToolPreview tool={cam.tool} at={at} dock={dock} author={author} zoom={camera.zoom} />
+            )}
+            {cam.tool === 'table' && writable && (tableDraft || showPreview) && (
               <TableGhost
-                rect={tableDraft ?? { ...tableHover!, ...tableFor(0, 0) }}
+                rect={tableDraft ?? { ...at, ...tableFor(0, 0) }}
                 table={(tableDraft ?? tableDefaultsFor()).table!}
                 zoom={camera.zoom}
                 hint={!tableDraft}
@@ -1667,7 +1825,8 @@ export function Canvas({
                 vectorEffect='non-scaling-stroke'
               />
             )}
-            {selection.length > 1 &&
+            {!inkSelection &&
+              selection.length > 1 &&
               // FigJam outlines each object of a multiple selection in a lighter blue.
               selection.map((o) => (
                 <rect
@@ -1684,46 +1843,14 @@ export function Canvas({
             {frame && selection.length > 1 && (
               <rect
                 {...frame}
+                strokeWidth={inkSelection ? 2 : 1}
                 className='pointer-events-none fill-none stroke-highlightColor'
                 vectorEffect='non-scaling-stroke'
               />
             )}
             {handleFrame && writable && !active && (
               <g transform={turnedHandles && turn(turnedHandles)}>
-                {
-                  // FigJam drags a side as well as a corner: an invisible strip along each edge,
-                  // drawn under the corner squares so the corners keep their own cursor.
-                  SIDES.map((side) => {
-                    const f = handleFrame;
-                    if (touch)
-                      return (
-                        <rect
-                          key={side}
-                          data-resize={side}
-                          aria-label={`Resize selection from the ${side} side`}
-                          {...handleTarget(f, side, camera.zoom, true)}
-                          className='fill-transparent'
-                        />
-                      );
-                    const grip = 8 / camera.zoom;
-                    const across = side === 'n' || side === 's';
-                    return (
-                      <rect
-                        key={side}
-                        data-resize={side}
-                        aria-label={`Resize selection from the ${side} side`}
-                        x={across ? f.x : f.x + (side === 'e' ? f.width : 0) - grip / 2}
-                        y={across ? f.y + (side === 's' ? f.height : 0) - grip / 2 : f.y}
-                        width={across ? f.width : grip}
-                        height={across ? grip : f.height}
-                        className={cn(
-                          'fill-transparent',
-                          across ? 'cursor-ns-resize' : 'cursor-ew-resize',
-                        )}
-                      />
-                    );
-                  })
-                }
+                {sideGrips}
                 {canTurn &&
                   !touch &&
                   // FigJam turns from just outside a corner.
@@ -1764,17 +1891,16 @@ export function Canvas({
                     )}
                     <rect
                       x={
-                        handleFrame.x +
-                        (corner[1] === 'e' ? handleFrame.width : 0) -
-                        4 / camera.zoom
+                        handleFrame.x + (corner[1] === 'e' ? handleFrame.width : 0) - cornerSize / 2
                       }
                       y={
                         handleFrame.y +
                         (corner[0] === 's' ? handleFrame.height : 0) -
-                        4 / camera.zoom
+                        cornerSize / 2
                       }
-                      width={8 / camera.zoom}
-                      height={8 / camera.zoom}
+                      width={cornerSize}
+                      height={cornerSize}
+                      strokeWidth={inkSelection ? 2 : 1}
                       className={cn(
                         'fill-bgColor stroke-highlightColor',
                         corner === 'nw' || corner === 'se'
@@ -1787,92 +1913,6 @@ export function Canvas({
                 ))}
               </g>
             )}
-            {touch && canTurn && movableFrame && handleFrame && writable && !active && (
-              <g
-                data-rotate='ne'
-                aria-label='Rotate selection'
-                transform={`translate(${movableFrame.x + movableFrame.width} ${movableFrame.y}) scale(${1 / camera.zoom}) translate(40 -48)`}
-              >
-                <rect x={-22} y={-22} width={44} height={44} className='fill-transparent' />
-                <rect
-                  x={-10}
-                  y={-10}
-                  width={20}
-                  height={20}
-                  className='fill-bgColor stroke-textColor'
-                />
-                <RotateCounterClockwiseIcon
-                  x={-7}
-                  y={-7}
-                  width={14}
-                  height={14}
-                  className='text-textColor'
-                  aria-hidden
-                />
-              </g>
-            )}
-            {writable &&
-              single &&
-              !single.locked &&
-              (single.kind === 'sticky' || single.kind === 'shape') &&
-              (['up', 'right', 'down', 'left'] as const).map((side) => {
-                // Keep the tap target constant in screen space while the board zooms.
-                const box = outline(single);
-                const cx =
-                  box.x +
-                  box.width * (side === 'left' ? 0 : side === 'right' ? 1 : 0.5) +
-                  (side === 'left' ? -addDistance : side === 'right' ? addDistance : 0) /
-                    camera.zoom;
-                const cy =
-                  box.y +
-                  box.height * (side === 'up' ? 0 : side === 'down' ? 1 : 0.5) +
-                  (side === 'up' ? -addDistance : side === 'down' ? addDistance : 0) / camera.zoom;
-                const u = 1 / camera.zoom;
-                return (
-                  <g
-                    key={side}
-                    role='button'
-                    aria-label={`Add ${single.kind} ${side === 'up' ? 'above' : side === 'down' ? 'below' : `to the ${side}`}`}
-                    className='group cursor-pointer'
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key !== 'Enter' && e.key !== ' ') return;
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setEditing(null);
-                      quickCreate(single, false, side);
-                    }}
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      setEditing(null);
-                      quickCreate(single, false, side);
-                    }}
-                  >
-                    <rect
-                      x={cx - 22 * u}
-                      y={cy - 22 * u}
-                      width={44 * u}
-                      height={44 * u}
-                      className='fill-transparent'
-                    />
-                    <g>
-                      <rect
-                        x={cx - 10 * u}
-                        y={cy - 10 * u}
-                        width={20 * u}
-                        height={20 * u}
-                        className='fill-bgColor stroke-textColor group-hover:fill-textColor group-focus:fill-textColor'
-                        vectorEffect='non-scaling-stroke'
-                      />
-                      <path
-                        d={`M${cx - 5 * u} ${cy}h${10 * u}M${cx} ${cy - 5 * u}v${10 * u}`}
-                        className='stroke-textColor group-hover:stroke-bgColor group-focus:stroke-bgColor'
-                        strokeWidth={1.5 * u}
-                      />
-                    </g>
-                  </g>
-                );
-              })}
             {active?.kind === 'timer' && active.timer && (
               <foreignObject x={active.x} y={active.y} width={active.width} height={active.height}>
                 <BoardTimer
@@ -1992,14 +2032,7 @@ export function Canvas({
         )}
       />
       <div
-        data-testid='whiteboard-readout'
-        className='pointer-events-none absolute bottom-2 left-2 max-lg:hidden border border-borderColor bg-bgColor px-1.5 py-0.5 text-nano text-labelColor'
-      >
-        x {Math.round(at.x)} · y {Math.round(at.y)}
-      </div>
-
-      <div
-        className={cn(HEADER_BAR, 'absolute top-2 left-2 max-md:right-30')}
+        className='ui-command-strip absolute top-2 left-2 flex items-center gap-2 border border-borderColor bg-bgColor p-1 max-md:right-2'
         role='toolbar'
         aria-label='Board'
       >
@@ -2020,9 +2053,8 @@ export function Canvas({
                   },
             );
           }}
-          variant={boardMenu?.kind === 'main' ? 'main' : 'secondary'}
           size='sm'
-          className='flex shrink-0 items-center gap-1 px-1.5'
+          className='grid aspect-square shrink-0 place-items-center p-0 hover:bg-pageBg aria-expanded:bg-pageBg'
         >
           <svg
             aria-hidden
@@ -2034,9 +2066,6 @@ export function Canvas({
             strokeWidth='1.5'
           >
             <path d='M2 4h16M2 10h16M2 16h16' />
-          </svg>
-          <svg aria-hidden width='8' height='8' viewBox='0 0 8 8' fill='none' stroke='currentColor'>
-            <path d='M1.5 3 4 5.5 6.5 3' />
           </svg>
         </Button>
         {title}
@@ -2064,77 +2093,84 @@ export function Canvas({
           }}
         />
       )}
-      {writable && !renamingSection && selection.length > 0 && toolbarAt && (
-        <div
-          key={selectionKey}
-          ref={toolbarRef}
-          className='absolute w-max max-w-[calc(100%-1rem)] -translate-x-1/2'
-          style={{ left: toolbarAt.x, top: toolbarAt.y }}
-        >
-          <ContextToolbar
-            items={selection.filter((o) => !o.locked)}
-            single={single?.locked && single.kind !== 'section' ? undefined : single}
-            below={toolbarAt.y + barHeight / 2 < cam.size.height / 2}
-            change={(kinds, patch, gesture) =>
-              doc.commit(
-                doc.current.current.map((o) =>
-                  selectedIds.has(o.id) && !o.locked && kinds.includes(o.kind)
-                    ? { ...o, ...patch }
-                    : o,
-                ),
-                gesture,
-              )
-            }
-            edit={(rewrite) =>
-              doc.commit(
-                doc.current.current.map((o) =>
-                  selectedIds.has(o.id) && !o.locked ? rewrite(o) : o,
-                ),
-              )
-            }
-            sticky={(color) => {
-              if (
+      {writable &&
+        !renamingSection &&
+        (single?.kind !== 'stamp' || touchActions) &&
+        selection.length > 0 &&
+        toolbarAt && (
+          <div
+            key={selectionKey}
+            ref={toolbarRef}
+            className='absolute w-max max-w-[calc(100%-1rem)] -translate-x-1/2'
+            style={{ left: toolbarAt.x, top: toolbarAt.y }}
+          >
+            <ContextToolbar
+              touchActions={touchActions}
+              items={selection.filter((o) => !o.locked)}
+              single={single?.locked && single.kind !== 'section' ? undefined : single}
+              below={toolbarAt.y + barHeight / 2 < cam.size.height / 2}
+              change={(kinds, patch, gesture) =>
                 doc.commit(
                   doc.current.current.map((o) =>
-                    selectedIds.has(o.id) && !o.locked && o.kind === 'sticky' ? { ...o, color } : o,
+                    selectedIds.has(o.id) && !o.locked && kinds.includes(o.kind)
+                      ? { ...o, ...patch }
+                      : o,
+                  ),
+                  gesture,
+                )
+              }
+              edit={(rewrite) =>
+                doc.commit(
+                  doc.current.current.map((o) =>
+                    selectedIds.has(o.id) && !o.locked ? rewrite(o) : o,
                   ),
                 )
-              )
-                setDock({ sticky: color });
-            }}
-            tidy={commands.tidy}
-            layoutCount={layoutCount}
-            arrange={commands.arrange}
-            cropping={!!cropping && cropping.id === single?.id}
-            crop={(on) => setEditing(on && single ? single.id : null)}
-            replaceImage={() => single && pickImage(single.id)}
-            openDxf={() => setSourceId(single?.dxfSource?.id)}
-            openGraded={() => setGradedSource(single?.dxfSource)}
-            loadingGraded={!!gradedSource}
-            cells={tableCells}
-            wrap={commands.wrap}
-            sortStickies={commands.sort}
-            section={
-              single?.kind === 'section'
-                ? {
-                    rename: () => startEditing(single.id),
-                    toggleHidden: () =>
-                      changeSelected({ contentsHidden: !single.contentsHidden || undefined }),
-                    lock: (scope) => commands.lockSection(single, scope),
-                    locked: !single.locked
-                      ? null
-                      : doc.objects.some((o) => o.sectionId === single.id && !o.locked)
-                        ? 'background'
-                        : 'all',
-                    fit: doc.objects.some((o) => o.sectionId === single.id)
-                      ? () => commands.fitSection(single)
-                      : undefined,
-                  }
-                : undefined
-            }
-          />
-        </div>
-      )}
+              }
+              sticky={(color) => {
+                if (
+                  doc.commit(
+                    doc.current.current.map((o) =>
+                      selectedIds.has(o.id) && !o.locked && o.kind === 'sticky'
+                        ? { ...o, color }
+                        : o,
+                    ),
+                  )
+                )
+                  setDock({ sticky: color });
+              }}
+              tidy={commands.tidy}
+              layoutCount={layoutCount}
+              arrange={commands.arrange}
+              cropping={!!cropping && cropping.id === single?.id}
+              crop={(on) => setEditing(on && single ? single.id : null)}
+              replaceImage={() => single && pickImage(single.id)}
+              openDxf={() => setSourceId(single?.dxfSource?.id)}
+              openGraded={() => setGradedSource(single?.dxfSource)}
+              loadingGraded={!!gradedSource}
+              cells={tableCells}
+              wrap={commands.wrap}
+              sortStickies={commands.sort}
+              section={
+                single?.kind === 'section'
+                  ? {
+                      rename: () => startEditing(single.id),
+                      toggleHidden: () =>
+                        changeSelected({ contentsHidden: !single.contentsHidden || undefined }),
+                      lock: (scope) => commands.lockSection(single, scope),
+                      locked: !single.locked
+                        ? null
+                        : doc.objects.some((o) => o.sectionId === single.id && !o.locked)
+                          ? 'background'
+                          : 'all',
+                      fit: doc.objects.some((o) => o.sectionId === single.id)
+                        ? () => commands.fitSection(single)
+                        : undefined,
+                    }
+                  : undefined
+              }
+            />
+          </div>
+        )}
       {finding && (
         <BoardFind
           items={doc.objects}
@@ -2148,19 +2184,19 @@ export function Canvas({
         />
       )}
       <ToolDock
+        drag={dragTool}
         writable={writable}
         tool={cam.tool}
         onTool={(t) => {
-          setStampPanel(null);
+          setStampPanel(false);
           setActions(false);
           cam.setTool(t);
           viewport.current?.focus();
         }}
         style={dock}
         setStyle={setDock}
-        author={author}
         onActions={() => {
-          setStampPanel(null);
+          setStampPanel(false);
           setActions((open) => !open);
         }}
         actionsOpen={actions && writable}
@@ -2224,6 +2260,7 @@ export function Canvas({
         </Button>
       )}
       <ZoomControl
+        history={touch && writable && !active ? doc : undefined}
         zoom={camera.zoom}
         onStep={cam.zoomStep}
         onReset={() => cam.zoomTo(1)}

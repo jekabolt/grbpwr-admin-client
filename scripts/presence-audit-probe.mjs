@@ -519,8 +519,8 @@ if (!chromium) {
   const row = await textOf('[data-lost-field="operations.0.pressAction"]');
   ck(row.includes('step 1'), 'строка называет шаг человеческим номером', row);
   const whole = await textOf('[data-presence-loss]');
-  ck(whole.includes('did not come back'), 'баннер говорит, что поле не вернулось');
-  ck(whole.includes('do not close the tab'), 'баннер говорит, что значения ещё в форме');
+  ck(whole.includes('Save accepted.') && whole.includes('missing from the response'), 'баннер говорит, что поле не вернулось');
+  ck(whole.includes('Keep this tab open to retain your values') && whole.includes('Retry after the server update'), 'баннер говорит, что значения ещё в форме');
   ck(
     !(await has('[data-presence-steps]')),
     'при сошедшемся числе шагов строки про шаги нет — лишнего не утверждается',

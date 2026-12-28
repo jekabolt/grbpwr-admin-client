@@ -293,13 +293,13 @@ export type ArtifactKind = 'flat' | 'pattern' | 'render' | 'threed' | 'onmodel';
  * показывают. Подсказка говорит про это, а не про несуществующий фильтр.
  */
 export const ARTIFACT_KINDS: { value: ArtifactKind; label: string; hint: string }[] = [
-  { value: 'flat', label: 'flats', hint: 'the drawings the floor sews from' },
+  { value: 'flat', label: 'flat', hint: 'the drawings the floor sews from' },
   {
     // K-15, дословно: «паттерны можно будет сохранять и как мы делаем с фабрик рендерами и они так
     // же попадают в артифакты». Тем же жестом — пометкой `selected` — и в тот же ряд.
     value: 'pattern',
     label: 'patterns',
-    hint: 'repeating tiles; print too, once they are in the card’s media',
+    hint: 'repeating patterns saved on the card',
   },
   {
     /* H-39 — ПОДСКАЗКА НАЗЫВАЕТ ИСТОЧНИК, потому что источник у этого сегмента сузился: не «все
@@ -307,13 +307,13 @@ export const ARTIFACT_KINDS: { value: ArtifactKind; label: string; hint: string 
        принятые на карточку. Не сказать этого значило бы оставить человека гадать, почему вчерашний
        выход прогона здесь не виден. */
     value: 'render',
-    label: 'renders',
-    hint: 'the renders marked into the FABRIC RENDER slots, at any colourway — plus any already in the card’s media',
+    label: 'render',
+    hint: 'renders from Fabric render and card media',
   },
   {
     value: 'threed',
     label: '3D',
-    hint: '3D models; their thumbnails print too, once they are in the card’s media',
+    hint: '3D models and printable previews',
   },
   {
     // D-25, дословно: «в THE SHEET должна быть вкладка ON MODEL». Тот же ряд, что у студии:
@@ -321,7 +321,7 @@ export const ARTIFACT_KINDS: { value: ArtifactKind; label: string; hint: string 
     // тому же правилу отбора (выбранные, иначе все), что у трёх соседей справа от флэтов.
     value: 'onmodel',
     label: 'on model',
-    hint: 'photographs of a person wearing it, re-dressed on STUDIO → ON MODEL; print too, once on the card',
+    hint: 'photos from Studio › On model',
   },
 ];
 
@@ -2129,10 +2129,7 @@ export function ArtifactsPanel({
         subject: 'SHEET',
         text: 'not added',
         bad: 'already there',
-        detail:
-          items.length === 1
-            ? 'that picture is already on the sheet — nothing was added'
-            : 'every one of those pictures is already on the sheet — nothing was added',
+        detail: items.length === 1 ? 'picture already added' : 'pictures already added',
       });
       return;
     }
@@ -2541,23 +2538,20 @@ export function ArtifactsPanel({
   return (
     <SectionStack>
       <SectionStack row>
-        <Section
-          title='the sheet'
-          question='— the document as it stands; every change here is saved by the card’s own Save'
-          className='min-w-0 flex-1'
-        >
+        <Section title='artwork' className='min-w-0 flex-1'>
           {/* ОБА ПЕРЕКЛЮЧАТЕЛЯ — `lead`, И ОНИ ОТВЕЧАЮТ НА РАЗНЫЕ ВОПРОСЫ. «Representation» —
               ЧТО показано (флэт, рендер, 3D); «layout» — КАК показано (лентой или сеткой).
               Стоят рядом, потому что оба относятся к ряду под ними, а не к блоку целиком;
               правый край шапки, где раньше жили чипы версий, теперь свободен и пуст. */}
           <GroupLabel
             flush
-            className={GROUP_GAP}
+            className='mb-stack flex-wrap gap-1'
             lead={
-              <div className='flex flex-wrap items-center gap-x-4 gap-y-1'>
+              <div className='flex flex-wrap items-center gap-1'>
                 <ViewSwitch<ArtifactKind>
                   quiet
                   label='representation'
+                  className='max-w-full flex-wrap'
                   value={kind}
                   options={ARTIFACT_KINDS}
                   onChange={setKind}
@@ -2572,7 +2566,7 @@ export function ArtifactsPanel({
               </div>
             }
           >
-            what you are marking up
+            view
           </GroupLabel>
 
           {/* ═══ ЗДЕСЬ СТОЯЛА КОРОБКА `SheetMembershipWarning`, И ЕЁ СНЯЛИ НАСОВСЕМ (K-5) ═══════
@@ -2647,19 +2641,19 @@ export function ArtifactsPanel({
                  ширину блока (на 1440 это ~145 знаков), и глаз теряет начало следующей строки. */
               <Text size='micro' variant='label' component='p' className='max-w-[75ch]'>
                 {kind === 'flat'
-                  ? 'nothing is drawn on this card yet. Put a flat into a side below, or draw one on STUDIO — callouts are placed on the plate itself, here, once one exists.'
+                  ? 'Add a flat to place callouts.'
                   : kind === 'render'
                     ? /* H-39 + жалоба 2026-09-07: РЕНДЕРЫ — ЭТО ВЕРСТАК, и пустое состояние
                          обязано звать ТУДА, ГДЕ ИХ РАЗМЕЧАЮТ, называя весь путь до органа.
                          Про дверь загрузки эта строка молчит: дверь стоит прямо под ней, со
                          своим словом на лице (`+ add a render`), и вторая ссылка на неё
                          прозой была бы второй дверью в ту же комнату. */
-                      'no renders marked yet — mark them in STUDIO › FABRIC RENDER › SIDES'
+                      'Studio › Fabric render › Sides'
                     : kind === 'pattern'
-                      ? 'no tile of this card yet. Fabrics are made on STUDIO → MATERIALS; they are listed here — or put your own file into the slot below.'
+                      ? 'Add a pattern here or in Materials.'
                       : kind === 'onmodel'
-                        ? 'no on-model picture of this card yet. STUDIO → ON MODEL re-dresses a photograph of a person in this garment; the ones you mark as chosen there are listed here.'
-                        : 'no 3D of this card yet. A model is built on STUDIO from the renders standing in the sides — or put your own file into the slot below.'}
+                        ? 'Choose a photo in Studio › On model.'
+                        : 'Upload a model or build one in Studio.'}
               </Text>
             )}
             {/* ═══ РЕНДЕРЫ — ПО РЯДУ НА КОЛОРВЕЙ, ОСТАЛЬНОЕ — ОДНИМ РЯДОМ ═══════════════════════
@@ -2891,28 +2885,21 @@ export function ArtifactsPanel({
 
       {detaching && (
         <ConfirmationModal
+          contentData={{ 'data-tech-card-dialog': '' }}
           open
           onOpenChange={(open) => !open && setDetaching(null)}
           onConfirm={() => detachPlate(detaching)}
-          title={`take ${detaching.name} off the sheet`}
-          confirmLabel='take it off'
+          title='remove image?'
+          confirmLabel='remove image'
           width='sm'
         >
           <div className='space-y-stack'>
             <Text size='micro' component='p'>
-              <b>
-                {detachCount} callout{detachCount === 1 ? '' : 's'} stand
-                {detachCount === 1 ? 's' : ''} on this plate.
-              </b>{' '}
-              Their TEXT is kept — a person wrote it and it outlives the picture, and the server
-              takes a cut piece’s name from it. What goes is the anchor: the marker, its position
-              and any shape drawn on it, because a fraction of a frame only means something on its
-              own picture.
+              <b className='[overflow-wrap:anywhere]'>{detaching.name}</b>
             </Text>
             <Text size='micro' component='p'>
-              They are removed with it. Nothing is kept as an «unpinned» line beside the sheet: a
-              number without a picture cannot be read back onto a garment, and a list of such
-              numbers grows until nobody trusts any of it.
+              {detachCount} callout{detachCount === 1 ? '' : 's'} will lose their markers and
+              shapes. The text stays on the card.
             </Text>
           </div>
         </ConfirmationModal>
@@ -3493,10 +3480,7 @@ export function PlateGrid({
                 {/* КАДР ТОЛЬКО ДЛЯ ПОКАЗА ГОВОРИТ ЭТО САМ (D-24): голубая пилюля — «нужен человек»,
                   и здесь это верно буквально: в промпт этот кадр не уедет ни при каком жесте. */}
                 {plate.displayOnly && (
-                  <Pill
-                    tone='attention'
-                    title='filed for display only — it goes into no slot and is never sent to a prompt'
-                  >
+                  <Pill tone='attention' title='display only · excluded from slots and prompts'>
                     display only
                   </Pill>
                 )}
@@ -3511,7 +3495,7 @@ export function PlateGrid({
                 {sayPrints && plate.origin === 'card' && (
                   <Pill
                     tone='attention'
-                    title='this picture is in the card’s media, so the tech pack prints it on the technical sketch page, with the callouts standing on it'
+                    title='The tech pack prints this picture and its callouts on the sketch page.'
                   >
                     on paper
                   </Pill>
@@ -3817,7 +3801,7 @@ function AddPlateTile({
         allowMultiple
         showVideos={false}
         onSelect={onAddPlate}
-        sizeClassName='w-auto max-w-[85vw]'
+        sizeClassName='w-auto max-w-full'
       />
     </div>
   );
@@ -3866,15 +3850,11 @@ function SlotTile({
           >
             {label}
           </Text>
-          <Pill tone={required ? 'attention' : 'mut'}>
-            {required ? `${EMPTY_WORD} · required` : EMPTY_WORD}
-          </Pill>
+          <Pill tone={required ? 'attention' : 'mut'}>{required ? 'required' : EMPTY_WORD}</Pill>
         </div>
         <span className={cn(PLATE_BADGE_CHIP, TILE_QUIET)}>
           <Text size='nano' variant='label' component='span' className='min-w-0 break-words'>
-            {benchKind === 'flat'
-              ? 'goes into the FLAT SLOT of this side on STUDIO'
-              : 'goes into the FABRIC RENDER SLOT of this side on STUDIO'}
+            {benchKind === 'flat' ? 'Studio · flat' : 'Studio · fabric render'}
           </Text>
         </span>
       </div>
@@ -3887,11 +3867,11 @@ function SlotTile({
           purpose={`sheet · ${noun} for the ${label} slot`}
           showVideos={false}
           onSelect={onSelect}
-          sizeClassName='w-auto max-w-[85vw]'
+          sizeClassName='w-auto max-w-full'
         />
       ) : (
         <div
-          className='w-auto max-w-[85vw]'
+          className='w-auto max-w-full'
           style={{ height: PLATE_FRAME_HEIGHT, aspectRatio: '4/5' }}
           title={`no ${noun} stands in ${label}; this card is read-only for you`}
         >
@@ -3958,7 +3938,7 @@ function ModelPlateTile({
         variant='surface'
         onClick={() => onView3d(plate)}
         title={`open ${plate.name} in 3D — orbit it and take a snapshot from any angle to get a picture of it`}
-        className='flex w-auto max-w-[85vw] cursor-pointer flex-col items-center justify-center gap-2 border border-borderColor bg-pageBg text-labelColor hover:text-textColor'
+        className='flex w-auto max-w-full cursor-pointer flex-col items-center justify-center gap-2 border border-borderColor bg-pageBg text-labelColor hover:text-textColor'
         style={{ height: PLATE_FRAME_HEIGHT, aspectRatio: '4/5' }}
       >
         <Glyph name='model' className='size-8' />
@@ -3966,7 +3946,7 @@ function ModelPlateTile({
           open the model ▸
         </Text>
         <Text size='nano' variant='label' component='span' className='normal-case'>
-          no thumbnail came back — a snapshot from the 3D window makes one
+          take a 3D snapshot to add a thumbnail
         </Text>
       </Button>
     </div>

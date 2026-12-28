@@ -9,6 +9,7 @@ import { currentHost, isLekaloHost } from 'lib/host';
 import { useSnackBarStore } from 'lib/stores/store';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
+import { Loader } from 'ui';
 import { onWorkspaceSignal } from './events';
 import { FEATURE, featureForPath, featureOn } from './features';
 import { PaperBrandProvider } from './paper-brand-context';
@@ -75,6 +76,9 @@ export function FeatureGuard({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const { workspace, gate } = useWorkspace();
   const { homeRoute } = usePermissions();
+  // A direct team link can load its route before GetCurrentAccount resolves.
+  // Mounting the child then fires requests for features that may be switched off.
+  if (gate === 'loading' && currentHost().kind === 'team') return <Loader />;
   if (gate !== 'gated') return <>{children}</>;
   // on a team host /main is the team home («my work»), not analytics: always reachable
   const feature =

@@ -681,7 +681,7 @@ function renderEditorChip({
       aria-checked={selected}
       disabled={disabled}
       className={cn(
-        'min-h-11 cursor-pointer border px-2.5 text-micro tracking-label disabled:cursor-not-allowed disabled:opacity-40',
+        'ui-menu-row min-h-11 cursor-pointer border px-2.5 text-micro tracking-label disabled:cursor-not-allowed disabled:opacity-40',
         tone === 'dark'
           ? cn('border-bgColor/20 text-bgColor/60', selected && 'border-bgColor text-bgColor')
           : cn(
@@ -705,7 +705,10 @@ function FillControls({ editor, tone }: { editor: FrameEditor; tone: 'dark' | 'l
   return (
     // Four equal cells that share the panel's width: four fixed 44px squares plus `pick` ran past
     // the 256px desktop column and clipped the last swatch.
-    <div className='flex min-w-0 items-center gap-1.5' aria-label='fill'>
+    <div
+      className='flex min-w-0 items-center gap-1.5 sm:max-lg:min-w-60 sm:max-lg:flex-1'
+      aria-label='fill'
+    >
       <Text size='micro' component='span' className={cn('mr-1 shrink-0', quiet)}>
         fill
       </Text>
@@ -719,7 +722,7 @@ function FillControls({ editor, tone }: { editor: FrameEditor; tone: 'dark' | 'l
             aria-pressed={!editor.picking && editor.background === colour}
             disabled={!editor.pixels || editor.busy}
             className={cn(
-              'flex h-11 min-w-0 cursor-pointer items-center justify-center border disabled:opacity-40',
+              'ui-menu-row flex min-h-11 min-w-0 cursor-pointer items-center justify-center border disabled:opacity-40',
               rule,
             )}
             onClick={() => {
@@ -749,7 +752,7 @@ function FillControls({ editor, tone }: { editor: FrameEditor; tone: 'dark' | 'l
           aria-pressed={editor.picking}
           disabled={!editor.pixels || editor.busy}
           className={cn(
-            'flex min-h-11 min-w-0 cursor-pointer items-center justify-center border px-1 text-micro disabled:opacity-40',
+            'ui-menu-row flex min-h-11 min-w-0 cursor-pointer items-center justify-center border px-1 text-micro disabled:opacity-40',
             rule,
             editor.picking ? ink : quiet,
           )}
@@ -759,7 +762,7 @@ function FillControls({ editor, tone }: { editor: FrameEditor; tone: 'dark' | 'l
         </Button>
         <label
           className={cn(
-            'relative flex h-11 min-w-0 cursor-pointer items-center justify-center border',
+            'relative ui-menu-row flex min-h-11 min-w-0 cursor-pointer items-center justify-center border',
             rule,
           )}
         >
@@ -795,7 +798,7 @@ function renderFrameEditorPanel({
   return (
     <div
       className={cn(
-        'flex shrink-0 flex-col gap-stack p-3',
+        'flex shrink-0 flex-col gap-1.5 px-3 py-1.5 sm:max-lg:flex-row sm:max-lg:flex-wrap sm:max-lg:items-center lg:gap-stack lg:py-3',
         tone === 'dark'
           ? 'border-t border-bgColor/20 bg-textColor text-bgColor'
           : 'border-l border-borderColor bg-bgColor text-textColor',

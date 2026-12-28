@@ -56,7 +56,7 @@ export function MobileNavMenu() {
   return (
     <DialogPrimitives.Root open={open} onOpenChange={setOpen}>
       <DialogPrimitives.Trigger asChild>
-        <Button className='pl-2 w-full text-left transition-colors hover:opacity-70 active:opacity-50'>
+        <Button className='ui-hit ui-menu-row w-full pl-2 text-left transition-colors hover:opacity-70 active:opacity-50'>
           menu
         </Button>
       </DialogPrimitives.Trigger>

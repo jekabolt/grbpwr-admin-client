@@ -49,38 +49,60 @@ export const LoginBlock: FC<{ onSignedIn?: () => void }> = ({ onSignedIn }) => {
   });
 
   return (
-    <div className='h-screen flex items-center justify-center'>
+    <div className='flex min-h-dvh items-center justify-center p-4'>
       <Formik
         initialValues={{ username: '', password: '' }}
         validationSchema={LoginSchema}
         onSubmit={handleLoginSubmit}
       >
         {({ isSubmitting, handleSubmit }) => (
-          <form onSubmit={handleSubmit} className='items-center flex flex-col gap-4 w-64'>
+          <form
+            onSubmit={handleSubmit}
+            className='flex w-full max-w-64 flex-col items-center gap-4'
+          >
             <div className='flex w-20 justify-center'>
               <GrbpwrMark className='w-full text-textColor' />
             </div>
             <div className='w-full space-y-3'>
-              <Field as={Input} name='username' placeholder='username' className='h-10' />
+              <Field
+                as={Input}
+                name='username'
+                aria-label='username'
+                autoComplete='username'
+                placeholder='username'
+              />
 
               <Field
                 as={Input}
                 name='password'
+                aria-label='password'
+                autoComplete='current-password'
                 placeholder='password'
-                className='h-10 text-reading'
+                className='text-reading'
                 type='password'
               />
             </div>
 
             {generalError && (
-              <Text variant='error' size='small' className='text-center'>
+              <Text
+                variant='error'
+                size='small'
+                className='max-w-full text-center [overflow-wrap:anywhere]'
+              >
                 {generalError}
               </Text>
             )}
 
             <div className='w-full flex justify-center'>
-              <Button size='lg' type='submit' className='uppercase' disabled={isSubmitting}>
-                Login
+              <Button
+                variant='main'
+                size='lg'
+                type='submit'
+                className='w-full uppercase'
+                loading={isSubmitting}
+                disabled={isSubmitting}
+              >
+                LOGIN
               </Button>
             </div>
           </form>

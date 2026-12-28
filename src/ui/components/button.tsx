@@ -19,6 +19,7 @@ export const buttonVariants = cva('disabled:cursor-not-allowed block press:trans
       ],
       simpleReverse: ['text-textColor', 'bg-bgColor', 'press:bg-textColor', 'press:text-bgColor'],
       main: [
+        'ui-menu-row',
         'border',
         'border-textColor',
         'text-textBaseSize',
@@ -31,11 +32,13 @@ export const buttonVariants = cva('disabled:cursor-not-allowed block press:trans
         'disabled:text-borderColor',
         'disabled:border-borderColor',
         'leading-4',
+        'content-center',
         'text-center',
         'press:bg-bgColor',
         'press:text-textColor',
       ],
       secondary: [
+        'ui-menu-row',
         'border',
         'border-borderColor',
         'text-textBaseSize',
@@ -47,12 +50,14 @@ export const buttonVariants = cva('disabled:cursor-not-allowed block press:trans
         'disabled:hover:bg-bgColor',
         'disabled:hover:text-borderColor',
         'leading-4',
+        'content-center',
         'text-center',
         'press:border-textColor',
         'press:bg-textColor',
         'press:text-bgColor',
       ],
       underline: [
+        'ui-menu-row',
         'underline',
         'disabled:text-borderColor',
         'press:bg-textColor',
@@ -60,6 +65,7 @@ export const buttonVariants = cva('disabled:cursor-not-allowed block press:trans
         'press:no-underline',
       ],
       underlineReverse: [
+        'ui-menu-row',
         'text-bgColor',
         'underline',
         'disabled:text-borderColor',
@@ -74,7 +80,7 @@ export const buttonVariants = cva('disabled:cursor-not-allowed block press:trans
     },
     size: {
       // Inside a table row or a dense list.
-      xs: ['px-1.5', 'py-px', 'text-micro', 'uppercase', 'tracking-label'],
+      xs: ['ui-menu-row', 'px-1.5', 'py-px', 'text-micro', 'uppercase', 'tracking-label'],
       // Inside a panel — the default for everything that is not a page action.
       sm: [
         'min-h-8',
@@ -87,7 +93,12 @@ export const buttonVariants = cva('disabled:cursor-not-allowed block press:trans
       ],
       default: ['text-textBaseSize'],
       // Page-level actions only: Save, Release, Create.
-      lg: ['py-stack', 'px-4', 'text-textBaseSize', '[@media(pointer:coarse)]:min-h-11'],
+      lg: [
+        'py-1 md:py-stack',
+        'px-2 md:px-4',
+        'text-textBaseSize',
+        '[@media(pointer:coarse)]:min-h-11',
+      ],
     },
   },
   compoundVariants: [
@@ -318,7 +329,7 @@ export function Button({
 
 /** The back door's skin: one underlined label word, quiet until hovered. */
 const BACK_LINK =
-  'ui-hit inline-flex min-h-8 w-fit max-w-full select-none items-center gap-1 [overflow-wrap:anywhere] text-micro uppercase tracking-label text-labelColor underline underline-offset-2 hover:text-textColor disabled:cursor-not-allowed disabled:text-borderColor disabled:no-underline';
+  'ui-hit ui-menu-row inline-flex min-h-8 w-fit max-w-full select-none items-center [overflow-wrap:anywhere] text-micro uppercase tracking-label text-labelColor hover:text-textColor disabled:cursor-not-allowed disabled:text-borderColor disabled:no-underline';
 
 /**
  * The one way back: `← word`, an underlined word at the top of a screen, a drawer, a wizard step or
@@ -340,9 +351,10 @@ export function BackLink({
   [k: string]: unknown;
 }) {
   const content = (
-    <>
-      <span aria-hidden>←</span> {children}
-    </>
+    <span className='underline underline-offset-2 [text-decoration-skip-ink:none]'>
+      <span aria-hidden>←&nbsp;</span>
+      {children}
+    </span>
   );
   if (to !== undefined) {
     return (

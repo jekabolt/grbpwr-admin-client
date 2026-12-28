@@ -10,6 +10,7 @@ import { useFieldArray, useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import { v4 as uuidv4 } from 'uuid';
 import {
+  Toolbar,
   BackLink,
   Button,
   CalloutBox,
@@ -264,11 +265,11 @@ export function ArchiveForm({
   return (
     <Form {...form}>
       <form
-        className='flex flex-col gap-gutter px-2 pt-0 pb-12 lg:px-6'
+        className='flex flex-col gap-gutter pb-[calc(4rem+env(safe-area-inset-bottom))]'
         onSubmit={form.handleSubmit(handleSubmit, onError)}
       >
-        <div className='sticky top-0 z-10 -mx-2 flex flex-wrap items-center justify-between gap-3 border-b border-borderColor bg-bgColor px-2 py-3 lg:-mx-6 lg:px-6'>
-          <div className='flex flex-wrap items-center gap-3'>
+        <Toolbar layout='page'>
+          <div className='flex min-w-0 flex-wrap items-center gap-2'>
             <BackLink to={ROUTES.archives}>timeline</BackLink>
             <Text variant='uppercase' size='large'>
               {isAddingArchive ? 'new timeline entry' : 'edit timeline entry'}
@@ -282,20 +283,22 @@ export function ArchiveForm({
             )}
           </div>
           {canWrite(SECTION.archive) && (
-            <Button
-              type='button'
-              variant='main'
-              size='lg'
-              className='uppercase cursor-pointer'
-              disabled={(isEditMode && !hasChanges) || isSaving}
-              loading={isSaving}
-              done={saved.on}
-              onClick={handleSaveClick}
-            >
-              {isEditMode ? 'save' : 'create'}
-            </Button>
+            <Toolbar layout='actions'>
+              <Button
+                type='button'
+                variant='main'
+                size='lg'
+                className='uppercase cursor-pointer'
+                disabled={(isEditMode && !hasChanges) || isSaving}
+                loading={isSaving}
+                done={saved.on}
+                onClick={handleSaveClick}
+              >
+                {isEditMode ? 'save' : 'create'}
+              </Button>
+            </Toolbar>
           )}
-        </div>
+        </Toolbar>
 
         {formError && (
           <CalloutBox tone='error'>
@@ -307,7 +310,7 @@ export function ArchiveForm({
 
         <Section title='card' question='how this entry appears in the timeline list'>
           <div className='flex flex-col gap-4 lg:flex-row lg:items-start'>
-            <div className='w-full space-y-4 lg:w-2/3'>
+            <div className='min-w-0 flex-1 space-y-4'>
               <UnifiedTranslationFields
                 fieldPrefix='translations'
                 fields={[{ name: 'heading', label: 'heading (title)', maxLength: 90 }]}
@@ -319,7 +322,7 @@ export function ArchiveForm({
                   (e.g. a season or editorial); renamed to disambiguate. */}
               <InputField name='tag' label='timeline tag' />
             </div>
-            <div className='w-full lg:w-1/3'>
+            <div className='w-full lg:w-48'>
               <ArchiveThumbnail />
             </div>
           </div>

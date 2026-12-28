@@ -149,7 +149,12 @@ export function ProductItem({
             </span>
           </div>
         }
-        name={description}
+        name={
+          <span className='max-sm:line-clamp-2 max-sm:wrap-anywhere max-sm:whitespace-normal'>
+            {description}
+          </span>
+        }
+        title={description}
         selected={selected}
         onClick={() => handleProductClick(product.id)}
         className='h-full w-full'

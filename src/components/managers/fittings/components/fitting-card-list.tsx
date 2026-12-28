@@ -1,3 +1,4 @@
+import { PageEnd } from 'components/shared/page-end';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { techCardFittingsQuery } from 'components/managers/tech-cards/components/useTechCardQuery';
 import { SECTION } from 'constants/routes';
@@ -5,10 +6,9 @@ import { useQueries } from '@tanstack/react-query';
 import { findInDictionary } from 'lib/features/findInDictionary';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { notify } from 'lib/stores/store';
-import { useEffect, useState } from 'react';
-import { useInView } from 'react-intersection-observer';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Loader, Close, ConfirmationModal, Pill, Placeholder, Text, Tile, Tiles } from 'ui';
+import { Close, ConfirmationModal, Pill, Placeholder, Text, Tile, Tiles } from 'ui';
 import { FittingTitle } from './fitting-title';
 import { useDeleteFitting, useInfiniteFittings } from './useFittingQuery';
 import { useModelsByIds, useSamplesByIds, useTechCardsByIds } from './useResolvers';
@@ -23,18 +23,9 @@ export function FittingCardList() {
 
   // A fitting tries a SAMPLE of a tech card — it is not anchored to a catalogue product, so this list
   // is no longer filtered/labelled by product (that "select product" made no sense here).
-  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteFittings(
-    {},
-    LIMIT,
-  );
-  const { ref, inView } = useInView({ rootMargin: '200px' });
+  const query = useInfiniteFittings({}, LIMIT);
+  const { data, isLoading } = query;
   const [pendingDelete, setPendingDelete] = useState<{ id: number } | null>(null);
-
-  useEffect(() => {
-    if (inView && hasNextPage && !isFetchingNextPage) {
-      fetchNextPage();
-    }
-  }, [inView, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const fittings = data?.pages.flatMap((page) => page.fittings) ?? [];
 
@@ -89,18 +80,20 @@ export function FittingCardList() {
   return (
     <div className='flex flex-col gap-4'>
       {isLoading ? (
-        <Tiles min={160} loading />
+        <Tiles min={160} className='max-[22rem]:grid-cols-2!' loading />
       ) : fittings.length === 0 ? (
-        <div className='flex justify-center py-20'>
-          <Text variant='inactive' className='uppercase'>
-            no fittings
-          </Text>
-        </div>
+        !query.isError && (
+          <div className='flex justify-center py-20'>
+            <Text variant='inactive' className='uppercase'>
+              no fittings
+            </Text>
+          </div>
+        )
       ) : (
         // Same card as the tech-cards list: the Tile primitive, a pill row for state and one
         // grey meta line. The delete control is rendered OUTSIDE the Tile â the Tile itself is a
         // <button>, so nesting another button in it is invalid and was swallowing clicks.
-        <Tiles min={160}>
+        <Tiles min={160} className='max-[22rem]:grid-cols-2!'>
           {fittings.map((fitting) => {
             const id = fitting.id ?? 0;
             const insert = fitting.fitting;
@@ -111,12 +104,13 @@ export function FittingCardList() {
             // Only state earns a pill; everything descriptive goes to the meta line. With four
             // pills (and `outcome` being free text) the row wrapped to two or three lines, so a
             // card's height — and with it the thumbnail's position — moved with its content.
+            const identity = [modelName(insert?.modelId), formatFittingDate(insert?.fittingDate)]
+              .filter(Boolean)
+              .join(' · ');
             const meta = [
-              modelName(insert?.modelId),
-              formatFittingDate(insert?.fittingDate),
-              insert?.roundNumber ? `round ${insert.roundNumber}` : '',
+              insert?.roundNumber ? `round\u00a0${insert.roundNumber}` : '',
               insert?.outcome ? insert.outcome.replace(/_/g, ' ') : '',
-              photos ? `${photos} photo${photos > 1 ? 's' : ''}` : '',
+              photos ? `${photos}\u00a0photo${photos > 1 ? 's' : ''}` : '',
             ]
               .filter(Boolean)
               .join(' · ');
@@ -143,12 +137,17 @@ export function FittingCardList() {
                   onClick={() => navigate(`/fittings/${id}`)}
                   className='h-full w-full'
                 >
-                  <div className='mt-1 flex items-center gap-1 overflow-hidden'>
+                  <div className='mt-1 flex flex-wrap items-center gap-1'>
                     <Pill tone='mut'>{statusLabel(insert?.status)}</Pill>
                     {openChanges > 0 && <Pill tone='warn'>{openChanges} open</Pill>}
                   </div>
+                  {identity && (
+                    <Text size='nano' variant='label' className='mt-1 wrap-anywhere uppercase'>
+                      {identity}
+                    </Text>
+                  )}
                   {meta && (
-                    <Text size='nano' variant='label' className='mt-1 truncate uppercase'>
+                    <Text size='nano' variant='label' className='wrap-anywhere uppercase'>
                       {meta}
                     </Text>
                   )}
@@ -171,11 +170,7 @@ export function FittingCardList() {
         </Tiles>
       )}
 
-      {hasNextPage && (
-        <div ref={ref} className='flex justify-center py-4'>
-          {isFetchingNextPage && <Loader />}
-        </div>
-      )}
+      <PageEnd query={query} subject='fittings' />
 
       <ConfirmationModal
         open={!!pendingDelete}

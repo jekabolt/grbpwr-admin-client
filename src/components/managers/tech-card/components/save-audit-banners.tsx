@@ -44,13 +44,8 @@ export function VersionSkewBanner({
         <div className='flex flex-wrap items-start gap-2'>
           <div className='flex-1'>
             <Text size='micro'>
-              <b>
-                The server did not recognise part of this card — the admin app and the backend are
-                on different versions.
-              </b>{' '}
-              The card was <b>NOT saved</b>, and nothing was lost: your values are still in the
-              form. Retry after the backend deploy, or reload this tab if the backend was just
-              updated.
+              <b>Card not saved. The server cannot read some fields.</b> Keep this tab open. Retry
+              after the server update.
             </Text>
             {rows.length > 0 && (
               <ul className='mt-2'>
@@ -105,11 +100,9 @@ export function PresenceLossBanner({
           <div className='flex-1'>
             <Text size='micro'>
               <b>
-                The backend accepted the save, but {n} field{n === 1 ? '' : 's'} did not come back.
+                Save accepted. {n} field{n === 1 ? ' is' : 's are'} missing from the response.
               </b>{' '}
-              Most likely the backend is on an older version than this app and dropped what it did
-              not recognise. Your values are still in the form — <b>do not close the tab</b>. Retry
-              after the backend deploy.
+              Keep this tab open to retain your values. Retry after the server update.
             </Text>
             {stepsDiffer && (
               <div className='mt-2' data-presence-steps=''>

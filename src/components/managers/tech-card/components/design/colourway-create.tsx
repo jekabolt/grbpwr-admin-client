@@ -208,12 +208,13 @@ export function ColourwayCreatePopover({
         </span>
       )}
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={open}
         onOpenChange={onOpenChange}
         onConfirm={submit}
         onCancel={clear}
         title='new colourway'
-        confirmLabel='create colourway'
+        confirmLabel='create'
         confirmDisabled={!!refusal || create.isPending}
         closeOnConfirm={false}
         /* `md` — ЭТО ПОЛ, А НЕ ШИРИНА (шелл говорит так сам): в `sm` (340px) строка «sku colour»

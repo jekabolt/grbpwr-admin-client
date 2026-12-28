@@ -69,7 +69,7 @@ export function Accordion({
         aria-expanded={isOpen}
         // The hairline separates header from body; closed, there is no body and the outline closes it.
         className={cn(
-          'flex min-h-8 w-full cursor-pointer select-none items-center gap-2 px-2 py-1.5 text-left [@media(pointer:coarse)]:min-h-11',
+          'ui-menu-row flex min-h-8 w-full cursor-pointer select-none items-center gap-2 px-2 py-1.5 text-left [@media(pointer:coarse)]:min-h-11',
           isOpen && 'border-b border-hairline',
         )}
       >

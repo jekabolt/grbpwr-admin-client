@@ -229,9 +229,7 @@ export function FileAccessSection({
     value: String(ttl.hours),
     label: TTL_WORD[ttl.hours] ?? ttl.label,
   }));
-  const switchClass = `[&>*]:justify-center [&>*]:normal-case [&>*]:tracking-normal ${
-    phone ? '[&>*]:h-11' : ''
-  }`;
+  const switchClass = '[&>*]:justify-center [&>*]:normal-case [&>*]:tracking-normal';
 
   if (isLoading) {
     return (
@@ -510,7 +508,7 @@ export function AccessKey({ phone, children }: { phone: boolean; children: React
       size='micro'
       variant='label'
       component='span'
-      className={`border-b border-hairline pr-2 ${phone ? 'pt-4' : 'pt-2.5'}`}
+      className={`border-b border-hairline pr-2 ${phone ? 'pt-3' : 'pt-2.5'}`}
     >
       {children}
     </Text>
@@ -521,7 +519,7 @@ export function AccessValue({ phone, children }: { phone: boolean; children: Rea
   return (
     <div
       className={`flex min-w-0 flex-col justify-center gap-1.5 border-b border-hairline ${
-        phone ? 'min-h-13 py-2' : 'min-h-10 py-2'
+        phone ? 'min-h-10 py-1' : 'min-h-10 py-2'
       }`}
     >
       {children}

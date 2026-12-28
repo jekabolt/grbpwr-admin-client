@@ -1,13 +1,12 @@
+import { PageEnd } from 'components/shared/page-end';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { genderOptions } from 'constants/filter';
 import { SECTION } from 'constants/routes';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { notify } from 'lib/stores/store';
 import { useEffect, useMemo, useState, type ChangeEvent, type MouseEvent } from 'react';
-import { useInView } from 'react-intersection-observer';
 import { useNavigate } from 'react-router-dom';
 import {
-  Loader,
   Button,
   Close,
   ConfirmationModal,
@@ -49,17 +48,11 @@ export function ModelCardList() {
     return () => clearTimeout(t);
   }, [name]);
 
-  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteModels(
+  const query = useInfiniteModels(
     { gender: gender === ALL ? '' : gender, name: debouncedName },
     LIMIT,
   );
-  const { ref, inView } = useInView({ rootMargin: '200px' });
-
-  useEffect(() => {
-    if (inView && hasNextPage && !isFetchingNextPage) {
-      fetchNextPage();
-    }
-  }, [inView, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  const { data, isLoading } = query;
 
   const models = useMemo(() => data?.pages.flatMap((page) => page.models) ?? [], [data?.pages]);
   const modelIdentities = useMemo(() => resolveModelCardListIdentitiesV1(models), [models]);
@@ -125,21 +118,25 @@ export function ModelCardList() {
             fullWidth
           />
         </div>
-        <Text variant='inactive' size='small'>
-          {models.length} of {total}
-        </Text>
+        {data && (
+          <Text variant='label' size='small'>
+            {models.length} of {total}
+          </Text>
+        )}
       </div>
 
       {isLoading ? (
-        <Tiles min={160} loading />
+        <Tiles min={160} className='max-[22rem]:grid-cols-2!' loading />
       ) : models.length === 0 ? (
-        <div className='flex justify-center py-20'>
-          <Text variant='inactive' className='uppercase'>
-            no models
-          </Text>
-        </div>
+        !query.isError && (
+          <div className='flex justify-center py-20'>
+            <Text variant='inactive' className='uppercase'>
+              no models
+            </Text>
+          </div>
+        )
       ) : (
-        <Tiles min={160}>
+        <Tiles min={160} className='max-[22rem]:grid-cols-2!'>
           {models.map((m, index) => {
             const identity = modelIdentities[index];
             const id = identity.id;
@@ -152,7 +149,7 @@ export function ModelCardList() {
             const meta = [
               genderLabel(insert?.gender),
               `sizes ${sizesLabel(insert?.defaultSizeIds)}`,
-              `${insert?.measurements?.length ?? 0} meas.`,
+              `${insert?.measurements?.length ?? 0}\u00a0meas.`,
             ]
               .filter(Boolean)
               .join(' · ');
@@ -179,7 +176,11 @@ export function ModelCardList() {
                       <Placeholder aspect='3/4' label='model' />
                     )
                   }
-                  name={label}
+                  name={
+                    <span className='max-sm:line-clamp-2 max-sm:wrap-anywhere max-sm:whitespace-normal'>
+                      {label}
+                    </span>
+                  }
                   onClick={id === null ? undefined : () => navigate(`/models/${id}`)}
                   className='h-full w-full'
                 >
@@ -189,7 +190,7 @@ export function ModelCardList() {
                     </Pill>
                   </div>
                   {meta && (
-                    <Text size='nano' variant='label' className='mt-1 truncate uppercase'>
+                    <Text size='nano' variant='label' className='mt-1 wrap-anywhere uppercase'>
                       {meta}
                     </Text>
                   )}
@@ -237,11 +238,7 @@ export function ModelCardList() {
         </Tiles>
       )}
 
-      {hasNextPage && (
-        <div ref={ref} className='flex justify-center py-4'>
-          {isFetchingNextPage && <Loader />}
-        </div>
-      )}
+      <PageEnd query={query} subject='models' />
 
       <ConfirmationModal
         open={!!pendingDelete}

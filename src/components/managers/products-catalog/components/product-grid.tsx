@@ -19,7 +19,7 @@ export function ProductGrid({
     // The same auto-filling grid the tech-cards list uses, rather than hand-set column counts at
     // three breakpoints: the tiles reflow on their own width, so the catalogue keeps one card size
     // from a phone to an ultrawide instead of three.
-    <Tiles min={160}>
+    <Tiles min={160} className='max-[22rem]:grid-cols-2!'>
       {products.map((p) => (
         <ProductItem
           key={p.id}

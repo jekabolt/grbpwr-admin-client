@@ -88,6 +88,7 @@ export function TechpackDocument({
   techCard,
   orient,
   release = false,
+  openFindings,
   revision,
   patternViewerToken,
   onDataStatus,
@@ -95,6 +96,7 @@ export function TechpackDocument({
 }: {
   techCard: common_TechCard;
   orient: PrintOrient;
+  openFindings?: number;
   /** True when `techCard` is a frozen release snapshot. */
   release?: boolean;
   /** «rev.N» of a printed release snapshot; the live card prints its lock version. */
@@ -333,6 +335,7 @@ export function TechpackDocument({
         <CoverPage
           {...page}
           n='00'
+          openFindings={openFindings}
           toc={toc}
           sampleSizeName={sampleSizeName}
           revisionLabel={revisionLabel}

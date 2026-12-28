@@ -33,75 +33,73 @@ export const WORKFLOWS: readonly WorkflowDef[] = [
   {
     key: 'virtual_try_on',
     title: 'Virtual Try-On',
-    blurb: 'Put your products on a model you supply.',
+    blurb: 'Dress your model in selected items.',
     ...VIRTUAL_TRY_ON,
   },
   {
     key: 'fabric_to_image',
     title: 'Fabric to Image',
-    blurb: 'Extract a print or fabric pattern from any image.',
+    blurb: 'Extract a pattern from a photo.',
     ...FABRIC_TO_IMAGE,
   },
   {
     key: 'ghost_mannequin',
     title: 'Image to Ghost Mannequin',
-    blurb: 'Turn any image into a ghost mannequin visual.',
+    blurb: 'Show the garment without a model.',
     ...GHOST_MANNEQUIN,
   },
   {
     key: 'change_color',
     title: 'Change a Color',
-    blurb: 'Change a color on your fashion design.',
+    blurb: 'Recolour part of a garment.',
     ...CHANGE_COLOR,
   },
   {
     key: 'swap_fabrics',
     title: 'Swap Fabrics',
-    blurb: 'Swap a fabric on a fashion design or any image.',
+    blurb: 'Apply a fabric from a reference.',
     ...SWAP_FABRICS,
   },
   {
     key: 'add_logo',
     title: 'Add a Logo',
-    blurb:
-      'Place your logo on a garment: upload the clothing image and the logo as a PNG, the AI sets it into the fabric realistically.',
+    blurb: 'Place a PNG logo on a garment.',
     ...ADD_LOGO,
   },
   {
     key: 'design_variations',
     title: 'Create Design Variations',
-    blurb: 'Create fashion design variations from a reference image.',
+    blurb: 'Explore variations of a reference.',
     ...DESIGN_VARIATIONS,
   },
   {
     key: 'remove_background',
     title: 'Remove Background',
-    blurb: 'Cut the subject out and keep it on a transparent background.',
+    blurb: 'Keep a transparent background.',
     ...REMOVE_BACKGROUND,
   },
   {
     key: 'extend_image',
     title: 'Extend Image',
-    blurb:
-      'Extend a fashion image into a new ratio, and the scene continues instead of being cropped.',
+    blurb: 'Expand the scene to a new ratio.',
     ...EXTEND_IMAGE,
   },
   {
     key: 'retouch_zone',
     title: 'Retouch a Zone',
-    blurb: 'Paint over part of a design and describe what should change there.',
+    blurb: 'Mark an area and describe the edit.',
     ...RETOUCH_ZONE,
   },
   {
     key: 'create_edit',
     title: 'Create or edit images',
-    blurb: 'Create or edit any image from a text prompt or reference images.',
+    blurb: 'Use a prompt or reference images.',
     ...CREATE_EDIT,
   },
   {
     key: 'image_to_3d',
     title: 'Image to 3D',
-    blurb: 'Create a 3D model from your fashion design.',
+    blurb: 'Build a model from a photo.',
     ...IMAGE_TO_3D,
   },
   /* THE THIRTEENTH, NEXT TO THE 3D TILE (B-32, owner 28.09: «в runblob есть и видео и фото — делай
@@ -111,7 +109,7 @@ export const WORKFLOWS: readonly WorkflowDef[] = [
   {
     key: 'image_to_video',
     title: 'Image to Video',
-    blurb: 'Animate a picture of your fashion design into a short clip.',
+    blurb: 'Animate a still image.',
     ...IMAGE_TO_VIDEO,
   },
 ];

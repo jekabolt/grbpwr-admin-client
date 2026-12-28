@@ -4,6 +4,7 @@
 //
 //   node scripts/plate-focus-probe.mjs [--mutate=mark|ring] [--shots=<dir>]
 import { build } from 'esbuild';
+import { readProbeStyles } from './probe-styles.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -16,10 +17,10 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..');
 const MUTATE = (process.argv.find((a) => a.startsWith('--mutate=')) ?? '').split('=')[1] ?? '';
 const MUTATIONS = {
-  // Нажатие мыши больше не метит элемент: первая же клавиша снова рисует кольцо.
+  // Нажатие мыши больше не метит элемент: первая клавиша вызывает подчёркивание.
   mark: { file: /annotation\/surface\.tsx$/, from: "e.currentTarget.setAttribute('data-pointer-focus', '')", to: 'void e' },
-  // Умолчательное кольцо браузера возвращается.
-  ring: { file: /annotation\/surface\.tsx$/, from: "'outline-none [&:focus-visible", to: "'[&:focus-visible" },
+  // У фокуса с клавиатуры пропадает подчёркивание.
+  ring: { file: /annotation\/surface\.tsx$/, from: "'[&:focus-visible:not([data-pointer-focus])]:underline'", to: "''" },
 };
 const mutation = MUTATE && {
   name: 'mutation',
@@ -68,10 +69,7 @@ const pwPath = resolvePlaywright();
 if (!pwPath) { console.log('playwright не найден — проба пропущена'); process.exit(0); }
 const pw = await import(pwPath);
 const chromium = pw.chromium ?? pw.default?.chromium;
-const cssDir = resolve(REPO, 'dist/assets');
-const CSS = existsSync(cssDir)
-  ? execFileSync('find', [cssDir, '-maxdepth', '1', '-name', 'index-*.css'], { encoding: 'utf8' }).split('\n').filter(Boolean).map((f) => readFileSync(f, 'utf8')).join('\n')
-  : '';
+const CSS = readProbeStyles({ inlineFonts: true });
 
 let pass = 0;
 let fail = 0;
@@ -108,6 +106,7 @@ const ring = () =>
       role: a?.getAttribute('role'),
       plate: a?.hasAttribute('data-callout-selected') ?? false,
       fv: a?.matches(':focus-visible') ?? false,
+      underline: cs?.textDecorationLine === 'underline',
       outline: cs ? `${cs.outlineStyle} ${cs.outlineWidth}` : '',
       shadow: cs?.boxShadow ?? '',
       box: r ? `${Math.round(r.width)}x${Math.round(r.height)}` : '',
@@ -142,7 +141,7 @@ await page.keyboard.press('Shift+ArrowLeft');
 await page.waitForTimeout(50);
 s = await ring();
 console.log('   плашка, клик + клавиша:', JSON.stringify(s));
-check('клик по плашке + клавиша — без кольца', !visibleRing(s), JSON.stringify(s));
+check('клик по плашке + клавиша — без кольца и подчёркивания', !visibleRing(s) && !s.underline, JSON.stringify(s));
 await shot('26-plate-click-key');
 // 2в. То же с угловой ручкой: квадрат HANDLE_HIT × inv.
 const h = await page.$eval('span[role="button"][title^="drag"]', (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
@@ -153,13 +152,13 @@ s = await ring();
 console.log('   ручка, клик + клавиша:', JSON.stringify(s));
 check('клик по ручке + клавиша — без кольца', !visibleRing(s), JSON.stringify(s));
 await shot('26-handle-click-key');
-// 3. С клавиатуры кольцо остаётся, но тонкое: 1px чернилами.
+// 3. С клавиатуры акцент на подписи, без второй рамки.
 await page.mouse.click(5, 5);
 await page.keyboard.press('Tab');
 for (let i = 0; i < 6 && !(await ring()).plate; i++) await page.keyboard.press('Tab');
 s = await ring();
 console.log('   фокус с клавиатуры:', JSON.stringify(s));
-check('Tab — плашка с тонким кольцом', s.plate && s.fv && /solid 1px/.test(s.outline), JSON.stringify(s));
+check('Tab — подчёркнутая подпись без рамки', s.plate && s.fv && s.underline && !visibleRing(s), JSON.stringify(s));
 await shot('26-plate-keyboard');
 
 await browser.close();

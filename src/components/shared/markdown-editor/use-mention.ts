@@ -8,7 +8,7 @@ import { createMention, type MentionPerson, type MentionUi } from './mention';
  * Расширение создаётся один раз и читает их по ссылке: пересоздавать редактор на приход списка
  * нельзя (сбросило бы каретку и историю).
  */
-export function useMentionSource() {
+export function useMentionPeople() {
   const { byHandle } = usePeopleDirectory();
   const { account } = usePermissions();
   const people = useMemo<MentionPerson[]>(
@@ -24,10 +24,15 @@ export function useMentionSource() {
       }),
     [byHandle],
   );
+  return { people, me: account?.username ?? '' };
+}
+
+export function useMentionSource() {
+  const { people, me } = useMentionPeople();
   const peopleRef = useRef(people);
   peopleRef.current = people;
   const meRef = useRef('');
-  meRef.current = account?.username ?? '';
+  meRef.current = me;
   const [ui, setUi] = useState<MentionUi | null>(null);
   const extension = useMemo(
     () =>

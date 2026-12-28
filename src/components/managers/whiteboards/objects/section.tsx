@@ -56,13 +56,13 @@ export function Screen({ item, children }: { item: BoardObject; children: ReactN
   );
 }
 
-export function SectionView({ item, selected, editing }: ViewProps) {
+export function SectionView({ item, selected, editing, preview }: ViewProps) {
   const zoom = useContext(BoardZoom);
   const { fill, stroke } = sectionColors(item);
   const hidden = !!item.contentsHidden;
   const hatch = `section-hatch-${item.id}`;
   return (
-    <g data-object={item.id} aria-label='section'>
+    <g data-object={preview ? undefined : item.id} aria-label='section'>
       {hidden && (
         <defs>
           <pattern

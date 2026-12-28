@@ -1,8 +1,7 @@
-import * as Dialog from '@radix-ui/react-dialog';
 import { cn } from 'lib/utility';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
-import { Button, Chip, Close, Combobox, type ComboboxGroup, Text } from 'ui';
+import { Button, Chip, ConfirmationModal, Combobox, type ComboboxGroup, Text } from 'ui';
 
 import { KIND_BY_WORK_TOKEN } from './operation-kinds';
 import type { OperationFormStringField } from './operation-options';
@@ -477,122 +476,83 @@ function RatifyPanelBody({ frozen, onClose, catalog, blanks, onOpenStep }: Ratif
   };
 
   return (
-    <Dialog.Root
+    <ConfirmationModal
       open
-      onOpenChange={(o) => {
-        if (!o) onClose();
+      width='lg'
+      title='name the steps'
+      description='every step of the card with the name it prints today and what the record says about it'
+      contentData={{ 'data-ratify-panel': '1' }}
+      onOpenChange={(open) => {
+        if (!open) onClose();
       }}
-    >
-      <Dialog.Portal container={document.body}>
-        <Dialog.Overlay className='fixed inset-0 z-[var(--z-modal)] h-screen bg-overlay' />
-        <Dialog.Content
-          data-ratify-panel='1'
-          // ГРАММАТИКА ОБОЛОЧКИ — ТА ЖЕ, ЧТО У `ConfirmationModal`: белая панель, чернильная рамка,
-          // полоса шапки, скроллящееся тело, руленный подвал. Своим `Dialog` панель собрана по той
-          // же причине, по какой им собран фулскрин сборки: у неё СВОЙ роутер клавиш и свой
-          // начальный фокус, а оба этих пропа общая оболочка наружу не отдаёт.
-          className='fixed inset-x-2.5 top-1/2 z-[var(--z-modal)] flex max-h-[90vh] w-auto -translate-y-1/2 flex-col border border-textColor bg-bgColor text-textColor shadow-[var(--shadow-modal)] focus:outline-none lg:inset-x-auto lg:left-1/2 lg:w-full lg:max-w-5xl lg:-translate-x-1/2'
-          onOpenAutoFocus={(e) => {
-            // Фокус ставит ПАНЕЛЬ, а не диалог: дефолт Radix взял бы первый фокусируемый узел, то
-            // есть ✕ в шапке, и первый же Enter закрыл бы экран вместо того, чтобы записать строку.
-            e.preventDefault();
-          }}
-          onEscapeKeyDown={() => {
-            // ESC ЗАКРЫВАЕТ ПАНЕЛЬ, И ЗАКРЫВАЕТ ЕЁ ОДИН ОРГАН — слой отмены самого диалога (он же
-            // закрывает по клику мимо). Свой второй обработчик Escape здесь был бы ВТОРЫМ
-            // писателем одного жеста: разойтись им негде сегодня и есть где завтра, когда у панели
-            // появится своя внутренняя ступень (открытый комбобокс уже гасит Escape сам, до сюда
-            // он не доходит). Обработчик стоит пустым НАМЕРЕННО: он существует, чтобы решение
-            // «панель Escape не перехватывает» было записано в коде, а не в чьей-то памяти.
-          }}
+      // The row navigator owns focus. Enter must apply a proposal, never close the panel.
+      onOpenAutoFocus={(event) => {
+        if (firstActionable >= 0) event.preventDefault();
+      }}
+      headerActions={
+        <Text
+          size='micro'
+          variant='label'
+          component='span'
+          className='tabular-nums'
+          data-ratify-count={unnamed}
         >
-          <div className='flex shrink-0 items-center gap-2 border-b border-borderColor bg-pageBg px-stack py-1.5'>
-            <Dialog.Title asChild>
-              <Text
-                size='micro'
-                variant='uppercase'
-                tracking='group'
-                component='span'
-                className='font-bold'
-              >
-                name the steps
-              </Text>
-            </Dialog.Title>
-            <Text
-              size='micro'
-              variant='label'
-              component='span'
-              className='tabular-nums'
-              data-ratify-count={unnamed}
-            >
-              {unnamed} of {rows.length} not named
-            </Text>
-            <Dialog.Close asChild>
-              <Close className='ml-auto' />
-            </Dialog.Close>
-          </div>
-          <Dialog.Description className='sr-only'>
-            every step of the card with the name it prints today and what the record says about it
-          </Dialog.Description>
-
-          <div className='min-h-0 flex-1 overflow-y-auto p-stack'>
-            {/* ДЕГРАДАЦИЯ КАТАЛОГА НАЗЫВАЕТСЯ ВСЛУХ — тем же словом, что и под пикером шага.
+          {unnamed} of {rows.length} not named
+        </Text>
+      }
+      hideActions
+      onConfirm={ratifyUnique}
+      footerHint={<span data-ratify-hint='1'>enter to take the first suggestion</span>}
+      footerActions={
+        !frozen &&
+        unique.length > 0 && (
+          <Button
+            type='button'
+            variant='main'
+            size='sm'
+            onClick={ratifyUnique}
+            data-ratify-unique={unique.length}
+          >
+            ratify {unique.length} unique
+          </Button>
+        )
+      }
+    >
+      {/* ДЕГРАДАЦИЯ КАТАЛОГА НАЗЫВАЕТСЯ ВСЛУХ — тем же словом, что и под пикером шага.
                 Молчаливый фолбэк здесь хуже, чем где-либо: человек видит кнопки, собранные из
                 снимка бандла, и не знает, что список работ мог отстать от сервера. */}
-            {catalog.source !== 'server' && (
-              <Text
-                size='micro'
-                variant='label'
-                component='p'
-                className='mb-1.5'
-                data-ratify-fallback='1'
-              >
-                offline list · english names only
-              </Text>
-            )}
-            {rows.length === 0 && (
-              <Text size='micro' variant='label' component='p' data-ratify-empty='1'>
-                the card has no operations yet
-              </Text>
-            )}
-            <div className='flex flex-col gap-px'>
-              {rows.map((row) => (
-                <RatifyLine
-                  key={row.index}
-                  row={row}
-                  work={str(operations[row.index]?.work)}
-                  note={str(operations[row.index]?.note)}
-                  renamedFrom={renamedFrom.get(row.index) ?? ''}
-                  filter={filterFor(str(operations[row.index]?.work))}
-                  onApply={apply}
-                  onOpenStep={onOpenStep}
-                  onKeyDown={onRowKeyDown}
-                  bindRef={(el) => rowRefs.current.set(row.index, el)}
-                />
-              ))}
-            </div>
-          </div>
-
-          <div className='flex shrink-0 items-center gap-2 border-t border-borderColor px-stack py-1.5'>
-            <Text size='micro' variant='label' component='span' data-ratify-hint='1'>
-              enter: take the first suggestion
-            </Text>
-            {!frozen && unique.length > 0 && (
-              <Button
-                type='button'
-                variant='main'
-                size='sm'
-                className='ml-auto'
-                onClick={ratifyUnique}
-                data-ratify-unique={unique.length}
-              >
-                ratify {unique.length} unique
-              </Button>
-            )}
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+      {catalog.source !== 'server' && (
+        <Text
+          size='micro'
+          variant='label'
+          component='p'
+          className='mb-1.5'
+          data-ratify-fallback='1'
+        >
+          offline list · english names only
+        </Text>
+      )}
+      {rows.length === 0 && (
+        <Text size='micro' variant='label' component='p' data-ratify-empty='1'>
+          the card has no operations yet
+        </Text>
+      )}
+      <div className='flex flex-col gap-px'>
+        {rows.map((row) => (
+          <RatifyLine
+            key={row.index}
+            row={row}
+            note={str(operations[row.index]?.note)}
+            renamedFrom={renamedFrom.get(row.index) ?? ''}
+            filter={filterFor(str(operations[row.index]?.work))}
+            onApply={apply}
+            onOpenStep={onOpenStep}
+            onKeyDown={onRowKeyDown}
+            bindRef={(el) => rowRefs.current.set(row.index, el)}
+          />
+        ))}
+      </div>
+    </ConfirmationModal>
   );
 }
 
@@ -606,7 +566,6 @@ function RatifyPanelBody({ frozen, onClose, catalog, blanks, onOpenStep }: Ratif
  */
 function RatifyLine({
   row,
-  work,
   note,
   renamedFrom,
   filter,
@@ -616,7 +575,6 @@ function RatifyLine({
   bindRef,
 }: {
   row: RatifyRow;
-  work: string;
   note: string;
   renamedFrom: string;
   filter: (query: string) => ComboboxGroup[];
@@ -655,7 +613,7 @@ function RatifyLine({
       <Text
         size='control'
         component='span'
-        className='min-w-[9rem] shrink-0'
+        className='min-w-0 max-w-full basis-36 max-md:flex-1'
         data-ratify-printed={row.index}
       >
         {/* ПУСТОЕ ИМЯ — ЗАКОННЫЙ ОТВЕТ, И ОН ЗНАЧИТ «ЗАПИСЬ НЕ ОТВЕЧАЕТ», а не «не загрузилось».
@@ -666,7 +624,7 @@ function RatifyLine({
         size='micro'
         variant='label'
         component='span'
-        className='min-w-0 flex-1'
+        className='min-w-0 flex-1 max-md:basis-full empty:hidden'
         data-ratify-evidence={row.index}
       >
         {row.evidence.join(' · ')}
@@ -685,7 +643,7 @@ function RatifyLine({
         </Button>
       ))}
 
-      <div className='w-47.5 shrink-0'>
+      <div className='w-full min-w-0 md:w-47.5'>
         <Combobox
           name={`ratifyWork-${row.index}`}
           placeholder='pick any kind'

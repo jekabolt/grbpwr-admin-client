@@ -18,6 +18,7 @@ import { styleReadViewKeys } from 'components/managers/tech-card/components/useS
 import { wakeSeamHints } from 'lib/seam-hints/wake';
 import { retireExactNSeamSessionsForDocumentWrite } from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/exact-n-seam-production-session-store-v2';
 import { useMemo } from 'react';
+import { collectCardRecords } from './card-records';
 
 export type TechCardFilter = {
   stage?: common_TechCardStage;
@@ -363,17 +364,18 @@ export function useTechCardVatScenario(id: number | undefined, vatCountryCode: s
 export function techCardFittingsQuery(techCardId?: number) {
   return {
     queryKey: [...techCardKeys.detail(techCardId ?? 0), 'fittings'],
-    queryFn: async () => {
-      const response = await adminService.ListFittings({
-        limit: 100,
-        offset: 0,
-        orderFactor: 'ORDER_FACTOR_DESC',
-        productId: 0,
-        modelId: 0,
-        techCardId: techCardId ?? 0,
-      });
-      return response.fittings || [];
-    },
+    queryFn: () =>
+      collectCardRecords(async (offset) => {
+        const response = await adminService.ListFittings({
+          limit: 100,
+          offset,
+          orderFactor: 'ORDER_FACTOR_DESC',
+          productId: 0,
+          modelId: 0,
+          techCardId: techCardId ?? 0,
+        });
+        return { rows: response.fittings, total: response.total };
+      }),
     enabled: !!techCardId,
     staleTime: 5 * 60 * 1000,
   };

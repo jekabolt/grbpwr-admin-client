@@ -3,7 +3,11 @@ import { cn } from 'lib/utility';
 // The input, both select triggers and the textarea share one field frame.
 export const FIELD_FRAME =
   'min-w-0 w-full rounded-none border border-borderColor bg-bgColor px-[7px] py-[3px] text-textBaseSize transition-colors focus:border-textColor focus:outline-none aria-[invalid=true]:border-error aria-[invalid=true]:focus:border-error disabled:bg-pageBg disabled:text-labelColor';
-export const FIELD_HEIGHT = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
+// The modal field selector has higher specificity than ordinary utility classes.
+// Keep native fields and their triggers on the same row height in compact dialogs.
+export const MODAL_FIELD_HEIGHT =
+  '[@media(pointer:coarse)]:[[data-modal-body]_&]:min-h-[var(--menu-row,2.75rem)]!';
+export const FIELD_HEIGHT = `min-h-8 [@media(pointer:coarse)]:min-h-11 ${MODAL_FIELD_HEIGHT}`;
 
 export interface InputProps
   extends Pick<
@@ -51,7 +55,7 @@ function Input({ type = 'text', inputMode, className, name, ref, ...props }: Inp
         !native && [
           FIELD_FRAME,
           FIELD_HEIGHT,
-          'block appearance-none select-text placeholder:text-borderColor',
+          'ui-menu-row block appearance-none select-text placeholder:text-borderColor',
         ],
         type === 'radio' && 'accent-textColor',
         type === 'range' && [

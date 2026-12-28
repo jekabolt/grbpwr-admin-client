@@ -69,7 +69,7 @@ export function OwnFilePreview({
           </Text>
         )}
       </Button>
-      <div className='flex h-7 shrink-0 items-center border-t border-borderColor pl-2.5'>
+      <div className='flex min-h-8 shrink-0 items-center border-t border-borderColor pl-2.5'>
         <Button
           type='button'
           variant='underline'
@@ -78,14 +78,13 @@ export function OwnFilePreview({
           onClick={onChoose}
           className='min-w-0 flex-1 truncate text-left'
         >
-          {name || 'Change file'}
+          {name ? <span className='normal-case'>{name}</span> : 'change file'}
         </Button>
         <Close
-          size='sm'
           disabled={!canEdit}
           aria-label='remove file'
           onClick={onClear}
-          className='h-7 w-7 border-l border-borderColor'
+          className='border-l border-borderColor'
         />
       </div>
     </div>

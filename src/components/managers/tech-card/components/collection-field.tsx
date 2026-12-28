@@ -73,9 +73,12 @@ export function CollectionField({
     // field the user never touched, and the full-replace save would persist that blank. The same
     // rule carries a JUST-CREATED name through the moment before the dictionary re-read lands.
     if (collection && !names.includes(collection)) names.unshift(collection);
-    const out: { value: string; label: string }[] = [
+    const out: { value: string; label: React.ReactNode }[] = [
       { value: NONE, label: '— none —' },
-      ...names.map((n) => ({ value: nameItem(n), label: n })),
+      ...names.map((n) => ({
+        value: nameItem(n),
+        label: <span className='normal-case'>{n}</span>,
+      })),
     ];
     if (canCreate) out.push({ value: NEW, label: '+ new collection…' });
     return out;
@@ -176,13 +179,14 @@ function NewCollectionDialog({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={open}
       onOpenChange={(next) => {
         if (!busy) onOpenChange(next);
       }}
       onConfirm={create}
       title='create collection'
-      confirmLabel={busy ? 'creating…' : 'create collection'}
+      confirmLabel={busy ? 'creating…' : 'create'}
       hideCancel
       confirmDisabled={!trimmed || busy}
       closeOnConfirm={false}
@@ -215,7 +219,11 @@ function NewCollectionDialog({
             }}
           />
         </div>
-        {refusal && <CalloutBox tone='error'>{refusal}</CalloutBox>}
+        {refusal && (
+          <CalloutBox tone='error' className='[overflow-wrap:anywhere]'>
+            {refusal}
+          </CalloutBox>
+        )}
       </div>
     </ConfirmationModal>
   );

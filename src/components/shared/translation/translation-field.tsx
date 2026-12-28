@@ -134,21 +134,29 @@ export function TranslationField({ label, fieldPrefix, fieldName, maxLength }: P
         onLanguageChange={handleLanguageChange}
       />
 
-      <Input
-        name={fieldNameWithIndex}
-        value={currentInputValue}
-        onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleInputChange(e.target.value)}
-        onBlur={handleBlur}
-        placeholder={label.toLowerCase()}
-        aria-label={label.toLowerCase()}
-        title={label.toLowerCase()}
-        aria-invalid={Boolean(errorMessage || over)}
-      />
-      {maxLength !== undefined && (
-        <Text size='small' className={over ? 'block text-right text-error' : 'block text-right'}>
-          {currentInputValue.length}/{maxLength}
-        </Text>
-      )}
+      <div className='relative'>
+        <Input
+          className={maxLength !== undefined ? 'pr-16' : undefined}
+          name={fieldNameWithIndex}
+          value={currentInputValue}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleInputChange(e.target.value)}
+          onBlur={handleBlur}
+          placeholder={label.toLowerCase()}
+          aria-label={label.toLowerCase()}
+          title={label.toLowerCase()}
+          aria-invalid={Boolean(errorMessage || over)}
+        />
+        {maxLength !== undefined && (
+          <div className='pointer-events-none absolute inset-y-0 right-2 flex items-center select-none tabular-nums'>
+            <Text
+              size='small'
+              className={over ? 'block text-right text-error' : 'block text-right'}
+            >
+              {currentInputValue.length}/{maxLength}
+            </Text>
+          </div>
+        )}
+      </div>
 
       {errorMessage && <Text variant='error'>{errorMessage}</Text>}
     </div>

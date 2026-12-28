@@ -12,10 +12,10 @@ import {
   StorefrontLinkType,
 } from 'lib/storefront-links';
 import { cn } from 'lib/utility';
-import { ChangeEvent, ReactNode, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, ReactNode, useEffect, useState } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { Button, Chip, ChipRow, Input, Media, Select, Text } from 'ui';
-import { useInfiniteArchives } from '../../archives/components/useArchiveQuery';
+import { ArchiveLinkPicker, useCanPickArchive } from './archive-picker';
 import { ProductPickerModal } from './productPickerModal';
 import { TagPicker } from './tag-picker';
 
@@ -47,6 +47,7 @@ const TYPE_TABS: { value: StorefrontLinkType; label: string }[] = [
  */
 export function LinkField({ name, label, optional }: LinkFieldProps) {
   const { watch, setValue } = useFormContext();
+  const canPickArchive = useCanPickArchive();
   const raw: string = watch(name) || '';
   const [link, setLink] = useState<StorefrontLink>(() => parseStorefrontLink(raw));
   const [productModalOpen, setProductModalOpen] = useState(false);
@@ -100,7 +101,7 @@ export function LinkField({ name, label, optional }: LinkFieldProps) {
       </Text>
 
       <ChipRow>
-        {TYPE_TABS.map((t) => (
+        {TYPE_TABS.filter((t) => t.value !== 'archive' || canPickArchive).map((t) => (
           <Chip
             key={t.value}
             selected={link.type === t.value}
@@ -173,105 +174,16 @@ export function LinkField({ name, label, optional }: LinkFieldProps) {
 
       {link.type === 'catalog' && <CatalogBody link={link} onChange={update} fieldName={name} />}
 
-      {link.type === 'archive' && <ArchiveBody link={link} onChange={update} />}
-    </div>
-  );
-}
-
-/**
- * Visual archive picker (thumbnail grid) → serialized into the archive URL.
- * H13: used to load a single fixed 50-row page via useArchives with no load-more
- * (unlike nav-featured's own ArchivePicker) — past 50 archives, older entries were
- * unreachable here. H7: also had no search. Now paginates via useInfiniteArchives
- * and filters the loaded set by heading/tag as you type.
- */
-function ArchiveBody({
-  link,
-  onChange,
-}: {
-  link: { slug: string };
-  onChange: (l: StorefrontLink) => void;
-}) {
-  const { data, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } = useInfiniteArchives();
-  const archives = useMemo(() => data?.pages.flatMap((p) => p.archives) ?? [], [data?.pages]);
-  const [search, setSearch] = useState('');
-  const list = useMemo(() => {
-    const withSlug = archives.filter((a) => a.slug);
-    const q = search.trim().toLowerCase();
-    if (!q) return withSlug;
-    return withSlug.filter((a) => {
-      const heading = (a.translations?.find((t) => t.heading)?.heading || '').toLowerCase();
-      const tag = (a.tag || '').toLowerCase();
-      return heading.includes(q) || tag.includes(q);
-    });
-  }, [archives, search]);
-
-  return (
-    <div className='space-y-2'>
-      <Input
-        type='text'
-        value={search}
-        onChange={(e: ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
-        placeholder='archive'
-        aria-label='archive'
-        title='archive'
-      />
-      {isLoading ? (
-        <Text variant='label' size='small'>
-          loading…
+      {link.type === 'archive' && !canPickArchive && (
+        <Text variant='label' className='[overflow-wrap:anywhere]'>
+          {raw}
         </Text>
-      ) : list.length === 0 ? (
-        <Text variant='label' size='small'>
-          {archives.length === 0 ? 'no archives found.' : 'no archives match your search.'}
-        </Text>
-      ) : (
-        <div className='grid max-h-72 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3'>
-          {list.map((a) => {
-            const slug = a.slug as string;
-            const heading = a.translations?.find((t) => t.heading)?.heading || a.tag || slug;
-            const selected = link.slug === slug;
-            return (
-              <Button
-                variant='surface'
-                key={slug}
-                onClick={() => onChange({ type: 'archive', slug })}
-                aria-pressed={selected}
-                className={cn(
-                  'flex flex-col gap-1 border-2 p-1 text-left cursor-pointer',
-                  'border-borderColor',
-                )}
-              >
-                <div className='aspect-[4/5] w-full overflow-hidden'>
-                  <Media
-                    src={a.thumbnail?.media?.thumbnail?.mediaUrl || ''}
-                    alt={heading}
-                    pixelPreview={a.thumbnail?.media?.pixelPreview}
-                    blurhash={a.thumbnail?.media?.blurhash}
-                    aspectRatio='4/5'
-                    fit='cover'
-                  />
-                </div>
-                <Text size='small' className='truncate'>
-                  {heading}
-                </Text>
-              </Button>
-            );
-          })}
-        </div>
       )}
-      {!search && hasNextPage && (
-        <div className='flex justify-center'>
-          <Button
-            type='button'
-            size='lg'
-            variant='main'
-            className='uppercase'
-            onClick={() => fetchNextPage()}
-            loading={isFetchingNextPage}
-          >
-            load more
-          </Button>
-        </div>
+      {link.type === 'archive' && canPickArchive && (
+        <ArchiveLinkPicker
+          slug={link.slug}
+          onChange={(slug) => update({ type: 'archive', slug })}
+        />
       )}
     </div>
   );

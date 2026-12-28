@@ -773,12 +773,12 @@ export function OutputsSection({
          одинаково зеленело бы и на снятой двери, и на пробе, смотрящей не туда. Класс для этого
          не годится: он переживает правку смысла. */
       id='design-threed-outputs'
-      title='3D models of this card'
+      title='3D models'
       question={
         /* ОХВАТ НАЗЫВАЕТСЯ ЗДЕСЬ (J-19). До J-19 про «страницу ленты против всей карточки»
            говорила сноска; со снятием сноски это стало бы потерей: на откаченном бинаре список
            3D честно обходит страницу ленты, и признаться в этом теперь может только вопрос. */
-        stated ? '· built here or brought' : '· built here or brought · this page of the feed'
+        stated ? undefined : 'current page only'
       }
       /* ЧЕЙ ЭТО СПИСОК И ГДЕ ОН КОНЧАЕТСЯ — В СЧЁТЕ ШАПКИ, А НЕ ОТДЕЛЬНОЙ СТРОКОЙ (J-24, J-19).
          Владелец снял обе прозаические строки под плитками; из них уцелели ровно два ФАКТА, и оба
@@ -819,11 +819,7 @@ export function OutputsSection({
       {rows.length > 0 && !carries && (
         <CalloutBox tone='note'>
           <Text size='micro' component='p'>
-            <b>this server does not state the mark at all.</b> `DesignPicture.selected` is on this
-            contract, and a server that knows it sends it on every picture — this one sent nothing,
-            which means a binary older than the field. Nothing is broken; the card simply has no
-            record of which {noun} was chosen, and the doors below stay shut until the server
-            catches up.
+            The server did not report the chosen {noun}. Selection is unavailable.
           </Text>
         </CalloutBox>
       )}

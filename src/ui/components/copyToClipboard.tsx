@@ -130,9 +130,9 @@ export const CopyToClipboard: FC<CopyToClipboardProps> = ({
   const shownText = text ?? '';
 
   return (
-    <div className={cn('flex min-w-0 items-center gap-1', className)}>
+    <span className={cn('flex min-w-0 items-center gap-1', className)}>
       {!iconOnly && (
-        <Text className='min-w-0 [overflow-wrap:anywhere]'>
+        <Text component='span' className='min-w-0 [overflow-wrap:anywhere]'>
           {cutText ? shownText.slice(0, 4) + '...' + shownText.slice(-4) : shownText}
         </Text>
       )}
@@ -144,7 +144,7 @@ export const CopyToClipboard: FC<CopyToClipboardProps> = ({
               type='button'
               onClick={getText ? () => void copyLater(getText) : handleCopy}
               disabled={copying}
-              className='inline-flex size-8 shrink-0 items-center justify-center p-0 text-textColor hover:opacity-70 disabled:text-borderColor'
+              className='ui-menu-row inline-flex size-8 shrink-0 items-center justify-center p-0 text-textColor hover:opacity-70 disabled:text-borderColor'
               style={{ visibility: isPrinting ? 'hidden' : 'visible' }}
               aria-label={label ?? (copied ? copiedLabel : idleLabel)}
             >
@@ -166,6 +166,6 @@ export const CopyToClipboard: FC<CopyToClipboardProps> = ({
           </Tooltip.Portal>
         </Tooltip.Root>
       </Tooltip.Provider>
-    </div>
+    </span>
   );
 };

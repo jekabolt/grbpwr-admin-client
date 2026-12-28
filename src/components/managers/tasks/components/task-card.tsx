@@ -3,7 +3,7 @@ import type { TaskInboxItem } from 'api/proto-http/admin';
 import { agoWord } from 'components/home/model';
 import { personTag, usePeopleDirectory } from 'components/people/directory';
 import { cn } from 'lib/utility';
-import { useContext, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Button, Chip, ClockIcon, Close, EmptyCell, Glyph, Media, Pill, Text } from 'ui';
 import { Task, TaskPriority, TaskRelation, TaskStatus } from '../api/types';
 import { useInboxByTask } from '../inbox/inbox-data';
@@ -11,6 +11,7 @@ import { dueRelative, PRIORITY_LABEL, STATUS_LABEL, STATUSES } from '../utils/me
 import { openBlockers } from '../utils/relations';
 import { AvatarStack } from './avatar-stack';
 import { BoardTasksContext, ParentLine, SubtaskCounter, SubtaskList } from './subtask-nest';
+import { watchExtraTouches } from './task-sensors';
 import { OptionRow, PickerSheet } from './task-form-shell';
 
 /**
@@ -99,7 +100,7 @@ function StatusPicker({
             type='button'
             variant='default'
             aria-label={`status: ${STATUS_LABEL[task.status]}`}
-            className='flex min-h-11 items-center'
+            className='ui-menu-row flex min-h-11 min-w-11 items-center justify-end'
           >
             <Pill tone='ink'>{STATUS_LABEL[task.status]}</Pill>
           </Button>
@@ -262,7 +263,7 @@ export function TaskCardBody({
                   e.stopPropagation();
                   slim.onRemove?.();
                 }}
-                className='-mt-2.5 -mr-2.5 text-labelColor hover:text-textColor focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0'
+                className='-mt-2.5 -mr-2.5 [@media(pointer:coarse)]:h-[var(--menu-row,2.75rem)] [@media(pointer:coarse)]:py-1 text-labelColor hover:text-textColor focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0'
               />
             )}
           </div>
@@ -351,7 +352,7 @@ export function TaskCardBody({
         <div
           className={cn(
             'flex items-center justify-between gap-2',
-            compact ? 'min-h-0' : 'min-h-11 sm:min-h-0',
+            compact ? 'min-h-0' : 'min-h-8 sm:min-h-0',
           )}
         >
           <span className='flex min-w-0 flex-wrap items-center gap-1.5'>
@@ -440,12 +441,14 @@ export function DraggableTask({
   const [swipeX, setSwipeX] = useState(0);
   const [trackingSwipe, setTrackingSwipe] = useState(false);
   const swipe = useRef<{
+    stopWatching: () => void;
     pointerId: number;
     x: number;
     y: number;
     latestX: number;
     axis: 'pending' | 'x' | 'y';
   } | null>(null);
+  useEffect(() => () => swipe.current?.stopWatching(), []);
   const suppressClickUntil = useRef(0);
   const { setNodeRef, attributes, listeners } = useDraggable({ id: task.id, disabled });
   const inbox = useInboxByTask().get(task.id);
@@ -462,7 +465,8 @@ export function DraggableTask({
     const gesture = swipe.current;
     if (!gesture) return;
     const target = adjacentStatus(gesture.latestX < 0 ? -1 : 1);
-    if (!cancelled && gesture.axis === 'x' && Math.abs(gesture.latestX) >= 72) {
+    gesture.stopWatching();
+    if (!cancelled && !disabled && gesture.axis === 'x' && Math.abs(gesture.latestX) >= 72) {
       onMove(task, target);
     }
     swipe.current = null;
@@ -532,8 +536,15 @@ export function DraggableTask({
           )}
           style={{ transform: `translateX(${swipeX}px)` }}
           onPointerDown={(event) => {
-            if (disabled || event.pointerType !== 'touch' || hasMultipleColumns()) return;
+            if (
+              disabled ||
+              !event.isPrimary ||
+              event.pointerType !== 'touch' ||
+              hasMultipleColumns()
+            )
+              return;
             swipe.current = {
+              stopWatching: watchExtraTouches(() => finishSwipe(true)),
               pointerId: event.pointerId,
               x: event.clientX,
               y: event.clientY,

@@ -38,7 +38,7 @@ export function BatchActionBar({
         ref={saveBarRef}
         className='fixed inset-x-0 bottom-0 z-[var(--z-sticky)] border-t border-textColor bg-bgColor'
       >
-        <div className='flex flex-wrap items-center justify-between gap-3 px-2.5 py-3'>
+        <div className='flex flex-wrap items-center justify-between gap-3 px-2.5 py-3 max-md:gap-1 max-md:py-2'>
           <div className='flex items-center gap-3'>
             <Text variant='uppercase' className='font-bold'>
               {selectedCount} selected
@@ -55,7 +55,7 @@ export function BatchActionBar({
             )}
           </div>
 
-          <div className='flex flex-wrap items-center gap-2'>
+          <div className='flex flex-wrap items-center gap-2 max-md:flex-auto max-md:[&>button]:flex-1'>
             {unhideableCount > 0 && (
               <Button
                 variant='secondary'
@@ -76,7 +76,7 @@ export function BatchActionBar({
                 loading={busy}
                 onClick={() => setConfirmHide(true)}
               >
-                {`hide selected (${hideableCount})`}
+                {`hide (${hideableCount})`}
               </Button>
             )}
           </div>

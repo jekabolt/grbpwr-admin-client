@@ -1677,6 +1677,22 @@ console.log('\nсброс раскладки против переименова
   const N = { draft: false };
   const app = rec('append', 2, 3);
   yes('append: хвост из трёх draft — отменяется', skeletonCanUndo(app, st([N, N, D, D, D])));
+  const defaults = {
+    seamKeys: [],
+    poseKeys: [],
+    foldKeys: [],
+    layerOrder: [],
+    topstitchLines: [],
+    seamToleranceMm: '',
+  };
+  yes(
+    'append: empty defaults read back by autosave keep undo',
+    skeletonCanUndo(app, st([N, N, D, D, D].map((row) => ({ ...row, ...defaults })))),
+  );
+  for (const key of Object.keys(defaults)) {
+    const edited = { ...D, [key]: key === 'seamToleranceMm' ? '0' : ['a'] };
+    no(`append: a value in ${key} blocks undo`, skeletonCanUndo(app, st([N, N, D, edited, D])));
+  }
   no('append: одна строка пачки проверена — нет', skeletonCanUndo(app, st([N, N, D, N, D])));
   no('append: длина поехала — нет', skeletonCanUndo(app, st([N, N, D, D, D, N])));
   // Ревью Codex P2: отмена пишет ВСЮ карточку — правка старого шага, флаг, дефект — уже не её.

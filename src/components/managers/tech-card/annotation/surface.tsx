@@ -3218,7 +3218,7 @@ function hitPath(kind: string, pts: ShapePoint[], label: ShapePoint, caps = ''):
  * на `scale(inv)`. У ручки это квадрат HANDLE_HIT × inv поверх плашки — ровно то, что на снимке.
  * Замерено стендом `scripts/plate-focus-probe.mjs`.
  *
- * ПОЭТОМУ: умолчательное кольцо снято, а своё тонкое чернильное — только у фокуса, пришедшего с
+ * ПОЭТОМУ: умолчательное кольцо снято, подпись подчёркивается только при фокусе с
  * клавиатуры (Tab). Нажатие мыши метит элемент, метка живёт до потери фокуса.
  */
 const QUIET_FOCUS = 'outline-none';
@@ -3453,6 +3453,7 @@ function Plate({
         'absolute block w-max max-w-[45%] cursor-pointer whitespace-pre-wrap border bg-bgColor px-1 py-px text-left text-nano leading-tight text-textColor',
         box && 'min-w-12 px-1.5 py-1 text-micro',
         QUIET_FOCUS,
+        '[&:focus-visible:not([data-pointer-focus])]:underline',
         // БЕЗ КОЛЬЦА ВЫБОРА (владелец, 04.10: «такого выделения быть не должно»). Выбор фигуры
         // показывают её ручки; плашка лишь берёт чернильную рамку вместо серой.
         selected ? 'border-textColor' : 'border-borderColor',

@@ -1,3 +1,5 @@
+import { avatarImageUrl } from 'components/people/avatar-url';
+import { Button } from './button';
 import { monster } from 'components/people/monsters';
 import { recognizeMonster } from 'components/people/recognize-monster';
 import { PatternFace } from 'components/people/pattern-face';
@@ -73,7 +75,7 @@ export function Avatar({
         <img
           key={check ? 'readable' : 'plain'}
           crossOrigin={check ? 'anonymous' : undefined}
-          src={src}
+          src={avatarImageUrl(src)}
           onLoad={
             check
               ? (e) => {
@@ -147,14 +149,15 @@ export function AvatarPicker({
         const label = tag || (name ? `@${name}` : 'unassigned');
         const active = selected === name;
         return (
-          <button
+          <Button
+            variant='surface'
             key={name}
             type='button'
             aria-pressed={active}
             aria-label={`${label} ${count}`}
             onClick={() => onSelect(active ? undefined : name)}
             className={cn(
-              'flex min-h-11 min-w-0 items-center gap-1.5 border px-1.5 py-1 text-left text-micro normal-case sm:min-h-8',
+              'ui-menu-row flex min-h-8 min-w-0 items-center gap-1.5 border px-1.5 py-1 text-left text-micro normal-case',
               label.length + String(count).length > 12 && 'col-span-full',
               active
                 ? 'border-textColor bg-textColor text-bgColor'
@@ -166,7 +169,7 @@ export function AvatarPicker({
             <span className={cn('ml-auto shrink-0 tabular-nums', !active && 'text-labelColor')}>
               {count}
             </span>
-          </button>
+          </Button>
         );
       })}
     </div>

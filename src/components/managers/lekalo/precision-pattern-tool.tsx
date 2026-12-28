@@ -603,7 +603,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
     <details open={listOpen} onToggle={(event) => setListOpen(event.currentTarget.open)}>
       <summary
         ref={picker}
-        className='min-h-8 cursor-pointer select-none py-1 underline [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3'
+        className='min-h-8 cursor-pointer select-none py-1 uppercase underline'
       >
         Pick from list
       </summary>
@@ -704,7 +704,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
               type='button'
               size='xs'
               variant='secondary'
-              className='min-h-8 normal-case!'
+              className='min-h-8'
               disabled={pickingPoints ? !listedPoint : !listedEdges[selectedIndex]}
               onClick={() => {
                 setError('');
@@ -737,7 +737,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
   const controls = mode && (
     <form
       aria-label={heading}
-      className='pointer-events-auto grid w-max max-w-full gap-1.5 border border-borderColor bg-bgColor px-2 py-1.5 text-micro'
+      className='pointer-events-auto grid w-max max-w-full gap-2 border border-borderColor bg-bgColor p-2 text-micro'
       onSubmit={(event) => {
         event.preventDefault();
         apply();
@@ -770,7 +770,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
           type='button'
           size='xs'
           variant='underline'
-          className='min-h-8 normal-case!'
+          className='min-h-8'
           onClick={cancel}
         >
           Cancel
@@ -800,7 +800,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
             type='button'
             size='xs'
             variant='secondary'
-            className='min-h-7 normal-case!'
+            className='min-h-7'
             onClick={() => {
               activate(otherRange);
               setOtherRange(line);
@@ -830,7 +830,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
               type='button'
               size='xs'
               variant='secondary'
-              className='min-h-7 normal-case!'
+              className='min-h-7'
               onClick={() => {
                 setSide((prior) => (prior === 'left' ? 'right' : 'left'));
                 setError('');
@@ -877,7 +877,7 @@ export function usePrecisionPatternTool<Plan extends { preview: PrecisionPreview
           type='submit'
           size='xs'
           variant='main'
-          className='min-h-7 normal-case!'
+          className='min-h-7 flex-1'
           disabled={!plan || Boolean(invalid)}
         >
           Apply

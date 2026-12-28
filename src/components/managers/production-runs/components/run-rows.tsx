@@ -60,7 +60,7 @@ export function QtyBar({
   const bad = Math.min(100 - good, (defect / scale) * 100);
   const planMark = planned > 0 && received + defect > planned ? (planned / scale) * 100 : null;
   return (
-    <span className='flex items-center gap-2'>
+    <span className='flex flex-wrap items-center gap-2'>
       <span className='relative block h-3 w-21.5 shrink-0 bg-pageBg' aria-hidden>
         <span className='absolute top-0 left-0 h-3 bg-textColor' style={{ width: `${good}%` }} />
         {bad > 0 && (
@@ -76,7 +76,7 @@ export function QtyBar({
           />
         )}
       </span>
-      <span className='shrink-0 tabular-nums'>
+      <span className='min-w-0 wrap-anywhere tabular-nums'>
         {hasReceived ? received : <EmptyCell />} / {planned}
         {defect > 0 ? ` · defect ${defect}` : ''}
       </span>
@@ -124,8 +124,8 @@ export function RunTable({
   renderAction?: (run: common_ProductionRun) => React.ReactNode;
 }) {
   return (
-    <DataTable>
-      <thead>
+    <DataTable className='max-lg:block max-lg:[&_td]:border-0! max-lg:[&_td]:px-0! max-lg:[&_td]:py-0!'>
+      <thead className='max-lg:sr-only'>
         <tr>
           <th>run</th>
           {showTechCard && <th>style</th>}
@@ -138,7 +138,7 @@ export function RunTable({
           </th>
         </tr>
       </thead>
-      <tbody>
+      <tbody className='max-lg:block max-lg:divide-y max-lg:divide-borderColor'>
         {runs.map((r) => {
           const ins = r.run;
           const q = runQty(r);
@@ -156,9 +156,15 @@ export function RunTable({
           const hasVariance =
             comparable && !!variance && Number.isFinite(varianceNum) && varianceNum !== 0;
           return (
-            <tr key={r.id}>
+            <tr
+              key={r.id}
+              className='max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-2 max-lg:py-2'
+            >
               <td>
-                <Link to={runDetailPath(r.id ?? 0)} className='underline'>
+                <Link
+                  to={runDetailPath(r.id ?? 0)}
+                  className='inline-flex whitespace-nowrap underline max-lg:min-h-8 max-lg:items-center'
+                >
                   PR-{r.id}
                 </Link>
               </td>
@@ -178,12 +184,26 @@ export function RunTable({
                   )}
                 </span>
               </td>
-              <td data-align='left'>
+              <td
+                data-align='left'
+                className='max-lg:flex max-lg:w-full max-lg:flex-wrap max-lg:items-center max-lg:justify-between max-lg:gap-1'
+              >
+                <Text size='micro' variant='label' className='uppercase lg:hidden'>
+                  received / plan
+                </Text>
                 <QtyBar {...q} />
               </td>
-              <td className='tabular-nums'>{runDate(ins?.promisedAt) || <EmptyCell />}</td>
+              <td className='tabular-nums max-lg:flex max-lg:w-full max-lg:justify-between'>
+                <Text variant='label' size='micro' className='uppercase lg:hidden'>
+                  promised
+                </Text>
+                {runDate(ins?.promisedAt) || <EmptyCell />}
+              </td>
               {canReadCosting && (
-                <td>
+                <td className='max-lg:flex max-lg:w-full max-lg:items-baseline max-lg:justify-between'>
+                  <Text variant='label' size='micro' className='uppercase lg:hidden'>
+                    unit cost
+                  </Text>
                   {/* Each figure carries its OWN currency: a run's frozen plan may be quoted in the
                       factory's money and its actual folded into the company base, and «10 / 12» with
                       no units is a lie whenever those differ. */}
@@ -209,7 +229,7 @@ export function RunTable({
                   </span>
                 </td>
               )}
-              <td>
+              <td className='max-lg:w-full'>
                 {renderAction ? (
                   renderAction(r)
                 ) : (

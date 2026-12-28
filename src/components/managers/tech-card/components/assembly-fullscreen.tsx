@@ -13,7 +13,17 @@ import {
   type ReactNode,
 } from 'react';
 import { useFormContext, useFormState, useWatch } from 'react-hook-form';
-import { Input, AddDoor, Button, Chip, Pill, Text, FoldCaret, Close } from 'ui';
+import {
+  Input,
+  AddDoor,
+  Button,
+  Chip,
+  Pill,
+  Text,
+  FoldCaret,
+  Close,
+  useListboxNavigation,
+} from 'ui';
 
 import type { AssemblyBlock } from './assembly-blocks';
 import {
@@ -1309,7 +1319,6 @@ export function AssemblyFullscreen({
   // весь экран.
 
   const [findQuery, setFindQuery] = useState('');
-  const [findIndex, setFindIndex] = useState(0);
   const findInputRef = useRef<HTMLInputElement>(null);
 
   const findRows = useMemo(() => {
@@ -1336,6 +1345,8 @@ export function AssemblyFullscreen({
     return all.slice(0, 40);
   }, [findRows, findQuery]);
 
+  const findNav = useListboxNavigation(findQuery, findOpen ? findHits.length : 0);
+  const { active: findIndex, setActive: setFindIndex } = findNav;
   const openFind = useCallback(() => {
     // ШПАРГАЛКА УСТУПАЕТ ПАЛИТРЕ. Её scrim лежит ВЫШЕ палитры (z-20 против z-10), и ⌘F из-под
     // него открывал бы поле, в котором печатаешь вслепую, — а Esc первой ступенью гасил бы
@@ -1353,7 +1364,7 @@ export function AssemblyFullscreen({
       findInputRef.current?.focus();
       findInputRef.current?.select();
     });
-  }, [findOpen]);
+  }, [findOpen, setFindIndex]);
 
   const chooseFind = useCallback(
     (i: number) => {
@@ -2238,22 +2249,26 @@ export function AssemblyFullscreen({
               className='absolute left-1/2 top-16 z-10 w-104 max-w-[calc(100%-2rem)] -translate-x-1/2 border border-textColor bg-bgColor'
               role='dialog'
               aria-label='find a piece or a unit'
+              onPointerMove={findNav.onPointerMove}
             >
               <Input
                 ref={findInputRef}
+                role='combobox'
+                aria-expanded
+                {...findNav.inputProps}
                 value={findQuery}
                 onChange={(e) => {
                   setFindQuery(e.target.value);
-                  setFindIndex(0);
+                  findNav.search(e.target.value);
+                  if (!e.target.value.trim()) setFindIndex(0);
                 }}
                 onKeyDown={(e) => {
                   // Стрелки и Enter принадлежат палитре — до роутера полотна им хода нет, иначе
                   // ↑↓ двигали бы выделенные ноды, пока в поле выбирают строку. Escape НЕ
                   // останавливаем: его ловит Esc-лестница, и первой ступенью гасит именно find.
-                  if (e.key === 'ArrowDown') {
-                    setFindIndex((i) => Math.min(i + 1, Math.max(0, findHits.length - 1)));
-                  } else if (e.key === 'ArrowUp') {
-                    setFindIndex((i) => Math.max(0, i - 1));
+                  if (e.nativeEvent.isComposing) return;
+                  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    findNav.move(e.key);
                   } else if (e.key === 'Enter') {
                     chooseFind(findIndex);
                   } else {
@@ -2264,9 +2279,14 @@ export function AssemblyFullscreen({
                 }}
                 placeholder='find a piece or a unit'
                 aria-label='find a piece or a unit'
-                className='h-7 w-full border-b border-hairline bg-transparent px-2 text-micro outline-none placeholder:text-labelColor'
+                className='border-x-0 border-t-0 border-hairline px-2 text-micro'
               />
-              <div className='max-h-64 overflow-y-auto' role='listbox' aria-label='matches'>
+              <div
+                {...findNav.listProps}
+                className='max-h-[min(16rem,50dvh)] overflow-y-auto overscroll-contain'
+                role='listbox'
+                aria-label='matches'
+              >
                 {findHits.length === 0 ? (
                   <div className='px-2 py-1'>
                     <Text size='micro' variant='label'>
@@ -2280,14 +2300,18 @@ export function AssemblyFullscreen({
                       role='option'
                       aria-selected={i === findIndex}
                       tabIndex={-1}
-                      onMouseEnter={() => setFindIndex(i)}
+                      {...findNav.optionProps(i)}
                       onClick={() => chooseFind(i)}
                       className={cn(
-                        'flex cursor-pointer items-center gap-2 px-2 py-1',
+                        'ui-hit ui-menu-row flex min-h-8 cursor-pointer items-center gap-2 px-2 py-1',
                         i === findIndex && 'bg-textColor text-bgColor',
                       )}
                     >
-                      <Text size='micro' component='span' className='shrink-0'>
+                      <Text
+                        size='micro'
+                        component='span'
+                        className='min-w-0 max-w-full [overflow-wrap:anywhere]'
+                      >
                         {r.label}
                       </Text>
                       <Text

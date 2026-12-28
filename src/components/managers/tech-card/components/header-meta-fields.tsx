@@ -18,15 +18,14 @@ import {
   SelectField,
 } from 'ui';
 import { permittedSizeSystems, sizeInSystems } from 'utils/size-systems';
+import { CardValue } from './card-value';
 import { followCategory } from './design/flat-route';
 import { garmentClassOf, useGarmentClass } from './design/head/card-facts-form';
 import { TechCardFormData } from './schema';
 
 const UNSET = { value: 0, label: '— unset —' };
 
-// One row of a browser column. Not a `Row`: this one is a full-width target that fills with ink
-// when it is the selected node, so its label has to inherit the row's colour rather than carry
-// its own.
+// Keep the whole category name available when drilling down on touch screens.
 function BrowserRow({
   label,
   selected,
@@ -45,11 +44,16 @@ function BrowserRow({
       aria-pressed={selected}
       className={cn(
         'flex w-full items-center justify-between gap-1.5 border-b border-hairline px-1.5 py-0.5 text-left last:border-b-0',
-        selected ? 'bg-textColor text-bgColor' : 'text-textColor hover:bg-pageBg',
+        selected ? 'bg-pageBg font-bold' : 'hover:bg-pageBg focus-visible:bg-pageBg',
       )}
     >
       {/* option-label size (11px), not the 10px label size — these are the choices themselves */}
-      <span className='truncate text-control'>{label}</span>
+      <span
+        title={label}
+        className={cn('min-w-0 text-control', selected ? '[overflow-wrap:anywhere]' : 'truncate')}
+      >
+        {label}
+      </span>
       {hasChildren && (
         <span aria-hidden className='shrink-0 text-control'>
           ›
@@ -233,7 +237,7 @@ export function CategoryBrowser() {
   const pendingLabel = pending != null ? resolve(pending).names.join(' › ') : '';
 
   return (
-    <div className='space-y-px'>
+    <div className='space-y-1'>
       <FormLabel>category</FormLabel>
       <GenericPopover
         open={open}
@@ -242,10 +246,14 @@ export function CategoryBrowser() {
         // Anchored flush under the field it replaces, so no tail (combobox grammar).
         noTail
         contentProps={{ align: 'start' }}
-        triggerProps={{ className: 'flex w-full items-center' }}
-        className='w-115 max-w-[calc(100vw-1.5rem)]'
+        triggerProps={{
+          className: 'flex w-full items-stretch',
+          'aria-label': `category: ${triggerLabel}`,
+          title: triggerLabel,
+        }}
+        className='tech-card-popover w-115 max-w-[calc(100vw-1.5rem)]'
         openElement={
-          <span className='flex min-h-5.5 w-full items-center gap-2 border border-borderColor bg-bgColor px-2 py-1 text-left hover:border-textColor'>
+          <span className='flex min-h-8 w-full min-w-0 items-center gap-2 border border-borderColor bg-bgColor px-2 py-1 text-left hover:border-textColor'>
             <span className='min-w-0 flex-1 truncate text-textBaseSize'>{triggerLabel}</span>
             <Text size='micro' variant='label' component='span' aria-hidden>
               ▾
@@ -253,10 +261,10 @@ export function CategoryBrowser() {
           </span>
         }
       >
-        <div className='grid grid-cols-3'>
+        <div className='grid gap-stack sm:grid-cols-3 sm:gap-0'>
           <BrowserColumn
             title='category'
-            className='border-r border-hairline pr-1'
+            className='sm:border-r sm:border-hairline sm:pr-1'
             items={tops}
             selectedId={path.top}
             hasChildren={hasSubsOrTypes}
@@ -265,7 +273,7 @@ export function CategoryBrowser() {
           />
           <BrowserColumn
             title='sub · optional'
-            className='border-r border-hairline px-1'
+            className='sm:border-r sm:border-hairline sm:px-1'
             items={subs}
             selectedId={path.sub}
             hasChildren={hasSubsOrTypes}
@@ -274,7 +282,7 @@ export function CategoryBrowser() {
           />
           <BrowserColumn
             title='type · optional'
-            className='pl-1'
+            className='sm:pl-1'
             items={types}
             selectedId={path.type}
             empty={typeParent ? 'no types' : 'pick a sub-category'}
@@ -287,10 +295,11 @@ export function CategoryBrowser() {
           «type · optional». */}
 
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={pending != null}
         width='sm'
         title='change category?'
-        confirmLabel='change category'
+        confirmLabel='change'
         hideCancel
         onOpenChange={(o) => {
           if (!o) setPending(null);
@@ -300,9 +309,13 @@ export function CategoryBrowser() {
           setPending(null);
         }}
       >
-        <Row label='new category' value={pendingLabel} />
         <Row
-          label='sizes outside it'
+          className='flex-wrap gap-y-1 [&>span]:max-w-full'
+          label='new category'
+          value={<CardValue label='category' value={pendingLabel} />}
+        />
+        <Row
+          label='sizes out of range'
           value={`${pending != null ? outsideCount(pending) : 0} of ${sizeIds.length}`}
         />
       </ConfirmationModal>
@@ -380,7 +393,7 @@ export function BaseModelFields() {
 
   const grouped = permitted.length > 1;
   const sampleSizeOptions: { value: number; label: string; group?: string }[] = noCategory
-    ? [{ value: 0, label: '— pick a category first —' }]
+    ? [{ value: 0, label: '— choose category —' }]
     : seeding
       ? [
           UNSET,
@@ -410,7 +423,7 @@ export function BaseModelFields() {
   };
 
   return (
-    <div className='grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-2' data-b27-base=''>
+    <div className='grid grid-cols-1 gap-2 sm:grid-cols-2' data-b27-base=''>
       {/* K-21 · ОБЫЧНЫЕ ПОЛЯ, НЕ РАСКРЫВАШКА. Владелец: «бейс модел и семпл сайз сделать обычным
           не колапс инпутом как все остальные в карточке».
           Прежний довод за `<details>` («чтобы шапка начиналась с категории») стоил дороже, чем

@@ -281,6 +281,7 @@ export function ThreedModelModal({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={url != null}
       onOpenChange={(open) => {
         if (!open) onClose();

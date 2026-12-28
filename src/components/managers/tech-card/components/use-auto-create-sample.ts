@@ -87,11 +87,32 @@ export type CreateFailure = {
   plan: SamplePlan;
 };
 
+// One query key per sample keeps the open sample and the creation preview in sync.
+// Limit concurrent reads when a card has hundreds of previous prototypes.
+function substitutionLoader() {
+  const waiting: (() => void)[] = [];
+  let available = 6;
+  return async (sampleId: number, signal: AbortSignal) => {
+    if (available) available--;
+    else await new Promise<void>((resume) => waiting.push(resume));
+    try {
+      signal.throwIfAborted();
+      return await adminService.ListSampleSubstitutions({ sampleId });
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else available++;
+    }
+  };
+}
+
 export function useAutoCreateSample({
+  canEdit,
   techCardId,
   techCard,
   onOpen,
 }: {
+  canEdit: boolean;
   techCardId: number;
   techCard?: common_TechCard;
   onOpen: (id: number) => void;
@@ -117,11 +138,12 @@ export function useAutoCreateSample({
   );
   // Every earlier sample's substitutions — the stand-ins this card has been cut from before. Same
   // query keys as useSampleSubstitutions, so an open sample shares the cache.
+  const loadSubstitutions = useMemo(substitutionLoader, []);
   const subsQueries = useQueries({
     queries: samples.map((s) => ({
       queryKey: substitutionKeys.list(s.id ?? 0),
-      queryFn: () => adminService.ListSampleSubstitutions({ sampleId: s.id ?? 0 }),
-      enabled: !!s.id,
+      queryFn: ({ signal }: { signal: AbortSignal }) => loadSubstitutions(s.id ?? 0, signal),
+      enabled: canEdit && !!s.id,
     })),
   });
 

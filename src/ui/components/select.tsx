@@ -1,4 +1,4 @@
-import { FIELD_FRAME, FIELD_HEIGHT } from './input';
+import { FIELD_FRAME, FIELD_HEIGHT, MODAL_FIELD_HEIGHT } from './input';
 import * as Select from '@radix-ui/react-select';
 import React, { useState } from 'react';
 
@@ -27,7 +27,9 @@ export default function FieldSelect(props: NativeProps | PickerProps) {
       className={cn(
         FIELD_FRAME,
         'block select-none',
-        single && 'h-8 appearance-none [@media(pointer:coarse)]:h-11',
+        single && MODAL_FIELD_HEIGHT,
+        single &&
+          'h-8 appearance-none [@media(pointer:coarse)]:h-[var(--menu-row,2.75rem)] [@media(pointer:coarse)]:[[data-modal-body]_&]:h-[var(--menu-row,2.75rem)]!',
         showArrow &&
           'bg-no-repeat bg-[right_7px_center] pr-8 rtl:bg-[left_7px_center] rtl:pr-[7px] rtl:pl-8 forced-colors:appearance-auto forced-colors:bg-none!',
         className,
@@ -297,7 +299,7 @@ export function SelectTrigger({
       className={cn(
         FIELD_FRAME,
         FIELD_HEIGHT,
-        'flex select-none items-center justify-between gap-2 text-left',
+        'ui-menu-row flex select-none items-center justify-between gap-2 text-left',
         readOnly && 'pointer-events-none cursor-default opacity-90',
         size === 'sm' && SIZE_SM,
         className,

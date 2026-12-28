@@ -221,7 +221,7 @@ export function ThreedStudio({
   const marked = useMemo(() => threedRunViews(sides), [sides]);
   const shape =
     marked.length === 0
-      ? '1 model · nothing came back yet'
+      ? '1 model · no output yet'
       : `1 model · from ${marked.length} ${marked.length === 1 ? 'side' : 'sides'}`;
 
   const fitOptions = useMemo(() => fitChoices(cardFit), [cardFit]);
@@ -304,7 +304,7 @@ export function ThreedStudio({
       case 'front-slot':
         return (
           <Button variant='secondary' size='xs' onClick={() => onGoToKind('render')}>
-            put a render into front ›
+            set front view ›
           </Button>
         );
       case 'refill':
@@ -345,7 +345,6 @@ export function ThreedStudio({
       <Section
         id='design-threed-generation'
         title='3d'
-        question='· one model of this card'
         action={<HeaderNote tone='ink'>step 5</HeaderNote>}
         /* ГЭПЫ КАК В CARD DETAILS (r3 п.38) — ТОТ ЖЕ ТОКЕН, ЧТО НА CARD DETAILS И FABRIC RENDER.
            `GROUP_SEAM` разводит группы блока (вход · генерация · ряд прогона) швом в 20px,
@@ -450,7 +449,7 @@ export function ThreedStudio({
                 items={[
                   {
                     value: CARD_FIT,
-                    label: fitStated ? `${fitStated} · from the card` : 'the card names no fit',
+                    label: fitStated ? `${fitStated} · from the card` : 'no fit set',
                   },
                   ...fitOptions.map((fit) => ({ value: fit, label: fit })),
                 ]}
@@ -520,10 +519,8 @@ export function ThreedStudio({
                  выше, СТОИТ ВСЕГДА. Две одинаковые кнопки за одно (владелец: «не делай разные
                  кнопки для одного и того же»). Осталась одна — та, что выше; предложение называет
                  и место, и жест словами. */
-              <div data-threed-build-empty='' className='min-w-0 flex-1'>
-                <EmptyState>
-                  no colourway has a front render yet — mark one in FABRIC RENDER › SIDES
-                </EmptyState>
+              <div data-threed-build-empty='' className='min-w-0 flex-[1_1_12rem]'>
+                <EmptyState>No front views in any colourway.</EmptyState>
               </div>
             ) : (
               <ColorwaySelect

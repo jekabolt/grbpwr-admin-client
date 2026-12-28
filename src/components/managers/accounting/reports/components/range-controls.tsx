@@ -95,7 +95,7 @@ export function RangeControls({ mode, from, to, asOf, code, onChange }: Props) {
         )}
 
         {showPresets && (
-          <div className='flex flex-wrap items-center gap-2'>
+          <div className='ui-command-strip flex flex-wrap items-center gap-2'>
             <Button size='sm' variant='secondary' onClick={() => onChange(presetThisMonth())}>
               this month
             </Button>

@@ -23,12 +23,15 @@ export function Row({
   label,
   value,
   emphasis,
+  fixed = false,
   tone,
   className,
 }: {
   label: React.ReactNode;
   value?: React.ReactNode;
   emphasis?: boolean;
+  /** Keep a fixed-width paper column on its original line (e.g. a page number). */
+  fixed?: boolean;
   tone?: 'default' | 'error' | 'label';
   className?: string;
 }) {
@@ -39,7 +42,9 @@ export function Row({
       data-row={emphasis ? undefined : ''}
       data-row-total={emphasis ? '' : undefined}
       className={cn(
-        'flex justify-between gap-2.5 py-1',
+        fixed
+          ? 'flex justify-between gap-2.5 py-1'
+          : 'flex flex-wrap justify-between gap-x-2.5 gap-y-1 py-1 [overflow-wrap:anywhere]',
         emphasis
           ? 'border-t border-textColor font-bold [[data-group-label]+&]:border-t-0'
           : 'border-b border-hairline [&:not(:has(+[data-row]))]:border-b-0',
@@ -48,7 +53,15 @@ export function Row({
       )}
     >
       <span className='min-w-0'>{label}</span>
-      {value !== undefined && <span className='shrink-0 tabular-nums'>{value}</span>}
+      {value !== undefined && (
+        <span
+          className={
+            fixed ? 'shrink-0 tabular-nums' : 'ml-auto min-w-0 max-w-full text-right tabular-nums'
+          }
+        >
+          {value}
+        </span>
+      )}
     </div>
   );
 }

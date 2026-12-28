@@ -17,8 +17,11 @@ describe('new-card add button', () => {
         add
       </Button>,
     );
-    expect(html).toContain('add');
     expect(html).toContain('disabled=""');
-    expect(html).toContain('relative z-10 text-bgColor');
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain('role="progressbar"');
+    // The overlay keeps the label in the foreground. The spinner variant hides it.
+    expect(html).toContain('>add<');
+    expect(html).not.toMatch(/(?:opacity-0|invisible|hidden)[^>]*>add</);
   });
 });

@@ -209,7 +209,7 @@ export function NewNotePage() {
 
   return (
     <div className='flex flex-col gap-gutter pb-gutter'>
-      <div className='-mt-10 flex flex-col gap-gutter md:contents'>
+      <div className='flex flex-col gap-gutter md:contents'>
         <NoteEditor
           handleRef={editorRef}
           name={name}
@@ -233,7 +233,7 @@ export function NewNotePage() {
               bulk
               view='labels'
               buttonLabel='labels'
-              buttonClassName={phone || touch ? 'min-h-11 shrink-0' : undefined}
+              buttonClassName={phone || touch ? 'ui-menu-row shrink-0' : undefined}
               disabled={!writable}
               actions={{ color, assignedTopics: tags, topics, onLabels }}
             />

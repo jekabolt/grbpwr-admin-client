@@ -14,7 +14,6 @@
 //     shows both readings with the first preselected and «?»; a piece the pattern gave no evidence
 //     for is listed as a gap; the machine the server demands is a card default and says «check».
 //   * NOT THE ENGINE. The proposal comes from `useSkeletonProposal` (assembly-skeleton-source.ts).
-import * as Dialog from '@radix-ui/react-dialog';
 import {
   applySkeletonAIOrder,
   skeletonAIDecisionKey,
@@ -50,7 +49,7 @@ import {
   CheckboxCommon,
   Chip,
   ChipRow,
-  Close,
+  ConfirmationModal,
   GroupLabel,
   Pill,
   FoldCaret,
@@ -1047,521 +1046,71 @@ function AssemblySkeletonPanel({
   }
 
   return (
-    <Dialog.Root
+    <ConfirmationModal
       open
-      onOpenChange={(o) => {
-        if (!o) onClose();
+      width='lg'
+      title='suggest assembly order'
+      description='Review the draft assembly order from the pattern. Tick the steps to keep and apply them.'
+      contentData={{ 'data-skeleton-panel': '1' }}
+      onOpenChange={(open) => {
+        if (!open) onClose();
       }}
-    >
-      <Dialog.Portal container={document.body}>
-        <Dialog.Overlay className='fixed inset-0 z-[var(--z-modal)] h-screen bg-overlay' />
-        <Dialog.Content
-          data-skeleton-panel='1'
-          // The ratification panel's shell, byte for byte: white sheet, ink outline, header strip,
-          // scrolling body, ruled footer.
-          className='fixed inset-x-2.5 top-1/2 z-[var(--z-modal)] flex max-h-[90vh] w-auto -translate-y-1/2 flex-col border border-textColor bg-bgColor text-textColor shadow-[var(--shadow-modal)] focus:outline-none lg:inset-x-auto lg:left-1/2 lg:w-full lg:max-w-5xl lg:-translate-x-1/2'
-        >
-          <div className='flex shrink-0 items-center gap-2 border-b border-borderColor bg-pageBg px-2.5 py-1.5'>
-            <Dialog.Title asChild>
-              <Text
-                size='micro'
-                variant='uppercase'
-                tracking='group'
-                component='span'
-                className='font-bold'
-              >
-                suggest assembly order
-              </Text>
-            </Dialog.Title>
-            {proposal && (
-              <Text
-                size='micro'
-                variant='label'
-                component='span'
-                className='tabular-nums'
-                data-skeleton-count={steps.length}
-                data-skeleton-to-decide={toCheck}
-                data-skeleton-auto-picked={autoMode ? autoPicked.length : undefined}
-              >
-                {steps.length} {steps.length === 1 ? 'step' : 'steps'}
-                {autoMode
-                  ? `${
-                      ties.length > 0
-                        ? ` · ${ties.length} ${ties.length === 1 ? 'tie' : 'ties'} to decide`
-                        : ''
-                    }${unticked > 0 ? ` · ${unticked} unticked` : ties.length ? '' : ' · all picked'}${
-                      autoPicked.length > 0 ? ` · ${autoPicked.length} auto-picked` : ''
-                    }`
-                  : toCheck > 0
-                    ? ` · ${toCheck} to decide`
-                    : ''}
-              </Text>
-            )}
-            {proposal && <HeaderWarnings items={headWarnings} />}
-            <Dialog.Close asChild>
-              <Close className='ml-auto' />
-            </Dialog.Close>
-          </div>
-          <Dialog.Description className='sr-only'>
-            a draft assembly order read off the pattern; tick the steps to keep and apply them
-          </Dialog.Description>
-
-          <div className='min-h-0 flex-1 overflow-y-auto p-2.5'>
-            {existing > 0 && (
-              <ModeChoice
-                mode={mode}
-                existing={existing}
-                openPieces={openPieces}
-                replaceLoses={replaceLoses}
-                onChoose={chooseMode}
-              />
-            )}
-            {mode === 'append' && nothingToAdd && (
-              <Text
-                size='micro'
-                variant='label'
-                component='p'
-                className='mb-1.5'
-                data-skeleton-nothing-to-add='1'
-              >
-                every piece is in the order · replace to read again
-              </Text>
-            )}
-            {mode && run.status === 'running' && (
-              <Text size='micro' variant='label' component='p' data-skeleton-state='running'>
-                reading the pattern…
-              </Text>
-            )}
-            {mode && rebuilding && (
-              <Text size='micro' variant='label' component='p' data-skeleton-state='rebuilding'>
-                rebuilding around the chosen reading…
-              </Text>
-            )}
-            {mode && run.status === 'error' && (
-              <div className='flex items-center gap-2' data-skeleton-state='error'>
-                <Text size='micro' variant='error' component='span'>
-                  the pattern could not be read: {run.message}
-                </Text>
-                <Button
-                  type='button'
-                  variant='secondary'
-                  size='xs'
-                  onClick={() => {
-                    if (mode) onReadFor(mode);
-                    onRun(built.facts, deps);
-                  }}
-                >
-                  try again
-                </Button>
-              </div>
-            )}
-            {proposal && (
-              <>
-                <div className='mb-1.5'>
-                  <Button
-                    variant='surface'
-                    onClick={() => setOptionsOpen((v) => !v)}
-                    aria-expanded={optionsOpen}
-                    className='inline-flex items-center text-micro uppercase tracking-label text-labelColor hover:text-textColor'
-                  >
-                    options
-                    <FoldCaret open={optionsOpen} />
-                  </Button>
-                  {optionsOpen && (
-                    <ChipRow className='mt-1'>
-                      <Text
-                        size='micro'
-                        variant='label'
-                        component='span'
-                        data-skeleton-template={proposal.template}
-                        data-skeleton-category-read={
-                          categoryReading.source !== 'card' ? categoryReading.source : undefined
-                        }
-                      >
-                        template: {proposal.template}
-                      </Text>
-                      <Chip
-                        nonForm
-                        selected={pressOpen}
-                        onClick={() => setPressOpen((v) => !v)}
-                        title='insert «press open» after each join'
-                        data-skeleton-press={pressOpen ? 'on' : 'off'}
-                      >
-                        {pressOpen ? '✓ ' : ''}press open after joins
-                      </Chip>
-                      <Chip
-                        nonForm
-                        selected={autoMode}
-                        onClick={() => onAutoMode(!autoMode)}
-                        title={
-                          autoMode
-                            ? 'every step ticked at the engine’s reading, marked AUTO'
-                            : 'only what the pattern showed is ticked; guesses wait for you'
-                        }
-                        data-skeleton-auto={autoMode ? 'on' : 'off'}
-                      >
-                        {autoMode ? '✓ ' : ''}auto: every step picked
-                      </Chip>
-                    </ChipRow>
-                  )}
-                </div>
-                <SkeletonAIBar
-                  state={ai.state}
-                  available={ai.available}
-                  canAsk={!!aiRequest?.ok}
-                  whyNot={aiRequest && !aiRequest.ok ? aiRequest.why : ''}
-                  onAsk={() => askAI(false)}
-                  onAskAgain={() => askAI(true)}
-                  readings={{
-                    changed: aiView?.pins.changed ?? 0,
-                    total: aiView?.picks.size ?? 0,
-                    stale: aiView?.pins.stale.length ?? 0,
-                    locked: lockedWhy,
-                    onUse: useAIReadings,
-                  }}
-                  order={{
-                    moved: aiView?.order?.ok ? aiView.order.moved : 0,
-                    blocked:
-                      lockedWhy || (aiView?.order && !aiView.order.ok ? aiView.order.why : ''),
-                    inUse: !!adopted && adopted === proposal,
-                    onUse: useAIOrder,
-                  }}
-                  structure={{
-                    category: aiView?.structure.category ?? null,
-                    from: built.facts.category,
-                    reason: aiView?.structure.categoryReason ?? '',
-                    units: aiView?.structure.units.length ?? 0,
-                    inUse: !!aiStructure,
-                    locked: lockedWhy,
-                    onUse: useAIStructure,
-                    onBack: backToEngine,
-                  }}
-                  stepName={(id) => {
-                    const i = aiView?.indexOf(id);
-                    if (i == null) return null;
-                    const st = steps[i];
-                    const n = numbers.get(i);
-                    return [n, st.label || st.outputUnitName || 'a step'].filter(Boolean).join(' ');
-                  }}
-                />
-
-                {(closingJoins.length > 0 ||
-                  ties.length > 0 ||
-                  autoPicked.length > 0 ||
-                  riderGuesses.length > 0 ||
-                  decidingJoins.length > 0 ||
-                  looseEnds.length > 0) && (
-                  <div
-                    className='mb-1.5 flex flex-col gap-1 border border-borderColor px-2 py-1.5'
-                    data-skeleton-closure={closure?.ends.length ?? 0}
-                  >
-                    {closingJoins.length > 0 && (
-                      <Text size='micro' component='p' data-skeleton-closing={closingJoins.length}>
-                        <b>
-                          ticked to close the order: {closingJoins.length === 1 ? 'step' : 'steps'}{' '}
-                          {listNumbers(closingJoins)}
-                        </b>
-                        <span className='text-labelColor'> · guessed, check</span>
-                      </Text>
-                    )}
-                    {ties.map((i) => {
-                      const st = steps[i];
-                      const vs = variantsOf(st);
-                      return (
-                        <div key={`tie${i}`} data-skeleton-tie={i}>
-                          <Text size='micro' component='p'>
-                            <b>to decide: «{st.label || st.outputUnitName}» is a tie</b>
-                            <span className='text-labelColor'> · {st.decision?.tie}</span>
-                          </Text>
-                          {vs.length > 1 && (
-                            <ChipRow className='mt-0.5'>
-                              {vs.map((v, vi) => (
-                                <Chip
-                                  key={vi}
-                                  nonForm
-                                  selected={false}
-                                  disabled={readingsLocked}
-                                  onClick={() =>
-                                    vi === (st.decision?.chosen ?? 0)
-                                      ? setAccepted(i, true)
-                                      : chooseReading(st, vi)
-                                  }
-                                  title={`${v.reason} · choosing it ${
-                                    vi === (st.decision?.chosen ?? 0)
-                                      ? 'ticks this step'
-                                      : 're-reads the steps after it'
-                                  }`}
-                                  data-skeleton-tie-variant={`${i}.${vi}`}
-                                >
-                                  {v.inputs.map(nameOf).join(' + ')}
-                                </Chip>
-                              ))}
-                            </ChipRow>
-                          )}
-                        </div>
-                      );
-                    })}
-                    {autoPicked.length > 0 && (
-                      <div className='flex flex-col' data-skeleton-auto-notice={autoPicked.length}>
-                        <Text size='micro' component='p'>
-                          <b>
-                            auto-picked: {autoPicked.length}{' '}
-                            {autoPicked.length === 1 ? 'step' : 'steps'}
-                          </b>
-                          <span className='text-labelColor'> · marked AUTO, check</span>
-                        </Text>
-                        {autoKinds.map((g) => (
-                          <Text
-                            key={g.kind}
-                            size='micro'
-                            component='p'
-                            data-skeleton-auto-kind={g.kind}
-                            data-skeleton-auto-kind-n={g.idx.length}
-                          >
-                            <b className='tabular-nums'>
-                              {g.idx.length === 1 ? 'step' : 'steps'} {listNumbers(g.idx)}
-                            </b>
-                            <span className='text-labelColor'> — {AUTO_KIND_WORDS[g.kind]}</span>
-                          </Text>
-                        ))}
-                      </div>
-                    )}
-                    {riderGuesses.length > 0 && (
-                      <Text
-                        size='micro'
-                        component='p'
-                        data-skeleton-rider-guesses={riderGuesses.length}
-                      >
-                        <b>
-                          ticked with their join: {riderGuesses.length === 1 ? 'step' : 'steps'}{' '}
-                          {listNumbers(riderGuesses)}
-                        </b>
-                        <span className='text-labelColor'> · guessed, check</span>
-                      </Text>
-                    )}
-                    {decidingJoins.map((i) => {
-                      const st = steps[i];
-                      const vs = variantsOf(st);
-                      return (
-                        <div key={i} data-skeleton-deciding={i}>
-                          <Text size='micro' component='p'>
-                            <b>step {numbers.get(i) ?? stepNumber(i)} decides the order:</b>
-                            <span className='text-labelColor'> pick a reading</span>
-                          </Text>
-                          <ChipRow className='mt-0.5'>
-                            {vs.map((v, vi) => (
-                              <Chip
-                                key={vi}
-                                nonForm
-                                selected={(st.decision?.chosen ?? 0) === vi}
-                                disabled={readingsLocked}
-                                onClick={() => chooseReading(st, vi)}
-                                title={`${v.reason} · choosing it re-reads the steps after it`}
-                                data-skeleton-deciding-variant={`${i}.${vi}`}
-                              >
-                                {v.inputs.map(nameOf).join(' + ')}
-                              </Chip>
-                            ))}
-                          </ChipRow>
-                        </div>
-                      );
-                    })}
-                    {looseEnds.length > 0 && (
-                      <Text size='micro' component='p' data-skeleton-loose-ends={looseEnds.length}>
-                        <b>the proposal ends in {looseEnds.length} units, not one garment:</b>
-                        <span className='text-labelColor'> {looseEnds.map(nameOf).join(', ')}</span>
-                      </Text>
-                    )}
-                  </div>
-                )}
-                {steps.length === 0 && (
-                  <Text size='micro' variant='label' component='p' data-skeleton-empty='1'>
-                    nothing to propose
-                  </Text>
-                )}
-                <div className='flex flex-col divide-y divide-hairline'>
-                  {steps.map((raw, i) => {
-                    if (!shown(raw)) return null;
-                    const stored = picks[i] ?? defaultPick(raw);
-                    // Under «replace» an applied step is rewritten with the rest: it reads as open.
-                    const pick = replacing ? { ...stored, applied: false } : stored;
-                    const s = raw;
-                    const counted = pick.accepted && (!pick.applied || replacing);
-                    const number = counted ? numbers.get(i) ?? null : null;
-                    return (
-                      <SkeletonLine
-                        key={i}
-                        index={i}
-                        raw={raw}
-                        step={s}
-                        pick={pick}
-                        number={number}
-                        ctx={ctx}
-                        nameOf={nameOf}
-                        isPiece={(k) => pieceKeys.has(k)}
-                        shapes={shapes}
-                        cloth={cloth}
-                        violations={counted ? batchViolations.get(i) ?? [] : []}
-                        singleRefusal={
-                          pick.applied
-                            ? ''
-                            : replacing
-                              ? 'one step at a time adds at the end — switch to «add after»'
-                              : singleRefusal(i)
-                        }
-                        unitSlot={
-                          renderUnit && s.outputUnitKey
-                            ? renderUnit(
-                                s.outputUnitKey,
-                                unitDisplayName({
-                                  key: s.outputUnitKey,
-                                  suggestedName: s.outputUnitName,
-                                }),
-                                proposal,
-                              )
-                            : null
-                        }
-                        unitInput={
-                          renderUnit ? (k: string) => renderUnit(k, nameOf(k), proposal) : undefined
-                        }
-                        unitSize={(k) => unitLeafCount.get(k) ?? 0}
-                        follows={isDerived(raw) ? stepNumber(raw.derivedFrom!) : null}
-                        readingsLocked={readingsLocked}
-                        ai={
-                          aiView
-                            ? {
-                                place: aiView.places[i]?.place ?? null,
-                                now: ownPlace[i],
-                                reason: aiView.places[i]?.reason ?? '',
-                                warnings: aiView.warningsAt.get(i) ?? [],
-                                // A pick on a decision that reads otherwise since the AI
-                                // answered is not shown on any of its readings.
-                                pick:
-                                  raw.decision && !aiView.pins.stale.includes(raw.decision.id)
-                                    ? aiView.picks.get(skeletonAIDecisionKey(raw.decision.id)) ??
-                                      null
-                                    : null,
-                              }
-                            : null
-                        }
-                        onAccept={(v) => setAccepted(i, v)}
-                        onVariant={(v) => chooseReading(raw, v)}
-                        rebuilding={rebuilding}
-                        onApplyOne={() => {
-                          if (!rebuilding) onApply([s], [i], 'append', shownGen);
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-
-                {/* THE HONEST GAP. What the pattern did not give evidence for is named, not filled. */}
-                {(leftOut.length > 0 ||
-                  built.withoutContour.length > 0 ||
-                  built.withoutKey.length > 0 ||
-                  proposal.unresolved.length > 0) && (
-                  <>
-                    <GroupLabel>not in the skeleton</GroupLabel>
-                    <div className='flex flex-col gap-1' data-skeleton-gaps='1'>
-                      {leftOut.length > 0 && (
-                        <div
-                          className='flex flex-wrap items-center gap-1.5'
-                          data-skeleton-leftout={leftOut.length}
-                        >
-                          <Text size='micro' variant='label' component='span' className='w-full'>
-                            no join found · add by hand
-                          </Text>
-                          {leftOut.map((k) => (
-                            <PieceTile
-                              key={k}
-                              found={shapes.shapeByKey?.get(pieceRefKey(k)) ?? null}
-                              name={nameOf(k)}
-                              cloth={cloth?.get(k) ?? null}
-                            />
-                          ))}
-                        </div>
-                      )}
-                      {built.withoutContour.length > 0 && (
-                        <Text
-                          size='micro'
-                          variant='label'
-                          component='p'
-                          data-skeleton-nocontour={built.withoutContour.length}
-                        >
-                          no contour: {built.withoutContour.map(nameOf).join(', ')}
-                        </Text>
-                      )}
-                      {built.withoutKey.length > 0 && (
-                        <Text
-                          size='micro'
-                          variant='label'
-                          component='p'
-                          data-skeleton-nokey={built.withoutKey.length}
-                        >
-                          save the card first: {built.withoutKey.join(', ')}
-                        </Text>
-                      )}
-                      {proposal.unresolved.length > 0 && (
-                        <Text
-                          size='micro'
-                          variant='label'
-                          component='p'
-                          data-skeleton-unresolved={proposal.unresolved.length}
-                        >
-                          {proposal.unresolved.length}{' '}
-                          {proposal.unresolved.length === 1 ? 'edge pair' : 'edge pairs'} undecided
-                        </Text>
-                      )}
-                    </div>
-                  </>
-                )}
-              </>
-            )}
-          </div>
-
-          <div className='flex shrink-0 flex-wrap items-center gap-2 border-t border-borderColor px-2.5 py-1.5'>
+      headerActions={
+        <>
+          {proposal && (
             <Text
               size='micro'
               variant='label'
               component='span'
-              className='min-w-0 flex-1'
-              data-skeleton-footer='1'
+              className='tabular-nums'
+              data-skeleton-count={steps.length}
+              data-skeleton-to-decide={toCheck}
+              data-skeleton-auto-picked={autoMode ? autoPicked.length : undefined}
             >
-              {replacing && !result ? (
-                <span data-skeleton-replace-loses={photosInForm}>
-                  removes {replaceLoses.join(' · ')}
-                  {unitsGo ? ' · no units in the new steps' : ''}
-                </span>
-              ) : result?.refused ? (
-                <span className='text-error' data-skeleton-refused='1'>
-                  not applied: {result.refused}
-                </span>
-              ) : result?.undoRefused ? (
-                <span className='text-error' data-skeleton-undo-refused='1'>
-                  not undone: {result.undoRefused}
-                </span>
-              ) : result?.undone ? (
-                <span data-skeleton-undone={result.undone}>
-                  {result.undone} {result.undone === 1 ? 'step' : 'steps'} taken back
-                </span>
-              ) : result && result.applied > 0 ? (
-                <span data-skeleton-applied={result.applied}>
-                  {result.applied} {result.applied === 1 ? 'step' : 'steps'} added as draft
-                </span>
-              ) : null}
+              {steps.length} {steps.length === 1 ? 'step' : 'steps'}
+              {autoMode
+                ? `${
+                    ties.length > 0
+                      ? ` · ${ties.length} ${ties.length === 1 ? 'tie' : 'ties'} to decide`
+                      : ''
+                  }${unticked > 0 ? ` · ${unticked} unticked` : ties.length ? '' : ' · all picked'}${
+                    autoPicked.length > 0 ? ` · ${autoPicked.length} auto-picked` : ''
+                  }`
+                : toCheck > 0
+                  ? ` · ${toCheck} to decide`
+                  : ''}
             </Text>
-            {undoable && (
-              <Button
-                type='button'
-                variant='secondary'
-                size='sm'
-                onClick={onUndo}
-                data-skeleton-undo={result?.nonce}
-                title='take back every step this apply wrote; photos and units come back as they were'
-              >
-                undo
-              </Button>
-            )}
+          )}
+          {proposal && <HeaderWarnings items={headWarnings} />}
+        </>
+      }
+      hideActions
+      onConfirm={applyAll}
+      footerHint={
+        ((replacing && !result) || result || batchViolations.size > 0) && (
+          <span className='flex flex-wrap gap-1' data-skeleton-footer='1'>
+            {replacing && !result ? (
+              <span data-skeleton-replace-loses={photosInForm}>
+                removes {replaceLoses.join(' · ')}
+                {unitsGo ? ' · no units in the new steps' : ''}
+              </span>
+            ) : result?.refused ? (
+              <span className='text-error' data-skeleton-refused='1'>
+                not applied: {result.refused}
+              </span>
+            ) : result?.undoRefused ? (
+              <span className='text-error' data-skeleton-undo-refused='1'>
+                not undone: {result.undoRefused}
+              </span>
+            ) : result?.undone ? (
+              <span data-skeleton-undone={result.undone}>
+                {result.undone} {result.undone === 1 ? 'step' : 'steps'} taken back
+              </span>
+            ) : result && result.applied > 0 ? (
+              <span data-skeleton-applied={result.applied}>
+                {result.applied} {result.applied === 1 ? 'step' : 'steps'} added as draft
+              </span>
+            ) : null}
             {batchViolations.size > 0 && (
               <Text
                 size='micro'
@@ -1573,28 +1122,451 @@ function AssemblySkeletonPanel({
                 {batchViolations.size === 1 ? 'step breaks' : 'steps break'} the order
               </Text>
             )}
+          </span>
+        )
+      }
+      footerActions={
+        <>
+          {undoable && (
             <Button
               type='button'
-              variant='main'
+              variant='secondary'
               size='sm'
-              disabled={
-                !proposal || rebuilding || batch.steps.length === 0 || batchViolations.size > 0
-              }
-              onClick={applyAll}
-              data-skeleton-apply-all={batch.steps.length}
-              data-skeleton-rebuilding={rebuilding ? '1' : undefined}
-              title={rebuilding ? 'rebuilding around the chosen reading…' : undefined}
+              onClick={onUndo}
+              data-skeleton-undo={result?.nonce}
+              title='take back every step this apply wrote; photos and units come back as they were'
             >
-              {rebuilding
-                ? 'rebuilding…'
-                : effectiveMode === 'replace'
-                  ? `replace with ${batch.steps.length} steps`
-                  : `apply ${batch.steps.length} ${batch.steps.length === 1 ? 'step' : 'steps'}`}
+              undo
             </Button>
+          )}
+          <Button
+            type='button'
+            variant='main'
+            size='sm'
+            disabled={
+              !proposal || rebuilding || batch.steps.length === 0 || batchViolations.size > 0
+            }
+            onClick={applyAll}
+            data-skeleton-apply-all={batch.steps.length}
+            data-skeleton-rebuilding={rebuilding ? '1' : undefined}
+            title={rebuilding ? 'rebuilding around the chosen reading…' : undefined}
+          >
+            {rebuilding
+              ? 'rebuilding…'
+              : effectiveMode === 'replace'
+                ? `replace with ${batch.steps.length} steps`
+                : `apply ${batch.steps.length} ${batch.steps.length === 1 ? 'step' : 'steps'}`}
+          </Button>
+        </>
+      }
+    >
+      {existing > 0 && (
+        <ModeChoice
+          mode={mode}
+          existing={existing}
+          openPieces={openPieces}
+          replaceLoses={replaceLoses}
+          onChoose={chooseMode}
+        />
+      )}
+      {mode === 'append' && nothingToAdd && (
+        <Text
+          size='micro'
+          variant='label'
+          component='p'
+          className='mb-1.5'
+          data-skeleton-nothing-to-add='1'
+        >
+          every piece is in the order · replace to read again
+        </Text>
+      )}
+      {mode && run.status === 'running' && (
+        <Text size='micro' variant='label' component='p' data-skeleton-state='running'>
+          reading the pattern…
+        </Text>
+      )}
+      {mode && rebuilding && (
+        <Text size='micro' variant='label' component='p' data-skeleton-state='rebuilding'>
+          rebuilding around the chosen reading…
+        </Text>
+      )}
+      {mode && run.status === 'error' && (
+        <div className='flex items-center gap-2' data-skeleton-state='error'>
+          <Text size='micro' variant='error' component='span'>
+            the pattern could not be read: {run.message}
+          </Text>
+          <Button
+            type='button'
+            variant='secondary'
+            size='xs'
+            onClick={() => {
+              if (mode) onReadFor(mode);
+              onRun(built.facts, deps);
+            }}
+          >
+            try again
+          </Button>
+        </div>
+      )}
+      {proposal && (
+        <>
+          <div className='mb-1.5'>
+            <Button
+              variant='surface'
+              onClick={() => setOptionsOpen((v) => !v)}
+              aria-expanded={optionsOpen}
+              className='inline-flex items-center text-micro uppercase tracking-label text-labelColor hover:text-textColor'
+            >
+              options
+              <FoldCaret open={optionsOpen} />
+            </Button>
+            {optionsOpen && (
+              <ChipRow className='mt-1'>
+                <Text
+                  size='micro'
+                  variant='label'
+                  component='span'
+                  data-skeleton-template={proposal.template}
+                  data-skeleton-category-read={
+                    categoryReading.source !== 'card' ? categoryReading.source : undefined
+                  }
+                >
+                  template: {proposal.template}
+                </Text>
+                <Chip
+                  nonForm
+                  selected={pressOpen}
+                  pressed={pressOpen}
+                  onClick={() => setPressOpen((v) => !v)}
+                  title='insert «press open» after each join'
+                  data-skeleton-press={pressOpen ? 'on' : 'off'}
+                >
+                  {pressOpen ? '✓ ' : ''}press open after joins
+                </Chip>
+                <Chip
+                  nonForm
+                  selected={autoMode}
+                  pressed={autoMode}
+                  onClick={() => onAutoMode(!autoMode)}
+                  title={
+                    autoMode
+                      ? 'every step ticked at the engine’s reading, marked AUTO'
+                      : 'only what the pattern showed is ticked; guesses wait for you'
+                  }
+                  data-skeleton-auto={autoMode ? 'on' : 'off'}
+                >
+                  {autoMode ? '✓ ' : ''}auto: every step picked
+                </Chip>
+              </ChipRow>
+            )}
           </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          <SkeletonAIBar
+            state={ai.state}
+            available={ai.available}
+            canAsk={!!aiRequest?.ok}
+            whyNot={aiRequest && !aiRequest.ok ? aiRequest.why : ''}
+            onAsk={() => askAI(false)}
+            onAskAgain={() => askAI(true)}
+            readings={{
+              changed: aiView?.pins.changed ?? 0,
+              total: aiView?.picks.size ?? 0,
+              stale: aiView?.pins.stale.length ?? 0,
+              locked: lockedWhy,
+              onUse: useAIReadings,
+            }}
+            order={{
+              moved: aiView?.order?.ok ? aiView.order.moved : 0,
+              blocked: lockedWhy || (aiView?.order && !aiView.order.ok ? aiView.order.why : ''),
+              inUse: !!adopted && adopted === proposal,
+              onUse: useAIOrder,
+            }}
+            structure={{
+              category: aiView?.structure.category ?? null,
+              from: built.facts.category,
+              reason: aiView?.structure.categoryReason ?? '',
+              units: aiView?.structure.units.length ?? 0,
+              inUse: !!aiStructure,
+              locked: lockedWhy,
+              onUse: useAIStructure,
+              onBack: backToEngine,
+            }}
+            stepName={(id) => {
+              const i = aiView?.indexOf(id);
+              if (i == null) return null;
+              const st = steps[i];
+              const n = numbers.get(i);
+              return [n, st.label || st.outputUnitName || 'a step'].filter(Boolean).join(' ');
+            }}
+          />
+
+          {(closingJoins.length > 0 ||
+            ties.length > 0 ||
+            autoPicked.length > 0 ||
+            riderGuesses.length > 0 ||
+            decidingJoins.length > 0 ||
+            looseEnds.length > 0) && (
+            <div
+              className='mb-1.5 flex flex-col gap-1 border border-borderColor px-2 py-1.5'
+              data-skeleton-closure={closure?.ends.length ?? 0}
+            >
+              {closingJoins.length > 0 && (
+                <Text size='micro' component='p' data-skeleton-closing={closingJoins.length}>
+                  <b>
+                    ticked to close the order: {closingJoins.length === 1 ? 'step' : 'steps'}{' '}
+                    {listNumbers(closingJoins)}
+                  </b>
+                  <span className='text-labelColor'> · guessed, check</span>
+                </Text>
+              )}
+              {ties.map((i) => {
+                const st = steps[i];
+                const vs = variantsOf(st);
+                return (
+                  <div key={`tie${i}`} data-skeleton-tie={i}>
+                    <Text size='micro' component='p'>
+                      <b>to decide: «{st.label || st.outputUnitName}» is a tie</b>
+                      <span className='text-labelColor'> · {st.decision?.tie}</span>
+                    </Text>
+                    {vs.length > 1 && (
+                      <ChipRow className='mt-0.5'>
+                        {vs.map((v, vi) => (
+                          <Chip
+                            key={vi}
+                            nonForm
+                            selected={false}
+                            disabled={readingsLocked}
+                            onClick={() =>
+                              vi === (st.decision?.chosen ?? 0)
+                                ? setAccepted(i, true)
+                                : chooseReading(st, vi)
+                            }
+                            title={`${v.reason} · choosing it ${
+                              vi === (st.decision?.chosen ?? 0)
+                                ? 'ticks this step'
+                                : 're-reads the steps after it'
+                            }`}
+                            data-skeleton-tie-variant={`${i}.${vi}`}
+                          >
+                            {v.inputs.map(nameOf).join(' + ')}
+                          </Chip>
+                        ))}
+                      </ChipRow>
+                    )}
+                  </div>
+                );
+              })}
+              {autoPicked.length > 0 && (
+                <div className='flex flex-col' data-skeleton-auto-notice={autoPicked.length}>
+                  <Text size='micro' component='p'>
+                    <b>
+                      auto-picked: {autoPicked.length} {autoPicked.length === 1 ? 'step' : 'steps'}
+                    </b>
+                    <span className='text-labelColor'> · marked AUTO, check</span>
+                  </Text>
+                  {autoKinds.map((g) => (
+                    <Text
+                      key={g.kind}
+                      size='micro'
+                      component='p'
+                      data-skeleton-auto-kind={g.kind}
+                      data-skeleton-auto-kind-n={g.idx.length}
+                    >
+                      <b className='tabular-nums'>
+                        {g.idx.length === 1 ? 'step' : 'steps'} {listNumbers(g.idx)}
+                      </b>
+                      <span className='text-labelColor'> — {AUTO_KIND_WORDS[g.kind]}</span>
+                    </Text>
+                  ))}
+                </div>
+              )}
+              {riderGuesses.length > 0 && (
+                <Text size='micro' component='p' data-skeleton-rider-guesses={riderGuesses.length}>
+                  <b>
+                    ticked with their join: {riderGuesses.length === 1 ? 'step' : 'steps'}{' '}
+                    {listNumbers(riderGuesses)}
+                  </b>
+                  <span className='text-labelColor'> · guessed, check</span>
+                </Text>
+              )}
+              {decidingJoins.map((i) => {
+                const st = steps[i];
+                const vs = variantsOf(st);
+                return (
+                  <div key={i} data-skeleton-deciding={i}>
+                    <Text size='micro' component='p'>
+                      <b>step {numbers.get(i) ?? stepNumber(i)} decides the order:</b>
+                      <span className='text-labelColor'> pick a reading</span>
+                    </Text>
+                    <ChipRow className='mt-0.5'>
+                      {vs.map((v, vi) => (
+                        <Chip
+                          key={vi}
+                          nonForm
+                          selected={(st.decision?.chosen ?? 0) === vi}
+                          aria-current={(st.decision?.chosen ?? 0) === vi || undefined}
+                          disabled={readingsLocked}
+                          onClick={() => chooseReading(st, vi)}
+                          title={`${v.reason} · choosing it re-reads the steps after it`}
+                          data-skeleton-deciding-variant={`${i}.${vi}`}
+                        >
+                          {v.inputs.map(nameOf).join(' + ')}
+                        </Chip>
+                      ))}
+                    </ChipRow>
+                  </div>
+                );
+              })}
+              {looseEnds.length > 0 && (
+                <Text size='micro' component='p' data-skeleton-loose-ends={looseEnds.length}>
+                  <b>the proposal ends in {looseEnds.length} units, not one garment:</b>
+                  <span className='text-labelColor'> {looseEnds.map(nameOf).join(', ')}</span>
+                </Text>
+              )}
+            </div>
+          )}
+          {steps.length === 0 && (
+            <Text size='micro' variant='label' component='p' data-skeleton-empty='1'>
+              nothing to propose
+            </Text>
+          )}
+          <div className='flex flex-col divide-y divide-hairline'>
+            {steps.map((raw, i) => {
+              if (!shown(raw)) return null;
+              const stored = picks[i] ?? defaultPick(raw);
+              // Under «replace» an applied step is rewritten with the rest: it reads as open.
+              const pick = replacing ? { ...stored, applied: false } : stored;
+              const s = raw;
+              const counted = pick.accepted && (!pick.applied || replacing);
+              const number = counted ? numbers.get(i) ?? null : null;
+              return (
+                <SkeletonLine
+                  key={i}
+                  index={i}
+                  raw={raw}
+                  step={s}
+                  pick={pick}
+                  number={number}
+                  ctx={ctx}
+                  nameOf={nameOf}
+                  isPiece={(k) => pieceKeys.has(k)}
+                  shapes={shapes}
+                  cloth={cloth}
+                  violations={counted ? batchViolations.get(i) ?? [] : []}
+                  singleRefusal={
+                    pick.applied
+                      ? ''
+                      : replacing
+                        ? 'one step at a time adds at the end — switch to «add after»'
+                        : singleRefusal(i)
+                  }
+                  unitSlot={
+                    renderUnit && s.outputUnitKey
+                      ? renderUnit(
+                          s.outputUnitKey,
+                          unitDisplayName({
+                            key: s.outputUnitKey,
+                            suggestedName: s.outputUnitName,
+                          }),
+                          proposal,
+                        )
+                      : null
+                  }
+                  unitInput={
+                    renderUnit ? (k: string) => renderUnit(k, nameOf(k), proposal) : undefined
+                  }
+                  unitSize={(k) => unitLeafCount.get(k) ?? 0}
+                  follows={isDerived(raw) ? stepNumber(raw.derivedFrom!) : null}
+                  readingsLocked={readingsLocked}
+                  ai={
+                    aiView
+                      ? {
+                          place: aiView.places[i]?.place ?? null,
+                          now: ownPlace[i],
+                          reason: aiView.places[i]?.reason ?? '',
+                          warnings: aiView.warningsAt.get(i) ?? [],
+                          // A pick on a decision that reads otherwise since the AI
+                          // answered is not shown on any of its readings.
+                          pick:
+                            raw.decision && !aiView.pins.stale.includes(raw.decision.id)
+                              ? aiView.picks.get(skeletonAIDecisionKey(raw.decision.id)) ?? null
+                              : null,
+                        }
+                      : null
+                  }
+                  onAccept={(v) => setAccepted(i, v)}
+                  onVariant={(v) => chooseReading(raw, v)}
+                  rebuilding={rebuilding}
+                  onApplyOne={() => {
+                    if (!rebuilding) onApply([s], [i], 'append', shownGen);
+                  }}
+                />
+              );
+            })}
+          </div>
+
+          {/* THE HONEST GAP. What the pattern did not give evidence for is named, not filled. */}
+          {(leftOut.length > 0 ||
+            built.withoutContour.length > 0 ||
+            built.withoutKey.length > 0 ||
+            proposal.unresolved.length > 0) && (
+            <>
+              <GroupLabel>not in the skeleton</GroupLabel>
+              <div className='flex flex-col gap-1' data-skeleton-gaps='1'>
+                {leftOut.length > 0 && (
+                  <div
+                    className='flex flex-wrap items-center gap-1.5'
+                    data-skeleton-leftout={leftOut.length}
+                  >
+                    <Text size='micro' variant='label' component='span' className='w-full'>
+                      no join found · add by hand
+                    </Text>
+                    {leftOut.map((k) => (
+                      <PieceTile
+                        key={k}
+                        found={shapes.shapeByKey?.get(pieceRefKey(k)) ?? null}
+                        name={nameOf(k)}
+                        cloth={cloth?.get(k) ?? null}
+                      />
+                    ))}
+                  </div>
+                )}
+                {built.withoutContour.length > 0 && (
+                  <Text
+                    size='micro'
+                    variant='label'
+                    component='p'
+                    data-skeleton-nocontour={built.withoutContour.length}
+                  >
+                    no contour: {built.withoutContour.map(nameOf).join(', ')}
+                  </Text>
+                )}
+                {built.withoutKey.length > 0 && (
+                  <Text
+                    size='micro'
+                    variant='label'
+                    component='p'
+                    data-skeleton-nokey={built.withoutKey.length}
+                  >
+                    save the card first: {built.withoutKey.join(', ')}
+                  </Text>
+                )}
+                {proposal.unresolved.length > 0 && (
+                  <Text
+                    size='micro'
+                    variant='label'
+                    component='p'
+                    data-skeleton-unresolved={proposal.unresolved.length}
+                  >
+                    {proposal.unresolved.length}{' '}
+                    {proposal.unresolved.length === 1 ? 'edge pair' : 'edge pairs'} undecided
+                  </Text>
+                )}
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </ConfirmationModal>
   );
 }
 
@@ -1769,7 +1741,7 @@ function SkeletonLine({
         {pick.applied ? '✓' : number ?? <EmptyCell />}
       </Text>
 
-      <span className='flex shrink-0 items-center gap-1'>
+      <span className='flex max-w-full flex-wrap items-center gap-1'>
         {step.inputs.map((k, j) => (
           <span key={`${k}-${j}`} className='flex items-center gap-1'>
             {j > 0 && (
@@ -1948,6 +1920,7 @@ function SkeletonLine({
                 nonForm
                 tone={ai?.pick?.reading === vi ? 'attention' : undefined}
                 selected={(raw.decision?.chosen ?? 0) === vi}
+                aria-current={(raw.decision?.chosen ?? 0) === vi || undefined}
                 disabled={!raw.decision || readingsLocked}
                 onClick={() => onVariant(vi)}
                 title={

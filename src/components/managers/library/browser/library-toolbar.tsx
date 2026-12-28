@@ -70,7 +70,7 @@ export function LibraryToolbar({
     : [];
   const rowClass = cn(
     'w-full text-left',
-    phone ? 'h-11 px-2' : 'h-8 px-1 [@media(pointer:coarse)]:h-11',
+    phone ? 'ui-menu-row min-h-11 px-2' : 'min-h-8 px-1 [@media(pointer:coarse)]:min-h-11',
   );
   const actions = [
     onUpload && { key: 'upload', run: onUpload },
@@ -86,11 +86,17 @@ export function LibraryToolbar({
         value={search}
         onChange={(e: ChangeEvent<HTMLInputElement>) => onSearch(e.target.value)}
         inputMode='search'
+        onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+          if (e.key === 'Escape' && search && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            onSearch('');
+          }
+        }}
         placeholder='search'
         aria-label='search'
         className={cn(
           height,
-          phone ? 'min-w-0 flex-1' : 'w-75 shrink-0',
+          phone ? 'min-w-24 flex-1' : 'w-75 min-w-32',
           phone && folder && '@max-xs:basis-full',
         )}
       />

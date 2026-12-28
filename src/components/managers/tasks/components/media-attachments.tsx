@@ -11,7 +11,7 @@ export function mergePickedMedia(value: number[], picked: common_MediaFull[]): n
     .map((m) => ({
       id: m.id as number,
       thumbnail: m.media?.thumbnail?.mediaUrl,
-      fullSize: m.media?.fullSize?.mediaUrl,
+      fullSize: m.media?.fullSize?.mediaUrl || m.media?.compressed?.mediaUrl,
       pixelPreview: m.media?.pixelPreview,
       blurhash: m.media?.blurhash,
     }));

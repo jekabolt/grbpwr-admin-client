@@ -409,7 +409,7 @@ export function PantonePicker({
         disabled,
         ...({ 'data-pantone-picker': name } as Record<string, string>),
       }}
-      className='w-105 max-w-[calc(100vw-1.5rem)]'
+      className='tech-card-popover w-105 max-w-[calc(100vw-1.5rem)]'
       openElement={
         tile ? (
           <span className='flex w-full min-w-0 flex-col gap-1 text-left'>

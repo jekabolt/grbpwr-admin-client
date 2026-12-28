@@ -26,7 +26,7 @@ export function ConsoleNav({ className }: { className?: string }) {
             to={page.to}
             aria-current={current ? 'page' : undefined}
             className={cn(
-              'block px-2 py-1 text-textBaseSize whitespace-nowrap',
+              'ui-hit ui-menu-row flex items-center px-2 py-1 text-textBaseSize whitespace-nowrap',
               current
                 ? 'bg-textColor text-bgColor'
                 : 'underline-offset-2 transition-opacity hover:underline hover:opacity-70',

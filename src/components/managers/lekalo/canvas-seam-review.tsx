@@ -640,7 +640,7 @@ export function CanvasSeamActions({
       className='z-20 w-[calc(100%-1rem)] min-w-0 text-control'
     >
       {(measurements || allowancePress) && (
-        <div data-seam-details='' className='mx-auto mb-1 max-h-[25vh] max-w-[38rem] overflow-y-auto overscroll-contain border border-borderColor bg-bgColor'>
+        <div data-seam-details='' className='cad-bottom-panel mx-auto mb-1 max-h-[25vh] max-w-[38rem] overflow-y-auto overscroll-contain border border-borderColor bg-bgColor'>
           {measurements && <CanvasSeamLengths review={review} {...measurements} />}
           {allowancePress && <div className='border-t border-hairline p-2'>{allowancePress}</div>}
         </div>

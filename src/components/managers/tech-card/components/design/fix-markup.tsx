@@ -310,6 +310,7 @@ export function MarkedPlatesModal({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={open}
       onOpenChange={onOpenChange}
       onConfirm={() => onOpenChange(false)}
@@ -321,9 +322,8 @@ export function MarkedPlatesModal({
     >
       <div className='space-y-stack'>
         <Text size='micro' variant='label' component='p'>
-          A fix reads the bench itself — every slot&rsquo;s plate goes in as it stands. These are
-          the EXTRA files this screen adds for the marked slots: the plate with its edit ▸ marks
-          pressed in, one picture per marked slot, straight to the run and never into the band.
+          The run gets all current slots plus a marked copy of each edited image. These copies stay
+          out of the gallery.
         </Text>
 
         {entries.length === 0 ? (

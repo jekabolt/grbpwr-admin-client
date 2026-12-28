@@ -102,7 +102,9 @@ export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
   return (
     <ConfirmationModal
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(next) => {
+        if (!busy) onOpenChange(next);
+      }}
       onConfirm={submit}
       title='new task'
       preventOutsideDismiss={touch && (!!title.trim() || !!template)}
@@ -115,17 +117,21 @@ export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
       sheet
       width='md'
     >
-      <div className='-m-2.5 flex min-w-0 flex-col lg:w-xl'>
-        <Close
-          type='button'
-          aria-label='cancel new task'
-          className='hidden self-end [@media(pointer:coarse)]:inline-flex'
-          onClick={() => onOpenChange(false)}
-        />
-        <div className='flex min-w-0 items-stretch max-lg:flex-col lg:min-h-13'>
-          <div className='flex shrink-0 items-center border-hairline px-3 max-lg:border-b lg:border-r'>
+      <div className='-m-2.5 flex min-w-0 flex-col lg:w-xl lg:max-w-[calc(100%+1.25rem)]'>
+        <div
+          inert={busy}
+          className='grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-stretch lg:flex lg:min-h-11'
+        >
+          <div className='flex min-w-0 items-center border-hairline px-3 max-lg:border-b lg:max-w-32 lg:border-r'>
             <BoardPick phone={phone} value={boardId} onChange={setBoardId} quiet />
           </div>
+          <Close
+            type='button'
+            aria-label='cancel new task'
+            disabled={busy}
+            className='hidden border-hairline max-lg:border-b lg:order-last [@media(pointer:coarse)]:inline-flex'
+            onClick={() => onOpenChange(false)}
+          />
           <TemplateCell
             phone={phone}
             template={template}
@@ -133,14 +139,14 @@ export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
             startDay={startDay}
             onStartDay={setStartDay}
           />
-          <div className='flex min-w-0 flex-1 items-stretch max-lg:min-h-15'>
+          <div className='col-span-full flex min-w-0 flex-1 items-stretch'>
             <Input
               ref={inputRef}
               name='task-title'
               placeholder={template ? template.title || template.name : 'what needs doing'}
               aria-label='task title'
               autoComplete='off'
-              className='min-h-11 flex-1 border-0 px-3 text-lg lg:min-w-48'
+              className='min-w-0 flex-1 border-0 px-3'
               value={title}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTitle(e.target.value)}
               onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -153,6 +159,7 @@ export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
               type='button'
               variant='main'
               className='shrink-0 px-4 uppercase'
+              loading={busy}
               disabled={!canSubmit}
               onClick={submit}
             >
@@ -188,7 +195,7 @@ function TemplateCell({
 }) {
   const pick = <TemplatePick phone={phone} value={template} onChange={onTemplate} />;
   return (
-    <div className='flex shrink-0 items-center gap-3 border-hairline px-3 empty:hidden max-lg:border-b lg:border-r'>
+    <div className='col-span-full flex min-w-0 items-center gap-1 border-hairline px-3 empty:hidden max-lg:border-b lg:max-w-52 lg:border-r'>
       {pick}
       {template && (
         <DatePick

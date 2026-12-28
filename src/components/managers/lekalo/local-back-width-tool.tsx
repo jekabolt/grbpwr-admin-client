@@ -1,3 +1,4 @@
+import { canvasPanelFooterClass } from './canvas-bottom-panel';
 import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Button, Input } from 'ui';
 import type { ShirtFixture, ShirtPoint } from './fixture';
@@ -121,7 +122,7 @@ export function useLocalBackWidth<Plan>(
 
   const warning = error || support?.error || preview?.error;
   const affected = preview?.value?.impact.seams ?? [];
-  const controls = draft && <form aria-label='Local back width' className='flex min-h-0 flex-col text-micro'
+  const controls = draft && <form aria-label='Local back width' className='flex min-h-0 min-w-0 flex-col text-control'
     onKeyDown={(event) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
@@ -129,13 +130,13 @@ export function useLocalBackWidth<Plan>(
       close();
     }}
     onSubmit={(event) => { event.preventDefault(); commit(); }}>
-    <header className='flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-hairline px-2 py-1'>
+    <header className='flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline px-2 py-1.5 md:px-3'>
       <h2 className='text-small font-semibold'>Local back width</h2>
       {affected.length > 0 && <div role='group' aria-label='Local width view' className='flex gap-0.5 @min-[34rem]:hidden'>
         <Button type='button' size='xs' variant={section === 'adjust' ? 'main' : 'secondary'}
-          className='min-h-7 normal-case!' aria-pressed={section === 'adjust'} onClick={() => setSection('adjust')}>Adjust</Button>
+          className='min-h-7' aria-pressed={section === 'adjust'} onClick={() => setSection('adjust')}>Adjust</Button>
         <Button type='button' size='xs' variant={section === 'seams' ? 'main' : 'secondary'}
-          className='min-h-7 normal-case!' aria-pressed={section === 'seams'} onClick={() => setSection('seams')}>Seams</Button>
+          className='min-h-7' aria-pressed={section === 'seams'} onClick={() => setSection('seams')}>Seams</Button>
       </div>}
       {support?.zone && <div aria-label='Contour preview legend' className='flex flex-wrap gap-2 text-labelColor'>
         {preview?.value && <>
@@ -145,9 +146,9 @@ export function useLocalBackWidth<Plan>(
         <span className='inline-flex items-center gap-1'><i aria-hidden className='w-3 border-t border-dotted' />Area limits</span>
       </div>}
     </header>
-    <div className='grid min-h-0 gap-1.5 overflow-y-auto overscroll-contain px-2 py-1.5'>
-      <div className={'grid grid-cols-3 gap-1.5' + (section === 'seams' && affected.length ? ' @max-[34rem]:hidden' : '')}>
-        {fields.map(({ key, label }) => <label key={key} className='grid min-w-0 content-end gap-0.5'>
+    <div className='grid min-h-0 gap-2 overflow-y-auto overscroll-contain p-2 md:px-3'>
+      <div className={'grid grid-cols-3 items-end gap-2' + (section === 'seams' && affected.length ? ' @max-[34rem]:hidden' : '')}>
+        {fields.map(({ key, label }) => <label key={key} className='grid min-w-0 content-end gap-1'>
           {label}
           <Input ref={key === 'change' ? input : undefined} type='number' step='any' className={inputClass} value={draft[key]}
             onChange={(event: ChangeEvent<HTMLInputElement>) => {
@@ -156,6 +157,7 @@ export function useLocalBackWidth<Plan>(
             }} />
         </label>)}
       </div>
+      <p className='text-labelColor'>Yoke and hem fixed</p>
       {warning && <p role='alert' className='text-error'>{warning}</p>}
       {support?.zone && <dl className='grid grid-cols-2 gap-1.5 tabular-nums' aria-label='Back measurements'>
         <div><dt className='text-labelColor'>Width at level</dt><dd data-local-width-measure=''>
@@ -184,12 +186,9 @@ export function useLocalBackWidth<Plan>(
         </tbody>
       </table>}
     </div>
-    <footer className='flex shrink-0 flex-wrap items-center justify-between gap-1 border-t border-hairline px-2 py-1.5'>
-      <span className='text-labelColor'>Yoke and hem fixed</span>
-      <div className='ml-auto flex gap-1.5'>
-        <Button type='button' size='xs' variant='secondary' className='min-h-8 normal-case!' onClick={close}>Cancel</Button>
-        <Button type='submit' size='xs' variant='main' className='min-h-8 normal-case!' disabled={!preview?.value}>Apply width</Button>
-      </div>
+    <footer className={canvasPanelFooterClass}>
+      <Button type='button' size='xs' variant='secondary' className='min-h-8' onClick={close}>Cancel</Button>
+      <Button type='submit' size='xs' variant='main' className='min-h-8' disabled={!preview?.value}>Apply width</Button>
     </footer>
   </form>;
 

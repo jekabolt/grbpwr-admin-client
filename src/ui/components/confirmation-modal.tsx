@@ -1,6 +1,6 @@
 import * as DialogPrimitives from '@radix-ui/react-dialog';
 import { cn } from 'lib/utility';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from './button';
 import { Close } from './close';
 import Input from './input';
@@ -20,18 +20,80 @@ import Text from './text';
  */
 export type ModalWidth = 'sm' | 'md' | 'lg';
 
-const WIDTH: Record<ModalWidth, string> = {
-  // Confirmations and short forms.
+// The sheet switches from bottom dock to centred panel at lg.
+const SHEET_WIDTH: Record<ModalWidth, string> = {
   sm: 'lg:w-[340px]',
-  // The default: a real form. A FLOOR, not a fixed width — the panel opens at 420 for a normal
-  // form, but content that declares its own wider box (a 30–34rem grid or field pair) grows to fit
-  // instead of scrolling sideways inside a 420px body, which is how this shell behaved before the
-  // width prop existed. Capped so a long unwrapped paragraph can't stretch it half across the
-  // viewport; past the cap the body scrolls as before.
   md: 'lg:min-w-[420px] lg:max-w-xl',
-  // Browsers and grids — the media library, the swatch picker, the aux-card grid.
   lg: 'lg:w-full lg:max-w-6xl',
 };
+
+// Keep 10px on both sides, including when a previously chosen width no longer fits.
+// The default form can grow with its contents up to the original max-w-xl.
+const WIDTH: Record<ModalWidth, string> = {
+  sm: 'w-[340px]',
+  md: 'w-fit min-w-[min(420px,100%_-_20px)] max-w-[min(36rem,100%_-_20px)]',
+  lg: 'w-6xl',
+};
+
+function WidthControl({
+  id,
+  lowercase,
+  onChange,
+}: {
+  id: string;
+  lowercase?: boolean;
+  onChange: (width?: number) => void;
+}) {
+  const track = useRef<HTMLInputElement>(null);
+  const [size, setSize] = useState({ current: 340, max: 340 });
+
+  useLayoutEffect(() => {
+    const node = track.current?.closest<HTMLElement>('[role="dialog"]');
+    if (!node) return;
+    const measure = () =>
+      setSize({ current: node.offsetWidth, max: document.documentElement.clientWidth - 20 });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    observer.observe(document.documentElement);
+    return () => observer.disconnect();
+  }, []);
+
+  // A fixed, centred track stays under the pointer while both panel edges move.
+  return (
+    <div id={id} className='hidden shrink-0 justify-center border-b border-borderColor md:flex'>
+      <div className='flex w-[300px] items-center gap-2 py-1'>
+        <Input
+          ref={track}
+          type='range'
+          autoFocus
+          aria-label='dialog width'
+          aria-valuetext={size.current + ' px'}
+          min={340}
+          max={size.max}
+          value={size.current}
+          onChange={(event) => {
+            const current = event.currentTarget.valueAsNumber;
+            setSize({ ...size, current });
+            onChange(current);
+          }}
+          className='min-w-0 flex-1 focus-visible:bg-textColor focus-visible:text-bgColor'
+        />
+        <Text component='span' size='micro' className='w-12 text-right'>
+          {size.current} px
+        </Text>
+        <Button
+          variant='secondary'
+          size='sm'
+          className={cn('focus-visible:border-textColor', lowercase && 'lowercase')}
+          onClick={() => onChange()}
+        >
+          reset
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 interface Props {
   open: boolean;
@@ -90,6 +152,8 @@ interface Props {
   preventOutsideDismiss?: boolean;
   /** A nested step can consume Escape before the whole dialog dismisses. */
   onEscapeKeyDown?: (event: KeyboardEvent) => void;
+  /** Identify a feature dialog across portals, including its header and footer. */
+  contentData?: Record<`data-${string}`, string>;
   bodyRef?: React.Ref<HTMLDivElement>;
   trigger?: React.ReactNode;
   triggerRef?: React.Ref<HTMLButtonElement>;
@@ -152,6 +216,7 @@ export function ConfirmationModal({
   onOpenAutoFocus,
   preventOutsideDismiss,
   onEscapeKeyDown,
+  contentData,
   bodyRef,
   trigger,
   triggerRef,
@@ -167,17 +232,47 @@ export function ConfirmationModal({
   anchorSheetTop,
 }: Props) {
   const [typed, setTyped] = useState('');
+  const close = useRef<HTMLButtonElement>(null);
+  const widthId = useId();
+  const [manualWidth, setManualWidth] = useState<number>();
+  const [editingWidth, setEditingWidth] = useState(false);
+  const ordinary = !fullScreen && !sheet;
+  const hasHeader = title && !hideHeader;
+
+  useEffect(() => {
+    if (!open || !ordinary) {
+      setEditingWidth(false);
+      setManualWidth(undefined);
+    }
+  }, [open, ordinary]);
+
+  const widthButton = ordinary && (
+    <Button
+      variant='secondary'
+      size='sm'
+      aria-expanded={editingWidth}
+      aria-controls={editingWidth ? widthId : undefined}
+      className={cn(
+        'ml-auto hidden shrink-0 focus-visible:border-textColor md:block',
+        lowercase && 'lowercase',
+      )}
+      onClick={() => setEditingWidth(!editingWidth)}
+    >
+      width
+    </Button>
+  );
+
+  const widthControl = ordinary && editingWidth && (
+    <WidthControl id={widthId} lowercase={lowercase} onChange={setManualWidth} />
+  );
+
   // Never carry a satisfied guard across openings — reopening must re-arm it.
   useEffect(() => {
     if (!open) setTyped('');
   }, [open]);
 
-  // Quiet buttons: body size, 30px tall; in a docked sheet on the phone they grow to 40px.
-  const quietButton = lowercase
-    ? cn('px-4 py-[7px]', sheet && 'max-lg:py-[11px]')
-    : sheet
-      ? 'max-lg:py-2.5'
-      : undefined;
+  // Let the shared button minimum set the height in both sheets and dialogs.
+  const quietButton = lowercase ? 'px-4 py-1 md:py-[7px]' : undefined;
 
   const guardUnmet = !!typeToConfirm && typed !== typeToConfirm;
 
@@ -207,9 +302,18 @@ export function ConfirmationModal({
         {/* z-[var(--z-modal)] = 50 (not a bare z-20/z-50) so the overlay/content always clear other
             fixed page chrome — notably ui/layout.tsx's top nav bar, itself `fixed` at
             z-[var(--z-nav)] = 45. max-h-[90dvh] keeps a tall form scrollable and its buttons
-            reachable on a short viewport; inset-x-2.5 already spans nearly the full width there. */}
+            reachable on a short viewport. */}
         <DialogPrimitives.Content
-          onOpenAutoFocus={onOpenAutoFocus}
+          {...contentData}
+          onOpenAutoFocus={(event) => {
+            onOpenAutoFocus?.(event);
+            // Keep the new width command out of the initial focus path.
+            if (!event.defaultPrevented && ordinary && !headerActions && close.current) {
+              event.preventDefault();
+              close.current.focus();
+            }
+          }}
+          style={ordinary && manualWidth !== undefined ? { width: manualWidth } : undefined}
           onEscapeKeyDown={onEscapeKeyDown}
           onInteractOutside={preventOutsideDismiss ? (event) => event.preventDefault() : undefined}
           onCloseAutoFocus={onCloseAutoFocus}
@@ -217,14 +321,17 @@ export function ConfirmationModal({
             fullScreen
               ? 'fixed inset-0 z-[var(--z-modal)] flex max-h-none w-full flex-col overflow-hidden bg-bgColor text-textColor'
               : sheet
-                ? `fixed inset-x-0 bottom-0 z-[var(--z-modal)] flex max-h-[90dvh] w-auto flex-col border-t border-textColor bg-bgColor text-textColor shadow-[var(--shadow-modal)] lg:inset-x-auto lg:bottom-auto lg:left-1/2 lg:-translate-x-1/2 lg:border ${anchorSheetTop ? 'lg:top-[5dvh]' : 'lg:top-1/2 lg:-translate-y-1/2'} ${WIDTH[width]}`
-                : `fixed inset-x-2.5 top-1/2 z-[var(--z-modal)] flex max-h-[90dvh] w-auto -translate-y-1/2 flex-col border border-textColor bg-bgColor text-textColor shadow-[var(--shadow-modal)] lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 ${WIDTH[width]}`
+                ? `fixed inset-x-0 bottom-0 z-[var(--z-modal)] flex max-h-[90dvh] w-auto flex-col border-t border-textColor bg-bgColor text-textColor shadow-[var(--shadow-modal)] lg:inset-x-auto lg:bottom-auto lg:left-1/2 lg:-translate-x-1/2 lg:border ${anchorSheetTop ? 'lg:top-[5dvh]' : 'lg:top-1/2 lg:-translate-y-1/2'} ${SHEET_WIDTH[width]}`
+                : cn(
+                    'fixed inset-x-0 top-1/2 z-[var(--z-modal)] mx-auto flex max-h-[90dvh] max-w-[calc(100%_-_20px)] -translate-y-1/2 flex-col border border-textColor bg-bgColor text-textColor shadow-[var(--shadow-modal)]',
+                    manualWidth === undefined && WIDTH[width],
+                  )
           }
         >
           <DialogPrimitives.Description className='sr-only'>
             {description || 'Confirmation'}
           </DialogPrimitives.Description>
-          {title && !hideHeader ? (
+          {hasHeader ? (
             <div className='flex shrink-0 items-center gap-2 border-b border-borderColor bg-pageBg px-2.5 py-1.5'>
               <DialogPrimitives.Title asChild>
                 <Text
@@ -240,8 +347,9 @@ export function ConfirmationModal({
               {headerActions && (
                 <div className='flex min-w-0 flex-wrap items-center gap-1.5'>{headerActions}</div>
               )}
-              <DialogPrimitives.Close asChild>
-                <Close className='ml-auto' />
+              {widthButton}
+              <DialogPrimitives.Close asChild ref={close}>
+                <Close className={ordinary ? 'max-md:ml-auto' : 'ml-auto'} />
               </DialogPrimitives.Close>
             </div>
           ) : (
@@ -250,6 +358,8 @@ export function ConfirmationModal({
             </DialogPrimitives.Title>
           )}
 
+          {hasHeader && widthControl}
+
           {(children != null || typeToConfirm) && (
             <div
               ref={bodyRef}
@@ -257,7 +367,10 @@ export function ConfirmationModal({
               className={
                 fullScreen && hideHeader
                   ? 'min-h-0 flex-1 overflow-hidden'
-                  : 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-2.5'
+                  : cn(
+                      'min-h-0 flex-1 overflow-y-auto overscroll-contain p-2.5',
+                      ordinary && '[overflow-wrap:anywhere]',
+                    )
               }
             >
               {children}
@@ -277,6 +390,13 @@ export function ConfirmationModal({
             </div>
           )}
 
+          {!hasHeader && ordinary && (
+            <>
+              <div className='hidden px-2.5 py-1.5 md:flex'>{widthButton}</div>
+              {widthControl}
+            </>
+          )}
+
           {dock}
 
           {/* ПОДВАЛ ЖИВЁТ И БЕЗ КНОПОК, ЕСЛИ ЕМУ ЕСТЬ ЧТО СКАЗАТЬ.
@@ -289,7 +409,7 @@ export function ConfirmationModal({
           {(!hideActions || footerHint || footerActions) && (
             <div
               className={cn(
-                'flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-borderColor px-2.5 py-1.5 [&>:is(button,a)]:min-h-8 [&>:is(button,a)]:max-w-full [&>:is(button,a)]:[overflow-wrap:anywhere] [@media(pointer:coarse)]:[&>:is(button,a)]:min-h-11 [@media(pointer:coarse)]:[&>:is(button,a)]:min-w-11',
+                'flex shrink-0 flex-wrap items-stretch justify-end gap-1 border-t border-borderColor px-2.5 py-1.5 max-md:[&>:is(button,a)]:flex-1 md:items-center md:gap-2 [&>:is(button,a)]:min-h-8 [&>:is(button,a)]:max-w-full [&>:is(button,a)]:[overflow-wrap:anywhere] [@media(pointer:coarse)]:[&>:is(button,a)]:min-h-11 [@media(pointer:coarse)]:[&>:is(button,a)]:min-w-11',
                 fullScreen && 'max-lg:pb-[max(0.625rem,env(safe-area-inset-bottom))]',
                 sheet && 'max-lg:p-2.5 max-lg:[&>button]:flex-1',
               )}
@@ -299,7 +419,7 @@ export function ConfirmationModal({
                   size='micro'
                   variant='label'
                   component='span'
-                  className='mr-auto max-h-[20dvh] min-w-0 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]'
+                  className='mr-auto max-h-[20dvh] max-md:basis-full min-w-0 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]'
                 >
                   {footerHint}
                 </Text>

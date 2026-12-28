@@ -811,6 +811,7 @@ export function RecallDoors({
       </Button>
 
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={!!asking}
         onOpenChange={(open) => !open && setAsking(null)}
         onConfirm={() => {
@@ -834,8 +835,7 @@ export function RecallDoors({
           {target === 'flat' && plan && <FlatQuestion plan={plan} handle={handle} mode={asking!} />}
           {target === 'playground' && retouch && asking === 'input' && (
             <Text size='control' component='p'>
-              Retouch a Zone opens with the mask on {handle}’s picture and its words in the box. The
-              zone is not carried over — paint it again, then GENERATE.
+              {handle} restores the image and text. Paint the zone again before generating.
             </Text>
           )}
           {target === 'render' && plates && (
@@ -844,10 +844,8 @@ export function RecallDoors({
           {target === 'threed' && (
             <>
               <Text size='control' component='p'>
-                {handle} is a 3D run, so it belongs to the 3D studio and not to the flat prompt.
-                {canSwitch
-                  ? ' The studio switches to 3D.'
-                  : ' Open 3D on the chain above to see it — this build does not switch views by itself.'}
+                {handle} is a 3D run.{' '}
+                {canSwitch ? 'Studio will switch to 3D.' : 'Open 3D in the steps above.'}
               </Text>
               {/* ⚠ ЭТА СТРОКА БЫЛА ЛОЖЬЮ С КРУГА V-14 И ПЕРЕЖИЛА ДВА КРУГА. Она говорила «3D
                   reads the NEWEST render of each view, not a slot anybody can write» — а слоты
@@ -857,10 +855,8 @@ export function RecallDoors({
                   прогона 3D это МОДЕЛИ, а не рендеры сторон, и класть их в рендер-верстак было бы
                   постановкой выхода вместо входа. Меняется только то, что сказано вслух. */}
               <Text size='control' variant='label' component='p'>
-                Nothing is placed: the input of a 3D build is the FABRIC RENDER SLOTS of one
-                colourway, and this run’s plates are its OUTPUT — models, not renders of a side. To
-                change what the next build reads, put renders into the sides on FABRIC RENDER. Its
-                plates stay where they are.
+                Existing slots stay unchanged. For the next 3D build, set the side views in Fabric
+                render.
               </Text>
             </>
           )}
@@ -932,17 +928,14 @@ function PlateQuestion({
   return (
     <>
       <Text size='control' component='p'>
-        {handle} is a fabric render, so its plates go back into INPUT — FLATS OF THIS CARD, not into
-        the flat prompt.
-        {switches
-          ? ' The studio switches to FABRIC RENDER.'
-          : ' Open FABRIC RENDER on the strip above to see them — this build does not switch views by itself.'}
+        {handle} restores the input flats.{' '}
+        {switches ? 'Studio will switch to Fabric render.' : 'Open Fabric render to view them.'}
       </Text>
       {moving.length > 0 ? (
         <Text size='control' component='p'>
           {moving.map((m) => m.label).join(', ')} {moving.length === 1 ? 'is' : 'are'} replaced with
-          the {moving.length === 1 ? 'plate' : 'plates'} {handle} was given. Whatever stands there
-          now is displaced, not deleted — it stays on the card, right of the line.
+          the {moving.length === 1 ? 'plate' : 'plates'} {handle} used. Replaced images stay on the
+          card.
         </Text>
       ) : (
         <Text size='control' component='p'>

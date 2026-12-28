@@ -1,15 +1,12 @@
 // Run after yarn build: node scripts/workspace-controls-probe.mjs
 // Test the shipped components with a local form, no remote writes.
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readProbeStyles } from './probe-styles.mjs';
 import { resolve } from 'node:path';
 import { chromium, webkit } from '@playwright/test';
 import { build } from './probe-esbuild.mjs';
 
-const css = readdirSync('dist/assets')
-  .filter((name) => /^index-.*\.css$/.test(name))
-  .map((name) => readFileSync('dist/assets/' + name, 'utf8'))
-  .join('\n');
+const css = readProbeStyles();
 assert.ok(css, 'Run yarn build before testing the controls');
 const { outputFiles } = await build({
   stdin: {
@@ -18,8 +15,102 @@ const { outputFiles } = await build({
     contents: `
     import {createRoot} from 'react-dom/client';
     import {useState} from 'react';
-    import {MemoryRouter} from 'react-router-dom';
+    import {MemoryRouter,useLocation} from 'react-router-dom';
+    import {LoginBlock} from 'components/login/login';
+    import {DeliveryPanel} from 'components/managers/page/components/DeliveryPanel';
+    import {TechCardTasksPanel} from 'components/managers/tech-card/components/tech-card-tasks-panel';
+    import {SECTION} from 'constants/routes';
+    import {ACCESS} from 'components/managers/accounts/utils/hooks';
+    function TaskPanelProbe() {
+      const location=useLocation();
+      return <div data-search={location.search}>
+        <TechCardTasksPanel techCardId={71} styleNumber={'J'.repeat(160)}/>
+      </div>;
+    }
     import {EntityPicker} from 'components/managers/tasks/components/entity-picker';
+    import {OrdersList} from 'components/managers/orders-catalog/components/orders-list';
+    import {DictionaryProvider} from 'lib/providers/dictionary-provider';
+    import {FittingsReadonlyList} from 'components/managers/fittings/components/fittings-readonly-list';
+    import {fittingKeys} from 'components/managers/fittings/components/useFittingQuery';
+    import {BreakdownSizeChips} from 'components/managers/tech-card/components/nesting/dxf-piece-breakdown';
+    import {CostEstimateField} from 'components/managers/tech-card/components/cost-estimate-field';
+    import {DevExpensesField} from 'components/managers/tech-card/components/dev-expenses-field';
+    import {devExpenseKeys,styleReadViewKeys} from 'components/managers/tech-card/components/useStyleReadViews';
+    import {SewnLabelRow} from 'components/managers/tech-card/components/sewn-label-row';
+    import {LabelFoldEditor} from 'components/managers/tech-card/components/label-fold-editor';
+    function LabelPages(){
+      return <div data-label-pages style={{maxWidth:650,padding:12}}>
+        <LabelFoldEditor widthMm={35} heightMm={80} widthValue="35" heightValue="80" fold="half" stitchLinesMm="8,14"
+          composition pages={12} disabled={false} onChange={patch=>{window.labelPatch=patch}}/>
+      </div>
+    }
+    import {PackagingShelf} from 'components/managers/tech-card/components/packaging-shelf';
+    function PackRows({editable}){
+      const ids=Array.from({length:18},(_,i)=>i+1);
+      const form=useForm({defaultValues:{
+        packaging:{foldingMethod:'folded',packedSize:'',packedMediaIds:ids,packedMediaId:1},
+        packagingItems:[{key:'tissue',pickedName:'Paper',materialId:4,bomLineKey:'paper',qtyPerGarment:1},
+          {key:'tissue',pickedName:'X'.repeat(160),materialId:5,bomLineKey:'paper2',qtyPerGarment:2}],
+        bomItems:[{lineKey:'paper',section:'TECH_CARD_BOM_SECTION_PACKAGING',materialId:4}],
+        operations:[{historyKey:'op',bomLineKeys:['paper']}],
+      }});
+      window.readPack=()=>structuredClone(form.getValues());
+      const media=ids.filter(id=>id!==2).map(id=>({media:{id,media:{thumbnail:{mediaUrl:'https://workspace.test/photo-'+id+'.png'}}}}));
+      return <DictionaryProvider><FormProvider {...form}>
+        <form data-pack onSubmit={e=>{e.preventDefault();window.packSubmitted=true}}>
+          <fieldset className="min-w-0 p-3" disabled={!editable}>
+            <PackagingShelf canEdit={editable} resolvedMedia={media}/>
+          </fieldset>
+        </form>
+      </FormProvider></DictionaryProvider>
+    }
+    function LabelRows({editable}){
+      const [expanded,setExpanded]=useState(null);
+      const route=useLocation();
+      const form=useForm({defaultValues:{
+        garmentLabels:[
+          {key:'brand',source:'stock',lineKey:'label-1',kind:'brand',heightMm:'18'},
+          {key:'size',source:'stock',lineKey:'label-2',kind:'size',placement:'neck'},
+        ],
+        operations:[{operationNumber:20,work:'attach_label',labelKeys:['label-2']}],pieces:[],bomItems:[],
+      }});
+      window.readLabels=()=>form.getValues('garmentLabels');
+      return <DictionaryProvider><FormProvider {...form}>
+        <form data-label-form={route.search} onSubmit={e=>{e.preventDefault();window.labelsSubmitted=true}}>
+          <fieldset className="min-w-0" disabled={!editable}>
+            {['brand','size'].map(key=><SewnLabelRow key={key} labelKey={key} canEdit={editable} open={expanded===key} onOpenChange={open=>setExpanded(open?key:null)}
+              title={key+' '+ 'Ю'.repeat(100)} material={{name:'Satin',hardwareAttrs:{dimensions:'35 x 20 mm'}}}/>)}
+          </fieldset>
+        </form>
+      </FormProvider></DictionaryProvider>
+    }
+    function ReadOnlyCosts(){
+      const [size,select]=useState(3);
+      const [client]=useState(()=>{
+        const cache=new QueryClient({defaultOptions:{queries:{enabled:false,staleTime:Infinity}}});
+        cache.setQueryData(accountsKeys.current(),{account:{username:'qa',permissions:[{section:SECTION.costing,access:ACCESS.READ}]}});
+        cache.setQueryData(styleReadViewKeys.costEstimate(71,8),{estimate:{unitCostBase:{value:'12'}}});
+        cache.setQueryData(devExpenseKeys.list(71),{expenses:[1,2].map(id=>({
+          id,sampleId:42,description:'item-'+id,amountBase:{value:String(id*10)},incurredAt:'2026-04-0'+id,
+        }))});
+        return cache;
+      });
+      const names=new Map(['XS','S','M','L','XL','XXL','XXXL','4XL','5XL'].map((name,i)=>[i+1,name]));
+      return <QueryClientProvider client={client}><fieldset disabled className="min-w-0" data-costs>
+        <BreakdownSizeChips sizeIds={[...names.keys()]} sizeId={size} sizeNameById={names} onChange={select}/>
+        <CostEstimateField techCardId={71} techCard={{colorways:[{colorwayId:8,name:'navy'}]}} active/>
+        <DevExpensesField techCardId={71} scopedSampleId={42}/>
+      </fieldset></QueryClientProvider>
+    }
+    function NestedRows(){
+      const location=useLocation();
+      return <div data-route={location.pathname}>
+        <DictionaryProvider>
+          <OrdersList orders={[{id:14,uuid:'order-uuid-14',buyerFirstName:'Ю'.repeat(140),orderComment:'Z'.repeat(160),totalPrice:{value:'125000.00'},currency:'EUR'}]} isLoading={false} activeFilters={[]} onClearFilters={()=>{}}/>
+        </DictionaryProvider>
+        <FittingsReadonlyList modelId={21}/>
+      </div>
+    }
     function TestEntity(){
       const [value,setValue]=useState(0);
       const opts=Array.from({length:24},(_,i)=>({value:i+1,label:'Entity '+String(i+1).padStart(2,'0')}));
@@ -48,6 +139,17 @@ const { outputFiles } = await build({
         <Chip onRemove={hit('g')}><span>{'Ш'.repeat(140)}</span></Chip>
         <Chip nonForm onClick={hit('h')}>View</Chip>
       </form>;
+    }
+    import {MaterialPicker} from 'components/managers/materials/components/material-picker';
+    function MovementFilters(){
+      const [value,setValue]=useState(45);
+      const [from,setDate]=useState('2026-09-10');
+      return <div data-material={value} className="flex flex-col gap-2 p-4">
+        <MaterialPicker placeholder="material" includeArchived value={value} onChange={setValue}/>
+        <FilterDates from={from} onChange={setDate}/>
+        <ChipRow scroll>{Array.from({length:18},(_,i)=>
+          <Chip key={i} pressed={i===17} onClick={()=>window.lastType=i}>movement type {i}</Chip>)}</ChipRow>
+      </div>
     }
     import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
     import {FormProvider,useForm} from 'react-hook-form';
@@ -228,6 +330,8 @@ const { outputFiles } = await build({
     }
     function RailTest(){
       const [finishing,setFinishing]=useState(false);
+      const [covered,setCovered]=useState(false);
+      window.setBottomPanel=setCovered;
       const [selectedPieceKeys,update]=useState([]);
       const pieces=['BP','FR','SL','Long'.repeat(32),'Locked'].map((label,i)=>({
         label,pieceId:String(i),focusable:i!==4,statusLabel:i===3?'Status'.repeat(8):'×1'
@@ -241,7 +345,7 @@ const { outputFiles } = await build({
           history:<PlacementActions desktop={!compact} part="history" undo={noop} redo={noop} file={[]}/>,
           actions:<Button size="xs" variant="secondary">Export</Button>,
         }}
-        hideMannequinControls reviewOnly shellProps={{desktop:null,mannequin:null,operationsPanel:null,workspaceControlsAtBottom:true,fixedWorkspaceControls:true,rulerInCanvasTools:true}}
+        hideMannequinControls reviewOnly shellProps={{defaultViewMode:'desktop-only',hideWorkspaceDock:covered,desktop:null,mannequin:null,operationsPanel:null,workspaceControlsAtBottom:true,fixedWorkspaceControls:true,rulerInCanvasTools:true}}
         data={{designName:'Shirt',form:{pieces,selectedPieceKeys,mannequin:empty,mannequinVisible:false},specs:{size:empty,operations:null},seams:[]}}
         actions={{onSelectPiece:(key,{toggle})=>update(prev=>!toggle?[key]:prev.includes(key)?prev.filter(k=>k!==key):[...prev,key])}}/>;
     }
@@ -306,25 +410,57 @@ const { outputFiles } = await build({
         {open&&<BoardFind items={items} writable={writable} close={()=>show(false)} commit={rows=>{set(rows);return true}} reveal={o=>window.revealed=o.id}/>}
       </div>
     }
+    import {DrawingView} from 'components/managers/whiteboards/objects/drawing';
+    import {useDrawing} from 'components/managers/whiteboards/editor/use-drawing';
+    function StrokeControls(){
+      const [ink,edit]=useState({id:'m',kind:'drawing',drawing:'marker',x:10,y:15,width:180,height:60,
+        points:[{x:0,y:0},{x:1,y:1}]});
+      const [selected,select]=useState(false);
+      const drawing=useDrawing([ink],'Editor',()=>{throw Error('tap added a stroke')},()=>select(true));
+      return <div className="flex h-dvh flex-col items-center justify-center">
+        <svg width="200" height="90"
+          onPointerDown={e=>drawing.begin(e,{x:100,y:45},'marker')}
+          onPointerUp={e=>drawing.update(e,{x:100,y:45},true)}>
+          <DrawingView item={ink} selected={selected}/>
+        </svg>
+        {selected&&<ContextToolbar items={[ink]} single={ink} layoutCount={1} edit={edit}
+          change={(_,patch)=>edit({...ink,...patch})}/>}
+      </div>
+    }
+    function StickyControls(){
+      const [note,edit]=useState({kind:'sticky',id:'note',width:240,height:240,color:'Blue',text:'Note'});
+      return <div className="flex h-dvh items-center justify-center">
+        <ContextToolbar items={[note]} single={note} layoutCount={1} edit={edit} sticky={noop}/>
+      </div>
+    }
     function BoardControls(){
       const [loadingGraded,setLoadingGraded]=useState(false);
       window.finishGrading=()=>setLoadingGraded(false);
       const image={kind:'image',id:'dxf',dxfSource:{name:'front-panel-with-a-very-long-production-filename.dxf',rul:{name:'front-panel-with-a-very-long-production-filename.rul'}}};
       const [tool,choose]=useState('select');
-      const [stampPanel,onStampPanel]=useState(null);
+      const [stampPanel,onStampPanel]=useState(false);
       const [menu,open]=useState(null);
-      const [style,update]=useState({marker:{stroke:'#000',strokeWidth:3},highlighter:{stroke:'#fff',strokeWidth:4},tape:'Grid',sticky:'Blue',shape:'Rectangle',shapeFill:'#fff',stamp:'thumbs-up'});
-      return <div className='relative h-dvh'>
+      const [style,update]=useState({marker:{stroke:'#000',strokeWidth:3},highlighter:{stroke:'#fff',strokeWidth:4},tape:'Fine grid',sticky:'Blue',shape:'Rectangle',shapeFill:'#fff',stamp:{id:'thumbs-up'}});
+      // A real whiteboard takes focus on a canvas press. Radix can dismiss
+      // via focusout before its deferred document pointer listener is ready.
+      return <div tabIndex={0} aria-label="Whiteboard canvas" className='relative h-dvh'>
         <Button size="sm" onClick={e=>open(menu ? null : {x:innerWidth-24,y:innerHeight-32,trigger:e.currentTarget})}>Open board menu</Button>
         <div className='mx-2 flex justify-center'>
           <ContextToolbar items={[image]} single={image} layoutCount={1} openDxf={noop} openGraded={()=>setLoadingGraded(true)} loadingGraded={loadingGraded} replaceImage={noop} crop={noop}/>
         </div>
         {menu&&<BoardMenu label="Board" at={menu} close={()=>open(null)}
           items={[{label:'View',items:Array.from({length:10},(_,i)=>({label:'View command '+i,run:noop}))}]}/>}
-        <ToolDock tool={tool} writable onTool={choose} style={style} setStyle={patch=>update({...style,...patch})} author="Editor" onActions={noop} stampPanel={stampPanel} onStampPanel={onStampPanel}>
+        <ToolDock tool={tool} writable onTool={choose} style={style} setStyle={patch=>update({...style,...patch})} onActions={noop} stampPanel={stampPanel} onStampPanel={onStampPanel}>
           <InsertMenu writable mindmap={noop} code={noop} timer={noop} media={noop} library={noop} link={noop}/>
         </ToolDock>
       </div>
+    }
+    import {MentionPopup} from 'components/shared/markdown-editor/mention';
+    function Mentions(){
+      const [index,setIndex]=useState(0);
+      window.lastMention=()=>setIndex(5);
+      const items=Array.from({length:6},(_,i)=>({label:'Employee '+(i+1),handle:'person'+(i+1),role:'Designer'}));
+      return <MentionPopup ui={{left:12,top:innerHeight-32,items,query:'Emp',index,pick:i=>{window.picked=i},dismiss:noop}}/>;
     }
     function TaskSearch(){
       const [query,setQuery]=useState('');
@@ -391,6 +527,18 @@ const { outputFiles } = await build({
       const files=Array.from({length:busy?12:1},(_,i)=>({file:{},ref:{id:i+1},name:'Shared-'+'w'.repeat(82)+'-'+(i+1)+'.jpg'}));
       return <DeleteDialog open items={files} busy={busy} processed={busy?6:0} incomplete={!busy}
         onOpenChange={noop} onDelete={items=>window.retry=items.map(x=>x.ref.id)}/>;
+    }
+    import {useFacingTool} from 'components/managers/lekalo/facing-tool';
+    import {canvasToolPanelClass} from 'components/managers/lekalo/canvas-bottom-panel';
+    function Facing(){
+      const vertices=[[0,0],[200,0],[200,100],[0,100]].map(([x,y],i)=>({vertexId:String(i),pointMm:{x,y}}));
+      const pieces=[{pieceId:'front',pieceLineKey:'1',contours:[{role:'cut-boundary',closed:true,vertices}]}];
+      const fixture={pieces,tableProjection:{pieces},pieceFeatures:new Map(),unverifiedStitchContours:new Set(),seams:[]};
+      const tool=useFacingTool({fixture,pieceLabels:new Map([['front','Front']]),onClose:noop,onFocusPiece:noop});
+      return <div className="@container" style={{height:530,maxWidth:'calc(100vw - 20px)'}}>
+        {tool.active ? <div className={canvasToolPanelClass}>{tool.controls}</div>
+          : <Button onClick={()=>tool.begin()}>Facing</Button>}
+      </div>
     }
     function Grades(){
       const edge={kind:'outline',key:'4',label:'Edge 4',mm:300};
@@ -464,6 +612,12 @@ const { outputFiles } = await build({
     }
     const root=createRoot(document.getElementById('root'));
     const qc=new QueryClient({defaultOptions:{queries:{enabled:false}}});
+    qc.setQueryData(['materials','list','',true,'MATERIAL_PURPOSE_UNKNOWN'],{
+      materials:Array.from({length:45},(_,i)=>({id:String(i+1),name:'Fabric '+(i+1),code:'CODE-'+(i+1)}))
+    });
+    qc.setQueryData([...fittingKeys.list({modelId:21}),'infinite',20],{
+      pages:[{fittings:[{id:9,fitting:{modelId:21,productId:42}}],total:1}],pageParams:[0]
+    });
     qc.setQueryData(['admins'],{admins:Array.from({length:10},(_,i)=>({username:'member-with-long-handle-'+i}))});
     import {Combobox} from 'ui';
     function ManyOptions(){
@@ -492,8 +646,23 @@ const { outputFiles } = await build({
       id:i+1,authorId:10,author:'qa',createdAt:'2026-01-01T10:00:00Z',
       body:'note '+(i+1)+' '+('Б'.repeat(i===34?1600:100))
     })));
-    window.show=mode=>root.render(<MemoryRouter><QueryClientProvider client={qc}>
-      {mode==='view'?<div style={{height:'90vh'}}><Shell compactFittingLayout workspaceControlsAtBottom fixedWorkspaceControls defaultViewMode='mannequin-only'
+    window.techTasks=(access,deep=false)=>{
+      qc.setQueryData(accountsKeys.current(),{account:{username:'qa',isSuper:false,permissions:[{section:SECTION.tasks,access:ACCESS[access]}]}});
+      qc.setQueryData(tasksKeys.boards(),[{id:1,name:'development',legacyBoard:'TASK_BOARD_DEVELOPMENT'}]);
+      qc.setQueryData(tasksKeys.list({techCardId:71}),{tasks:Array.from({length:25},(_,i)=>({
+        ...task(i+1),status:'TASK_STATUS_IN_PROGRESS',archivedAt:i===24?'2026-01-01':'',
+        task:{...task(i+1).task,assignee:'Z'.repeat(90),priority:'TASK_PRIORITY_URGENT',dueDate:'2025-01-01'},
+      }))});
+      root.render(<MemoryRouter key={access} initialEntries={['/tech-cards/71?tab=cost'+(deep?'&tasks=1':'')]}>
+        <QueryClientProvider client={qc}><TaskPanelProbe/></QueryClientProvider>
+      </MemoryRouter>);
+    };
+    window.show=mode=>root.render(<MemoryRouter key={mode==='nested-rows'?'rows':'workspace'}><QueryClientProvider client={qc}>
+      {mode==='pack-edit'||mode==='pack-read'?<PackRows key={mode} editable={mode==='pack-edit'}/>:mode==='label-pages'?<LabelPages/>:mode==='labels-read'||mode==='labels-write'?<LabelRows key={mode} editable={mode==='labels-write'}/>:mode==='read-costs'?<ReadOnlyCosts/>:
+       mode==='nested-rows'?<NestedRows/>:
+       mode==='short-login'?<LoginBlock/>:
+       mode==='delivery-warning'?<DeliveryPanel delivery={{shippedSample:20, deliveredSample:8, deliveredCoveragePct:40}}/>:
+       mode==='view'?<div style={{height:'90vh'}}><Shell compactFittingLayout workspaceControlsAtBottom fixedWorkspaceControls defaultViewMode='mannequin-only'
         mannequin={<FittingBar clearBottomDock tool="select" settings={
           <ShirtStageSettingsMenu settings={defaultStageSettings} update={noop} showStage onShowStage={noop}/>
         } mannequin={<ShirtMannequinSettingsMenu settings={defaultStageSettings} update={noop} showBody onShowBody={noop}/>}>
@@ -588,6 +757,9 @@ const { outputFiles } = await build({
         mode==='crop'?<CropTest/>:
         mode==='section-name'?<SectionName/>:
         mode==='find-test'||mode==='find-read'?<FindTest key={mode} writable={mode==='find-test'}/>:
+        mode==='mentions'?<Mentions/>:
+        mode==='stroke-controls'?<StrokeControls/>:
+        mode==='sticky-controls'?<StickyControls/>:
         mode==='whiteboard'?<BoardControls/>:
         mode==='command-sizes'?<div className="p-stack">
           <div className="flex flex-wrap gap-1" data-compact="">
@@ -625,6 +797,7 @@ const { outputFiles } = await build({
         mode==='task-tiles'?<TestTiles/>:
         mode==='small-nav'?<TestWorkspaceMenu/>:
         mode==='removable'?<TestChips/>:
+        mode==='movements'?<MovementFilters/>:
         mode==='date-fields'?<div data-date-fields className="flex flex-col items-start gap-2">
           <DueField label="due" canWrite onChange={noop}/>
           <DueField label="start" row canWrite onChange={noop}/>
@@ -648,6 +821,7 @@ const { outputFiles } = await build({
             onOpenMedia={()=>{}} onMoveMedia={(from,to)=>window.reordered=moveItem([101,102,103],from,to)}/>
           <Chip onClick={noop}>filter</Chip>
           <p>Copy this description</p>
+          <div role="button" tabIndex={0} aria-label="choose sizes">S, M, L</div>
           <Input aria-label="editable" defaultValue="editable"/>
           <Textarea aria-label="comment" rows={3} autoGrow={false} defaultValue="Copy this comment"/>
           <label>Apply to size<CheckboxCommon onChange={next=>window.changed=next}/></label>
@@ -680,6 +854,7 @@ const { outputFiles } = await build({
         mode==='blocked-collar'?<div style={{height:730}}>
           <CollarUnitPanel neckline={[{mm:200}]} linked={false} blocker='Stand (marks)' onClear={noop} onPreview={noop} onApply={noop} onClose={noop}/>
         </div>:
+        mode==='facing'?<Facing/>:
         mode==='grades'?<Grades/>:
         mode==='drawing'?<Drawing/>:
         mode==='notch'?<Notch/>:
@@ -738,6 +913,11 @@ for (const engine of [webkit, chromium]) {
         hasTouch,
         isMobile: hasTouch,
       });
+      // Canvas hit areas and calendar cells retain the touch floor. A compact
+      // command row and a drawing tool with a flyout have separate targets.
+      const checkSize = hasTouch ? 44 : 32;
+      const menuSize = width < 768 ? 32 : checkSize;
+      const toolSize = width < 768 ? 36 : checkSize;
       const errors = [];
       p.on('pageerror', (err) => {
         errors.push(err.message);
@@ -754,6 +934,8 @@ for (const engine of [webkit, chromium]) {
       );
       await p.goto('https://workspace.test/');
       await p.addStyleTag({ content: css });
+      await p.addStyleTag({ path: 'src/components/managers/whiteboards/editor/tool-dock.css' });
+      await p.addStyleTag({ path: 'src/components/managers/whiteboards/editor/sticker-picker.css' });
       await p.addStyleTag({ path: 'src/components/managers/lekalo/canvas-seam-style.css' });
       for (const file of ['site', 'public-pages'])
         await p.addStyleTag({ path: 'src/components/public-site/' + file + '.css' });
@@ -780,7 +962,7 @@ for (const engine of [webkit, chromium]) {
       assert.equal(new Set(sizes.map((s) => s.height)).size, 1);
       assert.equal(new Set(sizes.map((s) => s.y)).size, 1);
       for (const s of sizes) {
-        assert.ok(s.x >= 0 && s.right <= width && s.height >= (hasTouch ? 44 : 24));
+        assert.ok(s.x >= 0 && s.right <= width && s.height >= (hasTouch ? menuSize : 24));
         if (hasTouch) assert.ok(s.width >= 44);
       }
       const activate = (e) => (hasTouch ? e.tap() : e.click());
@@ -795,7 +977,7 @@ for (const engine of [webkit, chromium]) {
       const mannequin = playback.getByText('Mannequin', {exact: true});
       const fitting = await mannequin.boundingBox();
       assert.equal(await group.getByText('Mannequin', {exact: true}).count(), 0);
-      assert.equal(await settings.isVisible(), width < 600);
+      assert.ok(await settings.isVisible());
       const dock = await group.boundingBox();
       const shade = p.getByRole('button', { name: /Ш+.*Size M/ });
       await shade.waitFor();
@@ -811,22 +993,257 @@ for (const engine of [webkit, chromium]) {
       }
       assert.ok(fitting.y + fitting.height <= dock.y - 4);
       if (hasTouch) assert.equal(fitting.height, width < 768 ? 32 : 44);
-      if (width < 600) await activate(settings);
+      await activate(settings);
       await activate(stage);
       await p.getByText('Background', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
-      if (width < 600) await p.keyboard.press('Escape');
+      await p.keyboard.press('Escape');
       await activate(mannequin);
       await p.getByText('Edit pose', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
+      {
+        // Only the focused control may handle Enter/Space inside a clickable row.
+        await p.evaluate(() => {
+          window.rowCopies = [];
+          Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+            writeText: async value => { window.rowCopies.push(value); },
+          } });
+          window.show('nested-rows');
+        });
+        const route = () => p.locator('[data-route]').getAttribute('data-route');
+        const copy = p.locator('button[title="copy order reference"]');
+        const row = p.getByRole('link', {name:'order 14'});
+        await copy.press('Enter');
+        await copy.press('Space');
+        assert.equal(await route(), '/');
+        assert.deepEqual(await p.evaluate(() => window.rowCopies), ['order-uuid-14', 'order-uuid-14']);
+        await p.evaluate(() => {
+          Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+        });
+        await activate(copy);
+        assert.equal(await route(), '/');
+        assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+        await p.evaluate(() => { delete navigator.clipboard; });
+        await row.press('Enter');
+        await p.waitForSelector('[data-route="/orders/order-uuid-14"]');
+        if (width >= 1024) {
+          await p.locator('a[href="/products/42"]').press('Enter');
+          await p.waitForSelector('[data-route="/products/42"]');
+        }
+        const fittingRow = p.locator('[role="button"][tabindex="0"]:visible').filter({hasText:'#42'});
+        await fittingRow.press('Space');
+        await p.waitForSelector('[data-route="/fittings/9"]');
+        console.log(engine.name(), width, 'nested rows OK');
+      }
+      {
+        await p.route('**/photo-*.png',r=>r.fulfill({
+          contentType:'image/svg+xml',
+          body:'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="200"><rect width="160" height="200" fill="#ddd"/><text x="50" y="106" font-size="26">'+r.request().url().match(/photo-(\d+)/)[1]+'</text></svg>',
+        }));
+        await p.evaluate(()=>window.show('pack-edit'));
+        const pack=p.locator('[data-pack]');
+        const wide=pack.getByLabel('folded width cm');
+        const high=pack.getByLabel('folded height cm');
+        const button=name=>pack.getByRole('button',{name,exact:true});
+        await high.fill('24');
+        const first=await Promise.all([wide.inputValue(),high.inputValue()]);
+        await wide.fill('36');
+        await high.fill('25');
+        await wide.fill('');
+        const cleared=await Promise.all([wide.inputValue(),high.inputValue()]);
+        await wide.fill('38');
+        const rail=pack.locator('[data-packed-photos]');
+        {
+          await rail.waitFor();
+          const size=await rail.evaluate(el=>[el.clientHeight,el.scrollHeight,el.clientWidth,el.scrollWidth]);
+          assert.ok(size[0]===size[1] && size[0] < 210 && size[3]>size[2],JSON.stringify(size));
+          await button('remove photo 18').scrollIntoViewIfNeeded();
+          assert.ok(await rail.evaluate(el=>el.scrollLeft>0));
+          await button('remove photo 1').scrollIntoViewIfNeeded();
+        }
+        const undo=pack.getByRole('button',{name:/^undo$/i});
+        await activate(button('remove Paper'));
+        await pack.getByLabel('per garment',{exact:true}).fill('7');
+        const target=await undo.boundingBox();
+        await activate(undo);
+        const snapshot=await p.evaluate(()=>window.readPack());
+        console.log(engine.name(),width,'packing',JSON.stringify({first,cleared,quantity:snapshot.packagingItems[1].qtyPerGarment,refs:snapshot.operations[0].bomLineKeys,undo:target.height}));
+        assert.deepEqual(first,['','24']);
+        assert.deepEqual(cleared,['','25']);
+        assert.equal(snapshot.packaging.packedSize,'38 × 25');
+        assert.equal(snapshot.packagingItems[1].qtyPerGarment,7);
+        assert.deepEqual(snapshot.operations[0].bomLineKeys,['paper']);
+        assert.ok(target.height>=(hasTouch?menuSize:24));
+        await activate(button('remove photo 1'));
+        assert.equal(await p.evaluate(()=>window.readPack().packaging.packedMediaId),2);
+        await activate(undo);
+        assert.deepEqual(await p.evaluate(()=>window.readPack().packaging.packedMediaIds),Array.from({length:18},(_,i)=>i+1));
+        assert.equal(await p.evaluate(()=>!!window.packSubmitted),false);
+        await p.evaluate(()=>window.show('pack-read'));
+        await pack.locator('fieldset[disabled]').waitFor();
+        const preview=button('view packed photo 3');
+        await preview.waitFor();
+        const saved=await p.evaluate(()=>window.readPack());
+        assert.equal(await button('view packed photo 2').count(),0);
+        assert.equal(await pack.locator('input:enabled,button:enabled').count(),0);
+        assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+        await preview.scrollIntoViewIfNeeded();
+        const photo=pack.getByRole('img',{name:'packed photo 3',exact:true});
+        await photo.scrollIntoViewIfNeeded();
+        const bounds=await photo.boundingBox();
+        const center=[bounds.x+bounds.width/2,bounds.y+bounds.height/2];
+        if(hasTouch) await p.touchscreen.tap(...center);
+        else await p.mouse.click(...center);
+        const viewer=p.getByRole('dialog',{name:'Media viewer'});
+        await viewer.waitFor();
+        await viewer.locator('img[src*="/photo-3."]').first().waitFor({state:'attached'});
+        await p.keyboard.press('Escape');
+        await viewer.waitFor({state:'hidden'});
+        assert.deepEqual(await p.evaluate(()=>window.readPack()),saved);
+        await p.unroute('**/photo-*.png');
+        console.log(engine.name(),width,'packaging OK');
+      }
+      {
+        await p.evaluate(()=>window.show('labels-read'));
+        const labels=p.locator('[data-label-form]');
+        const brand=labels.locator('[data-sewn-label="brand"]');
+        const size=labels.locator('[data-sewn-label="size"]');
+        const toggle=row=>row.locator('[aria-expanded]').first();
+        await brand.waitFor();
+        await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
+        const values=await p.evaluate(()=>window.readLabels());
+        console.log(engine.name(),width,'label read',await toggle(brand).isEnabled(),values[0].widthMm);
+        assert.equal(values[0].widthMm,undefined,'viewing a released label must preserve missing dimensions');
+        assert.equal(await toggle(brand).isEnabled(),true);
+        // The entire row opens, including its trailing caret outside the title.
+        const header=await brand.boundingBox();
+        const point=[header.x+header.width-8,header.y+header.height/2];
+        if(hasTouch) await p.touchscreen.tap(...point);
+        else await p.mouse.click(...point);
+        await brand.locator('[data-label-artwork]').waitFor();
+        assert.equal(await brand.locator('input:enabled').count(),0);
+        assert.equal(await brand.locator('[data-placement-select] button:enabled').count(),0);
+        assert.equal(await brand.locator('[data-label-grip]').count(),0);
+        await toggle(brand).press('Space');
+        assert.equal(await toggle(brand).getAttribute('aria-expanded'),'false');
+        await toggle(size).press('Enter');
+        await size.locator('[data-label-artwork]').waitFor();
+        assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+        await activate(size.getByRole('button',{name:/^20 /}));
+        await p.waitForSelector('[data-label-form*="tab=construction"][data-label-form*="op=20"]');
+        assert.deepEqual(await p.evaluate(()=>window.readLabels()),values);
+        await p.evaluate(()=>window.show('labels-write'));
+        await p.waitForFunction(()=>window.readLabels()[0].widthMm==='35');
+        assert.equal(await p.evaluate(()=>window.readLabels()[0].heightMm),'18');
+        assert.equal(await brand.locator('[role="button"] button,button [role="button"]').count(),0);
+        const place=brand.getByRole('button',{name:'no location',exact:true});
+        await place.waitFor();
+        const r=await place.boundingBox();
+        assert.ok(r.width >= (hasTouch ? 44 : 24) && r.height >= (hasTouch ? menuSize : 24), JSON.stringify(r));
+        await activate(place);
+        await p.getByRole('option',{name:'new step',exact:true}).waitFor();
+        await p.keyboard.press('Escape');
+        await p.getByRole('listbox').waitFor({state:'hidden'});
+        assert.equal(await toggle(brand).getAttribute('aria-expanded'),'true');
+        await toggle(brand).press('Space');
+        await toggle(brand).press('Enter');
+        assert.equal(await p.getByRole('listbox').count(),0,'reopening must not replay last shortcut');
+        assert.equal(await p.evaluate(()=>!!window.labelsSubmitted),false);
+        await p.evaluate(()=>window.show('label-pages'));
+        const pages=p.locator('[data-label-pages]');
+        const page12=pages.getByRole('button',{name:'12',exact:true});
+        await page12.waitFor();
+        const canvas=pages.locator('[data-label-fold-editor]');
+        const metrics=await pages.evaluate(el=>{
+          const box=q=>el.querySelector(q).getBoundingClientRect();
+          const chips=[...el.querySelectorAll('[aria-pressed]')];
+          const chart=box('[data-label-fold-editor]');
+          return [
+            chart.top-Math.max(...chips.slice(0,12).map(c=>c.getBoundingClientRect().bottom)),
+            Math.min(...chips.slice(12).map(c=>c.getBoundingClientRect().top))-chart.bottom,
+            box('[aria-label="pages"]').top-box('[aria-label="width mm"]').bottom,
+            box('[aria-label="fold at"]').top-box('[aria-label="pages"]').bottom,
+            box('[aria-label="stitch at"]').top-box('[aria-label="fold at"]').bottom,
+            el.scrollWidth-el.clientWidth,
+          ];
+        });
+        console.log(engine.name(),width,'label gaps',metrics.join(','));
+        assert.ok(metrics.slice(0,5).every(gap=>gap>=6) && metrics[5]===0);
+        await activate(page12);
+        assert.equal(await page12.getAttribute('aria-pressed'),'true');
+        assert.equal(await canvas.evaluate(el=>getComputedStyle(el).touchAction),'auto');
+        const dragMark=async (mark,offset,delta)=>{
+          const {x,y,width:w,height:h}=await mark.boundingBox();
+          const start={x:x+w/2,y:y+h/2+offset};
+          const end={...start,y:start.y+delta};
+          assert.equal(await mark.evaluate((node,pos)=>document.elementFromPoint(pos.x,pos.y)===node,start),true);
+          if(engine===chromium && hasTouch){
+            const cdp=await p.context().newCDPSession(p);
+            for(const [type,touchPoints] of [['touchStart',[start]],['touchMove',[end]],['touchEnd',[]]])
+              await cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
+            await cdp.detach();
+          }else{
+            await p.mouse.move(start.x,start.y);
+            await p.mouse.down();
+            await p.mouse.move(end.x,end.y,{steps:5});
+            await p.mouse.up();
+          }
+        };
+        const fold=canvas.locator('[data-label-grip="fold"]');
+        assert.equal(await fold.evaluate(el=>getComputedStyle(el).touchAction),'none');
+        await dragMark(fold,15,18);
+        await p.waitForFunction(()=>window.labelPatch?.foldLinesMm);
+        const changed=await p.evaluate(()=>Number(window.labelPatch.foldLinesMm));
+        assert.ok(changed>40 && changed<57,'offset preserved '+changed);
+        const stitches=canvas.locator('[data-label-grip="stitch"]');
+        assert.equal(await stitches.count(),2);
+        // Both strokes overlap here. Start close to the first, under the second hit box.
+        await dragMark(stitches.last(),-10,-5);
+        assert.equal(await p.evaluate(()=>window.labelPatch.stitchLinesMm?.endsWith('14')),true);
+        console.log(engine.name(),width,'label grip',changed);
+        console.log(engine.name(),width,'sewn labels OK');
+      }
+      {
+        await p.evaluate(() => window.show('read-costs'));
+        const costs = p.locator('[data-costs]');
+        const sizes = costs.getByRole('radio');
+        const details = costs.locator('[aria-label^="breakdown"]');
+        const sort = costs.locator('th [role=button]');
+        await sizes.first().waitFor();
+        assert.equal(await sizes.count(), 9);
+        assert.equal(await details.count(), 1);
+        assert.equal(await sort.count(), 2);
+        const metrics = await costs.locator('[role=radio],th [role=button],[aria-label^="breakdown"]').evaluateAll(
+          nodes => nodes.map(n => [n.offsetWidth,n.offsetHeight])
+        );
+        console.log(engine.name(),width,'read-only controls',JSON.stringify(metrics));
+        assert.ok(metrics.every(([w,h]) => w >= (hasTouch ? 44 : 24) && h >= (hasTouch ? menuSize : 24)));
+        assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+        await activate(sizes.last());
+        assert.equal(await sizes.last().getAttribute('aria-checked'), 'true');
+        await sizes.last().press('Home');
+        await sizes.first().press('ArrowRight');
+        assert.equal(await sizes.nth(1).getAttribute('aria-checked'), 'true');
+        const disclosure = await details.boundingBox();
+        assert.ok(disclosure.x >= 0 && disclosure.x + disclosure.width <= width, 'breakdown visible before scroll');
+        await activate(details);
+        assert.equal(await details.getAttribute('aria-expanded'), 'true');
+        assert.equal(await costs.locator('td[colspan="6"]').first().isVisible(), true);
+        await details.press('Space');
+        assert.equal(await details.getAttribute('aria-expanded'), 'false');
+        await sort.last().press('Enter');
+        assert.equal(await costs.locator('th[aria-sort]').getAttribute('aria-sort'), 'descending');
+        await activate(sort.last());
+        assert.equal(await costs.locator('th[aria-sort]').getAttribute('aria-sort'), 'ascending');
+        console.log(engine.name(), width, 'read-only costs OK');
+      }
       await p.evaluate(() => window.show('disclosure'));
       const disclosure = p.locator('summary').first();
       await disclosure.waitFor();
-      const checkSize = hasTouch ? 44 : 32;
-      const menuSize = hasTouch && width >= 768 ? 44 : 32;
       for (const field of await p.locator('summary,button[aria-label="Copy to clipboard"]').all()) {
         const r = await field.boundingBox();
-        assert.ok(r.width >= checkSize && r.height >= checkSize, JSON.stringify(r));
+        const minHeight = await field.evaluate((n) => n.tagName === 'SUMMARY') ? checkSize : menuSize;
+        assert.ok(r.width >= checkSize && r.height >= minHeight, JSON.stringify(r));
       }
       assert.equal(await p.getByRole('button', { name: 'Copy to clipboard' }).count(), 2);
       assert.equal(
@@ -860,7 +1277,7 @@ for (const engine of [webkit, chromium]) {
       const zoomReset = p.getByRole('button', { name: 'Reset zoom' });
       for (const control of [zoomIn, zoomOut, zoomReset]) {
         const rect = await control.boundingBox();
-        assert.equal(rect.height, checkSize);
+        assert.equal(rect.height, menuSize);
         assert.ok(rect.width >= checkSize);
         assert.equal(await control.evaluate((el) => getComputedStyle(el).borderRadius), '0px');
       }
@@ -882,7 +1299,7 @@ for (const engine of [webkit, chromium]) {
       );
       assert.equal(zoomButtons.length, 4);
       for (const [w, h, radius] of zoomButtons) {
-        assert.ok(w >= checkSize && h === checkSize && radius === '0px');
+        assert.ok(w >= menuSize && h === menuSize && radius === '0px', JSON.stringify(zoomButtons));
       }
       await activate(zoomOut);
       await boardZoom.getByText('75%').waitFor();
@@ -901,7 +1318,7 @@ for (const engine of [webkit, chromium]) {
         }));
         assert.equal(actions.length, 3);
         for (const [height, inside, selection, radius] of actions) {
-          assert.ok(height >= checkSize && inside && selection === 'none' && radius === '0px', JSON.stringify(actions));
+          assert.ok(height >= menuSize && inside && selection === 'none' && radius === '0px', JSON.stringify(actions));
         }
         await activate(p.getByRole('button', { name: 'back' }));
         assert.equal(await p.evaluate(() => window.backActivated), true);
@@ -1028,6 +1445,17 @@ for (const engine of [webkit, chromium]) {
         await activate(docMenu.getByRole('button', { name: 'Open', exact: true }));
         await docMenu.waitFor({ state: 'hidden' });
         assert.equal(await p.evaluate(() => window.fileAction), 'open');
+        const viewSwitch = width < 768
+          ? studioHeader.getByRole('button', { name: 'View and size' })
+          : p.locator('[data-fixed-workspace-controls]');
+        await viewSwitch.waitFor();
+        await p.evaluate(() => window.setBottomPanel(true));
+        await viewSwitch.waitFor({ state: 'hidden' });
+        await p.waitForFunction(() =>
+          document.querySelector('[data-cad-workbench-split-shell-v1]').style.getPropertyValue('--cad-dock') === '0px',
+        );
+        await p.evaluate(() => window.setBottomPanel(false));
+        await viewSwitch.waitFor();
         if (width < 768) {
           const viewMenu = studioHeader.getByRole('button', { name: 'View and size' });
           await viewMenu.waitFor();
@@ -1191,7 +1619,7 @@ for (const engine of [webkit, chromium]) {
                 button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))];
             });
           });
-          assert.ok(metrics.every(([w,h,inside,hit]) => w >= (hasTouch ? 44 : 24) && h >= (hasTouch ? 44 : 24) && inside && hit), JSON.stringify(metrics));
+          assert.ok(metrics.every(([w,h,inside,hit]) => w >= (hasTouch ? 44 : 24) && h >= (hasTouch ? menuSize : 24) && inside && hit), JSON.stringify(metrics));
         }
       }
       {
@@ -1206,7 +1634,7 @@ for (const engine of [webkit, chromium]) {
         }));
         assert.ok(layout.length >= 9);
         for (const [, w, h, gap, overflow] of layout) {
-          assert.ok(w === checkSize && h === checkSize && (gap === null || gap === 4) && overflow <= 1, JSON.stringify(layout));
+          assert.ok(w === checkSize && h === menuSize && (gap === null || gap === 4) && overflow <= 1, JSON.stringify(layout));
         }
         const dart = p.getByRole('button', { name: 'Help for Fish-eye dart', exact: true });
         await activate(dart);
@@ -1241,12 +1669,13 @@ for (const engine of [webkit, chromium]) {
             const view=b.closest('[data-pom-test],svg').getBoundingClientRect();
             return [r.x,r.y,r.width,r.height,b.contains(top),
               r.x>=view.x-.1 && r.y>=view.y-.1 && r.right<=view.right+.1 && r.bottom<=view.bottom+.1,
-              b.tagName==='BUTTON'?getComputedStyle(b).borderRadius==='0px':!b.querySelector('rect[rx]')];
+              b.tagName==='BUTTON'?getComputedStyle(b).borderRadius==='0px':!b.querySelector('rect[rx]'),
+              !!b.closest('[data-pom-caption]')];
           });
         },edge);
         assert.equal(targets.length,11);
-        assert.ok(targets.every(([, ,w,h,hit,inside,square])=>
-          w>=checkSize-.1 && h>=checkSize-.1 && hit && inside && square), JSON.stringify({edge,targets}));
+        assert.ok(targets.every(([, ,w,h,hit,inside,square,caption])=>
+          w>=checkSize-.1 && h>=(caption ? menuSize : checkSize)-.1 && hit && inside && square), JSON.stringify({edge,targets}));
         for (const [i,[x,y,w,h]] of targets.entries()) for(const [a,b,c,d] of targets.slice(i+1)){
           assert.ok(x+w<=a+.1 || a+c<=x+.1 || y+h<=b+.1 || b+d<=y+.1, JSON.stringify({edge,targets}));
         }
@@ -1305,7 +1734,7 @@ for (const engine of [webkit, chromium]) {
         return [r.width,r.height,r.left,r.right,b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))];
       }));
       assert.equal(poseBoxes.length,6);
-      assert.ok(poseBoxes.every(([w,h,l,r,t])=>w>=checkSize && h===checkSize && l>=0 && r<=width && t), JSON.stringify(poseBoxes));
+      assert.ok(poseBoxes.every(([w,h,l,r,t])=>w>=checkSize && h===menuSize && l>=0 && r<=width && t), JSON.stringify(poseBoxes));
       await activate(poseDown);
       assert.equal(await poseInput.inputValue(),'-1');
       await activate(poseUp);
@@ -1343,7 +1772,7 @@ for (const engine of [webkit, chromium]) {
       const otherFiles=mediaScreen.getByRole('button',{name:'Show other attachments (19)'});
       await otherFiles.waitFor();
       const mixedBox=await otherFiles.boundingBox();
-      assert.ok(mixedBox.height>=checkSize && mixedBox.x+mixedBox.width<=width);
+      assert.ok(mixedBox.height>=menuSize && mixedBox.x+mixedBox.width<=width);
       const counter=mediaScreen.getByText('media 2 / 13',{exact:true}).filter({visible:true});
       await counter.waitFor();
       assert.ok(await counter.evaluate(n=>n.scrollWidth<=n.clientWidth));
@@ -1400,7 +1829,10 @@ for (const engine of [webkit, chromium]) {
         els.map((el) => [el.offsetWidth, el.offsetHeight, el.offsetLeft, el.offsetTop]),
       );
       const start = await positions();
-      assert.ok(start.every(([w,h]) => w >= checkSize && h >= checkSize));
+      // The seven language chips use the compact command strip on phones.
+      assert.ok(start.every(([w,h]) => w >= menuSize && h >= menuSize), JSON.stringify(start));
+      const chipsFit = () => names.evaluateAll((els) => els.every((el) => el.scrollWidth <= el.clientWidth + 1));
+      assert.ok(await chipsFit());
       const empty = await description.boundingBox();
       const longName = 'Ж'.repeat(156);
       const productName = translation.getByLabel('name *', { exact: true });
@@ -1410,6 +1842,7 @@ for (const engine of [webkit, chromium]) {
       const grown = await description.boundingBox();
       assert.ok(grown.height > empty.height && grown.height <= 480);
       assert.deepEqual(await positions(), start);
+      assert.ok(await chipsFit(), 'Completion marks must fit beside language codes');
       await activate(names.nth(1));
       await p.waitForFunction(() => document.querySelector('[data-translations] textarea').value === '');
       await activate(names.first());
@@ -1542,7 +1975,7 @@ for (const engine of [webkit, chromium]) {
         assert.equal(await previous.isDisabled(), true);
         await more.waitFor();
         const rect = await more.boundingBox();
-        if (hasTouch) assert.ok(rect.width >= 44 && rect.height >= 44);
+        if (hasTouch) assert.ok(rect.width >= 44 && rect.height >= menuSize);
         assert.equal(await more.evaluate((n) => getComputedStyle(n).borderRadius), '0px');
         await activate(more);
         await p.waitForFunction(() => !document.querySelector('[data-paging] button').disabled);
@@ -1574,7 +2007,7 @@ for (const engine of [webkit, chromium]) {
         const title = compact ? 'Options' : 'Layout';
         const trigger = p.getByRole('button', { name: title, exact: true });
         await trigger.waitFor();
-        assert.ok((await trigger.boundingBox()).height >= (hasTouch ? 44 : 32));
+        assert.ok((await trigger.boundingBox()).height >= menuSize);
         const dlg = p.getByRole('dialog', { name: title, exact: true });
         if (mode === 'layout-locked') await trigger.press('Enter');
         else await activate(trigger);
@@ -1627,10 +2060,11 @@ for (const engine of [webkit, chromium]) {
           assert.deepEqual(
             await format
               .locator('button:visible')
-              .evaluateAll((ns) =>
+              .evaluateAll((ns, min) =>
                 ns
-                  .filter((n) => n.offsetWidth < 44 || n.offsetHeight < 44)
+                  .filter((n) => n.offsetWidth < min || n.offsetHeight < min)
                   .map((n) => [n.ariaLabel, n.offsetWidth, n.offsetHeight]),
+                menuSize,
               ),
             [],
           );
@@ -1755,23 +2189,63 @@ for (const engine of [webkit, chromium]) {
         await p.waitForFunction(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
         assert.equal((await loadingState()).active, 0);
         await p.emulateMedia({ reducedMotion: 'no-preference' });
+        await p.evaluate(() => window.show('stroke-controls'));
+        const stroke = p.locator('[data-object="m"]');
+        await activate(stroke);
+        await stroke.locator('rect').waitFor();
+        const strokeBar = p.getByRole('toolbar', { name: 'Object properties' });
+        await activate(strokeBar.getByRole('button', { name: 'Stroke width' }));
+        await activate(p.getByRole('button', { name: /^thick$/i }));
+        await activate(strokeBar.getByRole('button', { name: 'Stroke color' }));
+        await activate(p.getByRole('button', { name: 'Blue', exact: true }));
+        assert.equal(await stroke.locator('path[stroke="#3dadff"][stroke-width="8"]').count(), 1);
+        await p.evaluate(() => window.show('sticky-controls'));
+        const stickyBar = p.getByRole('toolbar', { name: 'Object properties' });
+        await stickyBar.getByRole('button', { name: 'Sticky color' }).waitFor();
+        assert.deepEqual(
+          await stickyBar.getByRole('button').evaluateAll(nodes => nodes.map(n => n.ariaLabel)),
+          ['Sticky color', 'Text size'],
+        );
+        const sizeButton = stickyBar.getByRole('button', { name: 'Text size' });
+        await activate(sizeButton);
+        const sizePopover = p.getByRole('dialog', { name: 'Text size' });
+        const presets = sizePopover.locator('[data-popover-scroll] button');
+        await presets.first().waitFor();
+        assert.deepEqual(await presets.allTextContents(), ['XS', 'S', 'M', 'L', 'XL', 'XXL']);
+        assert.ok(await sizePopover.locator('[data-popover-scroll]').evaluate(el => {
+          const controls = [...el.querySelectorAll('button,input')];
+          return controls.length === 7 && el.scrollWidth <= el.clientWidth &&
+            controls.every(n => n.offsetTop === controls[0].offsetTop &&
+              n.offsetHeight === controls[0].offsetHeight && n.offsetWidth >= 32);
+        }), 'Presets and custom size must fit on one row');
+        await activate(presets.first());
+        await sizePopover.waitFor({state:'hidden'});
+        assert.equal(await sizeButton.textContent(), 'XS');
+        await activate(sizeButton);
+        const customSize = sizePopover.getByLabel('Custom text size');
+        await customSize.fill('401');
+        await customSize.press('Enter');
+        assert.equal(await sizeButton.textContent(), 'XS');
+        await customSize.fill('27');
+        await customSize.press('Enter');
+        await sizePopover.waitFor({state:'hidden'});
+        assert.equal(await sizeButton.textContent(), '27');
         await p.evaluate(() => window.show('whiteboard'));
         const tools = p.getByRole('toolbar', { name: 'Tools', exact: true });
         await tools.waitFor();
-        const checkButtons = async (container) => {
-          const misses = await container.locator('button:visible').evaluateAll((nodes) =>
+        const checkButtons = async (container, minWidth = checkSize, minHeight = menuSize) => {
+          const misses = await container.locator('button:visible').evaluateAll((nodes, [w, h]) =>
             nodes.flatMap((node) => {
               const b = node.getBoundingClientRect();
               const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
               return getComputedStyle(node).borderRadius === '0px' &&
-                b.width >= (matchMedia('(pointer:coarse)').matches ? 44 : 32) &&
-                b.height >= (matchMedia('(pointer:coarse)').matches ? 44 : 32) &&
+                b.width >= (node.ariaLabel === "close" ? h : w) && b.height >= h &&
                 b.left >= 0 &&
                 b.right <= innerWidth + 1 &&
                 node.contains(top)
                 ? []
                 : [[node.getAttribute('aria-label'), b.width, b.height, b.x, b.y]];
-            }),
+            }), [minWidth, minHeight],
           );
           assert.deepEqual(misses, []);
         };
@@ -1812,7 +2286,7 @@ for (const engine of [webkit, chromium]) {
         await properties.locator('button[aria-busy=true]').waitFor({ state: 'hidden' });
         assert.equal(await sizesButton.isEnabled(), true);
         assert.deepEqual(await commandBoxes(), idleBoxes);
-        await checkButtons(tools);
+        await checkButtons(tools, toolSize, toolSize);
         const overlapping = await tools.locator('button').evaluateAll((nodes) => {
           const boxes = nodes.map((node) => node.getBoundingClientRect());
           return boxes.some((a, i) =>
@@ -1827,47 +2301,62 @@ for (const engine of [webkit, chromium]) {
         const icons = await tools
           .locator('button')
           .evaluateAll((nodes) => nodes.map((node) => [node.offsetWidth, node.offsetHeight]));
-        assert.deepEqual(
-          icons,
-          Array.from({ length: 12 }, () => (hasTouch ? [44, 44] : [32, 32])),
-        );
+        assert.equal(icons.length, 12);
+        assert.ok(icons[3][0] > icons[2][0], 'the sticky stack needs more room than the marker');
+        for (const selector of ['.dock-paper', '.dock-pen']) {
+          const top = await tools.locator(selector).evaluate(node => {
+            const rect = node.getBoundingClientRect();
+            const btn = node.closest('button');
+            return rect.y < btn.closest('[role=toolbar]').getBoundingClientRect().y &&
+              btn.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + 4));
+          });
+          assert.ok(top, selector + ' must protrude and be clickable above the dock');
+        }
         assert.equal(await tools.evaluate((node) => getComputedStyle(node).borderRadius), '0px');
         for (const [label, name] of [
           ['Table', 'table'],
-          ['Marker', 'pen'],
           ['More', 'plus'],
         ]) {
           const icon = tools.getByRole('button', { name: label, exact: true }).locator('svg');
           assert.equal(await icon.getAttribute('data-glyph'), name);
           assert.equal(await icon.count(), 1);
         }
-        await activate(tools.getByRole('button', { name: 'Stamp', exact: true }));
-        const stamps = p.getByRole('menu', { name: 'Stamps' });
+        const marker = tools.getByRole('button', { name: 'Marker', exact: true });
+        assert.equal(await marker.locator('svg.dock-pen .dock-nib').count(), 1);
+        await activate(tools.getByRole('button', { name: 'Stickers', exact: true }));
+        const stamps = p.getByRole('menu', { name: 'Stickers' });
         await stamps.waitFor();
-        await checkButtons(stamps);
+        await checkButtons(stamps, checkSize, menuSize);
         assert.equal(await stamps.getByRole('menuitem').count(), 18);
         const reaction = stamps.getByRole('menuitem', { name: 'Question' });
         await activate(reaction);
         await stamps.waitFor({ state: 'hidden' });
-        await activate(tools.getByRole('button', { name: 'Stamp', exact: true }));
+        await activate(tools.getByRole('button', { name: 'Stickers', exact: true }));
         await reaction.waitFor();
         assert.equal(await reaction.getAttribute('aria-pressed'), 'true');
-        assert.equal(await reaction.evaluate(n => getComputedStyle(n).backgroundColor), 'rgb(255, 255, 255)');
-        await activate(stamps.getByRole('menuitem', { name: 'Emoji stamps' }));
-        const stickers = p.getByRole('dialog', { name: 'Sticker library' });
-        await stickers.waitFor();
-        // Wait for Popper to position the library before checking button centres.
-        await p.waitForFunction(() => {
-          const box = document.querySelector('[aria-label="Sticker library"]')?.getBoundingClientRect();
-          return box && box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
-        });
-        await checkButtons(stickers);
-        await activate(stickers.getByRole('button', { name: '🙌' }));
-        await stickers.waitFor({ state: 'hidden' });
-        for (const target of ['Marker', 'Sticky note', 'Shapes and connectors']) {
-          await activate(tools.getByRole('button', { name: target, exact: true }));
-          await tools.locator('[role=toolbar]').waitFor();
-          await checkButtons(tools);
+        assert.equal(await reaction.getAttribute('data-highlight'), 'true');
+        assert.match(await reaction.locator('svg').evaluate(n => getComputedStyle(n).filter), /-active/);
+        for (const name of ['Seen', 'Fire', 'OK', 'Please']) assert.equal(await stamps.getByRole('menuitem', { name, exact: true }).count(), 1);
+        await activate(stamps.getByRole('button', { name: 'Shuffle stickers' }));
+        await stamps.locator('.sticker-former').first().waitFor({ state: 'detached' });
+        assert.equal(await stamps.locator('button svg[role=img]').count(), 18);
+        await activate(stamps.getByRole('menuitem', { name: 'Star', exact: true }));
+        await stamps.waitFor({ state: 'hidden' });
+        const stickers = tools.getByRole('button', { name: 'Stickers', exact: true });
+        assert.equal(await stickers.locator('svg').getAttribute('aria-label'), 'star monster');
+        for (const target of ['Marker', 'Sticky note']) {
+          const trigger = tools.locator(':scope > button[aria-label="' + target + '"]');
+          const tray = tools.locator('[role=toolbar]');
+          await activate(trigger);
+          await tray.waitFor();
+          await checkButtons(tools, toolSize, toolSize);
+          await activate(trigger);
+          await tray.waitFor({ state: 'hidden' });
+          assert.equal(await trigger.getAttribute('aria-pressed'), 'true');
+          assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+          await activate(trigger);
+          await tray.waitFor();
+          assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
         }
         const dockButton = (name) => tools.getByRole('button', { name, exact: true });
         const panel = async (name, bar = tools) => {
@@ -1898,7 +2387,8 @@ for (const engine of [webkit, chromium]) {
                 return (
                   getComputedStyle(n).borderRadius !== '0px' ||
                   (matchMedia('(pointer:coarse)').matches &&
-                    (rect.width < 44 || rect.height < 44)) ||
+                    (rect.width < (n.matches('.ui-menu-row[aria-label="close"]') && innerWidth < 768 ? 32 : 44) ||
+                      rect.height < (n.classList.contains('ui-menu-row') && innerWidth < 768 ? 32 : 44))) ||
                   (n.scrollWidth > n.clientWidth + 1 && n.tagName !== 'INPUT')
                 );
               })
@@ -1914,13 +2404,35 @@ for (const engine of [webkit, chromium]) {
           assert.deepEqual(bad, [], name + ' controls ' + JSON.stringify(bad));
           return popover;
         };
-        await activate(dockButton('Color'));
-        const shapes = tools.getByRole('toolbar', { name: 'Shapes and connectors' });
-        const palette = await panel('Color', shapes);
+        const shapeTrigger = dockButton('Shapes and connectors');
+        await activate(shapeTrigger);
+        const library = await panel('Shapes');
+        assert.equal(await tools.getByRole('toolbar').count(), 0);
+        assert.equal(await library.locator('input').count(), 0);
+        assert.equal(await p.getByRole('button', { name: 'More shapes' }).count(), 0);
+        const tiles = library.locator('[data-popover-scroll] button');
+        const names = await tiles.evaluateAll((nodes) => nodes.map((n) => n.ariaLabel));
+        assert.deepEqual(names, [
+          'Color',
+          'Bent connector',
+          'Curved connector',
+          'Connector',
+          'Connector, no endpoints',
+          'Mind map',
+          'Square',
+          'Ellipse',
+          'Diamond',
+          'Triangle',
+          'Right arrow',
+          'Speech bubble',
+        ]);
+        await library.getByRole('button', { name: 'Square', exact: true }).waitFor();
+        await activate(library.getByRole('button', { name: 'Color', exact: true }));
+        const palette = await panel('Color');
         await activate(palette.getByRole('button', { name: 'Custom color', exact: true }));
         const hex = palette.getByLabel('Custom color HEX');
         await hex.waitFor();
-        await panel('Color', shapes);
+        await panel('Color');
         const square = palette.getByLabel('Saturation and brightness');
         const apply = palette.getByRole('button', { name: 'Apply HEX color' });
         assert.ok(
@@ -1947,20 +2459,21 @@ for (const engine of [webkit, chromium]) {
         assert.notEqual(await hex.inputValue(), '#0077BB');
         await activate(palette.getByRole('button', { name: 'Back to colors' }));
         await palette.getByRole('button', { name: 'Custom color', exact: true }).waitFor();
-        await activate(dockButton('Select'));
-        await palette.waitFor({ state: 'hidden' });
-        await activate(dockButton('Shapes and connectors'));
-        assert.equal(await palette.count(), 0);
-        await activate(dockButton('More shapes'));
-        const library = await panel('Shapes', shapes);
-        await library.getByLabel('Search shapes').fill('triangle');
-        await library.getByRole('button', { name: 'Triangle', exact: true }).waitFor();
+        await activate(palette.getByRole('button', { name: 'back to shapes', exact: true }));
+        await library.waitFor();
+        const lastShape = library.getByRole('button', { name: 'Speech bubble', exact: true });
+        await activate(lastShape);
+        await library.waitFor({ state: 'hidden' });
+        await activate(shapeTrigger);
+        await library.waitFor();
+        assert.equal(await lastShape.getAttribute('aria-pressed'), 'true');
+        assert.ok(await library.evaluate(el => !el.contains(document.elementFromPoint(24, 242))));
         if (hasTouch) await p.touchscreen.tap(24, 242);
         else await p.mouse.click(24, 242);
         await library.waitFor({ state: 'hidden' });
-        await activate(dockButton('More shapes'));
-        await library.getByLabel('Search shapes').waitFor();
-        assert.equal(await library.getByLabel('Search shapes').inputValue(), '');
+        await activate(shapeTrigger);
+        await library.waitFor();
+        await lastShape.focus();
         await p.keyboard.press('Escape');
         await library.waitFor({ state: 'hidden' });
         await activate(dockButton('Select'));
@@ -2040,7 +2553,7 @@ for (const engine of [webkit, chromium]) {
           await field.waitFor();
           const rect = await field.boundingBox();
           assert.equal(rect.width, 224);
-          assert.equal(rect.height, hasTouch ? 44 : 32);
+          assert.equal(rect.height, menuSize);
           assert.ok(rect.x >= 8 && rect.x + rect.width <= width - 8);
           assert.ok(await field.evaluate(node => {
             const b = node.getBoundingClientRect();
@@ -2078,10 +2591,10 @@ for (const engine of [webkit, chromium]) {
         await query.fill('tag');
         await last.waitFor();
         const problems = await panel.evaluate(root=>{
-          const required = matchMedia('(pointer:coarse)').matches ? 44 : 32;
+          const required = matchMedia('(pointer:coarse) and (min-width:768px) and (min-height:480px)').matches ? 44 : 32;
           return [...root.querySelectorAll('button,input,div')].filter(el=>
             el.scrollWidth>el.clientWidth+1 || (el.matches('button,input') &&
-            (el.offsetHeight<(el.matches('button') && innerWidth < 768 ? 32 : required) || getComputedStyle(el).borderRadius!=='0px'))
+            (el.offsetHeight<required || getComputedStyle(el).borderRadius!=='0px'))
           ).map(el=>[el.tagName,el.offsetHeight,el.scrollWidth-el.clientWidth]);
         });
         assert.deepEqual(problems,[]);
@@ -2194,7 +2707,7 @@ for (const engine of [webkit, chromium]) {
         await control.waitFor();
         const rect = await control.boundingBox();
         const target = hasTouch ? 44 : 24;
-        assert.ok(rect.height >= target && rect.width >= target, JSON.stringify(rect));
+        assert.ok(rect.height >= (hasTouch ? menuSize : target) && rect.width >= target, JSON.stringify(rect));
         await activate(control);
         assert.equal(await p.evaluate((key) => window[key], action.toLowerCase()), true);
       }
@@ -2231,7 +2744,7 @@ for (const engine of [webkit, chromium]) {
       const switchButton = p.getByRole('switch', {name:'Show on canvas'});
       const switchBox = await switchButton.boundingBox();
       const side = hasTouch ? 44 : 32;
-      assert.deepEqual([switchBox.width, switchBox.height, rowHeight], [side, side, side]);
+      assert.deepEqual([switchBox.width, switchBox.height, rowHeight], [side, menuSize, menuSize]);
       assert.deepEqual(await switchButton.locator(':scope > span').evaluate(n=>[n.offsetWidth,n.offsetHeight]), [24,12]);
       if (hasTouch) await switchButton.tap({position:{x:3,y:3}});
       else await switchButton.click({position:{x:3,y:3}});
@@ -2262,12 +2775,14 @@ for (const engine of [webkit, chromium]) {
       await key.fill('XYZ');
       const boardControls = await p
         .locator('#testing-board input,#testing-board button')
-        .evaluateAll((nodes) => nodes.map((e) => [e.offsetWidth, e.offsetHeight]));
-      if (hasTouch)
-        assert.ok(
-          boardControls.every(([w, h]) => w >= 44 && h >= 44),
-          JSON.stringify(boardControls),
-        );
+        .evaluateAll((nodes) => nodes.map((e) => {
+          const {width, height, top} = e.getBoundingClientRect();
+          return [width, height, top];
+        }));
+      assert.equal(boardControls.length, 4);
+      assert.ok(boardControls.every(([w, h]) => w >= checkSize && h === menuSize), JSON.stringify(boardControls));
+      // Both inline actions stay within the name field, clear of the board key below.
+      assert.ok(boardControls.slice(1, 3).every(([, , top]) => top === boardControls[0][2]));
       await activate(p.getByLabel('save name', { exact: true }));
       assert.deepEqual(await p.evaluate(() => window.renamed), ['Ш'.repeat(64), 'XYZ']);
       await p.evaluate(() => window.show('blocked-collar'));
@@ -2275,12 +2790,30 @@ for (const engine of [webkit, chromium]) {
       assert.ok(await p.getByRole('spinbutton').isDisabled());
       assert.ok(await p.getByRole('button', { name: 'Preview changes' }).isDisabled());
       assert.ok(await p.getByRole('button', { name: 'Close collar unit' }).isEnabled());
+      await p.evaluate(() => window.show('facing'));
+      await activate(p.getByRole('button', { name: 'Facing', exact: true }));
+      const facing = p.getByRole('form', { name: 'Facing from edge' });
+      await facing.getByRole('combobox', { name: 'Source edge' }).selectOption({ index: 1 });
+      const samples = facing.locator('[data-facing-lengths]');
+      await samples.waitFor();
+      const spacing = await samples.evaluate((row) => {
+        const top = row.previousElementSibling.getBoundingClientRect().bottom;
+        const bottom = row.nextElementSibling.getBoundingClientRect().top;
+        return [...row.querySelectorAll('svg')].map((icon) => {
+          const box = icon.getBoundingClientRect();
+          return [box.top - top, bottom - box.bottom];
+        });
+      });
+      assert.deepEqual(spacing, [[16, 16], [16, 16]], 'Facing comparison spacing');
+      assert.ok(await facing.evaluate((form) => form.scrollWidth <= form.clientWidth));
+      await activate(facing.getByRole('button', { name: 'Cancel' }));
       await p.evaluate(() => window.show('grades'));
       const fit = p.getByRole('button', { name: 'Fit piece' });
       await fit.waitFor();
       const fitBounds = await fit.boundingBox();
       if (hasTouch) {
-        assert.ok(fitBounds.width >= 44 && fitBounds.height >= 44, JSON.stringify(fitBounds));
+        const panelAction = width < 768 ? 32 : 44;
+        assert.deepEqual([fitBounds.width, fitBounds.height], [panelAction, panelAction]);
         await fit.tap({ position: { x: fitBounds.width - 3, y: fitBounds.height / 2 } });
       } else {
         await fit.click({ position: { x: fitBounds.width - 3, y: fitBounds.height / 2 } });
@@ -2423,11 +2956,13 @@ for (const engine of [webkit, chromium]) {
         controls: Array.from(e.querySelectorAll('input,button')).map((c) => [
           c.offsetWidth,
           c.offsetHeight,
+          c.tagName,
         ]),
       }));
       assert.ok(bounds.overflow <= 1, JSON.stringify(bounds));
       if (hasTouch)
-        for (const [w, h] of bounds.controls) assert.ok(w >= 44 && h >= 44, JSON.stringify(bounds));
+        for (const [w, h] of bounds.controls)
+          assert.ok(w >= checkSize && h === menuSize, JSON.stringify(bounds));
       await p.evaluate(() => window.show(2));
       const modes = p.locator('[aria-label="drawing tool"] [role=radio]');
       await modes.first().waitFor();
@@ -2444,14 +2979,16 @@ for (const engine of [webkit, chromium]) {
           return [rect.width,rect.height,misses,photo.contains(document.elementFromPoint(a.x+a.width/2,a.y+a.height/2)),a.width,a.height,door?.offsetWidth,door?.offsetHeight];
         });
         console.log('photo-controls',engine.name(),width,hits.join(','));
-        assert.deepEqual(hits,hasTouch?[44,44,0,true,72,96,72,96]:[32,32,0,true,64,80,64,80]);
+        assert.deepEqual(hits,hasTouch?[menuSize,menuSize,0,true,72,96,72,96]:[32,32,0,true,64,80,64,80]);
       }
       if (hasTouch) {
         const boxes = await p
           .locator('[data-edit-row] button,[aria-label="drawing tool"] [role=radio]')
-          .evaluateAll((nodes) => nodes.map((e) => [e.offsetWidth, e.offsetHeight]));
+          .evaluateAll((nodes) => nodes.map((e) => [
+            e.offsetWidth, e.offsetHeight, e.matches('[role=checkbox]'), e.ariaLabel === 'delete edit',
+          ]));
         assert.ok(
-          boxes.every(([w, h]) => w >= 44 && h >= 44),
+          boxes.every(([w, h, checkbox, close]) => w >= (close ? menuSize : checkSize) && h === (checkbox ? checkSize : menuSize)),
           JSON.stringify(boxes),
         );
       }
@@ -2624,8 +3161,8 @@ for (const engine of [webkit, chromium]) {
         await activate(privateRow);
         assert.equal(await publicRow.getAttribute('aria-pressed'),'false');
         assert.equal(await privateRow.getAttribute('aria-pressed'),'true');
-        const rect=await privateRow.boundingBox();
-        assert.ok(rect.height>=(hasTouch?44:32));
+        const rows = await Promise.all([privateRow.boundingBox(), publicRow.boundingBox()]);
+        assert.deepEqual(rows.map((rect) => rect.height), [menuSize, menuSize]);
         await p.keyboard.press('Escape');
         await p.getByRole('button',{name:'review selected (69)',exact:true}).waitFor();
       }
@@ -2715,6 +3252,23 @@ for (const engine of [webkit, chromium]) {
           [],
         ]);
       }
+      await p.setViewportSize({ width, height: 315 });
+      await p.evaluate(() => window.show('mentions'));
+      const peopleList = p.getByRole('listbox', { name: 'people' });
+      await peopleList.waitFor();
+      const lastMention = peopleList.getByRole('option').last();
+      await p.evaluate(() => window.lastMention());
+      await p.waitForFunction(() => {
+        const last = document.querySelector('[aria-label="people"] [role=option]:last-child');
+        if (last?.getAttribute('aria-selected') !== 'true') return false;
+        const r = last.getBoundingClientRect();
+        return last.contains(document.elementFromPoint(r.left + 32, r.top + r.height / 2));
+      });
+      assert.equal(await lastMention.evaluate((n) => getComputedStyle(n).userSelect || getComputedStyle(n).webkitUserSelect), 'none');
+      assert.ok((await lastMention.boundingBox()).height >= 32);
+      await activate(lastMention);
+      assert.equal(await p.evaluate(() => window.picked), 5);
+      await p.setViewportSize({ width, height: 900 });
       await p.evaluate(() => window.show('library-path'));
       const pathRoot = p.locator('[data-library-path]');
       const currentFolder = pathRoot.locator('h1');
@@ -2735,7 +3289,7 @@ for (const engine of [webkit, chromium]) {
       await commentField.waitFor({ timeout: 3800 });
       const commentBox = await commentField.boundingBox();
       const sendBox = await p.getByRole('button', { name: 'send', exact: true }).boundingBox();
-      assert.equal(commentBox.height, hasTouch ? 44 : 32, JSON.stringify({ commentBox, sendBox }));
+      assert.equal(commentBox.height, menuSize, JSON.stringify({ commentBox, sendBox }));
       assert.ok(
         Math.abs(commentBox.y - sendBox.y) < 1 && commentBox.height === sendBox.height,
         JSON.stringify({ commentBox, sendBox }),
@@ -2771,7 +3325,7 @@ for (const engine of [webkit, chromium]) {
         const search = p.locator('[data-combobox-input]');
         const options = p.getByRole('option');
         for (const element of [trigger, search]) {
-          assert.equal((await element.boundingBox()).height, checkSize);
+          assert.equal((await element.boundingBox()).height, menuSize);
         }
         assert.equal((await options.first().boundingBox()).height, menuSize);
         await search.press('ArrowUp');
@@ -2790,15 +3344,16 @@ for (const engine of [webkit, chromium]) {
         await people.last().waitFor();
         assert.equal(await people.count(), 10);
         if (hasTouch) {
-          assert.ok((await search.boundingBox()).height >= 44);
+          assert.equal((await search.boundingBox()).height, menuSize);
           assert.ok((await people.first().boundingBox()).height >= menuSize);
         }
         await search.press('ArrowUp');
-        await p.waitForFunction(() => document.querySelector('[role="listbox"]')?.scrollTop > 0);
+        await checkActive(search, people.last());
         const rowInView = await people.last().evaluate((el) => {
           const r = el.getBoundingClientRect();
-          const list = el.parentElement.getBoundingClientRect();
-          return r.top >= list.top && r.bottom <= list.bottom + 1;
+          const scroller = el.closest('[data-popover-scroll]');
+          const search = scroller.querySelector('[data-assignees-search]').getBoundingClientRect();
+          return r.top >= search.bottom - 1 && r.bottom <= scroller.getBoundingClientRect().bottom + 1;
         });
         assert.ok(rowInView);
         await search.fill('member');
@@ -2838,7 +3393,7 @@ for (const engine of [webkit, chromium]) {
             const b=n.getBoundingClientRect(),card=n.closest('[role=link],li').getBoundingClientRect();
             return [b.width,b.height,b.right<=card.right&&b.top>=card.top];
           });
-          assert.deepEqual(rect,hasTouch?[44,44,true]:[32,32,true]);
+          assert.deepEqual(rect, [menuSize, menuSize, true], prefix);
         }
         const labels = p.getByText(/^Same З+/);
         assert.equal(await labels.count(), 28);
@@ -2876,7 +3431,7 @@ for (const engine of [webkit, chromium]) {
         const b=n.getBoundingClientRect(),row=n.closest('#comment-35').getBoundingClientRect();
         return [b.width,b.height,b.top>=row.top&&b.right<=row.right&&b.bottom<=row.bottom];
       });
-      assert.deepEqual(inside,hasTouch?[44,44,true]:[32,32,true]);
+      assert.deepEqual(inside,[menuSize,menuSize,true]);
       await activate(removeLast);
       const confirmation = p.getByRole('dialog');
       await confirmation.waitFor();
@@ -2888,9 +3443,11 @@ for (const engine of [webkit, chromium]) {
       assert.equal(await p.locator('[id^="comment-"]').count(), 35);
       {
         const originalViewport = p.viewportSize();
-        await p.setViewportSize({ width, height: 320 });
         await p.evaluate(() => window.show('entity'));
         const search = p.getByRole('combobox', { name: 'Find entity' });
+        await search.waitFor();
+        assert.equal((await search.boundingBox()).height, menuSize);
+        await p.setViewportSize({ width, height: 320 });
         await activate(search);
         const results = p.getByRole('listbox', { name: 'Find entity' });
         const lastOption = results.getByRole('option', { name: 'Entity 24' });
@@ -2898,7 +3455,7 @@ for (const engine of [webkit, chromium]) {
         const panel = p.getByRole('dialog').filter({ has: results });
         const bounds = await panel.boundingBox();
         assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 321, JSON.stringify(bounds));
-        assert.equal((await search.boundingBox()).height, hasTouch ? 44 : 32);
+        assert.equal((await search.boundingBox()).height, 32);
         assert.ok((await lastOption.boundingBox()).height >= 32);
         await search.press('ArrowUp');
         await p.waitForFunction(() => {
@@ -2927,6 +3484,62 @@ for (const engine of [webkit, chromium]) {
         assert.deepEqual(await p.evaluate(() => [window.entityPicked, !!window.entitySubmit]), [3, false]);
         await p.setViewportSize(originalViewport);
       }
+      {
+        await p.evaluate(() => window.show('movements'));
+        const filters = p.locator('[data-material]');
+        const trigger = filters.locator('[aria-haspopup=listbox]');
+        const range = filters.getByRole('button', { name: 'dates', exact: true });
+        const clearDates = filters.getByRole('button', { name: 'clear dates' });
+        await trigger.waitFor();
+        for (const field of [trigger, range, clearDates]) {
+          assert.equal((await field.boundingBox()).height, menuSize);
+        }
+        const types = filters.getByRole('button', { name: /^movement type/i });
+        assert.ok(await types.evaluateAll(els => els.length === 18 && els.every(el => el.scrollWidth <= el.clientWidth + 1)));
+        assert.ok(await types.last().evaluate(el => {
+          const row = el.parentElement.getBoundingClientRect();
+          const item = el.getBoundingClientRect();
+          return item.left >= row.left - 1 && item.right <= row.right + 1;
+        }), 'restored filter visible without scrolling');
+        // A late count can widen a preceding chip without resizing the strip itself.
+        await types.first().evaluate(el => { el.append(' 000000000'); });
+        await p.waitForFunction(() => {
+          const el = document.querySelector('[data-material] [aria-pressed=true]');
+          return el && el.getBoundingClientRect().right <= el.parentElement.getBoundingClientRect().right + 1;
+        }, null, { timeout: 2000 });
+        const manual = await types.first().evaluate(async el => {
+          const row = el.parentElement;
+          row.scrollLeft = 0;
+          el.lastChild.remove();
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          return row.scrollLeft;
+        });
+        assert.equal(manual, 0, 'count changes respect manual scrolling');
+        await activate(types.last());
+        assert.equal(await p.evaluate(() => window.lastType), 17);
+        await activate(clearDates);
+        assert.equal(await clearDates.count(), 0);
+        assert.equal(await p.locator('.rdp-root').count(), 0);
+        const before = p.viewportSize();
+        await p.setViewportSize({ width, height: 320 });
+        await activate(trigger);
+        const search = p.getByRole('combobox', { name: 'search materials' });
+        const options = p.getByRole('option');
+        await checkActive(search, options.last());
+        await search.fill('nothing-here');
+        assert.equal(await options.count(), 0);
+        await search.press('Enter');
+        assert.equal(await filters.getAttribute('data-material'), '45');
+        await search.fill('code-27');
+        await search.press('Enter');
+        await search.waitFor({state:'hidden'});
+        assert.equal(await filters.getAttribute('data-material'), '27');
+        await activate(trigger);
+        await search.fill('missing');
+        await activate(p.getByRole('button',{name:'clear material selection'}));
+        assert.equal(await filters.getAttribute('data-material'), '0');
+        await p.setViewportSize(before);
+      }
       await p.evaluate(() => window.show('date-fields'));
       const dates = p.locator('[data-date-fields]');
       const due = dates.getByRole('button', { name: 'due · none', exact: true });
@@ -2940,7 +3553,7 @@ for (const engine of [webkit, chromium]) {
       );
       assert.equal(dateRects.length, 5, 'No interactive date on a read-only task');
       assert.ok(
-        dateRects.every((r) => r.height >= (hasTouch ? 44 : 24) && r.top && r.bottom),
+        dateRects.every((r, i) => (i < 3 ? r.height >= checkSize : r.height === menuSize) && r.top && r.bottom),
         JSON.stringify(dateRects),
       );
       assert.equal((await dates.locator('label').first().boundingBox()).height, hasTouch ? 44 : 32);
@@ -2987,7 +3600,7 @@ for (const engine of [webkit, chromium]) {
           }),
         );
         for (const [w, h, radius, hit] of swatches) {
-          assert.ok(w >= (hasTouch ? 44 : 24) && h >= checkSize && radius === '0px' && hit, JSON.stringify(swatches));
+          assert.ok(w >= (hasTouch ? 44 : 24) && h >= menuSize && radius === '0px' && hit, JSON.stringify(swatches));
         }
         const colourNames = ['no colour', 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'grey'];
         for (const name of colourNames) {
@@ -3002,7 +3615,7 @@ for (const engine of [webkit, chromium]) {
         await activate(p.getByRole('button', { name: 'add tag' }));
         const tagSearch = p.getByRole('textbox', { name: 'topic search' });
         await tagSearch.fill('x'.repeat(160));
-        assert.ok((await tagSearch.boundingBox()).height >= checkSize);
+        assert.equal((await tagSearch.boundingBox()).height, menuSize);
         const spill = await palette.evaluate((row) => {
           let max = 0;
           for (let node = row; node; node = node.parentElement) {
@@ -3049,7 +3662,7 @@ for (const engine of [webkit, chromium]) {
       const removals = p.getByRole('button', { name: /^remove media/ });
       await removals.first().waitFor();
       assert.equal(await removals.count(), 12);
-      const targetSize = hasTouch ? 44 : 32;
+      const targetSize = menuSize;
       for (const index of [0, 1, 11]) {
         const remove = removals.nth(index);
         await remove.scrollIntoViewIfNeeded();
@@ -3076,7 +3689,7 @@ for (const engine of [webkit, chromium]) {
       assert.equal(await search.getAttribute('inputmode'), 'search');
       const searchRect = await search.boundingBox();
       const clearRect = await clearSearch.boundingBox();
-      assert.ok(searchRect.height >= (hasTouch ? 44 : 32));
+      assert.equal(searchRect.height, menuSize);
       assert.equal(searchRect.height, clearRect.height);
       assert.ok(
         searchRect.x + searchRect.width <= clearRect.x &&
@@ -3089,7 +3702,8 @@ for (const engine of [webkit, chromium]) {
       assert.equal(await search.inputValue(), '');
 
       assert.ok(await linked.evaluate((e) => e.offsetWidth <= e.firstElementChild.offsetWidth + 2));
-      for (const control of [linked, arrow, p.getByRole('button', { name: 'filter' })]) {
+      const chooseSizes = p.getByRole('button', { name: 'choose sizes' });
+      for (const control of [linked, arrow, chooseSizes, p.getByRole('button', { name: 'filter' })]) {
         const {
           width: w,
           height: h,
@@ -3135,7 +3749,7 @@ for (const engine of [webkit, chromium]) {
       );
       assert.equal(frames.length, 3);
       assert.equal(new Set(frames.map((f) => JSON.stringify(f))).size, 1, JSON.stringify(frames));
-      assert.equal(frames[0][0], hasTouch ? 44 : 32);
+      assert.equal(frames[0][0], menuSize);
       const flag = p.getByRole('checkbox', { name: 'Apply to size' });
       await activate(flag);
       assert.equal(await p.evaluate(() => window.changed), true);
@@ -3156,7 +3770,7 @@ for (const engine of [webkit, chromium]) {
       for (const [cancel, apply, loading] of commands) {
         assert.equal(cancel[1], apply[1]);
         if (hasTouch) assert.ok(cancel[0] >= 44 && apply[0] >= 44, JSON.stringify(commands));
-        assert.ok(apply[1] >= (hasTouch ? 44 : 32));
+        assert.ok(apply[1] >= menuSize);
         assert.deepEqual(loading, [apply[0], apply[1], true]);
       }
       const marker = p.getByRole('button', { name: 'place marker' });
@@ -3187,7 +3801,7 @@ for (const engine of [webkit, chromium]) {
       for (const field of [close, source, submit, cancel]) {
         const box = await field.boundingBox();
         assert.ok(
-          box.height >= (hasTouch ? 44 : 32) && box.width >= (hasTouch ? 44 : 32),
+          box.height >= menuSize && box.width >= (field === close ? menuSize : checkSize),
           JSON.stringify({ width, box }),
         );
       }
@@ -3211,14 +3825,16 @@ for (const engine of [webkit, chromium]) {
       await activate(cancel);
       await modal.waitFor({ state: 'hidden' });
 
-      await p.setViewportSize({ width, height: 360 });
       await p.evaluate(() => window.show('busy-dialog'));
       const save = modal.getByRole('button', { name: /^save changes$/i });
       await save.waitFor();
-      await modal.getByLabel('native select').selectOption({ value: '' });
+      const nativeSelect = modal.getByLabel('native select');
+      assert.equal((await nativeSelect.boundingBox()).height, menuSize);
+      await p.setViewportSize({ width, height: 360 });
+      await nativeSelect.selectOption({ value: '' });
       assert.equal(await p.evaluate(() => window.nativeOption), '');
-      const selectHeight = (await modal.getByLabel('native select').boundingBox()).height;
-      assert.equal(selectHeight, hasTouch ? 44 : 32);
+      const selectHeight = (await nativeSelect.boundingBox()).height;
+      assert.equal(selectHeight, 32);
       assert.ok((await modal.getByLabel('list box').boundingBox()).height > selectHeight);
       const rect = await save.boundingBox();
       const outside = await modal.evaluate(
@@ -3251,8 +3867,14 @@ for (const engine of [webkit, chromium]) {
         assert.ok(hitReport[0]<=0);assert.equal(hitReport[1],0);
         assert.equal(await removes.count(),5);
         for (const [i,row] of hitReport.slice(2).entries()){
-          assert.deepEqual(row,['BUTTON',hasTouch?44:32,hasTouch?44:32,0,i===2||i===3]);
+          // The preceding short dialog leaves the viewport at 360px high.
+          assert.deepEqual(row, ['BUTTON', 32, 32, 0, i === 2 || i === 3]);
         }
+        await p.setViewportSize(normalViewport);
+        assert.deepEqual(
+          await removes.evaluateAll((buttons) => buttons.map((b) => [b.offsetWidth, b.offsetHeight])),
+          Array.from({ length: 5 }, () => [menuSize, menuSize]),
+        );
         await removes.nth(0).focus();await p.keyboard.press('Enter');
         await p.keyboard.press(engine===webkit?'Alt+Tab':'Tab');assert.equal(await chipForm.getByRole('button',{name:'Blue'}).evaluate(el=>document.activeElement===el),true);
         await p.keyboard.press(engine===webkit?'Alt+Tab':'Tab');assert.equal(await removes.nth(1).evaluate(el=>document.activeElement===el),true);
@@ -3284,6 +3906,59 @@ for (const engine of [webkit, chromium]) {
         await p.keyboard.press('Escape');
         await p.setViewportSize({width,height:900});
       }
+      // Tech cards have a 280px drawer even when the viewport is very wide.
+      await p.evaluate(() => window.techTasks('WRITE'));
+      const taskBadge = p.getByRole('button', { name: 'linked tasks', exact: true });
+      await taskBadge.waitFor();
+      assert.equal(await taskBadge.innerText().then(s => s.toLowerCase()), 'tasks · 24');
+      await activate(taskBadge);
+      const taskDrawer = p.getByRole('dialog', { name: 'tasks', exact: true });
+      await taskDrawer.waitFor();
+      const taskLinks = taskDrawer.locator('a[href*="/tasks/"]');
+      assert.equal(await taskLinks.count(), 24);
+      assert.equal(await p.locator('[data-search]').getAttribute('data-search'), '?tab=cost&tasks=1');
+      assert.ok(await taskLinks.evaluateAll(links => links.every(el =>
+        el.clientWidth >= 200 && el.scrollWidth <= el.clientWidth + 1 &&
+        el.offsetLeft === links[0].offsetLeft)));
+      await taskLinks.last().scrollIntoViewIfNeeded();
+      assert.ok(await taskDrawer.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      await taskDrawer.getByRole('link', {name:'open board'}).waitFor();
+      const addLinked = taskDrawer.getByRole('button', { name: '+ task', exact:true });
+      await activate(addLinked);
+      await p.getByLabel('task title', {exact:true}).waitFor();
+      await p.keyboard.press('Escape');
+      await p.getByLabel('task title', {exact:true}).waitFor({state:'hidden'});
+      await p.keyboard.press('Escape');
+      await taskDrawer.waitFor({state:'hidden'});
+      await p.waitForFunction(() => document.activeElement?.ariaLabel === 'linked tasks');
+      assert.equal(await p.locator('[data-search]').getAttribute('data-search'), '?tab=cost');
+      await p.evaluate(() => window.techTasks('READ', true));
+      await taskDrawer.waitFor();
+      assert.equal(await addLinked.count(), 0);
+      assert.equal(await taskLinks.count(), 24);
+      await p.evaluate(() => window.techTasks('NONE', true));
+      await taskDrawer.waitFor({state:'hidden'});
+      assert.equal(await taskBadge.count(), 0);
+      if (width === 320) {
+        await p.setViewportSize({width:320,height:190});
+        await p.evaluate(() => window.show('short-login'));
+        const username = p.getByLabel('username', {exact:true});
+        await username.waitFor();
+        await p.evaluate(() => window.scrollTo(0,0));
+        assert.ok((await username.boundingBox()).y >= 0);
+        const submit = p.getByRole('button',{name:'LOGIN',exact:true});
+        await submit.scrollIntoViewIfNeeded();
+        const rect = await submit.boundingBox();
+        assert.ok(rect.y >= 0 && rect.y + rect.height <= 190);
+        assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 320);
+        await p.setViewportSize({width,height:900});
+      }
+      await p.evaluate(() => window.show('delivery-warning'));
+      const warning = p.getByText(/Only 40% of shipped orders/);
+      await warning.waitFor();
+      assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
+      console.log(engine.name(), width, 'layout OK');
+      console.log(engine.name(), width, 'linked tasks OK');
       assert.deepEqual(errors, []);
       await p.close();
     }

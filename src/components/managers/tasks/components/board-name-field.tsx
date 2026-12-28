@@ -100,42 +100,40 @@ export function BoardNameField({
       onCancel();
     }
   };
-  const glyphButtons = (size: string) =>
-    (
-      [
-        ['save name', 'check', submit],
-        ['cancel', 'close', onCancel],
-      ] as const
-    ).map(([label, glyph, onClick]) => (
-      <Button
-        key={glyph}
-        type='button'
-        variant='default'
-        aria-label={label}
-        disabled={busy}
-        onClick={onClick}
-        className={cn(
-          'flex shrink-0 items-center justify-center text-labelColor hover:text-textColor',
-          size,
-        )}
-      >
-        <Glyph name={glyph} className='size-3.5' />
-      </Button>
-    ));
+  const glyphButtons = (
+    [
+      ['save name', 'check', submit],
+      ['cancel', 'close', onCancel],
+    ] as const
+  ).map(([label, glyph, onClick]) => (
+    <Button
+      key={glyph}
+      type='button'
+      variant='default'
+      aria-label={label}
+      loading={busy && glyph === 'check'}
+      disabled={busy}
+      onClick={onClick}
+      className='ui-menu-row flex min-h-8 w-8 shrink-0 items-center justify-center text-labelColor hover:text-textColor [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:w-11'
+    >
+      <Glyph name={glyph} className='size-3.5' />
+    </Button>
+  ));
   if (row) {
     const bare =
-      'min-h-7 border-0 bg-transparent p-0 focus:border-0 [@media(pointer:coarse)]:min-h-11';
+      'min-h-8 border-0 bg-transparent p-0 focus:border-0 [@media(pointer:coarse)]:min-h-11';
     return (
       <div
         ref={boxRef}
         className={cn(
-          'flex items-center gap-1.5 border-b border-textColor px-2 [@media(pointer:coarse)]:flex-wrap [@media(pointer:coarse)]:justify-end',
+          'flex flex-wrap items-center justify-end gap-1.5 border-b border-textColor px-2',
           className,
         )}
       >
         <Input
           name={name}
           aria-label='board name'
+          placeholder='board name'
           value={value}
           autoFocus
           disabled={busy}
@@ -143,13 +141,14 @@ export function BoardNameField({
           maxLength={64}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setValue(e.target.value)}
           onKeyDown={onKeyDown}
-          className={cn(bare, 'min-w-0 flex-1 [@media(pointer:coarse)]:basis-full', inputClassName)}
+          className={cn(bare, 'min-w-24 flex-1', inputClassName)}
         />
         {withKey &&
           (keyOpen ? (
             <Input
               name={`${name}-key`}
               aria-label='board key'
+              placeholder='key'
               aria-invalid={!!keyProblem}
               title={keyProblem || undefined}
               value={ticker}
@@ -179,7 +178,7 @@ export function BoardNameField({
                 disabled={busy}
                 onClick={() => setKeyOpen(true)}
                 className={cn(
-                  'shrink-0 text-micro uppercase tracking-label hover:text-textColor [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11',
+                  'ui-menu-row min-h-8 shrink-0 text-micro uppercase tracking-label hover:text-textColor [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11',
                   keyProblem ? 'text-error' : 'text-labelColor',
                 )}
               >
@@ -187,7 +186,7 @@ export function BoardNameField({
               </Button>
             )
           ))}
-        {glyphButtons('min-h-7 w-7 [@media(pointer:coarse)]:size-11')}
+        {glyphButtons}
         {aside}
       </div>
     );
@@ -201,6 +200,7 @@ export function BoardNameField({
           <Input
             name={name}
             aria-label='board name'
+            placeholder='board name'
             value={value}
             autoFocus
             disabled={busy}
@@ -213,26 +213,7 @@ export function BoardNameField({
               inputClassName,
             )}
           />
-          <span className='absolute inset-y-0 right-0 flex items-stretch'>
-            {(
-              [
-                ['save name', 'check', submit],
-                ['cancel', 'close', onCancel],
-              ] as const
-            ).map(([label, glyph, onClick]) => (
-              <Button
-                key={glyph}
-                type='button'
-                variant='default'
-                aria-label={label}
-                disabled={busy}
-                onClick={onClick}
-                className='flex w-8 items-center justify-center [@media(pointer:coarse)]:size-11 text-labelColor hover:text-textColor'
-              >
-                <Glyph name={glyph} className='size-4' />
-              </Button>
-            ))}
-          </span>
+          <span className='absolute inset-y-0 right-0 flex items-stretch'>{glyphButtons}</span>
         </div>
         {aside}
       </div>

@@ -445,8 +445,8 @@ right edge.
 - Use the shell header for the title and trailing Close. Keep the 10 px side inset and
   6 px vertical padding. Separate groups by 10 px, fields by 8 px and labels from fields by 4 px.
   Use 8 px between adjacent commands. Let the body scroll inside 90dvh.
-- Keep footer buttons at least 32 px tall for a mouse and 44 px for touch. Apply the same
-  minimum to standalone fields. The shell sets an explicit height on native single-line
+- Match footer buttons and single-line fields to the shared row height. Use 32 px on
+  phones and with a mouse, and 44 px on touch tablets with room for a full row. The shell sets an explicit height on native single-line
   selects for WebKit. Preserve the natural height of multi-row lists and the layout of
   tables and editing grids. Place an explanation for a disabled action in the footer where it can wrap.
 - Pass `confirmLoading` during submission. Use `closeOnConfirm={false}` for validation or
@@ -575,7 +575,7 @@ For a live search use `Input` with `inputMode='search'`. Give the field an acces
 that identifies its scope. Start the placeholder with lowercase “search” and omit the trailing
 ellipsis. Add criteria when they help distinguish a code, style number or name. Keep a single
 clear action and reserve its full width. Match adjacent filters and toolbar commands to the
-32 px mouse or 44 px touch row. Preserve each screen’s Enter and Escape behavior.
+same row height as the field, including the clear action. Preserve each screen’s Enter and Escape behavior.
 
 Use `main` for a filled command and `secondary` for its outlined peer. For a selected
 command paired with an outlined alternative, preserve the selected state with `aria-pressed`
@@ -583,8 +583,9 @@ and a filled treatment. Reserve `simpleReverse` for a flat action on a white sur
 `underlineReverse` for a text action on a dark background. Use the existing link style in copy.
 A bordered command without a size uses the panel inset and a minimum height of 32 px with a mouse.
 Use xs for dense table and list actions. Its visual label stays small, with a 24 × 24 px
-minimum on a fine pointer. On touch, reserve at least 44 × 44 px for each command, including
-xs, interactive chips and clickable tiles. Passive pills and labels keep their content height.
+minimum on a fine pointer. On a touch tablet use 44 × 44 px for commands, interactive
+chips and clickable tiles. Use the compact rules below for phones and short windows.
+Passive pills and labels keep their content height.
 
 For persistent editor bars below 768 px wide or 480 px high, apply
 `ui-command-strip` to the row. Use a 32 px minimum for commands,
@@ -600,11 +601,24 @@ this layout. Use the same single-row layout in narrow tablet windows under
 960 px with 44 px targets. Truncate long titles inside the trigger and show the
 full title in the menu.
 At 960 px and above with enough height, retain the dock and 44 px touch targets.
-Use the shared `--menu-row` minimum of 32 px for mobile menus, submenus,
-navigation links, popover commands, switch rows and list options. Keep 4 px
-between adjacent outlined commands. Let long labels grow vertically. Preserve
-44 px touch targets for form fields, calendar dates and primary page actions.
+Below 768 px wide or 480 px high, the shared `--menu-row` minimum is 32 px.
+Use it for menus, popovers, commands, close buttons, single-line fields, switches
+and list options. Match an inline action to its field. Keep 4 px between adjacent
+outlined commands. Let long labels and multiline editors grow vertically. Preserve
+44 px touch targets for calendar dates, checkboxes and canvas handles.
 Leave 8 px between the mobile header and the content.
+
+Use `cad-bottom-panel` only for Patterns tools docked to the canvas. On phones
+and short screens use 36 px inputs and selects, 32 px commands and 8 px between
+groups. Keep 44 px controls on touch tablets and 32 px controls with a mouse.
+Use 4 px between a label and its field. Align paired fields along their lower edge.
+Let the actions fill the whole footer. A single button spans the row. Multiple
+buttons share it equally, with secondary actions first and the primary action last.
+Keep detailed comparisons in the scrollable body. Start resizable panels at
+42% of the canvas and let the user expand them. Use the same 8 px grip row and
+draggable title area for all these panels. Pin the shared `Close` to the top
+right with the same inset as the body. Keep it 32 px square on phones and with
+a mouse, 44 px square on touch tablets. Keep controls out of the drag gesture.
 
 In the workspace header, align navigation triggers, the workspace name, search and
 links with the existing 36 px Inbox and project actions. Give them a 44 px minimum
@@ -613,7 +627,10 @@ menus scroll inside the available viewport.
 
 Keep the shared target when the pointer changes. Avoid resetting a control’s minimum
 height to zero on desktop. Use the same 32 px row for adjacent task filters, field triggers
-and search results, with a 44 px touch minimum. Keep the entire remove action inside
+and search results. Use 44 px on touch tablets outside compact layouts.
+Use `ChipRow scroll` for one horizontal row of filters. Let the row scroll before
+labels start to overlap. Give a date range and its clear action separate targets.
+Keep the selected value in the field while filtering. Only matches belong in the results. Keep the entire remove action inside
 its own tile. Use the default `Close` at the top right with `bg-clip-content` to colour
 only the glyph background. Check all four corners of the target alongside a neighbouring tile.
 
@@ -647,6 +664,18 @@ viewer, modal shell and loader before adding another rendering path. Check empty
 disabled, error, success, long unbroken text and wrapped translation states. Run
 `yarn lint:design`, `node scripts/design-lint-probe.mjs` and, after a build,
 `node scripts/workspace-controls-probe.mjs`. Inspect the real screen in both orientations.
+
+### Long lists and pickers
+
+- Show an empty state only after a successful read. Use `LoadError` on a failed read.
+  For auto-loading grids use `PageEnd` below the last tile. Keep already loaded items visible
+  and stop automatic loading on failure. The retry action should request only the failed page.
+- Keep the selected item and search text when more results arrive. A local search must let
+  people load the next page even when it finds nothing on the pages already loaded.
+- Keep the page size in the query key for lists shared between screens. Include the same
+  fields in a card and its picker. Reuse `Tile` with `Placeholder` for missing media.
+- Keep secondary actions outside a card's link. Respect read-only access and make actions
+  visible without hover. Check the first and last card at phone and tablet widths.
 
 ### Blocks and headers
 
@@ -884,11 +913,24 @@ for the side panels, 2D and 3D views, and docked Tech Pack. Reserve a 44 px touc
 target around its grip. Dragging 40 px past the minimum and releasing closes the
 panel. Cancelling restores the starting size. Keep separate widths for Summary
 and Assembly Order and restore them when reopened.
+
+Use the same centred, straight 32 × 2 px grip on both axes. Rotate it for side
+panels. Darken it on hover and increase its thickness to 3 px during a drag or
+keyboard focus. For bottom sheets the title also accepts a drag, except on
+interactive controls. Opening a bottom panel hides the workspace view controls
+and releases their height. Keep the device safe area. Restore the controls on close.
+Keep a seam detail header to back, centred name and close. Put tolerance on the
+list and FIT SEAM below the readings. Show measurements directly without nested
+help menus. Only show the adjacent list when it has its own scrolling area.
+
 At the fitted scale, leave the 2D sheet clear of measurement and callout markers,
 their paths, edge lengths and seam differences. Show these details from 1.65×
 when enabled. Use a 20 px square for a single character in 2D and 3D. Widen it
 for longer codes. Reserve the full 32 px mouse or 44 px touch target for hit testing.
 Check collisions across all pieces. Keep labels attached to the piece when zooming or panning.
+Dim marks and measurement lines with their owning piece. Use 1 px lines for
+measurements in 2D and 3D, 1.75 px for a selected route and 1.5 px for drafts.
+Preserve the 12 px transparent route hit area.
 On compact screens, place colour and size in the view menu.
 
 Use the shared ToolHelp for inline explanations. Put the command, help action and shortcut
@@ -908,17 +950,23 @@ metadata dots beside file names. Use Chip with onRemove for tags.
 
 Use the application controls in Whiteboards. Keep toolbars white, square and flat on pageBg,
 with a borderColor frame. Give menus a textColor frame. Group controls with a 4 px gap and
-4 px bar inset. Use Button secondary for icon tools and main for the active tool. Keep each
-icon button 32 px square with a mouse and 44 px on touch. Wrap the dock at narrow widths.
-Use Glyph and the UI icon set for existing commands, including the pen, table, photo,
-folder, link and code tools. Keep previews of shapes, line types and strokes tied to the
+4 px bar inset. Center the properties bar on the selection, with 8 px of clearance
+at the viewport edges. Omit the bar when the selection has no editable properties.
+
+Frame the main tool dock in textColor, with 6 px horizontal padding and gaps.
+Use 36 px for ordinary dock tools and 44 px on touch tablets. Wrap at narrow widths.
+Let the marker and sticky stack rise above the dock, with hit areas covering the
+entire visible tool. Use a black fill for selected icons and underline the selected
+marker or sticky. A second press on either folds its palette while keeping the tool
+active. Tapping existing ink selects it. Dragging across ink draws a new stroke.
+Use Glyph and the UI icon set for common commands like table, photo, folder, link
+and code. Keep previews of shapes, line types and strokes tied to the
 drawing model. Use the shared Tooltip, Close and Input. Use GenericPopover with anchorToToolbar and noTail
 for panels above a wrapped toolbar. A panel without a tail stays within the 8 px
 viewport inset even when resizing or scrolling the toolbar moves its trigger out of view. Keep document colours in artwork, previews and
 swatches. Selection guides use highlightColor. The editor follows the same design checks
 as the rest of the app. Keep square corners in normal, selected and pressed
-states, including the add button and palette triggers. Rounded rectangles and
-ellipses remain available as drawing tools.
+states, including the add button and palette triggers. Preserve legacy shapes on existing boards.
 
 Use BoardMenu for commands on the canvas, selection and table. Keep an 8 px
 viewport inset. In narrow or short windows and on touchscreens, show one

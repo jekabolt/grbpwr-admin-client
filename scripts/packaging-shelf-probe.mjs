@@ -56,7 +56,8 @@ if (!chromium) setupError('playwright without chromium');
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..');
-const assets = resolve(REPO, 'dist/assets');
+const dist = process.argv.find((arg) => arg.startsWith('--dist='))?.slice(7) || 'dist';
+const assets = resolve(REPO, dist, 'assets');
 const css = existsSync(assets)
   ? readdirSync(assets)
       .filter((f) => f.endsWith('.css'))

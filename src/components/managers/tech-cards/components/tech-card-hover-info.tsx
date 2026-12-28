@@ -47,12 +47,12 @@ export function TechCardHoverInfo({
   return (
     <div className='pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-1 border-t border-borderColor bg-bgColor px-1.5 py-1 text-left'>
       {fabric && (
-        <Text size='nano' variant='uppercase' className='truncate'>
+        <Text size='nano' className='truncate' title={fabric}>
           {fabric}
         </Text>
       )}
       {colorways.length > 0 && (
-        <span className='flex items-center gap-1'>
+        <span className='flex flex-wrap items-center gap-1'>
           {colorways.slice(0, MAX_SWATCHES).map((cw) => {
             const hex = swatchHex(cw);
             return (

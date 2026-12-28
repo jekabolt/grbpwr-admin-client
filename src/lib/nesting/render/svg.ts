@@ -97,9 +97,9 @@ export function renderLayoutSvg(
   for (const p of pieces) displayPoly.set(p.id, simplifyRing(p.poly, simplifyEpsCm));
   const W = fabricWidthCm;
   const L = Math.max(result.usedLengthCm, targetLengthCm ?? 0, 10);
-  const pad = Math.max(4, W * 0.04);
-  const leftPad = options.metricRulers ? Math.max(15, W * 0.095) : pad;
-  const bottomPad = options.metricRulers ? Math.max(18, W * 0.115) : pad;
+  const pad = Math.max(4, W * (options.metricRulers ? 0.06 : 0.04));
+  const leftPad = options.metricRulers ? Math.max(19, W * 0.13) : pad;
+  const bottomPad = options.metricRulers ? Math.max(18, W * 0.13) : pad;
   const rootLabel = options.ariaLabel ? ` aria-label="${esc(options.ariaLabel)}"` : '';
 
   const parts: string[] = [];
@@ -145,7 +145,7 @@ export function renderLayoutSvg(
     widthTicks.add(W);
     parts.push(
       `<line x1="${-tick * 0.75}" y1="0" x2="${-tick * 0.75}" y2="${W}" stroke="${RULE}" stroke-width="${W / 500}"/>`,
-      `<text x="${-tick * 3.3}" y="${-tick}" font-size="${W / 30}" fill="${STROKE}" text-anchor="end">cm</text>`,
+      `<text x="${-tick * 3.3}" y="${-tick * 1.5}" font-size="${W / 30}" fill="${STROKE}" text-anchor="end">cm</text>`,
     );
     for (const y of [...widthTicks].sort((a, b) => a - b)) {
       const major = y % 40 === 0 || y === W;
@@ -229,7 +229,7 @@ export function renderLayoutSvg(
   );
   if (options.metricRulers) {
     parts.push(
-      `<text x="${result.usedLengthCm}" y="${W + tick * 3}" dx="${-tick * 0.25}" font-size="${W / 30}" fill="${INK}" font-weight="700" text-anchor="end">${(result.usedLengthCm / 100).toFixed(2)} m</text>`,
+      `<text x="${result.usedLengthCm}" y="${W + tick * 6}" dx="${-tick * 0.25}" font-size="${W / 30}" fill="${INK}" font-weight="700" text-anchor="end">${(result.usedLengthCm / 100).toFixed(2)} m</text>`,
       `<text x="${L + tick * 0.8}" y="${W + tick * 3}" font-size="${W / 30}" fill="${STROKE}">m</text>`,
     );
   }

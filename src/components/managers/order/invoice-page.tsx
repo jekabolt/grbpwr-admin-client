@@ -1,3 +1,4 @@
+import { DocumentPreview } from '../print/document-preview';
 import { adminService } from 'api/api';
 import { getOrderStatusName } from 'components/managers/orders-catalog/components/utility';
 import { ROUTES } from 'constants/routes';
@@ -31,6 +32,10 @@ import { InvoiceDocument } from './components/invoice-document';
  * isolation tricks — same approach as the tech pack print page (see tech-card/print-page).
  */
 const PRINT_CSS = `
+/* At phone scale WebKit snaps adjacent QR modules together. Keep the print SVG intact. */
+@media screen {
+  .invoice-doc svg path[shape-rendering="crispEdges"] { shape-rendering: geometricPrecision; }
+}
 @media print {
   @page { size: A4 portrait; margin: 12mm; }
   html, body { background: #fff !important; }
@@ -87,7 +92,7 @@ export function OrderInvoicePrint() {
   const hasVatNote = orderDetails?.order?.vatRegime === 'wdt';
 
   return (
-    <div className='mx-auto flex max-w-[1180px] flex-col-reverse gap-6 p-4 pb-10 lg:flex-row lg:items-start'>
+    <div className='mx-auto flex max-w-[1180px] flex-col-reverse gap-3 p-3 pb-10 lg:gap-6 lg:p-4 lg:pb-10 lg:flex-row lg:items-start'>
       <style>{PRINT_CSS}</style>
 
       {/* A4 document preview */}
@@ -108,23 +113,28 @@ export function OrderInvoicePrint() {
             <BackLink to={ROUTES.orders}>orders</BackLink>
           </CalloutBox>
         ) : (
-          <div className='invoice-doc mx-auto w-full max-w-[210mm] border border-borderColor bg-white shadow-[var(--shadow-modal)]'>
-            <InvoiceDocument
-              orderDetails={orderDetails}
-              orderStatus={orderStatus}
-              dictionary={dictionary}
-              showUnitPrices={showUnitPrices}
-              showVatNote={showVatNote}
-              languageId={languageId}
-            />
-          </div>
+          <DocumentPreview>
+            <div className='invoice-doc mx-auto w-full max-w-[210mm] border border-borderColor bg-white shadow-[var(--shadow-modal)]'>
+              <InvoiceDocument
+                orderDetails={orderDetails}
+                orderStatus={orderStatus}
+                dictionary={dictionary}
+                showUnitPrices={showUnitPrices}
+                showVatNote={showVatNote}
+                languageId={languageId}
+              />
+            </div>
+          </DocumentPreview>
         )}
       </div>
 
       {/* Options rail — print:hidden AND `.invoice-toolbar` so the print CSS strips it either way */}
       <aside className='invoice-toolbar w-full print:hidden lg:sticky lg:top-4 lg:w-[264px] lg:shrink-0'>
-        <SectionStack>
-          <Section title={`invoice #${orderDetails?.order?.id ?? '—'}`}>
+        <SectionStack className='max-lg:gap-3 max-lg:[&>section]:space-y-2 max-lg:[&>section]:p-2.5 sm:max-lg:grid sm:max-lg:grid-cols-2'>
+          <Section
+            title={`invoice #${orderDetails?.order?.id ?? '—'}`}
+            action={<BackLink to={backTo}>order</BackLink>}
+          >
             <Button
               variant='main'
               size='lg'
@@ -137,11 +147,10 @@ export function OrderInvoicePrint() {
             <Text size='micro' variant='label' component='span'>
               choose “save as PDF” as the destination
             </Text>
-            <BackLink to={backTo}>order</BackLink>
           </Section>
 
-          <Section title='document options' question='a filled chip prints on the sheet'>
-            <ChipRow>
+          <Section title='document options'>
+            <ChipRow className='max-lg:[&>*]:flex-1 max-lg:[&>*]:justify-center'>
               <Chip
                 selected={showUnitPrices}
                 pressed={showUnitPrices}

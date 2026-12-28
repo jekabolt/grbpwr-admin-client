@@ -56,8 +56,8 @@ const outfile = resolve(tmpdir(), `intake-latewrite-${process.pid}.js`);
 const MUTATIONS = {
   nowait: {
     file: 'dialog',
-    from: "    const status = await engine.setCroppedUrl(index, url);\n    setCroppingId(null);\n    if (guided && status === 'wait') beginUpload();",
-    to: '    void engine.setCroppedUrl(index, url);\n    setCroppingId(null);\n    if (guided) beginUpload();',
+    from: 'await engine.setCroppedUrl(index, data);',
+    to: 'void engine.setCroppedUrl(index, data);',
   },
   noguard: {
     file: 'pending',
@@ -107,14 +107,20 @@ const plugin = {
       }
       return { contents: src, loader: 'ts' };
     });
-    if (MUTATE_LIST.includes('nowait')) {
-      b.onLoad({ filter: /media-intake-dialog\.tsx$/ }, async (args) => {
-        const src = await readFile(args.path, 'utf8');
+    // The inline editor now bakes and measures on submit. Expose the same
+    // dialog queue in this bundle to race a pending measurement with that submit.
+    b.onLoad({ filter: /media-intake-dialog\.tsx$/ }, async (args) => {
+      let src = await readFile(args.path, 'utf8');
+      const engine = 'const engine = usePendingFiles();';
+      if (!src.includes(engine)) throw new Error('dialog queue not found');
+      src = src.replace(engine, engine + ' window.__dialogQueue = engine;');
+      if (MUTATE_LIST.includes('nowait')) {
         const m = MUTATIONS.nowait;
         if (!src.includes(m.from)) throw new Error('мутация «nowait» не нашла свою строку');
-        return { contents: src.replace(m.from, m.to), loader: 'tsx' };
-      });
-    }
+        src = src.replace(m.from, m.to);
+      }
+      return { contents: src, loader: 'tsx' };
+    });
   },
 };
 
@@ -246,7 +252,7 @@ async function tryClick(locator, timeout = 4000) {
 
 // ── 1. ОКНО ПОЗДНЕЙ ЗАПИСИ: done-СТРОКА ПРИ ЖИВОЙ ПАЧКЕ ───────────────────────────────────────
 //
-// Кроп кадра №1, «upload all» сразу следом. Обмер кадрированного варианта держится 900 мс; кадр
+// Кроп кадра №1, «upload» сразу следом. Обмер кадрированного варианта держится 900 мс; кадр
 // №1 уезжает за ~50 мс, кадр №2 держит пачку 2500 мс. Обмер резолвится, когда №1 уже `done`, а
 // расчёт с владельцем ещё не случился (пачка жива). Сторож обязан вернуть `done` и НЕ трогать
 // строку; без него поздняя запись кладёт `wait` поверх `done`, и расчёт отдаёт форме ОДИН кадр
@@ -257,18 +263,15 @@ await mount({ aspect: 1 });
 await paste({ count: 1, kind: 'big' });
 await paste({ count: 1 });
 ck((await tiles()) === 2, 'в очереди два кадра', `их ${await tiles()}`);
-const tile1 = page.locator('[role="listitem"]').first();
-await tile1.hover();
-ck(await tryClick(tile1.locator('button', { hasText: /^crop$/ }).first()), 'кроп кадра №1 открылся');
-await page.waitForTimeout(500);
 await setHold(900);
-ck(await tryClick(page.locator('[role="dialog"] button', { hasText: /^apply crop$/i }).first()),
-  'нажат «apply crop» — обмер кадрированного варианта пошёл в задержанный резолв');
-// Кроп рисуется и режется своим ходом (getCroppedImg не задет инструментом); ждём, пока патч
-// `croppedUrl` осядет, и жмём отправку ВНУТРИ окна задержанного обмера.
-await page.waitForFunction(() => window.__measureHeld >= 1, null, { timeout: 10000 }).catch(() => {});
-ck(await tryClick(page.locator('button', { hasText: /^upload all \(2\)$/i }).first()),
-  'и сразу следом — «upload all (2)»');
+await page.evaluate((b64) => {
+  window.__measurement = window.__dialogQueue.setCroppedUrl(0, 'data:image/png;base64,' + b64);
+}, PNG_B64);
+await page.waitForFunction(() => window.__measureHeld >= 1);
+ck(await tryClick(page.getByRole('button', { name: /^upload \(2\)$/i })),
+  'отправлена пачка во время обмера');
+const status = await page.evaluate(() => window.__measurement);
+ck(status === 'done', 'поздний обмер застал готовый первый кадр и не сбросил его', status);
 await page.waitForFunction(() => window.__intake.delivered().length >= 1, null, { timeout: 25000 }).catch(() => {});
 await page.waitForTimeout(600);
 ck((await heldCount()) >= 1, 'прибор включался: задержанный обмер отработал', `задержано ${await heldCount()}`);
@@ -286,14 +289,15 @@ ck((await dialogOpen()) === 0 && (await pillText()) === '', 'очередь пу
 // одного запроса. Чекпоинт — 1500-я мс ПОСЛЕ того, как обмер реально начал держаться (рендер и
 // резка кропа легально съедают своё до этого): мутация `nowait` начинает отправку сразу после
 // резки — счётчик выдаст её задолго до чекпоинта.
-head('2. «crop & add»: до конца обмера в бакет не уходит ничего');
+head('2. «upload»: до конца обмера в бакет не уходит ничего');
 uploadN = 0; uploadDelays = [];
-await mount({ lockAspect: true, aspect: 1 });
+// A square source in a square slot needs no edit and skips the bake entirely.
+await mount({ lockAspect: true, aspect: 4 / 3 });
 await paste({ count: 1, kind: 'big' });
 await page.waitForTimeout(700);
 await setHold(3000);
-ck(await tryClick(page.locator('[role="dialog"] button', { hasText: /^crop & add$/i }).first()),
-  'нажат «crop & add»');
+ck(await tryClick(page.locator('[role="dialog"] button', { hasText: /^upload$/i }).first()),
+  'нажат «upload»');
 await page.waitForFunction(() => window.__measureHeld >= 1, null, { timeout: 10000 }).catch(() => {});
 await page.waitForTimeout(1500);
 ck((await heldCount()) >= 1, 'обмер действительно в задержке', `задержано ${await heldCount()}`);
@@ -310,7 +314,7 @@ head('3. ⌘V во время свёрнутой отправки не теря�
 uploadN = 0; uploadDelays = [900, 900];
 await mount({});
 await paste({ count: 2 });
-await tryClick(page.locator('button', { hasText: /^upload all \(2\)$/i }).first());
+await tryClick(page.locator('button', { hasText: /^upload \(2\)$/i }).first());
 await page.waitForTimeout(250);
 ck((await dialogOpen()) === 0 && /uploading/i.test(await pillText()), 'отправка свёрнута в пилюлю',
   `«${await pillText()}»`);
@@ -322,8 +326,10 @@ const leftover = await pillText();
 ck(/show the upload \(1\)/i.test(leftover), 'вставленный в полёте кадр ЖИВ и назван в пилюле', `«${leftover}»`);
 await tryClick(page.locator('body > div > button').filter({ hasText: /upload/i }).first());
 await page.waitForTimeout(300);
-ck((await dialogOpen()) === 1 && (await tiles()) === 1, 'разворот показывает ровно его',
-  `окон ${await dialogOpen()}, плиток ${await tiles()}`);
+const single = page.getByRole('dialog', { name: /^1 media$/i });
+ck((await dialogOpen()) === 1 && await single.isVisible() &&
+  await single.getByRole('button', { name: 'crop', exact: true }).isVisible(),
+  'разворот показывает один кадр в редакторе');
 await tryClick(page.locator('[role="dialog"] button', { hasText: /^upload$/i }).first());
 await page.waitForFunction(() => window.__intake.delivered().length >= 3, null, { timeout: 25000 });
 ck((await delivered()).length === 3, 'и он доезжает вторым заходом', `их ${(await delivered()).length}`);

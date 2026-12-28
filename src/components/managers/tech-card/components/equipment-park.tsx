@@ -1222,6 +1222,7 @@ function ProfileChangeDialog({
   const detaching = pending?.detaching ?? 0;
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={!!pending}
       onOpenChange={(o) => !o && onCancel()}
       onConfirm={onConfirm}
@@ -1243,9 +1244,7 @@ function ProfileChangeDialog({
             references (see `detaching`), and a heading naming the wrong loss is worse than a plain
             one. */}
         <Text size='micro'>
-          {retype
-            ? `“${pending?.name}” — here is what this changes:`
-            : `“${pending?.name}” — this changes what the steps inherit:`}
+          <b className='[overflow-wrap:anywhere]'>{pending?.name}</b>
         </Text>
         {/* THE HALF THAT MAKES A RETYPE WORSE THAN A DELETE: a deleted profile leaves its key in the
             step, visible as «profile not found» and re-assignable. A retype CLEARS those keys, and
@@ -1253,26 +1252,21 @@ function ProfileChangeDialog({
             Counted separately from the two below because it does not always come with them. */}
         {retype && detaching > 0 && (
           <Text size='micro'>
-            {detaching} {detaching === 1 ? 'step referenced' : 'steps referenced'} it explicitly and
-            will LOSE that reference: the server doesn't accept a profile of another type. putting
-            the old value back later does not bring the references back — they have to be set again.
+            {detaching} {detaching === 1 ? 'step referenced' : 'steps referenced'} this profile
+            directly. You must reassign it even if you restore the original type.
           </Text>
         )}
         {/* «Not set» is a delete in all but name: the mapper drops a row with no type from the
             payload, so the profile disappears on save without ever passing the delete dialog. */}
         {retype && pending?.drops && (
-          <Text size='micro'>
-            “not set” is a delete as well: a profile with no type never travels to the server, so on
-            save it disappears from the card.
-          </Text>
+          <Text size='micro'>Selecting “not set” removes the profile on save.</Text>
         )}
         {/* «станет not set» would be the overstatement: the density has a rung BELOW the profile
             (construction.defaultStitchesPerCm), so some fields fall back rather than empty out. */}
         {impact.losing > 0 && (
           <Text size='micro'>
             {impact.losing} {impact.losing === 1 ? 'step stops' : 'steps stop'} inheriting this
-            profile — their empty fields fall back to the card defaults, and where there is no
-            default they become “not set”.
+            profile. Empty fields use card defaults or stay unset.
           </Text>
         )}
         {/* THE HALF NOBODY EXPECTS, and the reason this dialog is computed rather than counted:
@@ -1280,9 +1274,8 @@ function ProfileChangeDialog({
             inherited NOTHING (because «the overlock» was not an answer) starts inheriting it. */}
         {impact.gaining > 0 && (
           <Text size='micro'>
-            {impact.gaining} {impact.gaining === 1 ? 'step' : 'steps'}, on the contrary, WILL START
-            inheriting the remaining profile of this equipment — right now the choice is ambiguous,
-            and they inherit nothing.
+            {impact.gaining} {impact.gaining === 1 ? 'step' : 'steps'} will start using the
+            remaining profile for this equipment.
           </Text>
         )}
         {/* The reference paragraph is conditional TWICE. On a change that only GIVES steps something
@@ -1292,12 +1285,11 @@ function ProfileChangeDialog({
             clears it — that is the paragraph above, and printing both would say two things. */}
         {!retype && impact.losing > 0 && (
           <Text size='micro' variant='label'>
-            an explicit reference stays visible in the step (“profile not found”) — it can be seen
-            and re-assigned; inheritance by equipment type breaks silently.
+            Reassign steps marked “profile not found”. Inherited links have no warning.
           </Text>
         )}
         <Text size='micro' variant='label'>
-          the steps themselves are neither deleted nor broken, and saving the card isn't blocked.
+          You can still save all steps.
         </Text>
       </div>
     </ConfirmationModal>

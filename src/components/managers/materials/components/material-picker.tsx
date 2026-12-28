@@ -4,12 +4,14 @@ import { common_Material, googletype_Decimal } from 'api/proto-http/admin';
 import { techCardBomSectionOptions } from 'constants/filter';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { cn } from 'lib/utility';
-import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { Fragment, useMemo, useRef, useState } from 'react';
 import {
   Arrow,
   Button,
-  Close,
+  FIELD_FRAME,
+  FIELD_HEIGHT,
+  GenericPopover,
+  useListboxNavigation,
   ConfirmationModal,
   EmptyCell,
   Input,
@@ -138,36 +140,7 @@ export function materialPriceLabel(m?: common_Material): string {
   return `${price}${currency ? ` ${currency}` : ''}${unit ? ` / ${unit}` : ''}`;
 }
 
-// A fixed-position box under (or flipped above) the trigger, clamped to the viewport. The menu
-// renders in a body portal as position:fixed so it escapes any overflow-hidden/auto ancestor —
-// the movement modals, run detail, and the BOM tile all clip an absolutely-positioned menu, which
-// is why the picker can't use a normal in-flow dropdown.
-type Anchor = { left: number; width: number; maxHeight: number; top?: number; bottom?: number };
-function computeAnchor(el: HTMLElement): Anchor {
-  const r = el.getBoundingClientRect();
-  const gap = 4;
-  const margin = 8;
-  const width = Math.min(Math.max(r.width, 280), window.innerWidth - margin * 2);
-  const spaceBelow = window.innerHeight - r.bottom - gap - margin;
-  const spaceAbove = r.top - gap - margin;
-  const openUp = spaceBelow < 220 && spaceAbove > spaceBelow;
-  const maxHeight = Math.min(360, Math.max(160, openUp ? spaceAbove : spaceBelow));
-  const left = Math.max(margin, Math.min(r.left, window.innerWidth - margin - width));
-  return openUp
-    ? { left, width, maxHeight, bottom: window.innerHeight - r.top + gap }
-    : { left, width, maxHeight, top: r.bottom + gap };
-}
-
-// Reusable material chooser over the (non-archived) catalog.
-//
-//   variant="combo" (default) — a portalled searchable combobox. Fast, keyboard-first, 280px. This
-//     is what the packaging recipe, the aux output material, sample write-offs, substitutions and
-//     the movements ledger use: you already know the code and you want speed.
-//   variant="grid" — the same catalog as a swatch DIALOG with filters, one click picks. Used by the
-//     BOM's link action only, because choosing a fabric is a visual decision and choosing a zip by
-//     code is not.
-//
-// Props are otherwise unchanged from the former native <select> so every call site keeps working.
+// The movements filter uses a searchable field. The BOM opens the swatch dialog directly.
 export function MaterialPicker({
   value,
   onChange,
@@ -204,40 +177,29 @@ export function MaterialPicker({
   const selected = useMemo(() => materials.find(isCurrent), [materials, isCurrent]);
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [entered, setEntered] = useState(false);
-  const [anchor, setAnchor] = useState<Anchor | null>(null);
-
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const popRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const rid = useId().replace(/:/g, '');
-  const listId = `mp-list-${rid}`;
-  const optId = (i: number) => `mp-opt-${rid}-${i}`;
-
-  // Keep the current pick selectable even when the query would hide it, so typing never silently
-  // drops the active choice.
+  // The field keeps the selection until the user picks a match or explicitly clears it.
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
     if (!needle) return materials;
     return materials.filter(
       (m) =>
-        isCurrent(m) ||
         (m.name ?? '').toLowerCase().includes(needle) ||
         (m.code ?? '').toLowerCase().includes(needle) ||
         (m.supplierRef ?? '').toLowerCase().includes(needle),
     );
-  }, [materials, q, isCurrent]);
+  }, [materials, q]);
 
-  const openMenu = () => {
-    if (disabled) return;
-    if (!isGrid && triggerRef.current) setAnchor(computeAnchor(triggerRef.current));
-    setOpen(true);
-  };
-  const closeMenu = (focusTrigger = true) => {
-    setOpen(false);
-    if (focusTrigger) requestAnimationFrame(() => triggerRef.current?.focus());
+  const navigation = useListboxNavigation(q, open ? filtered.length : 0);
+  const toggle = (next: boolean) => {
+    setOpen(next);
+    if (!next) {
+      setQ('');
+      navigation.search('');
+      if (isGrid) requestAnimationFrame(() => triggerRef.current?.focus());
+    }
   };
   const choose = (m?: common_Material) => {
     // numId, not the raw m.id: Material.id is int64, so grpc-gateway sends it as a STRING while the
@@ -247,137 +209,156 @@ export function MaterialPicker({
     // === against a number, a Set/Map keyed by id, or a z.number() that rejected the string and
     // blocked the save. Coerce at the boundary so no caller has to know.
     onChange(numId(m?.id), m);
-    closeMenu();
+    toggle(false);
   };
 
-  // Reset transient state each time the menu closes so it reopens fresh at the current selection.
-  useEffect(() => {
-    if (open) return;
-    setQ('');
-    setEntered(false);
-  }, [open]);
-
-  // Point the highlight at the current selection (or the top) on open, and autofocus the search.
-  useEffect(() => {
-    if (!open || isGrid) return;
-    const sel = filtered.findIndex(isCurrent);
-    setActiveIndex(sel >= 0 ? sel : 0);
-    const raf1 = requestAnimationFrame(() => setEntered(true));
-    const raf2 = requestAnimationFrame(() => searchRef.current?.focus());
-    return () => {
-      cancelAnimationFrame(raf1);
-      cancelAnimationFrame(raf2);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, isGrid]);
-
-  // A new query re-filters from the top.
-  useEffect(() => setActiveIndex(0), [q]);
-
-  // Track the trigger through scroll/resize (the picker often sits inside a scrollable modal body).
-  useLayoutEffect(() => {
-    if (!open || isGrid) return;
-    const update = () => triggerRef.current && setAnchor(computeAnchor(triggerRef.current));
-    update();
-    window.addEventListener('resize', update);
-    window.addEventListener('scroll', update, true);
-    return () => {
-      window.removeEventListener('resize', update);
-      window.removeEventListener('scroll', update, true);
-    };
-  }, [open, isGrid]);
-
-  // Close on an outside pointer / focus (Tab-away) — Escape and selection close from the keyboard.
-  // The dialog variant owns its own dismissal (Radix), so this only guards the popover.
-  useEffect(() => {
-    if (!open || isGrid) return;
-    const outside = (t: EventTarget | null) =>
-      !triggerRef.current?.contains(t as Node) && !popRef.current?.contains(t as Node);
-    const onPointerDown = (e: PointerEvent) => outside(e.target) && setOpen(false);
-    const onFocusIn = (e: FocusEvent) => outside(e.target) && setOpen(false);
-    document.addEventListener('pointerdown', onPointerDown, true);
-    document.addEventListener('focusin', onFocusIn);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true);
-      document.removeEventListener('focusin', onFocusIn);
-    };
-  }, [open, isGrid]);
-
-  // Keep the highlighted option scrolled into view during keyboard nav.
-  useEffect(() => {
-    if (open && !isGrid)
-      document.getElementById(optId(activeIndex))?.scrollIntoView({ block: 'nearest' });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeIndex, open, isGrid]);
-
-  const onSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    switch (e.key) {
-      case 'ArrowDown':
-        e.preventDefault();
-        setActiveIndex((i) => Math.min(filtered.length - 1, i + 1));
-        break;
-      case 'ArrowUp':
-        e.preventDefault();
-        setActiveIndex((i) => Math.max(0, i - 1));
-        break;
-      case 'Home':
-        e.preventDefault();
-        setActiveIndex(0);
-        break;
-      case 'End':
-        e.preventDefault();
-        setActiveIndex(filtered.length - 1);
-        break;
-      case 'Enter':
-        e.preventDefault();
-        if (filtered[activeIndex]) choose(filtered[activeIndex]);
-        break;
-      case 'Escape':
-        e.preventDefault();
-        closeMenu();
-        break;
-    }
-  };
-
-  const activeDescendant = filtered[activeIndex] ? optId(activeIndex) : undefined;
+  const trigger = (
+    <Button
+      variant='surface'
+      type='button'
+      ref={triggerRef}
+      disabled={disabled}
+      onClick={isGrid ? () => toggle(true) : undefined}
+      onKeyDown={(e) => {
+        if (!open && e.key === 'ArrowDown') {
+          e.preventDefault();
+          toggle(true);
+        }
+      }}
+      aria-haspopup={isGrid ? 'dialog' : 'listbox'}
+      aria-expanded={open}
+      className={cn(FIELD_FRAME, FIELD_HEIGHT, 'ui-menu-row flex items-center gap-2 text-left')}
+    >
+      {selected && <MaterialThumb material={selected} size='sm' className='size-4.5' />}
+      <span className={cn('min-w-0 flex-1 truncate', !selected && 'text-labelColor uppercase')}>
+        {selected ? materialLabel(selected) : isLoading ? 'loading…' : placeholder}
+      </span>
+      <span aria-hidden className={cn('shrink-0', !open && 'rotate-180')}>
+        <Arrow />
+      </span>
+    </Button>
+  );
 
   return (
-    <div className='flex flex-col gap-1'>
-      <Button
-        variant='surface'
-        ref={triggerRef}
-        disabled={disabled}
-        onClick={() => (open ? closeMenu(false) : openMenu())}
-        onKeyDown={(e) => {
-          if (!open && (e.key === 'ArrowDown' || e.key === 'Enter')) {
-            e.preventDefault();
-            openMenu();
-          }
-        }}
-        aria-haspopup={isGrid ? 'dialog' : 'listbox'}
-        aria-expanded={open}
-        className={cn(
-          // Same box as <Input> / <Select> — a picker must read as a field, not as an underline.
-          'flex min-h-5.5 w-full items-center gap-2 border border-borderColor bg-bgColor px-2 py-1 text-left text-textBaseSize transition-colors',
-          'disabled:cursor-not-allowed disabled:bg-pageBg disabled:text-labelColor',
-        )}
-      >
-        {selected ? <MaterialThumb material={selected} size='sm' className='size-4.5' /> : null}
-        <span className='min-w-0 flex-1 truncate'>
-          {selected ? (
-            <Text component='span' className='truncate'>
-              {materialLabel(selected)}
-            </Text>
-          ) : (
-            <Text component='span' variant='label' className='truncate uppercase'>
-              {isLoading ? 'loading…' : placeholder}
-            </Text>
-          )}
-        </span>
-        <span aria-hidden className={cn('shrink-0 rotate-180 text-textColor', open && 'rotate-0')}>
-          <Arrow />
-        </span>
-      </Button>
+    <div className='flex min-w-0 flex-col gap-1'>
+      {isGrid ? (
+        trigger
+      ) : (
+        <GenericPopover
+          noTail
+          open={open}
+          onOpenChange={toggle}
+          triggerProps={{ asChild: true }}
+          openElement={trigger}
+          contentProps={{
+            sideOffset: 4,
+            onPointerMove: navigation.onPointerMove,
+            onOpenAutoFocus: (e) => {
+              e.preventDefault();
+              searchRef.current?.focus({ preventScroll: true });
+              if (selected) navigation.setActive(materials.indexOf(selected));
+            },
+          }}
+          className='w-[max(17.5rem,var(--radix-popover-trigger-width))] max-w-[calc(100vw-1rem)] [&_[data-popover-scroll]]:p-0'
+        >
+          <div className='flex max-h-[var(--popover-body-max)] flex-col'>
+            <Input
+              ref={searchRef}
+              value={q}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                setQ(e.target.value);
+                navigation.search(e.target.value);
+              }}
+              onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+                if (e.nativeEvent.isComposing) return;
+                if (
+                  e.key === 'ArrowDown' ||
+                  e.key === 'ArrowUp' ||
+                  e.key === 'Home' ||
+                  e.key === 'End'
+                ) {
+                  e.preventDefault();
+                  navigation.move(e.key);
+                } else if (e.key === 'Enter') {
+                  e.preventDefault();
+                  const match = filtered[navigation.active];
+                  if (match) choose(match);
+                }
+              }}
+              inputMode='search'
+              placeholder='search by name or code'
+              aria-label='search materials'
+              role='combobox'
+              aria-expanded={open}
+              {...navigation.inputProps}
+              className='shrink-0 border-0 border-b'
+            />
+            <div
+              className='min-h-0 overflow-y-auto overscroll-contain'
+              ref={navigation.viewportRef}
+            >
+              {numId(value) > 0 && (
+                <Button
+                  variant='surface'
+                  type='button'
+                  aria-label='clear material selection'
+                  onClick={() => choose(undefined)}
+                  className={cn(
+                    FIELD_HEIGHT,
+                    'ui-menu-row w-full border-b border-hairline px-2 text-left text-micro uppercase',
+                  )}
+                >
+                  clear selection
+                </Button>
+              )}
+              {filtered.length === 0 && (
+                <Text variant='label' size='micro' className='px-2 py-stack' role='status'>
+                  {q.trim() ? 'no matches' : isLoading ? 'loading…' : 'no materials'}
+                </Text>
+              )}
+              <div role='listbox' aria-label='materials' {...navigation.listProps}>
+                {filtered.map((m, idx) => {
+                  const current = isCurrent(m);
+                  const spec = materialSpec(m);
+                  const meta = [m.code, sectionLabel(m.section), m.archived ? 'archived' : '']
+                    .filter(Boolean)
+                    .join(' · ');
+                  return (
+                    <Button
+                      variant='surface'
+                      key={m.id}
+                      type='button'
+                      {...navigation.optionProps(idx)}
+                      role='option'
+                      aria-selected={current}
+                      onClick={() => choose(m)}
+                      className={cn(
+                        'flex w-full items-center gap-2 border-b border-hairline px-2 py-1 text-left',
+                        idx === navigation.active &&
+                          'bg-pageBg outline outline-1 -outline-offset-1 outline-textColor',
+                        current && 'bg-textColor text-bgColor [&_*]:text-bgColor',
+                      )}
+                    >
+                      <MaterialThumb material={m} size='sm' className='h-6 w-6' />
+                      <span className='min-w-0 flex-1'>
+                        <Text className='truncate'>{m.name || 'unnamed'}</Text>
+                        {spec ? (
+                          <Text variant='label' size='micro' className='truncate'>
+                            {spec}
+                          </Text>
+                        ) : null}
+                        <Text variant='label' size='micro' className='truncate'>
+                          {meta || <EmptyCell />}
+                        </Text>
+                      </span>
+                    </Button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </GenericPopover>
+      )}
 
       {!isLoading && materials.length === 0 ? (
         <Text variant='label' size='micro'>
@@ -395,7 +376,7 @@ export function MaterialPicker({
           includeArchived={includeArchived}
           clearable
           onPick={choose}
-          onClose={() => closeMenu()}
+          onClose={() => toggle(false)}
           onCreate={
             onCreate
               ? (query) => {
@@ -406,107 +387,6 @@ export function MaterialPicker({
           }
         />
       ) : null}
-
-      {!isGrid && open && anchor
-        ? createPortal(
-            <div
-              ref={popRef}
-              className={cn(
-                'fixed z-[var(--z-popover)] flex flex-col overflow-hidden border border-textColor bg-bgColor shadow-[var(--shadow-popover)]',
-                'transition-[opacity,transform] duration-150 ease-out',
-                'motion-reduce:transition-none motion-reduce:transform-none',
-                entered ? 'translate-y-0 opacity-100' : '-translate-y-1 opacity-0',
-              )}
-              style={{
-                left: anchor.left,
-                top: anchor.top,
-                bottom: anchor.bottom,
-                width: anchor.width,
-                maxHeight: anchor.maxHeight,
-              }}
-            >
-              <div className='border-b border-borderColor p-1'>
-                <Input
-                  ref={searchRef}
-                  name={`${listId}-q`}
-                  value={q}
-                  autoComplete='off'
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQ(e.target.value)}
-                  onKeyDown={onSearchKeyDown}
-                  inputMode='search'
-                  placeholder='search by name or code'
-                  aria-label='search materials'
-                  role='combobox'
-                  aria-expanded={open}
-                  aria-controls={listId}
-                  aria-activedescendant={activeDescendant}
-                  className='border-0'
-                />
-              </div>
-
-              <div id={listId} role='listbox' className='min-h-0 flex-1 overflow-auto'>
-                {numId(value) > 0 ? (
-                  <div className='flex w-full items-center gap-2 border-b border-hairline px-2 py-1 text-left text-labelColor'>
-                    <Close
-                      size='sm'
-                      aria-label='clear material selection'
-                      onClick={() => choose(undefined)}
-                    />
-                    <Text component='span' variant='label' size='micro'>
-                      clear selection
-                    </Text>
-                  </div>
-                ) : null}
-
-                {filtered.length === 0 ? (
-                  <div className='px-2 py-stack'>
-                    <Text variant='label' size='micro'>
-                      {q.trim() ? 'no matches' : 'no materials'}
-                    </Text>
-                  </div>
-                ) : (
-                  filtered.map((m, idx) => {
-                    const current = isCurrent(m);
-                    const spec = materialSpec(m);
-                    const meta = [m.code, sectionLabel(m.section), m.archived ? 'archived' : '']
-                      .filter(Boolean)
-                      .join(' · ');
-                    return (
-                      <Button
-                        variant='surface'
-                        key={m.id}
-                        id={optId(idx)}
-                        role='option'
-                        aria-selected={current}
-                        onMouseMove={() => setActiveIndex(idx)}
-                        onClick={() => choose(m)}
-                        className={cn(
-                          'flex w-full items-center gap-2 border-b border-hairline px-2 py-1 text-left',
-                          idx === activeIndex && 'bg-pageBg',
-                          current && 'bg-textColor text-bgColor [&_*]:text-bgColor',
-                        )}
-                      >
-                        <MaterialThumb material={m} size='sm' className='h-6 w-6' />
-                        <span className='min-w-0 flex-1'>
-                          <Text className='truncate'>{m.name || 'unnamed'}</Text>
-                          {spec ? (
-                            <Text variant='label' size='micro' className='truncate'>
-                              {spec}
-                            </Text>
-                          ) : null}
-                          <Text variant='label' size='micro' className='truncate'>
-                            {meta || <EmptyCell />}
-                          </Text>
-                        </span>
-                      </Button>
-                    );
-                  })
-                )}
-              </div>
-            </div>,
-            document.body,
-          )
-        : null}
     </div>
   );
 }

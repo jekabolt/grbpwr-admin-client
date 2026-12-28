@@ -114,6 +114,7 @@ export function RenameUsedValueModal({
 }): JSX.Element {
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={!!ask}
       onOpenChange={(open) => {
         if (!open && !busy) onCancel();

@@ -157,7 +157,6 @@ export function ColorwayDeleteControl({
       {trigger === '✕' ? (
         <Close
           asChild
-          size='sm'
           tabIndex={0}
           aria-label={`delete product ${code} irreversibly`}
           onClick={openDialog}
@@ -192,6 +191,7 @@ export function ColorwayDeleteControl({
       )}
 
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={open}
         onOpenChange={(next) => {
           setOpen(next);
@@ -199,7 +199,7 @@ export function ColorwayDeleteControl({
         }}
         // Не удаляемый (продан или произведён) — диалог становится дверью к архивированию: оно
         // живёт на странице продукта (LifecycleControls) и здесь НЕ дублируется.
-        title={verdict && !deletable ? `archive product ${code}` : `delete product ${code}`}
+        title={verdict && !deletable ? 'archive product' : 'delete product'}
         // Кнопок нет, пока вердикта нет и после отказа «после да»; закрывает только ✕ в шапке.
         hideActions={!verdict || lateBlockers.length > 0}
         hideCancel
@@ -211,7 +211,7 @@ export function ColorwayDeleteControl({
               : undefined
         }
         confirmLabel={offerDelete ? 'delete product' : 'archive ›'}
-        confirmDisabled={del.isPending}
+        confirmLoading={del.isPending}
         // Печатать нужно КОД КОЛОРВЕЯ, а не «delete»: слово, которое оператор видит на плитке,
         // заставляет его сверить, тот ли продукт он сейчас сотрёт.
         typeToConfirm={offerDelete ? code : undefined}
@@ -220,7 +220,8 @@ export function ColorwayDeleteControl({
         closeOnConfirm={false}
         onConfirm={() => (offerDelete ? confirmDelete() : navigate(productPath))}
       >
-        <div className='flex flex-col gap-1.5'>
+        <div className='flex flex-col gap-stack'>
+          <Text className='whitespace-pre-wrap [overflow-wrap:anywhere]'>{code}</Text>
           {preview.isPending && (
             <Text size='micro' variant='label'>
               checking…

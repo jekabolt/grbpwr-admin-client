@@ -157,9 +157,14 @@ const check = (name, ok, detail = '') => {
       'import.meta.env': '{"VITE_SERVER_URL":"http://stub.invalid","MODE":"production"}',
     },
   });
-  globalThis.window ??= { location: { origin: 'http://stub.invalid' } };
-  const a = await import(pathToFileURL(outfile).href);
-  rmSync(outfile, { force: true });
+  globalThis.document ??= Object.assign(new EventTarget(), { body: {}, documentElement: { style: {} } });
+  globalThis.window ??= Object.assign(new EventTarget(), { location: { origin: 'http://stub.invalid' } });
+  let a;
+  try {
+    a = await import(pathToFileURL(outfile).href);
+  } finally {
+    rmSync(outfile, { force: true });
+  }
 
   const H = '2026-10-04T10:00:00Z';
   const ids = (plan) => JSON.stringify(plan.cards.map((c) => c.picture.id));

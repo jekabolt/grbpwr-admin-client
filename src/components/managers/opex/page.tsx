@@ -6,7 +6,8 @@ import { useSearchParams } from 'react-router-dom';
 import {
   CalloutBox,
   Pill,
-  SectionHeader,
+  Toolbar,
+  Select,
   SideRail,
   SideRailGroup,
   SideRailItem,
@@ -151,8 +152,31 @@ export function OpexPage() {
   // answer, so treat it exactly like a missing grant instead of showing a retry that can't succeed.
   const denied = !canReadCosting || (isError && isPermissionDenied(error));
 
+  const periodPicker = (
+    <Select
+      native
+      aria-label='opex period'
+      className='min-w-0 flex-1 text-center uppercase lg:hidden'
+      value={isRecurring ? 'recurring' : month}
+      onChange={(event) =>
+        event.target.value === 'recurring' ? selectRecurring() : selectMonth(event.target.value)
+      }
+    >
+      {!buckets.some((b) => b.key === month) && (
+        <option value={month}>{monthLabelShort(month)}</option>
+      )}
+      {buckets.map((b) => (
+        <option key={b.key} value={b.key}>
+          {monthLabelShort(b.key)}
+          {b.count ? ' · ' + b.count : ''}
+          {b.uncosted > 0 ? ' !' : ''}
+        </option>
+      ))}
+      <option value='recurring'>recurring{templateCount ? ' · ' + templateCount : ''}</option>
+    </Select>
+  );
   const rail = (
-    <SideRail width={168}>
+    <SideRail width={168} className='hidden lg:block'>
       <SideRailGroup flush>months</SideRailGroup>
       {buckets.map((b) => (
         <SideRailItem
@@ -183,10 +207,14 @@ export function OpexPage() {
   );
 
   const header = (
-    <SectionHeader
-      title='opex'
-      question='what did the business spend each month, folded to the base currency?'
-    />
+    <Toolbar layout='page'>
+      <Text variant='uppercase' size='large'>
+        opex
+      </Text>
+      <Text variant='label' size='micro' className='hidden md:block'>
+        what did the business spend each month, folded to the base currency?
+      </Text>
+    </Toolbar>
   );
 
   if (denied) {
@@ -219,9 +247,13 @@ export function OpexPage() {
 
       <SideRailLayout rail={rail}>
         {isRecurring ? (
-          <RecurringTab base={base} canWrite={canWriteCosting} canRead={canReadCosting} />
+          <div className='flex flex-col gap-3'>
+            <div className='flex lg:hidden'>{periodPicker}</div>
+            <RecurringTab base={base} canWrite={canWriteCosting} canRead={canReadCosting} />
+          </div>
         ) : (
           <MonthlyContent
+            periodPicker={periodPicker}
             month={month}
             onSelectMonth={selectMonth}
             linesByMonth={linesByMonth}

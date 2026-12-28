@@ -108,6 +108,11 @@ export type AssemblyResult = {
   violations: AssemblyViolation[];
 };
 
+// The position after the last operation uses the final frontier.
+export function canInsertIntoUnit(result: AssemblyResult, key: string, at: number) {
+  return (result.frontierBefore[at] ?? result.frontier).includes(key);
+}
+
 /**
  * Классификация сырого ключа. Ключ, не совпавший ни с одной деталью, есть ссылка на узел —
  * возможно висячая, её ловит правило 1, а не классификация.

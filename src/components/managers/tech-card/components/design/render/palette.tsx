@@ -812,6 +812,7 @@ export function TextureGrid({
       )}
 
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={!!pendingRemove}
         onOpenChange={(open) => !open && setPendingRemove(null)}
         title={`delete ${pendingRemove ? assetLabel(pendingRemove) : 'this texture'}?`}
@@ -832,8 +833,7 @@ export function TextureGrid({
             </Text>
           )}
           <Text size='control'>
-            The picture file stays in the library. Runs already made keep their own frozen copy of
-            this cloth, so their history stays readable.
+            The file stays in the library. Previous runs keep their copies.
           </Text>
         </div>
       </ConfirmationModal>

@@ -3,7 +3,15 @@ import { adminService } from 'api/api';
 import { markerToView } from 'components/managers/tech-card/components/nesting/marker-io';
 import { ROUTES } from 'constants/routes';
 import { renderLayoutSvg } from 'lib/nesting/render/svg';
-import { useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   Button,
@@ -58,10 +66,12 @@ export function TechCardMarkerViewer() {
     [markerQuery.data],
   );
   const markerBelongsToCard = markerQuery.data?.summary?.techCardId === techCardId;
+  const [zoomed, setZoomed] = useState(false);
   const [selectedPieceId, setSelectedPieceId] = useState<number>();
 
   useEffect(() => {
     setSelectedPieceId(view?.pieces[0]?.id);
+    setZoomed(false);
   }, [markerId, view]);
 
   const quantityByPieceId = useMemo(() => {
@@ -91,6 +101,27 @@ export function TechCardMarkerViewer() {
         : '',
     [lengthText, selectedPieceId, view, widthText],
   );
+
+  const panRef = useRef<HTMLDivElement>(null);
+
+  // The drawing is replaced when selection changes. Keep the chosen cut in
+  // the viewport without scrolling the surrounding page or the pieces list.
+  useLayoutEffect(() => {
+    const viewport = panRef.current;
+    if (!viewport) return;
+    if (!zoomed) {
+      viewport.scrollTo(0, 0);
+      return;
+    }
+    const selected = viewport.querySelector('.marker-layout-piece.is-selected polygon');
+    if (!selected) return;
+    const frame = viewport.getBoundingClientRect();
+    const piece = selected.getBoundingClientRect();
+    viewport.scrollBy(
+      piece.left + piece.width / 2 - frame.left - viewport.clientWidth / 2,
+      piece.top + piece.height / 2 - frame.top - viewport.clientHeight / 2,
+    );
+  }, [zoomed, layoutSvg]);
 
   const selectFromMouse = (event: MouseEvent<HTMLDivElement>) => {
     const pieceId = pieceIdFromTarget(event.target);
@@ -179,11 +210,24 @@ export function TechCardMarkerViewer() {
               <Section
                 title={fabricName}
                 question={`${widthText} cm width`}
-                action={<HeaderNote>{`${lengthText} · ${efficiencyText}`}</HeaderNote>}
+                action={
+                  <Chip
+                    pressed={zoomed}
+                    selected={zoomed}
+                    onClick={() => {
+                      if (!zoomed) panRef.current?.scrollIntoView({ block: 'nearest' });
+                      setZoomed(!zoomed);
+                    }}
+                  >
+                    {zoomed ? 'fit' : 'zoom'}
+                  </Chip>
+                }
                 className='marker-viewer-canvas'
               >
                 <div
+                  ref={panRef}
                   className='marker-viewer-pan'
+                  data-zoomed={zoomed}
                   aria-label='Marker layout'
                   onClick={selectFromMouse}
                   onKeyDown={selectFromKeyboard}

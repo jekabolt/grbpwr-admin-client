@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { CardValue } from './card-value';
+import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminService } from 'api/api';
 import type { FileTopic, StyleFileProject } from 'api/proto-http/admin';
@@ -87,16 +88,21 @@ function ProjectRow({
 }: {
   link: StyleFileProject;
   writable: boolean;
-  onUnlink: (t: FileTopic) => void;
+  onUnlink: (t: FileTopic, trigger: HTMLElement) => void;
 }) {
   const t = link.project;
   if (!t?.id) return null;
   return (
     <div className='flex flex-wrap items-baseline gap-x-2 gap-y-0.5 py-0.5'>
-      <Text component='span' className='min-w-0'>
-        {t.name || `#${t.id}`}
-      </Text>
-      <Text size='micro' variant='label' component='span' className='min-w-0'>
+      <div className='min-w-0 flex-[1_1_9rem]'>
+        <CardValue value={t.name || `#${t.id}`} label='project' />
+      </div>
+      <Text
+        size='micro'
+        variant='label'
+        component='span'
+        className='min-w-0 [overflow-wrap:anywhere]'
+      >
         {projectMeta(t)}
       </Text>
       <span className='ml-auto flex shrink-0 items-center gap-2'>
@@ -106,7 +112,14 @@ function ProjectRow({
           <Link to={`${ROUTES.files}?project=${t.id}`}>open ▸</Link>
         </Button>
         {writable && (
-          <Button type='button' variant='underline' size='xs' onClick={() => onUnlink(t)}>
+          <Button
+            type='button'
+            variant='underline'
+            size='xs'
+            onClick={(event: React.MouseEvent<HTMLButtonElement>) =>
+              onUnlink(t, event.currentTarget)
+            }
+          >
             unlink
           </Button>
         )}
@@ -181,13 +194,15 @@ function LinkProjectDialog({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={open}
       onOpenChange={(o) => !o && close()}
       onConfirm={submit}
       title='link project'
-      confirmLabel={linkProject.isPending ? 'linking…' : 'link project'}
+      confirmLabel='link project'
+      confirmLoading={linkProject.isPending}
       hideCancel
-      confirmDisabled={!picked || linkProject.isPending}
+      confirmDisabled={!picked}
       closeOnConfirm={false}
       width='md'
     >
@@ -198,7 +213,10 @@ function LinkProjectDialog({
           inputMode='search'
           placeholder='search projects'
           aria-label='search projects'
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+            setPicked(0);
+            setSearch(e.target.value);
+          }}
         />
         {topicsQuery.isPending ? (
           <Text size='micro' variant='label'>
@@ -218,12 +236,13 @@ function LinkProjectDialog({
                   variant='surface'
                   key={id}
                   disabled={already}
+                  aria-pressed={picked === id}
                   onClick={() => setPicked(id)}
                   className={`flex w-full flex-wrap items-baseline gap-x-2 border-b border-hairline px-1 py-1 text-left last:border-b-0 ${
-                    picked === id ? 'bg-textColor text-bgColor' : ''
+                    picked === id ? 'bg-pageBg font-bold' : ''
                   } ${already ? 'opacity-50' : 'hover:bg-pageBg'}`}
                 >
-                  <Text component='span' className='min-w-0'>
+                  <Text component='span' className='min-w-0 truncate' title={t.name}>
                     {t.name || `#${id}`}
                   </Text>
                   <Text
@@ -251,6 +270,7 @@ export function StyleProjects({ techCardId }: { techCardId: number }) {
   const qc = useQueryClient();
   const { data, isError, error, refetch } = useStyleProjects(techCardId, canView);
   const [linking, setLinking] = useState(false);
+  const unlinkTrigger = useRef<HTMLElement | null>(null);
   const [unlinking, setUnlinking] = useState<FileTopic | undefined>(undefined);
 
   const links = data?.projects ?? [];
@@ -330,7 +350,7 @@ export function StyleProjects({ techCardId }: { techCardId: number }) {
         {writable && (
           <span className='ml-auto shrink-0'>
             <Button type='button' variant='underline' size='xs' onClick={() => setLinking(true)}>
-              + link a project
+              + project
             </Button>
           </span>
         )}
@@ -341,7 +361,10 @@ export function StyleProjects({ techCardId }: { techCardId: number }) {
           key={Number(l.project?.id ?? 0)}
           link={l}
           writable={writable}
-          onUnlink={setUnlinking}
+          onUnlink={(topic, trigger) => {
+            unlinkTrigger.current = trigger;
+            setUnlinking(topic);
+          }}
         />
       ))}
 
@@ -355,16 +378,23 @@ export function StyleProjects({ techCardId }: { techCardId: number }) {
       {/* «ОТВЯЗАТЬ» РЯДОМ С «УДАЛИТЬ» ЧИТАЕТСЯ ОДИНАКОВО ТРЕВОЖНО, а последствия у них разные,
           поэтому подтверждение называет их одной строкой: уходит только связь. */}
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={!!unlinking}
         onOpenChange={(o) => !o && setUnlinking(undefined)}
         onConfirm={doUnlink}
-        title={`unlink project “${unlinking?.name ?? ''}”?`}
-        confirmLabel={unlinkProject.isPending ? 'unlinking…' : 'unlink project'}
+        onCloseAutoFocus={(event) => {
+          if (!unlinkTrigger.current?.isConnected) return;
+          event.preventDefault();
+          unlinkTrigger.current.focus();
+        }}
+        title='unlink project?'
+        confirmLabel='unlink project'
         hideCancel
-        confirmDisabled={unlinkProject.isPending}
+        confirmLoading={unlinkProject.isPending}
         closeOnConfirm={false}
         width='sm'
       >
+        <Text className='mb-stack [overflow-wrap:anywhere]'>{unlinking?.name}</Text>
         <Text size='micro' variant='label'>
           files stay in the project
         </Text>

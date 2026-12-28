@@ -7,7 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { hexToHsv, hsvToHex, type HSV } from 'lib/colour-hsv';
-import { Button, ChevronLeftIcon, Glyph, Input, Text } from 'ui';
+import { Button, CheckIcon, ChevronLeftIcon, Glyph, Input, Text, Tooltip } from 'ui';
 import { boardPaints } from '../model/objects';
 
 const hueStops = [0, 60, 120, 180, 240, 300, 360].map((h) => hsvToHex({ h, s: 1, v: 1 }));
@@ -223,8 +223,53 @@ export function ColorPicker({
   );
 }
 
+export function PaintSample({ color }: { color?: string }) {
+  // A dashed placeholder means the selection contains different colours.
+  if (!color) return <span className='size-4 border border-dashed border-borderColor' />;
+  if (color.toLowerCase() === boardPaints.White) return <span className='size-4 bg-pageBg' />;
+  return <span className='size-4' style={{ backgroundColor: color }} />;
+}
+
 export const PAINT_BUTTON =
-  'ui-hit size-8 border border-borderColor outline-offset-1 aria-pressed:outline-2 aria-pressed:outline-textColor aria-expanded:outline-2 aria-expanded:outline-textColor disabled:opacity-40';
+  'ui-hit relative flex size-8 items-center justify-center hover:opacity-80 disabled:opacity-40';
+
+// Use the same borderless paint and selected mark in the dock and the object menu.
+export function Swatch({
+  name,
+  hex,
+  on,
+  pick,
+  disabled,
+}: {
+  name: string;
+  hex: string;
+  on: boolean;
+  pick: () => void;
+  disabled?: boolean;
+}) {
+  const rgb = Number.parseInt(hex.slice(1), 16);
+  const light = (rgb >> 16) * 299 + ((rgb >> 8) & 255) * 587 + (rgb & 255) * 114 > 128000;
+  return (
+    <Tooltip
+      trigger={
+        <Button
+          aria-label={name}
+          aria-pressed={on}
+          disabled={disabled}
+          onClick={pick}
+          variant='surface'
+          className={PAINT_BUTTON}
+          style={{ backgroundColor: hex }}
+        >
+          {on && <CheckIcon aria-hidden className={light ? 'text-textColor' : 'text-bgColor'} />}
+        </Button>
+      }
+    >
+      {name}
+    </Tooltip>
+  );
+}
+
 export function Swatches({
   paints,
   value,
@@ -240,21 +285,17 @@ export function Swatches({
 }) {
   return (
     <div
-      className='grid gap-1 max-md:!grid-cols-5'
+      className='grid gap-1 bg-pageBg p-1 max-md:!grid-cols-5'
       style={{ gridTemplateColumns: `repeat(${columns}, max-content)` }}
     >
       {paints.map(([name, hex]) => (
-        <Button
+        <Swatch
           key={name}
-          title={name}
-          aria-label={name}
-          aria-pressed={value?.toLowerCase() === hex}
-          onClick={() => pick(name, hex)}
-          className={PAINT_BUTTON}
-          style={{ backgroundColor: hex }}
-        >
-          <span className='sr-only'>{name}</span>
-        </Button>
+          name={name}
+          hex={hex}
+          on={value?.toLowerCase() === hex.toLowerCase()}
+          pick={() => pick(name, hex)}
+        />
       ))}
       {children}
     </div>
@@ -286,18 +327,22 @@ export function PaintChoice({
           onPreset?.();
         }}
       >
-        <Button
-          title='Custom color'
-          aria-label='Custom color'
-          aria-pressed={own}
-          onClick={() => setCustom(true)}
-          className={PAINT_BUTTON}
-          style={{
-            background: own ? value : customPaint,
-          }}
-        >
-          <span className='sr-only'>Custom color</span>
-        </Button>
+        {own ? (
+          <Swatch name='Custom color' hex={value} on pick={() => setCustom(true)} />
+        ) : (
+          <Button
+            title='Custom color'
+            aria-label='Custom color'
+            aria-pressed={false}
+            onClick={() => setCustom(true)}
+            className={PAINT_BUTTON}
+            style={{
+              background: customPaint,
+            }}
+          >
+            <span className='sr-only'>Custom color</span>
+          </Button>
+        )}
       </Swatches>
     </div>
   );

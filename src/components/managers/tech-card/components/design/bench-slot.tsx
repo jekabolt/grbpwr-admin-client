@@ -608,6 +608,7 @@ export const FLAT_CELL_STYLE: React.CSSProperties = {
  * отменил. Второй подвал «такой же на вид» разошёлся бы с этим на пиксель подписи.
  */
 export function SlotCap({
+  className,
   label,
   required,
   requiredNote,
@@ -619,6 +620,7 @@ export function SlotCap({
   chosen,
   rename,
 }: {
+  className?: string;
   label: string;
   /**
    * T75 · THE NAME IS EDITED WHERE IT IS PRINTED (owner 07.10: «2 раза дублируется название детали
@@ -652,6 +654,7 @@ export function SlotCap({
         chosen
           ? 'border-textColor bg-textColor text-bgColor [&_button]:text-bgColor [&_button:hover]:text-bgColor'
           : 'border-hairline',
+        className,
       )}
       title={title || undefined}
       data-bench-cap={label}

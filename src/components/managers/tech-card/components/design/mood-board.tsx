@@ -1262,9 +1262,7 @@ export function MoodBoard({
               purpose='moodboard reference'
               carouselLabel='moodboard'
               emptyLabel={
-                guide
-                  ? 'upload your moodboard here — pictures, sketches, references. drop, paste with ⌘V, or browse'
-                  : 'nothing on the board yet. drop a picture, paste one with ⌘V, or browse the library — then pin notes on it'
+                guide ? 'Drop, paste or choose references.' : 'Drop, paste or choose a picture.'
               }
               mediaLabel={(view, i) => `moodboard picture ${i + 1}`}
               // АНАТОМИЯ ПЛИТКИ — ТА ЖЕ, ЧТО У ВСЕХ ПЛИТОК АДМИНКИ (T17, 20-TILE-SPEC §3): номер и
@@ -1352,7 +1350,7 @@ export function MoodBoard({
                               variant='surface'
                               data-mood-edit={view.mediaId}
                               aria-label={`edit moodboard picture ${i + 1}`}
-                              title='edit — open the picture editor on this picture; the result joins the board right after it'
+                              title='edit a copy next to the original'
                               onClick={() =>
                                 setEditing({
                                   mediaId: view.mediaId,
@@ -1404,6 +1402,7 @@ export function MoodBoard({
           </div>
 
           <ConfirmationModal
+            contentData={{ 'data-tech-card-dialog': '' }}
             open={pendingRemove != null}
             onOpenChange={(open) => !open && setPendingRemove(null)}
             onConfirm={confirmRemove}
@@ -1415,20 +1414,15 @@ export function MoodBoard({
             <div className='space-y-2'>
               {pendingCallouts > 0 && (
                 <Text size='control'>
-                  {pendingCallouts} note{pendingCallouts === 1 ? '' : 's'} pinned on this picture{' '}
-                  {pendingCallouts === 1 ? 'dies' : 'die'} with it — they live nowhere else.
+                  Removing this image also deletes {pendingCallouts} pinned note
+                  {pendingCallouts === 1 ? '' : 's'}.
                 </Text>
               )}
               {pendingAlsoInInput && (
-                <Text size='control'>
-                  The same picture also stands in the input — that reference is its own entry and
-                  stays there, with its role and its note.
-                </Text>
+                <Text size='control'>The input reference keeps its role and note.</Text>
               )}
               {pendingCallouts === 0 && !pendingAlsoInInput && (
-                <Text size='control'>
-                  The picture comes off the board. The file itself stays in the library.
-                </Text>
+                <Text size='control'>The file stays in the library.</Text>
               )}
             </div>
           </ConfirmationModal>
@@ -1572,7 +1566,7 @@ export function MoodBoard({
                 component='span'
                 className='uppercase'
               >
-                concept & construction description
+                concept & construction
               </Text>
             </label>
             {/* ВОЛНА 25.09: рамка `drafted` (описание пишет и черновик — с фиксапа M1 и поверх
@@ -1592,7 +1586,7 @@ export function MoodBoard({
                 value={conceptValue}
                 rows={4}
                 maxLength={CONCEPT_MAX}
-                placeholder={canDescribe ? undefined : 'describe the thing'}
+                placeholder={canDescribe ? undefined : 'describe the garment'}
                 className={cn('resize-none pb-7', conceptDrafted && 'border-0 bg-transparent')}
                 onFocus={conceptSettle.onFocus}
                 onBlur={() => {
@@ -1672,8 +1666,7 @@ export function MoodBoard({
             <CalloutBox>
               <div className='flex items-baseline justify-between gap-2'>
                 <Text size='micro' variant='label' component='span'>
-                  the board’s old shared note — this field is retired; the description above is the
-                  one note now
+                  Previous board note. Edit the description above.
                 </Text>
                 {!readOnly && (
                   <ChipRow className='shrink-0'>

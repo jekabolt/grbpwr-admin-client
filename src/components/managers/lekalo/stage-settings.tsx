@@ -286,7 +286,13 @@ export function MannequinPoseToolbar({
         <Button size='sm' variant='underline' onClick={() => onFinish(false)}>
           Cancel
         </Button>
-        <Button size='sm' variant='main' disabled={invalid} onClick={() => onFinish(true)}>
+        <Button
+          size='sm'
+          variant='main'
+          className='ui-menu-row'
+          disabled={invalid}
+          onClick={() => onFinish(true)}
+        >
           Done
         </Button>
       </div>

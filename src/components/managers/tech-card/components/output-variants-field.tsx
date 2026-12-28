@@ -264,6 +264,7 @@ function AddColourDialog({
   return (
     <>
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={open}
         // Dismissal is NOT blocked while the write is in flight: a hung request would otherwise trap
         // the operator in a modal with no exit. Confirm stays disabled (no double-submit), and a
@@ -650,7 +651,7 @@ export function Makes({
           return (
             <Row
               key={variant.id || `legacy-${legacyMaterialId}`}
-              className='group flex-col items-stretch gap-2 py-2 sm:flex-row sm:items-center [&>span:last-child]:w-full [&>span:last-child]:shrink sm:[&>span:last-child]:w-auto'
+              className='flex-col items-stretch gap-2 py-2 sm:flex-row sm:items-center [&>span:last-child]:w-full [&>span:last-child]:shrink sm:[&>span:last-child]:w-auto'
               label={
                 <span className='flex min-w-0 items-center gap-3'>
                   <span className='flex size-10 shrink-0 items-center justify-center overflow-hidden border border-textColor bg-pageBg'>
@@ -709,9 +710,7 @@ export function Makes({
                   </span>
                   {canEdit && removable && (
                     <Close
-                      size='sm'
                       aria-label={`remove ${variant.colorCode ?? 'output'}`}
-                      className='opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100'
                       disabled={busy}
                       onClick={() => remove(variant)}
                     />

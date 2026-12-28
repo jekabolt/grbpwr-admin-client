@@ -1,3 +1,4 @@
+import { DocumentPreview } from '../print/document-preview';
 import { PrintDegradedNotice } from 'components/managers/print/degraded-notice';
 import {
   buildPrintScope,
@@ -294,7 +295,7 @@ export function TechCardPrint() {
             tech pack — pdf
           </Text>
         </div>
-        <div className='flex items-center gap-3'>
+        <div className='flex min-w-0 flex-wrap items-center gap-2 max-md:w-full max-sm:[&>label]:flex-1 md:gap-3'>
           <ViewSwitch
             label='page orientation'
             value={query.orient}
@@ -306,6 +307,7 @@ export function TechCardPrint() {
               <span className='sr-only'>pdf language</span>
               <Select
                 name='pdf-language'
+                fullWidth
                 value={lang}
                 items={PDF_LANGS.map(({ code, name }) => ({ value: code, label: name }))}
                 onValueChange={setLang}
@@ -313,14 +315,18 @@ export function TechCardPrint() {
               />
             </label>
           )}
-          <Text variant='inactive' size='small'>
+          <Text
+            variant='label'
+            size='small'
+            className='order-last min-w-0 basis-full md:order-none md:flex-1 md:basis-52'
+          >
             choose “save as PDF” as the destination · only Chrome prints the running head and page
             numbers
           </Text>
           <Button
             variant='main'
             size='lg'
-            className='uppercase'
+            className='shrink-0 whitespace-nowrap uppercase max-md:grow'
             // Не «пришла ли карта», а «готов ли весь лист»: данные, шрифты и картинки. По
             // таймауту гейт отпускает кнопку сам и называет недостающее плашкой на бумаге.
             disabled={!techCard || !ready}
@@ -345,109 +351,108 @@ export function TechCardPrint() {
           <BackLink to={ROUTES.techCards}>tech cards</BackLink>
         </div>
       ) : (
-        <div
-          className={classic ? 'techpack-doc border border-borderColor shadow-sm' : 'techpack-doc'}
-          lang={classic ? undefined : htmlLang(lang)}
-          data-pdf-lang={classic ? undefined : lang}
-        >
-          {/* Обёртка не косметика: PRINT_CSS снимает padding с ПРЯМЫХ детей .techpack-doc, и
+        <DocumentPreview landscape={query.orient === 'land'}>
+          <div
+            className={
+              classic ? 'techpack-doc border border-borderColor shadow-sm' : 'techpack-doc'
+            }
+            lang={classic ? undefined : htmlLang(lang)}
+            data-pdf-lang={classic ? undefined : lang}
+          >
+            {/* Обёртка не косметика: PRINT_CSS снимает padding с ПРЯМЫХ детей .techpack-doc, и
               плашка без неё напечаталась бы текстом впритык к рамке. */}
-          {classic ? (
-            <div className='px-8 pt-6'>
-              <PrintDegradedNotice items={degraded} />
-              {openFindings > 0 && (
-                <Text variant='uppercase' size='small' className='mb-4 break-inside-avoid'>
-                  {openFindings} open {openFindings === 1 ? 'finding' : 'findings'}
-                </Text>
-              )}
-            </div>
-          ) : (
-            <PdfLangProvider lang={lang}>
+            {classic ? (
               <div className='px-8 pt-6'>
-                {degraded.length > 0 && (
-                  <p className='mb-4 break-inside-avoid border-2 border-black px-2 py-1.5 text-control font-semibold uppercase'>
-                    {t('notices.degraded', {
-                      items: degraded
-                        .map((item) => t('common.generated', { text: item }))
-                        .join(', '),
-                    })}
-                  </p>
-                )}
+                <PrintDegradedNotice items={degraded} />
                 {openFindings > 0 && (
                   <Text variant='uppercase' size='small' className='mb-4 break-inside-avoid'>
-                    {t('notices.openFindings', {
-                      count: openFindings,
-                      noun: t(openFindings === 1 ? 'notices.finding' : 'notices.findings'),
-                    })}
+                    {openFindings} open {openFindings === 1 ? 'finding' : 'findings'}
                   </Text>
                 )}
               </div>
-            </PdfLangProvider>
-          )}
-          {/* ЗДЕСЬ СТОЯЛА ПЛАШКА «просили версию листа N, а напечатан текущий документ». Она была
+            ) : (
+              <PdfLangProvider lang={lang}>
+                <div className='px-8 pt-6'>
+                  {degraded.length > 0 && (
+                    <p className='mb-4 break-inside-avoid border-2 border-black px-2 py-1.5 text-control font-semibold uppercase'>
+                      {t('notices.degraded', {
+                        items: degraded
+                          .map((item) => t('common.generated', { text: item }))
+                          .join(', '),
+                      })}
+                    </p>
+                  )}
+                </div>
+              </PdfLangProvider>
+            )}
+            {/* ЗДЕСЬ СТОЯЛА ПЛАШКА «просили версию листа N, а напечатан текущий документ». Она была
               честным отказом ровно до тех пор, пока версии существовали: в цех мог уйти лист с
               номером версии на нём и другим содержимым внутри. Версий больше нет — расходиться
               стало не с чем, и плашка снялась вместе с параметром, который её вызывал. */}
-          {scope?.colorwayMissing || scope?.runMissing ? (
-            <div className='px-8'>
-              <p className='mb-4 break-inside-avoid border-2 border-black px-2 py-1.5 text-control font-semibold uppercase'>
-                {classic
-                  ? scope.colorwayMissing
-                    ? `colourway #${query.colorwayId} is not on this card — printed for all colourways`
-                    : `production run #${query.runId} not received — printed without a batch scope`
-                  : scope.colorwayMissing
-                    ? t('notices.colourwayMissing', { id: query.colorwayId })
-                    : t('notices.runMissing', { id: query.runId })}
-              </p>
-            </div>
-          ) : null}
-          {snapshotBroken && (
-            <div className='px-8'>
-              <p className='mb-4 break-inside-avoid border-2 border-black px-2 py-1.5 text-control font-semibold uppercase'>
-                {classic
-                  ? releaseForeign
-                    ? `release #${releaseId} belongs to another tech card — ignored, the LIVE card was printed`
-                    : `revision snapshot could not be read${
-                        releaseData?.snapshotError ? ` (${releaseData.snapshotError})` : ''
-                      } — the LIVE card was printed, not the frozen revision`
-                  : releaseForeign
-                    ? t('notices.releaseForeign', { id: releaseId })
-                    : t('notices.snapshotBroken', {
-                        error: releaseData?.snapshotError ? ` (${releaseData.snapshotError})` : '',
-                      })}
-              </p>
-            </div>
-          )}
-          {classic ? (
-            <TechPackDocument
-              techCard={printCard}
-              scope={scope}
-              assembly={assemblyData?.items ?? []}
-              patternViewerToken={printData?.patternViewerToken ?? ''}
-              onDataStatus={setDocDeps}
-              cutPlan={cutPlanError ? undefined : cutPlan}
-            />
-          ) : (
-            <PdfLangProvider lang={lang}>
-              <TechpackDocument
-                key={own.docKey}
+            {scope?.colorwayMissing || scope?.runMissing ? (
+              <div className='px-8'>
+                <p className='mb-4 break-inside-avoid border-2 border-black px-2 py-1.5 text-control font-semibold uppercase'>
+                  {classic
+                    ? scope.colorwayMissing
+                      ? `colourway #${query.colorwayId} is not on this card — printed for all colourways`
+                      : `production run #${query.runId} not received — printed without a batch scope`
+                    : scope.colorwayMissing
+                      ? t('notices.colourwayMissing', { id: query.colorwayId })
+                      : t('notices.runMissing', { id: query.runId })}
+                </p>
+              </div>
+            ) : null}
+            {snapshotBroken && (
+              <div className='px-8'>
+                <p className='mb-4 break-inside-avoid border-2 border-black px-2 py-1.5 text-control font-semibold uppercase'>
+                  {classic
+                    ? releaseForeign
+                      ? `release #${releaseId} belongs to another tech card — ignored, the LIVE card was printed`
+                      : `revision snapshot could not be read${
+                          releaseData?.snapshotError ? ` (${releaseData.snapshotError})` : ''
+                        } — the LIVE card was printed, not the frozen revision`
+                    : releaseForeign
+                      ? t('notices.releaseForeign', { id: releaseId })
+                      : t('notices.snapshotBroken', {
+                          error: releaseData?.snapshotError
+                            ? ` (${releaseData.snapshotError})`
+                            : '',
+                        })}
+                </p>
+              </div>
+            )}
+            {classic ? (
+              <TechPackDocument
                 techCard={printCard}
-                orient={query.orient}
-                release={!!snapshot}
-                revision={
-                  snapshot
-                    ? t('common.revisionDotValue', {
-                        number: wireInt(releaseData?.release?.releaseNumber) || '—',
-                      })
-                    : undefined
-                }
+                scope={scope}
+                assembly={assemblyData?.items ?? []}
                 patternViewerToken={printData?.patternViewerToken ?? ''}
                 onDataStatus={setDocDeps}
-                onGaps={setGaps}
+                cutPlan={cutPlanError ? undefined : cutPlan}
               />
-            </PdfLangProvider>
-          )}
-        </div>
+            ) : (
+              <PdfLangProvider lang={lang}>
+                <TechpackDocument
+                  key={own.docKey}
+                  openFindings={openFindings}
+                  techCard={printCard}
+                  orient={query.orient}
+                  release={!!snapshot}
+                  revision={
+                    snapshot
+                      ? t('common.revisionDotValue', {
+                          number: wireInt(releaseData?.release?.releaseNumber) || '—',
+                        })
+                      : undefined
+                  }
+                  patternViewerToken={printData?.patternViewerToken ?? ''}
+                  onDataStatus={setDocDeps}
+                  onGaps={setGaps}
+                />
+              </PdfLangProvider>
+            )}
+          </div>
+        </DocumentPreview>
       )}
     </div>
   );

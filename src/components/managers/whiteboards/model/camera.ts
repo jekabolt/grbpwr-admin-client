@@ -148,6 +148,24 @@ export function handleTarget(box: Rect, handle: Handle, zoom: number, alongEdge 
   return { x, y, width, height };
 }
 
+// Project the pointer movement onto the diagonal. A sideways drag can shrink
+// the drawing, and a tiny deviation on a nearly flat line cannot stretch it.
+export function scaleDrawing(frame: Rect, corner: Handle, dx: number, dy: number): Rect {
+  const { x, y, width, height } = frame;
+  const west = corner.includes('w');
+  const north = corner.includes('n');
+  const length = Math.max(width, height);
+  if (!length) return frame;
+  const delta = (west ? -dx : dx) * width + (north ? -dy : dy) * height;
+  const scale = Math.max(1 / length, 1 + delta / (width ** 2 + height ** 2));
+  return {
+    x: west ? x + width * (1 - scale) : x,
+    y: north ? y + height * (1 - scale) : y,
+    width: width * scale,
+    height: height * scale,
+  };
+}
+
 /**
  * The frame after one handle is dragged by (dx, dy): the opposite side stays put, a side handle
  * changes only its own axis, no side shrinks below `min`, and `uniform` (Shift in FigJam) keeps

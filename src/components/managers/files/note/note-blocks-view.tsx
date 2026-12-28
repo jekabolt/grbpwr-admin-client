@@ -228,7 +228,7 @@ export function NoteBlocksView({
     <>
       {createPortal(
         <div className='fixed inset-0 z-[var(--z-modal)] flex flex-col bg-pageBg text-textColor md:hidden'>
-          <div className='flex min-h-13 shrink-0 items-center gap-2 border-b border-borderColor bg-bgColor px-1.5'>
+          <div className='flex min-h-11 shrink-0 items-center gap-2 border-b border-borderColor bg-bgColor px-1.5'>
             <Button size='sm' variant='underline' className='min-h-11 shrink-0' onClick={onLeave}>
               done
             </Button>
@@ -290,7 +290,7 @@ export function NoteBlocksView({
                   variant='default'
                   aria-label='rename'
                   onClick={() => setRenameDraft(name)}
-                  className='min-w-0 truncate font-bold'
+                  className='ui-menu-row min-w-0 truncate font-bold'
                 >
                   {name || 'note'}
                 </Button>
@@ -315,13 +315,9 @@ export function NoteBlocksView({
               contentProps={{ align: 'end' }}
               triggerProps={{
                 'aria-label': 'note actions',
-                className: 'flex min-h-11 items-center',
+                className: 'ui-menu-row flex size-8 items-center justify-center',
               }}
-              openElement={
-                <Button asChild size='sm' variant='secondary'>
-                  <span aria-hidden>•••</span>
-                </Button>
-              }
+              openElement={<Glyph name='more' width={16} height={16} />}
             >
               <div role='menu' className='-mx-2 -my-1.5 flex flex-col divide-y divide-hairline'>
                 {menu.map((item) => (
@@ -331,7 +327,7 @@ export function NoteBlocksView({
                     role={item.on === undefined ? 'menuitem' : 'menuitemcheckbox'}
                     aria-checked={item.on}
                     disabled={item.disabled}
-                    className='flex min-h-11 w-full items-center justify-between text-left hover:bg-pageBg'
+                    className='ui-menu-row flex min-h-11 w-full items-center justify-between text-left hover:bg-pageBg'
                     onClick={() => {
                       setMenuOpen(false);
                       item.run();
@@ -390,7 +386,7 @@ export function NoteBlocksView({
           <Button
             size='sm'
             variant='main'
-            className='absolute right-3 bottom-3 min-h-11'
+            className='absolute inset-x-2.5 bottom-[calc(.5rem+env(safe-area-inset-bottom))]'
             onClick={() => open(sheetForInsert(value, blocks.length - 1, (sheet?.key ?? 0) + 1))}
           >
             + add

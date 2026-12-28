@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
-import { Text, ViewSwitch } from 'ui';
+import { Toolbar, Text, ViewSwitch } from 'ui';
 
 import { CatalogTab } from './components/catalog-tab';
 import { StockTab } from './components/stock-tab';
@@ -39,18 +39,18 @@ export function Materials() {
 
   return (
     <div className='flex flex-col gap-gutter pb-16'>
-      <div className='-mx-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-borderColor bg-bgColor px-stack py-2'>
+      <Toolbar layout='page'>
         <Text variant='uppercase' size='large'>
           materials
         </Text>
-      </div>
+      </Toolbar>
 
       <ViewSwitch
         label='materials view'
         value={tab}
         options={TABS.map(({ id, label }) => ({ value: id, label }))}
         onChange={select}
-        className='max-w-full flex-wrap self-start'
+        className='max-w-full flex-wrap self-start max-md:w-full max-md:[&>*]:flex-auto max-md:[&>*]:justify-center'
       />
 
       {tab === 'stock' ? <StockTab /> : tab === 'movements' ? <MovementsTab /> : <CatalogTab />}

@@ -4,15 +4,20 @@ import { useCallback, useState, useRef, type ReactNode } from 'react';
 export const touchPanel =
   ' [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11 [@media(pointer:coarse)]:[&_input:not([type=checkbox])]:min-h-11 [@media(pointer:coarse)]:[&_select]:min-h-11';
 export const defaultCanvasPanelHeight = 42;
+export const canvasToolPanelClass =
+  'cad-bottom-panel cad-tool-form mb-[var(--cad-dock,3rem)] flex min-h-0 max-h-[min(50%,19rem)] shrink-0 flex-col overflow-y-auto overscroll-contain border-t border-borderColor bg-bgColor [&>form]:mx-auto [&>form]:w-full [&>form]:max-w-[48rem]';
+export const canvasPanelFooterClass =
+  'cad-panel-actions flex shrink-0 flex-wrap gap-2 border-t border-hairline px-2 py-1.5 md:px-3';
 export const canvasPanelHeaderClass =
-  'flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 pb-2 [&>div.flex]:flex-wrap';
+  'cad-panel-header relative flex shrink-0 cursor-row-resize touch-none select-none flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-hairline pb-1 [&>div.flex]:flex-wrap';
 export const canvasPanelBodyClass =
-  'min-h-0 [@media(pointer:coarse)]:min-h-20 flex-1 overflow-y-auto overscroll-contain px-4 py-3';
+  'cad-panel-body min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2 md:px-3';
 
 export function CanvasBottomPanel({
   id,
   label,
   resizeLabel,
+  compactDetail = false,
   height,
   onHeight,
   onClose,
@@ -22,35 +27,75 @@ export function CanvasBottomPanel({
   id: string;
   label: string;
   resizeLabel: string;
+  compactDetail?: boolean;
   height: number;
   onHeight: (height: number) => void;
   onClose: () => void;
   className?: string;
   children: ReactNode;
 }) {
-  const panel = useRef<HTMLElement>(null);
-  const drag = useRef<{ pointerId: number; y: number; height: number; parentHeight: number }>(null);
+  const grip = useRef<HTMLDivElement>(null);
+  const drag = useRef<{
+    pointerId: number;
+    y: number;
+    height: number;
+    parentHeight: number;
+    initial: number;
+    resized: boolean;
+  }>(null);
+  const [resized, setResized] = useState(false);
+  const compact = compactDetail && !resized && height === defaultCanvasPanelHeight;
   const min = 30;
   const max = 78;
-  const setHeight = (next: number) => onHeight(Math.round(Math.min(max, Math.max(min, next))));
+  const setHeight = (next: number) => {
+    setResized(true);
+    onHeight(Math.round(Math.min(max, Math.max(min, next))));
+  };
 
   return (
     <section
-      ref={panel}
       id={id}
       aria-label={label}
       className={
-        'flex min-h-0 min-w-0 shrink-0 flex-col overflow-x-hidden overflow-y-auto overscroll-contain border-t border-borderColor bg-bgColor pb-[var(--cad-dock,3rem)] ' +
-        className +
-        touchPanel
+        'cad-bottom-panel cad-resizable-panel flex min-h-0 min-w-0 shrink-0 flex-col overflow-x-hidden overflow-y-auto overscroll-contain border-t border-borderColor bg-bgColor pb-[var(--cad-dock,3rem)] ' +
+        className
       }
       style={{ height: height + '%' }}
+      data-compact-detail={compact || undefined}
+      onPointerDown={(event) => {
+        // Keep the whole title draggable without putting a hit box above its controls.
+        const target = event.target;
+        const handle = grip.current;
+        if (!handle || !(target instanceof Element) || event.button !== 0 || drag.current) return;
+        if (
+          !handle.contains(target) &&
+          (!target.closest('.cad-panel-header') ||
+            target.closest('button, input, select, label, a, [role="button"]'))
+        )
+          return;
+        const parentHeight = event.currentTarget.parentElement?.clientHeight;
+        if (!parentHeight) return;
+        const startHeight = compact
+          ? (event.currentTarget.offsetHeight * 100) / parentHeight
+          : height;
+        drag.current = {
+          pointerId: event.pointerId,
+          y: event.clientY,
+          height: startHeight,
+          initial: height,
+          resized,
+          parentHeight,
+        };
+        handle.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
         event.stopPropagation();
         if (drag.current) {
-          setHeight(drag.current.height);
+          setResized(drag.current.resized);
+          onHeight(drag.current.initial);
           drag.current = null;
           return;
         }
@@ -58,6 +103,7 @@ export function CanvasBottomPanel({
       }}
     >
       <div
+        ref={grip}
         role='separator'
         aria-label={resizeLabel}
         aria-orientation='horizontal'
@@ -67,14 +113,8 @@ export function CanvasBottomPanel({
         aria-valuenow={height}
         aria-valuetext={height + '% of the canvas area'}
         tabIndex={0}
-        className='group flex h-5 [@media(pointer:coarse)]:h-11 shrink-0 cursor-row-resize touch-none items-center justify-center outline-none'
-        onPointerDown={(event) => {
-          const parentHeight = panel.current?.parentElement?.clientHeight;
-          if (!parentHeight || event.button !== 0 || drag.current) return;
-          drag.current = { pointerId: event.pointerId, y: event.clientY, height, parentHeight };
-          event.currentTarget.setPointerCapture(event.pointerId);
-          event.preventDefault();
-        }}
+        data-cad-resize='horizontal'
+        className='relative h-2 shrink-0'
         onPointerMove={(event) => {
           const start = drag.current;
           if (start?.pointerId !== event.pointerId) return;
@@ -93,11 +133,18 @@ export function CanvasBottomPanel({
         onLostPointerCapture={() => {
           drag.current = null;
         }}
-        onDoubleClick={() => setHeight(defaultCanvasPanelHeight)}
+        onDoubleClick={() => {
+          setResized(false);
+          onHeight(defaultCanvasPanelHeight);
+        }}
         onKeyDown={(event) => {
+          const panel = event.currentTarget.parentElement;
+          const available = panel?.parentElement?.clientHeight;
+          const current =
+            compact && panel && available ? (panel.offsetHeight * 100) / available : height;
           const next = {
-            ArrowUp: height + 5,
-            ArrowDown: height - 5,
+            ArrowUp: current + 5,
+            ArrowDown: current - 5,
             Home: min,
             End: max,
           }[event.key];
@@ -106,12 +153,7 @@ export function CanvasBottomPanel({
           event.stopPropagation();
           setHeight(next);
         }}
-      >
-        <span
-          className='h-[3px] w-8 border-y border-borderColor group-hover:border-textColor group-focus-visible:border-textColor'
-          aria-hidden
-        />
-      </div>
+      />
       {children}
     </section>
   );

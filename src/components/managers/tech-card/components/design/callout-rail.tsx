@@ -315,7 +315,7 @@ export function CalloutRail({
                 onKeyDown={onDoorKey(() => onSelect(open ? null : index))}
                 aria-expanded={open}
                 data-callout-toggle=''
-                className='min-w-0 flex-1 cursor-pointer text-left'
+                className='ui-hit ui-menu-row flex min-h-8 min-w-0 flex-1 cursor-pointer items-center text-left'
               >
                 <Text size='micro' component='span' className='block truncate'>
                   {(c.description ?? '').trim() ||
@@ -325,16 +325,14 @@ export function CalloutRail({
                 </Text>
               </span>
               {place ? <Pill tone='mut'>{place}</Pill> : null}
-              {/* УДАЛИТЬ С НАВЕДЕНИЯ — без разворота строки. Настоящая кнопка: она ПИШЕТ, и fieldset
+              {/* УДАЛИТЬ — без разворота строки. Настоящая кнопка: она ПИШЕТ, и fieldset
                   выпущенной карты обязан её гасить; без `onRemove` двери нет вовсе. */}
               {onRemove && !disabled && (
                 <Close
-                  size='sm'
                   aria-label={`delete callout ${c.number || ''}`.trim()}
                   title='delete'
                   data-callout-remove={index}
                   onClick={() => onRemove(index)}
-                  className='opacity-0 focus-visible:opacity-100 group-hover:opacity-100'
                 />
               )}
             </div>

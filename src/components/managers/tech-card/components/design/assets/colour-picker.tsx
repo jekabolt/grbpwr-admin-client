@@ -263,7 +263,7 @@ export function ColourPicker({
         onOpenChange?.(next);
       }}
       noTail
-      className='w-60'
+      className='tech-card-popover w-60'
       /* Своё лицо занимает ВСЮ ширину колонки: у Radix-триггера свой `flex items-center`, и
          кадр 132px внутри него схлопнулся бы по контенту. */
       triggerProps={{

@@ -215,6 +215,7 @@ function GalleryPicker({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={open}
       onOpenChange={onOpenChange}
       onCloseAutoFocus={onCloseAutoFocus}
@@ -513,7 +514,7 @@ export function ReuseDoor({
           onOpenChange={(o) => !locked && setMenuOpen(o)}
           title='reuse from'
           noTail
-          className='w-65'
+          className='tech-card-popover w-65'
           contentProps={{ align: 'start', side: 'bottom', sideOffset: 4 }}
           triggerProps={{
             disabled: locked,

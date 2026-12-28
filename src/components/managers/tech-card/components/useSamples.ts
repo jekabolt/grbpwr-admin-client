@@ -5,6 +5,7 @@ import {
   common_SampleInsert,
   common_SampleSubstitutionInsert,
 } from 'api/proto-http/admin';
+import { collectCardRecords } from 'components/managers/tech-cards/components/card-records';
 import { warehouseKeys } from 'components/managers/materials/components/useWarehouse';
 import {
   techCardKeys,
@@ -25,21 +26,26 @@ export const sampleKeys = {
 export function useSamples(techCardId?: number) {
   return useQuery({
     queryKey: sampleKeys.list(techCardId ?? 0),
-    queryFn: () =>
-      adminService.ListSamples({
-        limit: 200,
-        offset: 0,
-        orderFactor: 'ORDER_FACTOR_ASC',
-        techCardId: techCardId ?? 0,
-        status: '',
-        purpose: '',
-      }),
+    queryFn: async () => {
+      const samples = await collectCardRecords(async (offset) => {
+        const { samples: rows, total } = await adminService.ListSamples({
+          limit: 200,
+          offset,
+          orderFactor: 'ORDER_FACTOR_ASC',
+          techCardId: techCardId ?? 0,
+          status: '',
+          purpose: '',
+        });
+        return { rows, total };
+      });
+      return { samples, total: samples.length };
+    },
     enabled: !!techCardId,
   });
 }
 
 // Fittings that tried each sample on, grouped by sample_id (NF-04: a sample:fittings 1:N link).
-// Built from the card's already-cached fitting list (one request, shared with TechCardFittings —
+// Built from the card's already-cached fitting list (shared with TechCardFittings —
 // this adds no extra fetch), so the card board's "N fittings · last verdict" chip and the open
 // sample's fittings panel always read the exact same grouping.
 export function useSampleFittings(techCardId?: number) {

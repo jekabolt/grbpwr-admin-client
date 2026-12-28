@@ -122,12 +122,12 @@ export function SeamWalkPanel({
         event.stopPropagation();
         onClose();
       }}
-      className='mx-auto w-[min(calc(100%-1rem),38rem)] border border-borderColor bg-bgColor text-micro'>
+      className='cad-bottom-panel mx-auto w-[min(calc(100%-1rem),38rem)] border border-borderColor bg-bgColor text-micro'>
       <header className='flex min-h-9 items-center justify-between gap-2 px-3 py-1.5'>
         <h3 ref={heading} tabIndex={-1} className='min-w-0 break-words font-semibold focus:outline-none'>
           Walk seam <span className='font-normal text-labelColor'>· {seam.name}</span>
         </h3>
-        <Close type='button' size='sm' title='Back to selected seam' aria-label='Close Walk seam' onClick={onClose} />
+        <Close type='button' className='cad-panel-close' title='Back to selected seam' aria-label='Close Walk seam' onClick={onClose} />
       </header>
       {plan.status === 'ready' && sample ? (
         <>
@@ -188,7 +188,7 @@ export function SeamWalkPanel({
             {(sample.section.easeMm !== undefined || plan.ratio !== 1) &&
               <p className='mt-1 text-labelColor'>Difference from planned ease {signedMm(sample.section.residualMm)}</p>}
           </div>
-          <div className='flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-hairline px-3 py-2'>
+          <div className='cad-panel-actions flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-hairline px-3 py-2'>
             <Button type='button' size='xs' variant='secondary' className='min-h-7'
               disabled={position <= 0} onClick={() => onStep(Math.ceil(position) - 1)}>Previous stop</Button>
             <SeamWalkSlider plan={plan} position={position} onStep={onStep}

@@ -135,7 +135,7 @@ export function SheetSubmit({
       onClick={onClick}
       disabled={disabled || loading}
       loading={loading}
-      className='w-full py-2 sm:w-auto sm:min-w-[9.375rem]'
+      className='w-full sm:w-auto sm:min-w-[9.375rem] md:py-2'
     >
       {children}
     </Button>
@@ -150,7 +150,7 @@ export function SheetLink({ children, onClick }: { children: string; onClick: ()
   );
 }
 
-const FIELD = 'h-8 max-sm:h-10';
+const FIELD = 'h-8';
 
 export function SheetInput({
   invalid,
@@ -208,7 +208,7 @@ export function PasswordInput({
         className={onForgot ? 'pr-30' : 'pr-12'}
         onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
       />
-      <div className='absolute inset-y-px right-px flex'>
+      <div className='ui-command-strip absolute inset-y-px right-px flex'>
         <Button
           variant='simpleReverse'
           className='px-2 text-labelColor hover:text-textColor'

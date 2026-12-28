@@ -175,7 +175,7 @@ export function ShirtGradeLengthPanel({
               size='xs'
               variant='underline'
               onClick={() => onPiece('')}
-              className='min-h-7 normal-case!'
+              className='min-h-7'
             >
               All pieces
             </Button>
@@ -191,7 +191,7 @@ export function ShirtGradeLengthPanel({
           >
             <FitPatternIcon />
           </Button>
-          <Close type='button' aria-label='Close graded lengths' onClick={onClose} />
+          <Close type='button' className='cad-panel-close' aria-label='Close graded lengths' onClick={onClose} />
         </div>
       </header>
 
@@ -224,7 +224,7 @@ export function ShirtGradeLengthPanel({
                     size='xs'
                     variant='simpleReverse'
                     aria-pressed={display === key}
-                    className='min-h-6 normal-case! aria-pressed:bg-textColor! aria-pressed:text-bgColor!'
+                    className='min-h-6 aria-pressed:bg-textColor! aria-pressed:text-bgColor!'
                     onClick={() => onDisplay(key)}
                   >
                     {label}
@@ -328,7 +328,7 @@ export function ShirtGradeLengthPanel({
         )}
 
         <details className='border-t border-hairline pt-2'>
-          <summary className='cursor-pointer text-labelColor'>Choose a line from the list</summary>
+          <summary className='cursor-pointer content-center uppercase text-labelColor'>Choose a line from the list</summary>
           <div className='mt-2 grid gap-2 @min-[21rem]/graded:grid-cols-2'>
             <label className='grid min-w-0 gap-1'>
               Pattern piece

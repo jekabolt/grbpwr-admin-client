@@ -932,7 +932,7 @@ export function CornerMenu({ menu }: { menu: PictureTileMenu }) {
         className: cn('z-20 py-0.5 leading-none', TILE_CORNER, TILE_QUIET, busy && 'opacity-100'),
       }}
       openElement={busy ? `${menu.label}…` : `${menu.label} ▾`}
-      className='w-auto min-w-34 max-w-60'
+      className='tech-card-popover w-auto min-w-34 max-w-60'
       contentProps={{
         side: 'top',
         align: 'end',

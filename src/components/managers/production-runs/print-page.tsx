@@ -1,3 +1,4 @@
+import { DocumentPreview } from '../print/document-preview';
 import { PrintDegradedNotice } from 'components/managers/print/degraded-notice';
 import { depStatus, usePrintReady, type PrintDep } from 'components/managers/print/use-print-ready';
 import { usePaperBrandDep } from 'lib/workspace/paper-brand-context';
@@ -72,15 +73,19 @@ export function RunPackPrint() {
             run pack — pdf
           </Text>
         </div>
-        <div className='flex items-center gap-3'>
-          <Text variant='inactive' size='small'>
+        <div className='flex min-w-0 flex-wrap items-center gap-2 md:gap-3'>
+          <Text
+            variant='label'
+            size='small'
+            className='order-last min-w-0 basis-full md:order-none md:flex-1 md:basis-52'
+          >
             choose “save as PDF” as the destination · only Chrome prints the running head and page
             numbers
           </Text>
           <Button
             variant='main'
             size='lg'
-            className='uppercase'
+            className='shrink-0 whitespace-nowrap uppercase max-md:grow'
             // Печатать разрешено и без кат-листа: наряд остаётся документом партии (линии,
             // настилы, материалы, короба), а отсутствие кат-листа он называет вслух. Блокировать
             // кнопку значило бы выдать не приехавший RPC за отсутствие наряда.
@@ -102,28 +107,30 @@ export function RunPackPrint() {
           <BackLink to={ROUTES.productionRuns}>production runs</BackLink>
         </div>
       ) : (
-        <div className='runpack-doc border border-borderColor shadow-sm'>
-          {/* Обёртка не косметика: PRINT_CSS снимает padding с ПРЯМЫХ детей .runpack-doc. */}
-          <div className='px-8 pt-6'>
-            <PrintDegradedNotice items={degraded} />
-          </div>
-          {/* Данные отказавшего запроса НЕ передаются: React Query держит последний успешный ответ
+        <DocumentPreview>
+          <div className='runpack-doc border border-borderColor shadow-sm'>
+            {/* Обёртка не косметика: PRINT_CSS снимает padding с ПРЯМЫХ детей .runpack-doc. */}
+            <div className='px-8 pt-6'>
+              <PrintDegradedNotice items={degraded} />
+            </div>
+            {/* Данные отказавшего запроса НЕ передаются: React Query держит последний успешный ответ
               и после провалившегося перезапроса, а документ штампуется версией прогона, прочитанной
               ОТДЕЛЬНЫМ запросом. Отдай он удержанный кат-лист — на бумаге оказались бы старые
               количества под свежей ревизией, то есть подпись под чужими цифрами. */}
-          <RunPackDocument
-            run={run}
-            cutPlan={cutPlanError ? undefined : cutPlan}
-            cutPlanUnavailable={cutPlanError}
-            // Токен публичного наряда живёт на ОТВЕТЕ чтения прогона, а не на самом прогоне
-            // (common.ProductionRun ложится в сохраняемые снапшоты, а токену доступа в снапшоте не
-            // место). Пусто = сервис наряда не подключён на этом контуре — документ печатается без
-            // QR, и это единственное последствие.
-            runPackToken={runData?.runPackToken}
-            onDataStatus={setDocDeps}
-            printQuery={printQuery}
-          />
-        </div>
+            <RunPackDocument
+              run={run}
+              cutPlan={cutPlanError ? undefined : cutPlan}
+              cutPlanUnavailable={cutPlanError}
+              // Токен публичного наряда живёт на ОТВЕТЕ чтения прогона, а не на самом прогоне
+              // (common.ProductionRun ложится в сохраняемые снапшоты, а токену доступа в снапшоте не
+              // место). Пусто = сервис наряда не подключён на этом контуре — документ печатается без
+              // QR, и это единственное последствие.
+              runPackToken={runData?.runPackToken}
+              onDataStatus={setDocDeps}
+              printQuery={printQuery}
+            />
+          </div>
+        </DocumentPreview>
       )}
     </div>
   );

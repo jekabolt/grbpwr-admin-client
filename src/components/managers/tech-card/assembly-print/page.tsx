@@ -25,6 +25,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ChangeEvent,
   type KeyboardEvent,
@@ -104,7 +105,7 @@ const SCREEN_CSS = `
 @media print {
   html, body { background: #fff !important; margin: 0; }
   .ap-toolbar { display: none !important; }
-  .ap-stage-wrap { padding: 0 !important; height: auto !important; }
+  .ap-stage-wrap { padding: 0 !important; height: auto !important; overflow: visible !important; }
   .ap-stage { transform: none !important; width: auto !important; }
   .ap-sheet { box-shadow: none; }
   .ap-pages { display: block !important; }
@@ -440,6 +441,19 @@ export function TechCardAssemblyPrint() {
   // Экран: лист шире любого монитора, по умолчанию вписываем по ширине; «100 %» — для проверки
   // глазом того, что уйдёт в файл.
   const [view, setView] = useState<'fit' | 'one'>('fit');
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const changeView = (next: 'fit' | 'one') => {
+    setView(next);
+    if (next === 'one') {
+      // A short diagram is centred on its paper. Skip the blank margin at 100%.
+      requestAnimationFrame(() => {
+        const viewport = sheetRef.current;
+        if (!viewport) return;
+        viewport.scrollLeft = Math.max(0, size?.tiles[0]?.tx ?? 0) * PX_PER_MM;
+        viewport.scrollIntoView({ block: 'start' });
+      });
+    }
+  };
   const [winW, setWinW] = useState(() => window.innerWidth);
   useEffect(() => {
     const onResize = () => setWinW(window.innerWidth);
@@ -497,19 +511,19 @@ export function TechCardAssemblyPrint() {
     <div className='flex min-h-screen flex-col'>
       <style>{SCREEN_CSS}</style>
 
-      <div className='ap-toolbar sticky top-0 z-10 flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-borderColor bg-bgColor px-4 py-3'>
+      <div className='ap-toolbar lg:sticky lg:top-0 z-10 flex flex-wrap items-center gap-x-6 gap-y-3 max-md:gap-y-2 border-b border-borderColor bg-bgColor px-4 py-3'>
         <div className='flex items-center gap-3'>
           <BackLink to={id ? `/tech-cards/${id}` : ROUTES.techCards} />
-          <Text variant='uppercase' size='large'>
+          <Text variant='uppercase' size='large' className='max-sm:text-textBaseSize'>
             assembly order — print
           </Text>
         </div>
-        <div className='flex flex-wrap items-center gap-x-6 gap-y-2'>
-          <div className='flex items-center gap-2'>
+        <div className='flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2 max-md:w-full max-md:gap-x-2 max-md:[&>div]:flex-wrap max-md:[&>div]:justify-between max-md:[&>div:last-child]:justify-start sm:max-md:grid sm:max-md:grid-cols-2 sm:max-md:items-start sm:max-md:[&>div:first-child]:col-span-2 sm:max-md:[&>div:last-child]:col-span-2'>
+          <div className='flex items-center gap-2 max-md:w-full'>
             <Text variant='label' size='small'>
               diagram
             </Text>
-            <ChipRow>
+            <ChipRow className='max-sm:w-full sm:max-md:flex-1 max-md:[&>*]:flex-1 max-md:[&>*]:justify-center'>
               <Chip
                 nonForm
                 pressed={form === 'route'}
@@ -539,15 +553,15 @@ export function TechCardAssemblyPrint() {
               </Chip>
             </ChipRow>
           </div>
-          <div className='flex items-center gap-2'>
+          <div className='flex items-center gap-2 max-md:w-full'>
             <Text variant='label' size='small'>
               pictograms
             </Text>
             <ChipRow>
               <Chip
                 nonForm
-                pressed={shapes}
-                selected={shapes}
+                pressed={shapes && shapesAvailable !== false}
+                selected={shapes && shapesAvailable !== false}
                 disabled={shapesAvailable === false}
                 onClick={() => setChoice({ shapes: true })}
                 title='piece contours from the DXF next to each piece name, 28 × 16 mm, 0.5 mm line'
@@ -556,8 +570,8 @@ export function TechCardAssemblyPrint() {
               </Chip>
               <Chip
                 nonForm
-                pressed={!shapes}
-                selected={!shapes}
+                pressed={!shapes || shapesAvailable === false}
+                selected={!shapes || shapesAvailable === false}
                 onClick={() => setChoice({ shapes: false })}
                 title='names only'
               >
@@ -566,11 +580,11 @@ export function TechCardAssemblyPrint() {
             </ChipRow>
             {shapesAvailable === false && (
               <Text variant='label' size='small'>
-                no DXF on this card — printed without contours
+                no DXF — contours omitted
               </Text>
             )}
           </div>
-          <div className='flex items-center gap-2'>
+          <div className='flex items-center gap-2 max-md:w-full'>
             <Text variant='label' size='small'>
               view
             </Text>
@@ -579,7 +593,7 @@ export function TechCardAssemblyPrint() {
                 nonForm
                 pressed={view === 'fit'}
                 selected={view === 'fit'}
-                onClick={() => setView('fit')}
+                onClick={() => changeView('fit')}
               >
                 fit width
               </Chip>
@@ -587,17 +601,17 @@ export function TechCardAssemblyPrint() {
                 nonForm
                 pressed={view === 'one'}
                 selected={view === 'one'}
-                onClick={() => setView('one')}
+                onClick={() => changeView('one')}
               >
                 100 %
               </Chip>
             </ChipRow>
           </div>
-          <div className='flex items-center gap-2'>
+          <div className='flex items-center gap-2 max-md:w-full'>
             <Text variant='label' size='small'>
               pdf size
             </Text>
-            <ChipRow>
+            <ChipRow className='max-md:grid max-sm:w-full max-md:grid-cols-3 sm:max-md:grid-cols-6 sm:max-md:flex-1'>
               <Chip
                 nonForm
                 pressed={!target}
@@ -630,38 +644,40 @@ export function TechCardAssemblyPrint() {
                 );
               })}
             </ChipRow>
-            {(['w', 'h'] as const).map((side, i) => (
-              <div key={side} className='flex items-center gap-1'>
-                {i === 1 && <Text size='small'>×</Text>}
-                <Text variant='label' size='small'>
-                  {side}
-                </Text>
-                <Input
-                  type='number'
-                  min={0}
-                  step={1}
-                  inputMode='decimal'
-                  aria-label={side === 'w' ? 'pdf width, mm' : 'pdf height, mm'}
-                  title={`type the ${side === 'w' ? 'width' : 'height'} in mm — the other side follows the sheet's proportions, the whole sheet is scaled`}
-                  className='w-19 tabular-nums'
-                  disabled={!doc}
-                  value={sideValue(side)}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                    onSideChange(side, e.target.value)
-                  }
-                  onBlur={() => setSizeEdit(null)}
-                  onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
-                    if (e.key === 'Enter') e.currentTarget.blur();
-                  }}
-                />
-              </div>
-            ))}
-            <Text variant='label' size='small'>
-              mm
-            </Text>
+            <div className='flex max-w-full flex-wrap items-center gap-2'>
+              {(['w', 'h'] as const).map((side, i) => (
+                <div key={side} className='flex items-center gap-1'>
+                  {i === 1 && <Text size='small'>×</Text>}
+                  <Text variant='label' size='small'>
+                    {side}
+                  </Text>
+                  <Input
+                    type='number'
+                    min={0}
+                    step={1}
+                    inputMode='decimal'
+                    aria-label={side === 'w' ? 'pdf width, mm' : 'pdf height, mm'}
+                    title={`type the ${side === 'w' ? 'width' : 'height'} in mm — the other side follows the sheet's proportions, the whole sheet is scaled`}
+                    className='w-19 tabular-nums'
+                    disabled={!doc}
+                    value={sideValue(side)}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                      onSideChange(side, e.target.value)
+                    }
+                    onBlur={() => setSizeEdit(null)}
+                    onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                    }}
+                  />
+                </div>
+              ))}
+              <Text variant='label' size='small'>
+                mm
+              </Text>
+            </div>
           </div>
         </div>
-        <div className='ml-auto flex items-center gap-3'>
+        <div className='ml-auto flex min-w-0 flex-wrap items-center gap-3 max-md:w-full max-sm:[&>button]:w-full sm:max-md:justify-between sm:max-md:[&>:first-child]:flex-1'>
           {readout && (
             <Text variant='label' size='small'>
               {readout}
@@ -697,8 +713,12 @@ export function TechCardAssemblyPrint() {
         </div>
       ) : (
         <div
-          className='ap-stage-wrap relative p-6'
-          style={{ height: sheetHpx ? sheetHpx * k + 48 : undefined }}
+          ref={sheetRef}
+          className={`ap-stage-wrap relative min-w-0 p-6 ${view === 'fit' ? 'overflow-clip' : 'overflow-auto'}`}
+          style={{
+            height: sheetHpx ? sheetHpx * k + 48 : undefined,
+            scrollMarginTop: -Math.max(0, size?.tiles[0]?.ty ?? 0) * PX_PER_MM,
+          }}
         >
           {/* Плашка деградации дублируется на листе строкой в шапке (meta.warnings) — экран видел
               не тот, кто держит лист. */}

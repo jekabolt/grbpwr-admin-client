@@ -116,7 +116,10 @@ export function LifecycleStrip({
 
   return (
     <Toolbar>
-      <Stepper steps={steps} />
+      <Stepper
+        steps={steps}
+        className='max-sm:block max-sm:overflow-clip max-sm:text-balance max-sm:[&>span]:relative max-sm:[&>span]:me-5 max-sm:[&>span:last-child]:me-0 max-sm:[&>span]:my-0.5 max-sm:[&_[aria-hidden]]:absolute max-sm:[&_[aria-hidden]]:-left-3.5'
+      />
       <ToolbarSpacer />
       {changedBy && (
         <Text size='micro' variant='label' component='span' className='uppercase'>

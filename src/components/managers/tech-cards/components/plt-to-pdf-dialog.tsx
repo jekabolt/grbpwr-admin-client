@@ -5,6 +5,7 @@
 //
 // Self-contained: the parser and jsPDF load only when a file is picked, so the tech-card list
 // that hosts the button pays nothing for it.
+import { CardValue } from 'components/managers/tech-card/components/card-value';
 import { downloadPatternExport } from 'components/managers/tech-card/components/pattern-export/download';
 import type { PatternDrawing } from 'lib/pattern-export/drawing';
 import { fitsOneSheet, planPdf, type PdfPlan } from 'lib/pattern-export/dxf-pdf';
@@ -16,13 +17,20 @@ import { useScreenFileDrop } from 'lib/file-drop';
 
 type Mode = PdfFormatId;
 
+const PAPER_LABEL: Record<PdfFormatId, string> = {
+  'pdf-sheet': 'one sheet',
+  'pdf-a4': 'A4',
+  'pdf-a3': 'A3',
+  'pdf-letter': 'letter',
+};
+
 // SOURCE UNITS. A PLT never states the size of its plotter unit: 40/mm is the HP standard, but a
 // driver set to 1000/in draws 1.6 % smaller, and the PDF's own test square cannot catch that — it
 // checks the PRINTER, not the file. So the unit is the operator's answer, shown next to the size it
 // produces, and the same answer drives preview and download.
 const UNIT_PRESETS = [
-  { key: 'hp', label: '40 / mm (HP)', perMm: 40 },
-  { key: 'in1000', label: '1000 / in', perMm: 1000 / 25.4 },
+  { key: 'hp', label: '40/mm (HP)', perMm: 40 },
+  { key: 'in1000', label: '1000/in', perMm: 1000 / 25.4 },
   { key: 'tenth', label: '0.1 mm', perMm: 10 },
 ] as const;
 type UnitKey = (typeof UNIT_PRESETS)[number]['key'] | 'custom';
@@ -87,7 +95,16 @@ export function PltToPdfDialog({
       } catch (e) {
         if (live) {
           setRead(null);
-          setError(e instanceof Error ? e.message : String(e));
+          const code = e instanceof Error && 'code' in e ? e.code : undefined;
+          setError(
+            code === 'not-hpgl'
+              ? 'Unreadable file. Export as HP-GL/2 and retry.'
+              : code === 'hpgl-no-geometry'
+                ? 'Empty drawing. Check the exported pieces.'
+                : e instanceof Error
+                  ? e.message
+                  : String(e),
+          );
         }
       } finally {
         if (live) setBusy(false);
@@ -147,7 +164,7 @@ export function PltToPdfDialog({
       onOpenChange={close}
       onCancel={() => close(false)}
       onConfirm={download}
-      footerHint='1:1 — print at 100 % / actual size, then measure the test square'
+      footerHint={sheet ? '100% · check square' : undefined}
     >
       <div className='space-y-2'>
         <div className='flex flex-wrap items-center gap-2'>
@@ -167,15 +184,15 @@ export function PltToPdfDialog({
             disabled={busy}
             onClick={() => input.current?.click()}
           >
-            {file ? 'another file…' : 'choose .plt / .hpgl…'}
+            {file ? 'change file' : 'choose file'}
           </Button>
           {file && (
-            <Text size='micro' className='truncate' title={file.name}>
-              {file.name}
-            </Text>
+            <div className='min-w-0 flex-1 text-micro'>
+              <CardValue value={file.name} label='file' />
+            </div>
           )}
           {sheet && (
-            <ChipRow className='ml-auto'>
+            <ChipRow className='max-md:w-full max-md:[&>button]:flex-auto'>
               {PDF_FORMATS.map((f) => {
                 const off = f.id === 'pdf-sheet' && !oneFits;
                 return (
@@ -187,8 +204,7 @@ export function PltToPdfDialog({
                     title={off ? 'longer than a PDF page allows' : f.hint}
                     onClick={() => setMode(f.id)}
                   >
-                    {f.label.replace(/^PDF 1:1 · /, '')}
-                    {effectiveMode === f.id && plan ? ` · ${plan.pages.length} p.` : ''}
+                    {PAPER_LABEL[f.id]}
                   </Chip>
                 );
               })}
@@ -199,12 +215,13 @@ export function PltToPdfDialog({
         {file && (
           <div className='flex flex-wrap items-center gap-2'>
             <Text size='micro' variant='label'>
-              source units
+              units
             </Text>
-            <ChipRow>
+            <ChipRow className='max-md:w-full max-md:[&>button]:flex-auto'>
               {UNIT_PRESETS.map((u) => (
                 <Chip
                   key={u.key}
+                  className='normal-case'
                   selected={unitKey === u.key}
                   pressed={unitKey === u.key}
                   onClick={() => setUnitKey(u.key)}
@@ -239,55 +256,74 @@ export function PltToPdfDialog({
         )}
 
         {error && (
-          <Text size='micro' variant='error' component='p'>
+          <Text size='micro' variant='errorLabel' component='p'>
             {error}
           </Text>
         )}
 
-        {!sheet && !error && (
-          <Text size='micro' variant='inactive' component='p'>
-            HP-GL / HP-GL/2 plotter files (Gerber, Lectra, Optitex, Investronica…). Nothing is
-            uploaded — the file is read in this tab.
+        {file && !unitsValid && (
+          <Text size='micro' variant='errorLabel' component='p'>
+            Enter a positive number of units per mm.
+          </Text>
+        )}
+
+        {!file && !error && (
+          <Text size='micro' variant='label' component='p'>
+            PLT / HP-GL · processed locally.
           </Text>
         )}
 
         {sheet && (
           <>
             <Text size='micro' component='p'>
-              <b>
-                drawing {sheet.widthMm.toFixed(1)} × {sheet.heightMm.toFixed(1)} mm
+              <b className='whitespace-nowrap'>
+                {sheet.widthMm.toFixed(1)} × {sheet.heightMm.toFixed(1)} mm
               </b>{' '}
-              at {+sheet.unitsPerMm.toFixed(4)} plotter units / mm — check one known garment
-              dimension against this: the test square checks the printer, not the file&apos;s units.
+              <span className='whitespace-nowrap'>· {+sheet.unitsPerMm.toFixed(4)} units/mm</span>
               {(sheet.selfScaled.ip || sheet.selfScaled.sc) &&
-                ` The file scales itself (${[sheet.selfScaled.ip && 'IP', sheet.selfScaled.sc && 'SC'].filter(Boolean).join(' + ')}); that scaling is applied.`}
-              {sheet.rotationDeg ? ` Rotated ${sheet.rotationDeg}° (RO) as the file asks.` : ''}
+                ` · scaled (${[sheet.selfScaled.ip && 'IP', sheet.selfScaled.sc && 'SC'].filter(Boolean).join(' + ')})`}
+              {sheet.rotationDeg ? ` · rotated ${sheet.rotationDeg}°` : ''}
+            </Text>
+            <Text size='micro' variant='label' component='p'>
+              Check a known length to verify file units.
             </Text>
             {planned.problem && (
-              <Text size='micro' variant='error' component='p'>
+              <Text size='micro' variant='errorLabel' component='p'>
                 {planned.problem}
               </Text>
             )}
-            <Text size='micro' component='p'>
-              {plan?.grid
-                ? `${plan.pages.length - 1} of ${plan.grid.cols} × ${plan.grid.rows} ${plan.grid.paper} pages printed (blank ones skipped) + map page, 10 mm overlap`
-                : plan
-                  ? `one page ${Math.round(plan.pages[0].w)} × ${Math.round(plan.pages[0].h)} mm`
-                  : ''}
-              {' · '}
+            {plan && (
+              <Text size='micro' component='p' className='flex flex-wrap gap-x-2'>
+                {plan.grid ? (
+                  <>
+                    <span>
+                      {plan.pages.length - 1} {plan.grid.paper}{' '}
+                      {plan.pages.length === 2 ? 'tile' : 'tiles'} + map
+                    </span>
+                    <span>
+                      {plan.grid.cols} × {plan.grid.rows} grid
+                    </span>
+                    <span>10 mm overlap</span>
+                  </>
+                ) : (
+                  `1 sheet · ${Math.round(plan.pages[0].w)} × ${Math.round(plan.pages[0].h)} mm`
+                )}
+              </Text>
+            )}
+            <Text size='micro' component='p' className='flex flex-wrap gap-x-2'>
               {sheet.pens.map((p) => (
-                <span key={p.pen} className='mr-1.5 whitespace-nowrap'>
+                <span key={p.pen} className='whitespace-nowrap'>
                   <span
                     className='mr-0.5 inline-block h-0.5 w-3 align-middle'
                     style={{ background: rgb(p.rgb) }}
                   />
-                  pen {p.pen} ({p.runs}) → {penRole(p.pen).kind}
+                  pen {p.pen} · {penRole(p.pen).kind} ({p.runs})
                 </span>
               ))}
             </Text>
             {drawing && <PltPreview sheet={sheet} drawing={drawing} plan={plan} />}
             {sheet.warnings.length > 0 && (
-              <Text size='micro' variant='inactive' component='p'>
+              <Text size='micro' variant='label' component='p'>
                 {sheet.warnings.slice(0, 3).join(' · ')}
               </Text>
             )}

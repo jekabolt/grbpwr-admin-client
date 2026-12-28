@@ -37,7 +37,7 @@ export type UseLibraryItemsResult = {
   isLoading: boolean;
   isError: boolean;
   error: unknown;
-  refetch: () => Promise<unknown>;
+  retry: () => Promise<unknown>;
 };
 
 /** Infinite offset pages of `ListLibraryItems`, `limit` rows each (60 by default). */
@@ -127,6 +127,6 @@ export function useLibraryItems(
     isLoading: query.isLoading,
     isError: query.isError,
     error: query.error,
-    refetch,
+    retry: query.isFetchNextPageError ? fetchNextPage : refetch,
   };
 }

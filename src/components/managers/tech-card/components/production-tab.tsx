@@ -89,14 +89,11 @@ export function ProductionTab({
 
   return (
     <SectionStack>
-      <Section
-        title='drop date'
-        question='— when the style must be in stock, and whether the runs make that date'
-      >
-        <div className='flex flex-wrap items-end gap-4'>
+      <Section title='drop date'>
+        <div className='flex flex-wrap items-end gap-stack'>
           <label className='flex flex-col gap-1'>
             <Text size='micro' variant='label' tracking='label' className='uppercase'>
-              target drop date
+              target date
             </Text>
             <Controller
               control={form.control}
@@ -116,9 +113,9 @@ export function ProductionTab({
           </label>
           {/* Rows, not a second StatGrid: a StatGrid is its own surface and must not be nested in a
               block (DESIGN.md), and three dates comparing to each other read as a ledger anyway. */}
-          <div className='min-w-70 flex-1'>
+          <div className='min-w-0 flex-[1_1_18rem] [&_[data-row]]:flex-wrap [&_[data-row]]:gap-y-1 [&_[data-row]>span]:max-w-full'>
             <Row
-              label='drop'
+              label='timing'
               // A past drop date on a shipped style is history, not an alarm — «просрочен» forever
               // on every old card would train people to ignore the one place it matters (open
               // batches).
@@ -127,7 +124,7 @@ export function ProductionTab({
                 !dropDate || dropIn == null ? (
                   <EmptyCell />
                 ) : dropIn > 0 ? (
-                  `passed ${dropIn} d ago${dropPassedWithOpenRuns ? ' · runs are still open' : ''}`
+                  `${dropIn} d ago${dropPassedWithOpenRuns ? ' · open runs' : ''}`
                 ) : dropIn === 0 ? (
                   'today'
                 ) : (
@@ -141,23 +138,23 @@ export function ProductionTab({
                 lastPromise
                   ? `${runDate(lastPromise.promisedAt)} · PR-${lastPromise.id}`
                   : openRunCount > 0
-                    ? 'open runs without a promised date'
+                    ? 'date missing'
                     : 'no open runs'
               }
             />
             <Row
-              label='slack to the drop'
+              label='time buffer'
               tone={slack != null && (slack < 0 || promiseMissed) ? 'error' : undefined}
               value={
                 slack == null ? (
-                  <span className='text-labelColor'>a drop date and an open run are needed</span>
+                  <EmptyCell />
                 ) : promiseMissed ? (
                   // The arithmetic is still shown — it is just not a reassurance any more.
-                  `${slack > 0 ? '+' : ''}${slack} d · the promise is already overdue`
+                  `${slack > 0 ? '+' : ''}${slack} d · overdue`
                 ) : slack < 0 ? (
-                  `${slack} d · the run is promised later than the drop`
+                  `${slack} d · after drop`
                 ) : (
-                  <span className='text-success'>{`+${slack} d · the runs fit the date`}</span>
+                  <span className='text-success'>{`+${slack} d · on time`}</span>
                 )
               }
             />
@@ -165,13 +162,7 @@ export function ProductionTab({
         </div>
         {frozen ? (
           <Text variant='label' size='micro'>
-            the card is released and frozen — the drop date can only be changed after it goes back
-            to draft
-          </Text>
-        ) : null}
-        {!dropDate ? (
-          <Text variant='label' size='micro'>
-            no drop date is set — the runs have nothing to check themselves against
+            Return to draft to change the drop date.
           </Text>
         ) : null}
       </Section>
@@ -181,14 +172,14 @@ export function ProductionTab({
           below, «опаздывает» is a red badge on the row of the batch that is actually late — a zero
           counter earns no cell. Money only for a costing role, and only when plan and fact are
           comparable (see the note on summarise). */}
-      <StatGrid>
+      <StatGrid min={140}>
         <Stat
           label='plan, pcs'
           value={summary.plannedQty > 0 ? String(summary.plannedQty) : <EmptyCell />}
           sub={summary.cancelled > 0 ? `without ${summary.cancelled} cancelled` : undefined}
         />
         <Stat
-          label='received good'
+          label='accepted, pcs'
           value={summary.anyReceived ? String(summary.receivedQty) : <EmptyCell />}
           sub={
             summary.anyReceived && summary.plannedQty > 0
@@ -198,7 +189,7 @@ export function ProductionTab({
         />
         {canReadCosting ? (
           <Stat
-            label='unit plan → actual'
+            label='unit cost'
             value={
               summary.planUnit != null ? (
                 `${summary.planUnit.toFixed(2)}${
@@ -210,10 +201,10 @@ export function ProductionTab({
             }
             sub={
               summary.planUnit != null && summary.factUnit != null
-                ? `Δ ${(summary.factUnit - summary.planUnit).toFixed(2)} ${summary.baseCurrency}`
+                ? `plan → actual · Δ ${(summary.factUnit - summary.planUnit).toFixed(2)} ${summary.baseCurrency}`
                 : summary.comparableRuns > 0
-                  ? summary.baseCurrency
-                  : 'no comparable runs'
+                  ? `plan · ${summary.baseCurrency}`
+                  : 'no comparison'
             }
             // Over the frozen plan is money lost; under it is money saved.
             tone={
@@ -226,11 +217,11 @@ export function ProductionTab({
           />
         ) : null}
         <Stat
-          label='defects plan / actual'
+          label='defects, %'
           value={`${defectPlan ? Number(defectPlan).toFixed(1) : '—'} / ${
             summary.defectPct != null ? summary.defectPct.toFixed(1) : '—'
           }`}
-          sub='%'
+          sub='plan / actual'
           tone={
             defectPlan && summary.defectPct != null && summary.defectPct > Number(defectPlan)
               ? 'down'
@@ -240,8 +231,7 @@ export function ProductionTab({
       </StatGrid>
 
       <Section
-        title={`runs of the style (${runs.length})`}
-        question='— what they promise for this date'
+        title={`production runs (${runs.length})`}
         action={
           // The existing deep link into the runs manager, which seeds the tech card and opens the
           // create modal. Withheld without production:write — that modal refuses to open for such
@@ -253,9 +243,7 @@ export function ProductionTab({
               size='xs'
               className='text-labelColor hover:text-textColor'
             >
-              <Link to={`${ROUTES.productionRuns}?techCardId=${techCardId}&new=1`}>
-                create a run
-              </Link>
+              <Link to={`${ROUTES.productionRuns}?techCardId=${techCardId}&new=1`}>+ run</Link>
             </Button>
           ) : undefined
         }
@@ -266,12 +254,10 @@ export function ProductionTab({
         {isLoading ? (
           <Text size='small'>loading…</Text>
         ) : isError ? (
-          <Text size='small'>Failed to load production runs — refresh to retry.</Text>
+          <Text size='small'>Could not load runs. Refresh to retry.</Text>
         ) : runs.length === 0 ? (
           <Text variant='inactive' size='small'>
-            {canPlanRuns
-              ? 'no runs yet — “create a run” opens the planning of the first one'
-              : 'no runs yet'}
+            no runs yet
           </Text>
         ) : (
           <RunTable runs={runs} canReadCosting={canReadCosting} />

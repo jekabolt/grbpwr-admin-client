@@ -13,11 +13,12 @@ import { Button, Chip, Close, FoldCaret, Pill, Select, Text } from 'ui';
 
 import type { AssemblyBlock } from './assembly-blocks';
 import type { CreatePrefill } from './assembly-create-dialog';
-import type {
-  AssemblyResult,
-  AssemblyStep,
-  AssemblyUnit,
-  OperationInput,
+import {
+  canInsertIntoUnit,
+  type AssemblyResult,
+  type AssemblyStep,
+  type AssemblyUnit,
+  type OperationInput,
 } from './assembly-frontier';
 import {
   processedPieceOf,
@@ -517,9 +518,8 @@ export function WireLayer({
  *
  * ЧТО СЧИТАЕТСЯ. Позиция — сразу после последнего шага ЭТОГО узла: ровно то, что означает
  * ХВОСТОВАЯ ТОЧКА ВСТАВКИ мини-рельса (`assembly-unit-editor.tsx`), и правило у них одно, а не
- * два похожих. Функция живёт здесь, потому что чип рисуют ОБА вида через `UnitBoxView`; рельсу её
- * предстоит взять отсюда же — второй экземпляр этой арифметики означал бы, что чип и рельс
- * однажды разойдутся в поведении, а разойдутся они молча.
+ * два похожих. Функция живёт здесь, потому что чип рисуют ОБА вида через `UnitBoxView`; доступность вставки
+ * здесь и в мини-рельсе проверяет `canInsertIntoUnit`.
  *
  * `null` — ПОСЛЕ ПОСЛЕДНЕГО ШАГА УЗЛА ВСТАВИТЬ НЕЛЬЗЯ, и тогда чипа нет вовсе: кнопка-в-никуда
  * хуже отсутствующей. Случай достижим на битой карточке (узел, съеденный раньше собственного
@@ -529,16 +529,13 @@ export function WireLayer({
  * «ВСТАВИТЬ НЕКУДА» ЭТО НЕ ОДНО И ТО ЖЕ, и путать их нельзя: у чипа адрес РОВНО ОДИН — хвост
  * узла, — а мини-рельс того же узла предлагает ещё и СЕРЕДИННЫЕ точки и на такой карточке
  * остаётся рабочим. Замерено на фикстуре `twoprod`: у SHELL чипа нет, и это правильно, но
- * «+ insert here» между его шагами 10 и 30 стоит и вставляет.
+ * «+ step» между его шагами 10 и 30 стоит и вставляет.
  */
 export function unitAddPrefill(b: AssemblyBlock, res: AssemblyResult): CreatePrefill | null {
   const last = b.steps[b.steps.length - 1];
   if (last === undefined) return null;
   const at = last + 1;
-  // За концом массива фронтир не посчитан — там годится конечный: позиция «после последнего шага
-  // карточки» законна, и молчать о ней значило бы терять вставку у узла, которого никто не съел.
-  const frontier = res.frontierBefore[at] ?? res.frontier;
-  if (!frontier.includes(b.key)) return null;
+  if (!canInsertIntoUnit(res, b.key, at)) return null;
   // `intoUnit` — ОБЕЩАНИЕ ЖЕСТА, а не дубль состава: принадлежность шага узлу выводится из входов,
   // и сними человек ключ узла в диалоге — шаг уедет в чужой блок. Диалог обязан сказать это
   // словами до подтверждения, и сказать он может только про то, что ему обещали.

@@ -60,11 +60,10 @@ export function MixWarn({ band }: { band: GetDesignBandResponse }): JSX.Element 
     <CalloutBox tone='note' className='bg-bgColor'>
       <div className='flex flex-wrap items-baseline gap-2'>
         <Text size='micro' component='span'>
-          <b>provenance mixed</b>
+          <b>mixed uploads</b>
         </Text>
         <Text size='micro' variant='label' component='span' className='min-w-0'>
-          these plates come from different uploads — nothing on this card can vouch they draw one
-          garment; coherence is on you.
+          Check that all images show the same garment.
         </Text>
       </div>
       <Text size='nano' variant='label' component='span' className='mt-1 block'>

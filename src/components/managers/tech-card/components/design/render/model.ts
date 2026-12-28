@@ -802,10 +802,7 @@ export function archivedColorwayGate(
   const named = colorwayLabel.trim() || 'this colourway';
   return {
     ok: false,
-    reason:
-      `${named} is archived — no new ${work} is made under a colourway that is no longer worked ` +
-      `on. Everything already made under ${named} stays here to read, mark and split; pick a live ` +
-      'colourway to make more',
+    reason: `${named} is archived. Pick an active colourway for new ${work}.`,
     next: 'colourway',
   };
 }
@@ -857,7 +854,7 @@ export function renderGate(
   if (missing.length) {
     return {
       ok: false,
-      reason: `a fabric render is coloured over the flats on the bench — front and back must hold a drawing; missing: ${missing.join(', ')}`,
+      reason: `Add missing flats: ${missing.join(', ')}.`,
     };
   }
   return { ok: true };
@@ -886,10 +883,7 @@ export function fabricRenderGate(band: GetDesignBandResponse): Gate {
   if (band.hasFabricRender === false) {
     return {
       ok: false,
-      reason:
-        '3D turns a fabric render, and this card owns none that is visible — draw the flats, ' +
-        'render them, then come back. The refusal is the server’s: a run of kind 3D is rejected ' +
-        'without one',
+      reason: 'Create a fabric render before building in 3D.',
       // ДВЕ ДВЕРИ, ПОТОМУ ЧТО ПУТЬ ДЛИННЫЙ: у карточки нет НИ ОДНОГО рендера, значит начинать
       // может понадобиться с чертежа. Это единственный отказ 3D, у которого следующих шагов два.
       next: 'flat',
@@ -989,9 +983,7 @@ export function threedGate(
       /* ⚠ БЕЗЫМЯННЫЙ ВЕРСТАК ТЕПЕРЬ ТОЖЕ НАЗЫВАЕТСЯ (G2-1): «the render slots are empty» без имени
          на карточке с несколькими осями не говорило, О КАКОМ верстаке речь, а `sample` — это его
          настоящее имя на экране, то же самое, что стоит пунктом в селекте `for:` ряда GENERATE. */
-      reason:
-        `the render slots of ${benchName(named)} are empty — 3D is built from this bench alone and ` +
-        `needs at least FRONT. Fill it on FABRIC RENDER, with ${benchName(named)} picked`,
+      reason: `Add a front view for ${benchName(named)} in Fabric render.`,
       // НЕЧЕГО СТАВИТЬ — СНАЧАЛА СДЕЛАТЬ. Это `no_fabric_render` сервера, слово в слово по
       // предмету: на верстаке пусто.
       next: 'render',
@@ -1029,10 +1021,7 @@ export function threedGate(
            (E-16), всякий вызов приходит с нулём» пережила свою причину: орган вернулся в ряд
            представлений, `colorwayId` у этого вызова теперь бывает любым, и «the render bench»
            без имени на карточке с несколькими цветами не называет, О КАКОМ из верстаков речь. */
-        `the render bench of ${benchName(named)} holds renders, but not on FRONT — ` +
-        'and FRONT is the one side 3D cannot do without: the provider is handed it as the primary ' +
-        'view and rejects a build that has none. Put a render into the FRONT slot on FABRIC RENDER. ' +
-        'Nothing is reserved and nothing is charged until it is there',
+        `Add a FRONT render for ${benchName(named)}. No charge until then.`,
       next: 'front-slot',
     };
   }
@@ -1049,12 +1038,7 @@ export function threedGate(
   if (revs.length > 1) {
     return {
       ok: false,
-      reason:
-        `every side of one build must come from ONE render revision — this bench mixes ${revs
-          .map((r) => `r${r}`)
-          .join(' and ')}. They are different colourings of the same garment, and a model fused ` +
-        'out of them looks right until somebody notices the back is the wrong green. Re-fill the ' +
-        'odd sides from one revision on FABRIC RENDER',
+      reason: `Mixed revisions (${revs.map((r) => `r${r}`).join(', ')}). Choose all sides from one revision in Fabric render.`,
       // НЕ «СГЕНЕРИРОВАТЬ ЗАНОВО»: рендеры у этого колорвея ЕСТЬ, и нужный жест — переложить
       // сторону, а не купить ещё один прогон. Дверь, зовущая генерировать, продавала бы решение
       // проблемы, которая решается бесплатно.
@@ -1355,7 +1339,10 @@ export function splitStatedWords(words?: string | null): { cloth: ClothDraft; wo
   ): RegExpMatchArray | null => {
     const m = rest.match(re);
     if (!m || !accept(m)) return null;
-    rest = rest.slice(m[0].length).replace(/^\s*,\s*/, '').trim();
+    rest = rest
+      .slice(m[0].length)
+      .replace(/^\s*,\s*/, '')
+      .trim();
     return m;
   };
 
@@ -1481,8 +1468,7 @@ export type FabricStatement = {
 export function fabricStatement(recipe?: common_DesignColourRecipe | null): FabricStatement {
   return {
     photo: (recipe?.fabricMediaId ?? 0) > 0,
-    colour:
-      !!(recipe?.code ?? '').trim() || hexIsPaintable(recipe?.hex),
+    colour: !!(recipe?.code ?? '').trim() || hexIsPaintable(recipe?.hex),
     words: !!(recipe?.words ?? '').trim(),
   };
 }
@@ -1628,11 +1614,14 @@ export function colourSubtitle(
         `a named colour (${[code, hexIsPaintable(hex) ? hex : ''].filter(Boolean).join(' · ')})`,
       );
     } else {
-      parts.push(`a picked colour (${[code, hexIsPaintable(hex) ? hex : ''].filter(Boolean).join(' · ')})`);
+      parts.push(
+        `a picked colour (${[code, hexIsPaintable(hex) ? hex : ''].filter(Boolean).join(' · ')})`,
+      );
     }
   }
   if (stated.words) parts.push('a description in words');
-  if (!parts.length) return 'nothing stated yet — a photo, a colour or a description, or any mix of them';
+  if (!parts.length)
+    return 'nothing stated yet — a photo, a colour or a description, or any mix of them';
   return parts.join(' + ');
 }
 
@@ -1806,7 +1795,9 @@ export function stripProvenance(
  */
 export function pictureThumb(picture?: common_DesignPicture | null): string {
   const media = picture?.media?.media;
-  return media?.thumbnail?.mediaUrl || media?.compressed?.mediaUrl || media?.fullSize?.mediaUrl || '';
+  return (
+    media?.thumbnail?.mediaUrl || media?.compressed?.mediaUrl || media?.fullSize?.mediaUrl || ''
+  );
 }
 
 export function mediaThumb(media?: common_MediaFull | null): string {

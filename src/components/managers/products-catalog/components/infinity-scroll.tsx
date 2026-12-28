@@ -19,7 +19,10 @@ interface Props {
   initialLoading?: boolean;
   /** The first page failed. Shown instead of the empty state — a 500 is not an empty catalogue. */
   error?: string;
-  onCountChange?: (count: number, hasMore: boolean) => void;
+  renderHeader: (
+    count: { loaded: number; hasMore: boolean },
+    select?: () => void,
+  ) => React.ReactNode;
 }
 
 export function InfinityScroll({
@@ -27,7 +30,7 @@ export function InfinityScroll({
   firstItems,
   initialLoading = false,
   error,
-  onCountChange,
+  renderHeader,
 }: Props) {
   const [searchParams] = useSearchParams();
   const [items, setItems] = useState<common_Colorway[]>(firstItems);
@@ -112,69 +115,73 @@ export function InfinityScroll({
     setItems(items.filter((item) => item.id !== id));
   }
 
-  useEffect(() => {
-    onCountChange?.(items.length, hasMore);
-  }, [items.length, hasMore, onCountChange]);
-
   const showEmpty = !initialLoading && !isLoading && items.length === 0 && !error;
 
   return (
-    <div>
-      {error ? (
-        <div className='flex flex-col items-center justify-center gap-2 py-20'>
-          <Text variant='uppercase' className='text-error'>
-            couldn’t load products
-          </Text>
-          <Text variant='inactive' size='small'>
-            {error}
-          </Text>
-        </div>
-      ) : showEmpty ? (
-        <div className='flex flex-col items-center justify-center gap-2 py-20'>
-          <Text variant='uppercase'>no products found</Text>
-          <Text variant='inactive' size='small'>
-            try adjusting or clearing the filters
-          </Text>
-        </div>
-      ) : (
-        <div className='flex flex-col gap-4'>
-          {canEdit && (
-            <SelectionToolbar
+    <>
+      {renderHeader(
+        { loaded: items.length, hasMore },
+        canEdit && !error && !selection.selectionMode && items.length
+          ? selection.enterSelection
+          : undefined,
+      )}
+      <div>
+        {error ? (
+          <div className='flex flex-col items-center justify-center gap-2 py-20'>
+            <Text variant='uppercase' className='text-error'>
+              couldn’t load products
+            </Text>
+            <Text variant='inactive' size='small'>
+              {error}
+            </Text>
+          </div>
+        ) : showEmpty ? (
+          <div className='flex flex-col items-center justify-center gap-2 py-20'>
+            <Text variant='uppercase'>no products found</Text>
+            <Text variant='inactive' size='small'>
+              try adjusting or clearing the filters
+            </Text>
+          </div>
+        ) : (
+          <div className='flex flex-col gap-4'>
+            {canEdit && selection.selectionMode && (
+              <SelectionToolbar
+                onExit={selection.exitSelection}
+                selectedCount={selection.selectedCount}
+                totalOnPage={selection.totalOnPage}
+                allOnPageSelected={selection.allOnPageSelected}
+                onSelectAll={selection.selectAllOnPage}
+              />
+            )}
+            <ProductGrid
+              products={items}
+              refresh={refreshAfterDeletetion}
               selectionMode={selection.selectionMode}
-              onEnter={selection.enterSelection}
-              onExit={selection.exitSelection}
-              selectedCount={selection.selectedCount}
-              totalOnPage={selection.totalOnPage}
-              allOnPageSelected={selection.allOnPageSelected}
-              onSelectAll={selection.selectAllOnPage}
+              isSelected={selection.isSelected}
+              onToggleSelect={selection.toggle}
             />
-          )}
-          <ProductGrid
-            products={items}
-            refresh={refreshAfterDeletetion}
-            selectionMode={selection.selectionMode}
-            isSelected={selection.isSelected}
-            onToggleSelect={selection.toggle}
+          </div>
+        )}
+        {canEdit && (
+          <BatchActionBar
+            selectedCount={selection.selectedCount}
+            hideableCount={selection.hideableCount}
+            unhideableCount={selection.unhideableCount}
+            busy={selection.busy}
+            onHide={selection.hideSelected}
+            onUnhide={selection.unhideSelected}
+            onClear={selection.clearSelection}
           />
-        </div>
-      )}
-      {canEdit && (
-        <BatchActionBar
-          selectedCount={selection.selectedCount}
-          hideableCount={selection.hideableCount}
-          unhideableCount={selection.unhideableCount}
-          busy={selection.busy}
-          onHide={selection.hideSelected}
-          onUnhide={selection.unhideSelected}
-          onClear={selection.clearSelection}
-        />
-      )}
-      {hasMore && items.length > 0 && (
-        <div ref={ref} className='flex justify-center py-4'>
-          {isLoading && <Loader />}
-        </div>
-      )}
-      {initialLoading && items.length === 0 && <Tiles min={160} loading />}
-    </div>
+        )}
+        {hasMore && items.length > 0 && (
+          <div ref={ref} className='flex justify-center py-4'>
+            {isLoading && <Loader />}
+          </div>
+        )}
+        {initialLoading && items.length === 0 && (
+          <Tiles min={160} className='max-[22rem]:grid-cols-2!' loading />
+        )}
+      </div>
+    </>
   );
 }

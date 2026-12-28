@@ -5,6 +5,7 @@
 // зачем?», «при выбранном стиче показывает только исо но без пиктограмки».
 //
 //   node scripts/callout-row-probe.mjs [--mutate=open|stitch]
+import { readProbeStyles } from './probe-styles.mjs';
 import { build } from './probe-esbuild.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -19,7 +20,7 @@ const REPO = resolve(HERE, '..');
 const MUTATE = (process.argv.find((a) => a.startsWith('--mutate=')) ?? '').split('=')[1] ?? '';
 const MUTATIONS = {
   // Ряд оформления снова раскрыт с рождения.
-  open: { file: /annotation\/style-row\.tsx$/, from: 'useState(false)', to: 'useState(true)' },
+  open: { file: /annotation\/style-row\.tsx$/, from: '<GenericPopover', to: '<GenericPopover open' },
   // Подпись стежка снова берётся из пункта списка: номер не из списка — голые цифры.
   stitch: {
     file: /callout-purpose-fields\.tsx$/,
@@ -75,11 +76,9 @@ function resolvePlaywright() {
 const pwPath = resolvePlaywright();
 if (!pwPath) { console.log('playwright не найден — проба пропущена'); process.exit(0); }
 const pw = await import(pwPath);
-const chromium = pw.chromium ?? pw.default?.chromium;
-const cssDir = resolve(REPO, 'dist/assets');
-const CSS = existsSync(cssDir)
-  ? execFileSync('find', [cssDir, '-maxdepth', '1', '-name', 'index-*.css'], { encoding: 'utf8' }).split('\n').filter(Boolean).map((f) => readFileSync(f, 'utf8')).join('\n')
-  : '';
+const engine = process.argv.includes('--webkit') ? 'webkit' : 'chromium';
+const CSS = readProbeStyles({ inlineFonts: true });
+if (!CSS) throw new Error('Build the client before measuring callout controls');
 
 let pass = 0;
 let fail = 0;
@@ -89,7 +88,7 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? '  ok  ' : '  FAIL'} ${name}${detail ? ` — ${detail}` : ''}`);
 };
 
-const browser = await chromium.launch();
+const browser = await (pw[engine] ?? pw.default[engine]).launch();
 const page = await (await browser.newContext({ viewport: { width: 560, height: 1600 } })).newPage();
 page.on('pageerror', (e) => check('page error', false, e.message));
 await page.route('http://probe.local/**', (rt) => rt.fulfill({ status: 200, contentType: 'text/html', body: '<div id="root"></div>' }));
@@ -105,50 +104,72 @@ const del = await page.$$eval('button', (bs) => bs.filter((b) => b.textContent.t
 check('R24 в строке нет кнопки delete', del === 0, `${del}`);
 check('R24 ✕ по наведению на месте', (await page.$$(`${B('zone')} [aria-label^="delete callout"]`)).length > 0);
 
-// R25–R27: свёрнутый ряд — свотч текущего цвета и дверь; больше ничего.
-const closed = await page.$eval(`${B('zone')} [data-style-door]`, (d) => ({
-  n: d.parentElement.children.length,
-  exp: d.getAttribute('aria-expanded'),
-  text: d.parentElement.innerText.replace(/\s+/g, ' ').trim(),
-}));
-check('R25 свёрнут по умолчанию: свотч + дверь', closed.n === 2 && closed.exp === 'false', JSON.stringify(closed));
-check('R26 dashed/hatching скрыты', !/dashed|hatching/i.test(closed.text), closed.text);
-check('R27 наконечники скрыты', (await page.$$(`${B('line')} [data-caps]`)).length === 0);
-await page.click(`${B('line')} [data-style-door]`);
-const open = await page.$eval(`${B('line')} [data-style-door]`, (d) => ({
-  caps: d.parentElement.querySelectorAll('[data-caps]').length,
-  colors: d.parentElement.querySelectorAll('[data-color]').length,
-  dashed: /dashed/i.test(d.parentElement.innerText),
-  h: Math.round(d.parentElement.getBoundingClientRect().height),
-  doorH: Math.round(d.getBoundingClientRect().height),
-}));
-check('дверь раскрывает цвета, наконечники и пунктир', open.colors === 6 && open.caps > 1 && open.dashed, JSON.stringify(open));
-check('раскрытый ряд — одна строка', open.h <= open.doorH + 2, JSON.stringify(open));
-// R42 (T34, владелец: «тут вообще 3 разных размера блоков так не должно быть»): текущий цвет,
-// «···» и остальные цвета — ОДНА квадратная клетка (ширина, высота, рамка) с ОДНИМ свотчем;
-// текстовые чипы (наконечники, dashed, hatching) — той же высоты.
-const cells = await page.$eval(`${B('line')} [data-style-door]`, (d) => {
-  const row = d.parentElement;
-  const box = (el) => {
-    const r = el.getBoundingClientRect();
-    const cs = getComputedStyle(el);
-    return { w: +r.width.toFixed(2), h: +r.height.toFixed(2), bw: cs.borderTopWidth };
-  };
-  const sq = [...row.querySelectorAll('[data-color], [data-style-door]')].map(box);
-  const sw = [...row.querySelectorAll('[data-color] > span')].map((s) => box(s));
-  const text = [...row.children].filter((c) => c.matches('button, span[class*="border"]') && !c.matches('[data-color], [data-style-door]') && c.getBoundingClientRect().width > 2).map(box);
-  return { sq, sw, text };
-});
-const same = (xs, f) => xs.length > 0 && xs.every((x) => f(x) === f(xs[0]));
-check('R42 цвет, ··· и все цвета — одна клетка (w, h, рамка)', cells.sq.length === 7 && same(cells.sq, (x) => `${x.w}x${x.h}/${x.bw}`) && cells.sq[0].w === cells.sq[0].h, JSON.stringify(cells.sq));
-check('R42 свотч один размер во всех клетках', cells.sw.length === 6 && same(cells.sw, (x) => `${x.w}x${x.h}`), JSON.stringify(cells.sw));
-check('R42 текстовые чипы той же высоты', cells.text.length > 0 && cells.text.every((t) => t.h === cells.sq[0].h), JSON.stringify(cells.text));
+// A single trigger, even in a narrow editor. The panel is portalled to the viewport.
 const SHOTS = (process.argv.find((a) => a.startsWith('--shots=')) ?? '').split('=')[1] ?? '';
-if (SHOTS) {
-  const row = await page.$(`${B('line')} [data-style-door]`);
-  const clip = await row.evaluate((d) => { const r = d.parentElement.getBoundingClientRect(); return { x: r.x - 8, y: r.y - 8, width: r.width + 16, height: r.height + 16 }; });
-  await page.screenshot({ path: `${SHOTS}`, clip });
+async function checkStyle(host, width, coarse) {
+  const name = engine + ' ' + width;
+  const rail = host.locator(B('line'));
+  const trigger = rail.locator('[data-style-door]');
+  const panel = host.getByRole('dialog', { name: 'callout style' });
+  const control = (label) => panel.getByRole('button', { name: label, exact: true });
+  const hit = async (target) => coarse ? target.tap() : target.click();
+  const close = async () => {
+    await host.keyboard.press('Escape');
+    await panel.waitFor({ state: 'hidden' });
+  };
+  await host.locator('[data-bench]').evaluateAll((els) => els.forEach((el) => { el.style.maxWidth = '100%'; }));
+  check(name + ' R25–27 closed by default', await trigger.getAttribute('aria-expanded') === 'false'
+    && await panel.count() === 0 && await rail.locator('[data-color],[data-caps]').count() === 0);
+  const height = await rail.evaluate(el => el.offsetHeight);
+  await hit(trigger);
+  await panel.waitFor({timeout: 3000});
+  await host.evaluate(() => document.fonts.ready);
+  check(name + ' no editor reflow', height === await rail.evaluate(el => el.offsetHeight));
+  const metrics = await panel.evaluate((el) => {
+    const sizes = (selector) => [...el.querySelectorAll(selector)].map((c) => {
+      const r = c.getBoundingClientRect();
+      return [r.width, r.height, r.top];
+    });
+    const body = el.querySelector('[data-popover-scroll]');
+    const box = el.getBoundingClientRect();
+    return { colors: sizes('[data-color]'), ends: sizes('[data-caps]'), borderless: [...el.querySelectorAll('[data-color]')].every(c => getComputedStyle(c).borderTopWidth === '0px'),
+      overflowX: body.scrollWidth - body.clientWidth, left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+  });
+  const aligned = (sizes) => sizes.length > 0 && sizes.every(([w,h,y]) =>
+    w >= (coarse && width >= 768 ? 44 : 32) && h >= (coarse && width >= 768 ? 44 : 32) &&
+    Math.abs(w - sizes[0][0]) < 1 && h === sizes[0][1] && y === sizes[0][2]);
+  check(name + ' R42 aligned colour and line end choices',
+    metrics.colors.length === 6 && metrics.ends.length === 4 && aligned(metrics.colors) && aligned(metrics.ends) &&
+    metrics.borderless && metrics.colors.every(([w,h]) => w === h),
+    JSON.stringify(metrics));
+  check(name + ' no horizontal clipping', !metrics.overflowX && metrics.left >= 0 && metrics.right <= width
+    && metrics.top >= 0 && metrics.bottom <= host.viewportSize().height);
+  if (SHOTS) await panel.screenshot({path: coarse ? SHOTS.replace('.png', '-' + width + '.png') : SHOTS});
+  await hit(control('white'));
+  check(name + ' white checkmark', await control('white').locator('svg').count() === 1);
+  await hit(control('red'));
+  await hit(control('bracket'));
+  await hit(control('dashed'));
+  for (const pick of ['red','bracket','dashed']) check(name + ' selected ' + pick, await control(pick).getAttribute('aria-pressed') === 'true');
+  await close();
+  await host.waitForFunction(el => el === document.activeElement, await trigger.elementHandle(), {timeout: 2000});
+  check(name + ' returns to trigger with new colour', (await trigger.getAttribute('title')).includes('red') &&
+    await trigger.evaluate(el => el === document.activeElement));
+  await trigger.press('Enter');
+  await control('solid').press('Space');
+  check(name + ' keyboard solid stroke, retained ends and colour',
+    await control('solid').getAttribute('aria-pressed') === 'true' &&
+    await control('bracket').getAttribute('aria-pressed') === 'true' &&
+    await control('red').getAttribute('aria-pressed') === 'true');
+  await close();
+  await hit(host.locator(B('zone')).locator('[data-style-door]'));
+  const hatch = panel.getByRole('switch', {name:'hatching'});
+  await hit(hatch);
+  check(name + ' zone has hatch and no line ends', await hatch.getAttribute('aria-checked') === 'true' &&
+    await panel.locator('[data-caps]').count() === 0);
+  await close();
 }
+await checkStyle(page, 560, false);
 check('объяснений в ряду нет', !/one style only/i.test(await page.evaluate(() => document.body.innerText)));
 
 // R28, R29.
@@ -169,6 +190,18 @@ check(
 );
 const seamSet = await page.$eval(`${B('stitch')} [data-callout-purpose="stitch"]`, (el) => [...el.querySelectorAll('button')].map((b) => b.innerText.trim()));
 check('R28 выбранный шов — «seam · …»', seamSet.some((t) => /^seam · \S/.test(t)), JSON.stringify(seamSet));
+
+for (const width of [320, 1032]) {
+  const touch = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: true, isMobile: true });
+  await touch.route('**/*', (rt) => rt.request().isNavigationRequest()
+    ? rt.fulfill({ contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div>' })
+    : rt.abort());
+  await touch.goto('http://probe.local/');
+  await touch.addStyleTag({ content: CSS });
+  await touch.addScriptTag({ content: readFileSync(outfile, 'utf8') });
+  await checkStyle(touch, width, true);
+  await touch.close();
+}
 
 await browser.close();
 console.log(`${pass} из ${pass + fail} проверок прошло`);

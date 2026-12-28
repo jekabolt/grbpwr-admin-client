@@ -8,7 +8,7 @@ import {
   DataTable,
   EmptyCell,
   Pill,
-  SectionHeader,
+  Section,
   Text,
   InputField,
   SelectField,
@@ -112,7 +112,7 @@ function IssueEditor({
 
   return (
     <div className='flex flex-col gap-2'>
-      <div className='grid grid-cols-2 gap-2 lg:grid-cols-5'>
+      <div className='grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5'>
         <SelectField
           name={`issues.${index}.severity`}
           label='severity'
@@ -124,7 +124,7 @@ function IssueEditor({
           items={techCardIssueStatusOptions}
         />
         <InputField name={`issues.${index}.raisedBy`} label='raised by' />
-        <div className='flex flex-col gap-0.5'>
+        <div className='flex min-w-0 flex-col gap-1'>
           <SelectField
             name={`issues.${index}.operationNumber`}
             label='operation'
@@ -137,7 +137,7 @@ function IssueEditor({
             </Text>
           )}
         </div>
-        <div className='flex flex-col gap-0.5'>
+        <div className='flex min-w-0 flex-col gap-1'>
           <SelectField
             name={`issues.${index}.calloutNumber`}
             label='sketch callout'
@@ -397,98 +397,110 @@ export function IssuesField() {
   };
 
   return (
-    <div className='flex flex-col border border-borderColor bg-bgColor p-3'>
-      <SectionHeader
-        title='maker flags'
-        question='open ones block release'
-        action={
-          // Пустая вкладка: «создать» — единственная главная кнопка экрана.
-          <Button
-            type='button'
-            variant={rows.length === 0 ? 'main' : 'underline'}
-            size={rows.length === 0 ? 'sm' : 'xs'}
-            className={rows.length === 0 ? undefined : 'text-labelColor hover:text-textColor'}
-            onClick={() => {
-              append({ ...emptyIssue });
-              setPendingAdd(true);
-            }}
-          >
-            + flag an issue
-          </Button>
-        }
-      />
-
+    <Section
+      title='issues'
+      question={rows.length ? 'resolve before release' : undefined}
+      action={
+        // Пустая вкладка: «создать» — единственная главная кнопка экрана.
+        <Button
+          type='button'
+          variant={rows.length === 0 ? 'main' : 'underline'}
+          size={rows.length === 0 ? 'sm' : 'xs'}
+          className={rows.length === 0 ? undefined : 'text-labelColor hover:text-textColor'}
+          onClick={() => {
+            append({ ...emptyIssue });
+            setPendingAdd(true);
+          }}
+        >
+          + issue
+        </Button>
+      }
+    >
       {rows.length === 0 ? (
-        <Placeholder className='h-12' label='no issues flagged' />
+        <Placeholder className='h-12' label='no issues' />
       ) : (
-        <>
-          <DataTable>
-            <thead>
-              <tr>
-                <th>sev</th>
-                <th>
-                  <span className='block text-left'>issue</span>
-                </th>
-                <th>where</th>
-                <th>raised by</th>
-                <th>status</th>
-                <th aria-label='row actions' />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(({ key, index }) => {
-                const v = values[index];
-                const errored = hasError(index);
-                const isOpen = expanded.has(key) || errored;
-                const description = v?.description?.trim() ?? '';
-                return (
-                  <Fragment key={key}>
-                    <tr
-                      onClick={() => toggle(key)}
-                      aria-expanded={isOpen}
-                      className='cursor-pointer'
+        <DataTable className='max-md:block max-md:[&>tbody]:block max-md:[&>tbody>tr>td]:border-b-0 max-md:[&>tbody>tr>td]:px-0'>
+          <thead className='max-md:sr-only'>
+            <tr>
+              <th>sev</th>
+              <th data-align='left'>issue</th>
+              <th>where</th>
+              <th data-align='left'>raised by</th>
+              <th>status</th>
+              <th aria-label='row actions' />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ key, index }) => {
+              const v = values[index];
+              const errored = hasError(index);
+              const isOpen = expanded.has(key) || errored;
+              const description = v?.description?.trim() ?? '';
+              return (
+                <Fragment key={key}>
+                  <tr
+                    onClick={() => toggle(key)}
+                    aria-expanded={isOpen}
+                    className='cursor-pointer max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-1 max-md:border-t max-md:border-hairline max-md:first:border-t-0'
+                  >
+                    <td className='whitespace-nowrap'>
+                      <Pill tone={severityTone(v?.severity)}>{severityLabel(v?.severity)}</Pill>
+                    </td>
+                    <td
+                      data-align='left'
+                      className='max-md:col-span-full max-md:row-start-2 md:w-full'
                     >
-                      <td className='whitespace-nowrap'>
-                        <Pill tone={severityTone(v?.severity)}>{severityLabel(v?.severity)}</Pill>
-                      </td>
-                      <td className='w-full'>
-                        <span className='block text-left' title={description || undefined}>
-                          {description ? (
-                            <Text size='micro' component='span' className='line-clamp-1'>
-                              {description}
-                            </Text>
-                          ) : (
-                            <EmptyCell>no description yet</EmptyCell>
-                          )}
-                        </span>
-                      </td>
-                      <td className='whitespace-nowrap'>
-                        <WhereCell
-                          opNumber={v?.operationNumber ?? 0}
-                          calloutNumber={v?.calloutNumber ?? 0}
-                          operationByNumber={operationByNumber}
-                          calloutByNumber={calloutByNumber}
-                        />
-                      </td>
-                      <td className='whitespace-nowrap'>
-                        {v?.raisedBy?.trim() ? (
-                          <Text size='micro' component='span'>
-                            {v.raisedBy}
+                      <span className='block' title={description || undefined}>
+                        {description ? (
+                          <Text
+                            size='micro'
+                            component='span'
+                            className='line-clamp-2 [overflow-wrap:anywhere]'
+                          >
+                            {description}
                           </Text>
                         ) : (
-                          <EmptyCell />
+                          <EmptyCell>no description</EmptyCell>
                         )}
-                      </td>
-                      <td className='whitespace-nowrap'>
-                        <Pill tone={statusTone(v?.status)}>{statusLabel(v?.status)}</Pill>
-                      </td>
-                      <td className='whitespace-nowrap'>
-                        <span className='inline-flex items-center gap-1'>
-                          {errored && <Pill tone='warn'>needs a fix</Pill>}
+                      </span>
+                    </td>
+                    <td className='max-md:col-span-2 max-md:row-start-3 max-md:text-left!'>
+                      <WhereCell
+                        opNumber={v?.operationNumber ?? 0}
+                        calloutNumber={v?.calloutNumber ?? 0}
+                        operationByNumber={operationByNumber}
+                        calloutByNumber={calloutByNumber}
+                      />
+                    </td>
+                    <td
+                      data-align='left'
+                      className='[overflow-wrap:anywhere] max-md:row-start-3 max-md:max-w-24 md:min-w-20'
+                    >
+                      {v?.raisedBy?.trim() ? (
+                        <Text
+                          size='micro'
+                          component='span'
+                          className='block max-w-36 truncate'
+                          title={v.raisedBy}
+                        >
+                          {v.raisedBy}
+                        </Text>
+                      ) : (
+                        <EmptyCell />
+                      )}
+                    </td>
+                    <td className='whitespace-nowrap'>
+                      <Pill tone={statusTone(v?.status)}>{statusLabel(v?.status)}</Pill>
+                    </td>
+                    <td className='max-md:max-w-24 md:min-w-28'>
+                      <span className='inline-flex flex-wrap items-center justify-end gap-1'>
+                        {errored && <Pill tone='warn'>needs a fix</Pill>}
+                        <span className='inline-flex shrink-0 items-center gap-1'>
                           <Button
                             type='button'
                             variant='secondary'
                             size='xs'
+                            className='min-w-11'
                             aria-expanded={isOpen}
                             aria-label={isOpen ? 'collapse issue' : 'expand issue'}
                             onClick={(e: React.MouseEvent) => {
@@ -499,7 +511,6 @@ export function IssuesField() {
                             <FoldCaret open={isOpen} className='ml-0' />
                           </Button>
                           <Close
-                            size='sm'
                             aria-label='remove issue'
                             onClick={(e: React.MouseEvent) => {
                               e.stopPropagation();
@@ -507,28 +518,28 @@ export function IssuesField() {
                             }}
                           />
                         </span>
+                      </span>
+                    </td>
+                  </tr>
+                  {isOpen && (
+                    <tr className='max-md:block'>
+                      <td data-align='left' colSpan={6} className='max-md:block'>
+                        <IssueEditor
+                          index={index}
+                          operationOptions={operationOptions}
+                          operationByNumber={operationByNumber}
+                          calloutOptions={calloutOptions}
+                          calloutByNumber={calloutByNumber}
+                        />
                       </td>
                     </tr>
-                    {isOpen && (
-                      <tr>
-                        <td colSpan={6}>
-                          <IssueEditor
-                            index={index}
-                            operationOptions={operationOptions}
-                            operationByNumber={operationByNumber}
-                            calloutOptions={calloutOptions}
-                            calloutByNumber={calloutByNumber}
-                          />
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </DataTable>
-        </>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </DataTable>
       )}
-    </div>
+    </Section>
   );
 }

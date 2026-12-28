@@ -165,6 +165,7 @@ export function useDeletePicture(
 
   const modal = open ? (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open
       onOpenChange={(next) => {
         if (!remove.isPending) setOpen(next);

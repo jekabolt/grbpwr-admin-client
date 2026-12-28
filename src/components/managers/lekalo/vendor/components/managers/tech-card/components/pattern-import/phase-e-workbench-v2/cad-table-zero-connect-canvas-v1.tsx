@@ -903,8 +903,10 @@ function CadTableZeroCanvas({
           }}
           onMove={movePiece}
         >
-          {({ box, unit, zoom, labelBox }) => (
-            <>
+          {({ box, unit, zoom, labelBox }) => {
+            // Foregrounds render above all pieces. Share the same focus state with both layers.
+            const dimmedKeys = new Set<string>();
+            return <>
               <PatternImportDxfPhaseEDraftCadGridRulersV1 box={box} unit={unit} layer='grid' />
               {backdrop}
               {projection.pieces.map((piece) => {
@@ -922,6 +924,7 @@ function CadTableZeroCanvas({
                 const features = pieceFeatures?.get(pieceLayout.identity.key);
                 const cutSlotLabel = pieceCutSlotLabels?.get(piece.pieceId);
                 const appearance = pieceAppearance?.(piece.pieceId, unit, zoom);
+                if (appearance?.dimmed) dimmedKeys.add(pieceLayout.identity.key);
                 const displayOutline = appearance?.displayOutline;
                 const materialRings = displayOutline
                   ? [displayOutline, ...pieceLayout.sourceMaterialRings.slice(1)]
@@ -1294,6 +1297,7 @@ function CadTableZeroCanvas({
                 const content = pieceForeground(placed.identity.pieceId, unit, layer, zoom, labelBox);
                 return content && <g key={`${placed.identity.key}:${layer}`}
                   data-key={placed.identity.key} data-cad-zero-connect-piece-foreground={layer}
+                  data-cad-piece-dimmed={dimmedKeys.has(placed.identity.key) || undefined}
                   transform={cadTablePieceSvgTransformV1(placed, 'inverted')}>{content}</g>;
               }))}
               {foreground}
@@ -1306,8 +1310,8 @@ function CadTableZeroCanvas({
                   displayUnit={displayUnit}
                 />
               )}
-            </>
-          )}
+            </>;
+          }}
         </SheetViewport>
       </div>
 

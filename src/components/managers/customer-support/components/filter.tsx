@@ -13,7 +13,7 @@ export function Filter({ filters, onFiltersChange, isLoading }: FilterProps) {
   const priorityOptions = [{ value: 'all', label: 'All' }, ...PRIORITY_OPTIONS];
 
   return (
-    <div className='flex flex-wrap gap-3 items-end'>
+    <div className='grid grid-cols-2 gap-2 items-end md:flex md:flex-wrap md:gap-3'>
       <div className='flex flex-col gap-1'>
         <Text variant='inactive'>status</Text>
         <Select
@@ -51,7 +51,7 @@ export function Filter({ filters, onFiltersChange, isLoading }: FilterProps) {
             onFiltersChange({ email: e.target.value })
           }
           disabled={isLoading}
-          className='w-48'
+          className='w-full md:w-48'
           placeholder='email'
           aria-label='email'
           title='email'
@@ -66,7 +66,7 @@ export function Filter({ filters, onFiltersChange, isLoading }: FilterProps) {
             onFiltersChange({ orderReference: e.target.value })
           }
           disabled={isLoading}
-          className='w-36'
+          className='w-full md:w-36'
           placeholder='order reference'
           aria-label='order reference'
           title='order reference'

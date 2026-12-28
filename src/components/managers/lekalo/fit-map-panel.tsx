@@ -50,7 +50,7 @@ export function ShirtFitMapPanel({
     <section
       id='lekalo-fit-map'
       aria-label='Fit map'
-      className='absolute top-12 right-2 z-20 grid w-49 max-w-[calc(100%-1rem)] gap-2 border border-borderColor bg-bgColor p-2.5 @max-[29rem]:w-43'
+      className='cad-bottom-panel absolute top-12 right-2 z-20 grid max-h-[calc(100%-8rem)] w-52 max-w-[calc(100%-1rem)] gap-2 overflow-y-auto overscroll-contain border border-borderColor bg-bgColor p-2'
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
@@ -62,7 +62,12 @@ export function ShirtFitMapPanel({
         <Text component='h2' size='micro' className='font-semibold'>
           Fit map
         </Text>
-        <Close type='button' size='sm' aria-label='Close fit map' onClick={onClose} />
+        <Close
+          type='button'
+          className='cad-panel-close'
+          aria-label='Close fit map'
+          onClick={onClose}
+        />
       </header>
       <div role='group' aria-label='Fit map type' className='grid grid-cols-2 gap-1'>
         {(['strain', 'pressure'] as const).map((next) => (
@@ -72,7 +77,7 @@ export function ShirtFitMapPanel({
             size='xs'
             variant={kind === next ? 'main' : 'secondary'}
             aria-pressed={kind === next}
-            className='min-h-7 normal-case!'
+            className='min-h-8'
             onClick={() => onKind(next)}
           >
             {next === 'strain' ? 'Strain' : 'Pressure'}

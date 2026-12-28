@@ -92,7 +92,7 @@ export function HeroPreview({
           <Button
             type='button'
             variant={view === 'desktop' ? 'main' : 'secondary'}
-            className='cursor-pointer px-2 py-1'
+            className='ui-menu-row cursor-pointer px-2 py-1'
             onClick={() => setView('desktop')}
           >
             desktop
@@ -100,7 +100,7 @@ export function HeroPreview({
           <Button
             type='button'
             variant={view === 'mobile' ? 'main' : 'secondary'}
-            className='cursor-pointer px-2 py-1'
+            className='ui-menu-row cursor-pointer px-2 py-1'
             onClick={() => setView('mobile')}
           >
             mobile
@@ -108,13 +108,13 @@ export function HeroPreview({
         </div>
       }
     >
-      <div className='flex flex-wrap items-center gap-1'>
+      <div className='ui-command-strip flex flex-wrap items-center gap-1 [&>button]:min-w-0 [&>button]:flex-1 [&>button]:px-1'>
         {PREVIEW_LOCALES.map((l) => (
           <Button
             key={l.code}
             type='button'
             variant={locale === l.code ? 'main' : 'secondary'}
-            className='cursor-pointer px-2 py-1'
+            className='ui-menu-row cursor-pointer px-2 py-1'
             aria-pressed={locale === l.code}
             onClick={() => setLocale(l.code)}
           >

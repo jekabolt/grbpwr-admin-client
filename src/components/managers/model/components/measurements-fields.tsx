@@ -727,6 +727,7 @@ export function MeasurementsGroupedTable({
     <div className='flex flex-col gap-stack' data-testid='measurements-grouped-table'>
       <ViewSwitch<string>
         label='measurement group'
+        className='max-sm:grid-cols-2'
         value={BODY_MEASUREMENT_GROUPS[groupIndex]?.title ?? ''}
         options={options}
         columns={4}

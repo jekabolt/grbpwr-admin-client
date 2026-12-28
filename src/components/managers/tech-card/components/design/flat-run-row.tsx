@@ -684,7 +684,7 @@ export function FlatRunRow({
   /* Выбор ряда заперт, пока ждём сохранения и пока запрос в полёте (ревью MAJOR), и пока CLEAR. */
   const choiceOff = writesOff || busy || input.clearing;
   const gateReason = !speaks
-    ? 'this server does not speak the design band yet — nothing can be generated here'
+    ? 'generation unavailable on this server'
     : disabled
       ? 'this card is read-only'
       : input.clearing || input.rewriting > 0
@@ -958,12 +958,7 @@ export function FlatRunRow({
 
   return (
     <div data-flat-run='' data-flat-route={route} className='space-y-3'>
-      {!speaks && (
-        <CalloutBox tone='note'>
-          this server does not speak the design band yet — the controls are here, but nothing can be
-          started against them.
-        </CalloutBox>
-      )}
+      {!speaks && <CalloutBox tone='note'>Generation is unavailable on this server.</CalloutBox>}
 
       {/* Z3 · THE RUN ROW. `data-flat-generate` — якорь двери «the flat run ›» из FLAT SLOTS. */}
       <div data-flat-generate=''>
@@ -1134,8 +1129,7 @@ export function FlatRunRow({
         <CalloutBox tone='note'>
           <Text size='micro' component='p'>
             <b>the edit ▸ marks on {marked.map((p) => p.label).join(', ')} stay on this screen.</b>{' '}
-            a flat run reads the card’s references, never the bench plates, so nothing drawn there
-            travels with GENERATE — the marks remain on their plates for people.
+            Generation uses card references. Bench drawings stay on their images.
           </Text>
         </CalloutBox>
       )}

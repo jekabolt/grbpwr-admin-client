@@ -642,7 +642,7 @@ export function HistoryFoldHeader({
               data-history-caret=''
               className='ml-1 flex items-center text-labelColor group-hover:text-textColor'
             >
-              <FoldCaret open={open} className='ml-0 size-2' />
+              <FoldCaret open={open} className='ml-0' />
             </span>
           </div>
         }
@@ -1181,7 +1181,6 @@ export function GenerationHistory({
         id='design-history'
         /* FLAT (T22): the header line is drawn below as the fold's door (`HistoryFoldHeader`). */
         title={grid ? undefined : 'generation history'}
-        question={grid ? undefined : '· nothing here is deleted'}
         /* ═══ ОДИН ОРГАН СВОРАЧИВАНИЯ, И ОН СТОИТ ТАМ, ГДЕ СТОЯЛО ЧИСЛО (r2 п.23) ══════════════
            Владелец: «кнопка HIDE должна быть на месте „23 RUNS“ и выглядеть органично». Было ДВА
            органа об одном и том же: пилюля-счётчик в шапке и отдельная линейка `RUNS ─── HIDE ▾`

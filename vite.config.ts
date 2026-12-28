@@ -231,7 +231,12 @@ export default defineConfig(({ command, mode }) => {
           configure(proxy) {
             if (command !== 'serve' || env.VITE_SERVER_URL) return;
             proxy.on('proxyReq', (outgoing, request) => {
-              const origin = localTeamOrigin(apiProxyTarget, env.VITE_DEV_HOST, request);
+              const origin = localTeamOrigin(
+                apiProxyTarget,
+                env.VITE_DEV_HOST,
+                env.VITE_DEFAULT_TEAM,
+                request,
+              );
               if (origin) outgoing.setHeader('Origin', origin);
             });
           },

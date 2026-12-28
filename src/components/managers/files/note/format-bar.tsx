@@ -52,9 +52,9 @@ const KEEP_FOCUS = {
 };
 
 /** Ряд телефонной полосы и строки её меню. */
-const PHONE_TOOL = 'min-h-11 min-w-11 shrink-0';
+const PHONE_TOOL = 'ui-menu-row min-h-11 min-w-11 shrink-0';
 const MENU_ITEM =
-  'flex min-h-11 w-full items-center justify-between border-b border-hairline px-1 text-left text-control uppercase tracking-label last:border-b-0 hover:bg-bgSecondary disabled:opacity-50';
+  'ui-menu-row flex min-h-11 w-full items-center justify-between border-b border-hairline px-1 text-left text-control uppercase tracking-label last:border-b-0 hover:bg-bgSecondary disabled:opacity-50';
 
 /** Мак: отмена — ⌘Z; Ctrl+Z там в поле не значит ничего, и отнимать его незачем. */
 const IS_MAC =
@@ -897,9 +897,10 @@ const PHONE_TOOLS: { label: string; glyph: string; className?: string }[] = [
   { label: 'code', glyph: 'code' },
 ];
 const PHONE_MORE = ['numbering', 'quote'];
-const TOOL_CELL = 'min-h-11 flex-1 border-r border-hairline text-micro last:border-r-0 md:min-h-8';
+const TOOL_CELL =
+  'ui-menu-row min-h-11 flex-1 border-r border-hairline text-micro last:border-r-0 md:min-h-8';
 const MORE_CELL =
-  'flex min-h-11 w-full items-center justify-center border-r border-b border-hairline text-micro uppercase tracking-label md:min-h-8';
+  'ui-menu-row flex min-h-11 w-full items-center justify-center border-r border-b border-hairline text-micro uppercase tracking-label md:min-h-8';
 
 /** Кнопки строения таблицы. Порядок — как читают: сначала строки, потом столбцы. */
 const TABLE_ACTIONS: { op: TableOp; label: string; title: string }[] = [

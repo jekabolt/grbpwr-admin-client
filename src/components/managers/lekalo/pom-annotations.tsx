@@ -241,7 +241,7 @@ export function PatternPomMark({
           <polyline
             points={path}
             stroke={paper}
-            strokeWidth={selected ? 6 : 4.5}
+            strokeWidth={selected ? 4 : 3}
             strokeLinecap='round'
             strokeLinejoin='round'
             vectorEffect='non-scaling-stroke'
@@ -251,7 +251,7 @@ export function PatternPomMark({
             points={path}
             stroke={accent}
             strokeOpacity={quiet ? 0.5 : 1}
-            strokeWidth={selected ? 3.2 : 1.8}
+            strokeWidth={selected ? 1.75 : 1}
             strokeLinecap='round'
             strokeLinejoin='round'
             vectorEffect='non-scaling-stroke'
@@ -290,7 +290,7 @@ export function PatternPomMark({
           <path
             d={`M0 0 L${offset.x} ${offset.y}`}
             stroke={accent}
-            strokeWidth={selected ? 2.6 : 1.7}
+            strokeWidth={selected ? 1.5 : 1}
             vectorEffect='non-scaling-stroke'
             pointerEvents='none'
           />
@@ -640,21 +640,21 @@ export function SurfacePomMarks<T extends PomSurfaceEndpoint>({
       <svg viewBox='0 0 100 100' preserveAspectRatio='none' aria-hidden='true'
         className='absolute inset-0 size-full [&_[data-pom-hidden-side]]:opacity-55'>
         {preview && <g fill='none' strokeLinecap='round' strokeLinejoin='round'>
-          <path data-pom-torso-preview='' stroke='white' strokeWidth={6} vectorEffect='non-scaling-stroke' />
-          <path data-pom-torso-preview='' stroke={accent} strokeWidth={3} strokeDasharray='5 3'
+          <path data-pom-torso-preview='' stroke='white' strokeWidth={3.5} vectorEffect='non-scaling-stroke' />
+          <path data-pom-torso-preview='' stroke={accent} strokeWidth={1.5} strokeDasharray='5 3'
             vectorEffect='non-scaling-stroke' />
         </g>}
         {Array.from(marks, ([id]) => {
           const active = selected === id;
-          const weight = active ? 3.2 : 1.8;
+          const weight = active ? 1.75 : 1;
           return (
             <g key={id} fill='none' strokeLinecap='round' strokeLinejoin='round'>
               {(['d', 'leader'] as const).map((kind) => (
                 <g key={kind} opacity={active || !selected ? 1 : 0.6}>
                   <path data-pom-path-id={id} data-pom-path-kind={kind}
-                    stroke='white' strokeWidth={weight + 2.5} vectorEffect='non-scaling-stroke' />
+                    stroke='white' strokeWidth={weight + 2} vectorEffect='non-scaling-stroke' />
                   <path data-pom-path-id={id} data-pom-path-kind={kind}
-                    stroke={accent} strokeWidth={kind === 'leader' ? 1.6 : weight}
+                    stroke={accent} strokeWidth={kind === 'leader' ? 1 : weight}
                     vectorEffect='non-scaling-stroke' />
                 </g>
               ))}

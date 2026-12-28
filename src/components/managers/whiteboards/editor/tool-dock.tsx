@@ -1,35 +1,43 @@
-import { useState, type ChangeEvent, type ReactElement, type ReactNode } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
+import { StickyStack, PenTip, type DockDrag } from './dock-tools';
+import './tool-dock.css';
 import { cn } from 'lib/utility';
 import {
   Button,
   GenericPopover,
   Glyph,
-  Input,
   ChatBubbleIcon,
+  ChevronDownIcon,
   CursorArrowIcon,
   HandIcon,
   EraserIcon,
-  ChevronDownIcon,
   TextIcon,
   LINE,
   Tooltip,
   TooltipProvider,
-  initials,
 } from 'ui';
 import {
   colors,
   connectorTools,
+  basicShapes,
   highlighterPaints,
   markerPaints,
   strokeWidths,
-  tapes,
+  tapeChoices,
   type Shape,
   type Tape,
 } from '../model/objects';
-import { ColorPicker, customPaint, PaintChoice, PAINT_BUTTON } from './color-picker';
+import {
+  ColorPicker,
+  customPaint,
+  PaintChoice,
+  PAINT_BUTTON,
+  PaintSample,
+  Swatch,
+} from './color-picker';
 import { TapePattern } from '../objects/drawing';
-import { faces, signs, type MonsterStamp } from '../model/stamps';
-import { MonsterStampArt } from '../objects/monster-stamp';
+import type { StampChoice } from '../model/stamps';
+import { StickerPicker } from './sticker-picker';
 import { shapeNames, ShapeIcon } from '../objects/shape';
 import type { Tool } from './use-camera';
 
@@ -41,7 +49,7 @@ export type DockStyle = {
   sticky: keyof typeof colors;
   shape: Shape;
   shapeFill: string;
-  stamp: string;
+  stamp: StampChoice;
 };
 
 const PENS = ['marker', 'highlighter', 'tape', 'eraser'] as const;
@@ -60,16 +68,6 @@ const PEN_NAMES: Record<Pen, string> = {
   tape: 'Washi tape',
   eraser: 'Eraser',
 };
-// The shapes FigJam's tray keeps at hand; the rest live in More shapes.
-const TRAY_SHAPES: Shape[] = [
-  'Rectangle',
-  'Ellipse',
-  'Diamond',
-  'Triangle',
-  'Downward triangle',
-  'Rounded rectangle',
-  'Cylinder',
-];
 const CONNECTOR_NAMES = {
   elbow: 'Bent connector',
   curve: 'Curved connector',
@@ -82,77 +80,8 @@ const CONNECTOR_ICONS = {
   line: 'M3 13L13 3M8.5 3H13v4.5',
   plain: 'M3 13L13 3',
 } as const;
-const BASIC: Shape[] = [
-  'Rectangle',
-  'Ellipse',
-  'Diamond',
-  'Triangle',
-  'Downward triangle',
-  'Rounded rectangle',
-  'Pentagon',
-  'Octagon',
-  'Plus',
-  'Left arrow',
-  'Arrow',
-  'Chevron',
-  'Star',
-  'Speech bubble',
-];
-const FLOWCHART: Shape[] = [
-  'Parallelogram',
-  'Left parallelogram',
-  'Cylinder',
-  'Horizontal cylinder',
-  'File',
-  'Folder',
-  'Document',
-  'Multiple documents',
-  'Predefined process',
-  'Shield',
-  'Trapezoid',
-  'Manual input',
-  'Hexagon',
-  'Internal storage',
-  'Or',
-  'Summing junction',
-];
-export type StampPanel = 'stamps' | 'emoji' | null;
-const EMOJI = [
-  '👍',
-  '👎',
-  '❤️',
-  '⭐',
-  '✅',
-  '❓',
-  '🎯',
-  '💡',
-  '🎉',
-  '🔍',
-  '🚩',
-  '📌',
-  '💬',
-  '🔥',
-  '👀',
-  '😂',
-  '😍',
-  '🤔',
-  '😮',
-  '😢',
-  '🙌',
-  '👏',
-  '💯',
-  '🚀',
-];
-function stampTile(selected: boolean) {
-  return cn(
-    'ui-menu-row flex size-11 items-center justify-center bg-bgColor text-stat',
-    selected
-      ? 'border-2 border-highlightColor'
-      : 'border border-borderColor hover:border-labelColor',
-  );
-}
 
-const BAR = 'flex items-center gap-1 border border-borderColor bg-bgColor p-1';
+const BAR = 'ui-command-strip flex items-center gap-1 border border-borderColor bg-bgColor p-1';
 const TRAY = cn(
   BAR,
   // At phone landscape heights both toolbars can leave less than one button
@@ -184,35 +113,6 @@ function ToolPath({ d, size = 20 }: { d: ReactNode; size?: number }) {
   );
 }
 
-function Swatch({
-  name,
-  hex,
-  on,
-  pick,
-  disabled,
-}: {
-  name: string;
-  hex: string;
-  on: boolean;
-  pick: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <Tip label={name}>
-      <Button
-        aria-label={name}
-        aria-pressed={on}
-        disabled={disabled}
-        onClick={pick}
-        className={PAINT_BUTTON}
-        style={{ backgroundColor: hex }}
-      >
-        <span className='sr-only'>{name}</span>
-      </Button>
-    </Tip>
-  );
-}
-
 function CustomSwatch({ value, save }: { value: string; save: (hex: string) => void }) {
   return (
     <GenericPopover
@@ -234,247 +134,140 @@ function CustomSwatch({ value, save }: { value: string; save: (hex: string) => v
   );
 }
 
-function ShapeLibrary({ pick }: { pick: (tool: Tool, shape?: Shape) => void }) {
-  const [query, setQuery] = useState('');
-  const name = (shape: Shape) => shapeNames[shape] ?? shape;
-  const match = (text: string) => text.toLowerCase().includes(query.trim().toLowerCase());
-  const tile = (key: string, label: string, run: () => void, art: ReactNode) => (
-    <Tip key={key} label={label}>
-      <Button
-        aria-label={label}
-        variant='secondary'
-        size='sm'
-        className={ICON_BUTTON}
-        onClick={run}
-      >
-        {art}
-      </Button>
-    </Tip>
-  );
-  const groups: [string, ReactNode[]][] = [
-    [
-      'Connectors',
-      connectorTools
-        .filter((c) => match(CONNECTOR_NAMES[c]))
-        .map((c) =>
-          tile(c, CONNECTOR_NAMES[c], () => pick(c), <ToolPath d={CONNECTOR_ICONS[c]} size={20} />),
-        ),
-    ],
-    ...(
-      [
-        ['Basic', BASIC],
-        ['Flowchart', FLOWCHART],
-      ] as const
-    ).map(([title, list]): [string, ReactNode[]] => [
-      title,
-      list
-        .filter((shape) => match(name(shape)))
-        .map((shape) =>
-          tile(
-            shape,
-            name(shape),
-            () => pick('shape', shape),
-            <ShapeIcon shape={shape} size={20} />,
-          ),
-        ),
-    ]),
-  ];
-  return (
-    <div className='grid gap-stack'>
-      <div className='top-0 z-10 bg-bgColor pb-1 [@media(min-height:36rem)]:sticky'>
-        <Input
-          name='shape-search'
-          aria-label='Search shapes'
-          inputMode='search'
-          placeholder='search shapes'
-          value={query}
-          onChange={(e: ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
-        />
-      </div>
-      <div className='grid content-start gap-stack'>
-        {groups
-          .filter(([, items]) => items.length)
-          .map(([title, items]) => (
-            <section key={title} aria-label={title} className='grid gap-1'>
-              <span className='px-1 text-small font-bold text-textColor'>{title}</span>
-              <div className='grid grid-cols-4 gap-1 justify-items-center'>{items}</div>
-            </section>
-          ))}
-      </div>
-    </div>
-  );
-}
-
-function StampGrid({
-  author,
-  stamp,
-  pick,
-  emoji,
-}: {
-  author: string;
-  stamp: string;
-  pick: (stamp: string) => void;
-  emoji: () => void;
-}) {
-  const profile = `@${initials(author) || '?'}`;
-  function tile(face: MonsterStamp) {
-    const value = face.id === 'profile' ? `profile:${profile}` : face.id;
-    return (
-      <Button
-        key={face.id}
-        role='menuitem'
-        aria-label={'label' in face ? face.label : `${face.id} monster`}
-        aria-pressed={stamp === value}
-        onClick={() => pick(value)}
-        variant='surface'
-        size={null}
-        className={stampTile(stamp === value)}
-      >
-        <MonsterStampArt stamp={face} size={36} text={profile} />
-      </Button>
-    );
-  }
-  return (
-    <div role='menu' aria-label='Stamps' className='flex flex-wrap gap-1 sm:gap-3'>
-      <div className='grid grid-cols-3 gap-1'>{faces.map(tile)}</div>
-      <div className='grid grid-cols-3 gap-1'>
-        {signs.map(tile)}
-        <Button
-          role='menuitem'
-          aria-label='Emoji stamps'
-          onClick={emoji}
-          variant='surface'
-          size={null}
-          className={stampTile(false)}
-        >
-          <Glyph name='more' />
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function ShapeTray({
+function ShapeMenu({
   tool,
   style,
   setStyle,
   onTool,
-}: Pick<React.ComponentProps<typeof ToolDock>, 'tool' | 'style' | 'setStyle' | 'onTool'>) {
-  const [library, setLibrary] = useState(false);
-  const [fillOpen, setFillOpen] = useState(false);
+  writable,
+}: Pick<
+  React.ComponentProps<typeof ToolDock>,
+  'tool' | 'style' | 'setStyle' | 'onTool' | 'writable'
+>) {
+  const [panel, setPanel] = useState<'Shapes' | 'Color' | null>(null);
   const activeShape = tool === 'ellipse' ? 'Ellipse' : tool === 'shape' ? style.shape : undefined;
+  const active =
+    !!activeShape || tool === 'mindmap' || (connectorTools as readonly string[]).includes(tool);
+  const title = panel ?? 'Shapes';
   const choose = (next: Tool, shape?: Shape) => {
     if (shape) setStyle({ shape });
     onTool(next);
+    setPanel(null);
   };
-  return (
-    <div role='toolbar' aria-label='Shapes and connectors' className={TRAY}>
-      <GenericPopover
-        anchorToToolbar
-        title='Color'
-        noTail
-        triggerTooltip='Color'
-        open={fillOpen}
-        onOpenChange={setFillOpen}
-        triggerProps={{ asChild: true }}
-        contentProps={{ side: 'top', align: 'center', sideOffset: 8, 'aria-label': 'Color' }}
-        className='w-max max-w-[calc(100vw-1rem)]'
-        openElement={
-          <Button
-            aria-label='Color'
-            variant={fillOpen ? 'main' : 'secondary'}
-            size='sm'
-            className={cn(ICON_BUTTON, 'w-10 gap-0.5')}
-          >
-            <span
-              className='size-4 border border-borderColor'
-              style={{ backgroundColor: style.shapeFill }}
-            />
-            <ChevronDownIcon aria-hidden className='size-3' />
-          </Button>
-        }
+  const tile = (name: string, icon: ReactNode, selected: boolean, run: () => void) => (
+    <Tip key={name} label={name}>
+      <Button
+        aria-label={name}
+        aria-pressed={selected}
+        onClick={run}
+        variant={selected ? 'main' : 'secondary'}
+        size='sm'
+        className={ICON_BUTTON}
       >
-        <PaintChoice
-          value={style.shapeFill}
-          save={(shapeFill) => setStyle({ shapeFill })}
-          onPreset={() => setFillOpen(false)}
-        />
-      </GenericPopover>
-      <Divider />
-      {connectorTools.map((c) => (
-        <Tip key={c} label={CONNECTOR_NAMES[c]}>
-          <Button
-            aria-label={CONNECTOR_NAMES[c]}
-            aria-pressed={tool === c}
-            onClick={() => onTool(c)}
-            variant={tool === c ? 'main' : 'secondary'}
-            size='sm'
-            className={ICON_BUTTON}
-          >
-            <ToolPath d={CONNECTOR_ICONS[c]} />
-          </Button>
-        </Tip>
-      ))}
-      <Divider />
-      {TRAY_SHAPES.map((shape) => (
-        <Tip key={shape} label={shapeNames[shape] ?? shape}>
-          <Button
-            aria-label={shapeNames[shape] ?? shape}
-            aria-pressed={activeShape === shape}
-            onClick={() => choose('shape', shape)}
-            variant={activeShape === shape ? 'main' : 'secondary'}
-            size='sm'
-            className={ICON_BUTTON}
-          >
-            <ShapeIcon shape={shape} size={20} />
-          </Button>
-        </Tip>
-      ))}
-      <Tip label='Mind map'>
+        {icon}
+      </Button>
+    </Tip>
+  );
+  return (
+    <GenericPopover
+      anchorToToolbar
+      noTail
+      title={title}
+      open={writable && active && panel !== null}
+      onOpenChange={(open) => {
+        if (open && !active) onTool('shape');
+        setPanel(open ? 'Shapes' : null);
+      }}
+      className='w-max max-w-[calc(100vw-1rem)]'
+      triggerTooltip='Shapes and connectors (R)'
+      triggerProps={{ asChild: true }}
+      contentProps={{
+        side: 'top',
+        align: 'center',
+        sideOffset: 8,
+        'aria-label': title,
+        onKeyDown: (event) => {
+          // A focused icon's tooltip can consume Escape before the popover.
+          if (event.key === 'Escape') setPanel(null);
+        },
+      }}
+      openElement={
         <Button
-          aria-label='Mind map'
-          aria-pressed={tool === 'mindmap'}
-          onClick={() => onTool('mindmap')}
-          variant={tool === 'mindmap' ? 'main' : 'secondary'}
+          aria-label='Shapes and connectors'
+          aria-pressed={active}
+          disabled={!writable}
+          variant={active ? 'main' : 'secondary'}
           size='sm'
           className={ICON_BUTTON}
         >
-          <Glyph name='mind-map' />
+          <ToolPath
+            d={
+              <>
+                <rect {...LINE} x='2' y='2' width='7' height='7' />
+                <circle {...LINE} cx='10.5' cy='10.5' r='3.5' />
+              </>
+            }
+          />
         </Button>
-      </Tip>
-      <Divider />
-      <GenericPopover
-        anchorToToolbar
-        title='Shapes'
-        noTail
-        open={library}
-        onOpenChange={setLibrary}
-        triggerProps={{ asChild: true }}
-        contentProps={{ side: 'top', align: 'end', sideOffset: 8, 'aria-label': 'Shapes' }}
-        openElement={
-          <Button variant={library ? 'main' : 'secondary'} size='sm' className='whitespace-nowrap'>
-            More shapes
+      }
+    >
+      {panel === 'Color' ? (
+        <div className='grid gap-2'>
+          <PaintChoice
+            value={style.shapeFill}
+            save={(shapeFill) => setStyle({ shapeFill })}
+            onPreset={() => setPanel('Shapes')}
+          />
+          <Button
+            variant='secondary'
+            size='sm'
+            className='ui-menu-row w-full'
+            onClick={() => setPanel('Shapes')}
+          >
+            back to shapes
           </Button>
-        }
-      >
-        <ShapeLibrary
-          pick={(next, shape) => {
-            choose(next, shape);
-            setLibrary(false);
-          }}
-        />
-      </GenericPopover>
-    </div>
+        </div>
+      ) : (
+        <div className='grid grid-cols-6 gap-1'>
+          <Tip label='Color'>
+            <Button
+              aria-label='Color'
+              variant='secondary'
+              size='sm'
+              className={ICON_BUTTON}
+              onClick={() => setPanel('Color')}
+            >
+              <PaintSample color={style.shapeFill} />
+              <ChevronDownIcon aria-hidden className='size-3' />
+            </Button>
+          </Tip>
+          {connectorTools.map((c) =>
+            tile(CONNECTOR_NAMES[c], <ToolPath d={CONNECTOR_ICONS[c]} />, tool === c, () =>
+              choose(c),
+            ),
+          )}
+          {tile('Mind map', <Glyph name='mind-map' />, tool === 'mindmap', () => choose('mindmap'))}
+          {basicShapes.map((shape) =>
+            tile(
+              shapeNames[shape] ?? shape,
+              <ShapeIcon shape={shape} size={20} />,
+              activeShape === shape,
+              () => choose('shape', shape),
+            ),
+          )}
+        </div>
+      )}
+    </GenericPopover>
   );
 }
 
 export function ToolDock({
+  drag,
   tool,
   writable,
   onTool,
   style,
   setStyle,
-  author,
   onActions,
   actionsOpen = false,
   stampPanel,
@@ -485,34 +278,27 @@ export function ToolDock({
   tool: Tool;
   writable: boolean;
   onTool: (t: Tool) => void;
+  drag?: DockDrag;
   style: DockStyle;
   setStyle: (patch: Partial<DockStyle>) => void;
-  author: string;
   onActions: () => void;
   /** Lights the Actions button while its palette is open. */
   actionsOpen?: boolean;
-  stampPanel: StampPanel;
-  onStampPanel: (panel: StampPanel) => void;
+  stampPanel: boolean;
+  onStampPanel: (open: boolean) => void;
   /** A panel that sits on the dock at its width: the actions palette. */
   above?: ReactNode;
   /** FigJam's "+", after the last button. */
   children?: ReactNode;
 }) {
+  const [hiddenTray, setHiddenTray] = useState<Tool | null>(null);
   const [lastPen, setLastPen] = useState<Pen>('marker');
-  const stampTitle = stampPanel === 'emoji' ? 'Sticker library' : 'Stamps';
-  const pickStamp = (stamp: string) => {
-    setStyle({ stamp });
-    onTool('stamp');
-    onStampPanel(null);
-  };
   const pen = (PENS as readonly string[]).includes(tool) ? (tool as Pen) : undefined;
   const shown = pen ?? lastPen;
-  const shapeTool =
-    tool === 'shape' ||
-    tool === 'ellipse' ||
-    tool === 'mindmap' ||
-    (connectorTools as readonly string[]).includes(tool);
-  const penStyle = pen === 'marker' || pen === 'highlighter' ? style[pen] : undefined;
+  const penStyle =
+    pen === 'marker' || pen === 'highlighter'
+      ? { ...style[pen], widths: strokeWidths[pen] }
+      : undefined;
   const penPaints = pen === 'highlighter' ? highlighterPaints : markerPaints;
 
   const choosePen = (next: Pen) => {
@@ -534,10 +320,19 @@ export function ToolDock({
         aria-label={label}
         aria-pressed={active}
         disabled={!writable && id !== 'select' && id !== 'hand'}
-        onClick={run}
+        aria-expanded={id === 'sticky' || id === shown ? active && hiddenTray !== id : undefined}
+        onClick={() => {
+          // A second press frees the canvas under the palette without changing tools.
+          setHiddenTray(active && hiddenTray !== id ? id : null);
+          run();
+        }}
+        {...(id === 'sticky' || id === 'marker' || id === 'highlighter' ? drag?.(id) : {})}
         variant={active ? 'main' : 'secondary'}
         size='sm'
-        className={ICON_BUTTON}
+        className={cn(ICON_BUTTON, 'touch-none', {
+          'dock-marker': id === 'marker' || id === 'highlighter',
+          'dock-sticky': id === 'sticky',
+        })}
       >
         {typeof icon === 'string' ? <ToolPath d={icon} /> : icon}
       </Button>
@@ -545,18 +340,18 @@ export function ToolDock({
   );
 
   return (
-    <TooltipProvider delayDuration={300}>
+    <TooltipProvider delayDuration={300} disableHoverableContent>
       <div
         role='toolbar'
         aria-label='Tools'
         className={cn(
           BAR,
-          'absolute bottom-2 left-1/2 w-max -translate-x-1/2 max-sm:grid max-sm:grid-cols-6',
+          'whiteboard-dock absolute bottom-2 left-1/2 w-max -translate-x-1/2 max-sm:grid max-sm:grid-cols-[repeat(6,auto)] max-sm:justify-items-center',
         )}
       >
         {above}
-        {pen && writable && (
-          <div role='toolbar' aria-label='Drawing tools' className={TRAY}>
+        {pen && writable && hiddenTray !== pen && (
+          <div role='toolbar' aria-label='Drawing tools' className={cn(TRAY, 'bg-pageBg')}>
             {PENS.map((p) => (
               <Tip key={p} label={PEN_NAMES[p]}>
                 <Button
@@ -572,57 +367,61 @@ export function ToolDock({
               </Tip>
             ))}
             <Divider />
-            {(['Thin', 'Thick'] as const).map((w) => {
-              const value =
-                pen === 'marker' || pen === 'highlighter' ? strokeWidths[pen][w] : undefined;
-              const on = !!penStyle && penStyle.strokeWidth === value;
-              return (
-                <Tip key={w} label={w}>
-                  <Button
-                    aria-label={w}
-                    aria-pressed={on}
-                    disabled={!penStyle}
-                    onClick={() => value && setPen({ strokeWidth: value })}
-                    variant={on ? 'main' : 'secondary'}
-                    size='sm'
-                    className={ICON_BUTTON}
-                  >
-                    <svg
-                      aria-hidden
-                      width='20'
-                      height='20'
-                      viewBox='0 0 20 20'
-                      fill='none'
-                      stroke='currentColor'
-                      strokeLinecap='round'
-                      strokeWidth={w === 'Thin' ? 1.2 : 3}
-                    >
-                      <path d='M3 13c2-6 4-6 5-2s3 4 5-2 3-2 4 0' />
-                    </svg>
-                  </Button>
-                </Tip>
-              );
-            })}
-            <Divider />
+            {penStyle && (
+              <>
+                {(['Thin', 'Thick'] as const).map((w) => {
+                  const value = penStyle.widths[w];
+                  const on = penStyle.strokeWidth === value;
+                  return (
+                    <Tip key={w} label={w}>
+                      <Button
+                        aria-label={w}
+                        aria-pressed={on}
+                        onClick={() => setPen({ strokeWidth: value })}
+                        variant={on ? 'main' : 'secondary'}
+                        size='sm'
+                        className={ICON_BUTTON}
+                      >
+                        <svg
+                          aria-hidden
+                          width='20'
+                          height='20'
+                          viewBox='0 0 20 20'
+                          fill='none'
+                          stroke='currentColor'
+                          strokeLinecap='round'
+                          strokeWidth={w === 'Thin' ? 1.2 : 3}
+                        >
+                          <path d='M3 13c2-6 4-6 5-2s3 4 5-2 3-2 4 0' />
+                        </svg>
+                      </Button>
+                    </Tip>
+                  );
+                })}
+                <Divider />
+              </>
+            )}
             {pen === 'tape' ? (
-              tapes.map((t) => (
+              tapeChoices.map((t, i) => (
                 <Tip key={t} label={t}>
                   <Button
                     aria-label={t}
                     aria-pressed={t === style.tape}
                     onClick={() => setStyle({ tape: t })}
-                    className={cn(PAINT_BUTTON, 'flex items-center justify-center')}
+                    variant={t === style.tape ? 'main' : 'secondary'}
+                    size='sm'
+                    className={ICON_BUTTON}
                   >
                     <svg aria-hidden width='20' height='20' viewBox='0 0 20 20'>
                       <defs>
-                        <TapePattern id={`tray-tape-${t}`} tape={t} size={10} />
+                        <TapePattern id={`tray-tape-${i}`} tape={t} size={10} />
                       </defs>
                       <rect
                         x='0.5'
                         y='0.5'
                         width='19'
                         height='19'
-                        fill={`url(#tray-tape-${t})`}
+                        fill={`url(#tray-tape-${i})`}
                         className='stroke-borderColor'
                       />
                     </svg>
@@ -648,8 +447,8 @@ export function ToolDock({
             )}
           </div>
         )}
-        {tool === 'sticky' && writable && (
-          <div role='toolbar' aria-label='Sticky colors' className={TRAY}>
+        {tool === 'sticky' && writable && hiddenTray !== 'sticky' && (
+          <div role='toolbar' aria-label='Sticky colors' className={cn(TRAY, 'bg-pageBg')}>
             {(Object.keys(colors) as (keyof typeof colors)[]).map((name) => (
               <Swatch
                 key={name}
@@ -661,87 +460,42 @@ export function ToolDock({
             ))}
           </div>
         )}
-        {shapeTool && writable && (
-          <ShapeTray tool={tool} style={style} setStyle={setStyle} onTool={onTool} />
-        )}
         {button('select', 'Select', 'V', <CursorArrowIcon aria-hidden className='size-5' />)}
         {button('hand', 'Hand', 'H', <HandIcon aria-hidden className='size-5' />)}
         <Divider />
-        {button(shown, PEN_NAMES[shown], shown === 'marker' ? 'M' : '', PEN_ICONS[shown], () =>
-          choosePen(shown),
-        )}
-        {button('sticky', 'Sticky note', 'S', 'M2 2h12v8l-4 4H2zM10 14v-4h4')}
         {button(
-          'shape',
-          'Shapes and connectors',
-          'R',
-          <ToolPath
-            d={
-              <>
-                <rect {...LINE} x='2' y='2' width='7' height='7' />
-                <circle {...LINE} cx='10.5' cy='10.5' r='3.5' />
-              </>
-            }
-          />,
-          undefined,
-          shapeTool,
+          shown,
+          PEN_NAMES[shown],
+          shown === 'marker' ? 'M' : shown === 'highlighter' ? '⇧M' : '',
+          shown === 'marker' || shown === 'highlighter' ? (
+            <PenTip ink={style[shown].stroke} wide={shown === 'highlighter'} />
+          ) : (
+            PEN_ICONS[shown]
+          ),
+          () => choosePen(shown),
         )}
+        {button('sticky', 'Sticky note', 'S', <StickyStack paper={colors[style.sticky]} />)}
+        <ShapeMenu
+          tool={tool}
+          writable={writable}
+          style={style}
+          setStyle={setStyle}
+          onTool={onTool}
+        />
         <Divider />
         {button('text', 'Text', 'T', <TextIcon aria-hidden className='size-5' />)}
         {button('section', 'Section', '⇧S', 'M2.5 2.5h11v11h-11zM2.5 6.5h4v-4')}
         {button('table', 'Table', '⇧T', <Glyph name='table' />)}
-        <GenericPopover
-          anchorToToolbar
-          title={stampTitle}
-          noTail
-          open={writable && stampPanel !== null}
-          onOpenChange={(open) => {
-            if (open) onTool('stamp');
-            onStampPanel(open ? 'stamps' : null);
-          }}
-          className='w-max max-w-[calc(100vw-1rem)]'
-          triggerTooltip='Stamp (E)'
-          triggerProps={{ asChild: true }}
-          contentProps={{ side: 'top', align: 'center', sideOffset: 8, 'aria-label': stampTitle }}
-          openElement={
-            <Button
-              aria-label='Stamp'
-              aria-pressed={tool === 'stamp'}
-              disabled={!writable}
-              variant={tool === 'stamp' ? 'main' : 'secondary'}
-              size='sm'
-              className={ICON_BUTTON}
-            >
-              <ToolPath d='M8 2.5a2 2 0 011.2 3.6L9.5 9h3a1 1 0 011 1v1.5h-11V10a1 1 0 011-1h3l.3-2.9A2 2 0 018 2.5zM3 13.5h10' />
-            </Button>
-          }
-        >
-          {stampPanel === 'emoji' ? (
-            <div className='grid grid-cols-6 gap-1'>
-              {EMOJI.map((emoji, i) => (
-                <Button
-                  autoFocus={i === 0}
-                  key={emoji}
-                  aria-label={emoji}
-                  aria-pressed={style.stamp === emoji}
-                  variant='surface'
-                  size={null}
-                  className={stampTile(style.stamp === emoji)}
-                  onClick={() => pickStamp(emoji)}
-                >
-                  {emoji}
-                </Button>
-              ))}
-            </div>
-          ) : (
-            <StampGrid
-              author={author}
-              stamp={style.stamp}
-              pick={pickStamp}
-              emoji={() => onStampPanel('emoji')}
-            />
-          )}
-        </GenericPopover>
+        <StickerPicker
+          open={writable && stampPanel}
+          active={tool === 'stamp'}
+          disabled={!writable}
+          choice={style.stamp}
+          drag={drag}
+          change={(stamp) => setStyle({ stamp })}
+          activate={() => onTool('stamp')}
+          setOpen={onStampPanel}
+        />
         {button('comment', 'Comment', 'C', <ChatBubbleIcon aria-hidden className='size-5' />)}
         <Tip label='Actions' keys='⌘K'>
           <Button

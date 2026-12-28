@@ -251,7 +251,7 @@ export function NewNoteModal({
           {projects.length > 0 && (
             <Button
               aria-haspopup='dialog'
-              className='flex min-h-11 w-full items-center gap-2 py-1.5 text-left hover:bg-pageBg'
+              className='flex ui-menu-row min-h-11 w-full items-center gap-2 py-1.5 text-left hover:bg-pageBg'
               onClick={() => setProjectOpen(true)}
             >
               <Text
@@ -290,7 +290,7 @@ export function NewNoteModal({
 
           <Button
             aria-haspopup='dialog'
-            className='flex min-h-11 w-full items-center gap-2 py-1.5 text-left hover:bg-pageBg'
+            className='flex ui-menu-row min-h-11 w-full items-center gap-2 py-1.5 text-left hover:bg-pageBg'
             onClick={() => setTopicsSheetOpen(true)}
           >
             <Text
@@ -360,7 +360,7 @@ export function NewNoteModal({
                 <Button
                   key={id}
                   aria-pressed={on}
-                  className='flex min-h-11 w-full items-center gap-2 border-b border-hairline py-1.5 text-left last:border-b-0 hover:bg-pageBg'
+                  className='flex ui-menu-row min-h-11 w-full items-center gap-2 border-b border-hairline py-1.5 text-left last:border-b-0 hover:bg-pageBg'
                   onClick={() => {
                     setProjectId(id);
                     setRoleId(0);
@@ -380,7 +380,7 @@ export function NewNoteModal({
             })}
             <Button
               aria-pressed={projectId === 0}
-              className='flex min-h-11 w-full items-center border-b border-hairline py-1.5 text-left last:border-b-0 hover:bg-pageBg'
+              className='flex ui-menu-row min-h-11 w-full items-center border-b border-hairline py-1.5 text-left last:border-b-0 hover:bg-pageBg'
               onClick={() => {
                 setProjectId(0);
                 setRoleId(0);
@@ -449,7 +449,7 @@ export function NewNoteModal({
           <div className='flex flex-col'>
             {canCreateTopic && (
               <Button
-                className='min-h-11 w-full border-b border-hairline py-1.5 text-left last:border-b-0 hover:bg-pageBg'
+                className='ui-menu-row min-h-11 w-full border-b border-hairline py-1.5 text-left last:border-b-0 hover:bg-pageBg'
                 onClick={commitTopicSearch}
               >
                 + create "{topicSearch.trim()}"
@@ -459,7 +459,7 @@ export function NewNoteModal({
               <Button
                 key={topic.kind === 'existing' ? `topic-${topic.id}` : `new-${topic.name}`}
                 aria-pressed={topic.selected}
-                className='flex min-h-11 w-full items-center border-b border-hairline py-1.5 text-left last:border-b-0 hover:bg-pageBg'
+                className='flex ui-menu-row min-h-11 w-full items-center border-b border-hairline py-1.5 text-left last:border-b-0 hover:bg-pageBg'
                 onClick={() => {
                   if (topic.kind === 'existing') {
                     toggleTopic(topic.id);

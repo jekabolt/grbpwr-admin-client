@@ -9,9 +9,6 @@ import {
   DropAnimationFunction,
   KeyboardSensor,
   MeasuringStrategy,
-  PointerSensor,
-  PointerSensorOptions,
-  TouchSensor,
   useSensor,
   useSensors,
 } from '@dnd-kit/core';
@@ -33,6 +30,7 @@ import {
   slotBefore,
 } from './board-drag';
 import { useHoldLiveBoard } from '../hooks/useLiveBoard';
+import { useTaskPointerSensors } from './task-sensors';
 import { TaskCardBody } from './task-card';
 
 const PHONE_STATUS_KEY = 'grbpwr.kanban.phoneStatus';
@@ -51,18 +49,6 @@ const PHONE_STATUS_LABEL: Record<TaskStatus, string> = {
   TASK_STATUS_REVIEW: 'review',
   TASK_STATUS_DONE: 'done',
 };
-
-// Touch has its own hold delay. The mouse/pen distance threshold would steal a scroll first.
-class MousePointerSensor extends PointerSensor {
-  static activators = [
-    {
-      eventName: 'onPointerDown' as const,
-      handler: (event: React.PointerEvent, options: PointerSensorOptions) =>
-        event.nativeEvent.pointerType !== 'touch' &&
-        PointerSensor.activators[0].handler(event, options),
-    },
-  ];
-}
 
 function readPhoneStatus(): TaskStatus {
   try {
@@ -114,7 +100,7 @@ function PhoneStatusStrip({
     <div
       role='tablist'
       aria-label='status'
-      className='grid h-12 w-full grid-cols-5 border border-borderColor bg-bgColor sm:hidden'
+      className='grid w-full grid-cols-5 border border-borderColor bg-bgColor sm:hidden'
     >
       {STATUSES.map((status) => {
         const selected = status === value;
@@ -126,8 +112,8 @@ function PhoneStatusStrip({
             onClick={() => onChange(status)}
             className={
               selected
-                ? '!flex min-w-0 flex-col items-center justify-center gap-0.5 border-b-2 border-textColor px-0 text-textColor'
-                : '!flex min-w-0 flex-col items-center justify-center gap-0.5 border-b-2 border-bgColor px-0 text-labelColor hover:text-textColor'
+                ? '!flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 border-b-2 border-textColor px-0 text-textColor'
+                : '!flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 border-b-2 border-bgColor px-0 text-labelColor hover:text-textColor'
             }
           >
             <Text
@@ -200,8 +186,7 @@ export function Board({
   }, [phoneStatus]);
 
   const sensors = useSensors(
-    useSensor(MousePointerSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+    ...useTaskPointerSensors(8),
     // Space lifts a card; ↵ opens it (board keys, item 11), so it no longer lifts.
     useSensor(KeyboardSensor, { coordinateGetter: keyboardStep, keyboardCodes: KEY_CODES }),
   );

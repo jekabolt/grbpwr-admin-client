@@ -378,26 +378,26 @@ export function useNotchMarkTool(fixture: ShirtFixture, marks: readonly PatternM
             onChange={(nextChecked) => changeDistance({ fixed: nextChecked })} />
           Keep this distance
         </label>
-        <Button type='submit' size='xs' variant='secondary' className='min-h-8 normal-case!' disabled={!valid}>
+        <Button type='submit' size='xs' variant='secondary' className='min-h-8' disabled={!valid}>
           {selected ? 'Save notch' : 'Add notch'}
         </Button>
       </form>
     )}
     <div className='ml-auto flex flex-wrap items-center justify-between gap-2'>
-      {selected && <Button type='button' size='xs' variant='underline' className='min-h-8 normal-case!' onClick={remove}>
+      {selected && <Button type='button' size='xs' variant='underline' className='min-h-8' onClick={remove}>
         Remove {mode === 'notch' ? 'notch' : 'mark'}
       </Button>}
-      {mode === 'notch' && !selected && <Button type='button' size='xs' variant='secondary' className='min-h-8 normal-case!'
+      {mode === 'notch' && !selected && <Button type='button' size='xs' variant='secondary' className='min-h-8'
         onClick={onSwitchToMark}>Mark</Button>}
-      {mode === 'notch' && <Button type='button' size='xs' variant='underline' className='min-h-8 normal-case!'
+      {mode === 'notch' && <Button type='button' size='xs' variant='underline' className='min-h-8'
         onClick={() => setDockAtTop((top) => !top)}>
         {dockAtTop ? 'Move panel down' : 'Move panel up'}
       </Button>}
-      {mode === 'notch' && <Button type='button' size='xs' variant='secondary' className='min-h-8 normal-case!'
+      {mode === 'notch' && <Button type='button' size='xs' variant='secondary' className='min-h-8'
         onClick={onCloseNotch}>Done</Button>}
     </div>
     {unresolved.filter(({ id }) => id !== selectedId).map((mark) =>
-      <Button key={mark.id} type='button' size='xs' variant='underline' className='min-h-8 normal-case!'
+      <Button key={mark.id} type='button' size='xs' variant='underline' className='min-h-8'
         onClick={() => select(mark)}>
         Review notch · {fixture.pieceDisplayNames.get(mark.pieceId) ?? mark.pieceId}
       </Button>

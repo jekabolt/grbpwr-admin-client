@@ -644,7 +644,7 @@ export function RenderStudio({
   const lockDoors =
     !gate.ok && gate.next === 'flat' && onGoToKind ? (
       <Button variant='secondary' size='xs' onClick={() => onGoToKind('flat')}>
-        the flat bench ›
+        flats ›
       </Button>
     ) : !gate.ok && painted.kind === 'refuse' && painted.next === 'materials' && onGoToKind ? (
       <Button variant='secondary' size='xs' onClick={() => onGoToKind('pattern')}>
@@ -659,7 +659,6 @@ export function RenderStudio({
            here; the recipe menu below does not grow a second colourway control. */
         id='design-render-bench'
         title='fabric render'
-        question='· the cloth on the flats'
         action={<HeaderNote tone='ink'>step 4</HeaderNote>}
         /* ГЭПЫ КАК В CARD DETAILS (r3 п.34) — ОДИН ТОКЕН НА ВСЮ ПОЛОСУ. `GROUP_SEAM` разводит
            прямых детей блока (рецепт · полоса замка · отказ · ряд GENERATE) одним швом в 20px

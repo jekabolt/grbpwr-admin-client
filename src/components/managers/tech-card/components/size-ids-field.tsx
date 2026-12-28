@@ -215,7 +215,7 @@ export function SizeIdsField({ colorways }: { colorways?: common_AdminColorwayRe
       <div key={group.key}>
         <GroupLabel className={first ? 'mt-0' : undefined}>{group.label}</GroupLabel>
         <div className='flex items-start gap-2'>
-          <ChipRow className='flex-1'>
+          <ChipRow className='min-w-0 flex-1 max-md:[&>button]:flex-auto max-md:[&>button]:justify-center'>
             {os.map(renderChip)}
             {os.length > 0 && graded.length > 0 && (
               <Text size='micro' variant='label' component='span' className='px-1'>
@@ -290,6 +290,7 @@ export function SizeIdsField({ colorways }: { colorways?: common_AdminColorwayRe
       )}
 
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={pendingRemove != null}
         width='sm'
         onOpenChange={(o) => {

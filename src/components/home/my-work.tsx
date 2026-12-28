@@ -497,7 +497,7 @@ function WorkspaceActivity({ me }: { me: string }) {
           { value: 'inbox', label: 'inbox' },
         ]}
         onChange={(view) => navigate(view === 'inbox' ? HOME_INBOX : ROUTES.main)}
-        className='mb-2 flex w-full [&>[role=radio]]:h-10 [&>[role=radio]]:flex-1 [&>[role=radio]]:justify-center [&>[role=radio]]:text-textBaseSize [&>[role=radio]]:normal-case [&>[role=radio]]:tracking-normal lg:w-fit lg:[&>[role=radio]]:h-8 lg:[&>[role=radio]]:min-w-28'
+        className='mb-2 flex w-full [&>[role=radio]]:h-8 md:[&>[role=radio]]:h-10 [&>[role=radio]]:flex-1 [&>[role=radio]]:justify-center [&>[role=radio]]:text-textBaseSize [&>[role=radio]]:uppercase [&>[role=radio]]:tracking-normal lg:w-fit lg:[&>[role=radio]]:h-8 lg:[&>[role=radio]]:min-w-28'
       />
       {inbox ? <InboxFeed /> : <TodayOverview me={me} />}
     </div>

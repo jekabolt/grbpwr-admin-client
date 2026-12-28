@@ -2,7 +2,7 @@ import { common_SkuSeason, common_TechCardListItem } from 'api/proto-http/admin'
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Pill, Placeholder, Text, Tile } from 'ui';
+import { EmptyCell, Pill, Placeholder, Text, Tile } from 'ui';
 import { AuxBadge } from './aux-badge';
 import { TechCardHoverInfo } from './tech-card-hover-info';
 import { approvalStateLabel, formatTechCardDate, stageLabel } from './utils';
@@ -58,6 +58,22 @@ function approvalTone(state?: string): 'ok' | 'attention' | undefined {
   }
 }
 
+/** The same short stage names used by the board. Keep the full label in the picker. */
+export function compactStageLabel(stage?: string) {
+  switch (stage) {
+    case 'TECH_CARD_STAGE_SMS':
+      return 'sms';
+    case 'TECH_CARD_STAGE_PP':
+      return 'pp';
+    case 'TECH_CARD_STAGE_FIT':
+      return 'fit';
+    case 'TECH_CARD_STAGE_PROD':
+      return 'prod';
+    default:
+      return stageLabel(stage);
+  }
+}
+
 export function TechCardTile({
   card,
   compact,
@@ -102,11 +118,10 @@ export function TechCardTile({
     card.topCategoryId,
     card.categoryId,
   ]);
-  // Classification first, date last: a narrow track truncates from the right, so what dies is the
-  // least valuable fact. An aux card already states its subtype, and category is what it lacks.
-  const meta = [subtype || categoryName, season, updated === '—' ? '' : updated]
-    .filter(Boolean)
-    .join(' · ');
+  // A long category can use its own line without hiding the date or season.
+  const classification = subtype || categoryName;
+  const dates = [season, updated === '—' ? '' : updated].filter(Boolean).join(' · ');
+  const meta = [classification, dates].filter(Boolean).join('\n');
 
   // Ховер-сводка (ткань + колорвеи) только у плитки списка. Задержка — чтобы курсор, проезжающий
   // через грид, не дёргал карточку за карточкой; раз дочитанная, она остаётся в кеше.
@@ -114,7 +129,8 @@ export function TechCardTile({
   const [armed, setArmed] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
-  const onEnter = () => {
+  const onEnter = (event: React.PointerEvent) => {
+    if (event.pointerType === 'touch') return;
     setHovered(true);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setArmed(true), 200);
@@ -145,8 +161,8 @@ export function TechCardTile({
   return (
     <div
       className={`relative ${className ?? ''}`}
-      onMouseEnter={compact ? undefined : onEnter}
-      onMouseLeave={compact ? undefined : onLeave}
+      onPointerEnter={compact ? undefined : onEnter}
+      onPointerLeave={compact ? undefined : onLeave}
     >
       <Tile
         media={
@@ -159,9 +175,23 @@ export function TechCardTile({
             </div>
           )
         }
-        name={title}
-        // Имя однострочно и режется дорожкой сетки — hover обязан дочитывать его целиком.
-        title={title}
+        name={
+          <span className='block whitespace-normal normal-case'>
+            <span className='inline-block max-w-full truncate align-top'>
+              {card.styleNumber || card.name || <EmptyCell />}
+            </span>
+            {!compact && card.styleNumber && card.name && (
+              <>
+                {' '}
+                <span className='inline-block max-w-full truncate align-top font-normal'>
+                  {card.name}
+                </span>
+              </>
+            )}
+          </span>
+        }
+        // Long codes and names wrap as separate units. Keep the full identity on hover.
+        title={typeof title === 'string' ? title : undefined}
         onClick={() => navigate(`/tech-cards/${id}`)}
         className='h-full w-full'
       >
@@ -176,13 +206,16 @@ export function TechCardTile({
           <>
             <div className='mt-1 flex flex-wrap items-center gap-1'>
               {card.setup && <Pill tone='mut'>setup</Pill>}
-              <Pill tone='mut'>{stageLabel(card.stage)}</Pill>
+              <Pill tone='mut' title={stageLabel(card.stage)}>
+                {compactStageLabel(card.stage)}
+              </Pill>
               {tone && <Pill tone={tone}>{approvalStateLabel(card.approvalState)}</Pill>}
               <AuxBadge purpose={card.purpose} />
             </div>
             {meta && (
-              <Text size='nano' variant='label' className='mt-1 truncate uppercase' title={meta}>
-                {meta}
+              <Text size='nano' variant='label' className='mt-auto truncate pt-1' title={meta}>
+                {classification && <span className='block truncate'>{classification}</span>}
+                {dates && <span className='block whitespace-normal'>{dates}</span>}
               </Text>
             )}
           </>

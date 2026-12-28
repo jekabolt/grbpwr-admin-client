@@ -22,11 +22,13 @@ export function ItemPicture({
   item,
   load,
   fit = 'contain',
+  compact = false,
 }: {
   item: LibraryItem;
   load: boolean;
   /** `cover` fills the frame (a folder's collage cell); `contain` shows the whole picture. */
   fit?: 'contain' | 'cover';
+  compact?: boolean;
 }) {
   // A turned photo on its way up: its baked bytes until the server answers.
   const pending = usePendingPicture(item.media?.id);
@@ -45,7 +47,17 @@ export function ItemPicture({
     );
   }
   if (item.media) {
-    const src = item.media.media?.thumbnail?.mediaUrl ?? '';
+    const asset = item.media.media;
+    const src =
+      asset?.thumbnail?.mediaUrl || asset?.compressed?.mediaUrl || asset?.fullSize?.mediaUrl;
+    if (!src)
+      return (
+        <Placeholder
+          label={compact ? undefined : 'no preview'}
+          className='w-full'
+          style={{ aspectRatio: FRAME_RATIO }}
+        />
+      );
     return (
       <Media
         src={src}
@@ -84,7 +96,7 @@ export function ItemPicture({
   }
   return (
     <Placeholder
-      label={extensionOf(item.name ?? '')}
+      label={compact ? undefined : extensionOf(item.name ?? '')}
       className='w-full'
       style={{ aspectRatio: FRAME_RATIO }}
     />

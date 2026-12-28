@@ -145,7 +145,7 @@ export function RatioChips({
             disabled={disabled}
             onClick={() => onSelect(o)}
             className={cn(
-              'flex h-13 min-w-14 shrink-0 cursor-pointer flex-col items-center justify-center gap-1 border px-2 text-micro uppercase tracking-label',
+              'ui-menu-row flex min-h-11 min-w-14 shrink-0 cursor-pointer items-center justify-center gap-1 border px-2 text-micro uppercase tracking-label',
               tone === 'dark'
                 ? on
                   ? 'border-bgColor bg-bgColor text-textColor'
@@ -173,6 +173,6 @@ export function RatioChips({
   );
 }
 
-/** Кнопка второй строки панели: 44px высотой, тонкая рамка. */
+/** Команда второй строки панели с тонкой рамкой. */
 export const editorToolClass =
-  'flex h-11 cursor-pointer items-center border border-bgColor/30 px-3 text-control text-bgColor disabled:opacity-40';
+  'ui-menu-row flex min-h-11 cursor-pointer items-center border border-bgColor/30 px-3 text-control text-bgColor disabled:opacity-40';

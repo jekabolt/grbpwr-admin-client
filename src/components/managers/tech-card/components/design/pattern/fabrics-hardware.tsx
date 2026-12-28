@@ -2052,6 +2052,7 @@ function SlotCell({
     <CapRename slot={slot} kit={rename} />
   ) : (
     <SlotCap
+      className={MATERIAL_CAP}
       label={slot.name}
       title={[slot.name, slot.purposeLabel, slot.detail].filter(Boolean).join(' · ')}
       strong={selected}
@@ -2072,9 +2073,8 @@ function SlotCell({
               }}
               data-fh-rename={slot.bomItemId > 0 ? slot.bomItemId : slot.lineKey}
               className={cn(
-                'shrink-0 cursor-pointer text-nano text-labelColor hover:text-textColor focus-visible:opacity-100',
+                'shrink-0 cursor-pointer text-nano text-labelColor hover:text-textColor',
                 !undo && 'ml-auto',
-                !selected && 'opacity-0 group-hover:opacity-100',
               )}
             >
               ✎
@@ -2202,7 +2202,7 @@ function CapRename({ slot, kit }: { slot: MaterialSlot; kit: RenameKit }): JSX.E
     else kit.onCancel();
   };
   return (
-    <div className='flex min-w-0 items-center border-t border-textColor bg-bgColor px-1 py-0.5'>
+    <div className={cn('flex min-w-0 border-t border-textColor bg-bgColor px-1', MATERIAL_CAP)}>
       <Input
         autoFocus
         value={draft}
@@ -2223,7 +2223,7 @@ function CapRename({ slot, kit }: { slot: MaterialSlot; kit: RenameKit }): JSX.E
           }
         }}
         data-fh-artwork-name=''
-        className='h-5 w-full min-w-0 bg-transparent px-0.5 text-micro uppercase tracking-label text-textColor outline-none'
+        className='w-full min-w-0 bg-transparent px-0.5 text-micro uppercase tracking-label text-textColor outline-none'
       />
     </div>
   );
@@ -2306,6 +2306,8 @@ function IntakeCell({
 }
 
 /** Hover of the enclosing selector (`group`): the 1px frame goes solid ink. */
+// The top rule sits outside the command height, even when undo or rename is absent.
+const MATERIAL_CAP = 'ui-hit ui-menu-row box-content min-h-8 items-center py-0';
 const HOVER_INK = 'cursor-pointer group-hover:border-solid group-hover:border-textColor';
 
 /** The tile's single-click action on a dressed cell: none — the enclosing cell selects. */
@@ -2457,7 +2459,7 @@ function NewArtworkTile({ gate, onAdd }: { gate: Gate; onAdd: () => void }): JSX
             off && 'text-borderColor',
           )}
         />
-        <SlotCap label='+ artwork' quiet />
+        <SlotCap label='+ artwork' className={MATERIAL_CAP} quiet />
       </Button>
     </div>
   );

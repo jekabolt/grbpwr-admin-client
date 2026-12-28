@@ -129,7 +129,6 @@ export function FibreEditor({
                   %
                 </Text>
                 <Close
-                  size='sm'
                   aria-label={`remove ${r.fiberCode || 'fibre'} from ${LABEL_PART_NAME[part]}`}
                   onClick={() => push(rows.filter((x) => x.key !== r.key))}
                 />

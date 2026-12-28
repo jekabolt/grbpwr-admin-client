@@ -424,10 +424,12 @@ export function RunConveyor({
   return (
     <ol
       aria-label='run phases'
-      className={cn('grid border border-borderColor bg-bgColor', className)}
-      // 150px: six phases have to fit on one row at the admin's content width before the band
-      // starts wrapping into a second row of cells.
-      style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}
+      className={cn(
+        'grid border border-borderColor bg-bgColor',
+        steps.length === 6 && 'max-lg:grid-cols-2! sm:max-lg:grid-cols-3!',
+        className,
+      )}
+      style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 9rem), 1fr))' }}
     >
       {steps.map((s) => {
         const open = s.id === openId;
@@ -459,7 +461,7 @@ export function RunConveyor({
             key={s.id}
             aria-current={s.current ? 'step' : undefined}
             className={cn(
-              'border-r border-b border-borderColor',
+              'min-w-0 wrap-anywhere border-r border-b border-borderColor',
               open && 'bg-textColor',
               !onSelect && 'px-stack py-2',
             )}
@@ -470,7 +472,7 @@ export function RunConveyor({
                 onClick={() => onSelect(s.id)}
                 aria-expanded={open}
                 aria-controls={panelId?.(s.id)}
-                className={cn('block w-full px-stack py-2 text-left')}
+                className='flex h-full w-full flex-col items-start px-stack py-2 text-left'
               >
                 {body}
               </Button>

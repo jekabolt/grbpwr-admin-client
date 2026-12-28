@@ -1,3 +1,5 @@
+import commands from './commands.module.css';
+import { CardValue } from './card-value';
 import { wsLocal } from 'lib/workspace/storage';
 {
   /* «concept & construction description» ПЕРЕЕХАЛ В STUDIO ЦЕЛИКОМ.
@@ -46,7 +48,7 @@ import { foldRefusalOf } from './assembly-folds/fold-step';
 import { notify, updateNotify } from 'lib/stores/store';
 import type { NotifyInput, NotifySev } from 'lib/stores/store-types';
 import { firstMarkedOperation, type CardOperation } from 'lib/dxf-reconcile';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useForm, useWatch, type FieldErrors, type UseFormReturn } from 'react-hook-form';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -61,7 +63,6 @@ import {
   GroupLabel,
   Row,
   CalloutBox,
-  Drawer,
   ConfirmationModal,
   Text,
   Form,
@@ -414,7 +415,7 @@ function FormWithAutosave({
         <UndoHistoryProvider value={undoHistory}>
           {/* `contents`: an element for the capture handlers, no box — the page's layout is unchanged. */}
           <div
-            className='contents'
+            className={`contents ${commands.editor}`}
             data-tech-card-history-root=''
             onBlurCapture={historyCapture.onBlurCapture}
             onChangeCapture={(event) => {
@@ -665,6 +666,44 @@ export function TechCardForm({
   // cut-piece table moved to PATTERNS the alias is unconditional.
   const tabParam = rawTab ? FOLDED_TABS[rawTab] ?? rawTab : rawTab;
   const activeTab: TabId = TABS.some((t) => t.id === tabParam) ? (tabParam as TabId) : 'studio';
+  // A bookmark or validation jump can select an off-screen tab. Scroll only the
+  // rail, leaving the page (and the destination field's focus) untouched.
+  const railRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const rail = railRef.current;
+    const strip = rail?.firstElementChild as HTMLElement | null;
+    const tab = rail?.querySelector('[aria-current="page"]');
+    if (!rail || !strip || !tab) return;
+    // A clipped label marks more sections. Keep both outermost labels fully opaque at rest.
+    const updateEdges = () => {
+      const left = strip.scrollLeft > 1;
+      const right = strip.scrollWidth - strip.clientWidth - strip.scrollLeft > 1;
+      strip.style.maskImage =
+        left || right
+          ? `linear-gradient(to right, ${left ? 'transparent' : 'black'}, black 1rem, black calc(100% - 1rem), ${right ? 'transparent' : 'black'})`
+          : '';
+    };
+    const reveal = () => {
+      const current = tab.getBoundingClientRect();
+      const bounds = rail.getBoundingClientRect();
+      if (current.left < bounds.left || current.right > bounds.right) {
+        strip.scrollLeft += current.left - bounds.left - (rail.clientWidth - current.width) / 2;
+      }
+      if (current.top < bounds.top) rail.scrollTop += current.top - bounds.top;
+      else if (current.bottom > bounds.bottom) rail.scrollTop += current.bottom - bounds.bottom;
+      updateEdges();
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(rail);
+    observer.observe(tab);
+    strip.addEventListener('scroll', updateEdges, { passive: true });
+    return () => {
+      observer.disconnect();
+      strip.removeEventListener('scroll', updateEdges);
+    };
+  }, [activeTab]);
+
   // The PATTERNS block header: PatternsField portals its counts and warnings into it.
   const [patternsHeaderEl, setPatternsHeaderEl] = useState<HTMLSpanElement | null>(null);
   const [bomHeaderEl, setBomHeaderEl] = useState<HTMLSpanElement | null>(null);
@@ -798,8 +837,6 @@ export function TechCardForm({
   // Ссылку НЕ храним — она presigned и живёт 10 минут, а хранимая ссылка молча протухает в руках.
   const [exportingArchive, setExportingArchive] = useState(false);
   const exported = useDoneFlash();
-  // Drawer state lives in the URL so it survives a refresh and can be linked to.
-  const tasksOpen = params.get('tasks') === '1';
   // The field a failed save should walk the user to. `nonce` re-arms the effect when the SAME field
   // fails twice in a row (a second Save without fixing anything must pulse again, not sit silent).
   const [focusTarget, setFocusTarget] = useState<{ path: string; nonce: number } | null>(null);
@@ -902,13 +939,13 @@ export function TechCardForm({
   if (isIdea)
     releaseBlockers.push({
       key: 'idea',
-      label: 'advance the stage (an IDEA draft can’t be released)',
+      label: 'advance past idea to release',
       tab: 'studio',
     });
   if (openIssues > 0)
     releaseBlockers.push({
       key: 'issues',
-      label: `resolve ${openIssues} open issue${openIssues > 1 ? 's' : ''}`,
+      label: `resolve ${openIssues} issue${openIssues > 1 ? 's' : ''}`,
       tab: 'issues',
     });
   // #64 under slots: a slot needs an ARTICLE to be releasable — its own default, or a pin in EVERY
@@ -941,7 +978,7 @@ export function TechCardForm({
   if (firstUncoveredSlot >= 0)
     releaseBlockers.push({
       key: 'bom_slots',
-      label: 'every BOM slot needs an article — a default, or a pin in every live colourway',
+      label: 'assign a default article or pin one per active colourway',
       tab: 'bom',
     });
   // Sign-offs are the one rule both sides know, and the server states it better ("2 of 5 sign-offs
@@ -953,10 +990,7 @@ export function TechCardForm({
   if ((readiness?.releaseRequirements?.length ?? 0) === 0 && !signoffsApproved)
     releaseBlockers.push({
       key: 'signoffs',
-      label:
-        signoffs.length === 0
-          ? 'sign off every required section first'
-          : 'every sign-off section must be APPROVED',
+      label: signoffs.length === 0 ? 'approve required sections' : 'approve all sections',
       tab: 'signoff',
     });
   // `purpose` / `isAux` are read further up — the tab plumbing branches on them.
@@ -1232,7 +1266,7 @@ export function TechCardForm({
 
   // ═══ АВТОСЕЙВ — ОБВЯЗКА СТРАНИЦЫ (волна 25.09 · T21 · D-16/D-16') ═════════════════════════════
   // Only a SAVED card that this account may write and that is not frozen saves itself. A new card
-  // keeps its `add` button (the create IS the save), a released one its «re-open to draft».
+  // keeps its `add` button (the create IS the save), a released one its «back to draft».
   const autosaveEnabled = isEditMode && !!numId && canWrite(SECTION.techCards) && !frozen;
   // ═══ THE CARD THIS FORM STANDS ON (ревью M-3) ═════════════════════════════════════════════════
   // `version` is what the next body write claims; `card` is the server's card at that version (null
@@ -3129,7 +3163,7 @@ export function TechCardForm({
   };
   // G1 (волна 25.09): the approval travels as a FORM VALUE, set dirty before the save. It used to be
   // passed only into the validated payload — and on a pristine form writeTechCard skips the body
-  // (`bodyDirty` false), so «release ▸» and «re-open to draft» wrote nothing. The old worry — a failed
+  // (`bodyDirty` false), so «release ▸» and «back to draft» wrote nothing. The old worry — a failed
   // validation leaving the card in an ungated state that a later plain save would persist — is
   // answered by putting the SAVED value back whenever a write carrying this approval did not land:
   // otherwise the autosave would ship RELEASED with the next unrelated edit, past the gate the
@@ -3691,7 +3725,7 @@ export function TechCardForm({
     /* `display: contents` — the blocks stay items of the studio's stack; the wrapper only hears a
        blur of name / style number, the commits that may create a guided card. */
     <div className='contents' onBlur={onCardFieldBlur}>
-      {isAux && (
+      {isAux && !createQuizOpen && (
         <Section title='makes'>
           <Makes
             techCardId={isEditMode ? numId : undefined}
@@ -3766,14 +3800,18 @@ export function TechCardForm({
           ?tasks=1 and from the tasks section), `pdf…` (print scopes live on the print page's URL and
           on the runs screen), `+ project` (the file library links projects; the StyleProjects block
           under the header stays whenever a link exists). */}
-      <div className='-mx-2.5 border-b border-borderColor bg-bgColor [@media(pointer:coarse)]:[&_:is(button,a)]:min-h-11 [@media(pointer:coarse)]:[&_:is(button,a)]:min-w-11 [@media(pointer:coarse)]:[&_a]:inline-flex [@media(pointer:coarse)]:[&_a]:items-center [@media(pointer:coarse)]:[&_a]:justify-center'>
-        <div className='flex flex-wrap items-center gap-x-3 gap-y-2 px-2.5 py-2'>
+      <div className='-mx-2.5 border-b border-borderColor bg-bgColor max-md:[&_:is(button,a,summary)]:min-h-7! md:[@media(pointer:coarse)]:[&_:is(button,a)]:min-w-11 [@media(pointer:coarse)]:[&_a]:inline-flex [@media(pointer:coarse)]:[&_a]:items-center [@media(pointer:coarse)]:[&_a]:justify-center'>
+        <div className='flex flex-wrap items-center gap-2 px-2.5 py-2 has-[details[open]]:items-start'>
           <BackLink to={ROUTES.techCards}>tech cards</BackLink>
-          <div className='min-w-0'>
-            <Text variant='uppercase' className='font-bold [overflow-wrap:anywhere]'>
-              {styleNumber || (isEditMode ? 'tech card' : 'new tech card')}
-              {name ? ` · ${name}` : ''}
-            </Text>
+          <div className='min-w-0 flex-[1_1_10rem]'>
+            <div className='font-bold'>
+              <CardValue
+                label='style'
+                value={[styleNumber || (isEditMode ? 'tech card' : 'new tech card'), name]
+                  .filter(Boolean)
+                  .join(' · ')}
+              />
+            </div>
             <Text size='micro' variant='label' className='truncate'>
               {isEditMode && techCard
                 ? `v${techCard.lockVersion ?? 0} · ${formatTechCardDate(techCard.updatedAt)}`
@@ -3781,7 +3819,7 @@ export function TechCardForm({
             </Text>
           </div>
 
-          <div className='ml-auto flex flex-wrap items-center gap-3'>
+          <div className='ml-auto flex flex-wrap items-center gap-2'>
             {/* The save state, in the place the save button used to stand. A released card has no
                 autosave — its state is the freeze, said in words. */}
             {isEditMode && frozen ? (
@@ -3833,11 +3871,13 @@ export function TechCardForm({
                     type='button'
                     variant='secondary'
                     size='sm'
+                    title='export tech card archive'
+                    aria-label='export archive'
                     loading={exportingArchive}
                     done={exported.on && 'exported'}
                     onClick={handleExportArchive}
                   >
-                    export archive
+                    zip
                   </Button>
                 )}
               </>
@@ -3851,7 +3891,7 @@ export function TechCardForm({
                 loading={saving}
                 onClick={() => void submitWithApproval(DRAFT)}
               >
-                re-open to draft
+                back to draft
               </Button>
             )}
             {/* The guided path has no `add`: the card is created by its four fields, or by the
@@ -3860,8 +3900,8 @@ export function TechCardForm({
               <Button
                 type='button'
                 variant='main'
-                size='lg'
-                className='uppercase'
+                size='sm'
+                className='min-h-8! uppercase'
                 // `converting` as well as `saving`: the guided convert drives its re-save WITHOUT
                 // form.handleSubmit, so isSubmitting stays false for the whole archive→flip
                 // sequence and this button would otherwise stay live through it.
@@ -3925,27 +3965,6 @@ export function TechCardForm({
           fieldset погасил бы и переход в файлы. Пусто — блока нет вовсе. */}
       {isEditMode && numId ? <StyleProjects techCardId={numId} /> : null}
 
-      {/* Tasks as a drawer, deep-linkable via ?tasks=1 (the header button is gone — D-13). */}
-      {isEditMode && numId ? (
-        <Drawer
-          open={tasksOpen}
-          onOpenChange={(o) =>
-            setParams(
-              (prev) => {
-                const p = new URLSearchParams(prev);
-                if (o) p.set('tasks', '1');
-                else p.delete('tasks');
-                return p;
-              },
-              { replace: true },
-            )
-          }
-          title={`tasks · ${styleNumber || 'tech card'}`}
-        >
-          <TechCardTasksPanel techCardId={numId} />
-        </Drawer>
-      ) : null}
-
       {/* Why release is greyed out, on demand. Reuses the SAME blocker list the header
           chips render — one source, two views — and is the only one of the two with room
           for each row's `detail`, the server's factual reason it failed. */}
@@ -3959,6 +3978,7 @@ export function TechCardForm({
       {/* A version conflict is not a banner — it is a decision, and continuing to edit a
           card someone else has moved only compounds the problem. Stop the page. */}
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={conflict}
         onOpenChange={setConflict}
         title='this card moved on without you'
@@ -3980,6 +4000,7 @@ export function TechCardForm({
           puts the purpose back. O-60 r4: dismissing works while it waits for a write
           already on the wire too; only the archive loop and the write after it hold it shut. */}
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={!!convert}
         onOpenChange={(open) => {
           if (!open && !converting) dismissConvert();
@@ -4118,14 +4139,14 @@ export function TechCardForm({
       )}
 
       {/* No «released and frozen» callout: the header already says `released · frozen` beside
-          its `re-open to draft` button (TABS-LITE: no repeated statuses). */}
+          its `back to draft` button (TABS-LITE: no repeated statuses). */}
 
       {/* LEFT SIDEBAR RAIL + content. All 14 sections are visible at once on a laptop
           instead of scrolling sideways; the checkbox column doubles as the completion
           signal, so the old separate progress bar is gone. Below lg the rail becomes a
           horizontal scroll strip — the sidebar is a desktop affordance and the
           fitting-room phone use is real. */}
-      <div className='grid gap-stack pt-3 lg:grid-cols-[9rem_minmax(0,1fr)]'>
+      <div className='grid gap-gutter lg:grid-cols-[9rem_minmax(0,1fr)]'>
         {/* `min-w-0` IS WHAT LETS THE STRIP BELOW `lg` ACTUALLY SCROLL. The rail is a grid item,
             and a grid item's automatic minimum size is its MIN-CONTENT, not zero — so without this
             the track was forced to the full width of all 14 section entries laid end to end (942px
@@ -4133,10 +4154,11 @@ export function TechCardForm({
             sideways instead (92px at a 860px window, D-4). The horizontal strip promised in the
             comment above only exists once the item is allowed to be narrower than its contents. */}
         <aside
+          ref={railRef}
           aria-label='Tech card sections'
-          className='top-16 min-w-0 self-start lg:sticky lg:max-h-[calc(100vh-5rem)] lg:overflow-y-auto'
+          className='min-w-0 self-start lg:sticky lg:top-(--shell-offset) lg:max-h-[calc(100dvh-var(--shell-offset)-1rem)] lg:overflow-y-auto'
         >
-          <div className='relative flex gap-1 overflow-x-auto lg:block lg:overflow-visible'>
+          <div className='ui-command-strip relative flex gap-1 overflow-x-auto lg:block lg:overflow-visible'>
             {TAB_GROUPS.map((group, gi) => {
               const groupTabs = group.tabs
                 .map((id) => TABS.find((t) => t.id === id)!)
@@ -4173,12 +4195,12 @@ export function TechCardForm({
                         aria-current={active ? 'page' : undefined}
                         data-next-tab={isNext ? '' : undefined}
                         title={isNext ? `next: ${nextStep?.label}` : undefined}
-                        className={`flex w-full items-center gap-1.5 border-b-2 px-2 py-1 text-left text-control [@media(pointer:coarse)]:min-h-11 whitespace-nowrap uppercase transition-colors lg:border-b-0 lg:px-0 ${
+                        className={`flex min-h-8 shrink-0 items-center gap-1 border-b-2 px-2 py-1 text-left text-control lg:w-full whitespace-nowrap uppercase transition-colors lg:border-b-0 lg:px-0 ${
                           active
                             ? 'border-textColor font-bold text-textColor'
                             : isNext
                               ? 'border-transparent text-textColor'
-                              : 'border-transparent text-labelColor hover:text-textColor'
+                              : 'border-transparent text-labelColor hover:text-textColor focus-visible:text-textColor focus-visible:underline'
                         }`}
                       >
                         <span
@@ -4310,6 +4332,7 @@ export function TechCardForm({
                 disabled={frozen}
                 labelMedia={techCard?.resolvedLabelMedia}
                 cardDetails={cardDetails}
+                quizOpen={createQuizOpen}
                 constructionAspects={
                   <DetailsEditor
                     techCard={techCard}
@@ -4393,11 +4416,11 @@ export function TechCardForm({
               {/* A second view of the STUDIO header's base fields (owner, 15.10: «duplicate and keep
                   in both places»). Same form fields through Controller, so both read and write one
                   value; ERROR_TAB keeps pointing at studio, where the fields were first. */}
-              <Section title='base model & sample size'>
+              <Section title='sample'>
                 <BaseModelFields />
               </Section>
               <Section
-                title='size chart measurements'
+                title='size chart'
                 action={<span ref={setSizeChartHeaderEl} className='flex items-center gap-1.5' />}
               >
                 <SizeChartField
@@ -4508,7 +4531,10 @@ export function TechCardForm({
             </SectionStack>
 
             {/* ASSEMBLY TABLE — the only production mount of the CAD/Assembly Order owner. */}
-            <SectionStack hidden={activeTab !== 'assembly-table' && activeTab !== 'assembly-order'}>
+            <SectionStack
+              hidden={activeTab !== 'assembly-table' && activeTab !== 'assembly-order'}
+              className={activeTab === 'assembly-table' ? commands.workbench : undefined}
+            >
               {/* No PiecesTab branch here any more. It used to be mounted for an AUXILIARY card,
                   whose colourways tab (the pieces' old home) does not exist — two conditional mounts
                   of one field array, which is exactly the shape that made a piece created from the
@@ -4551,7 +4577,7 @@ export function TechCardForm({
                 stay below, unchanged (D-07). */}
             <SectionStack hidden={activeTab !== 'labels'}>
               <BuiltRibbonsProvider>
-                <div className='flex flex-col gap-12' data-labels-tab=''>
+                <div className='flex flex-col gap-gutter' data-labels-tab=''>
                   <CompositionLabelBlock
                     techCard={techCard}
                     techCardId={isEditMode && numId ? numId : undefined}
@@ -4574,7 +4600,7 @@ export function TechCardForm({
                 instead of silently hiding it, so the user is never left wondering. */}
               {isEditMode && numId ? (
                 <>
-                  <Section title='assembly — on-garment items (labels / tags)'>
+                  <Section title='attached labels & tags'>
                     <AssemblyField
                       styleId={numId}
                       sizeIds={(sizeIdsW as number[] | undefined) ?? []}
@@ -4583,7 +4609,7 @@ export function TechCardForm({
                   </Section>
                 </>
               ) : (
-                <Section title='on-garment items, packaging & the dust bag'>
+                <Section title='labels & packaging'>
                   <PreSavePrompt
                     canWrite={canWrite(SECTION.techCards)}
                     saving={saving}
@@ -4671,20 +4697,12 @@ export function TechCardForm({
           {canReadCosting && (
             <SectionStack hidden={activeTab !== 'costing'}>
               <Section
-                title='style plan'
-                question='cost per unit'
+                title='planned unit cost'
                 action={
                   <>
                     {tabNext ??
-                      (!hasCost && (
-                        // No cost set: the door to where one comes from — consumption on the
-                        // colourways (the BOM on an auxiliary card, which has none).
-                        <HeaderNext
-                          label={
-                            isAux ? 'link articles in the bom' : 'set consumption on colorways'
-                          }
-                          onClick={() => navTo(isAux ? 'bom' : 'colorways')}
-                        />
+                      (!hasCost && isAux && (
+                        <HeaderNext label='link BOM items' onClick={() => navTo('bom')} />
                       ))}
                     <span ref={setCostingHeaderEl} className='flex items-center gap-1.5' />
                   </>
@@ -4760,6 +4778,11 @@ export function TechCardForm({
           ) : null}
         </form>
       </div>
+
+      {/* Outside the form and its frozen fieldset. The badge and ?tasks=1 open the same list. */}
+      {isEditMode && numId ? (
+        <TechCardTasksPanel key={numId} techCardId={numId} styleNumber={styleNumber} />
+      ) : null}
 
       {/* ЗДЕСЬ СТОЯЛА ЗАКРЕПЛЁННАЯ ПОЛОСА COST (`MoneyPanel`, вертикальный флажок у правого края на
           каждой вкладке). Владелец, 2026-09-26 (O-51): «убери флажок COST который сейчас есть на

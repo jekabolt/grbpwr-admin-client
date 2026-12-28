@@ -3,9 +3,9 @@ import { common_Colorway } from 'api/proto-http/admin';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
 import { useDictionary } from 'lib/providers/dictionary-provider';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Button, Text } from 'ui';
+import { Toolbar, Button, Text } from 'ui';
 import { ActiveFilters } from './components/active-filters';
 import { Categories } from './components/categories';
 import Filter from './components/filter';
@@ -17,7 +17,6 @@ export default function ProductsCatalog() {
   const [products, setProducts] = useState<common_Colorway[]>([]);
 
   const [error, setError] = useState<string | undefined>(undefined);
-  const [count, setCount] = useState({ loaded: 0, hasMore: false });
   const { dictionary } = useDictionary();
   const baseCurrency = dictionary?.baseCurrency || 'USD';
   const { canWrite } = usePermissions();
@@ -55,47 +54,51 @@ export default function ProductsCatalog() {
     navigate(`${ROUTES.addProduct}`);
   };
 
-  const handleCountChange = useCallback((loaded: number, hasMore: boolean) => {
-    setCount({ loaded, hasMore });
-  }, []);
-
   return (
     <div className='flex flex-col gap-gutter pb-20'>
-      <div className='-mx-2.5 flex flex-wrap items-center justify-between gap-3 border-b border-borderColor bg-bgColor px-stack py-3'>
-        <div className='flex items-baseline gap-2'>
-          <Text variant='uppercase' size='large'>
-            products
-          </Text>
-          {!isFetching && count.loaded > 0 && (
-            <Text variant='inactive'>
-              {count.loaded}
-              {count.hasMore ? '+' : ''}
-            </Text>
-          )}
-        </div>
-        <div className='flex max-w-full flex-wrap items-center gap-2'>
-          <Filter />
-          {canWrite(SECTION.products) && (
-            <Button
-              variant='main'
-              size='lg'
-              className='uppercase font-bold'
-              onClick={handleCreateNewProduct}
-            >
-              + create product
-            </Button>
-          )}
-        </div>
-      </div>
-
-      <Categories />
-      <ActiveFilters />
       <InfinityScroll
         query={query}
         firstItems={products}
         initialLoading={isFetching}
         error={isFetching ? undefined : error}
-        onCountChange={handleCountChange}
+        renderHeader={(count, select) => (
+          <>
+            <Toolbar layout='page'>
+              <div className='flex items-baseline gap-2'>
+                <Text variant='uppercase' size='large'>
+                  products
+                </Text>
+                {!isFetching && count.loaded > 0 && (
+                  <Text variant='label'>
+                    {count.loaded}
+                    {count.hasMore ? '+' : ''}
+                  </Text>
+                )}
+              </div>
+              <div className='flex max-w-full flex-wrap items-center gap-2 max-[23.75rem]:w-full max-[23.75rem]:[&>*]:flex-1'>
+                {select && (
+                  <Button variant='secondary' size='sm' className='uppercase' onClick={select}>
+                    select
+                  </Button>
+                )}
+                <Filter />
+                {canWrite(SECTION.products) && (
+                  <Button
+                    variant='main'
+                    size='lg'
+                    className='uppercase font-bold'
+                    onClick={handleCreateNewProduct}
+                  >
+                    + create
+                  </Button>
+                )}
+              </div>
+            </Toolbar>
+
+            <Categories />
+            <ActiveFilters />
+          </>
+        )}
       />
     </div>
   );

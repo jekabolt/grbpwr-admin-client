@@ -262,22 +262,23 @@ export function RunRefusal({
         data-request-id={refusal.clientRequestId}
         className='flex items-start gap-2'
       >
-        <Text size='micro' component='p' className='min-w-0 flex-1 normal-case'>
+        <Text
+          size='micro'
+          component='p'
+          className='min-w-0 flex-[1_1_12rem] normal-case [overflow-wrap:anywhere]'
+        >
           {/* THE LEAD SAYS ONLY WHAT IS KNOWN (G-01 r2). Without an answer «did not start» was a
               guess, and the wrong one whenever the answer was lost AFTER the run was booked. */}
           <b>{answered ? 'the run did not start.' : 'no answer from the server.'}</b>{' '}
           {answered ? (
             <>
-              The server answered: «<span data-probe='refusal-verbatim'>{words}</span>». These are
-              its words, printed as they arrived.
+              «<span data-probe='refusal-verbatim'>{words}</span>».
               {serverSpokeOfMoney ? '' : ' Nothing was filed and nothing was charged.'}
             </>
           ) : (
             <>
-              («<span data-probe='refusal-verbatim'>{words}</span>») Whether the run was booked is
-              not known here. To check, press GENERATE again without changing anything: it resends
-              the same request id, so the server returns the run if it exists and starts it once if
-              it does not. It cannot be charged twice.
+              («<span data-probe='refusal-verbatim'>{words}</span>») Run status unknown. Press
+              GENERATE again without edits to reuse the request and avoid a second charge.
             </>
           )}
         </Text>
@@ -320,15 +321,12 @@ export function LockBar({
           от подписей сторон — то есть сторожило бы не тот орган. */}
       <div data-lock-reason className='flex flex-wrap items-center gap-2'>
         {reason && (
-          /* ОДНА СТРОКА В МЕТРИКЕ РЯДА, А НЕ АБЗАЦ. `flex-1` с `min-w-0` даёт ей остаток строки и
-             разрешает перенос, не выталкивая двери на следующую: `items-center` ряда держит их на
-             одной линии с ней. `normal-case` — потому что это предложение, а не ярлык
-             (DESIGN.md §3, «The Uppercase-Is-A-Label Rule»). */
+          /* Keep room for the reason. On a narrow screen the actions wrap below it. */
           <Text
             size='micro'
             variant='label'
             component='span'
-            className='min-w-0 flex-1 normal-case'
+            className='min-w-0 flex-[1_1_12rem] normal-case [overflow-wrap:anywhere]'
           >
             {reason}
           </Text>

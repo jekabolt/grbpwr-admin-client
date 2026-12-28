@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readProbeStyles } from './probe-styles.mjs';
 // ЛЕЙН T (03.10): отмена прогона в полёте (T23), сид рамок попапа SPLIT из истории (R(a)), встроенный
 // сплит и куски-после-реза на верстаке FABRIC RENDER (R(b)), принесённые рендеры (R(c)).
 // Настоящие `LatestGeneration` / `GenerationHistory` над поддельными полосами (scripts/lane-t-entry.tsx).
@@ -229,14 +230,7 @@ const bundle = readFileSync(outfile, 'utf8');
 rmSync(outfile, { force: true });
 
 // Собранная CSS админки: без неё у поверхности (`absolute inset-0`) нет размера и клик мимо.
-const cssDir = resolve(REPO, 'dist/assets');
-const CSS = existsSync(cssDir)
-  ? execFileSync('find', [cssDir, '-maxdepth', '1', '-name', 'index-*.css'], { encoding: 'utf8' })
-      .split('\n')
-      .filter(Boolean)
-      .map((f) => readFileSync(f, 'utf8'))
-      .join('\n')
-  : '';
+const CSS = readProbeStyles({ inlineFonts: true });
 if (!CSS) {
   console.log('dist/assets/index-*.css не найден — соберите `yarn build`; проба пропущена');
   process.exit(0);

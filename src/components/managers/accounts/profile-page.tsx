@@ -76,7 +76,7 @@ function ProfileSections({
                   aria-controls={panel}
                   aria-expanded={open}
                   className={cn(
-                    'flex h-13 w-full scroll-mt-20 cursor-pointer items-center justify-between px-5 hover:bg-pageBg max-[22rem]:px-4 sm:px-6',
+                    'ui-menu-row flex min-h-13 py-2 w-full scroll-mt-20 cursor-pointer items-center justify-between px-5 hover:bg-pageBg max-[22rem]:px-4 sm:px-6',
                     'press:!translate-y-0 press:!bg-pageBg press:!text-textColor motion-safe:transition-colors motion-safe:duration-150 [-webkit-tap-highlight-color:transparent]',
                     open && 'font-bold',
                   )}
@@ -85,7 +85,7 @@ function ProfileSections({
                     setActive(open ? null : section);
                   }}
                 >
-                  {section}
+                  <span className='uppercase'>{section}</span>
                   <span
                     aria-hidden
                     className='profile-fold-mark -mr-3 grid w-11 place-items-center text-reading leading-none md:mr-0 md:w-[1.625rem]'

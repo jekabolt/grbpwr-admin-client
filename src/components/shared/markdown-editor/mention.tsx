@@ -3,7 +3,7 @@ import { Extension } from '@tiptap/react';
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { cn } from 'lib/utility';
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { Avatar, PopoverContent } from 'ui';
 
 /**
@@ -51,12 +51,12 @@ interface PState {
   dismissedFrom: number | null;
 }
 
-type Meta = { move?: number; dismiss?: boolean; refresh?: boolean };
+type Meta = { index?: number; dismiss?: boolean; refresh?: boolean };
 
 export const mentionKey = new PluginKey<PState>('mdMention');
 
 const TRIGGER = /(?:^|[^\p{L}\p{N}_.@/\\])@([\p{L}\p{N}_.-]{0,32})$/u;
-const HANDLE = /(^|[^\p{L}\p{N}_.@/\\])@([\p{L}\p{N}_][\p{L}\p{N}_.-]*)/gu;
+export const HANDLE = /(^|[^\p{L}\p{N}_.@/\\])@([\p{L}\p{N}_][\p{L}\p{N}_.-]*)/gu;
 const MAX_ITEMS = 6;
 
 function trigger(state: EditorState): { from: number; to: number; query: string } | null {
@@ -66,9 +66,12 @@ function trigger(state: EditorState): { from: number; to: number; query: string 
   if (!$from.parent.isTextblock || $from.parent.type.spec.code) return null;
   const off = $from.parentOffset;
   const before = $from.parent.textBetween(Math.max(0, off - 48), off, undefined, '￼');
+  return mentionAt(before, $from.pos);
+}
+
+export function mentionAt(before: string, to: number) {
   const m = TRIGGER.exec(before);
-  if (!m) return null;
-  return { from: $from.pos - m[1].length - 1, to: $from.pos, query: m[1] };
+  return m ? { from: to - m[1].length - 1, to, query: m[1] } : null;
 }
 
 export function filterPeople(people: MentionPerson[], query: string, me: string) {
@@ -99,16 +102,17 @@ export function mentionKeyDown(view: EditorView, event: KeyboardEvent): boolean 
   const items = shown.get(view) ?? [];
   if (!st?.active || !items.length || event.isComposing) return false;
   const meta = (m: Meta) => view.dispatch(view.state.tr.setMeta(mentionKey, m));
+  const current = Math.min(st.index, items.length - 1);
   switch (event.key) {
     case 'ArrowDown':
-      meta({ move: 1 });
+      meta({ index: Math.min(current + 1, items.length - 1) });
       break;
     case 'ArrowUp':
-      meta({ move: -1 });
+      meta({ index: Math.max(current - 1, 0) });
       break;
     case 'Enter':
     case 'Tab':
-      pick(view, items[Math.min(st.index, items.length - 1)]);
+      pick(view, items[current]);
       break;
     case 'Escape':
       meta({ dismiss: true });
@@ -168,7 +172,7 @@ export function createMention(src: MentionSource) {
               const same = prev.active && prev.from === t.from && prev.query === t.query;
               return {
                 ...t,
-                index: Math.max(0, (same ? prev.index : 0) + (meta.move ?? 0)),
+                index: same ? meta.index ?? prev.index : 0,
                 active: dismissedFrom === null,
                 dismissedFrom,
               };
@@ -199,7 +203,7 @@ export function createMention(src: MentionSource) {
               }
               const index = Math.min(st.index, items.length - 1);
               const at = view.coordsAtPos(st.from);
-              const sig = `${st.from}|${index}|${items.map((p) => p.handle).join(',')}|${at.left}|${at.top}`;
+              const sig = `${st.from}|${st.query}|${index}|${items.map((p) => p.handle).join(',')}|${at.left}|${at.top}`;
               if (sig === lastUi) return;
               lastUi = sig;
               src.onUi({
@@ -247,6 +251,10 @@ export function MentionPopup({ ui }: { ui: MentionUi | null }) {
     }),
     [ui?.left, ui?.top],
   );
+  const selected = useRef<HTMLLIElement>(null);
+  useLayoutEffect(() => {
+    selected.current?.scrollIntoView({ block: 'nearest' });
+  }, [ui?.index, ui?.query]);
   if (!ui) return null;
   return (
     <Popover.Root open>
@@ -260,7 +268,11 @@ export function MentionPopup({ ui }: { ui: MentionUi | null }) {
           onCloseAutoFocus: (e: Event) => e.preventDefault(),
           // Esc ловит слой Radix на документе раньше редактора (и гасит событие для него):
           // закрываем список здесь, а режим правки описания остаётся открытым.
-          onEscapeKeyDown: () => ui.dismiss(),
+          onEscapeKeyDown: (event: KeyboardEvent) => {
+            event.preventDefault();
+            event.stopPropagation();
+            ui.dismiss();
+          },
           // клики по самому списку не уводят фокус из редактора
           onMouseDown: (e: MouseEvent) => e.preventDefault(),
         } as object)}
@@ -269,11 +281,12 @@ export function MentionPopup({ ui }: { ui: MentionUi | null }) {
           {ui.items.map((p, i) => (
             <li
               key={p.handle}
+              ref={i === ui.index ? selected : undefined}
               role='option'
               aria-selected={i === ui.index}
               onClick={() => ui.pick(i)}
               className={cn(
-                'flex cursor-pointer items-center gap-2 px-2 py-1 text-micro',
+                'ui-hit ui-menu-row flex min-h-8 cursor-pointer items-center gap-2 px-2 py-1 text-micro',
                 i === ui.index ? 'bg-textColor text-bgColor' : 'hover:bg-hairline',
               )}
             >
@@ -284,7 +297,7 @@ export function MentionPopup({ ui }: { ui: MentionUi | null }) {
               {p.role && (
                 <span
                   className={cn(
-                    'shrink-0 truncate text-nano',
+                    'max-w-[40%] shrink-0 truncate text-nano',
                     i === ui.index ? 'text-bgColor' : 'text-labelColor',
                   )}
                 >

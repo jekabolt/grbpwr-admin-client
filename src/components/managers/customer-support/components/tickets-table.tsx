@@ -118,7 +118,7 @@ export function TicketsTable({
           matching the StatGrid table convention. */}
       <Section className='w-full overflow-x-auto'>
         <table className='w-full min-w-max border-collapse'>
-          <thead className='h-10'>
+          <thead className={tickets.length ? 'h-10' : 'hidden'}>
             <tr className='border-b border-borderColor'>
               {COLUMNS.map((col) => (
                 <th
@@ -139,7 +139,7 @@ export function TicketsTable({
             {tickets.length === 0 ? (
               <tr>
                 <td colSpan={COLUMNS.length} className='text-center py-8'>
-                  <Text variant='uppercase'>no tickets found</Text>
+                  <Text variant='uppercase'>{isLoading ? 'loading…' : 'no tickets found'}</Text>
                 </td>
               </tr>
             ) : (

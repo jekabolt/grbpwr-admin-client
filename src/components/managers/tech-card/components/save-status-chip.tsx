@@ -239,7 +239,7 @@ export function SaveStatusChip({
       <GenericPopover
         title='versions'
         noTail
-        className='version-popover'
+        className='tech-card-popover version-popover'
         open={open}
         onOpenChange={(next) => {
           setOpen(next);

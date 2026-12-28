@@ -1,3 +1,4 @@
+import { LoadError } from 'components/shared/load-error';
 // History (owner's pick 18.12, mockup «history b»): its own block under comments, the newest three
 // lines open, the rest behind «all N». The key lives under `tasksKeys.all`, so every task write
 // that refreshes the task refreshes its history too.
@@ -76,13 +77,19 @@ function describe(e: TaskEvent, name: (handle: string) => string): Change {
 export function TaskHistory({ taskId, className }: { taskId: number; className?: string }) {
   const { who } = usePeopleDirectory();
   const [all, setAll] = useState(false);
-  const { data } = useQuery({
+  const { data, isError, refetch } = useQuery({
     queryKey: taskEventsKey(taskId),
     queryFn: () => adminService.ListTaskEvents({ taskId }),
     enabled: taskId > 0,
     retry: false,
   });
   const events = data?.events ?? [];
+  if (isError && !data)
+    return (
+      <Section title='history' className={className}>
+        <LoadError subject='history' retry={refetch} />
+      </Section>
+    );
   if (events.length === 0) return null;
 
   const now = new Date();
@@ -121,7 +128,7 @@ export function TaskHistory({ taskId, className }: { taskId: number; className?:
           type='button'
           variant='underline'
           size='xs'
-          className='mt-2'
+          className='mt-2 min-h-8 [@media(pointer:coarse)]:min-h-11'
           onClick={() => setAll(true)}
         >
           all {events.length}
