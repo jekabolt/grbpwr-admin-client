@@ -171,7 +171,8 @@ export function Fields({
             'absolute bottom-full mb-2 w-76 border border-borderColor bg-bgColor p-2 ' +
             (right ? 'right-2' : 'left-2')
           }
-          onPointerDown={(e) => e.preventDefault()}
+          // Keep the field focused without suppressing WebKit's tap-generated click.
+          onMouseDown={(e) => e.preventDefault()}
         >
           <div className='mb-1 flex items-center'>
             <strong className='mr-auto px-1 tabular-nums'>
