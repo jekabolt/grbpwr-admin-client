@@ -75,9 +75,20 @@ function transition({ target, propertyName }: TransitionEvent) {
   refreshGaze();
 }
 
+function dragging(event: MouseEvent) {
+  // Dense interactive surfaces still react to taps and hover. While drawing
+  // or panning, avoid reading every sticker's screen transform on each sample.
+  return (
+    event.buttons !== 0 &&
+    event.target instanceof Element &&
+    !!event.target.closest('[data-pause-gaze-on-drag]')
+  );
+}
+
 // Safari can send mouse movement without a corresponding pointermove.
 // Ignore duplicate coordinates and compatibility mouse events after a tap.
 function mouseMove(event: MouseEvent) {
+  if (dragging(event)) return;
   if (touch || (pointer?.x === event.clientX && pointer.y === event.clientY)) return;
   pointer = new DOMPoint(event.clientX, event.clientY);
   refreshGaze();
@@ -85,6 +96,7 @@ function mouseMove(event: MouseEvent) {
 
 function move(event: PointerEvent) {
   if (event.pointerType === 'touch' && !event.isPrimary) return;
+  if (event.type === 'pointermove' && dragging(event)) return;
   clearTimeout(releaseTimer);
   touch = event.pointerType === 'touch';
   pointer = new DOMPoint(event.clientX, event.clientY);
