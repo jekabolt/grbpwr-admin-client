@@ -383,7 +383,10 @@ export function useObjectGestures(
     move,
     end,
     cancelGesture,
-    showActions: actionsFor === selected,
+    showActions:
+      !!actionsFor &&
+      actionsFor.length === selected.length &&
+      actionsFor.every((id) => selected.includes(id)),
     dismissActions: () => setActionsFor(null),
   };
 }

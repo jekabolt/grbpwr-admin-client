@@ -12,6 +12,7 @@ export function StampBurst({ x, y, stamp }: { x: number; y: number; stamp: Stamp
         {monster ? (
           <g transform={`translate(${-stampSize / 2} ${-stampSize / 2})`}>
             <MonsterStampArt
+              outline
               stamp={monster}
               size={stampSize}
               text={content.text}
@@ -31,7 +32,13 @@ export function StampView(props: ViewProps) {
   const monster = monsterStamp(item.monsterStamp);
   const c = item.width / 2;
   const special = monster ? (
-    <MonsterStampArt stamp={monster} size={item.width} text={item.text} look={item.stampLook} />
+    <MonsterStampArt
+      outline
+      stamp={monster}
+      size={item.width}
+      text={item.text}
+      look={item.stampLook}
+    />
   ) : item.text === '•' ? (
     <circle cx={c} cy={c} r={c * 0.55} fill={stampPaints.dot} />
   ) : item.text === '+1' ? (

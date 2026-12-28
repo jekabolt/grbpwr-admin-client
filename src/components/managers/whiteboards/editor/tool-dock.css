@@ -169,3 +169,12 @@
     }
   }
 }
+
+/* Match the hit area of every command, including the standalone trash button.
+   The global compact menu rules otherwise shrink only the editing controls. */
+.whiteboard-compact-properties button {
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: 4px;
+  border-color: transparent;
+}

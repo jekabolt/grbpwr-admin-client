@@ -23,6 +23,7 @@ import {
   Input,
   LINE,
   RotateCounterClockwiseIcon,
+  TextIcon,
 } from 'ui';
 import {
   basicShapes,
@@ -102,6 +103,15 @@ function Icon({ d }: { d: string | JSX.Element }) {
 }
 
 const ICONS = {
+  text: <TextIcon aria-hidden className='size-4' />,
+  back: 'M13 8H3M8 3L3 8l5 5',
+  more: (
+    <svg aria-hidden width='16' height='16' fill='currentColor'>
+      {[3, 8, 13].map((x) => (
+        <circle key={x} cx={x} cy='8' r='1.3' />
+      ))}
+    </svg>
+  ),
   replace: 'M2.5 3.5h11v9h-11zM2.5 10l3-3 3 3 2-2 3 3M11 1.5v4M9 3.5h4',
   crop: <CropIcon aria-hidden className='size-4' />,
   fit: 'M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4',
@@ -181,6 +191,9 @@ const fillMode = (opacity: number | undefined) =>
 export function ContextToolbar({
   editLabel,
   touchActions,
+  compact,
+  editing,
+  held,
   items,
   single,
   below,
@@ -203,6 +216,9 @@ export function ContextToolbar({
 }: {
   editLabel: () => void;
   touchActions?: ReactNode;
+  compact: boolean;
+  editing: boolean;
+  held: boolean;
   items: BoardObject[];
   single: BoardObject | undefined;
   /** Panels open under the toolbar: it sits under the selection, or there is no room above. */
@@ -243,6 +259,10 @@ export function ContextToolbar({
   };
 }) {
   const [open, setOpen] = useState<Panel | null>(null);
+  const [formatting, setFormatting] = useState(false);
+  const [moreText, setMoreText] = useState(false);
+  const shape = compact && single?.kind === 'shape';
+  const showText = shape && (editing || formatting);
   // Organize opens the board menu (with its submenu) under its button.
   const [organize, setOrganize] = useState<MenuAnchor | null>(null);
   const linkField = useRef<HTMLInputElement>(null);
@@ -283,7 +303,7 @@ export function ContextToolbar({
             className={BUTTON}
           >
             {face}
-            {chevron && <ChevronDownIcon aria-hidden className='size-3' />}
+            {chevron && !compact && <ChevronDownIcon aria-hidden className='size-3' />}
           </Button>
         }
       >
@@ -620,7 +640,14 @@ export function ContextToolbar({
       control(
         'fill',
         'Color',
-        <PaintSample color={fill} />,
+        compact && fill ? (
+          <span
+            className='size-4 rounded-full border border-borderColor'
+            style={{ backgroundColor: fill }}
+          />
+        ) : (
+          <PaintSample color={fill} />
+        ),
         <div className='grid gap-2'>
           {!!shapeItems.length && (
             <Segment
@@ -724,7 +751,18 @@ export function ContextToolbar({
     );
   // Stickies keep just their colour and size controls.
   const texty = items.length && items.every((o) => TEXT_KINDS.includes(o.kind)) ? items : [];
-  if (texty.length) {
+  if (shape && !showText) {
+    groups.push(iconButton('Edit text', 'text', editLabel));
+  } else if (texty.length) {
+    if (showText) {
+      groups.length = 0;
+      groups.push(
+        iconButton('Shape properties', 'back', () => {
+          if (document.activeElement instanceof HTMLTextAreaElement) document.activeElement.blur();
+          setFormatting(false);
+        }),
+      );
+    }
     const size = sharedValue(texty.map(textSize));
     const sizeName = Object.entries(textSizes).find(([, n]) => n === size)?.[0];
     const resize = (fontSize: number) => {
@@ -781,14 +819,15 @@ export function ContextToolbar({
         edit((o) => ({ ...o, marks: linkAll(o, url) }));
         setOpen(null);
       };
-      groups.push(
+      const bold = iconButton(
+        'Bold ⌘B',
+        'bold',
+        () => mark('bold'),
+        texty.every((o) => markedAll(o, 'bold')),
+      );
+      const marks = (
         <span className='flex items-center gap-1'>
-          {iconButton(
-            'Bold ⌘B',
-            'bold',
-            () => mark('bold'),
-            texty.every((o) => markedAll(o, 'bold')),
-          )}
+          {!compact && bold}
           {iconButton(
             'Strikethrough ⇧⌘X',
             'strike',
@@ -827,34 +866,45 @@ export function ContextToolbar({
             () => edit((o) => (bulleted(o) === listed ? { ...o, ...toggleBullets(o) } : o)),
             listed,
           )}
-        </span>,
+        </span>
       );
+      if (!compact) groups.push(marks);
+      else if (moreText) {
+        groups.length = 0;
+        groups.push(
+          iconButton('Back to text formatting', 'back', () => setMoreText(false)),
+          marks,
+        );
+      } else groups.push(bold);
       const align = sharedValue(
         texty.map((o) => o.alignment ?? (o.kind === 'shape' ? 'center' : 'left')),
       );
-      groups.push(
-        control(
-          'textAlign',
-          'Text alignment',
-          <Icon d={ICONS[align ?? 'left']} />,
-          <div className='flex gap-1'>
-            {(['left', 'center', 'right'] as const).map((alignment) => (
-              <Button
-                key={alignment}
-                title={`Align ${alignment}`}
-                aria-label={`Text align ${alignment}`}
-                aria-pressed={alignment === align}
-                onClick={() => change(TEXT_KINDS, { alignment })}
-                variant={alignment === align ? 'main' : 'secondary'}
-                size='sm'
-                className={BUTTON}
-              >
-                <Icon d={ICONS[alignment]} />
-              </Button>
-            ))}
-          </div>,
-        ),
-      );
+      if (!compact || !moreText)
+        groups.push(
+          control(
+            'textAlign',
+            'Text alignment',
+            <Icon d={ICONS[align ?? 'left']} />,
+            <div className='flex gap-1'>
+              {(['left', 'center', 'right'] as const).map((alignment) => (
+                <Button
+                  key={alignment}
+                  title={`Align ${alignment}`}
+                  aria-label={`Text align ${alignment}`}
+                  aria-pressed={alignment === align}
+                  onClick={() => change(TEXT_KINDS, { alignment })}
+                  variant={alignment === align ? 'main' : 'secondary'}
+                  size='sm'
+                  className={BUTTON}
+                >
+                  <Icon d={ICONS[alignment]} />
+                </Button>
+              ))}
+            </div>,
+          ),
+        );
+      if (compact && !moreText)
+        groups.push(iconButton('More text options', 'more', () => setMoreText(true)));
     }
   }
   const image = single?.kind === 'image' ? single : undefined;
@@ -1045,18 +1095,29 @@ export function ContextToolbar({
     );
   }
 
-  // Keep the existing colour and size controls on a note. For larger toolbars
-  // a hold opens a compact action row instead of wrapping to another line.
-  if (touchActions) {
-    if (single?.kind !== 'sticky') groups.length = 0;
+  if (touchActions && (!showText || held)) {
+    if (held) groups.length = 0;
     groups.push(touchActions);
   }
   if (!groups.length) return null;
   return (
-    <div role='toolbar' aria-label='Object properties' className={BAR}>
+    <div
+      role='toolbar'
+      aria-label='Object properties'
+      onPointerDownCapture={() => {
+        // Keep text controls mounted when a button takes focus from the editor.
+        if (shape && editing) setFormatting(true);
+      }}
+      onMouseDownCapture={(e) => {
+        // Keep the keyboard and toolbar in place until the press reaches its button.
+        if (editing && texty.length && e.currentTarget.contains(e.target as Node))
+          e.preventDefault();
+      }}
+      className={cn(BAR, compact && 'whiteboard-compact-properties')}
+    >
       {groups.map((group, i) => (
         <span key={i} className='flex max-w-full flex-wrap items-center justify-center gap-1'>
-          {i > 0 && <span aria-hidden className='mx-1 h-6 w-px bg-borderColor' />}
+          {i > 0 && !compact && <span aria-hidden className='mx-1 h-6 w-px bg-borderColor' />}
           {group}
         </span>
       ))}
