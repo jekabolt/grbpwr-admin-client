@@ -39,6 +39,7 @@ function cubicAt(a: ShirtPoint, b: ShirtPoint, c: ShirtPoint, d: ShirtPoint, t: 
 function curveBetween(
   stations: NonNullable<ReturnType<typeof boundaryStations>>,
   positions: ReadonlyMap<string, ShirtPoint>,
+  authored = false,
 ): WorkspaceOutlineCurve | undefined {
   const start = stations[0]!;
   const end = stations.at(-1)!;
@@ -76,7 +77,7 @@ function curveBetween(
     cy += weight * v * py;
   }
   const determinant = xx * yy - xy * xy;
-  if (deviation < 0.2 || determinant <= 1e-10) return;
+  if ((!authored && deviation < 0.2) || determinant <= 1e-10) return;
   const startControl = {
     x: (yy * bx - xy * cx) / determinant,
     y: (yy * by - xy * cy) / determinant,
@@ -84,6 +85,7 @@ function curveBetween(
   const endControl = { x: (xx * cx - xy * bx) / determinant, y: (xx * cy - xy * by) / determinant };
   // A straight or highly irregular arc has no reliable pair of cubic controls to offer.
   if (
+    !authored &&
     stations.some(({ t, vertexId }) => {
       const p = positions.get(vertexId)!;
       const q = cubicAt(a, startControl, endControl, d, t);
@@ -200,4 +202,28 @@ export function importedCurveDisplacement(
     const weight = controlWeight(station, control) * remaining * remaining * (3 - 2 * remaining);
     return { x: point.x + weight * delta.x, y: point.y + weight * delta.y };
   };
+}
+
+// A drawn curve has uniform cubic samples. Fit the displayed samples with
+// that same parameter so the handles stay usable after local point edits.
+export function displayedOutlineCurves(
+  original: Piece,
+  displayed: Piece,
+  curves: readonly WorkspaceOutlineCurve[],
+) {
+  const vertices = original.contours[0].vertices;
+  const positions = new Map(displayed.contours[0].vertices.map((v) => [v.vertexId, v.pointMm]));
+  return curves.flatMap((curve) => {
+    const a = vertices.findIndex((v) => v.vertexId === curve.startId);
+    const b = vertices.findIndex((v) => v.vertexId === curve.endId);
+    if (a < 0 || b < 0) return [];
+    const stations = boundaryStations(original, a, b);
+    if (!stations) return [];
+    const result = curveBetween(
+      stations.map((p, i) => ({ ...p, t: i / (stations.length - 1) })),
+      positions,
+      true,
+    );
+    return result ? [result] : [];
+  });
 }

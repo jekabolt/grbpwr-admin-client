@@ -920,6 +920,7 @@ function CadTableZeroCanvas({
                 const hovered = hoveredPieceKey === pieceLayout.identity.key;
                 const focused = focusedPieceKey === pieceLayout.identity.key;
                 const keyboardEnabled = selectsPieces || activeTool === 'move';
+                const movementLocked = lockedPieceIds?.has(piece.pieceId);
                 const features = pieceFeatures?.get(pieceLayout.identity.key);
                 const cutSlotLabel = pieceCutSlotLabels?.get(piece.pieceId);
                 const appearance = pieceAppearance?.(piece.pieceId, unit, zoom);
@@ -941,14 +942,22 @@ function CadTableZeroCanvas({
                     transform={cadTablePieceSvgTransformV1(pieceLayout, 'inverted')}
                     role='button'
                     className={
-                      directManipulation ? 'cursor-move outline-none focus:outline-none' : undefined
+                      directManipulation
+                        ? movementLocked
+                          ? 'cursor-default outline-none focus:outline-none'
+                          : 'cursor-move outline-none focus:outline-none'
+                        : undefined
                     }
                     style={directManipulation ? { outline: 'none' } : undefined}
                     tabIndex={keyboardEnabled ? 0 : -1}
                     aria-disabled={!keyboardEnabled}
                     aria-pressed={selected}
                     aria-label={`${features?.pieceLabel ?? piece.pieceLineKey} pattern piece`}
-                    aria-keyshortcuts='Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight'
+                    aria-keyshortcuts={
+                      movementLocked
+                        ? 'Enter Space'
+                        : 'Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight'
+                    }
                     onPointerEnter={() => setHoveredPieceKey(pieceLayout.identity.key)}
                     onPointerLeave={() => setHoveredPieceKey(null)}
                     onFocus={() => setFocusedPieceKey(pieceLayout.identity.key)}

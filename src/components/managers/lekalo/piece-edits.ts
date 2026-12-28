@@ -1,3 +1,4 @@
+import { stationDisplacement, validOffsets, type Offset } from './contour-geometry';
 import { wsLocal } from 'lib/workspace/storage';
 import { fitGrainInside } from 'lib/pattern-import/semantics/grain-inside';
 import { isPatternSlotKey, type PatternSlotKey } from './pattern-slots';
@@ -54,6 +55,7 @@ export type ShirtPieceEdit = Readonly<{
     curveControl?: CurveControl;
     edgeLength?: EdgeLengthAdjustment;
     exactVertex?: true;
+    offsets?: readonly Offset[];
     dx: number;
     dy: number;
     radius: number;
@@ -111,6 +113,7 @@ export function mapShirtPiece(piece: Piece, edit: ShirtPieceEdit): MapPoint {
     endVertexId,
     anchorStart,
     curveControl,
+    offsets,
     edgeLength,
     dx,
     dy,
@@ -119,6 +122,14 @@ export function mapShirtPiece(piece: Piece, edit: ShirtPieceEdit): MapPoint {
     const source = vertices.get(vertexId);
     if (!source) throw new Error('The contour point is no longer available.');
     const currentPoint = (value: ShirtPoint) => steps.reduce((point, step) => step(point), value);
+    if (offsets) {
+      const boundary = piece.contours[0].vertices.map(({ vertexId, pointMm }) => ({
+        vertexId,
+        pointMm: currentPoint(pointMm),
+      }));
+      steps.push(stationDisplacement(boundary, offsets, radius));
+      continue;
+    }
     if (curveControl && endVertexId) {
       steps.push(
         importedCurveDisplacement(
@@ -186,11 +197,21 @@ export function isShirtPieceEdit(value: unknown): value is ShirtPieceEdit {
         edit.edgeFinishes.every((value) => edgeFinishSchema.safeParse(value).success))) &&
     (edit.interfacing === undefined || interfacingSchema.safeParse(edit.interfacing).success) &&
     Array.isArray(edit.moves) &&
-    edit.moves.length <= 100 &&
     edit.moves.every(
       (move) =>
         move &&
         typeof move.vertexId === 'string' &&
+        (move.offsets === undefined ||
+          (validOffsets(move.offsets) &&
+            !move.endVertexId &&
+            !move.curveControl &&
+            !move.edgeLength &&
+            !move.anchorStart &&
+            !move.exactVertex &&
+            move.dx === 0 &&
+            move.dy === 0 &&
+            move.radius === 34 &&
+            move.offsets.some(({ vertexId }: Offset) => vertexId === move.vertexId))) &&
         (move.endVertexId === undefined || typeof move.endVertexId === 'string') &&
         (move.anchorStart === undefined ||
           (typeof move.anchorStart === 'boolean' && !!move.endVertexId)) &&
@@ -279,8 +300,10 @@ export function readShirtPieceEdits(fixture: ShirtFixture): ShirtPieceEdits {
           const ids = new Set(piece.contours[0].vertices.map(({ vertexId }) => vertexId));
           return isShirtPieceEdit(edit) &&
             edit.moves.every(
-              ({ vertexId, endVertexId }) =>
-                ids.has(vertexId) && (!endVertexId || ids.has(endVertexId)),
+              ({ vertexId, endVertexId, offsets }) =>
+                ids.has(vertexId) &&
+                (!endVertexId || ids.has(endVertexId)) &&
+                (!offsets || offsets.every((o) => ids.has(o.vertexId))),
             )
             ? [[piece.pieceId, edit]]
             : [];
@@ -460,7 +483,19 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
         const start = i === undefined ? undefined : layerVertices[i]?.vertexId;
         const end = j === undefined ? undefined : layerVertices[j]?.vertexId;
         return start && (!move.endVertexId || end)
-          ? [{ ...move, vertexId: start, endVertexId: end }]
+          ? [
+              {
+                ...move,
+                vertexId: start,
+                endVertexId: end,
+                offsets: move.offsets?.map((o) => {
+                  const index = sourceIndices.get(o.vertexId);
+                  const vertexId = index === undefined ? undefined : layerVertices[index]?.vertexId;
+                  if (!vertexId) throw new Error('The layer no longer matches the edited outline.');
+                  return { ...o, vertexId };
+                }),
+              },
+            ]
           : [];
       }),
     };
