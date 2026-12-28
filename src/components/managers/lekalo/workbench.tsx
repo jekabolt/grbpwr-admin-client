@@ -6363,10 +6363,13 @@ function ShirtWorkbench({
     if (focusFittedGarment) focusGarment();
   }, [focusFittedGarment, focusGarment]);
 
+  // The table owner returns null for the discarded render while it reconciles
+  // a new projection. The selection (and thus editingCurve) is absent then.
+  // Never triangulate the mannequin for that render or during contour focus.
+  const needsPlacedMeshes = Boolean(table && !acceptedCloth && !editingCurve);
   const placedMeshes = useMemo(() => {
     const meshes = new Map<string, ReturnType<typeof previewMesh>>();
-    // Contour focus hides the mannequin. Rebuild its meshes once on exit.
-    if (acceptedCloth || editingCurve) return meshes;
+    if (!needsPlacedMeshes) return meshes;
     const poses = draft.placements ?? placement;
     const turns = previewTurns(fixture, patternMarks, poses);
     previewSheetBands(fitAssembly, poses, body, meshes);
@@ -6395,8 +6398,7 @@ function ShirtWorkbench({
     placement,
     geometry,
     fittingSewingOutlines,
-    acceptedCloth,
-    editingCurve,
+    needsPlacedMeshes,
   ]);
   const overlay = attachShirtArtworkToFitting(
     (draft.overlay &&
