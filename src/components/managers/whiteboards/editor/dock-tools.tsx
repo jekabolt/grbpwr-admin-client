@@ -30,7 +30,8 @@ export function useDockDrag(
       window.removeEventListener('blur', abort);
     };
   }, []);
-  return (tool: DragTool) => ({
+  const bind = (tool: DragTool) => ({
+    'data-dock-drag': '',
     onPointerDown(e: Press) {
       if (!e.isPrimary || e.button !== 0) return;
       suppressClick.current = false;
@@ -62,8 +63,9 @@ export function useDockDrag(
       suppressClick.current = false;
     },
   });
+  return { bind, abort };
 }
-export type DockDrag = ReturnType<typeof useDockDrag>;
+export type DockDrag = ReturnType<typeof useDockDrag>['bind'];
 
 export function StickyStack({ paper }: { paper: string }) {
   return (

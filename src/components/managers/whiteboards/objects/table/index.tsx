@@ -118,9 +118,11 @@ export function TableView(props: ViewProps) {
 }
 
 export function TableEditor({
-  item,
+  item: source,
   zoom,
   at,
+  cancelRef,
+  onGrow,
   save,
   close,
   report,
@@ -128,6 +130,8 @@ export function TableEditor({
   undo,
 }: {
   undo: (redo: boolean) => void;
+  cancelRef: Ref<() => void>;
+  onGrow: (item: BoardObject) => void;
   menuRef?: Ref<(at: MenuAnchor) => void>;
   item: BoardObject;
   zoom: number;
@@ -138,11 +142,17 @@ export function TableEditor({
   /** Tells the board which cells are chosen, for the toolbar's colour and merge. */
   report: (area: Area) => void;
 }) {
-  const table = item.table!;
+  // Keep resize previews out of storage and history until the initiating pointer lifts.
+  const [preview, setPreview] = useState<TableData | null>(null);
+  const base = source.table!;
+  const table = preview ?? base;
+  const sx = source.width / sum(base.widths),
+    sy = source.height / sum(base.heights);
+  const item = preview
+    ? { ...source, width: sx * sum(table.widths), height: sy * sum(table.heights) }
+    : source;
   const rows = table.heights.length,
     cols = table.widths.length;
-  const sx = item.width / sum(table.widths),
-    sy = item.height / sum(table.heights);
   const xs = edges(table.widths, sx),
     ys = edges(table.heights, sy);
   const u = 1 / zoom;
@@ -167,6 +177,9 @@ export function TableEditor({
   const [drop, setDrop] = useState<{ axis: 'row' | 'col'; at: number; from: number } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const drag = useRef<{
+    pointer: number;
+    target?: number;
+    resized?: TableData;
     kind: 'resize' | 'move';
     axis: 'row' | 'col';
     index: number;
@@ -176,9 +189,9 @@ export function TableEditor({
     additive: boolean;
   } | null>(null);
 
-  const clampCell = (c: Cell): Cell => [
-    Math.max(0, Math.min(rows - 1, c[0])),
-    Math.max(0, Math.min(cols - 1, c[1])),
+  const clampCell = (c: Cell, data = table): Cell => [
+    Math.max(0, Math.min(data.heights.length - 1, c[0])),
+    Math.max(0, Math.min(data.widths.length - 1, c[1])),
   ];
   const [r, c] = clampCell(focus);
   const area: Area = lines
@@ -202,8 +215,8 @@ export function TableEditor({
     if (!writing) root.current?.focus();
   }, [writing]);
 
-  function choose(next: Cell, extend = false) {
-    const cell = clampCell(next);
+  function choose(next: Cell, extend = false, data = table) {
+    const cell = clampCell(next, data);
     setFocus(cell);
     if (!extend) setAnchor(cell);
     setLines(null);
@@ -226,7 +239,7 @@ export function TableEditor({
   }
   function commit(next: TableData, cell?: Cell) {
     save(next);
-    if (cell) choose(cell);
+    if (cell) choose(cell, false, next);
   }
 
   // Line commands: the menu, the keys and the dots all come here.
@@ -262,6 +275,8 @@ export function TableEditor({
         next = resizeRow(next, bottom, next.heights[bottom] + (want - have) / sy);
     }
     save(next);
+    if (touch && next.heights[bottom] > table.heights[bottom])
+      onGrow({ ...item, height: sy * sum(next.heights) });
   }
 
   function key(e: KeyboardEvent<HTMLDivElement>) {
@@ -372,8 +387,10 @@ export function TableEditor({
   ) {
     e.stopPropagation();
     e.preventDefault();
+    if (!e.isPrimary || e.button !== 0 || drag.current) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = {
+      pointer: e.pointerId,
       kind,
       axis,
       index,
@@ -386,15 +403,16 @@ export function TableEditor({
   }
   function drift(e: PointerEvent<HTMLElement>) {
     const d = drag.current;
-    if (!d) return;
+    if (!d || d.pointer !== e.pointerId) return;
     const delta = ((d.axis === 'row' ? e.clientY : e.clientX) - d.from) / zoom;
     if (Math.abs(delta) * zoom > 3) d.moved = true;
     if (d.kind === 'resize') {
-      save(
+      if (!d.moved) return;
+      d.resized =
         d.axis === 'row'
-          ? resizeRow(table, d.index, d.size + delta / sy)
-          : resizeColumn(table, d.index, d.size + delta / sx),
-      );
+          ? resizeRow(base, d.index, d.size + delta / sy)
+          : resizeColumn(base, d.index, d.size + delta / sx);
+      setPreview(d.resized);
       return;
     }
     if (!d.moved || d.additive) return;
@@ -402,13 +420,25 @@ export function TableEditor({
     const centre = list[d.index] + (list[d.index + 1] - list[d.index]) / 2 + delta;
     let target = list.findIndex((edge, i) => i > 0 && centre < edge) - 1;
     if (target < 0) target = list.length - 2;
+    d.target = target;
     setDrop({ axis: d.axis, at: target, from: d.index });
   }
-  function release() {
-    const d = drag.current;
+  function cancelDrag(e?: PointerEvent<HTMLElement>) {
+    if (!drag.current || (e && e.pointerId !== drag.current.pointer)) return;
     drag.current = null;
-    if (d?.kind === 'move' && drop) moveLine(d.axis, d.index, drop.at);
+    setPreview(null);
     setDrop(null);
+  }
+  useImperativeHandle(cancelRef, () => cancelDrag, []);
+  function release(e: PointerEvent<HTMLElement>) {
+    const d = drag.current;
+    if (!d || d.pointer !== e.pointerId) return;
+    cancelDrag();
+    if (d.target !== undefined) moveLine(d.axis, d.index, d.target);
+    if (d.resized) {
+      const sizes = d.axis === 'row' ? d.resized.heights : d.resized.widths;
+      if (sizes[d.index] !== d.size) save(d.resized);
+    }
   }
 
   const menuItems = (): MenuEntry[] => {
@@ -503,6 +533,10 @@ export function TableEditor({
       tabIndex={0}
       className='relative outline-none'
       style={{ width: item.width, height: item.height }}
+      onPointerMove={drift}
+      onPointerUp={release}
+      onPointerCancel={cancelDrag}
+      onLostPointerCapture={cancelDrag}
       onKeyDown={key}
       onCopy={onCopy}
       onCut={onCopy}
@@ -590,8 +624,6 @@ export function TableEditor({
           className='absolute top-0 h-full cursor-col-resize'
           style={{ left: x - 4 * u, width: 8 * u }}
           onPointerDown={(e) => grab(e, 'resize', 'col', i)}
-          onPointerMove={drift}
-          onPointerUp={release}
         />
       ))}
       {ys.slice(1).map((y, i) => (
@@ -601,8 +633,6 @@ export function TableEditor({
           className='absolute left-0 w-full cursor-row-resize'
           style={{ top: y - 4 * u, height: 8 * u }}
           onPointerDown={(e) => grab(e, 'resize', 'row', i)}
-          onPointerMove={drift}
-          onPointerUp={release}
         />
       ))}
       {/* Grips above each chosen column and left of each chosen row. */}
@@ -618,8 +648,6 @@ export function TableEditor({
             height: grip,
           }}
           onPointerDown={(e: PointerEvent<HTMLElement>) => grab(e, 'move', 'col', i)}
-          onPointerMove={drift}
-          onPointerUp={release}
         >
           <span className='bg-current' style={{ width: 20 * u, height: 6 * u }} />
         </Button>
@@ -636,8 +664,6 @@ export function TableEditor({
             width: grip,
           }}
           onPointerDown={(e: PointerEvent<HTMLElement>) => grab(e, 'move', 'row', i)}
-          onPointerMove={drift}
-          onPointerUp={release}
         >
           <span className='bg-current' style={{ width: 6 * u, height: 20 * u }} />
         </Button>

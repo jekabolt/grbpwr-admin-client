@@ -279,7 +279,7 @@ export function ContextToolbar({
   const noteColor = sharedValue(notes.map((o) => o.color));
 
   function control(panel: Panel, label: string, face: ReactNode, body: ReactNode, chevron = true) {
-    const format = panel === 'size' || panel === 'textAlign';
+    const format = ['size', 'textAlign', 'text', 'sticky', 'link'].includes(panel);
     return (
       <GenericPopover
         anchorToToolbar
@@ -302,6 +302,7 @@ export function ContextToolbar({
                 if (input instanceof HTMLTextAreaElement) {
                   writing.current = input;
                   e.preventDefault();
+                  if (panel === 'link') linkField.current?.focus({ preventScroll: true });
                 }
               },
               onMouseDownCapture: (e) => {
@@ -842,6 +843,7 @@ export function ContextToolbar({
       const link = texty.find((o) => o.marks?.some((m) => m.kind === 'link'))?.marks;
       const setLink = (url: string | undefined) => {
         edit((o) => ({ ...o, marks: linkAll(o, url) }));
+        writing.current?.focus({ preventScroll: true });
         setOpen(null);
       };
       const bold = iconButton(
@@ -866,7 +868,6 @@ export function ContextToolbar({
             <div className='flex w-72 max-w-full items-center gap-1'>
               <Input
                 ref={linkField}
-                autoFocus
                 name='text-link'
                 aria-label='Link URL'
                 placeholder='Type or paste URL'
