@@ -13,6 +13,7 @@ import {
   zoomStop,
 } from '../model/camera';
 
+import { revealInsertion } from './board-layout';
 import type { DrawingTool } from '../model/objects';
 
 export type Tool =
@@ -259,7 +260,10 @@ export function useCamera(
     setDragging(false);
   };
 
+  const pan = useCallback((dx: number, dy: number) => setCamera((c) => panBy(c, dx, dy)), []);
   return {
+    pan,
+    revealInsertion: (item: Rect, area: Rect) => setCamera((c) => revealInsertion(c, item, area)),
     size,
     camera,
     tool,

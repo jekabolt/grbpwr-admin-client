@@ -1,4 +1,5 @@
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { fitText, isTextCard } from './text-fit';
+import { useRef, useState, useEffect, useCallback, useLayoutEffect } from 'react';
 import { notifyFailure } from 'components/shared/notify-failure';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Whiteboard, WhiteboardDocument } from '../api/types';
@@ -17,6 +18,23 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
   const [objects, preview] = useState(current.current);
 
   const confirmed = useRef(board.objects);
+  // Older documents used a single 48px row even for multi-line cards.
+  // Repair their layout in memory. Opening a board must never write it.
+  useLayoutEffect(() => {
+    let changed = false;
+    const items = current.current.map((item) => {
+      if (!isTextCard(item) || !item.text) return item;
+      const fitted = fitText(item);
+      if (fitted.height <= item.height) return item;
+      changed = true;
+      return fitted;
+    });
+    if (changed) {
+      current.current = resolveConnections(items);
+      confirmed.current = current.current;
+      preview(current.current);
+    }
+  }, []);
   const pending = useRef(Promise.resolve());
   const generation = useRef(0);
 

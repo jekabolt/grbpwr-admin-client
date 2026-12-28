@@ -103,7 +103,7 @@ function resizeOne(o: BoardObject, corner: Handle, dx: number, dy: number, shift
     next = { ...o, ...scaleDrawing(o, corner, local.x, local.y) };
   } else {
     next = { ...o, ...resizeFrame(o, corner, local.x, local.y, uniform, minimumSize(o)) };
-    if (o.kind === 'text')
+    if (resizeMode(o) === 'width')
       next = { ...next, autoWidth: false, height: fittedHeight({ ...next, autoWidth: false }) };
   }
   // The handle's opposite stays put on the board: move the centre along the turned frame.
@@ -309,9 +309,7 @@ export function useObjectGestures(
         mode === 'fixed'
           ? o.height
           : mode === 'width'
-            ? o.kind === 'text'
-              ? fittedHeight({ ...o, width, autoWidth: false })
-              : o.height
+            ? fittedHeight({ ...o, width, autoWidth: false })
             : note?.height ??
               (mode === 'scale' ? (o.height * width) / o.width : Math.max(min, o.height * sy));
       return {
