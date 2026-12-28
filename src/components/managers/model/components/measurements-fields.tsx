@@ -357,7 +357,7 @@ export function MeasurementsHeaderActions({
           quiet
         />
       ) : null}
-      <HeaderWarnings items={warnings} countOnly />
+      <HeaderWarnings items={warnings} countOnly className='max-md:min-h-8! max-md:min-w-8!' />
       <MeasurementUnitSwitch />
     </div>
   );

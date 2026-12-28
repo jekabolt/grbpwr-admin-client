@@ -1,4 +1,4 @@
-// yarn check:finding-seen  (node --experimental-strip-types --test scripts/finding-seen-check.ts)
+// yarn check:finding-seen uses Vite to resolve the application's path aliases.
 //
 // The client's share of the «seen» rule (finding-seen.ts): which findings leave the list and the
 // count, and what the badges show for a server that does or does not send unseen_count.

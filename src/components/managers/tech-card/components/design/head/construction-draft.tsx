@@ -49,7 +49,7 @@ import {
 } from '../autosave-contract';
 import { InertDoor, readBench } from '../bench-slot';
 import { proposedColourways, savedColourwayIdentity } from '../colourway-proposals-model';
-import { serverSpeaksDesign } from '../capability';
+import { serverSpeaksDesign as useServerSpeaksDesign } from '../capability';
 import { ControlLabel } from '../core';
 import { draftReadGate, openGateDoor } from '../core/chain';
 import {
@@ -94,7 +94,7 @@ import {
   THREAD_SECTION,
   wordDiff,
   type BomLineLike,
-  type ConstructionDraft,
+  type ConstructionDraft as ConstructionDraftData,
   type DetailSuggestion,
   type FormSnapshot,
   type ProposalRow,
@@ -199,7 +199,7 @@ const hhmm = () =>
 
 /** Что прогон прочитал и когда — плюс слепок, по которому черновик понимает, что протух. */
 type Staged = {
-  draft: ConstructionDraft;
+  draft: ConstructionDraftData;
   readPictures: number;
   readNotes: number;
   time: string;
@@ -452,6 +452,7 @@ export function ConstructionDraft({
      `serverSpeaks` НЕСУЩИЙ: на бинаре без полосы верстака нет вовсе, и предлагать заводить в нём
      детали значило бы рисовать дверь, за которой отказ. */
   const { band, serverSpeaks } = useDesignBand(techCardId);
+  const designEnabled = useServerSpeaksDesign();
   const { answers: quizAnswers } = useDesignQuizAnswers(techCardId);
   const decided = useMemo(() => decisionLines(quizAnswers), [quizAnswers]);
   /** Сохранённые колорвеи карточки — новый ответ их не предлагает снова (T06). */
@@ -939,7 +940,7 @@ export function ConstructionDraft({
    * Снимок нажатия (`at0`) приезжает вместе с ответом из стора карточки (S-M1): ответ, дождавшийся
    * вернувшегося органа, сверяется с полями, какими они стояли, когда его заказали.
    */
-  function autoFill(draft: ConstructionDraft, at0: ReadonlyMap<string, string> | null) {
+  function autoFill(draft: ConstructionDraftData, at0: ReadonlyMap<string, string> | null) {
     if (readOnly) return;
     const { rows: fresh } = diffProposal(draft, liveSnapshot());
     // ПОПРАВЛЕННОЕ ПОСЛЕ НАЖАТИЯ — ЕДИНСТВЕННОЕ, ЧТО НЕ ПЕРЕПИСЫВАЕТСЯ (фиксап M1). Сверка дословная:
@@ -1702,7 +1703,7 @@ export function ConstructionDraft({
    * Не завелось — снекбар «could not add …», а чип остаётся в группе ОТМЕЧЕННЫМ, с живой ручной
    * кнопкой: повтор — один клик, без поиска, что именно отпало.
    */
-  async function mintSuggested(draft: ConstructionDraft) {
+  async function mintSuggested(draft: ConstructionDraftData) {
     if (readOnly || !serverSpeaks) return;
     const ideas = diffProposal(draft, {
       ...liveSnapshot(),
@@ -1825,7 +1826,7 @@ export function ConstructionDraft({
   /** The guided `next ✦` (S5) refuses as GenerateRow does: read-only, no band, slots minting, the gate. */
   const nextGate: Gate = readOnly
     ? { ok: false, reason: 'this card is read-only for you' }
-    : !serverSpeaksDesign()
+    : !designEnabled
       ? { ok: false, reason: 'this server does not serve the design band' }
       : minting > 0
         ? { ok: false, reason: 'the detail slots the draft named are being added — a moment' }
@@ -2818,11 +2819,12 @@ function RestoreRow({
       </Text>
       <Pill tone='mut'>{areaOf(fill.target)}</Pill>
       {!readOnly && (
-        <>
+        <div className='flex items-center gap-1'>
           <Button
             type='button'
             variant='secondary'
             size='xs'
+            className='min-h-8'
             data-c19-restore={fill.id}
             disabled={busy}
             onClick={onRestore}
@@ -2832,14 +2834,13 @@ function RestoreRow({
             restore previous ↶
           </Button>
           <Close
-            size='sm'
             data-c19-restore-dismiss={fill.id}
             disabled={busy}
             onClick={onDismiss}
             aria-label={`drop the ${fill.label} that stood before the draft: ${cutTo(offer.words, 40)}`}
             title='drop these words — undo stays for 10 seconds'
           />
-        </>
+        </div>
       )}
     </div>
   );

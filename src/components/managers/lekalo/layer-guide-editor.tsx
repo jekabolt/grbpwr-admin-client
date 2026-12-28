@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { useId, useState, type ChangeEvent } from 'react';
 import { CheckboxCommon, Button, Input, Select, Text } from 'ui';
 import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
@@ -66,7 +67,7 @@ export function ShirtLayerGuideEditor({
           });
           try {
             const parsed = shirtLayerGuideSchema.safeParse({
-              id: editing ?? crypto.randomUUID(),
+              id: editing ?? uuidv4(),
               name,
               a: end(a),
               b: end(b),
@@ -77,7 +78,7 @@ export function ShirtLayerGuideEditor({
             });
             if (!parsed.success)
               throw new Error(
-                'Choose two pieces, pick at least two points per guide and use at least two stitches.',
+                'Use two pieces, two or more points per guide and at least two stitches.',
               );
             onSave(preserveGuideEnds(fixture, parsed.data));
             setSaved(parsed.data.name + ' saved');
@@ -222,9 +223,7 @@ export function ShirtLayerGuideEditor({
                 </svg>
                 <div className='flex flex-wrap items-center justify-between gap-1'>
                   <Text component='span' size='micro'>
-                    {points.length
-                      ? points.length + ' points'
-                      : 'Click the piece to draw the guide'}
+                    {points.length ? points.length + ' points' : 'Pick a piece for the guide'}
                   </Text>
                   <div className='flex flex-wrap gap-1'>
                     <Button

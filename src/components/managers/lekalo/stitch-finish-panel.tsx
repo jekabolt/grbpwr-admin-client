@@ -1,4 +1,8 @@
-import { FinishNumberSetting, type FinishFieldValidation } from './finish-number-setting';
+import {
+  finishColourClass,
+  FinishNumberSetting,
+  type FinishFieldValidation,
+} from './finish-number-setting';
 import { FinishToolHint, FinishToolMenuAction, FinishToolPicker } from './finish-tool-picker';
 import { FinishMaterialField } from './catalog-picker';
 import { Button, Input, Select, Text } from 'ui';
@@ -327,6 +331,7 @@ export function StitchSettingsFields({
               Thread colour
               <Input
                 type='color'
+                className={finishColourClass}
                 value={settings.finish.color}
                 onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
                   onChange({

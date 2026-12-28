@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import type { ShirtFixture, ShirtPoint } from './fixture';
 import { dist } from 'lib/grade-map/geom';
 import { appendContourMove, contourMove, type Offset } from './contour-geometry';
@@ -74,7 +75,7 @@ export function insertContourStations(
     const i = ids.indexOf(startId);
     if (i < 0 || !(ratio > 0 && ratio < 1)) throw new Error('Choose a position inside the edge.');
     const j = (i + 1) % ids.length;
-    let id = pieceId + (op.kind === 'split' ? ':point:' : ':sample:') + crypto.randomUUID();
+    let id = pieceId + (op.kind === 'split' ? ':point:' : ':sample:') + uuidv4();
     if (boundary) {
       if (boundary.vertexIds.length !== material.length)
         throw new Error('Choose the source boundary.');

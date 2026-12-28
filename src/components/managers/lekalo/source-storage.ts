@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { openWorkspaceDb } from 'lib/workspace/storage';
 import { isShirtDraftProject, type ShirtDraftProject } from './draft-project';
 import type { PatternSourceFiles } from './pattern-source';
@@ -130,7 +131,7 @@ export async function readActivePatternSource(
 }
 
 export async function writeActivePatternSource(source: ActivePatternSource) {
-  const resumeId = crypto.randomUUID();
+  const resumeId = uuidv4();
   const stored = isShirtDraftProject(source) ? source : await storeFiles(source);
   await documentStore('readwrite', (store) => {
     if (isShirtDraftProject(source)) store.put(source, 'draft:' + source.id);

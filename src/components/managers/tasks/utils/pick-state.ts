@@ -1,96 +1,58 @@
-import type { Task } from '../api/types';
-import type { TaskPickMode } from '../components/task-board-picker';
+import type { Task, TaskRelation } from '../api/types';
 
-export type PickState = 'ok' | 'self' | 'linked' | 'cycle' | 'done';
+type Candidate = Pick<Task, 'id' | 'parentTaskId'> & {
+  relations: Pick<TaskRelation, 'kind' | 'taskId'>[];
+};
 
-function related(task: Task, candidate: Task, mode: TaskPickMode): boolean {
-  if (mode === 'subtask') return candidate.parentTaskId === task.id;
-
-  if (mode === 'link') {
-    return (
-      task.relations.some((relation) => relation.taskId === candidate.id) ||
-      candidate.relations.some((relation) => relation.taskId === task.id)
-    );
+/** Compute once per loaded task list, before filtering by board or search text. */
+export function excludedTaskIds(
+  mode: 'parent' | 'subtask' | 'blocker',
+  task: Candidate,
+  tasks: readonly Candidate[],
+  subtasks: readonly Pick<Task, 'id'>[] = [],
+): Set<number> {
+  const excluded = new Set([task.id]);
+  if (mode === 'blocker') {
+    // The server rejects the reverse pair. Longer blocker chains are allowed.
+    const blocks = (r: Pick<TaskRelation, 'kind'>) =>
+      r.kind === 'TASK_LINK_KIND_BLOCKS' || r.kind === 'TASK_LINK_KIND_BLOCKED_BY';
+    for (const r of task.relations) if (blocks(r)) excluded.add(r.taskId);
+    for (const row of tasks) {
+      if (row.relations.some((r) => r.taskId === task.id && blocks(r))) excluded.add(row.id);
+    }
+    return excluded;
   }
 
-  return (
-    task.relations.some(
-      (relation) =>
-        relation.taskId === candidate.id && relation.kind === 'TASK_LINK_KIND_BLOCKED_BY',
-    ) ||
-    candidate.relations.some(
-      (relation) => relation.taskId === task.id && relation.kind === 'TASK_LINK_KIND_BLOCKS',
-    )
-  );
-}
+  for (const child of subtasks) excluded.add(child.id);
+  if (mode === 'subtask') {
+    const parents = new Map<number, number>();
+    for (const row of tasks) {
+      parents.set(row.id, row.parentTaskId);
+      if (row.parentTaskId === task.id) excluded.add(row.id);
+    }
+    let id = task.parentTaskId;
+    while (id > 0 && !excluded.has(id)) {
+      excluded.add(id);
+      id = parents.get(id) ?? 0;
+    }
+    return excluded;
+  }
 
-/** Directed edges point from a blocked task to each task that blocks it. */
-function blockerGraph(task: Task, candidate: Task, all: Task[]): Map<number, Set<number>> {
-  const tasks = new Map(all.map((item) => [item.id, item]));
-  tasks.set(task.id, task);
-  tasks.set(candidate.id, candidate);
-
-  const graph = new Map<number, Set<number>>();
-  const add = (blockedId: number, blockerId: number) => {
-    if (blockedId <= 0 || blockerId <= 0) return;
-    const blockers = graph.get(blockedId) ?? new Set<number>();
-    blockers.add(blockerId);
-    graph.set(blockedId, blockers);
-  };
-
-  for (const item of tasks.values()) {
-    for (const relation of item.relations) {
-      if (relation.kind === 'TASK_LINK_KIND_BLOCKED_BY') add(item.id, relation.taskId);
-      if (relation.kind === 'TASK_LINK_KIND_BLOCKS') add(relation.taskId, item.id);
+  // A direct child may only be present in the separately loaded subtask list.
+  const children = new Map<number, number[]>();
+  for (const row of tasks) {
+    if (!row.parentTaskId) continue;
+    const siblings = children.get(row.parentTaskId) ?? [];
+    siblings.push(row.id);
+    children.set(row.parentTaskId, siblings);
+  }
+  const pending = [...excluded];
+  while (pending.length) {
+    for (const id of children.get(pending.pop()!) ?? []) {
+      if (excluded.has(id)) continue;
+      excluded.add(id);
+      pending.push(id);
     }
   }
-  return graph;
-}
-
-function reaches(graph: Map<number, Set<number>>, from: number, target: number): boolean {
-  const pending = [...(graph.get(from) ?? [])];
-  const seen = new Set<number>();
-  while (pending.length) {
-    const id = pending.pop()!;
-    if (id === target) return true;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    pending.push(...(graph.get(id) ?? []));
-  }
-  return false;
-}
-
-function isAncestor(candidate: Task, task: Task, all: Task[]): boolean {
-  const byId = new Map(all.map((item) => [item.id, item]));
-  byId.set(task.id, task);
-  byId.set(candidate.id, candidate);
-
-  const seen = new Set<number>();
-  let parentId = task.parentTaskId;
-  while (parentId > 0 && !seen.has(parentId)) {
-    if (parentId === candidate.id) return true;
-    seen.add(parentId);
-    parentId = byId.get(parentId)?.parentTaskId ?? 0;
-  }
-  return false;
-}
-
-export function pickStateOf(
-  candidate: Task,
-  task: Task,
-  mode: TaskPickMode,
-  all: Task[],
-): PickState {
-  if (candidate.id === task.id) return 'self';
-  if (related(task, candidate, mode)) return 'linked';
-
-  if (
-    (mode === 'blocker' && reaches(blockerGraph(task, candidate, all), candidate.id, task.id)) ||
-    (mode === 'subtask' && isAncestor(candidate, task, all))
-  ) {
-    return 'cycle';
-  }
-
-  if (mode === 'blocker' && candidate.status === 'TASK_STATUS_DONE') return 'done';
-  return 'ok';
+  return excluded;
 }

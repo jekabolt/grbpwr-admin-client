@@ -21,6 +21,7 @@ export function FinishOptionGrid<Kind extends string>({
 }) {
   return (
     <div
+      data-finish-options=''
       className={
         'grid gap-px border border-hairline bg-hairline ' +
         (columns === 2 ? 'grid-cols-2' : 'grid-cols-3')
@@ -29,7 +30,7 @@ export function FinishOptionGrid<Kind extends string>({
       {options.map(({ kind, name: optionName, label, diagram }) => {
         const selected = value === kind;
         return (
-          <label key={kind} className='min-w-0 cursor-pointer'>
+          <label key={kind} className='flex min-w-0 cursor-pointer'>
             <Input
               type='radio'
               name={name}
@@ -42,7 +43,7 @@ export function FinishOptionGrid<Kind extends string>({
             />
             <span
               className={
-                'relative flex h-full min-h-14 flex-col items-center justify-center px-1 pb-1.5 pt-1 ' +
+                'relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center px-1 pb-1.5 pt-1 ' +
                 'text-center text-micro ' +
                 (selected
                   ? 'bg-pageBg text-highlightColor'

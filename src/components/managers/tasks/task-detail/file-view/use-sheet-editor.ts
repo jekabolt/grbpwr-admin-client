@@ -11,7 +11,7 @@ const NO_EDITS: Record<string, string> = {};
 const NO_TOTALS = new Map<string, number>();
 
 /** Чтение → разобранный файл. Пока новое разбирается, на экране остаётся старое. */
-function useSheetDoc(fileName: string, data: SheetFileContent | undefined) {
+function useSheetDoc(fileName: string, data: SheetFileContent | undefined, contentType?: string) {
   const [state, setState] = useState<{ doc: SheetDoc | null; failed: boolean }>({
     doc: null,
     failed: false,
@@ -19,13 +19,13 @@ function useSheetDoc(fileName: string, data: SheetFileContent | undefined) {
   useEffect(() => {
     if (!data || data.tooLarge) return;
     let alive = true;
-    loadSheetDoc(fileName, data)
+    loadSheetDoc(fileName, data, contentType)
       .then((doc) => alive && setState({ doc, failed: false }))
       .catch(() => alive && setState({ doc: null, failed: true }));
     return () => {
       alive = false;
     };
-  }, [fileName, data]);
+  }, [fileName, data, contentType]);
   return state;
 }
 
@@ -48,7 +48,7 @@ export function useSheetEditor(
 
   const query = source.query;
   const data = session.editing && session.data ? session.data : query.data;
-  const { doc, failed } = useSheetDoc(fileName, data);
+  const { doc, failed } = useSheetDoc(fileName, data, file.contentType);
 
   const sheets = doc?.sheets ?? [];
   const sheetIndex = Math.min(session.sheet, Math.max(0, sheets.length - 1));
@@ -63,8 +63,15 @@ export function useSheetEditor(
   );
   const bookIndex = bookIndexOf(sheetIndex);
   const sheetEditable = bookIndex >= 0 && !!book?.sheets[bookIndex].editable;
-  const viewOnly = !!doc && !sheetEditable;
+  const viewOnly = !!doc && (!source.writable || !sheetEditable);
   const canEdit = source.writable && sheetEditable && !data?.tooLarge;
+
+  // A role update can arrive with an open draft. Keep its values but release the input.
+  useEffect(() => {
+    if (!source.writable && session.host === host && session.active) {
+      patch({ active: null, host: null });
+    }
+  }, [source.writable, session.host, session.active, host, patch]);
 
   const count = draftCount(session.drafts);
   const draft = session.drafts[sheetIndex] ?? NO_EDITS;
@@ -98,9 +105,9 @@ export function useSheetEditor(
   );
 
   const startEdit = useCallback(() => {
-    if (!query.data) return;
+    if (!query.data || !canEdit) return;
     patch({ ...ended, editing: true, data: query.data });
-  }, [ended, patch, query.data]);
+  }, [canEdit, ended, patch, query.data]);
 
   const cancel = useCallback(() => patch(ended), [ended, patch]);
 
@@ -183,7 +190,7 @@ export function useSheetEditor(
   const write = useCallback(
     async (force: boolean) => {
       const base = session.data;
-      if (!book || !base || inFlight.current) return;
+      if (!canEdit || !book || !base || inFlight.current || session.saving) return;
       const closeAfter = session.closing;
       inFlight.current = true;
       patch({ saving: true, error: null, active: null });
@@ -211,23 +218,41 @@ export function useSheetEditor(
         inFlight.current = false;
       }
     },
-    [book, collectEdits, ended, onClosed, patch, session.closing, session.data, source],
+    [
+      book,
+      canEdit,
+      collectEdits,
+      ended,
+      onClosed,
+      patch,
+      session.closing,
+      session.data,
+      session.saving,
+      source,
+    ],
   );
 
   /** Чужую версию читаем заново, мимо кэша: правка остаётся открытой, черновик сброшен. */
   const takeTheirs = useCallback(async () => {
+    if (!canEdit || inFlight.current || session.saving) return;
+    inFlight.current = true;
     patch({ saving: true, error: null });
     try {
       const fresh = await source.readLatest();
+      if (fresh.tooLarge || !(await loadSheetDoc(fileName, fresh, file.contentType)).book) {
+        throw new Error('latest version cannot be edited');
+      }
       patch({ data: fresh, drafts: {}, sel: null, active: null, conflict: null, saving: false });
     } catch {
       patch({ saving: false, error: 'not opened' });
+    } finally {
+      inFlight.current = false;
     }
-  }, [patch, source]);
+  }, [canEdit, file.contentType, fileName, patch, session.saving, source]);
 
   /** Копия садится рядом с оригиналом: тот же файл не трогается вовсе. */
   const saveAsCopy = useCallback(async () => {
-    if (!book || !session.data || inFlight.current) return;
+    if (!canEdit || !book || !session.data || inFlight.current || session.saving) return;
     inFlight.current = true;
     patch({ saving: true, error: null, active: null });
     try {
@@ -244,17 +269,29 @@ export function useSheetEditor(
     } finally {
       inFlight.current = false;
     }
-  }, [book, collectEdits, ended, file.contentType, fileName, patch, session.data, source]);
+  }, [
+    book,
+    canEdit,
+    collectEdits,
+    ended,
+    file.contentType,
+    fileName,
+    patch,
+    session.data,
+    session.saving,
+    source,
+  ]);
 
   /** Закрытие окна просмотра. С правками сначала вопрос, без них правка просто кончается. */
   const requestClose = useCallback(() => {
+    if (inFlight.current || session.saving) return;
     if (session.editing && count > 0) {
       patch({ closing: true, active: null });
       return;
     }
     if (session.editing) patch(ended);
     onClosed?.();
-  }, [count, ended, onClosed, patch, session.editing]);
+  }, [count, ended, onClosed, patch, session.editing, session.saving]);
 
   const keepEditing = useCallback(() => patch({ closing: false }), [patch]);
 
@@ -264,6 +301,7 @@ export function useSheetEditor(
   }, [ended, onClosed, patch]);
 
   return {
+    key,
     host,
     session,
     data,

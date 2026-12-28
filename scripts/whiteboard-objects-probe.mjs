@@ -4,6 +4,7 @@ import { build } from 'esbuild';
 const result = await build({
   stdin: {
     contents:
+      "export * from './src/components/managers/whiteboards/objects/shape';" +
       "export * from './src/components/managers/whiteboards/model/ink';export * from './src/components/managers/whiteboards/model/connectors';export * from './src/components/managers/whiteboards/model/stamps';" +
       "export * from './src/components/managers/whiteboards/model/arrange'; export * from './src/components/managers/whiteboards/model/objects'; export * from './src/components/managers/whiteboards/api/whiteboardService'; export * from './src/components/managers/whiteboards/model/text'; export * from './src/lib/colour-hsv';",
     resolveDir: process.cwd(),
@@ -21,6 +22,9 @@ const {
   sampleInk,
   resizeMode,
   createObject,
+  basicShapes,
+  shapeTextBox,
+  shapeLineStyle,
   monsterStamp,
   stampContent,
   stickers,
@@ -69,6 +73,33 @@ const objects = ['sticky', 'shape', 'text', 'sticky'].map((kind, i) =>
   createObject(kind, { x: i * 100, y: i * 50 }, 'author'),
 );
 const [a, b, c, d] = objects;
+assert.equal(shapeLineStyle(b), 'None');
+assert.equal(shapeLineStyle({ ...b, stroke: '#000000' }), 'Solid');
+assert.equal(shapeLineStyle({ ...b, fillOpacity: 0 }), 'Solid');
+assert.equal(shapeLineStyle({ ...b, stroke: '#000000', strokeStyle: 'None' }), 'None');
+for (const width of [48, 176, 800]) {
+  const right = shapeTextBox({ ...b, width, shape: 'Arrow' });
+  const left = shapeTextBox({ ...b, width, shape: 'Left arrow' });
+  assert.equal(right.x, 8);
+  assert.ok(right.x + right.width <= width * 0.86);
+  assert.ok(left.x >= width * 0.14);
+  assert.ok(Math.abs(left.x + left.width - (width - 8)) < 0.01);
+  assert.ok(Math.abs(left.width - right.width) < 0.01);
+}
+
+for (const shape of basicShapes) {
+  for (const height of [32, 48, 176, 800]) {
+    for (const fontSize of [undefined, 12, 24, 96, 400]) {
+      const item = { ...b, shape, width: 48, height, fontSize };
+      const box = shapeTextBox(item);
+      assert.ok(box.style.maxHeight + box.top + box.bottom <= height + 0.001);
+      assert.ok(box.lines >= 1);
+      assert.ok(box.style.fontSize <= (fontSize ?? 16));
+      assert.equal(item.fontSize, fontSize);
+    }
+  }
+}
+
 assert.deepEqual(bounds(objects), { x: 0, y: 0, width: 540, height: 390 });
 assert(intersects(a, c));
 assert(!intersects(a, d));

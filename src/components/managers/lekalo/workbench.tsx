@@ -1,10 +1,14 @@
+import { v4 as uuidv4 } from 'uuid';
 import { useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import { wsLocal } from 'lib/workspace/storage';
+import { useSnackBarStore } from 'lib/stores/store';
 import {
   FinishNumberSetting,
   FinishSettingsDialog,
   useFinishFieldValidation,
 } from './finish-number-setting';
+import { CameraActions, SheetTouchActions } from './touch-actions';
+import { useCadKeyboardHints } from './use-cad-keyboard-hints';
 import { ToolHelp, FinishToolPicker, FinishToolMenuAction, FinishToolHint } from './finish-tool-picker';
 import { finishMaterialLabel, type FinishMaterial } from './finish-material';
 import {
@@ -30,6 +34,7 @@ import {
   DimensionsIcon,
   DotsHorizontalIcon,
   EnterFullScreenIcon,
+  ResetIcon,
   Input,
   Pencil1Icon,
   Row,
@@ -1635,9 +1640,6 @@ function ShirtWorkbench({
   >(undefined);
   const [buttonEdit, setButtonEdit] = useState<ShirtFastener>();
   const [buttonEditDraft, setButtonEditDraft] = useState<ButtonSettings>();
-  const [buttonEditInvalid, setButtonEditInvalid] = useState<
-    Partial<Record<'diameter' | 'angle' | 'underbutton', boolean>>
-  >({});
   const [buttonEditError, setButtonEditError] = useState('');
   const [standSettings, setStandSettings] = useState<ButtonSettings>();
   const [stitchDialogDraft, setStitchDialogDraft] = useState<StitchSettings>();
@@ -1938,8 +1940,7 @@ function ShirtWorkbench({
   const pieceMesh = usePieceTools(fixture, patternMarks, writePatternMarks);
   const iron = useIron(fixture, patternMarks, writePatternMarks);
   const foldTool = useClothFoldTool(fixture, patternMarks, cuttingOutlines, writePatternMarks);
-  const [curvePieceId, setCurvePieceId] = useState<string>();
-  const collarFall = useCollarFall(fixture, patternMarks, writePatternMarks, !curvePieceId);
+  const collarFall = useCollarFall(fixture, patternMarks, writePatternMarks);
   const displayedSeamSides = useMemo(
     () => new Map(fixture.seams.map((seam) => [seam.id, shirtSeamDisplaySides(fixture, seam)])),
     [fixture],
@@ -2273,8 +2274,8 @@ function ShirtWorkbench({
     [finishCheckOpen, fixture],
   );
   const differenceLabels = useMemo(
-    () => seamDifferences(fixture, display.seams, canvasUnits, displayedSeamSides),
-    [display.seams, fixture, canvasUnits, displayedSeamSides],
+    () => seamDifferences(fixture, display.seams, canvasUnits),
+    [display.seams, fixture, canvasUnits],
   );
   const mixedFabrics = useMemo(() => hasMixedSheetFabrics(fitAssembly), [fitAssembly]);
   const hasSewing =
@@ -2741,6 +2742,7 @@ function ShirtWorkbench({
     source: 'precision',
     focusPending: false,
   });
+  const keyboardHints = useCadKeyboardHints();
   const compactCommands = useMediaQuery('(width < 60rem), (height < 30rem)');
   const [narrowViewport, setNarrowViewport] = useState(
     () => matchMedia('(max-width: 639px)').matches,
@@ -2794,6 +2796,7 @@ function ShirtWorkbench({
   const [lastShape, setLastShape] = useState<CanvasShape | 'pen'>('pen');
   const [shapeMenuOpen, setShapeMenuOpen] = useState(false);
   const [shapeHelp, setShapeHelp] = useState<CanvasShape | 'pen'>();
+  const [curvePieceId, setCurvePieceId] = useState<string>();
   const beforeContour = useRef<SheetKeyboardView['bounds']>(undefined);
   const canvasSurface = useRef<HTMLDivElement>(null);
   const fittingPlayButton = useRef<HTMLButtonElement>(null);
@@ -2821,10 +2824,14 @@ function ShirtWorkbench({
   const [canvasPan, setCanvasPan] = useState(false);
   const [keyboardView, setKeyboardView] = useState<SheetKeyboardView>();
   const [showShortcuts, setShowShortcuts] = useState(false);
-  const copiedAppearance = useRef<{
+  const [multiPick, setMultiPick] = useState(false);
+  const [orbitOnly, setOrbitOnly] = useState(false);
+  const togglePick = !keyboardHints && multiPick;
+  const cameraOnly = !keyboardHints && orbitOnly;
+  const [copiedAppearance, setCopiedAppearance] = useState<{
     color: string;
     print?: Pick<ShirtArtworkImage, 'bytes' | 'fileName' | 'placement'>;
-  }>(null);
+  }>();
   const [drawingMenuOpen, setDrawingMenuOpen] = useState(false);
   const drawingButton = useRef<HTMLButtonElement>(null);
   const facingEntryButton = useRef<HTMLButtonElement>(null);
@@ -3406,6 +3413,7 @@ function ShirtWorkbench({
   const editingPatternMeasure =
     measure.authoringPom || Boolean(movingPom?.view === '2d' && !isCalloutKey(movingPom.id));
   const inspectSeams =
+    !togglePick &&
     !capOpen &&
     !foldTool.active &&
     !preFold.active &&
@@ -3439,7 +3447,7 @@ function ShirtWorkbench({
     fixture,
     inspectSeams,
     seamMode === 'single' ? fixture.seams[selectedIndex] : undefined,
-    checkedSeamSides ?? displayedSeamSides,
+    checkedSeamSides,
     skippedSeams,
     seamLengthCheckOpen ? fitAssembly : undefined,
   );
@@ -3642,6 +3650,16 @@ function ShirtWorkbench({
     setPlacketCountDraft(undefined);
   }
 
+  function slideFastener(item: ShirtFastener, side: 'a' | 'b', mm: number) {
+    try {
+      const moved = prepareFastenerSlide(fixture, item, side).nudge(mm);
+      if (moved) saveFastenerPosition(moved);
+    } catch (reason) {
+      setError(true);
+      setMessage(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
+
   function saveFastenerPosition(moved: ShirtFastener) {
     const next = fasteners.some(({ id }) => id === moved.id)
       ? fasteners.map((entry) => (entry.id === moved.id ? moved : entry))
@@ -3726,7 +3744,7 @@ function ShirtWorkbench({
         placketRow,
         placketDraft.layout.pairs.length,
         activeFastener,
-        () => crypto.randomUUID(),
+        () => uuidv4(),
         cuttingOutlines,
       );
       updateFasteners([
@@ -3824,15 +3842,7 @@ function ShirtWorkbench({
             ) {
               event.preventDefault();
               event.stopPropagation();
-              try {
-                const moved = prepareFastenerSlide(fixture, fastener, side).nudge(
-                  event.key === 'ArrowUp' ? 1 : -1,
-                );
-                if (moved) saveFastenerPosition(moved);
-              } catch (reason) {
-                setError(true);
-                setMessage(reason instanceof Error ? reason.message : String(reason));
-              }
+              slideFastener(fastener, side, event.key === 'ArrowUp' ? 1 : -1);
             }
           }}
         >
@@ -4345,7 +4355,7 @@ function ShirtWorkbench({
         setSurfaceError(
           section
             ? ''
-            : 'A closed torso section was not found here. Click between the armhole and hem on a closed garment.',
+            : 'No closed section here. Pick a spot between armhole and hem.',
         );
         return;
       }
@@ -4826,11 +4836,11 @@ function ShirtWorkbench({
       hemChart: fitMap ? undefined : hemChart,
       fitMap,
       grab:
-        measuringSurface || fitMap || playbackPaused || movingPom || calloutPlacement?.view === '3d'
+        measuringSurface || fitMapKind || playbackPaused || movingPom || calloutPlacement?.view === '3d'
           ? undefined
           : acceptedCloth.grab,
       onSlideButton:
-        finishing && !measuringSurface && !calloutPlacement && !movingPom && !fitMap
+        finishing && !measuringSurface && !calloutPlacement && !movingPom && !fitMapKind
           ? (id: string, fraction: number) => {
               const [, group, field, copy] = id.split(':');
               const zip = fixture.seams.find(({ zipper }) => zipper?.group === group)?.zipper;
@@ -4840,7 +4850,7 @@ function ShirtWorkbench({
             }
           : undefined,
       onActivateButton:
-        finishing && !measuringSurface && !calloutPlacement && !movingPom && !fitMap
+        finishing && !measuringSurface && !calloutPlacement && !movingPom && !fitMapKind
           ? (id: string) => {
               if (id.startsWith('zip:')) {
                 const [, group, field, copy] = id.split(':');
@@ -4914,6 +4924,7 @@ function ShirtWorkbench({
     acceptedCloth,
     surfaceDraft,
     fitMap,
+    fitMapKind,
     finishing,
     finishView.stitches,
     colorways,
@@ -5009,13 +5020,14 @@ function ShirtWorkbench({
     return withLiveCloth({
       ...fittedGarmentView,
       grab:
+        !togglePick &&
         appearance.visibleDesign &&
         fittedGarmentView.ranges.some(({ visible }) => visible !== false)
           ? fittedGarmentView.grab
           : undefined,
       onSelectPatternPiece: canPickPiece
         ? (id: string) => {
-            if (fittingPieceIds.has(id)) selectPiece(id);
+            if (fittingPieceIds.has(id)) selectPiece(id, togglePick);
           }
         : undefined,
       highlightedPatternPieceIds:
@@ -5034,6 +5046,7 @@ function ShirtWorkbench({
     pieceNavigationAvailable,
     appearance.visibleDesign,
     fittingPieceIds,
+    togglePick,
     selectPiece,
     selectedPatternPieceIds,
     frozenPieces,
@@ -5099,7 +5112,18 @@ function ShirtWorkbench({
   );
   const fittingAdvancing = !playbackPaused && (running || settlingCloth);
   const canDrag = Boolean(!running && !settlingCloth && !playbackPaused && clothView?.grab);
-  const fittingLabel = playbackPaused
+  const pointTool = Boolean(fitMapKind || measuringSurface || movingPom || calloutPlacement);
+  const orbitActive = cameraOnly && !pointTool;
+  const showClothModes = !keyboardHints && !pointTool && !togglePick && (canDrag || draggingCloth);
+  const restartCloth = Boolean(
+    !keyboardHints && !running && !settlingCloth && !playbackPaused && acceptedCloth?.grab,
+  );
+  const browserUnavailable = engine === 'browser' && error &&
+    /invalid input json|cross-origin isolated|SharedArrayBuffer/i.test(message);
+  // A finite batch of settling steps can end with the same live session still open.
+  // Resume it in place. A solver step limit requires a fresh fit instead.
+  const resumeSettling = Boolean(playback && message === 'Cloth settling paused');
+  const fittingLabel = playbackPaused || resumeSettling
     ? 'resume'
     : running
       ? 'assembling'
@@ -5109,10 +5133,10 @@ function ShirtWorkbench({
           : 'settling'
         : canDrag
           ? 'drag ready'
-          : message === 'Cloth settling paused'
+          : message === 'Cloth step limit' || message === 'Cloth settling paused'
             ? 'retry'
             : 'play';
-  const playbackAction = playback && (fittingAdvancing || playbackPaused);
+  const playbackAction = playback && (fittingAdvancing || playbackPaused || resumeSettling);
   const fittingStarting = running && !playback;
   const designName =
     draftProject?.name ??
@@ -5592,7 +5616,7 @@ function ShirtWorkbench({
       return true;
     },
     onCreate: (source, geometry) => {
-      const id = 'piece-' + crypto.randomUUID();
+      const id = 'piece-' + uuidv4();
       const name = (patternToolLabels.get(source) ?? source) + ' facing';
       addCanvasPiece(facingPatternPiece(fixture, source, geometry, id, name));
       return id;
@@ -6363,13 +6387,9 @@ function ShirtWorkbench({
     if (focusFittedGarment) focusGarment();
   }, [focusFittedGarment, focusGarment]);
 
-  // The table owner returns null for the discarded render while it reconciles
-  // a new projection. The selection (and thus editingCurve) is absent then.
-  // Never triangulate the mannequin for that render or during contour focus.
-  const needsPlacedMeshes = Boolean(table && !acceptedCloth && !editingCurve);
   const placedMeshes = useMemo(() => {
     const meshes = new Map<string, ReturnType<typeof previewMesh>>();
-    if (!needsPlacedMeshes) return meshes;
+    if (acceptedCloth) return meshes;
     const poses = draft.placements ?? placement;
     const turns = previewTurns(fixture, patternMarks, poses);
     previewSheetBands(fitAssembly, poses, body, meshes);
@@ -6398,7 +6418,7 @@ function ShirtWorkbench({
     placement,
     geometry,
     fittingSewingOutlines,
-    needsPlacedMeshes,
+    acceptedCloth,
   ]);
   const overlay = attachShirtArtworkToFitting(
     (draft.overlay &&
@@ -6406,7 +6426,7 @@ function ShirtWorkbench({
         ...draft.overlay,
         onProjectAnnotations: arrangedPomMarks.size ? projectArrangedPomMarks : undefined,
         guides,
-        onSelectPiece: ({ pieceId }, options) => selectPiece(pieceId, options?.toggle),
+        onSelectPiece: ({ pieceId }, options) => selectPiece(pieceId, togglePick || options?.toggle),
         pieces: draft.overlay.pieces
           .filter(({ pieceId }) => !hiddenPieceIds.has(pieceId))
           .map((piece) => {
@@ -6737,9 +6757,7 @@ function ShirtWorkbench({
           pieceId,
           role: contour.role,
           points,
-          vertexIds: next.map(
-            ({ vertexId }) => vertexId ?? pieceId + ':width:' + crypto.randomUUID(),
-          ),
+          vertexIds: next.map(({ vertexId }) => vertexId ?? pieceId + ':width:' + uuidv4()),
           ...(contour.role === 'cut-boundary' ? { features: movedFeatures } : {}),
         },
       ];
@@ -7420,7 +7438,7 @@ function ShirtWorkbench({
     if (!fixture.pieces.some((piece) => piece.pieceId === pieceId) || !counts(pieceId)) return;
     if (!fixture.pieces.some((piece) => piece.pieceId !== pieceId && counts(piece.pieceId))) return;
     const mark: PatternMark = {
-      id: crypto.randomUUID(),
+      id: uuidv4(),
       pieceId,
       mode: 'line',
       points: [],
@@ -7671,7 +7689,7 @@ function ShirtWorkbench({
       )!;
       const at = (point: ShirtPoint) => toPieceFraction(displayed, point);
       const relocate = (point: ShirtPoint) => at(fromPieceFraction(piece, point));
-      const row = crypto.randomUUID();
+      const row = uuidv4();
       const marks = patternMarks.map((mark) =>
         mark.pieceId === edge.pieceId && !mark.edges
           ? { ...mark, points: mark.points.map(relocate) }
@@ -7689,7 +7707,7 @@ function ShirtWorkbench({
             : fastener.b,
       }));
       marks.push({
-        id: crypto.randomUUID(),
+        id: uuidv4(),
         mode: 'line',
         pieceId: edge.pieceId,
         points: line.map(at),
@@ -7699,7 +7717,7 @@ function ShirtWorkbench({
         const buttonRow = { id: row, index };
         marks.push(
           {
-            id: crypto.randomUUID(),
+            id: uuidv4(),
             mode: 'drill',
             placementKind: 'button',
             pieceId: edge.pieceId,
@@ -7708,7 +7726,7 @@ function ShirtWorkbench({
             buttonRow,
           },
           {
-            id: crypto.randomUUID(),
+            id: uuidv4(),
             mode: 'drill',
             placementKind: 'buttonhole',
             pieceId: edge.pieceId,
@@ -7734,7 +7752,7 @@ function ShirtWorkbench({
   ): ShirtFastener {
     const hole = neighboringButtonhole(piece, at, buttonSettings);
     return {
-      id: id ?? crypto.randomUUID(),
+      id: id ?? uuidv4(),
       a: fastenerStation(piece, at),
       b: fastenerStation(piece, hole),
       diameterMm: buttonSettings.diameterMm,
@@ -7786,7 +7804,7 @@ function ShirtWorkbench({
     const groupPieceId = group?.dataset.fastenerPiece ?? group?.dataset.cadZeroConnectPiece;
     const piece = group && fixture.pieces.find(({ pieceId }) => pieceId === groupPieceId);
     try {
-      if (!group || !piece) throw new Error('Click inside a pattern piece.');
+      if (!group || !piece) throw new Error('Tap inside a piece.');
       const local = localAddPoint(group, event.clientX, event.clientY);
       if (!local) return true;
       const fastenerId = event.target
@@ -7968,7 +7986,7 @@ function ShirtWorkbench({
       setBandDraft({
         route,
         value: {
-          id: crypto.randomUUID(),
+          id: uuidv4(),
           kind,
           article,
           source,
@@ -8456,11 +8474,11 @@ function ShirtWorkbench({
     const item = boardPoint(event);
     if (!item || !fitsLabel(fixture, item.piece.pieceId, labelPresetValue, item.at)) {
       setFinishError(true);
-      setFinishMessage('Click inside the piece with enough space for the label.');
+      setFinishMessage('Pick a spot with room for the label.');
     } else {
       const { piece, at } = item;
       const mark: PatternMark = {
-        id: crypto.randomUUID(),
+        id: uuidv4(),
         mode: 'label',
         pieceId: piece.pieceId,
         points: [toPieceFraction(piece, at)],
@@ -8560,7 +8578,7 @@ function ShirtWorkbench({
         : { weight: reinforcement.weight, color: '#9b6438' }),
     };
     return {
-      id: crypto.randomUUID(),
+      id: uuidv4(),
       mode: 'line',
       pieceId: piece.pieceId,
       points: [],
@@ -8624,7 +8642,7 @@ function ShirtWorkbench({
       if (!moved && phase === 'end' && kind === 'interfacing') {
         const pieceId = current.pieceId;
         const source = baseFixture.pieces.find((piece) => piece.pieceId === pieceId);
-        if (!pieceId || !source) throw new Error('Click a piece to apply interfacing.');
+        if (!pieceId || !source) throw new Error('Choose a piece for interfacing.');
         const prior =
           pieceEdits[pieceId] ??
           defaultPieceEdit(source, fixture.pieceDisplayNames.get(pieceId) ?? pieceId);
@@ -8734,7 +8752,7 @@ function ShirtWorkbench({
         setFinishMessage('Put the hardware inside the cloth with enough room around it.');
       } else {
         const mark: PatternMark = {
-          id: crypto.randomUUID(),
+          id: uuidv4(),
           mode: 'hardware',
           pieceId: piece.pieceId,
           points: [toPieceFraction(piece, target.at)],
@@ -8769,7 +8787,7 @@ function ShirtWorkbench({
       setFinishMessage(
         edge
           ? 'This edge is sewn. Unpick the seam to add lacing.'
-          : 'Click an open edge of the piece to add lacing.',
+          : 'Pick a free edge for lacing.',
       );
       return;
     }
@@ -8787,7 +8805,7 @@ function ShirtWorkbench({
 
   function commitLacing() {
     if (!laceDraft) return;
-    const { id = crypto.randomUUID(), value } = laceDraft;
+    const { id = uuidv4(), value } = laceDraft;
     try {
       lacingRoutes(fixture, value);
       const mark: PatternMark = {
@@ -9289,7 +9307,7 @@ function ShirtWorkbench({
       Array.from(
         { length: settings.rows },
         (_, row): PatternMark => ({
-          id: crypto.randomUUID(),
+          id: uuidv4(),
           mode: 'topstitch-edge',
           pieceId,
           points: [],
@@ -9571,7 +9589,7 @@ function ShirtWorkbench({
       const additions: PatternMark[] = seamChains(seam)
         .flat()
         .map((side) => ({
-          id: crypto.randomUUID(),
+          id: uuidv4(),
           pieceId: side.pieceId,
           mode: 'topstitch-edge',
           edges: [side.vertexIds[0]!, side.vertexIds.at(-1)!],
@@ -10419,7 +10437,7 @@ function ShirtWorkbench({
       const y = Math.sin(radians) * length;
       const name = outlines.length === 1 ? sheet.name : `${sheet.name} ${index + 1}`;
       return {
-        id: `piece-${crypto.randomUUID()}`,
+        id: `piece-${uuidv4()}`,
         name,
         outline,
         features: {
@@ -10582,7 +10600,7 @@ function ShirtWorkbench({
         : undefined;
     const mark =
       edit.kind === 'parallel'
-        ? { ...precisionLineMark(edit), id: crypto.randomUUID() }
+        ? { ...precisionLineMark(edit), id: uuidv4() }
         : precisionMarkEdit(edit);
     if (mark) {
       assertPreciseMark(fixture, mark);
@@ -10685,7 +10703,7 @@ function ShirtWorkbench({
       if (Math.hypot(displayed.x - at.x, displayed.y - at.y) > 0.02)
         throw new Error('One of the division points would leave the reshaped line.');
       points.splice(index + 1, 0, point);
-      vertexIds.splice(index + 1, 0, source.pieceId + ':point:' + crypto.randomUUID());
+      vertexIds.splice(index + 1, 0, source.pieceId + ':point:' + uuidv4());
     }
     const plan = prepareWorkspaceGeometry(
       withWorkspaceBoundary(workspacePattern, baseFixture, { ...source, points, vertexIds }),
@@ -10757,7 +10775,7 @@ function ShirtWorkbench({
       const a = points[index]!;
       const b = points[(index + 1) % points.length]!;
       points.splice(index + 1, 0, { x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio });
-      vertexIds.splice(index + 1, 0, source.pieceId + ':point:' + crypto.randomUUID());
+      vertexIds.splice(index + 1, 0, source.pieceId + ':point:' + uuidv4());
       updateWorkspacePattern(
         withWorkspaceBoundary(workspacePattern, baseFixture, { ...source, points, vertexIds }),
       );
@@ -10791,7 +10809,7 @@ function ShirtWorkbench({
           ...workspacePattern,
           outlineInsertions: [
             ...insertions,
-            { pieceId, id: `${pieceId}:point:${crypto.randomUUID()}`, startId, endId, ratio },
+            { pieceId, id: `${pieceId}:point:${uuidv4()}`, startId, endId, ratio },
           ],
         });
       }
@@ -10817,7 +10835,7 @@ function ShirtWorkbench({
   function addLineFromPoint(hit: AddedPointHit, end: ShirtPoint, kind: 'guide' | 'pattern') {
     const { piece } = hit;
     const mark: PatternMark = {
-      id: crypto.randomUUID(),
+      id: uuidv4(),
       pieceId: piece.pieceId,
       mode: 'line',
       points: [toPieceFraction(piece, pointOnAddPointSpan(hit)), toPieceFraction(piece, end)],
@@ -10874,7 +10892,7 @@ function ShirtWorkbench({
           : sourcePatternPoint(original?.pointMm ?? station.sourcePoint, station.point, project);
         if (!point) throw new Error('The blend does not map back to the source outline.');
         points.push(point);
-        vertexIds.push(original?.vertexId ?? pieceId + ':true:' + crypto.randomUUID());
+        vertexIds.push(original?.vertexId ?? pieceId + ':true:' + uuidv4());
       }
       next = withWorkspaceBoundary(next, baseFixture, { pieceId, role, points, vertexIds });
     }
@@ -11208,7 +11226,7 @@ function ShirtWorkbench({
       const vertexIds = points.map(
         (point) =>
           vertices.find(({ at }) => sameCutPoint(point, at))?.vertexId ??
-          `${pieceId}:spread:${crypto.randomUUID()}`,
+          `${pieceId}:spread:${uuidv4()}`,
       );
       const origin = vertexIds.indexOf(source.vertices[0]!.vertexId);
       if (origin > 0) {
@@ -11554,7 +11572,7 @@ function ShirtWorkbench({
     if (mode !== 'cut-only') {
       const [a, b] = parts.map((part) => spanAlongCut(part, cut.stitchPath));
       nextSeams.push({
-        id: 'cut-' + crypto.randomUUID(),
+        id: 'cut-' + uuidv4(),
         name:
           mode === 'shoulder'
             ? 'Shoulder princess seam'
@@ -12367,7 +12385,7 @@ function ShirtWorkbench({
     if (!movingPom) return;
     const piece = target && fixture.pieces.find(({ pieceId }) => pieceId === target.pieceId);
     if (!target || !piece || !pointOnPomFabric(fixture, piece, target.at)) {
-      setMoveError('Click inside a pattern piece.');
+      setMoveError('Tap inside a piece.');
       return;
     }
     const { id, pieceId, point, from } = movingPom;
@@ -12384,7 +12402,7 @@ function ShirtWorkbench({
     }
     if (target.pieceId !== pieceId) {
       setMoveError(
-        'Click on ' + (fixture.pieceDisplayNames.get(pieceId) ?? pieceId) + ' to move this line.',
+        'Select ' + (fixture.pieceDisplayNames.get(pieceId) ?? pieceId) + ' to move this line.',
       );
       return;
     }
@@ -12397,7 +12415,7 @@ function ShirtWorkbench({
       const traced = fittedTorsoSection(hit);
       if (!traced) {
         setMoveError(
-          'A closed torso section was not found here. Click between the armhole and hem.',
+          'Pick a closed section between armhole and hem.',
         );
         return;
       }
@@ -12419,18 +12437,18 @@ function ShirtWorkbench({
   const moveInstruction =
     moveError ||
     (movingPom?.torso
-      ? 'Click the new height on the fitted garment.'
+      ? 'Pick a new height on the garment.'
       : movingPom?.point
-        ? 'Click the new position for the point.'
+        ? 'Pick a new point position.'
         : movingPom?.view === '2d'
-          ? 'Drag an endpoint to adjust the line, or click a new position to move it.'
-          : 'Click the new position on the same piece.');
+          ? 'Drag an end to adjust. Pick a spot to move the line.'
+          : 'Pick a new spot on the same piece.');
 
   function saveCanvasPom(
     value: Pick<ShirtPom, 'name' | 'parts' | 'fullRound' | 'pin' | 'spatial' | 'torsoSection'>,
   ) {
     const code = nextPomCode(pointsOfMeasure.map((pom) => pom.code));
-    const created = { ...value, id: 'pom-' + crypto.randomUUID(), code };
+    const created = { ...value, id: 'pom-' + uuidv4(), code };
     writePoms([...pointsOfMeasure, created]);
     openPomTable(created.id);
   }
@@ -12480,14 +12498,21 @@ function ShirtWorkbench({
     }
   }
 
+  function reportOpenError(reason: unknown) {
+    const text = projectOpenMessage(reason);
+    setError(true);
+    setMessage(text);
+    // The fitting status is hidden while only the pattern canvas is visible.
+    if (viewMode === 'desktop-only') useSnackBarStore.getState().showMessage(text, 'error');
+  }
+
   async function openArchive(file: File) {
     setImporting(true);
     try {
       const archive = await readShirtProjectArchive(file);
       await openDocument(archive.document, archive);
     } catch (reason) {
-      setError(true);
-      setMessage(reason instanceof Error ? reason.message : String(reason));
+      reportOpenError(reason);
     } finally {
       setImporting(false);
     }
@@ -12661,8 +12686,7 @@ function ShirtWorkbench({
       setMessage(seamMessage);
       return true;
     } catch (reason) {
-      setError(true);
-      setMessage(reason instanceof Error ? reason.message : String(reason));
+      reportOpenError(reason);
       return false;
     } finally {
       setImporting(false);
@@ -12675,8 +12699,7 @@ function ShirtWorkbench({
       setProjectChoices(projects);
       setProjectChoice(projects.find(({ id }) => id !== draftProject?.id)?.id ?? '');
     } catch (reason) {
-      setError(true);
-      setMessage(reason instanceof Error ? reason.message : String(reason));
+      reportOpenError(reason);
     }
   }
 
@@ -12696,8 +12719,7 @@ function ShirtWorkbench({
     try {
       await openDocument({ ...(await loadShirtSampleFiles()), archiveId: sampleProject });
     } catch (reason) {
-      setError(true);
-      setMessage(reason instanceof Error ? reason.message : String(reason));
+      reportOpenError(reason);
     }
   }
 
@@ -12887,6 +12909,8 @@ function ShirtWorkbench({
   }
 
   function returnToInitialLayout() {
+    setOrbitOnly(false);
+    setMultiPick(false);
     discardFitting();
     setArranging(false);
     draft.setTool('select');
@@ -12967,7 +12991,7 @@ function ShirtWorkbench({
     let chart: ShirtArtworkCutUv | undefined;
     let savedFirst = false;
     // Frames of the running fitting reach the 3D stage through its live channel, outside React;
-    // the screen itself re-renders only for a frame that can be held (the drape is done) or a new phase.
+    // the screen itself re-renders only for a frame that can be held (the drape is done) or a phase or freeze change.
     let liveFrame: ShirtClothFrame | undefined;
     const liveListeners = new Set<() => void>();
     const live = {
@@ -13022,11 +13046,16 @@ function ShirtWorkbench({
             }
           }
           const phase = status.split(' · ', 1)[0] ?? '';
+          // Freeze acknowledgements can arrive while the simulation stays paused.
+          // Each command changes a single piece and is acknowledged before the next.
+          const freezeChanged =
+            (liveFrame?.frozenPieces?.size ?? 0) !== (cloth.frozenPieces?.size ?? 0);
           liveFrame = cloth;
           liveListeners.forEach((listener) => listener());
           // A held pointer also has a grab handle. Its intermediate frames
           // already went to the stage, just like assembly and settling.
-          if (phase === shownPhase && (!cloth.grab || phase === 'Dragging cloth')) return;
+          if (!freezeChanged && phase === shownPhase && (!cloth.grab || phase === 'Dragging cloth'))
+            return;
           shownPhase = phase;
           setCachedFit(false);
           setAcceptedCloth({ ...cloth, live });
@@ -13464,19 +13493,31 @@ function ShirtWorkbench({
     return true;
   }
 
+  function setSheetSelection(all: boolean) {
+    table?.update((session) => ({
+      ...session,
+      savedSeamSide: null,
+      savedBoundary: null,
+      layout: selectPatternImportDxfPhaseECadTablePiecesV1(
+        session.layout,
+        all ? session.layout.pieces.map(({ identity }) => identity.key) : [],
+      ),
+    }));
+  }
+
   function copyAppearance() {
     const id = editingGraphicId ?? focusedPiece?.pieceId;
     if (!id || window.getSelection()?.toString()) return false;
     const print = editingGraphicId ? artwork.images.get(id) : undefined;
-    copiedAppearance.current = {
+    setCopiedAppearance({
       color: design.pieceColors[id] ?? design.color,
       print: print && { bytes: print.bytes, fileName: print.fileName, placement: print.placement },
-    };
+    });
     return true;
   }
 
   function pasteAppearance() {
-    const copied = copiedAppearance.current;
+    const copied = copiedAppearance;
     const ids = pieceRows
       .filter(({ identity }) => selectedKeys.includes(identity.key))
       .map(({ identity }) => identity.pieceId);
@@ -13498,6 +13539,10 @@ function ShirtWorkbench({
   function clearCanvasToolOrSelection() {
     if (insideAssembly) {
       closeInsideAssembly();
+      return true;
+    }
+    if (multiPick) {
+      setMultiPick(false);
       return true;
     }
     if (pieceMesh.active) {
@@ -13603,7 +13648,7 @@ function ShirtWorkbench({
     else if (precision.mode) precision.begin();
     else if (pointMenuOpen) setPointMenuOpen(false);
     else if (shapeMenuOpen) setShapeMenuOpen(false);
-    else if (showShortcuts) setShowShortcuts(false);
+    else if (showShortcuts && keyboardHints) setShowShortcuts(false);
     else if (poseEditing) finishMannequinPose(false);
     else if (calloutPlacement) cancelCalloutPlacement();
     else if (movingPom || annotationPreview || moveError) cancelAnnotationMove();
@@ -14068,15 +14113,7 @@ function ShirtWorkbench({
         } else if (key === 'o' && !locked && !draft.dirty) {
           inputRef.current?.click();
         } else if (key === 'a' && !fitting && !techPackOpen && !editingPattern && table) {
-          table.update((session) => ({
-            ...session,
-            savedSeamSide: null,
-            savedBoundary: null,
-            layout: selectPatternImportDxfPhaseECadTablePiecesV1(
-              session.layout,
-              session.layout.pieces.map(({ identity }) => identity.key),
-            ),
-          }));
+          setSheetSelection(true);
         } else if (key === 'c' && !editingPattern && !techPackOpen) {
           handled = copyAppearance();
         } else if (key === 'v' && !locked && !editingPattern && !techPackOpen) {
@@ -14092,7 +14129,7 @@ function ShirtWorkbench({
           if (canvasSurface.current?.hasPointerCapture(zip.pointerId))
             canvasSurface.current.releasePointerCapture(zip.pointerId);
         } else handled = clearCanvasToolOrSelection();
-      } else if (event.key === '?') {
+      } else if (event.key === '?' && keyboardHints) {
         setShowShortcuts((open) => !open);
       } else if (event.repeat && !key.startsWith('arrow') && key !== '+' && key !== '-') {
         return;
@@ -14409,6 +14446,8 @@ function ShirtWorkbench({
     setFusingZone(undefined);
     setFusingEdges(undefined);
     setCanvasPan(false);
+    setOrbitOnly(false);
+    setMultiPick(false);
     canvasSpecs.begin();
     setCurvePieceId(undefined);
     setSewingMode(undefined);
@@ -14845,6 +14884,12 @@ function ShirtWorkbench({
     return dismissed;
   }
 
+  function fitContour(pieceId: string) {
+    // Leave room for dimension labels outside the fitted outline on phones.
+    const shortSide = Math.min(window.innerWidth, window.innerHeight);
+    focusPatternPieces(new Set([pieceId]), shortSide <= 360 ? 0.24 : shortSide <= 480 ? 0.2 : shortSide < 600 ? 0.14 : 0.1);
+  }
+
   function activateCurveTool() {
     if (!focusedPiece) return;
     selectCanvasTool();
@@ -14853,7 +14898,7 @@ function ShirtWorkbench({
       minX: box.x, maxX: box.x + box.width, minY: -box.y - box.height, maxY: -box.y,
     };
     setCurvePieceId(focusedPiece.pieceId);
-    focusPatternPieces(new Set([focusedPiece.pieceId]), 0.1);
+    fitContour(focusedPiece.pieceId);
     if (editingCurve)
       canvasSurface.current
         ?.querySelector<SVGElement>('[data-contour-point]')
@@ -15026,11 +15071,11 @@ function ShirtWorkbench({
         help={
           <span className='block max-w-64 text-left'>
             <strong className='block'>
-              Edit <kbd>V</kbd>
+              Edit{keyboardHints && <kbd> V</kbd>}
             </strong>
-            Drag a piece or its edge to move it. Select multiple pieces with the checkboxes in
-            Tools → Form or Shift-click. Use Edit contour to move points, edit curves, or set a
-            cut edge length.
+            {keyboardHints
+              ? 'Drag to move. Shift-click to select more. Use Edit contour for points and curves.'
+              : 'Drag to move. Select multiple pieces in Tools → Form.'}
           </span>
         }
         active={
@@ -15051,6 +15096,7 @@ function ShirtWorkbench({
           !arranging &&
           !canvasSpecs.mode &&
           !canvasPan &&
+          !togglePick &&
           !internalDrawing.mode
         }
         onClick={selectCanvasTool}
@@ -15096,25 +15142,27 @@ function ShirtWorkbench({
                 'pen',
                 'Pen',
                 'P',
-                'Click to place a corner. Drag to add curve handles. Click the first point or press Enter to close.',
+                keyboardHints
+                  ? 'Click for corners, drag for curves. Click the start or press Enter to close.'
+                  : 'Tap for corners. Drag for curves. Tap the start to close.',
               ],
               [
                 'rectangle',
                 'Rectangle',
                 'R',
-                'Drag between opposite corners, or click and enter width and height.',
+                'Drag a box or tap for size.',
               ],
               [
                 'circle',
                 'Circle',
                 'C',
-                'Drag from the centre to the edge, or click and enter the radius.',
+                'Drag out or tap for radius.',
               ],
               [
                 'ellipse',
                 'Ellipse',
                 'H',
-                'Drag across the bounding box, or click and enter width and height.',
+                'Drag a box or tap for size.',
               ],
             ] as const
           ).map(([shape, label, key, help]) => (
@@ -15191,9 +15239,25 @@ function ShirtWorkbench({
           </div>
           {pointHelp && (
             <Text component='p' size='micro'>
-              Click an edge or line to insert a point. Type a distance to place it exactly. Press O
-              to measure from the other end.
+              {keyboardHints
+                ? 'Hover over an edge and type a distance. O swaps ends.'
+                : 'Tap an edge to add a point. Drag to draw a line.'}
             </Text>
+          )}
+          {!keyboardHints && (
+            <Button
+              type='button'
+              variant={addPoint.byDistance ? 'main' : 'secondary'}
+              size='xs'
+              className='min-h-7 w-full text-left!'
+              aria-pressed={addPoint.byDistance}
+              onClick={() => {
+                addPoint.setByDistance(!addPoint.byDistance);
+                setPointMenuOpen(false);
+              }}
+            >
+              Point by distance
+            </Button>
           )}
           <div role='group' aria-label='New lines' className='space-y-1'>
             <Text component='p' size='micro'>
@@ -15213,6 +15277,7 @@ function ShirtWorkbench({
                 className='min-h-7 w-full text-left!'
                 aria-pressed={addPoint.kind === kind}
                 onClick={() => {
+                  addPoint.setByDistance(false);
                   addPoint.setKind(kind);
                   setPointMenuOpen(false);
                 }}
@@ -15252,7 +15317,7 @@ function ShirtWorkbench({
             </svg>
             <div className='grow [&>div]:flex-row-reverse [&>div]:items-center [&>div]:gap-1 [&_label]:text-micro'>
               <ToggleSwitch
-                label='From the other end'
+                label='From end'
                 checked={addPoint.reverse}
                 onCheckedChange={addPoint.setReverse}
               />
@@ -15417,19 +15482,21 @@ function ShirtWorkbench({
                 'line',
                 'Internal line',
                 'L',
-                'Place points inside a piece. Press Enter to keep the line open, or click the first point to close it.',
+                keyboardHints
+                  ? 'Select the start to close. Press Enter to leave open.'
+                  : 'Tap the start to close. Use Finish line to leave open.',
               ],
               [
                 'french',
                 'French curve',
                 'F',
-                'Pick two ends on one piece. Add points to shape the curve. Use Tangent guide for the next point, Reverse span to change sides, then Apply curve.',
+                'Pick both ends on one piece. Add points to shape the curve, then apply.',
               ],
               [
                 'curve',
                 'Curve',
                 'B',
-                'Click to bow an edge, or drag to bend it. Pull the handles to refine its shape.',
+                'Drag an edge to bend it. Adjust with the handles.',
               ],
             ] as const
           ).map(([mode, label, key, help]) => (
@@ -15575,6 +15642,10 @@ function ShirtWorkbench({
         <DraftPointMenu
           kind={draftPoint.kind}
           guidelines={draftPoint.guidelines}
+          onPickLocation={!keyboardHints ? () => {
+            draftPoint.setPickLocation(true);
+            setDraftPointMenuOpen(false);
+          } : undefined}
           onSheet={() => {
             draftPoint.createSheet(
               canvasSurface.current?.querySelector<SVGSVGElement>('svg[data-sheet-viewport]'),
@@ -15609,6 +15680,13 @@ function ShirtWorkbench({
           onProfile={dartTool.setProfile}
           onWidth={dartTool.setEdgeWidth}
         />
+        {!keyboardHints && (
+          <Button type='button' size='xs' className='mt-1 min-h-8 w-full'
+            variant={dartTool.noSnap ? 'main' : 'secondary'} aria-pressed={dartTool.noSnap}
+            onClick={() => dartTool.setNoSnap(!dartTool.noSnap)}>
+            No snap
+          </Button>
+        )}
       </ShirtCanvasToolMenu>
       <ShirtCanvasToolMenu
         label='Cut'
@@ -15878,7 +15956,7 @@ function ShirtWorkbench({
                 <span className='grow text-left'>
                   {mode === 'notch' ? 'Notch' : 'Mark'}
                 </span>
-                <kbd>{mode === 'notch' ? 'N' : 'M'}</kbd>
+                {keyboardHints && <kbd>{mode === 'notch' ? 'N' : 'M'}</kbd>}
               </span>
             </Button>
           ))}
@@ -15892,8 +15970,7 @@ function ShirtWorkbench({
         disabled={toolUnavailable}
         help={
           <span className='block max-w-56'>
-            Measure <kbd>T</kbd>. Pick two points. Use Extend line to add another point or
-            Other way round to follow the other side of a contour.
+            Measure{keyboardHints && <kbd> T</kbd>}. Pick two points. Extend line adds a point. Other way round switches paths.
           </span>
         }
         onClick={() => beginMeasure()}
@@ -15966,7 +16043,7 @@ function ShirtWorkbench({
               {sewingMenuCommand(
                 'Topstitch along edge',
                 <StitchFinishIcon mode='topstitch' />,
-                'Choose two points on an edge. The stitches follow it at an offset.',
+                'Pick two edge points for offset stitching.',
                 () => beginCanvasSpec('topstitch-edge'),
               )}
               {sewingMenuCommand(
@@ -16084,19 +16161,19 @@ function ShirtWorkbench({
         : 'topstitch';
 
   const stitchHint = {
-    topstitch: 'Click a seam or a free edge.',
+    topstitch: 'Tap a seam or free edge.',
     'stitch-line': 'Draw a stitch line inside a piece.',
-    bartack: 'Click inside a pattern piece.',
-    quilting: 'Point to a piece to preview quilting.',
+    bartack: 'Tap inside a piece.',
+    quilting: keyboardHints ? 'Point to a piece for a preview.' : 'Tap a piece to quilt it.',
   }[lastStitchMode];
   const hardwareHint =
     hardwareMode === 'lacing'
-      ? 'Choose the first open edge for the lacing.'
-      : 'Click the cloth to place ' + hardwarePreset.kind.toLowerCase() + '.';
+      ? 'Pick the first free edge.'
+      : 'Tap fabric to place ' + hardwarePreset.kind.toLowerCase() + '.';
   const reinforcementHint = {
-    interfacing: 'Click a piece or drag a band along the edge.',
-    tape: 'Click an edge or drag along part of it.',
-    boning: 'Draw the channel. Press Enter to finish.',
+    interfacing: 'Tap a piece or drag along an edge.',
+    tape: 'Tap an edge or drag a span.',
+    boning: keyboardHints ? 'Draw the channel. Press Enter to finish.' : 'Draw the channel, then tap Finish line.',
   }[reinforcementMode];
 
   const finishingTools = (
@@ -16120,7 +16197,7 @@ function ShirtWorkbench({
         disabled={toolUnavailable}
         help={
           <span className='block max-w-56'>
-            Pick <kbd>V</kbd>. Choose an edge or a finish to see its properties.
+            Pick{keyboardHints && <kbd> V</kbd>}. Choose an edge or a finish to see its properties.
           </span>
         }
         onClick={() => selectCanvasTool()}
@@ -16139,7 +16216,7 @@ function ShirtWorkbench({
         disabled={toolUnavailable}
         help={
           <span className='block max-w-56'>
-            Seam <kbd>S</kbd>. Choose a finish, then click a sewn edge.
+            Seam{keyboardHints && <kbd> S</kbd>}. Pick a finish, then a sewn edge.
           </span>
         }
         onClick={() => showSeamFinishLibrary()}
@@ -16181,7 +16258,7 @@ function ShirtWorkbench({
         disabled={toolUnavailable}
         help={
           <span className='block max-w-56'>
-            Edge <kbd>E</kbd>. Choose an edge finish, then click a free edge.
+            Edge{keyboardHints && <kbd> E</kbd>}. Pick a finish, then a free edge.
           </span>
         }
         onClick={() => showEdgeFinishLibrary()}
@@ -16292,7 +16369,7 @@ function ShirtWorkbench({
         disabled={toolUnavailable}
         help={
           <span className='block max-w-56'>
-            Buttons <kbd>N</kbd>. Choose a style and click the cloth or a button row.
+            Buttons{keyboardHints && <kbd> N</kbd>}. Pick a style, then fabric or a button row.
           </span>
         }
         onClick={() => setFinishLibrary('Buttons')}
@@ -16304,7 +16381,7 @@ function ShirtWorkbench({
         disabled={toolUnavailable}
         help={
           <span className='block max-w-56'>
-            Zip <kbd>X</kbd>. Choose an installation, then click a sewn edge.
+            Zip{keyboardHints && <kbd> X</kbd>}. Pick a style, then a sewn edge.
           </span>
         }
         onClick={() => setFinishLibrary('Zippers')}
@@ -16379,7 +16456,7 @@ function ShirtWorkbench({
         disabled={toolUnavailable}
         help={
           <span className='block max-w-56'>
-            Label <kbd>A</kbd>. Pick a label and click to sew it to a piece.
+            Label{keyboardHints && <kbd> A</kbd>}. Pick a label, then a piece.
           </span>
         }
         onClick={() => setFinishLibrary('Labels')}
@@ -16423,7 +16500,7 @@ function ShirtWorkbench({
         disabled={false}
         help={
           <span>
-            Fit pattern <kbd>⌘0 / Ctrl+0</kbd>
+            Fit pattern{keyboardHints && <kbd> ⌘0 / Ctrl+0</kbd>}
           </span>
         }
         onClick={() => focusPattern(true)}
@@ -16467,6 +16544,18 @@ function ShirtWorkbench({
       </ShirtCanvasToolMenu>
     </div>
   );
+  const edgeKind = finishTool === 'edge' || finishTool === 'waistband' || finishTool === 'lacing'
+    ? 'free' : finishTool === 'seam' || finishTool === 'zip' ? 'sewn' : undefined;
+  const touchToolActive = Boolean(
+    shapes.mode || outlineDrawing.mode || internalDrawing.mode || addPoint.active ||
+    draftPoint.active || curvesTool.mode || cutTool.mode || canvasSew.mode ||
+    dartTool.mode || elastic.mode || fullness.mode || measure.active || markTool.mode ||
+    finishTool || precision.mode || walkPattern.active || canvasPan || togglePick
+  );
+  const canEditSheet = !toolUnavailable && !editingPattern && !techPackOpen && !arranging;
+  const movablePiece = !keyboardHints && canEditSheet && (!touchToolActive || togglePick)
+    ? pieceRows.find(({identity}) => selectedKeys.includes(identity.key) && !tableMovementLocks.has(identity.pieceId))
+    : undefined;
   const canvasTools = (finishing || !gradeLengthsOpen) && (
     <div
       role='toolbar'
@@ -16474,6 +16563,34 @@ function ShirtWorkbench({
       className='ui-command-strip pointer-events-auto flex max-w-full items-start gap-1 border border-borderColor bg-bgColor p-1'
     >
       {finishing ? finishingTools : patternTools}
+      {!keyboardHints && !editingPattern && !techPackOpen && (
+        <SheetTouchActions
+          count={selectedKeys.length}
+          pan={canvasPan}
+          multi={togglePick}
+          onMode={(mode) => {
+            selectCanvasTool();
+            setCanvasPan(mode === 'pan');
+            setMultiPick(mode === 'multi');
+          }}
+          select={(all) => {
+            if (touchToolActive && !togglePick) selectCanvasTool();
+            setSheetSelection(all);
+          }}
+          move={movablePiece ? (x, y) => moveTablePiece(movablePiece.identity.key, { x, y }) : undefined}
+          copy={focusedPiece || editingGraphicId ? copyAppearance : undefined}
+          paste={copiedAppearance && canEditSheet ? pasteAppearance : undefined}
+          layer={canEditSheet && !touchToolActive && !finishing && focusedPiece && selectedKeys.length === 1
+            ? (side) => cloneLayer(focusedPiece.pieceId, side)
+            : undefined}
+          zoom={(direction) => {
+            if (direction === 'fit') focusPattern(true);
+            else setKeyboardView((prior) => ({ action: direction, sequence: (prior?.sequence ?? 0) + 1 }));
+          }}
+          busy={touchToolActive}
+          cancel={clearCanvasToolOrSelection}
+        />
+      )}
       {displayMenu}
     </div>
   );
@@ -16501,6 +16618,10 @@ function ShirtWorkbench({
           activePlacketIndex >= 0 ? 'Placket pair ' + (activePlacketIndex + 1) : activeFastener.name
         }
         check={activeFastenerCheck}
+        onSlide={!keyboardHints && canSlideButton && !pointDrag.preview
+          ? (mm) => slideFastener(activeFastener,
+              selectedFastenerHandle?.id === activeFastener.id ? selectedFastenerHandle.side : 'a', mm)
+          : undefined}
         closed={isFastenerClosed(buttoned, design.unfastened, activeFastener)}
         disabled={running || importing}
         count={activePlacketIndex >= 0 && placketRow.length > 1 ? placketRow.length : undefined}
@@ -16728,7 +16849,7 @@ function ShirtWorkbench({
             : visible3DSelection.length
               ? viewMode === 'desktop-only'
                 ? 'Open 3D and focus the selection'
-                : 'Focus selection (F in the 3D view)'
+                : keyboardHints ? 'Focus selection (F in the 3D view)' : 'Focus selection in 3D'
               : 'Selection is hidden in 3D'
         }
         disabled={!pieceNavigationAvailable || !visible3DSelection.length}
@@ -17084,9 +17205,10 @@ function ShirtWorkbench({
       />
       {newProjectFields && (
         <ConfirmationModal
+          contentData={{ 'data-cad-dialog': '' }}
           open
           title='New pattern project'
-          confirmLabel='Create project'
+          confirmLabel='Create'
           confirmDisabled={
             !newProjectFields.name.trim() ||
             !/^[A-Za-z0-9_-]{1,16}$/.test(newProjectFields.size.trim())
@@ -17099,7 +17221,7 @@ function ShirtWorkbench({
             const size = newProjectFields.size.trim();
             const name = newProjectFields.name.trim();
             if (!name || !/^[A-Za-z0-9_-]{1,16}$/.test(size)) return;
-            void openDocument({ kind: 'draft', id: crypto.randomUUID(), name, size });
+            void openDocument({ kind: 'draft', id: uuidv4(), name, size });
             setNewProjectFields(undefined);
           }}
         >
@@ -17135,6 +17257,7 @@ function ShirtWorkbench({
       )}
       {projectChoices && (
         <ConfirmationModal
+          contentData={{ 'data-cad-dialog': '' }}
           open
           title='Open draft project'
           confirmLabel='Open'
@@ -17169,6 +17292,7 @@ function ShirtWorkbench({
       )}
       {serverProjectChoices && (
         <ConfirmationModal
+          contentData={{ 'data-cad-dialog': '' }}
           open
           title='open'
           confirmLabel='open'
@@ -17203,6 +17327,7 @@ function ShirtWorkbench({
       )}
       {saveAsTitle !== undefined && (
         <ConfirmationModal
+          contentData={{ 'data-cad-dialog': '' }}
           open
           title='save as'
           confirmLabel='save'
@@ -17231,9 +17356,10 @@ function ShirtWorkbench({
       )}
       {referenceFields && (
         <ConfirmationModal
+          contentData={{ 'data-cad-dialog': '' }}
           open
           title='Reference shirt placement'
-          confirmLabel='Apply placement'
+          confirmLabel='Apply'
           confirmDisabled={!referenceSelection?.success || importing}
           onCancel={() => setReferenceFields(undefined)}
           onOpenChange={(open) => {
@@ -17268,10 +17394,9 @@ function ShirtWorkbench({
       {(stitchLibraryOpen || quiltPieceId) && (
         <FinishSettingsDialog
           open
-          lowercase
           sheet
           title={quiltPieceId ? 'Quilting' : 'Stitch, thread and colour'}
-          confirmLabel={quiltPieceId ? 'Apply quilting' : 'Apply changes'}
+          confirmLabel='Apply'
           closeOnConfirm={false}
           confirmDisabled={
             editEdgeStitchRows && stitchRowsTooWide(stitchDialogDraft ?? stitchSettings)
@@ -17400,14 +17525,13 @@ function ShirtWorkbench({
       )}
       {bandDraft && (
         <FinishSettingsDialog
-          lowercase
           sheet
           title='Waistband'
           open
           confirmLabel={
             patternMarks.some(({ waistband }) => waistband?.id === bandDraft.value.id)
-              ? 'Update waistband'
-              : 'Add waistband'
+              ? 'Update'
+              : 'Add'
           }
           onCancel={() => setBandDraft(undefined)}
           onOpenChange={(open) => {
@@ -17518,11 +17642,10 @@ function ShirtWorkbench({
       )}
       {laceDraft && (
         <FinishSettingsDialog
-          lowercase
           sheet
           open
           title='Lacing'
-          confirmLabel='Apply lacing'
+          confirmLabel='Apply'
           confirmDisabled={Boolean(laceReadings?.error)}
           onOpenChange={(open) => {
             if (!open) {
@@ -17605,10 +17728,11 @@ function ShirtWorkbench({
         />
       )}
       {buttonStand && standSettings && (
-        <ConfirmationModal
+        <FinishSettingsDialog
+          sheet
           open
           title='Button stand'
-          confirmLabel='Apply button stand'
+          confirmLabel='Apply'
           closeOnConfirm={false}
           onCancel={() => {
             setButtonStand(undefined);
@@ -17624,28 +17748,33 @@ function ShirtWorkbench({
           }}
           onConfirm={() => applyButtonStand(buttonStand, standSettings)}
         >
-          <ButtonStandFields
-            value={standSettings}
-            onChange={(value) => {
-              setStandSettings(value);
-              setFinishError(false);
-              setFinishMessage('');
-            }}
-          />
-          {finishError && (
-            <Text component='p' role='alert' variant='errorLabel'>
-              {finishMessage}
-            </Text>
+          {(report) => (
+            <>
+              <ButtonStandFields
+                onInvalid={report}
+                value={standSettings}
+                onChange={(value) => {
+                  setStandSettings(value);
+                  setFinishError(false);
+                  setFinishMessage('');
+                }}
+              />
+              {finishError && (
+                <Text component='p' role='alert' variant='errorLabel'>
+                  {finishMessage}
+                </Text>
+              )}
+            </>
           )}
-        </ConfirmationModal>
+        </FinishSettingsDialog>
       )}
       {buttonEdit && buttonEditDraft && (
-        <ConfirmationModal
+        <FinishSettingsDialog
+          sheet
           open
           title={'Edit ' + buttonEdit.name}
-          confirmLabel='Apply changes'
+          confirmLabel='Apply'
           closeOnConfirm={false}
-          confirmDisabled={Object.values(buttonEditInvalid).some(Boolean)}
           onOpenChange={(open) => {
             if (!open) setButtonEdit(undefined);
           }}
@@ -17679,22 +17808,24 @@ function ShirtWorkbench({
             }
           }}
         >
-          <ButtonFinishFields
-            value={buttonEditDraft}
-            onChange={(next) => {
-              setButtonEditDraft(next);
-              setButtonEditError('');
-            }}
-            onInvalid={(field, invalid) =>
-              setButtonEditInvalid((prior) => ({ ...prior, [field]: invalid }))
-            }
-          />
-          {buttonEditError && (
-            <Text component='p' role='alert' variant='errorLabel'>
-              {buttonEditError}
-            </Text>
+          {(report) => (
+            <>
+              <ButtonFinishFields
+                onInvalid={report}
+                value={buttonEditDraft}
+                onChange={(next) => {
+                  setButtonEditDraft(next);
+                  setButtonEditError('');
+                }}
+              />
+              {buttonEditError && (
+                <Text component='p' role='alert' variant='errorLabel'>
+                  {buttonEditError}
+                </Text>
+              )}
+            </>
           )}
-        </ConfirmationModal>
+        </FinishSettingsDialog>
       )}
       {edgeLibrary && (
         <EdgeFinishLibrary
@@ -17728,8 +17859,9 @@ function ShirtWorkbench({
           }}
         />
       )}
-      {showShortcuts && (
+      {showShortcuts && keyboardHints && (
         <ConfirmationModal
+          contentData={{ 'data-cad-dialog': '' }}
           open
           title='Keyboard shortcuts'
           confirmLabel='Done'
@@ -17737,7 +17869,7 @@ function ShirtWorkbench({
           onCancel={() => setShowShortcuts(false)}
           onConfirm={() => setShowShortcuts(false)}
         >
-          <dl className='grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-micro'>
+          <dl className='grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-2 gap-y-2 text-micro sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-4'>
             {[
               ['V', 'Edit patterns'],
               ['A / O', 'Add point / Measure from the other end'],
@@ -17756,18 +17888,18 @@ function ShirtWorkbench({
               ['Z / Shift + V', 'Edit contour'],
               ['Shift + A', 'Show / Hide mannequin'],
               ['G / Shift + R', 'Draw internal line / ellipse'],
-              ['Shift + G / Enter', 'Draw an internal polygon / Finish drawing'],
-              ['X / Delete', 'Insert or delete a focused internal or drafted outline point'],
+              ['Shift + G / Enter', 'Internal polygon / Finish'],
+              ['X / Delete', 'Insert / delete focused line or outline point'],
               ['R / H (2D)', 'Create rectangle / ellipse pattern'],
-              ['Shift + S', 'Draw a pattern outline on the canvas'],
+              ['Shift + S', 'Draw outline'],
               ['X / Shift + C', 'Cut pattern'],
-              ['T / O (Measure)', 'Measure on the canvas / Reverse outline'],
-              ['W / O (2D)', 'Sew on the canvas / Reverse side B'],
+              ['T / O (Measure)', 'Measure / Reverse outline'],
+              ['W / O (2D)', 'Sew / Reverse side B'],
               ['Enter (Ratio)', 'Finish side A / sew side B'],
               ['N / M', 'Notch / Mark'],
-              ['Shift + N / Shift + M', 'Open segment / multi-edge sewing editor'],
-              ['Shift + pick (Sew)', 'Extend adjacent edges or walk the longer path in Free'],
-              ['Delete / Backspace (sewing)', 'Undo the last span or endpoint'],
+              ['Shift + N / Shift + M', 'Segment / multi-edge sewing'],
+              ['Shift + pick (Sew)', 'Extend edges / longer path in Free'],
+              ['Del / Backspace (sewing)', 'Undo the last span or endpoint'],
               ['Shift + B', 'Edit the selected seam'],
               ['S / J / I', 'Spread / Gather / Pleat'],
               ['E', 'Elastic'],
@@ -17776,7 +17908,7 @@ function ShirtWorkbench({
               ['J', 'Apply or edit topstitch on the selected line'],
               [
                 'Shift + K / Shift + L / ;',
-                'Segment topstitch / Free topstitch / Selected seam topstitch',
+                'Topstitch segment / free / selected seam',
               ],
               ['Shift + I / Shift + P', 'Pin a point / Pin an area with a box'],
               ['Q / W / E (3D)', 'Select / Move / Rotate'],
@@ -17788,7 +17920,7 @@ function ShirtWorkbench({
               ['Ctrl / ⌘ + Shift + Z / Ctrl + Y', 'Redo'],
               ['Ctrl / ⌘ + A', 'Select all patterns'],
               ['Ctrl / ⌘ + C / V', 'Copy / Paste color or artwork'],
-              ['Ctrl + [ / ]', 'Clone a linked layer over / under the selected pattern'],
+              ['Ctrl + [ / ]', 'Clone linked layer above / below'],
               ['Ctrl / ⌘ + O', 'Import DXF / RUL'],
               ['Ctrl / ⌘ + S', 'Save placement'],
               ['?', 'Show keyboard shortcuts'],
@@ -17805,6 +17937,7 @@ function ShirtWorkbench({
       )}
       {pendingDeletion && (
         <ConfirmationModal
+          contentData={{ 'data-cad-dialog': '' }}
           open
           title='Delete pattern piece'
           description={`Delete ${pendingDeletion.name} and its connections to other pieces?`}
@@ -17825,7 +17958,7 @@ function ShirtWorkbench({
               Delete <strong>{pendingDeletion.name}</strong> from this pattern?
             </Text>
             <Text component='p'>
-              Any connections to this piece will also be deleted. Other pieces will stay in the pattern.
+              This also removes its connections. Other pieces stay.
             </Text>
             {pendingDeletion.removed.length > 0 && (
               <dl className='grid gap-1 border-y border-hairline py-2 text-control'>
@@ -17838,7 +17971,7 @@ function ShirtWorkbench({
               </dl>
             )}
             {pendingDeletion.checkAnchors && (
-              <Text component='p'>Check measurements and callouts pinned to this piece. They may need new anchors.</Text>
+              <Text component='p'>Check linked measurements and callouts for missing anchors.</Text>
             )}
           </div>
         </ConfirmationModal>
@@ -18393,7 +18526,9 @@ function ShirtWorkbench({
                     run: save,
                     disabled: (!persistentLayout && !draft.dirty) || running || importing,
                   },
-                  { label: 'Keyboard shortcuts', run: () => setShowShortcuts(true) },
+                  ...(keyboardHints
+                    ? [{ label: 'Keyboard shortcuts', run: () => setShowShortcuts(true) }]
+                    : []),
                 ]}
               />
             </>
@@ -18417,11 +18552,12 @@ function ShirtWorkbench({
         specsTools={
           <div className='mb-3 space-y-3 pb-2'>
             <div className='grid grid-cols-2 gap-1' role='toolbar' aria-label='Specs tools'>
+              <Text component='span' size='micro' className='col-span-full'>Measure</Text>
               {(
                 [
-                  ['measure-point', 'Measure point'],
-                  ['measure-line', 'Measure line'],
-                  ['measure-edge', 'Measure edge'],
+                  ['measure-point', 'Point'],
+                  ['measure-line', 'Line'],
+                  ['measure-edge', 'Edge'],
                   ['callout', 'Callout'],
                 ] as const
               ).map(([mode, label]) => (
@@ -18430,6 +18566,7 @@ function ShirtWorkbench({
                   type='button'
                   size='xs'
                   variant='secondary'
+                  aria-label={mode === 'callout' ? label : `Measure ${label}`}
                   aria-pressed={mode === 'callout' ? canvasSpecs.mode === mode : undefined}
                   onClick={() => {
                     if (mode === 'callout') {
@@ -18453,6 +18590,7 @@ function ShirtWorkbench({
                 type='button'
                 size='xs'
                 variant='secondary'
+                className='col-span-full'
                 aria-pressed={measuringSurface}
                 disabled={!surfaceChart || running}
                 title={!surfaceChart ? 'Fit the garment to measure it' : undefined}
@@ -19103,7 +19241,6 @@ function ShirtWorkbench({
                         holeAngle: ((((entry.holeAngle - crossgrain) % 360) + 540) % 360) - 180,
                         finish: entry.finish ?? initialButtonSettings.finish,
                       });
-                      setButtonEditInvalid({});
                       setButtonEditError('');
                       setButtonEdit(entry);
                     }}
@@ -19678,7 +19815,7 @@ function ShirtWorkbench({
                       (outlineDrawing.mode || internalDrawing.mode || shapes.mode)
                     ) {
                       const snapped =
-                        shapes.mode && event.shiftKey
+                        shapes.mode && (event.shiftKey || shapes.constrained)
                           ? undefined
                           : findDrawingSnap(event, internalDrawing.draft?.pieceId);
                       setDrawingSnap((previous) =>
@@ -20011,7 +20148,21 @@ function ShirtWorkbench({
                         </span>
                       )}
                       {walkPattern.controls}
-                      {finishingPick.keyboard && (
+                      {!keyboardHints && canPickFinish && edgeKind && selectedPieceId && (
+                        <div className='pointer-events-auto flex max-w-full items-center gap-1 border border-borderColor bg-bgColor p-1 text-micro'>
+                          <Button type='button' size='xs' variant='secondary' className='size-8 p-0'
+                            aria-label='Previous edge' onClick={() => finishingPick.cycleEdge(selectedPieceId, edgeKind, -1)}>←</Button>
+                          <span>{finishingPick.keyboard
+                            ? `${finishingPick.keyboard.index + 1} / ${finishingPick.keyboard.count}`
+                            : edgeKind === 'free' ? 'Free edge' : 'Seam'}</span>
+                          <Button type='button' size='xs' variant='secondary' className='size-8 p-0'
+                            aria-label='Next edge' onClick={() => finishingPick.cycleEdge(selectedPieceId, edgeKind, 1)}>→</Button>
+                          <Button type='button' size='xs' variant='main'
+                            disabled={finishingPick.keyboard?.kind !== edgeKind || finishingPick.keyboard.edge.pieceId !== selectedPieceId}
+                            onClick={() => finishingPick.acceptEdge(edgeKind)}>Apply</Button>
+                        </div>
+                      )}
+                      {keyboardHints && finishingPick.keyboard && (
                         <div
                           role='status'
                           data-keyboard-finish-edge=''
@@ -20025,8 +20176,12 @@ function ShirtWorkbench({
                               (finishingPick.keyboard.index + 1) +
                               ' of ' +
                               finishingPick.keyboard.count}
-                          {' · '}
-                          <kbd>←</kbd>/<kbd>→</kbd> to cycle · <kbd>Enter</kbd> to use
+                          {keyboardHints && (
+                            <>
+                              {' · '}
+                              <kbd>←</kbd>/<kbd>→</kbd> to cycle · <kbd>Enter</kbd> to use
+                            </>
+                          )}
                         </div>
                       )}
                       {finishing && selectedTrim && selectedPatternMark && (
@@ -20053,7 +20208,7 @@ function ShirtWorkbench({
                                     : finishTool === 'waistband'
                                       ? 'Choose a free edge for the band.'
                                       : finishTool === 'label'
-                                        ? 'Click inside a piece to place the label.'
+                                        ? 'Place the label inside a piece.'
                                         : finishTool === 'interfacing' ||
                                             finishTool === 'tape' ||
                                             finishTool === 'boning'
@@ -20067,7 +20222,7 @@ function ShirtWorkbench({
                                                 ? seamFinishPresets[finishPreset.kind].label +
                                                   ' · Choose a sewn edge'
                                                 : finishTool === 'buttons'
-                                                  ? 'Click the cloth or a button row.'
+                                                  ? 'Pick fabric or a button row.'
                                                   : finishTool === 'button-stand'
                                                     ? 'Choose the straight front edge.'
                                                     : stitchHint)}
@@ -20162,7 +20317,7 @@ function ShirtWorkbench({
                             )}
                           </div>
                         )}
-                      {curvesTool.controls}
+                      {(keyboardHints || !curveMenuOpen) && curvesTool.controls}
                       {!compactTruing && curveTruingPanel && (
                         <div
                           className='pointer-events-auto min-h-0 max-w-full overflow-y-auto overscroll-contain'
@@ -20171,11 +20326,11 @@ function ShirtWorkbench({
                           {curveTruingPanel}
                         </div>
                       )}
-                      {cutTool.controls}
+                      {(keyboardHints || !cutMenuOpen) && cutTool.controls}
                       {fullness.controls}
                       {dartTool.controls}
                       {elastic.controls}
-                      {canvasSew.status}
+                      {(keyboardHints || !sewingMenuOpen) && canvasSew.status}
                       {markTool.mode !== 'notch' && markTool.controls}
                       {fastenerTool.controls}
                       {(canvasSpecs.mode === 'pin' ||
@@ -20204,7 +20359,7 @@ function ShirtWorkbench({
                               size='sm'
                               variant={canvasSpecs.snapGrainline ? 'main' : 'secondary'}
                               aria-pressed={canvasSpecs.snapGrainline}
-                              title='Snap to 45° increments (Shift)'
+                              title={keyboardHints ? 'Snap to 45° increments (Shift)' : 'Snap to 45°'}
                               onClick={() => canvasSpecs.setSnapGrainline(!canvasSpecs.snapGrainline)}
                             >
                               Snap 45°
@@ -20220,7 +20375,7 @@ function ShirtWorkbench({
                           </Button>
                         </div>
                       )}
-                      {outlineDrawing.mode && (
+                      {outlineDrawing.mode && !outlineDrawing.dimensionPanel && (keyboardHints || !shapeMenuOpen) && (
                         <div
                           className='pointer-events-auto flex flex-wrap items-center gap-2 border border-borderColor bg-bgColor p-1.5'
                           aria-label='Draw pattern outline'
@@ -20248,7 +20403,7 @@ function ShirtWorkbench({
                           {!outlineDrawing.points.length && (
                             <>
                               <Text component='span' size='micro' role='status'>
-                                Click to start the outline.
+                                Pick the first point.
                               </Text>
                               <Button
                                 type='button'
@@ -20278,12 +20433,12 @@ function ShirtWorkbench({
                           </Button>
                         </div>
                       )}
-                      {internalDrawing.mode && !internalDrawing.draft && (
+                      {internalDrawing.mode && !internalDrawing.draft && (keyboardHints || (!drawingMenuOpen && !curveMenuOpen)) && (
                         <div className='pointer-events-auto flex items-center gap-2 border border-borderColor bg-bgColor p-1.5'>
                           <Text component='span' size='micro' role='status'>
                             {internalDrawing.error ||
                               (fusingZone
-                                ? 'Click inside the highlighted piece to start the zone.'
+                                ? 'Start inside the highlighted piece.'
                                 : internalDrawing.mode === 'rectangle' || internalDrawing.mode === 'ellipse'
                                   ? 'Drag inside a piece or tap two opposite corners.'
                                   : 'Tap inside a piece to start.')}
@@ -20303,13 +20458,15 @@ function ShirtWorkbench({
                       )}
                     </div>
                   </div>
-                  {outlineDrawing.mode && outlineDrawing.points.length > 0 && (
+                  {outlineDrawing.mode && !outlineDrawing.dimensionPanel && outlineDrawing.points.length > 0 && (
                     <DrawingActions
                       surfaceRef={canvasSurface}
                       ready={outlineDrawing.points.length >= 3}
                       closed
                       remaining={3 - outlineDrawing.points.length}
                       error={outlineDrawing.error}
+                      onUndo={outlineDrawing.removeLast}
+                      onDimension={outlineDrawing.exactSegment}
                       onFinish={() => outlineDrawing.complete()}
                       onCancel={() => outlineDrawing.begin()}
                     />
@@ -20333,6 +20490,7 @@ function ShirtWorkbench({
                         internalDrawing.draft.points.length
                       }
                       error={internalDrawing.error}
+                      onUndo={internalDrawing.removeLast}
                       onFinish={() => internalDrawing.complete()}
                       onCancel={() => {
                         internalDrawing.begin();
@@ -20340,10 +20498,21 @@ function ShirtWorkbench({
                       }}
                     />
                   )}
+                  {!keyboardHints && shapes.mode && !shapes.controls && !shapeMenuOpen && (
+                    <div className='absolute bottom-12 left-2 z-20 flex gap-1 bg-bgColor'>
+                      <Button type='button' size='xs' variant={shapes.constrained ? 'main' : 'secondary'}
+                        aria-pressed={shapes.constrained} onClick={() => shapes.setConstrained(!shapes.constrained)}>
+                        {shapes.mode === 'circle' ? 'No snap' : '1:1 · No snap'}
+                      </Button>
+                      <Button type='button' size='xs' variant='secondary' onClick={selectCanvasTool}>Done</Button>
+                    </div>
+                  )}
                   {shapes.controls}
                   {outlineDrawing.dimensionPanel}
-                  {addPoint.controls}
-                  {draftPoint.controls}
+                  <div className={!keyboardHints && (pointMenuOpen || draftPointMenuOpen) ? 'hidden' : 'contents'}>
+                    {addPoint.controls}
+                    {draftPoint.controls}
+                  </div>
                   {cutTool.error && (
                     <CutErrorNotice surfaceRef={canvasSurface} text={cutTool.error.text} />
                   )}
@@ -20589,6 +20758,7 @@ function ShirtWorkbench({
                       };
                     }}
                     onTablePick={(event, pressedTarget) => {
+                      if (togglePick || canvasPan) return false;
                       if (editingCurve) return true;
                       const surface = canvasSurface.current;
                       if (measure.authoringPom && surface) {
@@ -20694,6 +20864,7 @@ function ShirtWorkbench({
                       return false;
                     }}
                     directPan={canvasPan || editingCurve}
+                    additiveSelection={togglePick}
                     pieceForeground={(pieceId, unit, layer, zoom, labelBox) => {
                       const fall = layer === 'labels' ? collarFall.overlay(pieceId, unit) : null;
                       const buttons =
@@ -21927,6 +22098,7 @@ function ShirtWorkbench({
                                 )
                                 .map((mark) => (
                                   <ShirtInternalLineEditor
+                                    surfaceRef={canvasSurface}
                                     key={mark.id}
                                     fixture={fixture}
                                     piece={patternPiece}
@@ -22064,7 +22236,7 @@ function ShirtWorkbench({
                                 onPiece={(id) => {
                                   selectPiece(id);
                                   setCurvePieceId(id);
-                                  focusPatternPieces(new Set([id]), 0.1);
+                                  fitContour(id);
                                 }}
                                 onExit={() => {
                                   const bounds = beforeContour.current;
@@ -22075,7 +22247,7 @@ function ShirtWorkbench({
                                 }}
                                 undo={canStep(-1) ? () => stepHistory(-1) : undefined}
                                 redo={canStep(1) ? () => stepHistory(1) : undefined}
-                                onFit={() => focusPatternPieces(new Set([pieceId]), 0.1)}
+                                onFit={() => fitContour(pieceId)}
                                 original={editSource}
                                 displayed={patternPiece}
                                 edit={currentEdit}
@@ -22416,6 +22588,7 @@ function ShirtWorkbench({
                   )}
                   {viewMode === 'desktop-only' &&
                     selectionNavigation &&
+                    !addPoint.active &&
                     !adjustingPattern &&
                     !bindingTool.active &&
                     !facingTool.active &&
@@ -22745,6 +22918,7 @@ function ShirtWorkbench({
               ref={fittingViewport}
               tabIndex={-1}
               aria-label='3D fitting'
+              data-camera-only={(orbitActive && !poseEditing && !insideGeometry) || undefined}
               className='relative flex h-full min-h-0 flex-col @container'
             >
               {insideTarget && insideGeometry && (
@@ -22857,6 +23031,8 @@ function ShirtWorkbench({
                         className='min-h-8 whitespace-nowrap bg-bgColor text-control!'
                         aria-label='Arrange pattern pieces'
                         onClick={() => {
+                          setOrbitOnly(false);
+                          setMultiPick(false);
                           setArranging(true);
                           draft.setTool('move');
                         }}
@@ -22928,8 +23104,8 @@ function ShirtWorkbench({
                           </Button>
                           <span role='status' className='text-micro'>
                             {selectionFrozen
-                              ? 'Held in place. Other pieces can drape against it.'
-                              : 'Holds the selected piece in its current position.'}
+                              ? 'Fixed while other pieces move.'
+                              : 'Keep this piece in place.'}
                           </span>
                           {freezeError && (
                             <span role='alert' className='text-micro'>
@@ -22966,8 +23142,8 @@ function ShirtWorkbench({
                           : !acceptedCloth
                             ? 'Run the simulation to see fit maps.'
                             : fitMapKind === 'pressure'
-                              ? 'The current fit has no contact-pressure data.'
-                              : 'The current fit has no strain data.'
+                              ? 'No pressure data for this fit.'
+                              : 'No strain data for this fit.'
                     }
                     reading={
                       fitMapReading === undefined ||
@@ -23051,7 +23227,7 @@ function ShirtWorkbench({
                       {surfaceMethod === 'torso'
                         ? torsoDraft
                           ? `${pomLength(torsoDraft.section.capturedMm)} around the torso`
-                          : 'Click the fitted garment at the height you want to measure.'
+                          : 'Pick the measurement height on the garment.'
                         : surfaceDraft?.flat
                           ? `${pomLength(surfaceDraft.flat.mm)} on pattern${
                               surfaceDraft.reading?.mm === undefined
@@ -23107,9 +23283,42 @@ function ShirtWorkbench({
                 {!poseEditing && !insideGeometry && (
                   <CadWorkbenchFittingToolbarV1
                     clearBottomDock
-                    selectionActions={viewMode !== 'desktop-only' ? selectionNavigation : null}
+                    selectionActions={
+                      browserUnavailable ? (
+                        <Button type='button' size='xs' variant='secondary' className='min-h-8'
+                          onClick={() => {
+                            selectFittingEngine('fashioncraft');
+                            requestedFitting.current = true;
+                          }}>
+                          Run with FashionCraft
+                        </Button>
+                      ) : showClothModes ? (
+                        <>
+                          {selectionNavigation}
+                          <div role='group' aria-label='Touch mode' className='flex gap-1 border border-borderColor bg-bgColor p-1'>
+                            <Button type='button' size='xs' className='min-h-8' aria-pressed={!orbitActive}
+                              variant={orbitActive ? 'secondary' : 'main'} onClick={() => setOrbitOnly(false)}>
+                              Grab cloth
+                            </Button>
+                            <Button type='button' size='xs' className='min-h-8' aria-pressed={orbitActive}
+                              variant={orbitActive ? 'main' : 'secondary'} onClick={() => setOrbitOnly(true)}>
+                              Orbit
+                            </Button>
+                          </div>
+                        </>
+                      ) : orbitActive || togglePick ? (
+                        <Button type='button' size='xs' variant='main' className='min-h-8'
+                          onClick={() => { setOrbitOnly(false); setMultiPick(false); }}>
+                          {orbitActive ? 'Orbit only' : 'Multi-select'} · Done
+                        </Button>
+                      ) : viewMode !== 'desktop-only' ? selectionNavigation : null
+                    }
                     tool={draft.tool}
-                    onToolChange={draft.setTool}
+                    onToolChange={(tool) => {
+                      setOrbitOnly(false);
+                      setMultiPick(false);
+                      draft.setTool(tool);
+                    }}
                     axis={draft.axis}
                     onAxisChange={draft.setAxis}
                     canTransform={Boolean(arranging && body && !running && !acceptedCloth)}
@@ -23137,8 +23346,14 @@ function ShirtWorkbench({
                         : undefined
                     }
                     status={
-                      error && !(assemblyShown && playFailure)
+                      browserUnavailable
+                        ? 'Browser solver unavailable for this fitting.'
+                        : error && !(assemblyShown && playFailure)
                         ? message
+                        : resumeSettling
+                          ? 'Resume to finish draping.'
+                          : fittingLabel === 'retry'
+                            ? 'Cloth not settled. Retry the fit.'
                         : running || playbackPaused || settlingCloth
                           ? undefined
                           : cachedFit
@@ -23190,6 +23405,29 @@ function ShirtWorkbench({
                     settingsTriggerRef={fittingSettingsButton}
                     settings={(close) => (
                       <>
+                        {!keyboardHints && (
+                          <CameraActions
+                            close={close}
+                            orbit={orbitActive}
+                            allowMulti={pieceNavigationAvailable}
+                            allowOrbit={!pointTool}
+                            multi={togglePick}
+                            view={(preset) => setKeyboardCamera((prior) => ({
+                              action: 'view', preset, sequence: (prior?.sequence ?? 0) + 1,
+                            }))}
+                            zoom={(factor) => setKeyboardCamera((prior) => ({
+                              action: 'zoom', factor, sequence: (prior?.sequence ?? 0) + 1,
+                            }))}
+                            toggleOrbit={() => { setMultiPick(false); setOrbitOnly(!cameraOnly); }}
+                            toggleMulti={() => {
+                              if (arranging) {
+                                setOrbitOnly(false);
+                                draft.setTool('select');
+                              } else selectCanvasTool();
+                              setMultiPick(!togglePick);
+                            }}
+                          />
+                        )}
                         {stageMenu}
                         <Button
                           type='button'
@@ -23203,6 +23441,8 @@ function ShirtWorkbench({
                             if (fitMapKind) closeFitMap();
                             else {
                               finishSurfaceMeasure();
+                              setOrbitOnly(false);
+                              setMultiPick(false);
                               setFitMapKind('strain');
                             }
                           }}
@@ -23248,7 +23488,7 @@ function ShirtWorkbench({
                         undefined
                       }
                       aria-label={
-                        fittingLabel === 'play'
+                        restartCloth ? 'Restart simulation' : fittingLabel === 'play'
                           ? 'Play'
                           : fittingAdvancing && playbackAction
                             ? 'pause ' + fittingLabel
@@ -23260,7 +23500,7 @@ function ShirtWorkbench({
                       }
                     >
                       <span className='flex items-center justify-center gap-1.5 whitespace-nowrap'>
-                        <svg
+                        {restartCloth ? <ResetIcon aria-hidden width={14} height={14} /> : <svg
                           aria-hidden
                           width='10'
                           height='10'
@@ -23285,8 +23525,10 @@ function ShirtWorkbench({
                               }
                             />
                           )}
-                        </svg>
-                        <span className='truncate @max-[18rem]/playback:sr-only'>{fittingLabel}</span>
+                        </svg>}
+                        <span className='truncate @max-[18rem]/playback:sr-only'>
+                          {restartCloth ? 'Restart' : fittingLabel}
+                        </span>
                       </span>
                     </Button>
                   </CadWorkbenchFittingToolbarV1>
@@ -23331,7 +23573,7 @@ async function loadInitialWorkbench(fresh = false, resumeId?: string): Promise<L
     ? { ...(await loadShirtSampleFiles()), archiveId: sampleProject }
     : saved ?? {
         kind: 'draft',
-        id: crypto.randomUUID(),
+        id: uuidv4(),
         name: 'Untitled',
         size: 'M',
       };
@@ -23344,6 +23586,19 @@ async function loadInitialWorkbench(fresh = false, resumeId?: string): Promise<L
     !saved,
   );
   return { ...loaded, document, construction };
+}
+
+function projectOpenMessage(reason: unknown) {
+  if (reason instanceof Error && !(reason instanceof TypeError) && reason.message.trim()) {
+    if (/^invalid zip data$/i.test(reason.message)) {
+      return 'Could not open the ZIP archive. Check the file and try again.';
+    }
+    if (/^not a DXF file/i.test(reason.message)) {
+      return 'Could not read the DXF file. Check the file and try again.';
+    }
+    return reason.message;
+  }
+  return 'Could not open the pattern. Check the file or connection and try again.';
 }
 
 export function LekaloWorkbench() {
@@ -23363,7 +23618,7 @@ export function LekaloWorkbench() {
         if (active) setLoaded(value);
       })
       .catch((error) => {
-        if (active) setLoadError(String(error));
+        if (active) setLoadError(projectOpenMessage(error));
       });
     return () => {
       active = false;
@@ -23372,9 +23627,14 @@ export function LekaloWorkbench() {
 
   if (loadError)
     return (
-      <Text component='p' role='alert'>
-        {loadError}
-      </Text>
+      <div className='flex flex-wrap items-center gap-2'>
+        <Text component='p' role='alert' variant='errorLabel' className='[overflow-wrap:anywhere]'>
+          {loadError}
+        </Text>
+        <Button type='button' variant='secondary' onClick={() => window.location.reload()}>
+          retry
+        </Button>
+      </div>
     );
   if (!loaded) return <Text component='p'>Loading editor…</Text>;
   return (

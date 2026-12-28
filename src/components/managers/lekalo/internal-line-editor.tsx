@@ -1,3 +1,8 @@
+import { createPortal } from 'react-dom';
+import { Button, Close } from 'ui';
+import { FineMove } from './touch-actions';
+import { useCadKeyboardHints } from './use-cad-keyboard-hints';
+import { v4 as uuidv4 } from 'uuid';
 import { useRef, useState, type PointerEvent } from 'react';
 import {
   canvasHandleRadius,
@@ -17,19 +22,23 @@ type Piece = ShirtFixture['pieces'][number];
 
 export function ShirtInternalLineEditor({
   fixture,
+  surfaceRef,
   piece,
   mark,
   unit,
   onChange,
 }: {
   fixture: ShirtFixture;
+  surfaceRef: React.RefObject<HTMLDivElement | null>;
   piece: Piece;
   mark: PatternMark;
   unit: number;
   onChange: (marks: readonly PatternMark[]) => void;
 }) {
   const [preview, setPreview] = useState<PatternMark>();
-  const drag = useRef<{ pointerId: number; index: number }>(null);
+  const keyboardHints = useCadKeyboardHints();
+  const [picked, setPicked] = useState<{index:number; node:boolean}>();
+  const drag = useRef<{ pointerId: number; index: number; x: number; y: number; touch: boolean; moved: boolean }>(null);
   const closed = mark.mode === 'polygon';
   const display = preview ?? mark;
   const nodes = display.points.map((point) => fromPieceFraction(piece, point));
@@ -80,15 +89,15 @@ export function ShirtInternalLineEditor({
       return;
     }
     const parts = [before, after].filter((points) => points.length >= 2);
-    onChange(
-      parts.map((points, i) => ({ ...mark, points, id: i === 0 ? mark.id : crypto.randomUUID() })),
-    );
+    onChange(parts.map((points, i) => ({ ...mark, points, id: i === 0 ? mark.id : uuidv4() })));
   }
 
   function movedMark(event: PointerEvent<SVGGElement>) {
     const gesture = drag.current;
     const matrix = event.currentTarget.getScreenCTM();
     if (gesture?.pointerId !== event.pointerId || !matrix) return undefined;
+    if (gesture.touch && !gesture.moved && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 5) return;
+    gesture.moved = true;
     const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
     return moveNode(gesture.index, { x: p.x, y: -p.y });
   }
@@ -96,12 +105,16 @@ export function ShirtInternalLineEditor({
   function finish(event: PointerEvent<SVGGElement>, commit: boolean) {
     if (drag.current?.pointerId !== event.pointerId) return;
     const edited = commit ? movedMark(event) : undefined;
+    if (commit && !drag.current.moved && drag.current.touch)
+      setPicked({index: drag.current.index, node: true});
     drag.current = null;
     setPreview(undefined);
     if (edited) onChange([edited]);
     event.stopPropagation();
   }
 
+  const item = !keyboardHints && picked && (picked.node ? nodes[picked.index] : edges[picked.index]) ? picked : undefined;
+  const point = item?.node ? nodes[item.index] : undefined;
   return (
     <g
       data-shirt-internal-line-editor={mark.id}
@@ -114,6 +127,31 @@ export function ShirtInternalLineEditor({
       onPointerCancel={(event) => finish(event, false)}
       onLostPointerCapture={(event) => finish(event, false)}
     >
+      {item && surfaceRef.current && createPortal(
+        <div data-shirt-inline-edit='' role='group' aria-label='Internal line actions'
+          className='absolute bottom-14 left-2 z-30 grid w-60 max-w-[calc(100%-1rem)] gap-1 border border-borderColor bg-bgColor p-2 text-micro'
+          onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+          <div className='flex items-center justify-between'>
+            <span>{item.node ? 'Point' : 'Segment'} {item.index + 1}</span>
+            <Close type='button' aria-label='Close line actions' onClick={() => setPicked(undefined)} />
+          </div>
+          {point && <FineMove large={5} move={(x,y) =>
+            onChange([moveNode(item.index,{x: point.x+x, y:point.y+y})])} />}
+          <div className='grid grid-cols-2 gap-1'>
+            <Button type='button' size='xs' variant='secondary' disabled={mark.points.length>=256}
+              onClick={() => {
+                const edge = Math.min(item.index, edges.length - 1);
+                insertPoint(edge);
+                setPicked({node:true,index:edge+1});
+              }}>Insert point</Button>
+            <Button type='button' size='xs' variant='secondary'
+              onClick={() => {
+                if (item.node) deleteNode(item.index);
+                else deleteEdge(item.index);
+                setPicked(undefined);
+              }}>{nodes.length===2 ? 'Delete line' : item.node ? 'Delete point' : 'Cut segment'}</Button>
+          </div>
+        </div>, surfaceRef.current)}
       <polyline
         points={ptsAttr(path)}
         fill='none'
@@ -128,7 +166,7 @@ export function ShirtInternalLineEditor({
           points={ptsAttr(points)}
           fill='none'
           stroke='transparent'
-          strokeWidth={12}
+          strokeWidth={keyboardHints ? 12 : 18}
           vectorEffect='non-scaling-stroke'
           pointerEvents='stroke'
           tabIndex={0}
@@ -140,6 +178,7 @@ export function ShirtInternalLineEditor({
             event.preventDefault();
             event.stopPropagation();
             event.currentTarget.focus({ preventScroll: true });
+            if (!keyboardHints) setPicked({index, node:false});
           }}
           onKeyDown={(event) => {
             if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
@@ -156,7 +195,7 @@ export function ShirtInternalLineEditor({
         <circle
           cx={x}
           cy={-y}
-          r={4.5 * unit}
+          r={(keyboardHints ? 4.5 : 10) * unit}
           fill='transparent'
           pointerEvents='all'
           role='button'
@@ -170,7 +209,8 @@ export function ShirtInternalLineEditor({
             event.currentTarget.focus({ preventScroll: true });
             const parent = event.currentTarget.parentElement;
             if (!(parent instanceof SVGGElement)) return;
-            drag.current = { pointerId: event.pointerId, index };
+            setPicked(undefined);
+            drag.current = {pointerId: event.pointerId, index, x:event.clientX, y:event.clientY, touch:!keyboardHints, moved:false};
             parent.setPointerCapture(event.pointerId);
           }}
           onKeyDown={(event) => {
@@ -189,7 +229,7 @@ export function ShirtInternalLineEditor({
           }}
         />
         <circle data-internal-point-mark='' cx={x} cy={-y} r={canvasHandleRadius(unit, 2.7)}
-          fill='var(--color-bgColor)' stroke='var(--color-highlightColor)' strokeWidth={1.1}
+          fill={item?.node && item.index===index ? 'var(--color-highlightColor)' : 'var(--color-bgColor)'} stroke='var(--color-highlightColor)' strokeWidth={1.1}
           vectorEffect='non-scaling-stroke' pointerEvents='none' className='peer-focus-visible:fill-highlightColor' />
         </g>
       ))}

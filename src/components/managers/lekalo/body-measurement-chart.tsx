@@ -1,5 +1,6 @@
+import { v4 as uuidv4 } from 'uuid';
 import { useState } from 'react';
-import { Button, DataTable, Input, Text, EmptyCell } from 'ui';
+import { Button, DataTable, Input, Text, EmptyCell, Pencil1Icon } from 'ui';
 import {
   formatPatternImportDxfPhaseEMeasurementValueV1 as formatLength,
   patternImportDxfPhaseEMillimetresPerUnitV1 as mmPerUnit,
@@ -46,18 +47,19 @@ export function BodyMeasurementChart({
     >
       <div className='flex items-center justify-between gap-2'>
         <Text component='h3' className='font-bold'>
-          Body size chart
+          Body sizes
         </Text>
         <Button
           type='button'
           size='xs'
           variant='secondary'
+          aria-label='Add body measurement'
           onClick={() => {
             setError('');
-            setEditing({ key: 'body-' + crypto.randomUUID(), label: '', valuesMm: {} });
+            setEditing({ key: 'body-' + uuidv4(), label: '', valuesMm: {} });
           }}
         >
-          Add body measurement
+          Add measurement
         </Button>
       </div>
       {!rows.length ? (
@@ -69,14 +71,14 @@ export function BodyMeasurementChart({
           <thead>
             <tr>
               <th scope='col' data-align='left'>
-                Body measurement
+                Measure
               </th>
               {sizes.map((size) => (
                 <th key={size} scope='col' {...sizeColumn(size)}>
                   {size}
                 </th>
               ))}
-              <th scope='col'>
+              <th scope='col' className='sticky right-0 bg-bgColor'>
                 <span className='sr-only'>Edit</span>
               </th>
             </tr>
@@ -94,18 +96,20 @@ export function BodyMeasurementChart({
                       : formatLength(row.valuesMm[size], unit).formatted}
                   </td>
                 ))}
-                <td>
+                <td className='sticky right-0 bg-bgColor'>
                   <Button
                     type='button'
                     size='xs'
                     variant='secondary'
+                    className='inline-flex! items-center justify-center @max-[26rem]:size-8 @max-[26rem]:p-0!'
                     aria-label={`Edit ${row.label}`}
                     onClick={() => {
                       setError('');
                       setEditing(row);
                     }}
                   >
-                    Edit
+                    <Pencil1Icon className='@min-[26rem]:hidden' aria-hidden />
+                    <span className='@max-[26rem]:sr-only'>Edit</span>
                   </Button>
                 </td>
               </tr>
@@ -134,7 +138,7 @@ export function BodyMeasurementChart({
                 (row) => row.key !== editing.key && row.label.toLowerCase() === label.toLowerCase(),
               )
             ) {
-              setError('Enter a unique name for the body measurement.');
+              setError('Use a unique measurement name.');
               return;
             }
             const valuesMm = Object.fromEntries(
@@ -152,7 +156,7 @@ export function BodyMeasurementChart({
               setEditing(undefined);
               setError('');
             } catch {
-              setError('Check that each body measurement is a valid length.');
+              setError('Check the measurement lengths.');
             }
           }}
         >
@@ -181,7 +185,7 @@ export function BodyMeasurementChart({
           </fieldset>
           <div className='flex gap-1'>
             <Button type='submit' size='xs' variant='main'>
-              Save body measurement
+              Save<span className='sr-only'> body measurement</span>
             </Button>
             <Button
               type='button'

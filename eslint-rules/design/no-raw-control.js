@@ -1,6 +1,8 @@
 const CONTROL_MESSAGES = {
   button: "Use Button from 'ui' instead of raw <button>.",
   close: "Use Close from 'ui' instead of a raw close glyph.",
+  nestedClose: 'Place Close beside the button so both actions can receive focus.',
+  adjacentClose: 'Use default Close next to Button to keep the hit targets separate.',
   input: "Use Input from 'ui' instead of raw <input>.",
   checkbox: "Use CheckboxCommon from 'ui' instead of raw checkbox input.",
   switch: "Use ToggleSwitch from 'ui' instead of raw checkbox switch.",
@@ -59,6 +61,21 @@ export default {
       },
       JSXOpeningElement(node) {
         const name = elementName(node);
+        if (name === 'Close') {
+          const hidden = staticAttribute(node, 'aria-hidden');
+          if (insideButton(node) && hidden !== true && hidden !== 'true') {
+            context.report({ node, message: CONTROL_MESSAGES.nestedClose });
+          } else if (
+            staticAttribute(node, 'size') === 'sm' &&
+            node.parent.parent?.children?.some(
+              (child) =>
+                child.type === 'JSXElement' && elementName(child.openingElement) === 'Button',
+            )
+          ) {
+            context.report({ node, message: CONTROL_MESSAGES.adjacentClose });
+          }
+          return;
+        }
         if (!['button', 'input', 'select', 'textarea'].includes(name)) return;
 
         if (name === 'input') {

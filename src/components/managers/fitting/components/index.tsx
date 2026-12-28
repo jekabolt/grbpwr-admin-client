@@ -267,6 +267,7 @@ function FittingWorkspaceScreen({
   const currentMediaId = mediaIds.includes(chosenMediaId) ? chosenMediaId : mediaIds[0] ?? 0;
   const [hotNumber, setHotNumber] = useState<number | null>(null);
   const [pendingMark, setPendingMark] = useState<PendingMark | null>(null);
+  const [draftsBusy, setDraftsBusy] = useState(false);
   const [drafts, setDrafts] = useState<DraftEdit[]>([]);
   const [detailsOpen, setDetailsOpen] = useState(false);
 
@@ -291,7 +292,9 @@ function FittingWorkspaceScreen({
       pendingMark,
       setPendingMark,
       drafts,
+      draftsBusy,
       setDrafts,
+      setDraftsBusy,
       saveNow,
       saveState,
     }),
@@ -307,6 +310,7 @@ function FittingWorkspaceScreen({
       hotNumber,
       pendingMark,
       drafts,
+      draftsBusy,
       saveNow,
       saveState,
     ],

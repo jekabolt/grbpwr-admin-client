@@ -47,7 +47,7 @@ import {
   zoomImage,
   type Ratio,
 } from '../model/image';
-import { ShapeIcon, shapeNames } from '../objects/shape';
+import { ShapeIcon, shapeNames, shapeLineStyle } from '../objects/shape';
 import { strokeOf } from '../objects/drawing';
 import { sectionColors } from '../objects/section';
 import {
@@ -190,7 +190,7 @@ const fillMode = (opacity: number | undefined) =>
 
 export function ContextToolbar({
   editLabel,
-  touchActions,
+  selectionActions,
   compact,
   editing,
   held,
@@ -215,7 +215,7 @@ export function ContextToolbar({
   cells,
 }: {
   editLabel: () => void;
-  touchActions?: ReactNode;
+  selectionActions?: ReactNode;
   compact: boolean;
   editing: boolean;
   held: boolean;
@@ -269,12 +269,11 @@ export function ContextToolbar({
   const writing = useRef<HTMLTextAreaElement | null>(null);
   const linkField = useRef<HTMLInputElement>(null);
   const shapeItems = items.filter((o) => o.kind === 'shape');
-  const filled = items.filter((o) => o.kind === 'shape');
   const texts = items.filter((o) => o.kind === 'text');
   const notes = items.filter((o) => o.kind === 'sticky');
-  const fill = sharedValue(filled.map((o) => o.fill ?? boardPaints.White));
+  const fill = sharedValue(shapeItems.map((o) => o.fill ?? boardPaints.White));
   const line = sharedValue(shapeItems.map((o) => o.stroke ?? boardPaints['Dark gray']));
-  const lineStyle = sharedValue(shapeItems.map((o) => o.strokeStyle ?? 'Solid'));
+  const lineStyle = sharedValue(shapeItems.map(shapeLineStyle));
   const textColor = sharedValue(texts.map((o) => o.textColor ?? boardPaints.Black));
   const noteColor = sharedValue(notes.map((o) => o.color));
 
@@ -658,20 +657,18 @@ export function ContextToolbar({
       </span>,
     );
   }
-  if (filled.length)
+  if (shapeItems.length)
     groups.push(
       control(
         'fill',
         'Color',
         <PaintSample color={fill} />,
         <div className='grid gap-2'>
-          {!!shapeItems.length && (
-            <Segment
-              options={Object.keys(FILL_MODES) as FillMode[]}
-              value={fillMode(sharedValue(shapeItems.map((o) => o.fillOpacity)))}
-              pick={(mode) => change(['shape'], { fillOpacity: FILL_MODES[mode] })}
-            />
-          )}
+          <Segment
+            options={Object.keys(FILL_MODES) as FillMode[]}
+            value={fillMode(sharedValue(shapeItems.map((o) => o.fillOpacity)))}
+            pick={(mode) => change(['shape'], { fillOpacity: FILL_MODES[mode] })}
+          />
           <PaintChoice value={fill} save={(hex, g) => change(['shape'], { fill: hex }, g)} />
         </div>,
       ),
@@ -749,7 +746,16 @@ export function ContextToolbar({
             value={lineStyle === 'Dotted' ? undefined : lineStyle}
             pick={(strokeStyle) => change(['shape'], { strokeStyle })}
           />
-          <PaintChoice value={line} save={(stroke, g) => change(['shape'], { stroke }, g)} />
+          <PaintChoice
+            value={line}
+            save={(stroke, g) =>
+              change(
+                ['shape'],
+                { stroke, ...(lineStyle === 'None' ? { strokeStyle: 'Solid' as const } : {}) },
+                g,
+              )
+            }
+          />
         </div>,
       ),
     );
@@ -796,20 +802,22 @@ export function ContextToolbar({
         'size',
         'Text size',
         <span className='min-w-6 tabular-nums'>{sizeName ?? size ?? <EmptyCell />}</span>,
-        <div className='ui-command-strip grid w-[min(25rem,calc(100vw-2.25rem))] grid-cols-6 sm:grid-cols-[repeat(6,minmax(0,1fr))_3.5rem_2.75rem] gap-1'>
-          {Object.entries(textSizes).map(([name, n]) => (
-            <Button
-              key={name}
-              aria-pressed={n === size}
-              onClick={() => resize(n)}
-              title={String(n)}
-              variant={n === size ? 'main' : 'secondary'}
-              size='sm'
-              className='min-w-0 px-0'
-            >
-              {name}
-            </Button>
-          ))}
+        <div className='ui-command-strip grid w-[min(25rem,calc(100vw-2.25rem))] grid-cols-[minmax(0,1fr)_3.25rem_2rem] gap-1 md:grid-cols-[minmax(0,1fr)_3.5rem_2.75rem]'>
+          <div className='grid grid-cols-6 min-[22rem]:gap-1'>
+            {Object.entries(textSizes).map(([name, n]) => (
+              <Button
+                key={name}
+                aria-pressed={n === size}
+                onClick={() => resize(n)}
+                title={String(n)}
+                variant={n === size ? 'main' : 'secondary'}
+                size='sm'
+                className='min-w-0 px-0'
+              >
+                {name}
+              </Button>
+            ))}
+          </div>
           <Input
             key={size}
             ref={sizeField}
@@ -817,7 +825,7 @@ export function ContextToolbar({
             name='text-size'
             inputMode='numeric'
             enterKeyHint='done'
-            className='col-span-5 px-1 text-center tabular-nums sm:col-span-1'
+            className='min-w-0 px-1 text-center tabular-nums'
             onFocus={(e) => e.currentTarget.select()}
             aria-label='Custom text size'
             min={1}
@@ -902,16 +910,15 @@ export function ContextToolbar({
           marks,
         );
       } else groups.push(bold);
-      const align = sharedValue(
-        texty.map((o) => o.alignment ?? (o.kind === 'shape' ? 'center' : 'left')),
-      );
+      const align = sharedValue(texty.map((o) => o.alignment ?? 'left'));
+      const vertical = sharedValue(shapeItems.map((o) => o.verticalAlignment ?? 'top'));
       if (!compact || !moreText)
         groups.push(
           control(
             'textAlign',
             'Text alignment',
             <Icon d={ICONS[align ?? 'left']} />,
-            <div className='flex gap-1'>
+            <div className='grid grid-cols-3 gap-1'>
               {(['left', 'center', 'right'] as const).map((alignment) => (
                 <Button
                   key={alignment}
@@ -920,7 +927,8 @@ export function ContextToolbar({
                   aria-pressed={alignment === align}
                   onClick={() => {
                     change(TEXT_KINDS, { alignment });
-                    setOpen(null);
+                    // Shapes have a second axis in the same menu.
+                    if (!shapeItems.length) setOpen(null);
                   }}
                   variant={alignment === align ? 'main' : 'secondary'}
                   size='sm'
@@ -929,6 +937,21 @@ export function ContextToolbar({
                   <Icon d={ICONS[alignment]} />
                 </Button>
               ))}
+              {shapeItems.length > 0 &&
+                (['top', 'middle', 'bottom'] as const).map((verticalAlignment) => (
+                  <Button
+                    key={verticalAlignment}
+                    title={`Align ${verticalAlignment}`}
+                    aria-label={`Text align ${verticalAlignment}`}
+                    aria-pressed={verticalAlignment === vertical}
+                    onClick={() => change(['shape'], { verticalAlignment })}
+                    variant={verticalAlignment === vertical ? 'main' : 'secondary'}
+                    size='sm'
+                    className={BUTTON}
+                  >
+                    <Icon d={ICONS[`Align ${verticalAlignment}`]} />
+                  </Button>
+                ))}
             </div>,
           ),
         );
@@ -1124,9 +1147,10 @@ export function ContextToolbar({
     );
   }
 
-  if (touchActions && (!showText || held)) {
-    if (held) groups.length = 0;
-    groups.push(touchActions);
+  if (selectionActions) {
+    // These tools already fit beside Delete. Keep the target stationary on hold.
+    if (held && single?.kind !== 'sticky' && !isConnector(single?.drawing)) groups.length = 0;
+    groups.push(selectionActions);
   }
   if (!groups.length) return null;
   return (
@@ -1142,7 +1166,14 @@ export function ContextToolbar({
         if (editing && texty.length && e.currentTarget.contains(e.target as Node))
           e.preventDefault();
       }}
-      className={cn(BAR, compact && 'whiteboard-compact-properties')}
+      className={cn(
+        BAR,
+        compact && 'whiteboard-compact-properties',
+        compact &&
+          selectionActions &&
+          isConnector(single?.drawing) &&
+          'whiteboard-connector-properties',
+      )}
     >
       {groups.map((group, i) => (
         <span key={i} className='flex max-w-full flex-wrap items-center justify-center gap-1'>

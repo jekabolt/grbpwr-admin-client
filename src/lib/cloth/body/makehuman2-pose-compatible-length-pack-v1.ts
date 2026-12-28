@@ -1,5 +1,5 @@
 import poseCompatibleLengthPackUrl from '../../../assets/cloth/makehuman2-hm08-pose-compatible-length-v1.bin?url';
-import { sha256Hex } from '../../features/sha256';
+import { fileSha256Hex as sha256Hex } from '../../features/sha256';
 
 export const MAKEHUMAN2_POSE_COMPATIBLE_LENGTH_PACK_V1 =
   'makehuman2-pose-compatible-length-pack/v1' as const;

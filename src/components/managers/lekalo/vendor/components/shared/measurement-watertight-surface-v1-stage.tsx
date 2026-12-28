@@ -3468,6 +3468,7 @@ export function MeasurementWatertightSurfaceV1Stage({
     let activeClothGrab: {
       pointerId: number;
       grab: MeasurementSurfaceClothGrabV1;
+      touch: boolean;
       x: number;
       y: number;
       clickPieceId?: string;
@@ -3485,7 +3486,7 @@ export function MeasurementWatertightSurfaceV1Stage({
       if (contextCanvas) {
         delete contextCanvas.dataset.clothGrabActive;
         contextCanvas.style.cursor = '';
-        if (contextCanvas.hasPointerCapture(action.pointerId))
+        if (!action.touch && contextCanvas.hasPointerCapture(action.pointerId))
           contextCanvas.releasePointerCapture(action.pointerId);
       }
     }
@@ -3503,6 +3504,8 @@ export function MeasurementWatertightSurfaceV1Stage({
       x: number;
       y: number;
       frame: MeasurementSurfaceAcceptedClothV1;
+      touch: boolean;
+      buttonId?: string;
       slide?: MeasurementSurfaceClothButtonV1;
       sliderTarget?: ReturnType<typeof pickClothSliderTarget>;
     } | null = null;
@@ -3543,17 +3546,25 @@ export function MeasurementWatertightSurfaceV1Stage({
         contextCanvas.style.cursor = '';
         delete contextCanvas.dataset.clothSlider;
         delete contextCanvas.dataset.clothSliderFraction;
-        if (contextCanvas.hasPointerCapture(pointer.id))
+        if (!pointer.touch && contextCanvas.hasPointerCapture(pointer.id))
           contextCanvas.releasePointerCapture(pointer.id);
       }
       const current = findClothSlider(pointer.slide);
       if (current) writeClothButtonPose(current.button, current.index);
       scheduleRender();
     }
+    function cancelClothTouch() {
+      if (activeClothGrab?.touch) finishClothGrab();
+      if (acceptedClothPointer?.touch) {
+        releaseClothSlider();
+        acceptedClothPointer = null;
+      }
+    }
+    const clothSlop = (event: PointerEvent) => (event.pointerType === 'touch' ? 8 : 4);
     const trackAcceptedClothPointer = (event: PointerEvent) => {
       const pointer = acceptedClothPointer;
       if (!pointer || pointer.id !== event.pointerId) return null;
-      if (Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) > 4) {
+      if (Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) > clothSlop(event)) {
         acceptedClothPointer = null;
         return null;
       }
@@ -5050,6 +5061,7 @@ export function MeasurementWatertightSurfaceV1Stage({
         else finishRotationGizmo('cancel');
       };
       rotationBlurHandler = () => {
+        finishClothGrab();
         releaseClothSlider();
         finishRotationGizmo('cancel');
         finishPositionDrag('cancel');
@@ -5057,6 +5069,7 @@ export function MeasurementWatertightSurfaceV1Stage({
       };
       rotationVisibilityHandler = () => {
         if (document.visibilityState === 'hidden') {
+          finishClothGrab();
           releaseClothSlider();
           finishRotationGizmo('cancel');
           finishPositionDrag('cancel');
@@ -5117,13 +5130,16 @@ export function MeasurementWatertightSurfaceV1Stage({
             ? detail.object.parent?.userData.buttonIndex
             : hit?.instanceId;
         const exact = typeof index === 'number' ? mountedCloth.buttons?.[index] : undefined;
-        if (exact || !mountedCloth.onSlideButton || !camera || !contextCanvas) return exact;
+        const touch = event.pointerType === 'touch';
+        if (exact || (!touch && !mountedCloth.onSlideButton) || !camera || !contextCanvas)
+          return exact;
         const bounds = contextCanvas.getBoundingClientRect();
         const point = new THREE.Vector3();
         let best: MeasurementSurfaceClothButtonV1 | undefined;
-        let minimum = 9;
+        let minimum = touch ? 18 : 9;
         for (const candidate of mountedCloth.buttons ?? []) {
-          if (!candidate.slidePath?.length) continue;
+          const slider = mountedCloth.onSlideButton && candidate.slidePath?.length;
+          if (!slider && !(touch && mountedCloth.onActivateButton && candidate.id)) continue;
           point.set(...candidate.positionM).project(camera);
           if (point.z < -1 || point.z > 1 || Math.abs(point.x) > 1 || Math.abs(point.y) > 1)
             continue;
@@ -5131,6 +5147,16 @@ export function MeasurementWatertightSurfaceV1Stage({
           const y = bounds.top + ((1 - point.y) * bounds.height) / 2;
           const distance = Math.hypot(event.clientX - x, event.clientY - y);
           if (distance < minimum) {
+            // A larger touch target must not pick a button on the other side of the garment.
+            if (touch) {
+              const probe = new THREE.Raycaster();
+              probe.setFromCamera(new THREE.Vector2(point.x, point.y), camera);
+              probe.far = Math.max(0, probe.ray.origin.distanceTo(point.set(...candidate.positionM)) -
+                Math.max(candidate.radiusM, 0.003));
+              if ((surface?.visible && probe.intersectObject(surface, false).length) ||
+                  (acceptedClothMesh?.visible && probe.intersectObject(acceptedClothMesh, false).length))
+                continue;
+            }
             minimum = distance;
             best = candidate;
           }
@@ -5139,8 +5165,18 @@ export function MeasurementWatertightSurfaceV1Stage({
       }
 
       patternPiecePointerDownHandler = (event) => {
-        if (event.button !== 0 || event.altKey || !camera || patternPieceGesture || activeClothGrab)
+        // Leave the complete gesture to OrbitControls, including starts on cloth or hardware.
+        if (contextCanvas?.closest('[data-camera-only="true"]')) return;
+        if (event.button !== 0 || event.altKey || !camera || patternPieceGesture)
           return;
+        const touch = event.pointerType === 'touch';
+        // Let OrbitControls register both ends of a touch. Only a one-finger move
+        // belongs to the garment. A second finger hands the gesture to the camera.
+        if (touch && !event.isPrimary && mountedCloth) {
+          cancelClothTouch();
+          return;
+        }
+        if (activeClothGrab || acceptedClothPointer?.slide) return;
         const hardware = interestInButton(event);
         if (hardware && mountedCloth) {
           const slide = hardware.slidePath && mountedCloth.onSlideButton ? hardware : undefined;
@@ -5149,17 +5185,19 @@ export function MeasurementWatertightSurfaceV1Stage({
             x: event.clientX,
             y: event.clientY,
             frame: mountedCloth,
+            touch,
+            buttonId: hardware.id,
             slide,
           };
           if (slide) {
-            if (controls) controls.enabled = false;
+            if (!touch && controls) controls.enabled = false;
             contextCanvas?.setPointerCapture(event.pointerId);
             if (contextCanvas) {
               contextCanvas.style.cursor = 'grabbing';
               if (slide.id) contextCanvas.dataset.clothSlider = slide.id;
             }
             event.preventDefault();
-            event.stopImmediatePropagation();
+            if (!touch) event.stopImmediatePropagation();
           }
           // A slider owns the drag. On other hardware a click activates
           // the button, while dragging pulls the fabric immediately below.
@@ -5194,7 +5232,7 @@ export function MeasurementWatertightSurfaceV1Stage({
             ? range.sourcePiece?.pieceId ?? range.patternPieceId
             : undefined;
           const clickButtonId = hardware?.id;
-          const pending = clickButtonId || clickPieceId;
+          const pending = touch || clickButtonId || clickPieceId;
           if (
             hit &&
             raycaster &&
@@ -5204,6 +5242,7 @@ export function MeasurementWatertightSurfaceV1Stage({
             activeClothGrab = {
               pointerId: event.pointerId,
               grab: mountedCloth.grab,
+              touch,
               x: event.clientX,
               y: event.clientY,
               clickPieceId,
@@ -5211,14 +5250,14 @@ export function MeasurementWatertightSurfaceV1Stage({
               pendingRay: pending ? raycaster.ray.clone() : undefined,
               triangleIndex: hit.triangleIndex,
             };
-            if (controls) controls.enabled = false;
+            if (!touch && controls) controls.enabled = false;
             contextCanvas?.setPointerCapture(event.pointerId);
             if (contextCanvas && !activeClothGrab.pendingRay) {
               contextCanvas.dataset.clothGrabActive = 'true';
               contextCanvas.style.cursor = 'grabbing';
             }
             event.preventDefault();
-            event.stopImmediatePropagation();
+            if (!touch) event.stopImmediatePropagation();
             return;
           }
         }
@@ -5237,6 +5276,7 @@ export function MeasurementWatertightSurfaceV1Stage({
             x: event.clientX,
             y: event.clientY,
             frame: mountedCloth,
+            touch,
           };
           return;
         }
@@ -5345,9 +5385,11 @@ export function MeasurementWatertightSurfaceV1Stage({
       patternPiecePointerMoveHandler = (event) => {
         if (activeClothGrab?.pointerId === event.pointerId) {
           const action = activeClothGrab;
+          event.preventDefault();
+          event.stopImmediatePropagation();
           if (
             action.pendingRay &&
-            Math.hypot(event.clientX - action.x, event.clientY - action.y) <= 4
+            Math.hypot(event.clientX - action.x, event.clientY - action.y) <= clothSlop(event)
           )
             return;
           if (action.pendingRay) {
@@ -5365,14 +5407,12 @@ export function MeasurementWatertightSurfaceV1Stage({
           }
           const raycaster = clothPointerRay(event, -1);
           if (raycaster) action.grab.move(raycaster.ray);
-          event.preventDefault();
-          event.stopImmediatePropagation();
           return;
         }
         if (acceptedClothPointer?.id === event.pointerId && acceptedClothPointer.slide) {
           const { x, y, slide } = acceptedClothPointer;
           const current = findClothSlider(slide);
-          const moved = Math.hypot(event.clientX - x, event.clientY - y) > 4;
+          const moved = Math.hypot(event.clientX - x, event.clientY - y) > clothSlop(event);
           const target = moved && current ? projectClothSlider(event, current.button) : undefined;
           if (current && target) {
             acceptedClothPointer.sliderTarget = target;
@@ -5460,14 +5500,14 @@ export function MeasurementWatertightSurfaceV1Stage({
         if (activeClothGrab?.pointerId === event.pointerId) {
           const { clickPieceId, clickButtonId, x, y } = activeClothGrab;
           finishClothGrab();
-          if (event.type === 'pointerup' && Math.hypot(event.clientX - x, event.clientY - y) <= 4) {
+          if (event.type === 'pointerup' && Math.hypot(event.clientX - x, event.clientY - y) <= clothSlop(event)) {
             if (clickButtonId) {
               if (interestInButton(event)?.id === clickButtonId)
                 mountedCloth?.onActivateButton?.(clickButtonId);
             } else if (clickPieceId) mountedCloth?.onSelectPatternPiece?.(clickPieceId);
           }
           event.preventDefault();
-          event.stopImmediatePropagation();
+          if (event.pointerType !== 'touch') event.stopImmediatePropagation();
           return;
         }
         if (acceptedClothPointer?.id === event.pointerId) {
@@ -5478,12 +5518,12 @@ export function MeasurementWatertightSurfaceV1Stage({
             const fraction =
               event.type === 'pointerup' &&
               current &&
-              Math.hypot(event.clientX - x, event.clientY - y) > 4
+              Math.hypot(event.clientX - x, event.clientY - y) > clothSlop(event)
                 ? projectClothSlider(event, current.button)?.fraction
                 : undefined;
             releaseClothSlider();
             event.preventDefault();
-            event.stopImmediatePropagation();
+            if (event.pointerType !== 'touch') event.stopImmediatePropagation();
             if (event.type === 'pointerup' && current && sliding.id && mountedCloth?.isCurrent()) {
               if (fraction !== undefined) mountedCloth.onSlideButton?.(sliding.id, fraction);
               else mountedCloth.onActivateButton?.(sliding.id);
@@ -5499,11 +5539,12 @@ export function MeasurementWatertightSurfaceV1Stage({
             !acceptedClothMesh ||
             !mountedCloth ||
             mountedCloth !== resolveMeasurementSurfaceAcceptedClothV1(acceptedClothRef.current) ||
-            !sameAcceptedClothFrame(captured.frame, mountedCloth) ||
+            (!captured.buttonId && !sameAcceptedClothFrame(captured.frame, mountedCloth)) ||
             captured.frame.onMeasurePoint !== mountedCloth.onMeasurePoint
           )
             return;
           const buttonId = interestInButton(event)?.id;
+          if (captured.buttonId && captured.buttonId !== buttonId) return;
           if (buttonId && mountedCloth.onActivateButton) {
             mountedCloth.onActivateButton(buttonId);
             return;
@@ -6265,8 +6306,9 @@ export function MeasurementWatertightSurfaceV1Stage({
           acceptedClothMesh &&
           updateMeasurementSurfaceAcceptedClothFrameV1(acceptedClothMesh, mountedCloth, next)
         ) {
-          // Retain a continuous zipper drag while new positions arrive. A cloth click is frame-local.
-          if (!acceptedClothPointer?.slide) acceptedClothPointer = null;
+          // A surface measurement is frame-local, hardware is tracked by its stable id.
+          if (!acceptedClothPointer?.slide && !acceptedClothPointer?.buttonId)
+            acceptedClothPointer = null;
           if (
             mountedCloth.principalStrain ||
             next.principalStrain ||

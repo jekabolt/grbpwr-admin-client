@@ -1,4 +1,5 @@
 import { worldToScreen, type Camera } from '../model/camera';
+import { shapeTextBox } from '../objects/shape';
 import { along } from '../model/connectors';
 import { useBlockCaret } from './use-block-caret';
 import {
@@ -49,14 +50,16 @@ export function ObjectTextEditor({
     inputRef.current?.focus({ preventScroll: true });
   }, [inputRef]);
   const label = active.kind === 'drawing' ? along(active).point : undefined;
-  const shape = active.kind === 'shape';
-  const centered = shape || !!label;
-  const inset = active.kind === 'comment' ? 9 : 8;
-  const top = sticky ? stickyStrip(active) + inset : inset;
+  const shape = active.kind === 'shape' ? shapeTextBox(active) : undefined;
+  const inset = shape?.x ?? (active.kind === 'comment' ? 9 : 8);
+  const top = sticky ? stickyStrip(active) + inset : shape?.top ?? inset;
+  const bottom = shape?.bottom ?? inset;
+  const vertical = shape ? active.verticalAlignment ?? 'top' : 'middle';
   const style = {
     ...textStyle(active),
+    ...shape?.style,
     color: active.textColor,
-    textAlign: active.alignment ?? (centered ? ('center' as const) : undefined),
+    textAlign: active.alignment ?? (label ? ('center' as const) : ('left' as const)),
   };
   const plain = active.kind === 'text';
   const plainPaste = useRef(false);
@@ -103,7 +106,7 @@ export function ObjectTextEditor({
     doc.commit(doc.current.current.map((o) => (o.id === item.id ? { ...o, marks } : o)));
   }
   const origin = worldToScreen(camera, active);
-  const x = label ? label.x - active.x - 100 : shape ? active.width * 0.2 : inset;
+  const x = label ? label.x - active.x - 100 : inset;
   const y = label ? label.y - active.y - 20 : top;
   const w = active.width / 2,
     h = active.height / 2;
@@ -113,18 +116,21 @@ export function ObjectTextEditor({
       style={{
         width: label
           ? 200
-          : shape
-            ? active.width * 0.6
-            : plain && active.autoWidth && !active.text
-              ? 180
-              : Math.max(1, active.width - 2 * inset),
+          : plain && active.autoWidth && !active.text
+            ? 180
+            : shape?.width ?? Math.max(1, active.width - 2 * inset),
         height: label
           ? 40
-          : Math.max(24, active.height - top - inset - (sticky && !active.authorHidden ? 24 : 0)),
+          : Math.max(
+              shape ? 1 : 24,
+              active.height - top - bottom - (sticky && !active.authorHidden ? 24 : 0),
+            ),
         transform: `translate(${origin.x}px,${origin.y}px) scale(${camera.zoom}) translate(${w}px,${h}px) rotate(${active.rotation ?? 0}deg) translate(${x - w}px,${y - h}px)`,
       }}
     >
-      <div className='relative flex h-full items-center overflow-hidden'>
+      <div
+        className={`relative flex h-full overflow-hidden ${vertical === 'top' ? 'items-start' : vertical === 'bottom' ? 'items-end' : 'items-center'}`}
+      >
         <Textarea
           ref={inputRef}
           rows={1}
@@ -136,7 +142,7 @@ export function ObjectTextEditor({
           }
           value={active.text}
           style={style}
-          className={`w-full min-h-0 resize-none border-0 p-0 text-reading ${active.kind === 'code' ? 'font-mono' : ''} placeholder:text-current/40 ${centered ? 'field-sizing-content h-auto max-h-full' : 'h-full'} ${label ? 'bg-bgColor' : 'bg-transparent'}`}
+          className={`w-full min-h-0 resize-none border-0 p-0 text-reading ${active.kind === 'code' ? 'font-mono' : ''} placeholder:text-current/40 ${shape || label ? 'field-sizing-content h-auto max-h-full' : 'h-full'} ${label ? 'bg-bgColor' : 'bg-transparent'}`}
           onBlur={(e) => {
             if (
               e.relatedTarget instanceof HTMLInputElement &&
@@ -264,7 +270,7 @@ export function ObjectTextEditor({
       </div>
       {mentions.ui && (
         <div onPointerDown={(e) => e.stopPropagation()} onPointerMove={(e) => e.stopPropagation()}>
-          <MentionPopup ui={mentions.ui} />
+          <MentionPopup ui={mentions.ui} caret={block} />
         </div>
       )}
     </div>

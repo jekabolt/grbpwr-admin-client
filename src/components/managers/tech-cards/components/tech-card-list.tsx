@@ -16,7 +16,6 @@ import {
 } from 'constants/filter';
 import { SECTION } from 'constants/routes';
 import { useDictionary } from 'lib/providers/dictionary-provider';
-import { notify } from 'lib/stores/store';
 import { getCategoriesByParentId } from 'lib/utility';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -39,6 +38,7 @@ import { compactStageLabel, seasonLabel, seasonParam, TechCardTile } from './tec
 import { CardValue } from 'components/managers/tech-card/components/card-value';
 import { stageLabel } from './utils';
 import { useDeleteTechCard, useInfiniteTechCards, useTechCard } from './useTechCardQuery';
+import commands from '../commands.module.css';
 
 const LIMIT = 30;
 const purposes = techCardPurposeFilterOptions.map(({ value, label }) => ({
@@ -283,13 +283,6 @@ export function TechCardList() {
     // The tile leaving the list is the receipt.
     deleteTechCard.mutate(id, {
       onSuccess: () => setPendingDelete(null),
-      onError: (error) =>
-        notify({
-          sev: 'error',
-          subject: `TECH CARD ${id}`,
-          text: 'not deleted',
-          detail: error instanceof Error ? error.message : undefined,
-        }),
     });
   }
 
@@ -306,11 +299,10 @@ export function TechCardList() {
             inputMode='search'
             placeholder='style № or name'
             aria-label='search tech cards'
-            className='[@media(pointer:coarse)]:min-h-11'
           />
         </div>
         <ChipRow
-          className={`max-w-full max-lg:[&>*]:grow max-md:[&>*]:basis-[26%] [@media(pointer:coarse)]:[&>button]:min-h-11 ${
+          className={`max-w-full max-lg:[&>*]:grow max-md:[&>*]:basis-[26%] ${
             collection || categoryId
               ? 'max-lg:order-last max-lg:w-full'
               : 'max-md:order-last max-md:w-full'
@@ -463,6 +455,7 @@ export function TechCardList() {
                         onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
                           e.stopPropagation();
                           deleteTrigger.current = e.currentTarget;
+                          deleteTechCard.reset();
                           setPendingDelete({
                             id,
                             label: tc.styleNumber || tc.name || '',
@@ -483,6 +476,7 @@ export function TechCardList() {
       {/* 6.5 — show exactly what dies, then make the hand type the style number. Slow on purpose. */}
       {pendingDelete && (
         <ConfirmationModal
+          contentData={{ 'data-tech-cards-dialog': '' }}
           open
           width='sm'
           onOpenChange={(open) => {
@@ -495,6 +489,15 @@ export function TechCardList() {
           }}
           closeOnConfirm={false}
           confirmLoading={deleteTechCard.isPending}
+          footerHint={
+            deleteTechCard.isError && (
+              <span role='alert' className='text-error'>
+                {deleteTechCard.error instanceof Error && deleteTechCard.error.message
+                  ? deleteTechCard.error.message.replace(/^tech_card_id:\s*/i, '')
+                  : 'could not delete this tech card'}
+              </span>
+            )
+          }
           onConfirm={confirmDelete}
           title='delete tech card?'
           confirmLabel='delete'
@@ -512,10 +515,14 @@ export function TechCardList() {
             </Text>
           ) : pendingCard.isError ? (
             <Text size='micro' variant='label'>
-              Counts unavailable. Linked records will be deleted.
+              Counts unavailable. Check this card’s links before deleting.
             </Text>
           ) : (
             <>
+              <Row
+                label='patterns · pieces · operations'
+                value={`${cascade?.patterns?.length ?? 0} · ${cascade?.pieces?.length ?? 0} · ${cascade?.operations?.length ?? 0}`}
+              />
               <Row label='BOM items' value={cascade?.bomItems?.length ?? 0} />
               <Row label='colourways & recipes' value={pendingCard.data?.colorways?.length ?? 0} />
               <Row
@@ -609,20 +616,16 @@ function PickerChip({
   const [open, setOpen] = useState(false);
   return (
     <GenericPopover
+      className={commands.compact}
       open={open}
       onOpenChange={setOpen}
       title={title}
       triggerProps={{
         'aria-label': `filter by ${title}`,
-        className:
-          'ui-menu-row [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11',
+        className: 'ui-menu-row [@media(pointer:coarse)]:min-w-11',
       }}
       openElement={
-        <Chip
-          className='ui-menu-row w-full justify-center [@media(pointer:coarse)]:min-h-11'
-          selected={selected}
-          dashed={!selected}
-        >
+        <Chip className='ui-menu-row w-full justify-center' selected={selected} dashed={!selected}>
           {label}
         </Chip>
       }

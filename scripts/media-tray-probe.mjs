@@ -107,7 +107,7 @@ const ck = (ok, what, d = '') => { if (!ok) bad++; console.log(`${ok ? '  ok  ' 
 const head = (s) => console.log(`\n${s}`);
 
 const PNG_B64 =
-  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8z8DAwMDAwMDEAAMADgIBAWiJ8fMAAAAASUVORK5CYII=';
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR4AWL6z8DwH4SZGKAAAAAA//8qMqaOAAAABklEQVQDADYSBAFv606fAAAAAElFTkSuQmCC';
 const PNG = Buffer.from(PNG_B64, 'base64');
 
 // Библиотека отдаёт два готовых снимка, загрузка — третий. Пусто было бы не библиотекой, а

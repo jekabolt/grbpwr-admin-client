@@ -12,13 +12,23 @@ import {
 } from 'components/shared/media-viewer/media-viewer';
 import { MediaSelector } from 'components/managers/media/components/media-selector';
 import { useMediaIntake } from 'components/managers/media/utils/useMediaIntake';
+import { revealThumbnail } from 'components/managers/media/utils/useThumbnailStrip';
 import { useMediaMap } from 'components/managers/media/utils/useMediaQuery';
 import { materialImageUrl } from 'components/managers/materials/components/material-thumb';
 import { useMaterials } from 'components/managers/materials/components/useMaterials';
 import { useMaterialStock } from 'components/managers/materials/components/useWarehouse';
 import { labelMediaOf } from 'components/managers/tech-card/care-labels/label-media';
 import { cn } from 'lib/utility';
-import { useEffect, useMemo, useState, type ChangeEvent, type JSX, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type JSX,
+  type ReactNode,
+} from 'react';
 import {
   useFormContext,
   useWatch,
@@ -282,7 +292,7 @@ function StockValue({ value, need }: { value?: string; need?: number }) {
       size='micro'
       variant={short ? 'errorLabel' : 'label'}
       component='span'
-      className='whitespace-nowrap'
+      className='[overflow-wrap:anywhere]'
     >
       {short ? '! ' : ''}
       {value} in stock
@@ -376,6 +386,18 @@ function PackedPhotos({
   const packedMediaIds = packedPhotoIds(
     useWatch<TechCardFormData>({ name: 'packaging.packedMediaIds' }) as number[] | undefined,
   );
+  const strip = useRef<HTMLDivElement>(null);
+  const previous = useRef(packedMediaIds);
+  useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = packedMediaIds;
+    // Keep the cover on first load. Reveal the last insertion, including undo
+    // in the middle, without pulling a manually scrolled strip back on edits.
+    if (!before.length || packedMediaIds.length <= before.length) return;
+    const existing = new Set(before);
+    const index = packedMediaIds.findLastIndex((id) => !existing.has(id));
+    if (index >= 0) revealThumbnail(strip.current?.children.item(index) ?? null);
+  }, [packedMediaIds]);
   const library = useMediaMap();
   const viewer = useMediaViewer();
   const photos = packedMediaIds.map((id) => labelMediaOf(id, resolvedMedia, library));
@@ -417,6 +439,7 @@ function PackedPhotos({
       {packedMediaIds.length > 0 && (
         <div
           className='flex min-w-0 flex-1 gap-2 overflow-x-auto overscroll-x-contain'
+          ref={strip}
           data-packed-photos=''
         >
           {packedMediaIds.map((id, index) => {
@@ -607,7 +630,7 @@ function PackagingPicker({
     const output = pick.type === 'aux' ? auxOutputStock(pick.card) : undefined;
     const onHand =
       pick.type === 'material'
-        ? stock.get(pick.id) ?? '0'
+        ? stock.get(pick.id)
         : output && 'onHand' in output
           ? output.onHand
           : undefined;
@@ -649,6 +672,15 @@ function PackagingPicker({
       }}
       title={mode === 'hanger' ? 'pick hanger' : mode === 'box' ? 'pick box' : 'add item'}
       options={options}
+      loading={materials.isLoading || aux.isLoading}
+      onRetry={
+        materials.isError || aux.isError
+          ? () => {
+              if (materials.isError) void materials.refetch();
+              if (aux.isError) void aux.refetch();
+            }
+          : undefined
+      }
       tabs={tabs}
       selectedKeys={currentKey ? [currentKey] : []}
       multiple={mode === 'pack'}
@@ -726,7 +758,7 @@ export function PackagingShelf({
   const onHandOf = (item?: FormPackagingItem): string | undefined => {
     if (!item) return undefined;
     const materialId = wireInt(item.materialId);
-    if (materialId) return stock.get(materialId) ?? '0';
+    if (materialId) return stock.get(materialId);
     const card = auxCards.data?.techCards?.find(
       (entry) => wireInt(entry.id) === wireInt(item.auxTechCardId),
     );
@@ -956,7 +988,7 @@ export function PackagingShelf({
         {packItems.length ? (
           <div className='hidden grid-cols-[3.5rem_minmax(0,.7fr)_minmax(0,1.6fr)_5rem_minmax(0,.7fr)_2.75rem] items-center gap-2 border-b border-borderColor py-1 sm:grid'>
             <span />
-            {['role', 'item', 'per', 'on hand', ''].map((label, index) => (
+            {['role', 'item', 'quantity', 'on hand', ''].map((label, index) => (
               <Text
                 key={`${label}-${index}`}
                 size='control'
@@ -973,6 +1005,7 @@ export function PackagingShelf({
         <div className='divide-y divide-hairline'>
           {packItems.map(({ item, index }) => {
             const onHand = onHandOf(item);
+            const unit = item.perOrder ? 'per order' : 'per garment';
             const need =
               item.perOrder || planned == null
                 ? undefined
@@ -980,7 +1013,8 @@ export function PackagingShelf({
             return (
               <div
                 key={`${index}-${item.key}-${item.materialId ?? 0}-${item.auxTechCardId ?? 0}`}
-                className='grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)_4rem_2.75rem] items-center gap-2 py-1.5 sm:grid-cols-[3.5rem_minmax(0,.7fr)_minmax(0,1.6fr)_5rem_minmax(0,.7fr)_2.75rem]'
+                data-pack-item={item.key}
+                className='grid min-w-0 grid-cols-[3.5rem_auto_minmax(0,1fr)_2.75rem] items-center gap-1.5 py-1.5 sm:gap-2 sm:grid-cols-[3.5rem_minmax(0,.7fr)_minmax(0,1.6fr)_5rem_minmax(0,.7fr)_2.75rem]'
               >
                 <span className='size-14 bg-pageBg'>
                   <ItemMedia item={item} resolvedMedia={resolvedMedia} />
@@ -990,52 +1024,56 @@ export function PackagingShelf({
                   variant='label'
                   tracking='label'
                   component='span'
-                  className='hidden truncate uppercase sm:block'
+                  className='hidden uppercase [overflow-wrap:anywhere] sm:block'
                 >
                   {kindWord(item.key) || 'item'}
                 </Text>
-                <span className='min-w-0'>
-                  <Text className='truncate'>
-                    {item.pickedName || kindWord(item.key) || 'item'}
-                  </Text>
+                <span className='col-span-2 min-w-0 [overflow-wrap:anywhere] sm:col-span-1'>
+                  <Text>{item.pickedName || kindWord(item.key) || 'item'}</Text>
                   <Text
                     size='micro'
                     variant='label'
                     tracking='label'
-                    className='truncate uppercase sm:hidden'
+                    className='uppercase sm:hidden'
                   >
                     {kindWord(item.key) || 'item'}
                   </Text>
                 </span>
-                <Input
-                  type='number'
-                  min={1}
-                  inputMode='numeric'
-                  value={item.qtyPerGarment ?? 1}
-                  disabled={!canEdit}
-                  aria-label='per garment'
-                  className='min-w-0'
-                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                    upsertPackagingItem(
-                      getValues,
-                      setValue,
-                      item.key || 'packaging_item',
-                      { qtyPerGarment: Math.max(1, Number(event.target.value) || 1) },
-                      { index, keepBare: true },
-                    )
-                  }
-                />
-                <span className='hidden sm:block'>
+                <label className='contents sm:flex sm:min-w-0 sm:flex-col sm:gap-1'>
+                  <Input
+                    type='number'
+                    min={1}
+                    inputMode='numeric'
+                    value={item.qtyPerGarment ?? 1}
+                    disabled={!canEdit}
+                    aria-label={unit}
+                    className='min-w-0'
+                    onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                      upsertPackagingItem(
+                        getValues,
+                        setValue,
+                        item.key || 'packaging_item',
+                        { qtyPerGarment: Math.max(1, Number(event.target.value) || 1) },
+                        { index, keepBare: true },
+                      )
+                    }
+                  />
+                  <Text size='micro' variant='label' component='span'>
+                    {unit}
+                  </Text>
+                </label>
+                <span className='col-span-2 min-w-0 text-right sm:col-span-1 sm:text-left'>
                   <StockValue value={onHand} need={need} />
                 </span>
                 {canEdit ? (
                   <Close
-                    className='border border-borderColor'
+                    data-card-remove=''
+                    className='border border-borderColor max-sm:col-start-4 max-sm:row-start-1'
                     aria-label={`remove ${item.pickedName || 'item'}`}
                     onClick={() => removePackItem(index)}
                   />
                 ) : (
-                  <span />
+                  <span className='max-sm:col-start-4 max-sm:row-start-1' />
                 )}
               </div>
             );

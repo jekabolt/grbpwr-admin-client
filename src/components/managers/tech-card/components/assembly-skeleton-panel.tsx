@@ -14,6 +14,7 @@
 //     shows both readings with the first preselected and «?»; a piece the pattern gave no evidence
 //     for is listed as a gap; the machine the server demands is a card default and says «check».
 //   * NOT THE ENGINE. The proposal comes from `useSkeletonProposal` (assembly-skeleton-source.ts).
+import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import {
   applySkeletonAIOrder,
   skeletonAIDecisionKey,
@@ -470,7 +471,10 @@ export function useSkeletonDoor({
           autoMode={autoMode}
           onAutoMode={switchAuto}
           mode={mode}
-          onMode={setMode}
+          onMode={(next) => {
+            if (next !== mode && result && result.nonce !== undoable) setResult(null);
+            setMode(next);
+          }}
           readFor={readFor}
           onReadFor={setReadFor}
           onApply={request}
@@ -1022,6 +1026,8 @@ function AssemblySkeletonPanel({
 
   // Warnings go in the modal head (R2.4): the category the template was guessed from, with the
   // door to where the category is set, and the engine's own warnings.
+  const phone = useMediaQuery(PHONE_QUERY);
+  const opener = useRef<HTMLElement | null>(null);
   const goToCategory = () => {
     onClose();
     setParams(
@@ -1045,56 +1051,70 @@ function AssemblySkeletonPanel({
     });
   }
 
+  const compactPicked = phone && autoMode && !unticked && !ties.length && steps.length > 0;
+  const counts = proposal && (
+    <Text
+      size='micro'
+      variant='label'
+      component='span'
+      className='tabular-nums'
+      data-skeleton-count={steps.length}
+      data-skeleton-to-decide={toCheck}
+      data-skeleton-auto-picked={autoMode ? autoPicked.length : undefined}
+    >
+      {steps.length} {compactPicked ? 'picked' : steps.length === 1 ? 'step' : 'steps'}
+      {autoMode
+        ? `${
+            ties.length > 0
+              ? ` · ${ties.length} ${ties.length === 1 ? 'tie' : 'ties'} to decide`
+              : ''
+          }${unticked > 0 ? ` · ${unticked} unticked` : ties.length || compactPicked ? '' : ' · all picked'}${
+            autoPicked.length > 0 ? ` · ${autoPicked.length} auto-picked` : ''
+          }`
+        : toCheck > 0
+          ? ` · ${toCheck} to decide`
+          : ''}
+    </Text>
+  );
+
   return (
     <ConfirmationModal
       open
       width='lg'
       title='suggest assembly order'
+      onOpenAutoFocus={() => {
+        opener.current =
+          document.activeElement?.closest<HTMLElement>('[data-skeleton-door]') ?? null;
+      }}
+      onCloseAutoFocus={(event) => {
+        const target = opener.current;
+        if (!target?.isConnected || target.matches(':disabled')) return;
+        event.preventDefault();
+        target.focus({ preventScroll: true });
+      }}
       description='Review the draft assembly order from the pattern. Tick the steps to keep and apply them.'
-      contentData={{ 'data-skeleton-panel': '1' }}
+      contentData={{ 'data-tech-card-dialog': '', 'data-skeleton-panel': '1' }}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
       headerActions={
         <>
-          {proposal && (
-            <Text
-              size='micro'
-              variant='label'
-              component='span'
-              className='tabular-nums'
-              data-skeleton-count={steps.length}
-              data-skeleton-to-decide={toCheck}
-              data-skeleton-auto-picked={autoMode ? autoPicked.length : undefined}
-            >
-              {steps.length} {steps.length === 1 ? 'step' : 'steps'}
-              {autoMode
-                ? `${
-                    ties.length > 0
-                      ? ` · ${ties.length} ${ties.length === 1 ? 'tie' : 'ties'} to decide`
-                      : ''
-                  }${unticked > 0 ? ` · ${unticked} unticked` : ties.length ? '' : ' · all picked'}${
-                    autoPicked.length > 0 ? ` · ${autoPicked.length} auto-picked` : ''
-                  }`
-                : toCheck > 0
-                  ? ` · ${toCheck} to decide`
-                  : ''}
-            </Text>
-          )}
-          {proposal && <HeaderWarnings items={headWarnings} />}
+          {!phone && counts}
+          {proposal && <HeaderWarnings items={headWarnings} countOnly={phone} />}
         </>
       }
       hideActions
       onConfirm={applyAll}
       footerHint={
-        ((replacing && !result) || result || batchViolations.size > 0) && (
+        (replacing || result || batchViolations.size > 0) && (
           <span className='flex flex-wrap gap-1' data-skeleton-footer='1'>
-            {replacing && !result ? (
+            {replacing && (
               <span data-skeleton-replace-loses={photosInForm}>
                 removes {replaceLoses.join(' · ')}
                 {unitsGo ? ' · no units in the new steps' : ''}
               </span>
-            ) : result?.refused ? (
+            )}
+            {result?.refused ? (
               <span className='text-error' data-skeleton-refused='1'>
                 not applied: {result.refused}
               </span>
@@ -1211,15 +1231,18 @@ function AssemblySkeletonPanel({
       {proposal && (
         <>
           <div className='mb-1.5'>
-            <Button
-              variant='surface'
-              onClick={() => setOptionsOpen((v) => !v)}
-              aria-expanded={optionsOpen}
-              className='inline-flex items-center text-micro uppercase tracking-label text-labelColor hover:text-textColor'
-            >
-              options
-              <FoldCaret open={optionsOpen} />
-            </Button>
+            <div className='flex items-center justify-between gap-2'>
+              {phone && counts}
+              <Button
+                variant='surface'
+                onClick={() => setOptionsOpen((v) => !v)}
+                aria-expanded={optionsOpen}
+                className='inline-flex shrink-0 items-center whitespace-nowrap text-micro uppercase tracking-label text-labelColor hover:text-textColor'
+              >
+                options
+                <FoldCaret open={optionsOpen} />
+              </Button>
+            </div>
             {optionsOpen && (
               <ChipRow className='mt-1'>
                 <Text
@@ -1729,17 +1752,24 @@ function SkeletonLine({
         (pick.applied || !pick.accepted) && 'text-labelColor',
       )}
     >
-      <CheckboxCommon
-        name={`skeleton-accept-${index}`}
-        aria-label={`keep step ${index + 1}`}
-        checked={pick.accepted && !pick.applied}
-        disabled={pick.applied}
-        onChange={(v) => onAccept(v === true)}
-        data-skeleton-check={index}
-      />
-      <Text size='control' component='span' className='w-6 shrink-0 font-bold tabular-nums'>
-        {pick.applied ? '✓' : number ?? <EmptyCell />}
-      </Text>
+      <label
+        className={cn(
+          'ui-menu-row inline-flex min-h-8 shrink-0 select-none items-center gap-2',
+          !pick.applied && 'cursor-pointer',
+        )}
+      >
+        <CheckboxCommon
+          name={`skeleton-accept-${index}`}
+          aria-label={`keep step ${index + 1}`}
+          checked={pick.accepted && !pick.applied}
+          disabled={pick.applied}
+          onChange={(v) => onAccept(v === true)}
+          data-skeleton-check={index}
+        />
+        <Text size='control' component='span' className='w-6 shrink-0 font-bold tabular-nums'>
+          {pick.applied ? '✓' : number ?? <EmptyCell />}
+        </Text>
+      </label>
 
       <span className='flex max-w-full flex-wrap items-center gap-1'>
         {step.inputs.map((k, j) => (

@@ -77,7 +77,7 @@ function WidthControl({
             setSize({ ...size, current });
             onChange(current);
           }}
-          className='min-w-0 flex-1 focus-visible:bg-textColor focus-visible:text-bgColor'
+          className='min-w-0 flex-1 focus-visible:bg-pageBg'
         />
         <Text component='span' size='micro' className='w-12 text-right'>
           {size.current} px
@@ -175,6 +175,8 @@ interface Props {
   fullScreen?: boolean;
   /** Полноэкранный экран рисует собственные шапку и подвал внутри тела. */
   hideHeader?: boolean;
+  /** Give a document the space between the fixed bars and keep its filename on one line. */
+  preview?: boolean;
   /**
    * Pinned between the scrolling body and the footer: never scrolls away. The caller decides when
    * it shows (e.g. phone only); nothing is drawn when it is absent.
@@ -226,6 +228,7 @@ export function ConfirmationModal({
   hideCancel,
   fullScreen,
   hideHeader,
+  preview,
   dock,
   lowercase,
   sheet,
@@ -325,6 +328,7 @@ export function ConfirmationModal({
                 : cn(
                     'fixed inset-x-0 top-1/2 z-[var(--z-modal)] mx-auto flex max-h-[90dvh] max-w-[calc(100%_-_20px)] -translate-y-1/2 flex-col border border-textColor bg-bgColor text-textColor shadow-[var(--shadow-modal)]',
                     manualWidth === undefined && WIDTH[width],
+                    preview && 'h-[90dvh]',
                   )
           }
         >
@@ -332,14 +336,25 @@ export function ConfirmationModal({
             {description || 'Confirmation'}
           </DialogPrimitives.Description>
           {hasHeader ? (
-            <div className='flex shrink-0 items-center gap-2 border-b border-borderColor bg-pageBg px-2.5 py-1.5'>
+            <div
+              className={cn(
+                'flex shrink-0 items-center gap-2 border-b border-borderColor bg-pageBg px-2.5 py-1.5',
+                preview && 'ui-command-strip',
+                preview && fullScreen && 'pt-[max(0.375rem,env(safe-area-inset-top))]',
+              )}
+            >
               <DialogPrimitives.Title asChild>
                 <Text
                   size='micro'
-                  variant={lowercase ? undefined : 'uppercase'}
+                  variant={lowercase || preview ? undefined : 'uppercase'}
                   tracking='group'
                   component='span'
-                  className='max-h-[20dvh] min-w-0 overflow-y-auto font-bold [overflow-wrap:anywhere]'
+                  title={preview ? title : undefined}
+                  className={
+                    preview
+                      ? 'min-w-0 flex-1 truncate font-bold'
+                      : 'max-h-[20dvh] min-w-0 overflow-y-auto font-bold [overflow-wrap:anywhere]'
+                  }
                 >
                   {title}
                 </Text>
@@ -368,7 +383,8 @@ export function ConfirmationModal({
                 fullScreen && hideHeader
                   ? 'min-h-0 flex-1 overflow-hidden'
                   : cn(
-                      'min-h-0 flex-1 overflow-y-auto overscroll-contain p-2.5',
+                      'min-h-0 flex-1 overflow-y-auto overscroll-contain',
+                      !preview && 'p-2.5',
                       ordinary && '[overflow-wrap:anywhere]',
                     )
               }

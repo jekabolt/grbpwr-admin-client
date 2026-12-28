@@ -257,7 +257,8 @@ export function LabelPrintsEditor({
     onChange(prints.map((print, at) => (at === index ? { ...print, ...value } : { ...print })));
   const remove = (index: number) => {
     onChange(prints.filter((_, at) => at !== index).map((print) => ({ ...print })));
-    onSelect(Math.max(0, Math.min(selectedIndex, prints.length - 2)));
+    const next = index < selectedIndex ? selectedIndex - 1 : selectedIndex;
+    onSelect(Math.max(0, Math.min(next, prints.length - 2)));
   };
   const add = () => {
     if (!draft || !wireInt(draft.libraryFileId)) {
@@ -277,7 +278,7 @@ export function LabelPrintsEditor({
   };
 
   return (
-    <div className='mt-4'>
+    <div className='@container mt-4'>
       <GroupLabel
         flush
         action={
@@ -299,7 +300,7 @@ export function LabelPrintsEditor({
         prints · {prints.length}
       </GroupLabel>
 
-      {draft ? (
+      {draft && !disabled ? (
         <div className='flex flex-col gap-3 py-2'>
           <div className='grid grid-cols-2 gap-3 lg:grid-cols-4'>
             <Field label='file'>
@@ -308,7 +309,6 @@ export function LabelPrintsEditor({
                   <Placeholder label='file' className='size-11 shrink-0 border-0' />
                   <Text className='min-w-0 flex-1 truncate'>{fileName || 'file'}</Text>
                   <Close
-                    size='sm'
                     aria-label='remove print file'
                     onClick={() => {
                       setDraft({ ...draft, libraryFileId: 0, name: '' });
@@ -365,16 +365,16 @@ export function LabelPrintsEditor({
           return (
             <div
               key={`${wireInt(print.id)}-${wireInt(print.libraryFileId)}-${index}`}
-              className={`border-b border-hairline last:border-b-0 ${index === selectedIndex ? 'outline outline-1 -outline-offset-1 outline-textColor' : ''}`}
+              className={`flex min-w-0 items-center gap-1 border-b border-hairline last:border-b-0 ${index === selectedIndex ? 'outline outline-1 -outline-offset-1 outline-textColor' : ''}`}
             >
               <Button
                 type='button'
                 variant='default'
-                className='flex w-full items-center gap-2 px-0 py-2 text-left'
+                className='flex min-w-0 flex-1 items-center gap-2 px-0 py-2 text-left'
                 aria-pressed={index === selectedIndex}
                 onClick={() => onSelect(index)}
               >
-                <span className='flex size-7 items-center justify-center border border-borderColor bg-pageBg'>
+                <span className='flex size-7 shrink-0 items-center justify-center border border-borderColor bg-pageBg'>
                   <Text size='nano' component='span'>
                     {print.name?.slice(0, 3).toUpperCase() || 'PR'}
                   </Text>
@@ -385,31 +385,23 @@ export function LabelPrintsEditor({
                     {issue || <PrintFileName id={wireInt(print.libraryFileId)} />}
                   </Text>
                 </span>
-                <Text className='hidden min-w-24 flex-1 truncate sm:block'>
+                <Text className='hidden min-w-24 flex-1 truncate @xl:block'>
                   {methodLabel(print.method)}
                 </Text>
-                <Text className='hidden w-24 tabular-nums sm:block'>
+                <Text className='hidden w-24 truncate tabular-nums @xl:block'>
                   {`${print.widthMm} × ${print.heightMm} mm`}
                 </Text>
-                <Text className='hidden min-w-24 flex-1 truncate sm:block'>
+                <Text className='hidden min-w-24 flex-1 truncate @xl:block'>
                   {print.colour || 'colour'}
                 </Text>
-                <Close
-                  asChild
-                  size='sm'
-                  aria-label='remove print'
-                  onClick={(event: { stopPropagation: () => void }) => {
-                    event.stopPropagation();
-                    remove(index);
-                  }}
-                />
               </Button>
+              {!disabled && <Close aria-label='remove print' onClick={() => remove(index)} />}
             </div>
           );
         })}
       </div>
 
-      {selected && !draft ? (
+      {selected && (!draft || disabled) ? (
         <div className='mt-3'>
           <PrintFields
             print={selected}
@@ -422,10 +414,10 @@ export function LabelPrintsEditor({
       ) : null}
 
       <LabelFilePicker
-        open={filePicker}
+        open={filePicker && !disabled}
         onOpenChange={setFilePicker}
         onPick={(picked) => {
-          if (!draft) return;
+          if (!draft || disabled) return;
           const name = picked.fileName || `file ${picked.libraryFileId}`;
           setFileName(name);
           setDraft({

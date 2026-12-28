@@ -133,24 +133,31 @@ export function useFinishingPick(fixture: ShirtFixture, enabled: boolean, onSele
     if (!enabled || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
       !(event.target instanceof Element) || !['ArrowLeft', 'ArrowRight', 'Enter'].includes(event.key)) return;
     const pieceId = event.target.getAttribute('data-cad-zero-connect-piece');
-    const piece = fixture.pieces.find((piece) => piece.pieceId === pieceId);
-    if (!piece) return;
-    const active = keyboard?.edge.pieceId === pieceId && keyboard.kind === kind ? keyboard : undefined;
-    if (event.key === 'Enter' && !active) return;
+    if (!pieceId || (event.key === 'Enter' && keyboard?.edge.pieceId !== pieceId)) return;
     event.preventDefault();
     event.stopPropagation();
-    if (active && event.key === 'Enter') {
-      setPicked(active.edge);
-      setKeyboard(undefined);
-      setHover(undefined);
-      onSelect(active.edge.pieceId, active.edge.seamIds[0], active.edge);
-      return;
-    }
+    if (event.key === 'Enter') acceptEdge(kind);
+    else cycleEdge(pieceId, kind, event.key === 'ArrowLeft' ? -1 : 1);
+  }
+
+  function acceptEdge(kind: 'free' | 'sewn') {
+    if (!enabled || !keyboard || keyboard.kind !== kind) return;
+    const {edge} = keyboard;
+    setPicked(edge);
+    setKeyboard(undefined);
+    setHover(undefined);
+    onSelect(edge.pieceId, edge.seamIds[0], edge);
+  }
+
+  function cycleEdge(pieceId: string, kind: 'free' | 'sewn', direction: number) {
+    const piece = fixture.pieces.find((piece) => piece.pieceId === pieceId);
+    if (!enabled || !piece) return;
+    const active = keyboard?.edge.pieceId === pieceId && keyboard.kind === kind ? keyboard : undefined;
     const edges = keyboardEdges(fixture, piece, kind);
     if (!edges.length) return;
     const index = active
-      ? (active.index + (event.key === 'ArrowLeft' ? edges.length - 1 : 1)) % edges.length
-      : event.key === 'ArrowLeft' ? edges.length - 1 : 0;
+      ? (active.index + edges.length + direction) % edges.length
+      : direction < 0 ? edges.length - 1 : 0;
     const edge = edges[index]!;
     setHover(edge);
     setKeyboard({ edge, index, count: edges.length, kind });
@@ -172,7 +179,7 @@ export function useFinishingPick(fixture: ShirtFixture, enabled: boolean, onSele
         strokeWidth={edge === picked ? 3 : 2} vectorEffect='non-scaling-stroke' />)}
     </g>;
   }
-  return { picked, hover, keyboard, move, pick, pickByKey, clear, clearHover: () => setHover(undefined), overlay };
+  return { picked, hover, keyboard, move, pick, pickByKey, cycleEdge, acceptEdge, clear, clearHover: () => setHover(undefined), overlay };
 }
 
 export function FinishSelection({ fixture, edge, onSeam, onEdge, onRemoveEdge }: {

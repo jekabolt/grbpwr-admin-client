@@ -303,7 +303,15 @@ async function base(viewport) {
     if (r.request().method() === 'OPTIONS') return json({});
     if (/api\/admin\/dictionary(\?|$)/.test(url)) return json({ dictionary: DICT });
     if (/api\/admin\/materials(\?|$)/.test(url)) return json({ materials: MATERIALS });
-    if (/api\/admin\/tech-card\/list/.test(url)) return json({ techCards: AUX, total: AUX.length });
+    if (/api\/admin\/tech-card\/list/.test(url)) {
+      if (!page.__catalog) return json({ techCards: AUX, total: AUX.length });
+      const offset = Number(new URL(url).searchParams.get('offset'));
+      const { offsets, cards } = page.__catalog;
+      offsets.push(offset);
+      // The service caps pages below the requested 200. One short read must not look complete.
+      if (offset === 100 && offsets.length === 2) return json({ techCards: [], total: cards.length });
+      return json({ techCards: cards.slice(offset, offset + 100), total: cards.length });
+    }
     if (/api\/admin\/tech-card\/7(\?|$)/.test(url)) return json({ techCard: page.__card });
     if (/api\/admin\/inventory\/packaging-recipe/.test(url)) return json(RECIPE);
     if (/api\/admin\/production-runs/.test(url)) return json({ runs: [] });
@@ -317,8 +325,9 @@ async function base(viewport) {
   return { page, errors };
 }
 
-async function openShelf(card, { viewport = { width: 1180, height: 1000 }, canEdit = true } = {}) {
+async function openShelf(card, { viewport = { width: 1180, height: 1000 }, canEdit = true, catalog } = {}) {
   const { page, errors } = await base(viewport);
+  page.__catalog = catalog;
   page.__card = card;
   await page.evaluate(([c, o]) => window.__ps.mount(c, o), [card, { canEdit }]);
   await page.waitForSelector('#packaging-spec', { timeout: 15000 });
@@ -347,7 +356,7 @@ const shelfButton = (page, name) => shelf(page).getByRole('button', { name, exac
 const addDoor = (page) => shelfButton(page, '+ item');
 const removeItem = (page, name) => shelfButton(page, `remove ${name}`);
 const packRow = (page, name) =>
-  shelf(page).locator('div:has(> input[aria-label="per garment"])').filter({
+  shelf(page).locator('[data-pack-item]').filter({
     has: page.getByText(name, { exact: true }),
   });
 const quantity = (page, name) =>
@@ -440,6 +449,35 @@ if (exitSetup) {
     await openPicker(page);
     await pickerTile(page, 'dust bag - cotton').waitFor();
     await pickerTile(page, 'garment bag').waitFor();
+    const originalSize = page.viewportSize();
+    for (const [width, height] of [[320, 568], [667, 320], [844, 390], [1032, 805]]) {
+      await page.setViewportSize({ width, height });
+      const layout = await page.locator(DIALOG).evaluate((dialog) => {
+        const input = dialog.querySelector('input[name="stock-search"]');
+        const chips = Array.from(dialog.querySelectorAll('[aria-pressed]:not([title])'));
+        const scrollers = [...dialog.querySelectorAll('div')].filter(
+          (el) => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1,
+        );
+        return {
+          search: input.offsetWidth,
+          rows: new Set(chips.map((el) => el.offsetTop)).size,
+          scrolls: scrollers.length,
+          excess: dialog.scrollWidth - dialog.clientWidth,
+        };
+      });
+      ck(
+        layout.search >= 150 && layout.rows === 1 && layout.scrolls <= 1 && layout.excess === 0,
+        `A1 ${width}×${height}: readable search, one filter row and one vertical scroll area`,
+        JSON.stringify(layout),
+      );
+      await chip(page, DIALOG, 'tote bag').click();
+      ck(
+        (await chip(page, DIALOG, 'tote bag').getAttribute('aria-pressed')) === 'true',
+        `A1 ${width}: last category is reachable`,
+      );
+      await chip(page, DIALOG, 'all').click();
+    }
+    await page.setViewportSize(originalSize);
     const words = await page
       .locator(`${DIALOG} [aria-pressed]:not([title])`)
       .evaluateAll((els) => els.map((e) => e.textContent.trim().toLowerCase()));
@@ -536,6 +574,26 @@ if (exitSetup) {
     ck(tops.every((top, index) => top > (tops[index - 1] ?? 0)), 'B1 only pack items use the ordered quantity rows', tops.join());
     ck(by('box')?.perOrder === true && by('tote_bag')?.perOrder === true, 'B1 box and tote default to per order');
     ck(by('dust_bag')?.perOrder === false, 'B1 dust bag defaults to per garment');
+    const tote = packRow(page, 'octagon tote s');
+    ck(await tote.getByRole('spinbutton', { name: 'per order' }).count() === 1,
+      'B1 a tote announces per order, not per garment');
+    const original = page.viewportSize();
+    for (const width of [320, 375, 640, 768, 1032]) {
+      await page.setViewportSize({ width, height: 760 });
+      const fit = await shelf(page).locator('[data-pack-item]').evaluateAll(rows => rows.every(row => {
+        const input = row.querySelector('input');
+        const unit = input.parentElement.querySelector('span');
+        const close = row.querySelector('button[aria-label^="remove"]');
+        const fields = [input, unit, close].map(el => el.getBoundingClientRect());
+        const overlaps = (a,b) => a.x < b.right && b.x < a.right && a.y < b.bottom && b.y < a.bottom;
+        return row.scrollWidth <= row.clientWidth && unit.textContent === input.getAttribute('aria-label') &&
+          fields.every((a, i) => a.height > 0 && fields.slice(i+1).every(b => !overlaps(a,b))) &&
+          !row.innerText.includes('0 in stock');
+      }));
+      ck(fit, 'B1 quantity, unit, close and unknown stock at ' + width);
+    }
+    await page.setViewportSize(original);
+
     ck(by('tote_bag')?.auxTechCardId === 42 && by('tote_bag')?.materialId === 0, 'B1 aux pick sets only auxTechCardId');
     ck(
       by('box')?.pickedName === 'shipping box - standard' &&
@@ -688,6 +746,32 @@ if (exitSetup) {
     ck(d.sw <= d.cw, 'F desktop: no horizontal scroll', `${d.sw}/${d.cw}`);
   });
   ck(errors.length === 0, 'main card: no page errors', errors.join(' | '));
+  await page.close();
+}
+
+// A late auxiliary result must be searchable and selectable after a failed second page.
+{
+  const catalog = {
+    offsets: [],
+    cards: [
+      ...Array.from({ length: 200 }, (_, i) => ({ ...AUX[2], id: 1000 + i })),
+      { ...AUX[1], name: 'last tote bag', id: 1200 },
+    ],
+  };
+  const { page, errors } = await openShelf(baseCard(), { catalog });
+  await step(page, 'catalog', async () => {
+    await openPicker(page);
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: /^retry$/i }).click();
+    await pickerTile(page, 'last tote bag').waitFor();
+    ck(catalog.offsets.join() === '0,100,0,100,200', 'catalog: retry from start and read actual page lengths', catalog.offsets.join());
+    await dialog.getByRole('textbox', { name: 'search' }).fill('last tote');
+    await pickerTile(page, 'last tote bag').click();
+    await done(page).click();
+    await closePicker(page);
+    ck((await items(page)).some((row) => row.auxTechCardId === 1200), 'catalog: picked card 201');
+    ck(errors.length === 0, 'catalog: no page errors', errors.join(' | '));
+  });
   await page.close();
 }
 

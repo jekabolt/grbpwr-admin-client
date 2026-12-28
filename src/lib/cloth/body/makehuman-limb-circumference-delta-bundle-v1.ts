@@ -1,5 +1,5 @@
 import limbCircumferenceDeltaBundleUrl from '../../../assets/cloth/makehuman-hm08-limb-circumference-deltas-v1.bin?url';
-import { sha256Hex } from '../../features/sha256';
+import { fileSha256Hex as sha256Hex } from '../../features/sha256';
 
 import type { CanonicalMeasurementKey } from './measurement-adapter';
 

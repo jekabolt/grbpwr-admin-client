@@ -1,4 +1,4 @@
-import { sha256Hex } from 'lib/features/sha256';
+import { sha256HexSync } from 'lib/features/sha256';
 import { PATTERN_IMPORT_DXF_PRODUCT_PHASE_E_ASSEMBLY_PROJECTION_V1 } from 'lib/pattern-import/dxf-product-phase-e-assembly-workbench-v1';
 import type { ShirtDxfSource } from './export-project';
 import type { ShirtFixture } from './fixture';
@@ -32,7 +32,7 @@ export async function readShirtDraftProject(
   project: ShirtDraftProject,
 ): Promise<{ fixture: ShirtFixture; source: ShirtDxfSource }> {
   // A distinct source namespace keeps the draft independent of every imported pattern.
-  const source: ShirtDxfSource = {
+  const source = {
     fileName: 'draft-' + project.id + '.dxf',
     bytes: new TextEncoder().encode(
       ['999', project.id, '0', 'SECTION', '2', 'ENTITIES', '0', 'ENDSEC', '0', 'EOF', ''].join(
@@ -40,9 +40,8 @@ export async function readShirtDraftProject(
       ),
     ).buffer,
     draft: true,
-  };
-  const sha256 = await sha256Hex(source.bytes);
-  if (!sha256) throw new Error('The browser could not create a project identity.');
+  } satisfies ShirtDxfSource;
+  const sha256 = sha256HexSync(new Uint8Array(source.bytes));
   const projection: ShirtFixture['projection'] = {
     schemaVersion: PATTERN_IMPORT_DXF_PRODUCT_PHASE_E_ASSEMBLY_PROJECTION_V1,
     expectedCatalogCanonicalSha256: sha256,

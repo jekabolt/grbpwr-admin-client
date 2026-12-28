@@ -154,6 +154,7 @@ export function PltToPdfDialog({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-cards-dialog': '' }}
       open={open}
       width='lg'
       title='plt → pdf'

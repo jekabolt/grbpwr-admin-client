@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { useRef, useState, type PointerEvent } from 'react';
 import {
   inside,
@@ -228,7 +229,7 @@ export function useInternalDrawing(
     if (previous && Math.hypot(previous.x - nextPoint.x, previous.y - nextPoint.y) < 0.00001)
       return true;
     const next = {
-      id: draft?.id ?? crypto.randomUUID(),
+      id: draft?.id ?? uuidv4(),
       pieceId: hit.piece.pieceId,
       mode,
       beginsOnEdge: mode === 'line' && (hit.onEdge || draft?.beginsOnEdge) ? true : undefined,

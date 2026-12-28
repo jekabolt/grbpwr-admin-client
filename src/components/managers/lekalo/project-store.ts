@@ -10,7 +10,7 @@ import type {
   SavePatternProjectRequest,
   SavePatternProjectResponse,
 } from 'api/proto-http/admin';
-import { sha256Hex } from 'lib/features/sha256';
+import { fileSha256Hex as sha256Hex } from 'lib/features/sha256';
 
 export const SHIRT_PROJECT_FORMAT = 'lekalo-shirt-project/1';
 export const patternProjectKeys = { all: ['pattern-projects'] as const };
@@ -83,9 +83,7 @@ export function base64ToBytes(encoded: string): Uint8Array {
 }
 
 export async function patternProjectSha256(blob: Blob): Promise<string> {
-  const digest = await sha256Hex(blob);
-  if (!digest) throw new Error('sha failed');
-  return digest;
+  return sha256Hex(blob);
 }
 
 function requireProject(project: PatternProject | undefined): PatternProject {

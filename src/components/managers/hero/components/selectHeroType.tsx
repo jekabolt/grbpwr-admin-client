@@ -1,15 +1,11 @@
 import { common_HeroType } from 'api/proto-http/admin';
 import { heroTypes } from 'constants/constants';
-import { cn } from 'lib/utility';
-import React, { FC, useEffect, useRef, useState } from 'react';
-import { UseFormReturn } from 'react-hook-form';
+import { BlockTypePicker, type BlockPickerProps } from 'components/shared/block-type-picker';
+import React, { FC } from 'react';
 import { v4 as uuidv4 } from 'uuid';
-import { Button, Input, Text } from 'ui';
-import { HeroSchema } from './schema';
 
-interface SelectHeroTypeProps {
+interface SelectHeroTypeProps extends BlockPickerProps {
   append: (value: any) => void;
-  form: UseFormReturn<HeroSchema>;
   entityRefs: React.MutableRefObject<{ [uid: string]: HTMLDivElement | null }>;
   /** Called with the new block's uid after it is added (open its editor / close the menu). */
   onAdded?: (uid: string) => void;
@@ -60,123 +56,24 @@ const HERO_TYPE_GROUPS: { label: string; types: common_HeroType[] }[] = [
   { label: 'interactive', types: ['HERO_TYPE_DROP', 'HERO_TYPE_EMBED'] },
 ];
 
-const HERO_TYPE_BY_VALUE = Object.fromEntries(heroTypes.map((t) => [t.value, t])) as Record<
-  string,
-  (typeof heroTypes)[number]
->;
+const options = heroTypes.map((type) => ({
+  ...type,
+  description: HERO_TYPE_DESCRIPTIONS[type.value],
+}));
 
-export const SelectHeroType: FC<SelectHeroTypeProps> = ({ append, form, entityRefs, onAdded }) => {
-  const [addedEntityUid, setAddedEntityUid] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
-  const searchRef = useRef<HTMLInputElement>(null);
-
-  // Focus the search on open (after Radix's own open-focus settles) so adding a
-  // block is keyboard-first.
-  useEffect(() => {
-    const t = setTimeout(() => searchRef.current?.focus(), 50);
-    return () => clearTimeout(t);
-  }, []);
-
-  const entities = form.watch('entities');
-
+export const SelectHeroType: FC<SelectHeroTypeProps> = ({
+  append,
+  entityRefs,
+  onAdded,
+  ...dialog
+}) => {
   const addEntity = (type: common_HeroType) => {
-    const newEntity = { type, _uid: uuidv4() };
-    append(newEntity);
-    setAddedEntityUid(newEntity._uid);
-    onAdded?.(newEntity._uid);
+    const uid = uuidv4();
+    append({ type, _uid: uid });
+    onAdded?.(uid);
+    requestAnimationFrame(() => entityRefs.current[uid]?.scrollIntoView({ block: 'nearest' }));
   };
-
-  useEffect(() => {
-    if (addedEntityUid !== null) {
-      setTimeout(() => {
-        const element = entityRefs.current[addedEntityUid];
-        if (element) {
-          element.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-        setAddedEntityUid(null);
-      }, 100);
-    }
-  }, [entities?.length, addedEntityUid, entityRefs]);
-
-  const q = query.trim().toLowerCase();
-  const matches = (value: common_HeroType) => {
-    if (!q) return true;
-    const label = HERO_TYPE_BY_VALUE[value]?.label ?? '';
-    const desc = HERO_TYPE_DESCRIPTIONS[value] ?? '';
-    return label.toLowerCase().includes(q) || desc.toLowerCase().includes(q);
-  };
-
-  const groups = HERO_TYPE_GROUPS.map((g) => ({
-    label: g.label,
-    types: g.types.filter(matches),
-  })).filter((g) => g.types.length > 0);
-  const flatMatches = groups.flatMap((g) => g.types);
-
-  const renderCard = (value: common_HeroType) => {
-    const type = HERO_TYPE_BY_VALUE[value];
-    if (!type) return null;
-    return (
-      <Button
-        variant='surface'
-        key={value}
-        onClick={() => addEntity(value)}
-        className={cn(
-          'group flex h-full flex-col items-start gap-1 border border-borderColor p-3 text-left transition-colors',
-          'hover:bg-textColor hover:text-bgColor',
-        )}
-      >
-        <div className='flex w-full items-center justify-between'>
-          <Text variant='uppercase' className='group-hover:text-bgColor'>
-            {type.label}
-          </Text>
-          <span className='text-lg leading-none'>+</span>
-        </div>
-        <span className='text-small leading-tight'>{HERO_TYPE_DESCRIPTIONS[value]}</span>
-      </Button>
-    );
-  };
-
   return (
-    <div className='space-y-5'>
-      <div className='sticky top-0 z-10 -mt-1 bg-bgColor pb-2 pt-1'>
-        <Input
-          ref={searchRef}
-          value={query}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
-          onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
-            if (e.key === 'Enter' && query.trim() && flatMatches.length > 0) {
-              e.preventDefault();
-              addEntity(flatMatches[0]);
-            }
-          }}
-          inputMode='search'
-          placeholder='search block types'
-          aria-label='search block types'
-        />
-        {query.trim() && (
-          <Text variant='label' size='small' className='mt-1 block'>
-            {flatMatches.length} match{flatMatches.length === 1 ? '' : 'es'}
-            {flatMatches.length > 0 && ' · enter adds the first'}
-          </Text>
-        )}
-      </div>
-
-      {groups.length === 0 ? (
-        <Text variant='label' size='small'>
-          no block types match “{query}”.
-        </Text>
-      ) : (
-        groups.map((group) => (
-          <div key={group.label} className='space-y-2'>
-            <Text variant='uppercase' size='small'>
-              {group.label}
-            </Text>
-            <div className='grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3'>
-              {group.types.map(renderCard)}
-            </div>
-          </div>
-        ))
-      )}
-    </div>
+    <BlockTypePicker {...dialog} groups={HERO_TYPE_GROUPS} options={options} onAdd={addEntity} />
   );
 };

@@ -30,7 +30,7 @@ const SHEETS = [
 export type ShirtTechPackTab = (typeof SHEETS)[number]['value'];
 
 const headerActionClass =
-  'inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center justify-center gap-1.5 whitespace-nowrap px-2 text-control text-labelColor hover:bg-pageBg hover:text-textColor disabled:hover:bg-transparent disabled:hover:text-labelColor';
+  'inline-flex min-h-8 items-center justify-center gap-1 whitespace-nowrap px-1 text-control uppercase text-labelColor hover:bg-pageBg hover:text-textColor disabled:hover:bg-transparent disabled:hover:text-labelColor';
 
 export function ShirtTechPackSheet({
   fixture,
@@ -114,10 +114,10 @@ export function ShirtTechPackSheet({
   const workbenchSheet = sheet === 'measurements' || sheet === 'callouts';
   return (
     <section ref={sheetRef} aria-label='Techpack'
-      className={`@container mx-auto p-3 ${workbenchSheet ? expanded ? 'max-w-[100rem]' : '' : 'max-w-4xl'}`}>
-      <header className={`border-b border-hairline bg-bgColor px-3 py-2 ${workbenchSheet ? 'sticky top-0 z-30' : ''}`}>
+      className={`@container mx-auto p-2 md:p-3 ${workbenchSheet ? expanded ? 'max-w-[100rem]' : '' : 'max-w-4xl'}`}>
+      <header className={`border-b border-hairline bg-bgColor px-2 py-1 @min-[22rem]:px-3 @min-[22rem]:py-2 ${workbenchSheet ? 'sticky top-0 z-30' : ''}`}>
         <div className='flex flex-wrap items-center justify-between gap-x-2 gap-y-1'>
-          <Text component='h2' size='control' className='font-bold'>
+          <Text component='h2' size='control' className='min-w-0 break-words font-bold'>
             Techpack · {fixture.projection.sizeToken}
           </Text>
           <div className='ml-auto flex items-center gap-1'>
@@ -131,13 +131,13 @@ export function ShirtTechPackSheet({
                 ) : (
                   <EnterFullScreenIcon width={14} height={14} aria-hidden />
                 )}
-                {expanded ? 'Dock' : 'Full view'}
+                <span className='@max-[22rem]:sr-only'>{expanded ? 'Dock' : 'Full view'}</span>
               </Button>
             )}
             <Button type='button' variant='default' className={headerActionClass}
               disabled={exporting} aria-busy={exporting} onClick={save}>
               <DownloadIcon width={14} height={14} aria-hidden />
-              Export PDF
+              <span><span className='@max-[22rem]:sr-only'>Export </span>PDF</span>
             </Button>
           </div>
         </div>
@@ -146,7 +146,7 @@ export function ShirtTechPackSheet({
           options={SHEETS}
           value={sheet}
           onChange={onSheetChange}
-          className='mt-2 max-w-full flex-wrap [&>[role=radio]]:min-h-7 [@media(pointer:coarse)]:[&>[role=radio]]:min-h-11'
+          className='mt-1 flex w-full flex-wrap [&>[role=radio]]:flex-auto [&>[role=radio]]:min-h-8 [&>[role=radio]]:px-1'
         />
         {annotationMove && (
           <div className='mt-2 flex flex-wrap items-center justify-between gap-2 border border-highlightColor bg-bgColor px-2 py-1 text-micro'>
@@ -158,11 +158,12 @@ export function ShirtTechPackSheet({
         )}
       </header>
       <div
-        className='space-y-px bg-bgColor p-3
-          [&>[data-row]]:grid [&>[data-row]]:grid-cols-1 [&>[data-row]]:gap-y-1
+        className={`space-y-px bg-bgColor p-3
+          [&>[data-row]]:grid [&>[data-row]]:gap-y-1
           [&>[data-row]>span]:min-w-0 [&>[data-row]>span]:[overflow-wrap:anywhere]
-          @min-[34rem]:[&>[data-row]]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]
-          @min-[34rem]:[&>[data-row]>span:nth-child(2)]:text-right'
+          ${sheet === 'overview'
+            ? '[&>[data-row]]:grid-cols-[minmax(0,1fr)_auto] [&>[data-row]]:gap-x-2 [&>[data-row]>span:nth-child(2)]:text-right'
+            : '[&>[data-row]]:grid-cols-1 @min-[34rem]:[&>[data-row]]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] @min-[34rem]:[&>[data-row]>span:nth-child(2)]:text-right'}`}
         aria-label='Active sheet'
       >
         {sheet === 'overview' && (
@@ -170,8 +171,8 @@ export function ShirtTechPackSheet({
             <GroupLabel>Shirt</GroupLabel>
             <Row label='Sample size' value={fixture.projection.sizeToken} />
             <Row label='Pattern pieces' value={fixture.pieces.length} />
-            <Row label='Assembly operations' value={fixture.seams.length} />
-            <Row label='Technical drawings' value={
+            <Row label='Operations' value={fixture.seams.length} />
+            <Row label='Drawings' value={
               <Button type='button' size='xs' variant='underline' onClick={() => onSheetChange('flats')}>View flats</Button>
             } />
           </>

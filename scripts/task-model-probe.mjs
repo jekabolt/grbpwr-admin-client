@@ -48,17 +48,23 @@ const dieNotRun = (why) => {
 // `import.meta.env` и заводит fetch-обвязку. Маркер ниже проверяется в собранном тексте —
 // объявить плагин и забыть передать его в `plugins` это документированная ловушка.
 const STUB_MARKER = 'PROBE_STUB_TASKS_PURE_NETWORK';
-const REAL_API_MARKER = 'Grpc-Metadata-Authorization';
+const REAL_API_MODULE = 'src/api/api.ts';
 const stub = {
   name: 'stub-network-layer',
   setup(b) {
-    b.onResolve({ filter: /(^|\/)api\/api$/ }, () => ({ path: 'stub', namespace: 'probe-stub' }));
+    // Resolve both api/api and the relative imports inside src/api.
+    b.onResolve({ filter: /(?:^|\/)api$/ }, ({ path, resolveDir }) => {
+      if (path === 'api/api' || resolve(resolveDir, path) === resolve(REPO, 'src/api/api')) {
+        return { path: 'stub', namespace: 'probe-stub' };
+      }
+    });
     b.onLoad({ filter: /.*/, namespace: 'probe-stub' }, () => ({
       contents: `
         // ${STUB_MARKER}
         const call = (m) => () => Promise.reject(new Error('${STUB_MARKER}: ' + m));
         const service = new Proxy({}, { get: (_t, k) => (typeof k === 'string' ? call(k) : undefined) });
         export const adminService = service;
+        export const abortableAdminService = () => service;
         export const authService = service;
         export const frontendService = service;
         export const requestHandler = () => Promise.reject(new Error('${STUB_MARKER}'));
@@ -69,7 +75,8 @@ const stub = {
 };
 
 const outfile = resolve(tmpdir(), `tasks-pure-${process.pid}.mjs`);
-await esbuild({
+const { metafile } = await esbuild({
+  metafile: true,
   entryPoints: [resolve(HERE, 'task-model-probe-entry.ts')],
   bundle: true,
   format: 'esm',
@@ -93,7 +100,9 @@ await esbuild({
 
 let bundle = readFileSync(outfile, 'utf8');
 if (!bundle.includes(STUB_MARKER)) dieNotRun(`в сборке нет «${STUB_MARKER}» — сетевой слой НЕ заглушен`);
-if (bundle.includes(REAL_API_MARKER)) dieNotRun(`в сборке есть «${REAL_API_MARKER}» — настоящий api-слой внутри`);
+if (Object.keys(metafile.inputs).some(path => path === REAL_API_MODULE || path.endsWith('/' + REAL_API_MODULE))) {
+  dieNotRun('настоящий api-слой внутри');
+}
 
 // ─── МУТАЦИИ ────────────────────────────────────────────────────────────────────────────────
 const flag = (n) => process.argv.includes(n);

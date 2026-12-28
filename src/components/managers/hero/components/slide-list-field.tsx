@@ -1,8 +1,9 @@
+import { BlockListActions } from 'components/shared/block-list-actions';
 import { LANGUAGES } from 'constants/constants';
 
 import { useEffect, useRef, useState } from 'react';
 import { useFieldArray, useFormContext, useWatch } from 'react-hook-form';
-import { Button, AddDoor, Text, Close } from 'ui';
+import { Button, AddDoor, Arrow, Text } from 'ui';
 import { UnifiedTranslationFields } from 'components/shared/translation/unified-translation-fields';
 import { LinkField } from './link-field';
 import { MediaPairField } from './media-pair-field';
@@ -104,56 +105,40 @@ export function SlideListField({
 
         return (
           <div key={field.id} className='border border-borderColor'>
-            <div className='flex items-center gap-1 p-2'>
+            <div className='@container flex flex-wrap items-center gap-1 bg-bgColor p-1'>
               <Button
                 variant='surface'
                 onClick={() => toggle(field.id)}
                 aria-expanded={isOpen}
-                className='flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer'
+                className='flex min-w-0 flex-1 items-center gap-2 text-left @max-3xs:basis-full'
               >
-                {thumb ? (
+                {thumb && (
                   <img
                     src={thumb}
                     alt=''
                     className='h-9 w-9 shrink-0 border border-borderColor object-cover'
                   />
-                ) : (
-                  <div className='h-9 w-9 shrink-0 border border-dashed border-borderColor' />
                 )}
                 <span className='flex min-w-0 flex-1 flex-col'>
-                  <Text variant='label' size='small'>
+                  <Text component='span' variant='label' size='small' className='truncate'>
                     {itemLabel} {i + 1}
                   </Text>
                   {summary && (
-                    <Text size='small' className='truncate'>
+                    <Text component='span' size='small' className='truncate'>
                       {summary}
                     </Text>
                   )}
                 </span>
-                <span className='shrink-0 text-labelColor'>{isOpen ? '▴' : '▾'}</span>
+                <Arrow aria-hidden className={isOpen ? 'shrink-0' : 'shrink-0 rotate-180'} />
               </Button>
 
-              <div className='flex shrink-0 items-center'>
-                <Button
-                  size='xs'
-                  disabled={i === 0}
-                  onClick={() => move(i, i - 1)}
-                  aria-label={`move ${itemLabel} up`}
-                  className='px-1.5 py-1 leading-none cursor-pointer text-borderColor hover:text-textColor disabled:opacity-40 disabled:cursor-not-allowed'
-                >
-                  ↑
-                </Button>
-                <Button
-                  size='xs'
-                  disabled={i === fields.length - 1}
-                  onClick={() => move(i, i + 1)}
-                  aria-label={`move ${itemLabel} down`}
-                  className='px-1.5 py-1 leading-none cursor-pointer text-borderColor hover:text-textColor disabled:opacity-40 disabled:cursor-not-allowed'
-                >
-                  ↓
-                </Button>
-                <Close size='sm' onClick={() => remove(i)} aria-label={`remove ${itemLabel}`} />
-              </div>
+              <BlockListActions
+                index={i}
+                count={fields.length}
+                move={move}
+                remove={remove}
+                item={itemLabel}
+              />
             </div>
 
             {isOpen && (

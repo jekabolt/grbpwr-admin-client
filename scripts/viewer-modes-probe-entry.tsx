@@ -17,6 +17,7 @@ import { SnackBar } from 'components/shell/snackbar';
 type ViewerProbe = {
   mountViewer: (opts: { slot: boolean }) => void;
   mountCallouts: () => void;
+  lastExport?: string;
   /** Каждый вызов `onReplace`: начало data-url и src кадра. */
   replaces: () => { head: string; src: string }[];
 };
@@ -58,6 +59,7 @@ function ViewerStand({ slot }: { slot: boolean }) {
       onReplace={
         slot
           ? async (dataUrl, item) => {
+              probe.lastExport = dataUrl;
               replaces.push({ head: dataUrl.slice(0, 22), src: item.src });
             }
           : undefined

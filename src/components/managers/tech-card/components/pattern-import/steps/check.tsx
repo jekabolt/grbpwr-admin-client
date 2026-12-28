@@ -4,7 +4,7 @@ import { readRawDxf, type RawDxf } from 'lib/pattern-import/gate/reader';
 import type { BoxMm, DraftScope } from 'lib/pattern-import/types';
 import { bboxOf, unionBox } from 'lib/pattern-import/write/geom';
 import { InspectSheet } from './inspect-sheet';
-import { Button, Text } from 'ui';
+import { Button, Close, Text } from 'ui';
 import type { ImportSessionApi } from '../use-import-session';
 import { SheetViewport, SHEET_INK, ptsAttr, vy } from '../sheet-viewport';
 import { NativeSelect, Panel } from '../ui-bits';
@@ -99,11 +99,11 @@ function WrittenSheet({
   );
   return (
     <Panel
-      title='Cut layout'
-      className='h-full'
-      bodyClassName='flex flex-col md:flex-row p-0'
+      title='layout'
+      className='h-full dxf-check-panel'
+      bodyClassName='import-check-body flex flex-col md:flex-row p-0'
       aside={
-        <div className='flex items-center gap-3'>
+        <div className='flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1'>
           {reports.length > 0 && (
             <Button
               type='button'
@@ -124,11 +124,12 @@ function WrittenSheet({
               aria-expanded={inspect !== null}
               onClick={() => (inspect === null ? openCut('') : setInspect(null))}
             >
-              {inspect === null ? 'Inspect' : 'Back to layout'}
+              {inspect === null ? 'Inspect' : 'back'}
             </Button>
           )}
           {inspect === null && (
             <NativeSelect
+              className='w-auto'
               aria-label='Displayed size'
               value={selected}
               onChange={setSize}
@@ -173,6 +174,8 @@ function WrittenSheet({
                       ),
                   )}
                   {[...s.labels].map(([identity, box]) => {
+                    // Hide labels that would run into the next outline until the user zooms in.
+                    if (box.maxX - box.minX < (identity.length * 7 + 4) * unit) return null;
                     if (
                       selected &&
                       !s.figures.some(
@@ -214,15 +217,13 @@ function WrittenSheet({
           aria-label='Inspect file issues'
           className='max-h-[45%] shrink-0 overflow-y-auto border-hairline bg-bgColor text-textBaseSize md:max-h-none md:w-80 md:border-l'
         >
-          <div className='flex justify-between p-3'>
-            <strong>INSPECT · FILE ISSUES</strong>
-            <Button type='button' className='underline' onClick={() => setShowReport(false)}>
-              Close
-            </Button>
+          <div className='flex items-center justify-between px-2 py-1'>
+            <strong>FILE ISSUES</strong>
+            <Close aria-label='close file issues' onClick={() => setShowReport(false)} />
           </div>
           {reports.map(({ sheet, blocked, checks }) => (
             <section
-              className='border-t border-hairline p-3 break-words'
+              className='border-t border-hairline p-2 wrap-anywhere'
               key={sheet.scope.target.scopeKey}
             >
               <strong className={blocked ? 'text-error' : 'text-labelColor'}>
@@ -247,7 +248,7 @@ function WrittenSheet({
                   ),
                 ];
                 return (
-                  <div key={c.id + i} className='mt-3 grid gap-2 border-t border-hairline pt-3'>
+                  <div key={c.id + i} className='mt-2 grid gap-1 border-t border-hairline pt-2'>
                     <span className={c.severity === 'block' ? 'text-error' : 'text-labelColor'}>
                       {c.id} · {c.severity === 'block' ? 'Blocked' : 'Warning'}
                     </span>

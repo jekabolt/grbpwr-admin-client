@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { dist, pathOf, pointAt, project, type Path } from 'lib/grade-map/geom';
 import { cutOnFoldMirrorsSeam, shirtCutOnFold } from './cut-on-fold';
 import type { ShirtFixture, ShirtSeam, ShirtSide } from './fixture';
@@ -117,7 +118,7 @@ export function planUnlinkedSeams(fixture: ShirtFixture, seam: ShirtSeam): Omit<
 
 export function nameUnlinkedSeams(seam: ShirtSeam, sections: ReturnType<typeof planUnlinkedSeams>): ShirtCustomSeam[] {
   return sections.map((section, index) => ({ ...section,
-    id: index === 0 ? seam.id : crypto.randomUUID(),
+    id: index === 0 ? seam.id : uuidv4(),
     name: `${seam.name} · ${index + 1}`,
   }));
 }

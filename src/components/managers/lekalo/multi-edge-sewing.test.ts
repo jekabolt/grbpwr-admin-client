@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 import { readShirtDraftProject } from './draft-project';
 import { unfoldShirtForFitting } from './cut-on-fold';
@@ -56,6 +56,19 @@ describe('M:N segment sewing', () => {
     const input = prepareFashionCraftInput(sewn, initialFashionCraftPlacements(sewn), body);
     expect(input.seams).toHaveLength(1);
     expect(input.seams[0]!.chainMetrics?.lengthsM).toEqual([0.2, 0.16]);
+  });
+
+  it('keeps distinct section IDs on LAN origins without crypto.randomUUID', () => {
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    try {
+      const seam = resolveProportionalSeam(fixture, [a, b], 'reversed');
+      const edits = unlink(fixture, seam);
+      expect(edits.length).toBeGreaterThan(1);
+      expect(edits[0].id).toBe(seam.id);
+      expect(new Set(edits.map(({ id }) => id)).size).toBe(edits.length);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('unlinks all sections with the same physical endpoints, including trimmed portions and direction', () => {

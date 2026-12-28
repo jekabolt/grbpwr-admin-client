@@ -6,6 +6,7 @@
 //   distance field of the scene's own mannequin, baked on the GPU for every fit (any measurements);
 // - the step runs on the GPU until the cloth rests; positions are read back for every frame sent.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { v4 as uuidv4 } from 'uuid';
 import {
   carryFitPositions,
   fitPackageMeshCheck,
@@ -2155,7 +2156,7 @@ async function run(
 }
 
 export function openGpuFit(scene: string, signal: AbortSignal | null | undefined): Response {
-  const id = crypto.randomUUID();
+  const id = uuidv4();
   const session: Session = { ended: false, paused: false, commands: [] };
   sessions.set(id, session);
   const body = new ReadableStream<Uint8Array>({

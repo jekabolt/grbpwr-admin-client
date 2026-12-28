@@ -128,7 +128,7 @@ export function InsertMenu({
             <Button key={entry.name} className={ROW} onClick={entry.run}>
               {entry.icon}
               <span className='grid'>
-                <span className='text-small'>{entry.name}</span>
+                <span className='text-small uppercase'>{entry.name}</span>
                 <span className='text-micro text-labelColor'>{entry.hint}</span>
               </span>
             </Button>

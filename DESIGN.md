@@ -452,9 +452,25 @@ right edge.
 - Pass `confirmLoading` during submission. Use `closeOnConfirm={false}` for validation or
   asynchronous saves and dismiss on success. Use `hideActions` for read-only content.
   Preserve focus with the original trigger. Guard uncommitted drafts on outside taps.
+- Use `ConfirmationModal` with `preview` for file cards. Keep the original file name in the
+  header with the menu, width control and Close. Scroll the preview inside the available
+  space. Keep Open and Download in the footer and share its width equally on phones.
+  Refit a single PDF page to the frame on resize. For longer documents, fit each
+  sheet to the available width using its own orientation. Keep the space for
+  offscreen pages while releasing their canvases. Open the tapped page in the
+  reader. Fit the full spread including the gap until the user zooms manually.
+  The percentage restores automatic fit. Keep thumbnail numbers inside stable
+  tap targets even while images load.
 - Open files, pictures and video through `LibraryPicker`. A selection tray scrolls in a single
   horizontal row. Each remove action has its own 44 px square. Keep the browser and the
   primary action reachable with 0, 1 or 69 selected items.
+
+Use `BlockTypePicker` to add storefront, timeline and email blocks. Measure the
+available width inside the dialog. Use one column below 32rem, two from 32rem
+and three from 48rem. Allow labels to wrap. Use 10 px between groups, 8 px
+between cards and 4 px between a label and its description. Keep search above
+the results. On touch, wait for a tap before focusing the field. Arrow keys
+move the selection and Enter adds it after text composition finishes.
 
 Use native `details` and `summary` for a disclosure within a section. Keep the title
 at least 32 px tall with a mouse and 44 px tall on touch. Align the label vertically
@@ -664,6 +680,19 @@ viewer, modal shell and loader before adding another rendering path. Check empty
 disabled, error, success, long unbroken text and wrapped translation states. Run
 `yarn lint:design`, `node scripts/design-lint-probe.mjs` and, after a build,
 `node scripts/workspace-controls-probe.mjs`. Inspect the real screen in both orientations.
+
+For adjacent controls, reserve the entire default `Close` box in the row.
+The dense cross expands outside its visible box and can intercept an edit or
+reorder command. Keep clear and remove actions outside the trigger they accompany.
+Give both actions a keyboard stop. When clear removes itself, return focus to
+the field. Test each side of the boundary with a pointer and a touch.
+Run `node scripts/adjacent-actions-probe.mjs` after a build.
+
+Use the same `BlockRail` for storefront,
+timeline and campaign blocks and `BlockListActions` for nested form arrays.
+Keep the drag handle separate from the row that opens the editor. Hide editing
+commands in read-only lists. Keep removed blocks restorable until save, including
+when their neighbours move.
 
 ### Long lists and pickers
 
@@ -914,14 +943,26 @@ target around its grip. Dragging 40 px past the minimum and releasing closes the
 panel. Cancelling restores the starting size. Keep separate widths for Summary
 and Assembly Order and restore them when reopened.
 
-Use the same centred, straight 32 × 2 px grip on both axes. Rotate it for side
+Use the shared `data-cad-resize` grip for the pattern canvas, the pieces shelf
+and the step dock in fullscreen assembly. Centre the straight 32 × 2 px grip on both axes. Rotate it for side
 panels. Darken it on hover and increase its thickness to 3 px during a drag or
 keyboard focus. For bottom sheets the title also accepts a drag, except on
-interactive controls. Opening a bottom panel hides the workspace view controls
+interactive controls. Use the existing `CanvasBottomPanel` header and its trailing
+`Close`. Pass a `back` action for a nested check. Keep the 8 px phone inset
+and 12 px tablet and desktop inset clear of the title. Long size names wrap
+inside the remaining width. Keep the grip visible when the panel scrolls.
+Use the release position for the final size. A cancelled drag, loss of pointer
+capture or Escape during a drag restores the previous size without closing the panel.
+Opening a bottom panel hides the workspace view controls
 and releases their height. Keep the device safe area. Restore the controls on close.
+Match the height of number fields, selects and comboboxes in the bottom panels.
+Use the panel field size of 32 px with a mouse, 44 px on touch and 36 px in windows
+below 768 px wide or 480 px high. The compact command size applies to actions only.
 Keep a seam detail header to back, centred name and close. Put tolerance on the
 list and FIT SEAM below the readings. Show measurements directly without nested
 help menus. Only show the adjacent list when it has its own scrolling area.
+Keep the piece and line selectors visible in Graded lengths. Separate adjacent
+measurement values by at least 8 px and keep each number on one line.
 
 At the fitted scale, leave the 2D sheet clear of measurement and callout markers,
 their paths, edge lengths and seam differences. Show these details from 1.65×
@@ -967,6 +1008,19 @@ viewport inset even when resizing or scrolling the toolbar moves its trigger out
 swatches. Selection guides use highlightColor. The editor follows the same design checks
 as the rest of the app. Keep square corners in normal, selected and pressed
 states, including the add button and palette triggers. Preserve legacy shapes on existing boards.
+
+Show Delete in the properties bar for an editable selection with a mouse, pen or touch.
+Keep locked items and read-only documents protected. A hold highlights the action and
+still allows dragging. In a selected sticky, move the author into its top strip.
+Keep filled shapes borderless by default. Start text at the top left of the usable
+area inside each silhouette. Use Text alignment for both axes.
+
+On touchscreens below 84rem, keep the separate zoom and history bar above
+the dock. Leave at least 8 px between them so a tap on More cannot undo an edit.
+In read-only mode show only Select and Hand in the dock. Set command labels
+in uppercase. Preserve the case of document content, hints and shortcuts.
+Keep the active search result visible when navigating with arrow keys.
+Wheel and touch scrolling inside a command list must leave the camera still.
 
 Use BoardMenu for commands on the canvas, selection and table. Keep an 8 px
 viewport inset. In narrow or short windows and on touchscreens, show one

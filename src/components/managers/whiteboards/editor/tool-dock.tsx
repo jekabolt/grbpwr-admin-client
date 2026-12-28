@@ -139,11 +139,7 @@ function ShapeMenu({
   style,
   setStyle,
   onTool,
-  writable,
-}: Pick<
-  React.ComponentProps<typeof ToolDock>,
-  'tool' | 'style' | 'setStyle' | 'onTool' | 'writable'
->) {
+}: Pick<React.ComponentProps<typeof ToolDock>, 'tool' | 'style' | 'setStyle' | 'onTool'>) {
   const [panel, setPanel] = useState<'Shapes' | 'Color' | null>(null);
   const activeShape = tool === 'ellipse' ? 'Ellipse' : tool === 'shape' ? style.shape : undefined;
   const active =
@@ -173,7 +169,7 @@ function ShapeMenu({
       anchorToToolbar
       noTail
       title={title}
-      open={writable && active && panel !== null}
+      open={active && panel !== null}
       onOpenChange={(open) => {
         if (open && !active) onTool('shape');
         setPanel(open ? 'Shapes' : null);
@@ -195,7 +191,6 @@ function ShapeMenu({
         <Button
           aria-label='Shapes and connectors'
           aria-pressed={active}
-          disabled={!writable}
           variant={active ? 'main' : 'secondary'}
           size='sm'
           className={ICON_BUTTON}
@@ -324,7 +319,6 @@ export function ToolDock({
       <Button
         aria-label={label}
         aria-pressed={active}
-        disabled={!writable && id !== 'select' && id !== 'hand'}
         aria-expanded={id === 'sticky' || id === shown ? active && hiddenTray !== id : undefined}
         onClick={() => {
           // A second press frees the canvas under the palette without changing tools.
@@ -355,7 +349,8 @@ export function ToolDock({
         }}
         className={cn(
           BAR,
-          'whiteboard-dock absolute bottom-2 left-1/2 w-max -translate-x-1/2 max-sm:grid max-sm:grid-cols-[repeat(6,auto)] max-sm:justify-items-center',
+          'whiteboard-dock absolute bottom-2 left-1/2 w-max -translate-x-1/2',
+          writable && 'max-sm:grid max-sm:grid-cols-[repeat(6,auto)] max-sm:justify-items-center',
         )}
       >
         {above}
@@ -471,64 +466,60 @@ export function ToolDock({
         )}
         {button('select', 'Select', 'V', <CursorArrowIcon aria-hidden className='size-5' />)}
         {button('hand', 'Hand', 'H', <HandIcon aria-hidden className='size-5' />)}
-        <Divider />
-        {button(
-          shown,
-          PEN_NAMES[shown],
-          shown === 'marker' ? 'M' : shown === 'highlighter' ? '⇧M' : '',
-          shown === 'marker' || shown === 'highlighter' ? (
-            <PenTip ink={style[shown].stroke} wide={shown === 'highlighter'} />
-          ) : (
-            PEN_ICONS[shown]
-          ),
-          () => choosePen(shown),
-        )}
-        {button('sticky', 'Sticky note', 'S', <StickyStack paper={colors[style.sticky]} />)}
-        <ShapeMenu
-          tool={tool}
-          writable={writable}
-          style={style}
-          setStyle={setStyle}
-          onTool={onTool}
-        />
-        <Divider />
-        {button('text', 'Text', 'T', <TextIcon aria-hidden className='size-5' />)}
-        {button('section', 'Section', '⇧S', 'M2.5 2.5h11v11h-11zM2.5 6.5h4v-4')}
-        {button('table', 'Table', '⇧T', <Glyph name='table' />)}
-        <StickerPicker
-          open={writable && stampPanel}
-          active={tool === 'stamp'}
-          disabled={!writable}
-          choice={style.stamp}
-          drag={drag}
-          change={(stamp) => setStyle({ stamp })}
-          activate={() => onTool('stamp')}
-          setOpen={onStampPanel}
-        />
-        {button('comment', 'Comment', 'C', <ChatBubbleIcon aria-hidden className='size-5' />)}
-        <Tip label='Actions' keys='⌘K'>
-          <Button
-            aria-label='Actions'
-            aria-pressed={actionsOpen}
-            disabled={!writable}
-            onClick={onActions}
-            variant={actionsOpen ? 'main' : 'secondary'}
-            size='sm'
-            className={ICON_BUTTON}
-          >
-            <ToolPath
-              d={
-                <>
-                  <path d='M4.5 2l2.5 2.5-2.5 2.5L2 4.5z' />
-                  <circle cx='11.5' cy='4.5' r='2.5' />
-                  <rect x='2.5' y='9' width='5' height='5' />
-                  <path d='M11.5 9v5M9 11.5h5' />
-                </>
-              }
+        {writable && (
+          <>
+            <Divider />
+            {button(
+              shown,
+              PEN_NAMES[shown],
+              shown === 'marker' ? 'M' : shown === 'highlighter' ? '⇧M' : '',
+              shown === 'marker' || shown === 'highlighter' ? (
+                <PenTip ink={style[shown].stroke} wide={shown === 'highlighter'} />
+              ) : (
+                PEN_ICONS[shown]
+              ),
+              () => choosePen(shown),
+            )}
+            {button('sticky', 'Sticky note', 'S', <StickyStack paper={colors[style.sticky]} />)}
+            <ShapeMenu tool={tool} style={style} setStyle={setStyle} onTool={onTool} />
+            <Divider />
+            {button('text', 'Text', 'T', <TextIcon aria-hidden className='size-5' />)}
+            {button('section', 'Section', '⇧S', 'M2.5 2.5h11v11h-11zM2.5 6.5h4v-4')}
+            {button('table', 'Table', '⇧T', <Glyph name='table' />)}
+            <StickerPicker
+              open={stampPanel}
+              active={tool === 'stamp'}
+              choice={style.stamp}
+              drag={drag}
+              change={(stamp) => setStyle({ stamp })}
+              activate={() => onTool('stamp')}
+              setOpen={onStampPanel}
             />
-          </Button>
-        </Tip>
-        {children}
+            {button('comment', 'Comment', 'C', <ChatBubbleIcon aria-hidden className='size-5' />)}
+            <Tip label='Actions' keys='⌘K'>
+              <Button
+                aria-label='Actions'
+                aria-pressed={actionsOpen}
+                onClick={onActions}
+                variant={actionsOpen ? 'main' : 'secondary'}
+                size='sm'
+                className={ICON_BUTTON}
+              >
+                <ToolPath
+                  d={
+                    <>
+                      <path d='M4.5 2l2.5 2.5-2.5 2.5L2 4.5z' />
+                      <circle cx='11.5' cy='4.5' r='2.5' />
+                      <rect x='2.5' y='9' width='5' height='5' />
+                      <path d='M11.5 9v5M9 11.5h5' />
+                    </>
+                  }
+                />
+              </Button>
+            </Tip>
+            {children}
+          </>
+        )}
       </div>
     </TooltipProvider>
   );

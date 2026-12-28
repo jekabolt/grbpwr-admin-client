@@ -210,6 +210,7 @@ export function visiblePages(page: number, spread: boolean, total: number): numb
 /** Шаг листания: в развороте лист переворачивается через два, иначе через один. */
 export function stepPage(page: number, spread: boolean, total: number, dir: 1 | -1): number {
   if (total <= 0) return 1;
+  if (spread && dir === 1 && page === total - 1 && page > 0) return page;
   const by = spread ? 2 : 1;
   return Math.min(Math.max(1, Math.trunc(page) + dir * by), total);
 }

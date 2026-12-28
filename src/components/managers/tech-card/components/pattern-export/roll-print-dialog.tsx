@@ -504,6 +504,7 @@ export function RollPrintDialog({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={target != null}
       onOpenChange={(o) => {
         if (!o) onClose();
@@ -635,7 +636,7 @@ function PaperStep({
 }) {
   return (
     <div className='flex w-full max-w-3xl flex-col items-center gap-4'>
-      <div className='grid w-full grid-cols-3 gap-2 sm:gap-4'>
+      <div className='grid w-full gap-2 sm:grid-cols-3'>
         {PAPERS.map((x) => (
           <PictureChoice
             key={x.value}

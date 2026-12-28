@@ -277,6 +277,7 @@ function SideChips({
         </span>
       ))}
       <GenericPopover
+        className='tech-card-popover'
         title={String(join.op)}
         triggerProps={{ disabled: frozen, 'aria-label': `edge ${side.edge}` }}
         openElement={
@@ -337,6 +338,7 @@ function RolePick({
   const label = view ? word(view.role) : '—';
   return (
     <GenericPopover
+      className='tech-card-popover'
       open={open}
       onOpenChange={setOpen}
       title={name}

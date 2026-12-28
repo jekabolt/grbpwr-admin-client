@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { useId, useMemo, useState, type ChangeEvent, type PointerEvent } from 'react';
 import { CheckboxCommon, Button, Input, Select, Text } from 'ui';
 import { inside, SHEET_INK } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
@@ -57,7 +58,7 @@ function pointAt(path: readonly ShirtPoint[], offset: number) {
   return path.at(-1)!;
 }
 
-function notch(piece: Piece, from: Vertex, to: Vertex, fraction: number, id: string = crypto.randomUUID()): PatternMark {
+function notch(piece: Piece, from: Vertex, to: Vertex, fraction: number, id: string = uuidv4()): PatternMark {
   return { id, mode: 'notch', pieceId: piece.pieceId, edges: [from.vertexId, to.vertexId],
     edgeFraction: fraction, points: [toPieceFraction(piece, mix(from.pointMm, to.pointMm, fraction))] };
 }
@@ -176,7 +177,7 @@ export function useNotchMarkTool(fixture: ShirtFixture, marks: readonly PatternM
     const label = kinds.find((entry) => entry.value === kind)!.label;
     const width = Number(size);
     const mark: PatternMark = {
-      id: crypto.randomUUID(), mode: 'drill', placementKind: kind, pieceId: piece.pieceId,
+      id: uuidv4(), mode: 'drill', placementKind: kind, pieceId: piece.pieceId,
       points: [toPieceFraction(piece, point)],
       text: kind === 'landmark' ? name.trim() || 'Landmark' : undefined,
       placementSizeMm: kind === 'button' || kind === 'buttonhole' ? width : undefined,
@@ -221,7 +222,7 @@ export function useNotchMarkTool(fixture: ShirtFixture, marks: readonly PatternM
     if (target) { select(target); return true; }
     const found = locate(event);
     if (!found) {
-      setError(mode === 'notch' ? 'Point at the pattern edge.' : 'Click inside a pattern piece.');
+      setError(mode === 'notch' ? 'Pick a pattern edge.' : 'Pick a spot inside a piece.');
       return true;
     }
     const matrix = found.target.getScreenCTM();
@@ -333,17 +334,17 @@ export function useNotchMarkTool(fixture: ShirtFixture, marks: readonly PatternM
   }
 
   const fixedStatus = selected?.notchDistance && (length <= 0
-    ? 'The reference edge is unavailable on the current cut. Remove this notch and place it on an existing edge.'
+    ? 'Edge missing. Replace this notch on an existing edge.'
     : !markPoint
-      ? 'The cut edge is now too short for the saved distance. Enter a smaller distance.'
+      ? 'Edge too short. Reduce the notch distance.'
       : 'Fixed at ' + selected.notchDistance.mm + ' mm from ' + (selected.notchDistance.from === 'start' ? 'A' : 'B') + '.');
   const controls = mode && <div
     aria-label={mode === 'notch' ? 'Notch placement' : 'Mark placement'}
     className='pointer-events-auto flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 border border-borderColor bg-bgColor px-2 py-1 text-micro'>
     <Text component='span' size='micro' role='status'>
       {error || fixedStatus || (mode === 'notch'
-        ? selected ? 'Notch on cut edge' : hover?.text ?? 'Point at a pattern edge.'
-        : hover?.text ?? 'Click inside a pattern piece.')}
+        ? selected ? 'Notch on cut edge' : hover?.text ?? 'Pick a pattern edge.'
+        : hover?.text ?? 'Pick a spot inside a piece.')}
     </Text>
     {mode === 'notch' && distanceMark && length > 0 && value !== '' && !valid && (
       <span id={distanceWarningId} role='alert' className='basis-full text-error'>
@@ -358,7 +359,6 @@ export function useNotchMarkTool(fixture: ShirtFixture, marks: readonly PatternM
         }}>
         <label className='flex items-center gap-1'>From
           <Select native
-            className='focus-visible:[outline:2px_solid_var(--color-highlightColor)]!'
             value={anchor}
             onChange={(event) => changeDistance({ from: event.currentTarget.value === 'end' ? 'end' : 'start', value: undefined })}
           >

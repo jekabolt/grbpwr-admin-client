@@ -4,6 +4,7 @@ import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
 import { Link } from 'react-router-dom';
 import { Chip, GenericPopover, Row } from 'ui';
+import commands from '../commands.module.css';
 
 const DAY = 86_400_000;
 const ageDays = (ts?: string) => (ts ? (Date.now() - new Date(ts).getTime()) / DAY : 0);
@@ -114,7 +115,7 @@ export function AttentionBadge() {
   return (
     <GenericPopover
       title='needs attention'
-      className='w-67.5'
+      className={`${commands.compact} w-67.5`}
       triggerProps={{
         'aria-label': `${total} things need attention`,
         className: 'flex items-stretch',

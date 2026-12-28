@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { adminService } from 'api/api';
 import { common_TechCardListItem } from 'api/proto-http/admin';
+import { collectCardRecords } from 'components/managers/tech-cards/components/card-records';
 import { techCardKeys } from 'components/managers/tech-cards/components/useTechCardQuery';
 import { cn } from 'lib/utility';
 import { type ChangeEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import {
   Button,
+  CalloutBox,
   Chip,
   ChipRow,
   ConfirmationModal,
@@ -16,7 +18,6 @@ import {
   Text,
   Tile,
   Tiles,
-  Toolbar,
 } from 'ui';
 import { decimalToInput } from 'utils/decimal';
 
@@ -46,22 +47,28 @@ export function useAuxTechCards() {
     // reached it — a card that had just registered its first colour kept showing the red "no output
     // material" pill until the cache expired on its own.
     queryKey: [...techCardKeys.lists(), 'auxCards'],
-    queryFn: () =>
-      adminService.ListTechCards({
-        purpose: 'auxiliary',
-        // aux-карты берутся все, коллекцией не сужаются
-        collection: undefined,
-        limit: 200,
-        offset: 0,
-        orderFactor: 'ORDER_FACTOR_DESC',
-        stage: 'TECH_CARD_STAGE_UNKNOWN',
-        gender: 'GENDER_ENUM_UNKNOWN',
-        brand: '',
-        name: '',
-        productId: 0,
-        skuSeason: undefined,
-        categoryIds: undefined,
-      }),
+    queryFn: async ({ signal }) => {
+      const techCards = await collectCardRecords(async (offset) => {
+        signal.throwIfAborted();
+        const { techCards: rows, total } = await adminService.ListTechCards({
+          purpose: 'auxiliary',
+          // aux-карты берутся все, коллекцией не сужаются
+          collection: undefined,
+          limit: 200,
+          offset,
+          orderFactor: 'ORDER_FACTOR_DESC',
+          stage: 'TECH_CARD_STAGE_UNKNOWN',
+          gender: 'GENDER_ENUM_UNKNOWN',
+          brand: '',
+          name: '',
+          productId: 0,
+          skuSeason: undefined,
+          categoryIds: undefined,
+        });
+        return { rows, total };
+      });
+      return { techCards, total: techCards.length };
+    },
     staleTime: 5 * 60 * 1000,
   });
 }
@@ -174,6 +181,66 @@ export type StockPickerOption = {
   disabled?: boolean;
 };
 
+// Keep long category lists on their own horizontal rail. The modal body owns vertical scroll.
+function PickerFilters({
+  name,
+  query,
+  onQuery,
+  options,
+  active,
+  onSelect,
+}: {
+  name: string;
+  query: string;
+  onQuery: (query: string) => void;
+  options: readonly { value: string; label: string }[];
+  active: string;
+  onSelect: (value: string) => void;
+}) {
+  const hint = name === 'stock-search' ? 'search' : 'search style № / name';
+  return (
+    <div className='flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center'>
+      <Input
+        name={name}
+        value={query}
+        inputMode='search'
+        placeholder={hint}
+        aria-label={hint}
+        className='w-full min-w-0 sm:w-48 sm:shrink-0'
+        onChange={(event: ChangeEvent<HTMLInputElement>) => onQuery(event.target.value)}
+      />
+      <ChipRow scroll className='sm:flex-1'>
+        {[{ value: 'all', label: 'all' }, ...options].map(({ value, label }) => (
+          <Chip
+            key={value}
+            nonForm
+            selected={active === value}
+            pressed={active === value}
+            onClick={() => onSelect(value)}
+          >
+            {label}
+          </Chip>
+        ))}
+      </ChipRow>
+    </div>
+  );
+}
+
+function CatalogError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <CalloutBox tone='error'>
+      <div className='flex flex-wrap items-center justify-between gap-2'>
+        <Text size='micro' component='span'>
+          could not load all items
+        </Text>
+        <Button type='button' variant='secondary' size='sm' onClick={onRetry}>
+          retry
+        </Button>
+      </div>
+    </CalloutBox>
+  );
+}
+
 /** Shared searchable tile picker for label and packaging stock. */
 export function StockPickerModal({
   open,
@@ -183,6 +250,8 @@ export function StockPickerModal({
   tabs,
   selectedKeys = [],
   multiple = false,
+  loading,
+  onRetry,
   onConfirm,
 }: {
   open: boolean;
@@ -192,6 +261,8 @@ export function StockPickerModal({
   tabs: readonly { value: string; label: string }[];
   selectedKeys?: readonly string[];
   multiple?: boolean;
+  loading?: boolean;
+  onRetry?: () => void;
   onConfirm: (keys: string[]) => void;
 }) {
   const [query, setQuery] = useState('');
@@ -258,33 +329,21 @@ export function StockPickerModal({
       }
     >
       <div className='flex flex-col gap-stack'>
-        <div className='flex flex-col gap-2 sm:flex-row sm:items-center'>
-          <Input
-            name='stock-search'
-            value={query}
-            inputMode='search'
-            placeholder='search'
-            aria-label='search'
-            className='h-7 min-w-0 flex-1'
-            onChange={(event: ChangeEvent<HTMLInputElement>) => setQuery(event.target.value)}
-          />
-          <ChipRow>
-            {[{ value: 'all', label: 'all' }, ...tabs].map((item) => (
-              <Chip
-                key={item.value}
-                nonForm
-                selected={tab === item.value}
-                pressed={tab === item.value}
-                className='h-7'
-                onClick={() => setTab(item.value)}
-              >
-                {item.label}
-              </Chip>
-            ))}
-          </ChipRow>
-        </div>
-        {filtered.length ? (
-          <Tiles min={140} className='max-h-[52vh] overflow-y-auto'>
+        <PickerFilters
+          name='stock-search'
+          query={query}
+          onQuery={setQuery}
+          options={tabs}
+          active={tab}
+          onSelect={setTab}
+        />
+        {onRetry && <CatalogError onRetry={onRetry} />}
+        {loading && !options.length ? (
+          <Text size='micro' variant='label'>
+            loading…
+          </Text>
+        ) : filtered.length ? (
+          <Tiles min={128}>
             {filtered.map((option) => (
               <Tile
                 key={option.key}
@@ -301,9 +360,9 @@ export function StockPickerModal({
               </Tile>
             ))}
           </Tiles>
-        ) : (
+        ) : !onRetry ? (
           <Placeholder className='h-16' label='no items' />
-        )}
+        ) : null}
       </div>
     </ConfirmationModal>
   );
@@ -375,7 +434,7 @@ export function AuxCardPickerModal({
   /** @deprecated Not rendered: the picker has no prose line. Kept so callers still compile. */
   hint?: ReactNode;
 }) {
-  const { data, isLoading } = useAuxTechCards();
+  const { data, isLoading, isError, refetch } = useAuxTechCards();
   const cards = useMemo(() => data?.techCards ?? [], [data]);
   const [q, setQ] = useState('');
   const [subtype, setSubtype] = useState<string>(initialSubtype ?? 'all');
@@ -434,46 +493,25 @@ export function AuxCardPickerModal({
       closeOnConfirm={false}
     >
       <div className='flex flex-col gap-2'>
-        <Toolbar>
-          <Input
-            name='aux-card-search'
-            inputMode='search'
-            placeholder='search style № / name'
-            aria-label='search style № / name'
-            value={q}
-            autoComplete='off'
-            onChange={(e: ChangeEvent<HTMLInputElement>) => setQ(e.target.value)}
-            className='min-w-40 flex-1'
-          />
-          <ChipRow>
-            <Chip
-              selected={subtype === 'all'}
-              pressed={subtype === 'all'}
-              onClick={() => setSubtype('all')}
-            >
-              all
-            </Chip>
-            {subtypes.map((s) => (
-              <Chip
-                key={s}
-                selected={subtype === s}
-                pressed={subtype === s}
-                onClick={() => setSubtype(s)}
-              >
-                {auxSubtypeLabel(s)}
-              </Chip>
-            ))}
-          </ChipRow>
-        </Toolbar>
+        <PickerFilters
+          name='aux-card-search'
+          query={q}
+          onQuery={setQ}
+          options={subtypes.map((value) => ({ value, label: auxSubtypeLabel(value) }))}
+          active={subtype}
+          onSelect={setSubtype}
+        />
 
-        {isLoading ? (
+        {isError ? (
+          <CatalogError onRetry={() => void refetch()} />
+        ) : isLoading ? (
           <Text size='micro' variant='label'>
             loading…
           </Text>
         ) : filtered.length === 0 ? (
           <Placeholder className='h-16' label='no items yet' />
         ) : (
-          <Tiles min={140} className='max-h-[52vh] overflow-y-auto'>
+          <Tiles min={128}>
             {filtered.map((c) => {
               const id = Number(c.id) || 0;
               return (
@@ -524,7 +562,7 @@ export function AuxCardMultiPickerModal({
   /** @deprecated Not rendered: the picker has no prose line. Kept so callers still compile. */
   hint?: ReactNode;
 }) {
-  const { data, isLoading } = useAuxTechCards();
+  const { data, isLoading, isError, refetch } = useAuxTechCards();
   const cards = useMemo(() => data?.techCards ?? [], [data]);
   const [q, setQ] = useState('');
   const [subtype, setSubtype] = useState<string>('all');
@@ -584,46 +622,25 @@ export function AuxCardMultiPickerModal({
       width='lg'
     >
       <div className='flex flex-col gap-2'>
-        <Toolbar>
-          <Input
-            name='aux-card-multi-search'
-            inputMode='search'
-            placeholder='search style № / name'
-            aria-label='search style № / name'
-            value={q}
-            autoComplete='off'
-            onChange={(e: ChangeEvent<HTMLInputElement>) => setQ(e.target.value)}
-            className='min-w-40 flex-1'
-          />
-          <ChipRow>
-            <Chip
-              selected={subtype === 'all'}
-              pressed={subtype === 'all'}
-              onClick={() => setSubtype('all')}
-            >
-              all
-            </Chip>
-            {subtypes.map((s) => (
-              <Chip
-                key={s}
-                selected={subtype === s}
-                pressed={subtype === s}
-                onClick={() => setSubtype(s)}
-              >
-                {auxSubtypeLabel(s)}
-              </Chip>
-            ))}
-          </ChipRow>
-        </Toolbar>
+        <PickerFilters
+          name='aux-card-multi-search'
+          query={q}
+          onQuery={setQ}
+          options={subtypes.map((value) => ({ value, label: auxSubtypeLabel(value) }))}
+          active={subtype}
+          onSelect={setSubtype}
+        />
 
-        {isLoading ? (
+        {isError ? (
+          <CatalogError onRetry={() => void refetch()} />
+        ) : isLoading ? (
           <Text size='micro' variant='label'>
             loading…
           </Text>
         ) : filtered.length === 0 ? (
           <Placeholder className='h-16' label='no items yet' />
         ) : (
-          <Tiles min={140} className='max-h-[52vh] overflow-y-auto'>
+          <Tiles min={128}>
             {filtered.map((c) => {
               const id = Number(c.id) || 0;
               const isAdded = added.has(id);

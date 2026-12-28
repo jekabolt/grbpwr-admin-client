@@ -3,7 +3,7 @@ import { Extension } from '@tiptap/react';
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { cn } from 'lib/utility';
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import { Avatar, PopoverContent } from 'ui';
 
 /**
@@ -38,6 +38,7 @@ export interface MentionUi {
   query: string;
   left: number;
   top: number;
+  height?: number;
   pick: (i: number) => void;
   dismiss: () => void;
 }
@@ -203,7 +204,7 @@ export function createMention(src: MentionSource) {
               }
               const index = Math.min(st.index, items.length - 1);
               const at = view.coordsAtPos(st.from);
-              const sig = `${st.from}|${st.query}|${index}|${items.map((p) => p.handle).join(',')}|${at.left}|${at.top}`;
+              const sig = `${st.from}|${st.query}|${index}|${items.map((p) => p.handle).join(',')}|${at.left}|${at.top}|${at.bottom}`;
               if (sig === lastUi) return;
               lastUi = sig;
               src.onUi({
@@ -212,6 +213,7 @@ export function createMention(src: MentionSource) {
                 query: st.query,
                 left: at.left,
                 top: at.top,
+                height: at.bottom - at.top,
                 pick: (i) => pick(view, items[i]),
                 dismiss: () => view.dispatch(view.state.tr.setMeta(mentionKey, { dismiss: true })),
               });
@@ -244,12 +246,25 @@ function Bold({ text, query }: { text: string; query: string }) {
 }
 
 /** Список над кареткой: строка — аватар, имя (набранное жирным), роль справа. */
-export function MentionPopup({ ui }: { ui: MentionUi | null }) {
+export function MentionPopup({
+  ui,
+  caret,
+}: {
+  ui: MentionUi | null;
+  caret?: RefObject<HTMLElement | null>;
+}) {
+  const { left, top, height } = ui ?? {};
   const anchor = useMemo(
     () => ({
-      getBoundingClientRect: () => DOMRect.fromRect({ x: ui?.left ?? 0, y: ui?.top ?? 0 }),
+      // The canvas can pan after input or on rotation without another keystroke.
+      // Include line height so a popup flipped below never covers the typed line.
+      getBoundingClientRect: () => {
+        const cursor = caret?.current;
+        if (cursor && !cursor.hidden) return cursor.getBoundingClientRect();
+        return DOMRect.fromRect({ x: left, y: top, height });
+      },
     }),
-    [ui?.left, ui?.top],
+    [caret, left, top, height],
   );
   const selected = useRef<HTMLLIElement>(null);
   useLayoutEffect(() => {
@@ -261,6 +276,7 @@ export function MentionPopup({ ui }: { ui: MentionUi | null }) {
       <Popover.Anchor virtualRef={{ current: anchor }} />
       <PopoverContent
         noTail
+        updatePositionStrategy={caret ? 'always' : 'optimized'}
         {...({
           side: 'top',
           sideOffset: 4,

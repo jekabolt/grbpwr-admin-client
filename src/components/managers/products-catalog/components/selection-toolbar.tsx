@@ -16,7 +16,7 @@ export function SelectionToolbar({
   onSelectAll,
 }: Props) {
   return (
-    <div className='flex flex-wrap items-center justify-between gap-3 border-b border-textColor pb-3'>
+    <div className='flex flex-wrap items-center justify-between gap-3 border-b border-textColor pb-3 max-md:pb-2'>
       <div className='flex flex-wrap items-center gap-4'>
         <label className='flex cursor-pointer items-center'>
           <CheckboxCommon
@@ -38,7 +38,7 @@ export function SelectionToolbar({
           {selectedCount} selected
         </Text>
       </div>
-      <Button variant='secondary' size='lg' className='uppercase' onClick={onExit}>
+      <Button variant='secondary' size='sm' className='uppercase' onClick={onExit}>
         done
       </Button>
     </div>

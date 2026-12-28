@@ -67,7 +67,7 @@ import { countThreedResults } from './threed/media';
    scrolls inside the block (`overflow-x-auto` on the wrapper), the page never does. Focus is the
    system's 2px ink outline, drawn inside the cell so it is not clipped by the scrolling wrapper. */
 const CELL =
-  'flex min-w-28 flex-[1_0_7rem] flex-col gap-0.5 px-stack py-1.5 text-left [@media(pointer:coarse)]:min-h-8 [@media(pointer:coarse)]:basis-auto [@media(pointer:coarse)]:flex-row [@media(pointer:coarse)]:items-center [@media(pointer:coarse)]:gap-1 [@media(pointer:coarse)]:px-2 [@media(pointer:coarse)]:py-1';
+  'flex max-md:min-w-0 max-md:flex-wrap max-md:content-center max-md:gap-x-0.5! max-md:px-1! min-w-28 flex-[1_0_7rem] flex-col gap-0.5 px-stack py-1.5 text-left [@media(pointer:coarse)]:min-h-8 [@media(pointer:coarse)]:basis-auto [@media(pointer:coarse)]:flex-row [@media(pointer:coarse)]:items-center [@media(pointer:coarse)]:gap-1 [@media(pointer:coarse)]:px-2 [@media(pointer:coarse)]:py-1';
 
 /**
  * `3 of 5 steps` — the header counter, PLAIN TEXT (owner, item 38: «в THE CHAIN у нас есть 5 OF 5
@@ -114,7 +114,7 @@ function StepCell({
         tracking='label'
         component='span'
         className={cn(
-          'truncate font-bold [@media(pointer:coarse)]:shrink-0',
+          'truncate font-bold max-md:text-micro [@media(pointer:coarse)]:shrink-0',
           active ? 'text-bgColor' : later ? 'text-labelColor' : 'text-textColor',
         )}
       >
@@ -385,8 +385,11 @@ export function ChainRail({
             not a link of the chain — a row of equal cells would claim it is a step — so it stands
             apart, without a number, and does not count in «N of 5 steps». */}
         <div>
-          <div ref={strip} className='relative overflow-x-auto'>
-            <div className='flex min-w-max items-stretch border border-borderColor'>
+          <div
+            ref={strip}
+            className='relative overflow-x-auto max-md:border max-md:border-borderColor max-md:snap-x max-md:snap-mandatory'
+          >
+            <div className='flex min-w-max items-stretch md:border md:border-borderColor max-md:grid max-md:min-w-0 max-md:[&>*>span:last-child>span]:px-1 max-md:grid-flow-col max-md:auto-cols-[50%] max-md:[&>*]:snap-start min-[26rem]:max-sm:auto-cols-[33.333333%] sm:max-md:auto-cols-[25%]'>
               {steps.map((s, i) => cell(s, i > 0 ? 'border-l border-hairline' : undefined))}
             </div>
           </div>

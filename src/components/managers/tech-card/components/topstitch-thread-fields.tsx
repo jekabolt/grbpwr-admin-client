@@ -190,6 +190,7 @@ export function TopstitchThreadModal({
   const line = index >= 0 ? lines[index] : undefined;
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={!!openKey && !!line}
       onOpenChange={(open) => {
         if (!open) onClose();

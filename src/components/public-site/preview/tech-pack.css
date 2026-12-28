@@ -17,7 +17,7 @@
   width: 48%;
   aspect-ratio: 612 / 792;
   background: var(--lk-white);
-  outline: 1px solid var(--lk-edge);
+  border: 1px solid var(--lk-edge);
   box-shadow: 2px 3px 0 rgb(33 24 102 / 14%);
   transform: rotate(-3deg);
 }
@@ -37,5 +37,6 @@
   box-shadow: 4px 6px 0 rgb(33 24 102 / 16%);
 }
 .lk-site .lp-pack-sheets button:focus-visible {
-  outline: 2px solid var(--lk-highlight);
+  border-color: var(--lk-highlight);
+  box-shadow: 2px 3px 0 var(--lk-highlight);
 }

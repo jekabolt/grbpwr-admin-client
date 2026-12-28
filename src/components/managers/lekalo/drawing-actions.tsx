@@ -1,3 +1,4 @@
+import { useCadKeyboardHints } from './use-cad-keyboard-hints';
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { Button } from 'ui';
 
@@ -44,7 +45,7 @@ export function useCanvasAnchor(surfaceRef: RefObject<HTMLDivElement | null>, an
 }
 
 export function DrawingActions({
-  surfaceRef, ready, closed, remaining, blocked, hint, error, onFinish, onCancel,
+  surfaceRef, ready, closed, remaining, blocked, hint, error, onFinish, onCancel, onUndo, onDimension,
 }: {
   surfaceRef: RefObject<HTMLDivElement | null>;
   ready: boolean;
@@ -54,21 +55,32 @@ export function DrawingActions({
   hint?: string;
   error: string;
   onFinish: () => void;
+  onUndo: () => void;
+  onDimension?: () => void;
   onCancel: () => void;
 }) {
+  const keyboardHints = useCadKeyboardHints();
   const boxRef = useCanvasAnchor(surfaceRef, '[data-drawing-finish-anchor]');
   return <div ref={boxRef} data-drawing-actions='' style={{ visibility: 'hidden' }}
     className='absolute top-0 left-0 z-30 flex max-w-[calc(100%-1rem)] flex-col gap-1 border border-borderColor bg-bgColor p-1.5'>
     {error && <span className='max-w-56 text-micro text-error' role='alert'>{error}</span>}
-    <div className='flex items-center gap-2'>
+    <div className='flex flex-wrap items-center gap-1'>
+      {!keyboardHints && <>
+        <Button type='button' variant='secondary' size='xs' aria-label='Undo point' onClick={onUndo}>
+          Undo
+        </Button>
+        {onDimension && <Button type='button' size='xs' variant='secondary' onClick={onDimension}>
+          Length
+        </Button>}
+      </>}
       {blocked ? <span className='max-w-40 px-1 text-micro text-error' role='status'>
           Add a point to avoid crossing the outline.
         </span> : ready
-        ? <Button type='button' variant='main' size='xs' title='Enter' onClick={onFinish}>
+        ? <Button type='button' variant='main' size='xs' title={keyboardHints ? 'Enter' : undefined} onClick={onFinish}>
             {closed ? 'Close shape' : 'Finish line'}
           </Button>
         : <span className='px-1 text-micro' role='status'>
-            {hint ?? <>Add {remaining} more {remaining === 1 ? 'point' : 'points'}</>}
+            {hint ?? <>Add {remaining} {remaining === 1 ? 'point' : 'points'}</>}
           </span>}
       <Button type='button' variant='underline' size='xs' onClick={onCancel}>Cancel</Button>
     </div>

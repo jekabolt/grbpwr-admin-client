@@ -1,3 +1,5 @@
+import { RowOrder } from './row-order';
+import { v4 as uuidv4 } from 'uuid';
 import { useEffect, useRef, useState } from 'react';
 import { CheckboxCommon, Textarea, Button, DataTable, Text } from 'ui';
 import type { ShirtCallout } from './callouts';
@@ -94,7 +96,7 @@ export function ShirtCalloutTable({
           disabled={Boolean(placement)}
           className='min-h-7'
           data-add-callout=''
-          onClick={() => openEditor({ id: crypto.randomUUID(), text: '' })}
+          onClick={() => openEditor({ id: uuidv4(), text: '' })}
         >
           Add callout
         </Button>
@@ -117,7 +119,7 @@ export function ShirtCalloutTable({
       )}
       {!rows.length && !editing && (
         <Text component='p' variant='label' className='py-3'>
-          Add a construction note, then pin it to the pattern or fitted garment.
+          Pin a note to the pattern or garment.
         </Text>
       )}
       {!editing && rows.length > 0 && (
@@ -149,27 +151,14 @@ export function ShirtCalloutTable({
               >
                 <th scope='row' data-align='left' className='normal-case!'>
                   <div className='flex items-start gap-1'>
-                    <Button variant='surface'
-                      draggable={rows.length > 1}
-                      aria-label={`Reorder callout ${index + 1} with Up or Down`}
-                      title='Drag to reorder or press Up / Down'
-                      className='min-h-7 min-w-6 shrink-0 cursor-grab text-labelColor'
-                      onKeyDown={(event) => {
-                        if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
-                        event.stopPropagation();
-                        event.preventDefault();
-                        move(entry.id, index + (event.key === 'ArrowUp' ? -1 : 1));
-                      }}
-                      onDragStart={(event) => {
-                        dragId.current = entry.id;
-                        event.dataTransfer.setData('text/plain', String(index + 1));
-                      }}
-                      onDragEnd={() => {
-                        dragId.current = undefined;
-                      }}
-                    >
-                      ⠿
-                    </Button>
+                    <RowOrder
+                      id={entry.id}
+                      label={`callout ${index + 1}`}
+                      index={index}
+                      count={rows.length}
+                      dragged={dragId}
+                      move={move}
+                    />
                     <Button variant='surface'
                       data-callout-row={entry.id}
                       aria-pressed={entry.id === active}
@@ -369,14 +358,14 @@ function CalloutEditor({
         Exclude from Tech Pack
       </label>
       {!canPick3D && (
-        <Text component='p' variant='label'>Fit the garment to place this callout in 3D.</Text>
+        <Text component='p' variant='label'>Run a fitting to pin in 3D.</Text>
       )}
       <div className='flex flex-wrap items-center gap-1'>
         <Button type='submit' size='xs' variant='main'>
-          Save callout
+          Save<span className='sr-only'> callout</span>
         </Button>
         <Button type='submit' size='xs' variant='secondary' value='2d'>
-          Save &amp; pin in 2D
+          Save &amp; pin 2D
         </Button>
         <Button
           type='submit'
@@ -386,7 +375,7 @@ function CalloutEditor({
           disabled={!canPick3D}
           title={canPick3D ? undefined : 'Fit the garment to place this callout in 3D'}
         >
-          Save &amp; pin in 3D
+          Save &amp; pin 3D
         </Button>
         <Button type='button' size='xs' variant='underline' onClick={onCancel}>
           Cancel

@@ -749,7 +749,11 @@ const app = (
               </Routes>
             </HostRoutes>
           </BrowserRouter>
-          {HOST_KIND !== 'team' && <ReactQueryDevtools initialIsOpen={false} />}
+          {import.meta.env.DEV && HOST_KIND !== 'team' && (
+            <div className='contents print:hidden'>
+              <ReactQueryDevtools initialIsOpen={false} />
+            </div>
+          )}
         </QueryClientProvider>
       </ContextProvider>
     </ErrorBoundary>

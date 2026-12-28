@@ -39,7 +39,7 @@ const rows = [
   { title: 'Shoulder to hem', key: 'shoulderToHemMm', unit: 'mm' },
   { title: 'Hem edge', key: 'hemMm', unit: 'mm' },
 ] as const;
-const field = 'max-w-full focus-visible:[outline:2px_solid_var(--color-highlightColor)]!';
+const field = 'max-w-full';
 const number = (value: number | undefined, unit: string) =>
   value === undefined ? '—' : value.toLocaleString('en', { maximumFractionDigits: 2 }) + (unit === '°' || !unit ? unit : ' ' + unit);
 const pathPoints = (points: readonly ShirtPoint[]) => points.map(({ x, y }) => x + ',' + -y).join(' ');
@@ -196,7 +196,7 @@ export function useShoulderBalanceTool<Plan>(
         </div>}
       </div>
       <div className='grid min-h-0 gap-2 overflow-y-auto overscroll-contain p-2 md:px-3'>
-        <div className={'grid grid-cols-2 items-end gap-2 @min-[40rem]:grid-cols-4' +
+        <div className={'grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] items-end gap-2 @min-[40rem]:grid-cols-4' +
           (compactView !== 'adjust' ? ' @max-[29rem]:hidden' : '')}>
           <label className='grid min-w-0 gap-1'>Shoulder
             <Select native ref={control} className={field} value={draft.seamId} onChange={(event) => {
@@ -211,9 +211,9 @@ export function useShoulderBalanceTool<Plan>(
           <label className='grid min-w-0 gap-1'>Pieces
             <Select native className={field} value={draft.onto} onChange={(event) =>
               change({ onto: event.currentTarget.value as BalanceTarget })}>
-              <option value='both'>Front and back</option>
+              <option value='both'>Front + back</option>
               <option value='front'>Front</option>
-              <option value='back'>Back and facing</option>
+              <option value='back'>Back + facing</option>
             </Select>
           </label>
           <label className='grid min-w-0 gap-1'>Keep fixed
@@ -223,7 +223,7 @@ export function useShoulderBalanceTool<Plan>(
               <option value='armhole'>Armhole point</option>
             </Select>
           </label>
-          <label className='grid min-w-0 gap-1'>{rebuildsCut ? 'Lower base point (mm)' : 'Lower cut point (mm)'}
+          <label className='grid min-w-0 gap-1'>{rebuildsCut ? 'Lower base (mm)' : 'Lower cut (mm)'}
             <Input className={field} type='number' step='any' value={draft.lower}
               aria-describedby={rebuildsCut ? 'shoulder-balance-allowance-note' : undefined}
               onChange={(event: ChangeEvent<HTMLInputElement>) => change({ lower: event.currentTarget.value })} />
@@ -231,7 +231,7 @@ export function useShoulderBalanceTool<Plan>(
         </div>
         {rebuildsCut && <p id='shoulder-balance-allowance-note' className={'text-labelColor' +
           (compactView !== 'adjust' ? ' @max-[29rem]:hidden' : '')}>
-          The base shoulder points control the move. Generated cut edges update with the allowance.
+          Move the base shoulder points. Generated cut edges follow the allowance.
         </p>}
         {warning && <p role='alert' className='text-error'>{warning}</p>}
         {current && <div className={compactView !== 'measurements' ? '@max-[29rem]:hidden' : undefined}>
@@ -264,7 +264,7 @@ export function useShoulderBalanceTool<Plan>(
         </span>}
         <Button type='button' size='xs' variant='secondary' className='min-h-8' onClick={close}>Cancel</Button>
         <Button type='submit' size='xs' variant='main' className='min-h-8' disabled={!proposal?.value}>
-          Apply shoulder move
+          Apply
         </Button>
       </footer>
     </form>

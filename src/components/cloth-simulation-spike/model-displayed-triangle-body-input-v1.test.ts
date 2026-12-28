@@ -251,6 +251,33 @@ describe('body-only input from current host display observation', () => {
     expect(result.input).toBeNull();
   });
 
+  it('keeps the same body identity over local HTTP without WebCrypto', async () => {
+    const snapshot = fixture();
+    vi.stubGlobal('crypto', {});
+    try {
+      const result = await buildModelDisplayedTriangleBodyInputV1({
+        readCurrentSnapshot: () => snapshot,
+        expected: expected(snapshot),
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      const { hashes } = result.input.project()!;
+      expect(hashes.bodyPositionsFloat32LeSha256).toBe(
+        createHash('sha256')
+          .update(new Uint8Array(snapshot.displayMesh.positions.buffer))
+          .digest('hex'),
+      );
+      expect(hashes.bodyTrianglesUint32LeSha256).toBe(
+        createHash('sha256')
+          .update(new Uint8Array(snapshot.displayMesh.indices.buffer))
+          .digest('hex'),
+      );
+      result.input.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('handles unavailable host, cancellation before/after hashing and unavailable digest without publishing input', async () => {
     const snapshot = fixture();
     const controller = new AbortController();

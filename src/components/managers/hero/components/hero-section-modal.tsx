@@ -8,11 +8,7 @@ interface HeroSectionModalProps {
   children: ReactNode;
 }
 
-/**
- * Generic titled dialog for hero editor side-surfaces (add-block palette,
- * nav-featured). Styled like the block editor modal; close via [x] / Esc /
- * overlay — no footer, since the content writes straight to the form.
- */
+// Settings for tags and featured navigation write straight to the form.
 export function HeroSectionModal({ open, onOpenChange, title, children }: HeroSectionModalProps) {
   return (
     <ConfirmationModal

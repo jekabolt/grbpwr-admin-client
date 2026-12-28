@@ -1,12 +1,13 @@
 import { useId, useState } from 'react';
 import { FinishOptionGrid } from './finish-option-grid';
 import {
+  finishColourClass,
   FinishNumberSetting,
   FinishSettingsDialog,
   type FinishFieldValidation,
 } from './finish-number-setting';
 import { FinishMaterialField } from './catalog-picker';
-import { Button, ChevronDownIcon, Input, Select, Text } from 'ui';
+import { Button, Input, Select, Text } from 'ui';
 import {
   hardwareCatalog,
   hardwareFootprint,
@@ -239,47 +240,7 @@ export function HardwareFields({
             onInvalid={(invalid) => onInvalid?.('hardware size', invalid)}
           />
         )}
-      </div>
-      <details className='group border-t border-hairline'>
-        <summary
-          className='flex min-h-8 cursor-pointer list-none items-center justify-between gap-2
-          text-control hover:bg-pageBg
-          [&::-webkit-details-marker]:hidden'
-        >
-          Appearance and rotation
-          <ChevronDownIcon
-            width={14}
-            height={14}
-            className='mr-1 group-open:rotate-180'
-            aria-hidden
-          />
-        </summary>
-        <div className='grid grid-cols-2 gap-2 pt-2'>
-          <label className='grid gap-1 text-micro'>
-            Finish
-            <Select
-              name='hardware-material'
-              value={value.material}
-              items={Object.keys(hardwareMaterials).map((material) => ({
-                value: material,
-                label: material,
-              }))}
-              onValueChange={(material) => {
-                const key = material as Hardware['material'];
-                onChange({ ...value, material: key, color: hardwareMaterials[key] });
-              }}
-            />
-          </label>
-          <label className='grid gap-1 text-micro'>
-            Colour
-            <Input
-              type='color'
-              value={value.color}
-              onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
-                onChange({ ...value, color: event.target.value })
-              }
-            />
-          </label>
+        <div className={customSize ? 'col-span-2' : undefined}>
           <FinishNumberSetting
             label='Rotation (°)'
             value={value.angle}
@@ -290,7 +251,35 @@ export function HardwareFields({
             onInvalid={(invalid) => onInvalid?.('hardware angle', invalid)}
           />
         </div>
-      </details>
+      </div>
+      <div className='grid grid-cols-2 gap-2'>
+        <label className='grid min-w-0 content-start gap-1 text-micro'>
+          Finish
+          <Select
+            name='hardware-material'
+            value={value.material}
+            items={Object.keys(hardwareMaterials).map((material) => ({
+              value: material,
+              label: material,
+            }))}
+            onValueChange={(material) => {
+              const key = material as Hardware['material'];
+              onChange({ ...value, material: key, color: hardwareMaterials[key] });
+            }}
+          />
+        </label>
+        <label className='grid min-w-0 content-start gap-1 text-micro'>
+          Colour
+          <Input
+            type='color'
+            className={finishColourClass}
+            value={value.color}
+            onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+              onChange({ ...value, color: event.target.value })
+            }
+          />
+        </label>
+      </div>
     </div>
   );
 }
@@ -358,8 +347,7 @@ export function LacingFields({
         ))}
       </div>
       <p className='text-micro text-labelColor'>
-        Laced gap sets the distance between the edges in the fitting and is used to estimate cord
-        length.
+        Gap controls fitted spacing and estimated cord length.
       </p>
       <FinishMaterialField
         group='tape'
@@ -379,6 +367,7 @@ export function LacingFields({
         Cord colour
         <Input
           type='color'
+          className={finishColourClass}
           value={value.color}
           onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
             onChange({ ...value, color: event.target.value })

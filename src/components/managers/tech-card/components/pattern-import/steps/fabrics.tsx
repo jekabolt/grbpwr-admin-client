@@ -135,7 +135,17 @@ export function FabricsStep({
   const refusedOf = (seed: SeedId) => (a.refused ?? []).filter((r) => r.seeds.includes(seed));
   const scopeLabel = (key: string | null | undefined) =>
     scopes.find((s) => s.scopeKey === key)?.label ?? null;
-  const short = (label: string) => label.split(' · ')[0];
+  const short = (label: string) => {
+    const name = label.split(' · ')[0];
+    switch (name.toLowerCase()) {
+      case 'main material':
+        return 'main';
+      case 'canvas / interfacing':
+        return 'interfacing';
+      default:
+        return name;
+    }
+  };
 
   const set = (next: FabricAssignment) => api.dispatch({ type: 'fabrics', assignment: next });
   const include = (seed: SeedId, on: boolean) => {
@@ -492,7 +502,7 @@ export function FabricsStep({
       sideWidth={380}
       canvas={
         <Panel
-          title='on the sheet'
+          title='preview'
           bodyClassName='p-0 flex flex-col'
           aside={
             <ChipRow>
@@ -619,7 +629,7 @@ export function FabricsStep({
             </Button>
           )}
           {scopes.length > 0 && seeds.length > 0 && (
-            <Fold label={`Edit fabric assignments · ${seeds.length} pieces`}>{matrix(seeds)}</Fold>
+            <Fold label={`assignments · ${seeds.length} pieces`}>{matrix(seeds)}</Fold>
           )}
           <details>
             <summary>DXF format</summary>

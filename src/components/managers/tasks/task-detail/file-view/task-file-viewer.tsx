@@ -4,14 +4,14 @@ import type { LibraryFile } from 'api/proto-http/admin';
 import { formatBytes } from 'components/managers/files/utils/format';
 import { usePasteFiles } from 'components/managers/media/utils/usePasteFiles';
 import { useEffect } from 'react';
-import type { SheetEditorSource } from './sheet-source';
-import { Button, Close, Text, Toolbar, ToolbarSpacer } from 'ui';
+import type { SheetContentQuery } from './sheet-source';
+import { Button, Close, Text, Toolbar } from 'ui';
 import { useTaskFileContent } from '../../hooks/useTasks';
 import { FileContentViewer } from './file-content-viewer';
 import { taskFileViewOf } from './file-view';
 import { useSheetSessions } from './sheet-session';
 import { SheetView } from './sheet-view';
-import { useSheetEditor } from './use-sheet-editor';
+import { useSheetEditor, type SheetEditor } from './use-sheet-editor';
 import { useTaskSheetSource } from './use-task-sheet-source';
 
 /** Просмотр вложения прямо в задаче, на весь экран. Оформление как у читалки PDF в файлах. */
@@ -24,8 +24,6 @@ export function TaskFileViewer({
   file: LibraryFile;
   onClose: () => void;
 }) {
-  // Как в читалке: ⌘V поверх просмотра не должен открывать загрузку в задачу под ним.
-  usePasteFiles({ claims: true, accepts: false, accept: 'any' }, () => {});
   const view = taskFileViewOf(file.fileName, file.contentType);
   return view === 'sheet' || view === 'delimited' ? (
     <TaskSheetViewer taskId={taskId} file={file} onClose={onClose} />
@@ -45,22 +43,21 @@ function TaskSheetViewer({
   onClose: () => void;
 }) {
   const source = useTaskSheetSource(taskId, file);
-  return <SheetViewer file={file} where='full' source={source} onClose={onClose} />;
+  const editor = useSheetEditor(file, source, onClose);
+  return <SheetViewer file={file} where='full' editor={editor} />;
 }
 
 export function SheetViewer({
   file,
-  source,
+  editor,
   where,
-  onClose,
 }: {
   file: LibraryFile;
-  source: SheetEditorSource;
+  editor: SheetEditor;
   where: 'full' | 'library-full';
-  onClose: () => void;
 }) {
-  const editor = useSheetEditor(file, source, onClose);
-  const key = source.sessionKey;
+  usePasteFiles({ claims: true, accepts: false, accept: 'any' }, () => {});
+  const key = editor.key;
   const library = where === 'library-full';
   const { canEdit, session, startEdit } = editor;
   useEffect(() => {
@@ -75,7 +72,17 @@ export function SheetViewer({
         // Radix слушает клавишу на документе раньше поля ввода. Esc в ячейке возвращает ячейку,
         // а просмотр закрывается только дверью с вопросом про несохранённое.
         event.preventDefault();
-        if (!useSheetSessions.getState().sessions[key]?.active) editor.requestClose();
+        const current = useSheetSessions.getState().sessions[key];
+        if (current?.saving) return;
+        // A cell in an embed or a blurred field must not trap Escape on the toolbar.
+        if (
+          current?.active &&
+          current.host === editor.host &&
+          event.target instanceof HTMLInputElement
+        )
+          return;
+        if (current?.closing) editor.keepEditing();
+        else editor.requestClose();
       }}
     >
       <SheetView file={file} editor={editor} where={where} />
@@ -92,14 +99,24 @@ function PlainViewer({
   file: LibraryFile;
   onClose: () => void;
 }) {
-  const name = file.fileName ?? 'file';
-  const { data, isLoading, isError, refetch, isFetching } = useTaskFileContent(
-    taskId,
-    file.id ?? 0,
-  );
+  const query = useTaskFileContent(taskId, file.id ?? 0);
+  return <PlainFileViewer file={file} query={query} onClose={onClose} />;
+}
 
+export function PlainFileViewer({
+  file,
+  query,
+  onClose,
+}: {
+  file: LibraryFile;
+  query: SheetContentQuery;
+  onClose: () => void;
+}) {
+  usePasteFiles({ claims: true, accepts: false, accept: 'any' }, () => {});
+  const name = file.fileName ?? 'file';
+  const { data, isLoading, isError, refetch, isFetching } = query;
   return (
-    <ViewerShell name={name} description='attached file' onClose={onClose}>
+    <ViewerShell name={name} description='file preview' onClose={onClose}>
       <FileContentViewer
         file={file}
         content={data?.content}
@@ -109,13 +126,14 @@ function PlainViewer({
         isFetching={isFetching}
         onRetry={() => refetch()}
         bodyClassName='min-h-0 flex-1 overflow-auto border border-borderColor bg-bgColor'
-        renderControls={() => (
-          <Toolbar sticky>
-            <b className='max-w-[34ch] truncate'>{name}</b>
+        controls={
+          <Toolbar sticky className='gap-1 px-2 py-1'>
+            <b className='min-w-0 flex-1 basis-16 truncate' title={name}>
+              {name}
+            </b>
             <Text size='micro' variant='label' component='span'>
               {formatBytes(Number(file.sizeBytes ?? 0))}
             </Text>
-            <ToolbarSpacer />
             {file.downloadUrl && (
               <Button asChild size='xs' variant='secondary'>
                 <a href={file.downloadUrl} target='_blank' rel='noopener noreferrer'>
@@ -127,7 +145,7 @@ function PlainViewer({
               <Close />
             </Dialog.Close>
           </Toolbar>
-        )}
+        }
       />
     </ViewerShell>
   );

@@ -2,13 +2,32 @@ import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
 import { evenlySpacePlacket, fastenerCheck, placketButtonRow } from './button-row-layout';
 import { readShirtDraftProject } from './draft-project';
-import { initialButtonSettings } from './button-finishing';
+import { initialButtonSettings, projectButtonStand } from './button-finishing';
 import { toPieceFraction } from './pattern-marks';
 import { applyShirtFasteners, checkFastenerFit, effectiveShirtFasteners, fastenerPoint, type ShirtFastener } from './fasteners';
 import { prepareLekaloShirtFixture } from './fixture';
 import { defaultLacing, lacingRowMeasurements } from './hardware';
 import { shirtConstructionFeatures } from './sewing';
 import { applyWorkspacePattern } from './workspace-pieces';
+
+it('uses the diameter for locked stands and respects explicit widths when unlocked', () => {
+  const outline = [
+    { x: 0, y: 0 },
+    { x: 0, y: 300 },
+    { x: 100, y: 300 },
+    { x: 100, y: 0 },
+  ];
+  const settings = { ...initialButtonSettings, diameterMm: 12.7, width: 18 };
+  const attached = projectButtonStand(outline, [0, 1], settings);
+  const manual = projectButtonStand(outline, [0, 1], { ...settings, lockWidth: false });
+  expect(attached.expanded[0]!.x).toBeCloseTo(-12.7);
+  expect(attached.extension[1]).toEqual(attached.expanded[0]);
+  expect(manual.expanded[0]!.x).toBeCloseTo(-18);
+  expect(manual.extension[1]).toEqual(manual.expanded[0]);
+  expect(attached.buttons).toEqual(manual.buttons);
+  expect(attached.buttons).toHaveLength(settings.count);
+  expect(projectButtonStand(outline, [0, 1], { ...settings, standOnly: true }).buttons).toEqual([]);
+});
 
 const original = process.env.LEKALO_SHIRT_TEST_DXF;
 it.skipIf(!original)('reflows both DXF rails and replaces all old drill symbols while preserving endpoints', async () => {

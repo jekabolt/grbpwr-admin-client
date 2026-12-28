@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { z } from 'zod';
 import { finishMaterialSchema } from './finish-material';
 import { zipperSliders, zipperPullers, legacyZipperSliders, legacyZipperPullers, type ZipperHardware } from 'components/managers/lekalo/vendor/lib/cloth/material/zipper-hardware-v1';
@@ -238,7 +239,7 @@ export function setZipperOnRoute(
   if (!sameLength && settings.lengthMm !== undefined && settings.lengthMm > total + 0.005)
     throw new Error('This route has ' + Number(total.toFixed(2)) +
       ' mm available. Set a shorter zipper or choose a longer seam.');
-  const group = prior?.group ?? crypto.randomUUID();
+  const group = prior?.group ?? uuidv4();
   const length = Math.min(total, settings.lengthMm ?? total);
   const stockMm = sameLength ? prior.stockMm : zipperStockLengthMm(length);
   const span = length / total;

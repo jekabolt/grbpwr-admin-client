@@ -21,6 +21,30 @@ interface Box {
   active: boolean;
 }
 
+// Use the rotated viewport for each sheet. A single tech pack can mix formats.
+export function usePdfPageSize(doc: PDFDocumentProxy | null, number: number | undefined) {
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  useEffect(() => {
+    if (!doc || !number) return;
+    let cancelled = false;
+    doc
+      .getPage(number)
+      .then((page) => {
+        if (cancelled) return;
+        const { width, height } = page.getViewport({ scale: 1 });
+        setSize({ width, height });
+      })
+      .catch(() => {
+        // Preserve a target for opening the reader even if this sheet fails to load.
+        if (!cancelled) setSize({ width: 595, height: 842 });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [doc, number]);
+  return doc && number ? size : null;
+}
+
 /** Растр страницы + прозрачный текстовый слой поверх него + подсветка совпадений. */
 export function ReaderPage({
   doc,
@@ -95,6 +119,7 @@ export function ReaderPage({
       const content = await page.getTextContent();
       if (cancelled) return;
       const pdfjs = await loadPdfjs();
+      if (cancelled) return;
       textLayer = new pdfjs.TextLayer({ textContentSource: content, container, viewport });
       await textLayer.render();
       if (cancelled) return;

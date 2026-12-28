@@ -1,5 +1,5 @@
 import { useRef, useState, type PointerEvent } from 'react';
-import { Button, Input, Text } from 'ui';
+import { Button, Close, Input, Text } from 'ui';
 import type { ShirtFixture, ShirtPoint } from './fixture';
 import { markPath, type PatternMark } from './pattern-marks';
 
@@ -143,6 +143,7 @@ export function useAddPointTool(
 ) {
   const [active, setActive] = useState(false);
   const [kind, setKind] = useState<'guide' | 'pattern'>('guide');
+  const [byDistance, setByDistance] = useState(false);
   const [reverse, setReverse] = useState(false);
   const [hover, setHover] = useState<AddedPointHit>();
   const [selected, setSelected] = useState<{ hit: AddedPointHit; ratio: number }>();
@@ -161,6 +162,7 @@ export function useAddPointTool(
   function begin(next = false) {
     cancelDrag();
     setActive(next);
+    setByDistance(false);
     setHover(undefined);
     setSelected(undefined);
     setEntry(undefined);
@@ -178,6 +180,7 @@ export function useAddPointTool(
     if (!active || entry) return false;
     const start = drag.current;
     if (start?.id === event.pointerId) {
+      if (byDistance) return true;
       if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4)
         setPreview(lineEnd(start, event));
       return true;
@@ -193,6 +196,7 @@ export function useAddPointTool(
     if (!candidate) return false;
     event.preventDefault();
     event.stopPropagation();
+    if (entry) setByDistance(true);
     setEntry(undefined);
     setHover(candidate.hit);
     setError('');
@@ -221,6 +225,11 @@ export function useAddPointTool(
     if (!start || start.id !== event.pointerId) return false;
     cancelDrag();
     if (cancelled) return true;
+    if (byDistance) {
+      setByDistance(false);
+      setEntry({ hit: start.hit, firstDigit: '' });
+      return true;
+    }
     const end = lineEnd(start, event);
     try {
       if (end && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) {
@@ -236,6 +245,7 @@ export function useAddPointTool(
 
   function enterDistance(firstDigit: string) {
     if (!hover || drag.current) return false;
+    setByDistance(false);
     setError('');
     setEntry({ hit: hover, firstDigit });
     return true;
@@ -264,24 +274,35 @@ export function useAddPointTool(
     );
   }
 
-  const hint = entry?.hit ?? hover;
+  function cancelEntry() {
+    setEntry(undefined);
+    setHover(undefined);
+    setError('');
+  }
+
+  const hint = entry || byDistance ? undefined : hover;
   const controls = active && <>
-    {!hint && !selected && !error && <div role='status'
-      className='pointer-events-none absolute bottom-12 left-9 z-10 border border-borderColor bg-bgColor px-2 py-1 text-micro'>
-      Click a line to add a point. Drag from it to draw a {kind === 'guide' ? 'guideline' : 'pattern line'}.
+    {byDistance && <div className='absolute bottom-12 left-2 z-20 flex items-center gap-2 border border-borderColor bg-bgColor pl-2 text-micro'>
+      <span role='status'>Pick a line or edge.</span>
+      <Close type='button' aria-label='Cancel distance' onClick={() => setByDistance(false)} />
+    </div>}
+    {!byDistance && !entry && !hint && !selected && !error && <div role='status'
+      className='pointer-events-none absolute bottom-12 left-2 z-10 max-w-[calc(100%-1rem)] border border-borderColor bg-bgColor px-2 py-1 text-micro'>
+      Tap to add a point. Drag for a {kind === 'guide' ? 'guideline' : 'pattern line'}.
     </div>}
     {hint && <div
       className='pointer-events-none absolute z-10 border border-borderColor bg-bgColor px-2 py-1 text-micro'
       style={{ left: `clamp(8px, ${hint.left + 14}px, max(8px, calc(100% - 180px)))`,
         top: `clamp(8px, ${hint.top + 16}px, max(8px, calc(100% - 100px)))` }}
     >
-      {entry ? 'Distance along edge' : `${hint.snap ? edgeSnapLabel(hint) + ' · ' : ''}From ${reverse ? 'other end' : 'start'} · ${distanceCm((reverse ? 1 - hint.ratio : hint.ratio) * hint.length)}`}
+      {`${hint.snap ? edgeSnapLabel(hint) + ' · ' : ''}From ${reverse ? 'other end' : 'start'} · ${distanceCm((reverse ? 1 - hint.ratio : hint.ratio) * hint.length)}`}
     </div>}
-    {entry && <form aria-label='Distance along edge' className='absolute z-20 flex items-end gap-2 border border-borderColor bg-bgColor p-2 text-micro'
-      style={{ left: `clamp(8px, ${entry.hit.left + 14}px, max(8px, calc(100% - 190px)))`,
+    {entry && <form aria-label='Distance along edge' data-shirt-inline-edit=''
+      className='absolute z-20 grid w-56 max-w-[calc(100%-1rem)] grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-1 border border-borderColor bg-bgColor p-2 text-micro'
+      style={{ left: `clamp(8px, ${entry.hit.left + 14}px, max(8px, calc(100% - 14rem - 8px)))`,
         top: `clamp(8px, ${entry.hit.top + 34}px, max(8px, calc(100% - 84px)))` }}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setEntry(undefined); }
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelEntry(); }
         if (event.key.toLowerCase() === 'o') { event.preventDefault(); setReverse((current) => !current); }
       }}
       onSubmit={(event) => {
@@ -290,19 +311,22 @@ export function useAddPointTool(
         commit(entry.hit, reverse ? 1 - value : value);
       }}
     >
-      <label>{reverse ? 'From the other end' : 'Distance'} (cm)
-        <Input autoFocus name='distance' type='number' defaultValue={entry.firstDigit} className='w-20' min={Math.min(0.06, entry.hit.length * 0.05) / 10} max={(entry.hit.length - Math.min(0.06, entry.hit.length * 0.05)) / 10} step='any' required />
+      <label className='contents'>
+        <span className='col-span-full'>{reverse ? 'Distance from end' : 'Distance'} (cm)</span>
+        <Input autoFocus name='distance' type='number' inputMode='decimal' defaultValue={entry.firstDigit} className='min-w-0 w-full' min={Math.min(0.06, entry.hit.length * 0.05) / 10} max={(entry.hit.length - Math.min(0.06, entry.hit.length * 0.05)) / 10} step='any' required />
       </label>
       <Button type='submit' size='xs' variant='main'>Add point</Button>
+      <Close type='button' aria-label='Cancel distance' onClick={cancelEntry} />
     </form>}
     {error && <Text component='p' role='alert' className='pointer-events-none absolute bottom-12 left-9 z-20 bg-bgColor px-2 py-1'>{error}</Text>}
-    {selected && !error && !entry && <div data-add-point-result='' role='status'
-      className='pointer-events-none absolute bottom-12 left-9 z-10 border border-borderColor bg-bgColor px-2 py-1 text-micro'>
-      Before {distanceCm(selected.hit.length * selected.ratio)} · After {distanceCm(selected.hit.length * (1 - selected.ratio))}
-      {' · '}X {distanceCm(pointOnAddPointSpan(selected.hit, selected.ratio).x)}
-      {' · '}Y {distanceCm(pointOnAddPointSpan(selected.hit, selected.ratio).y)}
+    {selected && !error && !entry && !byDistance && <div data-add-point-result='' role='status'
+      className='pointer-events-none absolute bottom-12 left-2 z-10 grid max-w-[calc(100%-1rem)] grid-cols-2 gap-x-3 border border-borderColor bg-bgColor px-2 py-1 text-micro tabular-nums'>
+      <span>Before {distanceCm(selected.hit.length * selected.ratio)}</span>
+      <span>After {distanceCm(selected.hit.length * (1 - selected.ratio))}</span>
+      <span>X {distanceCm(pointOnAddPointSpan(selected.hit, selected.ratio).x)}</span>
+      <span>Y {distanceCm(pointOnAddPointSpan(selected.hit, selected.ratio).y)}</span>
     </div>}
   </>;
 
-  return { active, begin, kind, setKind, reverse, setReverse, pick, move, finish, enterDistance, controls, cueFor };
+  return { active, begin, kind, setKind, reverse, setReverse, byDistance, setByDistance, pick, move, finish, enterDistance, controls, cueFor };
 }

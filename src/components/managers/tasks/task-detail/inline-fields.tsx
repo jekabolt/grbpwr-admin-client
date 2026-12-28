@@ -1,7 +1,7 @@
 import { wsLocal } from 'lib/workspace/storage';
 import { format } from 'date-fns';
 import { cn } from 'lib/utility';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button, DatePicker, Glyph, Text, Textarea } from 'ui';
 import { DescriptionEditor } from '../components/description-editor';
 
@@ -396,9 +396,11 @@ export function DueField({
   onChange: (next: string | undefined) => void;
   row?: boolean;
 }) {
+  const triggerId = useId();
   const name = overdue ? 'overdue' : label;
   const control = canWrite ? (
     <DatePicker
+      id={triggerId}
       compact
       label={name}
       value={value ? new Date(value) : undefined}
@@ -412,23 +414,25 @@ export function DueField({
     </Text>
   );
   if (row) return <span className='min-w-0 [@media(pointer:coarse)]:pr-1'>{control}</span>;
-  const Wrapper = canWrite ? 'label' : 'div';
+  const Caption = canWrite ? 'label' : 'span';
   return (
-    <Wrapper
+    <div
       className={cn(
-        'flex min-h-11 items-center gap-2 border border-borderColor bg-bgColor px-2.5 text-control uppercase leading-none tracking-label sm:[@media(pointer:fine)]:min-h-8',
+        'flex min-h-11 items-center border border-borderColor bg-bgColor text-control uppercase leading-none tracking-label sm:[@media(pointer:fine)]:min-h-8',
         overdue && 'border-error text-error',
-        canWrite && !disabled && 'cursor-pointer',
       )}
     >
-      <Text
-        size='control'
-        component='span'
-        className={cn('shrink-0 uppercase tracking-label', !overdue && 'text-labelColor')}
+      <Caption
+        htmlFor={canWrite ? triggerId : undefined}
+        className={cn(
+          '-my-px flex shrink-0 items-center self-stretch pl-2.5 pr-2',
+          canWrite && !disabled && 'cursor-pointer',
+          !overdue && 'text-labelColor',
+        )}
       >
         {name}
-      </Text>
-      <span className='-my-px min-w-0'>{control}</span>
-    </Wrapper>
+      </Caption>
+      <span className={cn('-my-px min-w-0', !(canWrite && value) && 'pr-2.5')}>{control}</span>
+    </div>
   );
 }

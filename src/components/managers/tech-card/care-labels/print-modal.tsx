@@ -292,7 +292,10 @@ export function PrintCompositionModal({
         </>
       }
     >
-      <div className='min-w-0' data-print-composition=''>
+      <div
+        className='min-w-0 min-[26rem]:[@media(max-height:30rem)]:grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 [&>:not([data-row])]:col-span-full'
+        data-print-composition=''
+      >
         <Row
           label={
             <Text size='control' variant='label' tracking='label' className='uppercase'>
@@ -314,7 +317,7 @@ export function PrintCompositionModal({
               }}
             />
           }
-          className='min-h-11 items-center gap-2 py-2 [&>span:last-child]:shrink'
+          className='col-span-full min-h-11 items-center gap-2 py-2 [&>span:last-child]:shrink [@media(max-height:30rem)]:min-h-0 [@media(max-height:30rem)]:pt-0 [@media(max-height:30rem)]:pb-1'
         />
         <Row
           label={
@@ -334,13 +337,13 @@ export function PrintCompositionModal({
               onChange={(mode) => update({ mode })}
             />
           }
-          className='min-h-11 items-center py-2'
+          className='min-h-11 items-center py-2 [@media(max-height:30rem)]:min-h-0 [@media(max-height:30rem)]:pb-1 [@media(max-height:30rem)]:pt-0'
         />
 
         {data ? (
           <DataTable
             variant='grid'
-            className='[&_td]:align-middle [&_tr[data-row-total]>td]:border-b!'
+            className='[&_td]:align-middle [&_tr[data-row-total]>td]:border-b! [@media(max-height:30rem)]:[&_th]:py-0.5 [@media(max-height:30rem)]:[&_td]:py-px'
           >
             <thead>
               <tr>
@@ -348,7 +351,7 @@ export function PrintCompositionModal({
                 {sizes.map((entry) => (
                   <th key={entry.id}>{entry.label}</th>
                 ))}
-                <th>Qty</th>
+                <th>Base</th>
               </tr>
             </thead>
             <tbody>
@@ -401,12 +404,23 @@ export function PrintCompositionModal({
                         )}
                       </td>
                     ))}
-                    <td>{off ? <EmptyCell /> : quantities.rowTotals[entry.id]}</td>
+                    <td>
+                      {off ? (
+                        <EmptyCell />
+                      ) : (
+                        sizeIds.reduce((sum, id) => sum + toQty(base[entry.id]?.[id]), 0)
+                      )}
+                    </td>
                   </tr>
                 );
               })}
               <TotalRow>
-                <td data-align='left'>Total</td>
+                <td data-align='left'>
+                  Total
+                  {prefs.overagePct > 0 && (
+                    <span className='ml-1 inline-block text-micro'>+{prefs.overagePct}%</span>
+                  )}
+                </td>
                 {sizes.map((entry) => (
                   <td key={entry.id}>{quantities.colTotals[entry.id]}</td>
                 ))}
@@ -442,7 +456,7 @@ export function PrintCompositionModal({
               </Text>
             </span>
           }
-          className='min-h-11 items-center py-2'
+          className='col-start-2 row-start-2 min-h-11 items-center py-2 [@media(max-height:30rem)]:min-h-0 [@media(max-height:30rem)]:pt-0 [@media(max-height:30rem)]:pb-1'
         />
       </div>
     </ConfirmationModal>

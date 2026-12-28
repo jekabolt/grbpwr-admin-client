@@ -27,6 +27,7 @@ export function DxfUnitsDialog({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={!!items && items.length > 0}
       width='sm'
       title='upload with units'

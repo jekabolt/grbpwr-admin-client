@@ -1,3 +1,5 @@
+import { useCadKeyboardHints } from './use-cad-keyboard-hints';
+import { v4 as uuidv4 } from 'uuid';
 import { useId, useRef, useState, type PointerEvent } from 'react';
 import { Button, Close, CheckIcon, Input, Text } from 'ui';
 import type { FindDrawingSnap } from './drawing-snap';
@@ -75,6 +77,7 @@ export function useCanvasShapes(
   onSave: (piece: WorkspacePatternPiece) => void,
   findSnap: FindDrawingSnap,
 ) {
+  const [constrained, setConstrained] = useState(false);
   const [mode, setMode] = useState<CanvasShape>();
   const [draft, setDraft] = useState<Bounds>();
   const [entry, setEntry] = useState<{ start: ShirtPoint; left: number; top: number }>();
@@ -93,6 +96,7 @@ export function useCanvasShapes(
   function begin(next?: CanvasShape) {
     cancel();
     setMode(next);
+    setConstrained(false);
   }
 
   function save(bounds: Bounds) {
@@ -106,7 +110,7 @@ export function useCanvasShapes(
         throw new Error('Enter dimensions from 0.1 to 200 cm. Maximum circle radius is 100 cm.');
       const outline = outlineFor(mode, bounds);
       assertPatternOutline(outline);
-      onSave({ id: `piece-${crypto.randomUUID()}`, name: label[mode], outline });
+      onSave({ id: `piece-${uuidv4()}`, name: label[mode], outline });
       cancel();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -119,7 +123,8 @@ export function useCanvasShapes(
       event.target instanceof Element &&
       event.target.closest<SVGSVGElement>('svg[data-sheet-viewport]');
     if (!svg) return false;
-    const start = findSnap(event)?.world ?? toPattern(svg, event.clientX, event.clientY);
+    const start =
+      (!constrained && findSnap(event)?.world) || toPattern(svg, event.clientX, event.clientY);
     if (!start) return false;
     event.preventDefault();
     event.stopPropagation();
@@ -133,9 +138,9 @@ export function useCanvasShapes(
     const active = drag.current;
     if (!active || active.id !== event.pointerId || !mode) return false;
     const end =
-      (!event.shiftKey && findSnap(event)?.world) ||
+      (!event.shiftKey && !constrained && findSnap(event)?.world) ||
       toPattern(active.svg, event.clientX, event.clientY);
-    if (end) setDraft(boundsForDrag(mode, active.start, end, event.shiftKey));
+    if (end) setDraft(boundsForDrag(mode, active.start, end, event.shiftKey || constrained));
     return true;
   }
 
@@ -149,9 +154,9 @@ export function useCanvasShapes(
       setEntry({ start: active.start, left: active.x - area.left, top: active.y - area.top });
     } else {
       const end =
-        (!event.shiftKey && findSnap(event)?.world) ||
+        (!event.shiftKey && !constrained && findSnap(event)?.world) ||
         toPattern(active.svg, event.clientX, event.clientY);
-      if (end) save(boundsForDrag(mode, active.start, end, event.shiftKey));
+      if (end) save(boundsForDrag(mode, active.start, end, event.shiftKey || constrained));
     }
     return true;
   }
@@ -162,6 +167,7 @@ export function useCanvasShapes(
     (entry ? (
       <ShapeDimensions
         mode={mode}
+        equalSides={constrained}
         left={entry.left}
         top={entry.top}
         error={error}
@@ -187,11 +193,23 @@ export function useCanvasShapes(
       )
     ));
 
-  return { mode, begin, cancel, pick, move, finish, controls, overlay };
+  return {
+    mode,
+    constrained,
+    setConstrained,
+    begin,
+    cancel,
+    pick,
+    move,
+    finish,
+    controls,
+    overlay,
+  };
 }
 
 function ShapeDimensions({
   mode,
+  equalSides,
   left,
   top,
   error,
@@ -199,20 +217,22 @@ function ShapeDimensions({
   onCancel,
 }: {
   mode: CanvasShape;
+  equalSides: boolean;
   left: number;
   top: number;
   error: string;
   onCommit: (width: number, height: number) => void;
   onCancel: () => void;
 }) {
+  const keyboardHints = useCadKeyboardHints();
   const id = useId();
   const circle = mode === 'circle';
   return (
     <form
       aria-label={`${label[mode]} dimensions`}
-      className='absolute z-20 flex max-w-[calc(100%-var(--spacing)*4)] flex-wrap items-center gap-2 border border-borderColor bg-bgColor p-2 text-micro'
+      className='absolute z-20 flex max-w-[calc(100%-var(--spacing)*4)] flex-wrap items-end gap-2 border border-borderColor bg-bgColor p-2 text-micro'
       style={{
-        left: `clamp(8px, ${left + 10}px, max(8px, calc(100% - ${circle ? 205 : 300}px)))`,
+        left: `clamp(8px, ${left + 10}px, max(8px, calc(100% - ${circle ? 170 : 250}px)))`,
         top: `clamp(8px, ${top + 10}px, max(8px, calc(100% - 122px)))`,
       }}
       onSubmit={(event) => {
@@ -220,7 +240,7 @@ function ShapeDimensions({
         const fields = new FormData(event.currentTarget);
         const first = Number(fields.get('width')) * 10;
         if (circle) onCommit(first * 2, first * 2);
-        else onCommit(first, Number(fields.get('height')) * 10);
+        else onCommit(first, equalSides ? first : Number(fields.get('height')) * 10);
       }}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
@@ -230,37 +250,37 @@ function ShapeDimensions({
         }
       }}
     >
-      <label htmlFor={`${id}-width`} className='flex items-center gap-1.5'>
-        <span>{circle ? 'Radius' : 'Width'}</span>
+      <label htmlFor={`${id}-width`} className='grid gap-1'>
+        <span>{circle ? 'Radius' : 'Width'} (cm)</span>
         <Input
           autoFocus
           name='width'
           id={`${id}-width`}
           aria-label={circle ? 'Radius (cm)' : 'Width (cm)'}
           type='number'
+          inputMode='decimal'
           required
           step='any'
           min={circle ? 0.05 : 0.1}
           max={circle ? 100 : 200}
-          className='w-16'
+          className='w-16 min-w-0'
         />
-        <span aria-hidden>cm</span>
       </label>
-      {!circle && (
-        <label htmlFor={`${id}-height`} className='flex items-center gap-1.5'>
-          <span>Height</span>
+      {!circle && !equalSides && (
+        <label htmlFor={`${id}-height`} className='grid gap-1'>
+          <span>Height (cm)</span>
           <Input
             name='height'
             id={`${id}-height`}
             aria-label='Height (cm)'
             type='number'
+            inputMode='decimal'
             required
             step='any'
             min={0.1}
             max={200}
-            className='w-16'
+            className='w-16 min-w-0'
           />
-          <span aria-hidden>cm</span>
         </label>
       )}
       <span className='flex items-center gap-1'>
@@ -269,12 +289,17 @@ function ShapeDimensions({
           size='xs'
           variant='main'
           aria-label='Create'
-          title='Create (Enter)'
-          className='grid! size-8 [@media(pointer:coarse)]:size-11 place-items-center p-0'
+          title={keyboardHints ? 'Create (Enter)' : 'Create'}
+          className='grid! size-8 place-items-center p-0'
         >
           <CheckIcon width={14} height={14} aria-hidden />
         </Button>
-        <Close aria-label='Cancel' title='Cancel (Esc)' onClick={onCancel} />
+        <Close
+          type='button'
+          aria-label='Cancel'
+          title={keyboardHints ? 'Cancel (Esc)' : 'Cancel'}
+          onClick={onCancel}
+        />
       </span>
       {error && (
         <span role='alert' className='basis-full'>

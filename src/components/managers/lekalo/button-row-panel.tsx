@@ -11,7 +11,7 @@ const mm = (value: number) => value.toFixed(1) + ' mm';
 const clearance = (value: number) => value <= 0 ? 'Reaches cut edge' : value < 0.1 ? '<0.1 mm' : mm(value);
 
 export function ButtonPairPanel({ title, check, closed, disabled, count, draft, layout, error, onToggle, onEdit,
-  onCount, onApply, onCancel, onClose, onFocusPair, docked }: {
+  onCount, onApply, onCancel, onClose, onFocusPair, onSlide, docked }: {
   title: string;
   check: Check;
   closed: boolean;
@@ -27,6 +27,7 @@ export function ButtonPairPanel({ title, check, closed, disabled, count, draft, 
   onCancel: () => void;
   onClose: () => void;
   onFocusPair: () => void;
+  onSlide?: (mm: number) => void;
   docked: boolean;
 }) {
   const countInput = useRef<HTMLInputElement>(null);
@@ -63,6 +64,11 @@ export function ButtonPairPanel({ title, check, closed, disabled, count, draft, 
             aria-label='Clear fastener selection' onClick={onClose} />
         </div>
       </header>
+      {!editing && onSlide && <div className='flex items-center gap-1 px-3 pb-2'>
+        <span className='mr-auto'>Slide pair</span>
+        {[-1, 1].map((step) => <Button key={step} type='button' size='xs' variant='secondary'
+          disabled={disabled} onClick={() => onSlide(step)}>{step > 0 ? '+' : ''}{step} mm</Button>)}
+      </div>}
       {!editing && <dl className='grid grid-cols-2 gap-2 border-y border-hairline bg-pageBg px-3 py-2 tabular-nums'>
         <div>
           <dt className='text-labelColor'>Minimum button clearance</dt><dd className='m-0'>{clearance(check.aMm)}</dd>

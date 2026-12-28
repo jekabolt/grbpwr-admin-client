@@ -25,7 +25,7 @@ export function MembersFilter({
   const numberOrUndefined = (v: string) => (v === '' ? undefined : Number(v));
 
   return (
-    <div className='grid grid-cols-2 items-end gap-2 md:flex md:flex-wrap md:gap-3'>
+    <div className='grid grid-cols-2 items-end gap-2 sm:grid-cols-4 md:flex md:flex-wrap md:gap-3'>
       <div className='flex min-w-0 flex-col gap-1'>
         <Text variant='label'>tier</Text>
         <Select
@@ -152,7 +152,7 @@ export function MembersFilter({
         variant='underline'
         onClick={onReset}
         disabled={isLoading}
-        className='max-md:col-span-2 md:pb-1'
+        className='max-md:col-span-full md:pb-1'
       >
         <Text variant='label'>reset</Text>
       </Button>

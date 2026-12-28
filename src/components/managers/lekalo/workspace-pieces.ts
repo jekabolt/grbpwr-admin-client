@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { wsLocal } from 'lib/workspace/storage';
 import { z } from 'zod';
 import { Euler, Matrix4, Quaternion } from 'three';
@@ -199,7 +200,7 @@ export function workspaceCutPiece(
   quantity: number,
 ): WorkspacePatternPiece {
   return {
-    id: `piece-${crypto.randomUUID()}`,
+    id: `piece-${uuidv4()}`,
     name,
     outline: spec.cut,
     sewing: spec.seam ?? undefined,
@@ -240,7 +241,7 @@ export function copyWorkspacePatternPiece(
     patternImportDxfPhaseECadTablePieceKeyV1(piece.pieceId, piece.pieceLineKey),
   );
   return {
-    id: `piece-${crypto.randomUUID()}`,
+    id: `piece-${uuidv4()}`,
     name,
     outline: rings[0]!,
     sewing: rings[1],
@@ -324,7 +325,7 @@ export function editWorkspaceOutline(
   if (operation === 'split') {
     const a = outline[index]!;
     const b = outline[(index + 1) % outline.length]!;
-    ids.splice(index + 1, 0, `${piece.id}:cut:${crypto.randomUUID()}`);
+    ids.splice(index + 1, 0, `${piece.id}:cut:${uuidv4()}`);
     outline.splice(index + 1, 0, { x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio });
   } else {
     ids.splice(index, 1);
@@ -397,7 +398,7 @@ export function replaceWorkspaceArc(
 ): WorkspacePatternPiece {
   const count = piece.outline.length;
   const ids = piece.outlineVertexIds ?? piece.outline.map((_, i) => `${piece.id}:cut:${i}`);
-  const fresh = () => `${piece.id}:cut:${crypto.randomUUID()}`;
+  const fresh = () => `${piece.id}:cut:${uuidv4()}`;
   const start = from % count;
   const end = to % count > start ? to % count : (to % count) + count;
   const idAt = (offset: number) => (Number.isInteger(offset) ? ids[offset % count]! : fresh());
@@ -906,7 +907,7 @@ function mirroredStations(
 ) {
   const ids = new Map(match.vertices);
   const reflected = vertices.map(({ vertexId, pointMm }) => {
-    const counterpart = ids.get(vertexId) ?? `${id}:sym:${crypto.randomUUID()}`;
+    const counterpart = ids.get(vertexId) ?? `${id}:sym:${uuidv4()}`;
     ids.set(vertexId, counterpart);
     return { id: counterpart, point: match.map(pointMm) };
   });

@@ -275,7 +275,7 @@ export function PatternImportDxfPhaseECadTableDraftOperationsPanelV1({
                 <Select
                   name='current-assembly-order-operation'
                   className='h-8 w-full text-micro font-bold'
-                  placeholder='Current Assembly Order operation'
+                  placeholder='Pick operation'
                   value={currentItem ? String(currentItem.index) : ''}
                   onValueChange={selectOperation}
                   items={(navigation?.items ?? []).map((item) => ({

@@ -157,6 +157,7 @@ export function SheetVersionsModal({
   return (
     <>
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={open}
         onOpenChange={(o) => {
           if (!o) onClose();
@@ -183,6 +184,7 @@ export function SheetVersionsModal({
               {v.current ? (
                 v.url && download ? (
                   <GenericPopover
+                    className='tech-card-popover'
                     noTail
                     open={downloadOpen}
                     onOpenChange={setDownloadOpen}
@@ -248,6 +250,7 @@ export function SheetVersionsModal({
       </ConfirmationModal>
 
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={deleteTarget !== null}
         onOpenChange={(o) => {
           if (!o && busy?.action !== 'delete') setDeleteTarget(null);

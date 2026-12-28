@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import commands from './commands.module.css';
 import { CardValue } from './card-value';
 import { wsLocal } from 'lib/workspace/storage';
@@ -616,14 +617,10 @@ export function TechCardForm({
   const createQuizOpen = guidedCreate && !createQuizDone;
   // One key per create session of this mount: a lost answer or a doubled trigger replays the card the
   // first call made instead of minting a second one (CreateTechCard `client_request_id`).
-  const clientRequestId = useRef<string>(
-    typeof crypto !== 'undefined' && 'randomUUID' in crypto
-      ? crypto.randomUUID()
-      : `tc-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-  );
+  const [clientRequestId] = useState(() => uuidv4());
   // One server coalescing identity for the life of this mounted edit screen. Every ordinary card
   // PUT from this screen carries it, including retries after a partially-created card.
-  const [saveSessionId] = useState(() => crypto.randomUUID());
+  const [saveSessionId] = useState(() => uuidv4());
   // a new card starts with the team's card brand: `grbpwr` for teams OFF and the first team only
   const { cardBrand } = usePaperBrand();
   const initialStage = techCardStageOptions.some((o) => o.value === stageParam)
@@ -2855,7 +2852,7 @@ export function TechCardForm({
       try {
         const created = await createTechCard.mutateAsync({
           techCard: payload,
-          clientRequestId: clientRequestId.current,
+          clientRequestId,
           guided: true,
         });
         newId = created?.id ?? undefined;
@@ -3279,7 +3276,7 @@ export function TechCardForm({
   }, [autosaveEnabled, numId]);
 
   const undoHistory = useTechCardUndoHistory({
-    scope: numId ?? clientRequestId.current,
+    scope: numId ?? clientRequestId,
     enabled: autosaveEnabled,
     form,
     autosave,

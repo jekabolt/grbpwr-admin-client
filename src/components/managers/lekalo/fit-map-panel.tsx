@@ -2,7 +2,9 @@ import {
   MEASUREMENT_SURFACE_FIT_MAP_COLORS_V1,
   type MeasurementSurfaceFitMapKindV1,
 } from 'components/managers/lekalo/vendor/components/shared/measurement-surface-fit-map-scale-v1';
+import { useState } from 'react';
 import { Select, Button, Close, Text } from 'ui';
+import { useCadKeyboardHints } from './use-cad-keyboard-hints';
 
 const limits = { strain: [10, 20, 40], pressure: [1, 5, 20, 100] } as const;
 
@@ -41,6 +43,8 @@ export function ShirtFitMapPanel({
   onLimit: (limit: number) => void;
   onClose: () => void;
 }) {
+  const touch = !useCadKeyboardHints();
+  const [expanded, setExpanded] = useState(false);
   const strain = kind === 'strain';
   const colors = MEASUREMENT_SURFACE_FIT_MAP_COLORS_V1[kind];
   const legend = strain
@@ -59,9 +63,26 @@ export function ShirtFitMapPanel({
       }}
     >
       <header className='flex items-center justify-between gap-2'>
-        <Text component='h2' size='micro' className='font-semibold'>
-          Fit map
-        </Text>
+        {touch && !status ? (
+          <Button
+            type='button'
+            size='xs'
+            className='min-h-8 flex-1'
+            variant={expanded ? 'main' : 'secondary'}
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded
+              ? 'Hide scale'
+              : strain
+                ? `Scale · ${100 - limit}–${100 + limit}%`
+                : `Scale · ${limit} kPa`}
+          </Button>
+        ) : (
+          <Text component='h2' size='micro' className='font-semibold'>
+            Fit map
+          </Text>
+        )}
         <Close
           type='button'
           className='cad-panel-close'
@@ -90,44 +111,48 @@ export function ShirtFitMapPanel({
         </Text>
       ) : (
         <>
-          <label className='flex items-center justify-between gap-2 text-micro'>
-            Scale maximum
-            <Select
-              native
-              value={limit}
-              onChange={(event) => onLimit(Number(event.currentTarget.value))}
-            >
-              {limits[kind].map((value) => (
-                <option key={value} value={value}>
-                  {strain ? `${100 + value}%` : `${value} kPa`}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <div className='grid gap-1'>
-            <div
-              className='h-2 border border-hairline'
-              aria-hidden
-              style={{
-                backgroundImage: `linear-gradient(to right, ${colors.minimum}, ${strain ? colors.neutral + ', ' : ''}${colors.maximum})`,
-              }}
-            />
-            <div className='flex justify-between gap-1 text-micro tabular-nums'>
-              {legend.map((label) => (
-                <span key={label}>{label}</span>
-              ))}
-            </div>
-          </div>
-          <Text component='p' size='micro' className='text-labelColor'>
-            {strain
-              ? 'Maximum local stretch. Flat fabric is 100%.'
-              : 'Estimated contact pressure on the form.'}
-          </Text>
+          {(!touch || expanded) && (
+            <>
+              <label className='flex items-center justify-between gap-2 text-micro'>
+                Scale maximum
+                <Select
+                  native
+                  value={limit}
+                  onChange={(event) => onLimit(Number(event.currentTarget.value))}
+                >
+                  {limits[kind].map((value) => (
+                    <option key={value} value={value}>
+                      {strain ? `${100 + value}%` : `${value} kPa`}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              <div className='grid gap-1'>
+                <div
+                  className='h-2 border border-hairline'
+                  aria-hidden
+                  style={{
+                    backgroundImage: `linear-gradient(to right, ${colors.minimum}, ${strain ? colors.neutral + ', ' : ''}${colors.maximum})`,
+                  }}
+                />
+                <div className='flex justify-between gap-1 text-micro tabular-nums'>
+                  {legend.map((label) => (
+                    <span key={label}>{label}</span>
+                  ))}
+                </div>
+              </div>
+              <Text component='p' size='micro' className='text-labelColor'>
+                {strain
+                  ? 'Maximum local stretch. Flat fabric is 100%.'
+                  : 'Estimated contact pressure on the form.'}
+              </Text>
+            </>
+          )}
           <Text
             component='p'
             size='micro'
             role='status'
-            className='border-t border-hairline pt-1.5 tabular-nums'
+            className='border-t border-hairline pt-1.5 tabular-nums [overflow-wrap:anywhere]'
           >
             {reading ? (
               <>
@@ -139,7 +164,7 @@ export function ShirtFitMapPanel({
                 </strong>
               </>
             ) : (
-              'Pick a point on the garment.'
+              touch ? 'Tap the fabric.' : 'Pick a point on the garment.'
             )}
           </Text>
         </>

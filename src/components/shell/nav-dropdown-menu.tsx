@@ -108,11 +108,8 @@ export function NavDropdownMenu({
                               className={cn(
                                 'ui-hit ui-menu-row flex min-h-8 items-center whitespace-nowrap px-3 py-1 text-textBaseSize transition-colors',
                                 'hover:bg-textColor hover:text-bgColor',
-                                // Keyboard focus inverts like hover, plus an inset ring so it
-                                // stays visible on the already-inverted active row.
                                 'focus-visible:bg-textColor focus-visible:text-bgColor',
-                                'focus-visible:[outline-offset:-2px]',
-                                itemActive && 'bg-textColor text-bgColor',
+                                itemActive && 'bg-textColor text-bgColor focus-visible:underline',
                               )}
                             >
                               {item.label}

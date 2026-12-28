@@ -1,5 +1,6 @@
 import { common_MediaFull } from 'api/proto-http/admin';
 import { MediaSelector } from 'components/managers/media/components/media-selector';
+import { useThumbnailStrip } from 'components/managers/media/utils/useThumbnailStrip';
 import { useMediaIntake } from 'components/managers/media/utils/useMediaIntake';
 import { usePasteFiles } from 'components/managers/media/utils/usePasteFiles';
 import { useUploadMedia } from 'components/managers/media/utils/useUploadMedia';
@@ -257,7 +258,7 @@ function StageImage({ urls, alt, onLoad }: { urls: string[]; alt: string; onLoad
         onLoad();
       }}
       onError={() => setUrlIndex((current) => Math.min(current + 1, urls.length))}
-      className='block h-auto w-[calc(var(--photo-ratio)*clamp(10rem,100svh-27rem,62svh))] max-w-full select-none md:w-[calc(var(--photo-ratio)*min(70vh,41.25rem))]'
+      className='block h-auto w-[calc(var(--photo-ratio)*clamp(10rem,100svh-27rem,62svh))] max-w-full select-none md:w-[calc(var(--photo-ratio)*clamp(12rem,100svh-29rem,41.25rem))]'
     />
   );
 }
@@ -371,7 +372,7 @@ function PhotoThumbnail({
         <Close
           aria-label={`remove photo ${index + 1}`}
           onClick={onRemove}
-          className='absolute right-1 top-1 size-6 bg-bgColor bg-clip-content'
+          className='absolute right-1 top-1 bg-bgColor bg-clip-content'
         />
       )}
     </div>
@@ -404,7 +405,7 @@ export function PhotoStage() {
   const gestureRef = useRef<Gesture | null>(null);
   const swipeRef = useRef<SwipeGesture | null>(null);
   const frameRef = useRef<HTMLDivElement>(null);
-  const activeThumbnailRef = useRef<HTMLDivElement>(null);
+  const { activeRef: activeThumbnailRef, reveal } = useThumbnailStrip(currentMediaId);
   const [frameSize, setFrameSize] = useState<FrameSize>({ width: 0, height: 0 });
   const [removeId, setRemoveId] = useState<number | null>(null);
   const viewer = useMediaViewer();
@@ -477,7 +478,6 @@ export function PhotoStage() {
 
   useLayoutEffect(() => {
     setMovingPin(null);
-    activeThumbnailRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [currentMediaId]);
 
   const addMedia = useCallback(
@@ -496,9 +496,10 @@ export function PhotoStage() {
         setValue('mediaIds', [...existing, ...fresh], { shouldDirty: true });
       }
       const nextCurrent = fresh[0] ?? valid[0]?.id;
+      if (nextCurrent === currentMediaId) reveal();
       if (nextCurrent != null) selectPhoto(nextCurrent);
     },
-    [addPicked, getValues, selectPhoto, setValue],
+    [addPicked, currentMediaId, getValues, reveal, selectPhoto, setValue],
   );
 
   const replacePhoto = async (dataUrl: string, item: MediaViewerItem) => {
@@ -797,6 +798,9 @@ export function PhotoStage() {
   const handleToolChange = (next: ToolSelection) => {
     setMovingPin(null);
     if (next === 'none') return;
+    if (tool !== next && window.matchMedia('(height < 30rem)').matches) {
+      frameRef.current?.scrollIntoView({ block: 'nearest' });
+    }
     setTool((current) => (current === next ? null : next));
   };
 
@@ -860,7 +864,7 @@ export function PhotoStage() {
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerCancel}
               className={cn(
-                'relative inline-block max-w-full select-none leading-none',
+                'relative inline-block max-w-full scroll-my-16 [@media(max-height:30rem)]:scroll-mt-26 [@media(max-height:30rem)]:scroll-mb-14 select-none leading-none',
                 // No tool: the photo is a zoom target and the page still scrolls over it.
                 readOnly || tool === null
                   ? 'cursor-zoom-in touch-pan-y'
@@ -938,7 +942,11 @@ export function PhotoStage() {
               index={index}
               current={mediaId === currentMediaId}
               activeRef={mediaId === currentMediaId ? activeThumbnailRef : undefined}
-              onSelect={() => selectPhoto(mediaId)}
+              onSelect={() => {
+                selectPhoto(mediaId);
+                // The strip can sit below the fold on a short phone.
+                frameRef.current?.scrollIntoView({ block: 'nearest' });
+              }}
               onRemove={readOnly ? undefined : () => requestRemove(mediaId)}
             />
           ))}
@@ -946,6 +954,7 @@ export function PhotoStage() {
             <MediaSelector
               label='add fitting photo'
               purpose='fitting photos'
+              returnFocusWithoutScroll
               aspectRatio={['Custom']}
               allowMultiple
               showVideos={false}

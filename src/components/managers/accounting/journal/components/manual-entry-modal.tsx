@@ -546,19 +546,14 @@ function LineRow({
   return (
     <div className='flex flex-col gap-2 border border-borderColor p-3'>
       <div className='flex items-center justify-between'>
-        <Text size='small' variant='inactive'>
+        <Text size='small' variant='label'>
           line {index + 1}
         </Text>
-        <div className='flex items-center gap-3'>
-          <Button variant='underline' onClick={onDuplicate}>
+        <div className='flex items-center gap-1'>
+          <Button variant='underline' className='min-h-8' onClick={onDuplicate}>
             <Text size='small'>duplicate</Text>
           </Button>
-          <Close
-            size='sm'
-            aria-label='remove journal line'
-            onClick={onRemove}
-            disabled={count <= 2}
-          />
+          <Close aria-label='remove journal line' onClick={onRemove} disabled={count <= 2} />
         </div>
       </div>
 

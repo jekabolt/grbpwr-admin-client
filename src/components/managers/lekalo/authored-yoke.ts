@@ -39,18 +39,6 @@ export function path(points: readonly Point[], closed = false): Path {
 export function nearest(point: Point, curve: Path): Projection {
   let best: Projection | undefined;
   for (const { a, b, start, length } of curve.segments) {
-    // Dense DXF contours are sampled once for each cut station. A segment
-    // outside the current search square cannot contain a closer point.
-    if (best) {
-      const r = best.distanceMm + epsilonMm;
-      if (
-        Math.min(a.x, b.x) > point.x + r ||
-        Math.max(a.x, b.x) < point.x - r ||
-        Math.min(a.y, b.y) > point.y + r ||
-        Math.max(a.y, b.y) < point.y - r
-      )
-        continue;
-    }
     const along =
       ((point.x - a.x) * (b.x - a.x) + (point.y - a.y) * (b.y - a.y)) / (length * length);
     const t = Math.max(0, Math.min(1, along));

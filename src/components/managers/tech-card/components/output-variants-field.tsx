@@ -497,13 +497,13 @@ export function OutputVariantsPanel({
                       type='button'
                       variant='secondary'
                       size='xs'
+                      className='min-h-8'
                       disabled={busy}
                       onClick={() => toggleActive(v)}
                     >
                       {v.active ? 'retire' : 'reactivate'}
                     </Button>
                     <Close
-                      size='sm'
                       aria-label={`delete colour ${v.colorCode ?? ''}`}
                       disabled={busy}
                       onClick={() => setGhosts((g) => new Set(g).add(v.id ?? 0))}
@@ -710,6 +710,7 @@ export function Makes({
                   </span>
                   {canEdit && removable && (
                     <Close
+                      data-card-remove=''
                       aria-label={`remove ${variant.colorCode ?? 'output'}`}
                       disabled={busy}
                       onClick={() => remove(variant)}

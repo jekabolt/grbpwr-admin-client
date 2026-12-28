@@ -1800,9 +1800,24 @@ export function AnnotationSurface({
       // вкладки: без проверки Delete уносил выноску с невидимого экрана, молча.
       const visible = !!boxRef.current?.isConnected && boxRef.current.offsetParent !== null;
       if (!visible) return;
-      // Enter на двери в увеличенный вид принадлежит ЕЙ (HX3): ветки ниже открыли бы редактор
-      // выбранной выноски или дописали фигуру вместо зума.
-      if (isEnter(e) && t?.closest?.('[data-open-large]')) return;
+      // The window capture listener runs before Radix. Leave keyboard handling inside
+      // menus to the menu, including Escape and destructive canvas shortcuts. Tapping
+      // a swatch in Safari can leave focus on the document instead of the button.
+      const inMenu =
+        t?.closest?.('[data-radix-popper-content-wrapper]') ||
+        ((t === document.body || t?.closest?.('[data-style-door]')) &&
+          document.querySelector('[data-style-door][aria-expanded="true"]'));
+      if (inMenu) {
+        // WebKit can navigate back on Backspace when the focused control is a button.
+        if (!typing && e.code === 'Backspace') e.preventDefault();
+        return;
+      }
+      if (isEnter(e)) {
+        if (t?.closest?.('[data-open-large], [aria-haspopup]')) return;
+        // Outside the drawing, Enter belongs to the focused control (e.g. the row toggle).
+        if (t?.closest?.('button, [role="button"], a[href]') && !boxRef.current?.contains(t))
+          return;
+      }
 
       if (e.code === 'Escape') {
         // ЛЕСТНИЦА: вооружённая ручка → выбор → незавершённый жест → инструмент. Один Esc — один

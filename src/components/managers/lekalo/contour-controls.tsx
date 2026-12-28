@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { Button, Input, ChevronDownIcon, ArrowRightIcon } from 'ui';
 import type { ShirtPoint } from './fixture';
 import { coords } from './contour-review';
@@ -59,7 +59,7 @@ export function Command({
     <Button
       type='button'
       className={
-        'flex lowercase min-h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-2 text-small disabled:opacity-40 [@media(any-pointer:coarse)]:min-h-11 [@media(any-pointer:coarse)]:min-w-11 ' +
+        'flex lowercase min-h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-2 text-small disabled:opacity-40 ' +
         (main
           ? 'w-24 border border-textColor bg-textColor text-bgColor disabled:border-borderColor disabled:bg-pageBg disabled:text-labelColor'
           : pressed
@@ -78,6 +78,15 @@ export function Command({
     </Button>
   );
 }
+
+const keypadAreas: Record<string, string> = {
+  '⌫': 'erase',
+  '+0.1': 'plus',
+  '−0.1': 'minus',
+  '±': 'sign',
+  '.': 'dot',
+  Next: 'next',
+};
 
 export type NumberField = {
   label: string;
@@ -214,6 +223,7 @@ export function Fields({
               <Button
                 type='button'
                 key={key}
+                style={{ '--key': keypadAreas[key] ?? 'd' + key } as CSSProperties}
                 variant='surface'
                 className={
                   'min-h-11 border border-borderColor tabular-nums disabled:opacity-30 ' +

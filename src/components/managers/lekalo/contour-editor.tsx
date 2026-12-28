@@ -1,3 +1,5 @@
+import { FineMove } from './touch-actions';
+import { useCadKeyboardHints } from './use-cad-keyboard-hints';
 import {
   useEffect,
   useLayoutEffect,
@@ -177,6 +179,7 @@ export function ShirtPieceHandles({
   onRound,
 }: Props) {
   useContourSurface(canvas);
+  const keyboardHints = useCadKeyboardHints();
   const touch = useMediaQuery('(any-pointer: coarse)');
   const vertices = displayed.contours[0].vertices;
   const count = vertices.length;
@@ -1537,6 +1540,12 @@ export function ShirtPieceHandles({
       case 'motion':
         return (
           <>
+            {!keyboardHints && !dirty && !!selection.ids.length && (
+              <FineMove
+                large={5}
+                move={(x, y) => guard(() => apply(deltaDraft(selection, { x, y })))}
+              />
+            )}
             <Command onClick={() => motion('move')}>Move</Command>
             {only && (
               <Command label='Absolute coordinates' onClick={() => motion('absolute')}>
@@ -1589,6 +1598,18 @@ export function ShirtPieceHandles({
       case 'handle':
         return (
           <>
+            {!keyboardHints && !dirty && activeGrip && (
+              <FineMove
+                large={5}
+                move={(x, y) =>
+                  guard(() =>
+                    apply(
+                      curveDraft(activeGrip, plus(activeGrip.curve[activeGrip.handle], { x, y })),
+                    ),
+                  )
+                }
+              />
+            )}
             {grips.map((g, i) => (
               <Command
                 key={i}
@@ -1821,7 +1842,11 @@ export function ShirtPieceHandles({
           const nav = event.target.getAttribute('data-contour-nav');
           if (nav && !nav.startsWith('grip:')) setRoving(nav);
         }}
-        aria-description='Page Up and Page Down navigate. Enter selects. Arrows move. Shift F10 opens actions.'
+        aria-description={
+          keyboardHints
+            ? 'Page Up and Page Down navigate. Enter selects. Arrows move. Shift F10 opens actions.'
+            : undefined
+        }
         className='touch-none select-none [-webkit-touch-callout:none]'
         onPointerDown={down}
         onPointerMove={move}
@@ -2246,9 +2271,14 @@ export function ShirtPieceHandles({
                 </span>
               </Command>
               <div className='ml-auto' />
-              <Command menu pressed={multi || raw} onClick={() => open('select')}>
+              <Command
+                menu
+                label={multi ? 'Multi' : 'Select'}
+                pressed={multi || raw}
+                onClick={() => open('select')}
+              >
                 <BorderDashedIcon />
-                {multi ? 'Multi' : 'Select'}
+                <span className='max-[30rem]:hidden'>{multi ? 'Multi' : 'Select'}</span>
               </Command>
               <div className='mx-1 h-6 border-l border-borderColor' />
               <Command label='Undo' disabled={!undo || dirty} onClick={() => undo?.()}>
@@ -2353,22 +2383,22 @@ export function ShirtPieceHandles({
                 )}
               </div>
             )}
-            <footer data-editing={edits ? '' : undefined}>
+            <footer data-editing={edits && panel !== 'pick' ? '' : undefined}>
               <div
                 className='flex min-w-0 flex-1 items-center gap-1 overflow-x-auto'
                 data-shirt-edge-length={tab === 'length' ? '' : undefined}
               >
                 {panel === 'pick' ? (
                   <span className='px-2 text-labelColor'>
-                    {touch ? 'Tap a row to select' : '↑ ↓  Preview · Enter to select'}
+                    {keyboardHints ? '↑ ↓  Preview · Enter to select' : 'Select a row'}
                   </span>
                 ) : !edits ? (
                   <span className='px-2 text-labelColor'>
                     {multi ? 'Select points to add or remove' : 'Select a point or edge'}
                     <span className='hidden md:inline'>
-                      {touch
-                        ? '  ·  Hold for actions  ·  Pinch to zoom'
-                        : '  ·  Shift to add  ·  Right-click for actions  ·  PgUp / PgDn to browse'}
+                      {keyboardHints &&
+                        '  ·  Shift to add  ·  Right-click for actions  ·  PgUp / PgDn to browse'}
+                      {!keyboardHints && touch && '  ·  Hold for actions  ·  Pinch to zoom'}
                     </span>
                   </span>
                 ) : (
@@ -2505,6 +2535,7 @@ export function ShirtPieceHandles({
                 </Command>
               )}
               <Command
+                label='Cancel'
                 disabled={!edits && !dirty && !warning && !panel}
                 onClick={() => {
                   if (dirty || gesture.current || error) cancel();
@@ -2512,11 +2543,14 @@ export function ShirtPieceHandles({
                   else choose(empty);
                 }}
               >
-                Cancel
+                <span aria-hidden='true' className='hidden max-[30rem]:inline'>
+                  ×
+                </span>
+                <span className='max-[30rem]:hidden'>Cancel</span>
               </Command>
-              <Command main disabled={!draft || !!warning} onClick={() => apply()}>
+              <Command main label='Apply' disabled={!draft || !!warning} onClick={() => apply()}>
                 <CheckIcon />
-                Apply
+                <span className='max-[30rem]:hidden'>Apply</span>
               </Command>
             </footer>
           </div>,

@@ -20,6 +20,7 @@ export function FittingNote() {
   const [state, setState] = useState('');
 
   const draft = async () => {
+    ws.setDraftsBusy(true);
     setBusy(true);
     setState('');
     try {
@@ -32,6 +33,7 @@ export function FittingNote() {
       setState(failure);
       notify({ sev: 'error', subject: 'DRAFT EDITS', text: failure });
     } finally {
+      ws.setDraftsBusy(false);
       setBusy(false);
     }
   };
@@ -56,10 +58,10 @@ export function FittingNote() {
             type='button'
             variant='secondary'
             size='sm'
-            disabled={busy || ws.readOnly || !comment.trim()}
+            disabled={ws.draftsBusy || ws.readOnly || !comment.trim()}
             onClick={draft}
           >
-            Draft edits
+            draft edits
           </Button>
           {busy ? (
             <Loader />

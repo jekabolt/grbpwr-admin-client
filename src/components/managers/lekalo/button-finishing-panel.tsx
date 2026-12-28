@@ -19,7 +19,11 @@ import {
 } from './button-finishing';
 import { ShirtButtonWarehousePicker, type WarehouseButton } from './catalog-picker';
 import { buttonholeOutline } from './fasteners';
-import { FinishNumberSetting } from './finish-number-setting';
+import {
+  FinishNumberSetting,
+  finishColourClass,
+  type FinishFieldValidation,
+} from './finish-number-setting';
 
 export function ButtonFinishIcon() {
   return <ButtonCatalogIcon style='four-hole' />;
@@ -405,37 +409,37 @@ export function ButtonFinishFields({
           )}
         </div>
       </div>
-      <details className='border-t border-hairline pt-2'>
-        <summary className='cursor-pointer py-1 text-micro'>Material, colour and angle</summary>
-        <div className='mt-2 grid grid-cols-2 gap-2'>
-          <label className='grid min-w-0 gap-1 text-micro'>
-            Material
-            <Select
-              name='button-material'
-              aria-label='Button material'
-              value={material}
-              items={(Object.keys(buttonMaterialCatalog) as ButtonMaterial[]).map((value) => ({
-                value,
-                label: buttonMaterialCatalog[value].label,
-              }))}
-              onValueChange={(selected) => {
-                const material = selected as ButtonMaterial;
-                finish({ material, color: buttonMaterialCatalog[material].color });
-              }}
+      <div className='grid grid-cols-2 gap-2 border-t border-hairline pt-2'>
+        <label className='grid min-w-0 content-start gap-1 text-micro'>
+          Material
+          <Select
+            name='button-material'
+            aria-label='Button material'
+            value={material}
+            items={(Object.keys(buttonMaterialCatalog) as ButtonMaterial[]).map((value) => ({
+              value,
+              label: buttonMaterialCatalog[value].label,
+            }))}
+            onValueChange={(selected) => {
+              const material = selected as ButtonMaterial;
+              finish({ material, color: buttonMaterialCatalog[material].color });
+            }}
+          />
+        </label>
+        {material !== 'cloth' && (
+          <label className='grid min-w-0 content-start gap-1 text-micro'>
+            Colour
+            <Input
+              type='color'
+              className={finishColourClass}
+              value={value.finish.color}
+              onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                finish({ color: event.target.value })
+              }
             />
           </label>
-          {material !== 'cloth' && (
-            <label className='grid min-w-0 gap-1 text-micro'>
-              Colour
-              <Input
-                type='color'
-                value={value.finish.color}
-                onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
-                  finish({ color: event.target.value })
-                }
-              />
-            </label>
-          )}
+        )}
+        <div className={material === 'cloth' ? undefined : 'col-span-2'}>
           <FinishNumberSetting
             label='Buttonhole angle from crossgrain (°)'
             value={value.holeAngle}
@@ -446,7 +450,7 @@ export function ButtonFinishFields({
             onInvalid={(invalid) => onInvalid('angle', invalid)}
           />
         </div>
-      </details>
+      </div>
       <div className='grid gap-2 border-t border-hairline pt-2'>
         <ToggleSwitch
           label='Underbutton'
@@ -515,53 +519,43 @@ export function ButtonFinishFields({
 export function ButtonStandFields({
   value,
   onChange,
+  onInvalid,
 }: {
   value: ButtonSettings;
   onChange: (value: ButtonSettings) => void;
+  onInvalid: FinishFieldValidation;
 }) {
+  const number = (
+    field: 'diameterMm' | 'width' | 'count' | 'first' | 'last',
+    label: string,
+    min: number,
+    max: number,
+    disabled = false,
+  ) => (
+    <FinishNumberSetting
+      key={field + (disabled ? '-locked' : '')}
+      label={label}
+      min={min}
+      max={max}
+      integer={field === 'count'}
+      disabled={disabled}
+      value={field === 'width' && value.lockWidth ? value.diameterMm : value[field]}
+      error={field === 'count' ? 'Enter a whole number from 1 to 30.' : `Enter ${min}–${max} mm.`}
+      onInvalid={(invalid) => onInvalid(field, invalid)}
+      onChange={(next) =>
+        onChange({
+          ...value,
+          [field]: next,
+          ...(field === 'diameterMm' && value.lockWidth ? { width: next } : {}),
+        })
+      }
+    />
+  );
   return (
     <div className='grid gap-2'>
       <div className='grid grid-cols-2 gap-2'>
-        {(
-          [
-            ['diameterMm', 'Button diameter (mm)', 3, 60],
-            ['width', 'Stand width (mm)', 3, 100],
-            ['count', 'Buttons', 1, 30],
-            ['first', 'First from end (mm)', 0, 1000],
-            ['last', 'Last from end (mm)', 0, 1000],
-          ] as const
-        ).map(([field, label, min, max]) => (
-          <label key={field} className='grid gap-1 text-micro'>
-            {label}
-            <Input
-              type='number'
-              min={min}
-              max={max}
-              step={field === 'count' ? 1 : 'any'}
-              disabled={
-                (field === 'width' && value.lockWidth) ||
-                (value.standOnly && ['count', 'first', 'last'].includes(field))
-              }
-              defaultValue={field === 'width' ? undefined : value[field]}
-              value={field === 'width' ? Number(value.width.toFixed(2)) : undefined}
-              onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
-                const next = Number(event.target.value);
-                if (next >= min && next <= max && (field !== 'count' || Number.isInteger(next))) {
-                  onChange({
-                    ...value,
-                    [field]: next,
-                    width:
-                      field === 'diameterMm' && value.lockWidth
-                        ? next
-                        : field === 'width'
-                          ? next
-                          : value.width,
-                  });
-                }
-              }}
-            />
-          </label>
-        ))}
+        {number('diameterMm', 'Button diameter (mm)', 3, 60)}
+        {number('width', 'Stand width (mm)', 3, 100, value.lockWidth)}
       </div>
       <ToggleSwitch
         label='Use button diameter for stand width'
@@ -575,11 +569,20 @@ export function ButtonStandFields({
         checked={value.standOnly}
         onCheckedChange={(standOnly) => onChange({ ...value, standOnly })}
       />
-      <ToggleSwitch
-        label='Start from other end'
-        checked={value.mirror}
-        onCheckedChange={(mirror) => onChange({ ...value, mirror })}
-      />
+      {!value.standOnly && (
+        <>
+          {number('count', 'Buttons', 1, 30)}
+          <div className='grid grid-cols-2 gap-2'>
+            {number('first', 'First from end (mm)', 0, 1000)}
+            {number('last', 'Last from end (mm)', 0, 1000)}
+          </div>
+          <ToggleSwitch
+            label='Start from other end'
+            checked={value.mirror}
+            onCheckedChange={(mirror) => onChange({ ...value, mirror })}
+          />
+        </>
+      )}
     </div>
   );
 }

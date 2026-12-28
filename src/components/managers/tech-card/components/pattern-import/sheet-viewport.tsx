@@ -707,18 +707,20 @@ export function SheetViewport({
         fill='var(--color-bgColor)'
       />
       {children({ box, unit, labelBox, zoom: fit.w / box.w })}
-      <polygon
-        ref={selectionPolygon}
-        data-sheet-selection-preview=''
-        visibility='hidden'
-        fill={SHEET_INK.blue}
-        fillOpacity={0.06}
-        stroke={SHEET_INK.blue}
-        strokeWidth={1.2}
-        strokeDasharray='6 4'
-        vectorEffect='non-scaling-stroke'
-        pointerEvents='none'
-      />
+      {(selectsRegion || tool === 'direct') && (
+        <polygon
+          ref={selectionPolygon}
+          data-sheet-selection-preview=''
+          visibility='hidden'
+          fill={SHEET_INK.blue}
+          fillOpacity={0.06}
+          stroke={SHEET_INK.blue}
+          strokeWidth={1.2}
+          strokeDasharray='6 4'
+          vectorEffect='non-scaling-stroke'
+          pointerEvents='none'
+        />
+      )}
     </svg>
   );
 }

@@ -1,14 +1,12 @@
 // Run after yarn build. Exercise the real card, sensors and drop position without a backend.
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from '@playwright/test';
 import { build } from './probe-esbuild.mjs';
 
-const css = readdirSync('dist/assets')
-  .filter((file) => /^index-.*\.css$/.test(file))
-  .map((file) => readFileSync('dist/assets/' + file, 'utf8'))
-  .join('\n');
+import { readProbeStyles } from './probe-styles.mjs';
+
+const css = readProbeStyles({ inlineFonts: true });
 assert.ok(css, 'Run yarn build before the board touch probe');
 const { outputFiles } = await build({
   stdin: {
@@ -27,7 +25,8 @@ const { outputFiles } = await build({
       const tasks = Array.from({length: 24}, (_, i) => mapTask({
         id: i + 1, boardId: 7, task: {title: i === 22 ? 'Ш'.repeat(120) : 'Task ' + (i + 1)},
         status: i < 2 ? 'TASK_STATUS_TODO' : 'TASK_STATUS_IN_PROGRESS',
-        position: i < 2 ? i : i - 2, subtaskTotal: i === 1 ? 1 : 0,
+        // Simulate a project filter hiding three cards between the first two.
+        position: i < 2 ? i * 4 : i - 2, subtaskTotal: i === 1 ? 1 : 0,
       }));
       const client = new QueryClient({defaultOptions: {queries: {enabled: false}}});
       const root = createRoot(document.getElementById('root'));
@@ -90,7 +89,41 @@ try {
     return { x: x + width / 2, y: y + height / 2 };
   };
   const slot = page.locator('[data-drop-slot]');
+  // A single arrow moves by one visible card, even when heights differ.
+  // Moves are recorded without changing the fixture. The second card stays at position 4.
+  const keyMove = async (id, arrow, finish = 'Enter') => {
+    await card(id).focus();
+    await page.keyboard.press('Space');
+    await slot.waitFor({ timeout: 2000 });
+    await page.keyboard.press(arrow);
+    await page.waitForFunction(
+      ({ id, arrow }) => {
+        const gap = document.querySelector('[data-drop-slot]');
+        if (!gap) return false;
+        if (arrow === 'ArrowRight')
+          return gap.closest('[data-drop-column]').dataset.dropColumn === 'TASK_STATUS_IN_PROGRESS';
+        const other = document.querySelector('[data-task-card="' + (id === 1 ? 2 : 1) + '"]');
+        if (!other) return false;
+        return !!(
+          gap.compareDocumentPosition(other) &
+          (id === 1 ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING)
+        );
+      },
+      { id, arrow },
+      { timeout: 2000 },
+    );
+    await page.keyboard.press(finish);
+    await slot.waitFor({ state: 'detached', timeout: 2000 });
+    return page.evaluate(() => window.moves.splice(0));
+  };
+  assert.deepEqual(await keyMove(1, 'ArrowDown'), [[1, 7, 'TASK_STATUS_TODO', 4]]);
+  assert.deepEqual(await keyMove(2, 'ArrowUp'), [[2, 7, 'TASK_STATUS_TODO', 0]]);
+  assert.deepEqual(await keyMove(1, 'ArrowRight', 'Escape'), []);
+  assert.deepEqual(await page.evaluate(() => window.opens), []);
+  console.log('Keyboard: unequal card heights, both directions, cross-column cancel OK');
+
   // Hold near the top edge. Using the card centre instead of the fingertip would land one slot too low.
+  await page.evaluate(() => (document.getElementById('root').style.paddingTop = '112px'));
   const start = await point(card(1));
   assert.equal(await card(1).evaluate((el) => getComputedStyle(el).userSelect), 'none');
   const regular = await card(1).boundingBox();
@@ -101,6 +134,26 @@ try {
   const first = { ...start, id: 1 };
   const drag = { x: end.x - 50, y: end.y - 10, id: 1 };
   const second = { x: drag.x + 46, y: drag.y + 80, id: 2 };
+  // The same visible gap can hide cards. Neither a hold nor a cancelled move
+  // should silently put the first task behind those hidden cards.
+  const targetSlot = page.locator('[data-drop-column="TASK_STATUS_IN_PROGRESS"] [data-drop-slot]');
+  const aboveBoard = { ...drag, y: 70 };
+  for (const action of ['hold', 'outside', 'back']) {
+    await touch('touchStart', first);
+    await slot.waitFor({ timeout: 2000 });
+    if (action !== 'hold') {
+      await touch('touchMove', drag);
+      await targetSlot.waitFor({ timeout: 2000 });
+      await touch('touchMove', action === 'outside' ? aboveBoard : first);
+      await page
+        .locator('[data-drop-column="TASK_STATUS_TODO"] [data-drop-slot]')
+        .waitFor({ timeout: 2000 });
+    }
+    await touch('touchEnd');
+    await slot.waitFor({ state: 'detached', timeout: 2000 });
+    assert.deepEqual(await page.evaluate(() => window.moves), [], action);
+  }
+  console.log('Tablet: hold, outside and return preserve filtered position');
   await touch('touchStart', first);
   await slot.waitFor({ timeout: 2000 });
   await touch('touchMove', drag);
@@ -129,9 +182,11 @@ try {
   assert.deepEqual(await page.evaluate(() => window.moves), []);
   console.log('Tablet: second touch before and after hold, native cancel OK');
 
-  await touch('touchStart', start);
+  await touch('touchStart', first);
   await slot.waitFor({ timeout: 2000 });
-  await touch('touchMove', { x: end.x - 50, y: end.y - 10 });
+  await touch('touchMove', aboveBoard);
+  await page.waitForTimeout(70);
+  await touch('touchMove', drag);
   await page
     .locator('[data-drop-column="TASK_STATUS_IN_PROGRESS"] [data-drop-slot]')
     .waitFor({ timeout: 2000 });
@@ -190,6 +245,7 @@ try {
   console.log('Single finger: drag, tap, horizontal pan and swipe OK');
 
   // Calendar shares the hold sensor, but a drop here would write a new due date.
+  await page.evaluate(() => (document.getElementById('root').style.paddingTop = ''));
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.clock.setFixedTime(new Date('2026-03-11T12:00:00Z'));
   await page.evaluate(() => window.showCalendar());
@@ -198,6 +254,25 @@ try {
   const day = due.locator('..');
   const next = day.locator('xpath=following-sibling::div[1]');
   const destination = { ...(await point(next)), id: 1 };
+  const rect = await due.boundingBox();
+  const prev = day.locator('xpath=preceding-sibling::div[1]');
+  for (const side of ['left', 'right']) {
+    const right = side === 'right';
+    const target = right ? next : prev;
+    const dest = await target.boundingBox();
+    // Start near the card's edge and move twelve pixels into the adjacent day.
+    // The card centre is still over today. The fingertip must win.
+    await touch('touchStart', { ...origin, x: rect.x + (right ? rect.width - 6 : 6) });
+    await page.locator('button.opacity-30').waitFor({ timeout: 2000 });
+    await touch('touchMove', { ...origin, x: dest.x + (right ? 12 : dest.width - 12) });
+    await target.and(page.locator('.outline-1')).waitFor({ timeout: 2000 });
+    await touch('touchMove', { ...origin, y: 5 });
+    await page.locator('[aria-label].outline-1').waitFor({ state: 'detached', timeout: 2000 });
+    await touch('touchEnd');
+    await page.locator('button.opacity-30').waitFor({ state: 'detached', timeout: 2000 });
+    assert.deepEqual(await page.evaluate(() => window.updates), []);
+  }
+  console.log('Calendar: both edges follow the finger, outside drop keeps date');
   for (const cancel of [true, false]) {
     await touch('touchStart', origin);
     await page.locator('button.opacity-30').waitFor({ timeout: 2000 });

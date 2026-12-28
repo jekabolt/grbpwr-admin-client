@@ -1,12 +1,10 @@
 import { wsLocal } from 'lib/workspace/storage';
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
-import { Button, HeaderNote, Section, ViewSwitch, type ViewSwitchOption } from 'ui';
+import { HeaderNote, Section, ViewSwitch, type ViewSwitchOption } from 'ui';
 import { shownStep, useActiveStep, useActiveStepStore } from './active-step';
 import { StepView } from './step-view';
 import { useMapModel } from './use-map-model';
-import { DollDoor } from '../assembly-doll/doll-column';
-import { openDoll } from '../assembly-doll/doll-store';
 
 export type MapView = 'step' | 'sketch';
 
@@ -74,23 +72,16 @@ export function AssemblyMap({
     ? [...CORE_VIEWS, SKETCH_VIEW]
     : CORE_VIEWS;
 
-  // The doll mounts beside the map, not inside it: its dialog is portalled, but React events still
-  // bubble to the map's arrow-key handler, which would walk the steps under the open doll.
   return (
-    <>
-      <div
-        data-assembly-map={shownView}
-        tabIndex={0}
-        onKeyDown={onKeyDown}
-        aria-label='assembly map'
-      >
-        <Section
-          title='assembly map'
-          action={
-            <>
-              {model.unsewnPieceCount > 0 && (
-                <HeaderNote tone='warn'>! {model.unsewnPieceCount}</HeaderNote>
-              )}
+    <div data-assembly-map={shownView} tabIndex={0} onKeyDown={onKeyDown} aria-label='assembly map'>
+      <Section
+        title='assembly map'
+        action={
+          <>
+            {model.unsewnPieceCount > 0 && (
+              <HeaderNote tone='warn'>! {model.unsewnPieceCount}</HeaderNote>
+            )}
+            {hasSketch && (
               <ViewSwitch<MapView>
                 quiet
                 label='assembly map view'
@@ -98,23 +89,19 @@ export function AssemblyMap({
                 onChange={setView}
                 options={views}
               />
-              <Button type='button' variant='underline' size='xs' onClick={openDoll}>
-                3d
-              </Button>
-              {action}
-            </>
-          }
-        >
-          {shownView === 'step' ? (
-            index != null ? (
-              <StepView model={model} index={index} />
-            ) : null
-          ) : (
-            sketch
-          )}
-        </Section>
-      </div>
-      <DollDoor />
-    </>
+            )}
+            {action}
+          </>
+        }
+      >
+        {shownView === 'step' ? (
+          index != null ? (
+            <StepView model={model} index={index} />
+          ) : null
+        ) : (
+          sketch
+        )}
+      </Section>
+    </div>
   );
 }
