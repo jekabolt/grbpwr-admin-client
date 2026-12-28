@@ -1,9 +1,9 @@
-import { fitText } from './text-fit';
+import { findText, replaceText, type TextHit } from './find-text';
 import * as Popover from '@radix-ui/react-popover';
 import { useRef, useState, type ChangeEvent } from 'react';
 import { NameWithSuffix } from 'components/managers/files/components/file-name';
 import { Button, Input, PopoverContent, Text } from 'ui';
-import { adjustMarks } from '../model/text';
+
 import type { BoardObject } from '../model/objects';
 
 export function BoardFind({
@@ -15,7 +15,7 @@ export function BoardFind({
 }: {
   items: BoardObject[];
   writable: boolean;
-  reveal: (item: BoardObject) => void;
+  reveal: (hit: TextHit) => void;
   commit: (items: BoardObject[]) => boolean;
   close: () => void;
 }) {
@@ -23,25 +23,16 @@ export function BoardFind({
   const [query, search] = useState(''),
     [replacement, replace] = useState('');
   const needle = query.toLowerCase();
-  const hits = needle ? items.filter((o) => o.text.toLowerCase().includes(needle)) : [];
+  const hits = findText(items, needle);
   function preview(text: string) {
     // Keep the first match visible even in a long, unbroken section name.
     const index = text.toLowerCase().indexOf(needle);
     if (index <= 16) return text;
     return '…' + Array.from(text.slice(0, index)).slice(-12).join('') + text.slice(index);
   }
-  const editable = hits.some((o) => !o.locked);
+  const editable = hits.some(({ item }) => !item.locked);
   function replaceAll() {
-    const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
-    commit(
-      items.map((o) => {
-        if (o.locked) return o;
-        const text = o.text.replace(pattern, () => replacement);
-        return text === o.text
-          ? o
-          : fitText({ ...o, text, marks: adjustMarks(o.text, text, o.marks) });
-      }),
-    );
+    commit(replaceText(items, hits, query, replacement));
   }
   return (
     <Popover.Root
@@ -102,22 +93,27 @@ export function BoardFind({
             No results
           </Text>
         )}
-        {hits.map((o) => (
+        {hits.map((hit) => (
           <Button
-            key={o.id}
-            title={o.text}
-            aria-label={o.locked ? o.text + ' · Locked' : o.text}
+            key={hit.item.id + ':' + (hit.cell?.join(',') ?? '')}
+            title={hit.text}
+            aria-label={hit.item.locked ? hit.text + ' · Locked' : hit.text}
             variant='surface'
             onClick={() => {
-              reveal(o);
+              reveal(hit);
               close();
             }}
             className='flex min-h-8 w-full items-center gap-2 px-2 py-1 text-left hover:bg-pageBg'
           >
+            {hit.cell && (
+              <span className='text-labelColor'>
+                R{hit.cell[0] + 1}C{hit.cell[1] + 1}
+              </span>
+            )}
             <span className='min-w-0 flex-1'>
-              <NameWithSuffix name={preview(o.text).replace(/\s+/g, ' ')} />
+              <NameWithSuffix name={preview(hit.text).replace(/\s+/g, ' ')} />
             </span>
-            {o.locked && (
+            {hit.item.locked && (
               <Text component='span' variant='label' size='micro'>
                 Locked
               </Text>

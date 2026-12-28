@@ -55,6 +55,7 @@ export function WhiteboardEditor() {
           board={{ uuid: id, ...document.data }}
           author={actor}
           writable={writable}
+          saved={<SavedAt iso={whiteboard.updatedAt} />}
           title={<TitleField whiteboard={whiteboard} writable={writable} />}
         />
       )}
@@ -62,7 +63,6 @@ export function WhiteboardEditor() {
       <div className='[--dock-bottom-h:4rem] max-md:[--dock-bottom-h:7rem]'>
         <SnackBar />
       </div>
-      {whiteboard && <SavedAt iso={whiteboard.updatedAt} />}
     </div>
   );
 }

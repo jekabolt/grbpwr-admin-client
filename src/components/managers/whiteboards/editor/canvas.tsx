@@ -17,7 +17,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { generatePath, useNavigate } from 'react-router-dom';
 import { ROUTES } from 'constants/routes';
 import { notifyFailure } from 'components/shared/notify-failure';
 import { cn } from 'lib/utility';
@@ -52,6 +52,7 @@ import {
   duplicateItems,
   withChildren,
   hiddenContents,
+  sectionLock,
   sectionDepth,
   centredIn,
   BoardObject,
@@ -67,6 +68,7 @@ import {
   tapeChoices,
   turns,
 } from '../model/objects';
+import { cellRect } from './find-text';
 import { BoardFind } from './find';
 import { BoardActions } from './actions';
 import { BoardTimer } from '../objects/timer';
@@ -145,12 +147,14 @@ export function Canvas({
   author,
   writable,
   title,
+  saved,
 }: {
   board: WhiteboardDocument & { uuid: string };
   author: string;
   writable: boolean;
   /** The board's name and badges, shown after the main menu in the top-left pill. */
   title?: ReactNode;
+  saved?: ReactNode;
 }) {
   const navigate = useNavigate();
   const viewport = useRef<HTMLDivElement>(null);
@@ -192,7 +196,9 @@ export function Canvas({
   const placing = useRef(false);
   const [loadingPictures, setLoadingPictures] = useState(false);
   const doc = useObjectDocument(board, writable);
-  const [selected, select] = useState<string[]>([]);
+  const [picked, select] = useState<string[]>([]);
+  const hidden = useMemo(() => hiddenContents(doc.objects), [doc.objects]);
+  const selected = useMemo(() => picked.filter((id) => !hidden.has(id)), [picked, hidden]);
   const [editing, setEditing] = useState<string | null>(null);
   const selectedIds = useMemo(() => new Set(selected), [selected]);
   const selection = useMemo(
@@ -626,15 +632,7 @@ export function Canvas({
     lockSection(section: BoardObject, scope: 'all' | 'background' | null) {
       const items = doc.current.current;
       const inside = withChildren(items, new Set([section.id]));
-      doc.commit(
-        items.map((o) =>
-          o.id === section.id
-            ? { ...o, locked: !!scope }
-            : inside.has(o.id) && scope !== 'background'
-              ? { ...o, locked: scope === 'all' }
-              : o,
-        ),
-      );
+      doc.commit(sectionLock(items, section, inside, scope));
     },
     /** FigJam's Resize to fit: the section shrinks or grows to its contents plus 48. */
     fitSection(section: BoardObject) {
@@ -962,7 +960,9 @@ export function Canvas({
       if (e.key === 'Tab' && document.activeElement === viewport.current && items.length) {
         e.preventDefault();
         const current = items.find((o) => o.id === selected.at(-1));
-        const siblings = items.filter((o) => o.sectionId === current?.sectionId);
+        const siblings = items.filter(
+          (o) => !hidden.has(o.id) && o.sectionId === current?.sectionId,
+        );
         if (!siblings.length) return;
         const index = siblings.findIndex((o) => o.id === current?.id);
         const target =
@@ -985,6 +985,12 @@ export function Canvas({
           return;
         }
         if (!e.shiftKey && single?.kind === 'section') {
+          if (single.contentsHidden) {
+            // Enter must never target invisible children, including on a locked section.
+            e.preventDefault();
+            select([]);
+            return;
+          }
           const children = items.filter((o) => o.sectionId === single.id);
           if (children.length) {
             e.preventDefault();
@@ -1048,6 +1054,8 @@ export function Canvas({
         setLineStart(null);
         textStart.current = null;
         setTextBox(undefined);
+        tableStart.current = null;
+        setTableDraft(null);
         setKeyboardPoint(null);
         setStampPanel(false);
         sectionStart.current = null;
@@ -1084,7 +1092,13 @@ export function Canvas({
         commands.size(SIZE_KEYS[e.code]);
         return;
       }
-      if (mod && e.altKey && ['KeyL', 'KeyT', 'KeyR'].includes(e.code)) {
+      if (
+        mod &&
+        e.altKey &&
+        !e.shiftKey &&
+        ['KeyL', 'KeyT', 'KeyR'].includes(e.code) &&
+        !(e.ctrlKey && !e.metaKey && e.code === 'KeyT' && selection.length > 1)
+      ) {
         e.preventDefault();
         changeSelected({
           alignment: e.code === 'KeyL' ? 'left' : e.code === 'KeyR' ? 'right' : 'center',
@@ -1225,7 +1239,6 @@ export function Canvas({
     const view = visibleWorld(cam.camera, cam.size);
     return edges.filter((edge) => edgeInView(edge, view));
   }, [edges, cam.camera, cam.size]);
-  const hidden = useMemo(() => hiddenContents(doc.objects), [doc.objects]);
   const visibleObjects = useMemo(() => {
     const visible = visibleWorld(cam.camera, cam.size);
     // Sections under content, and an inner section over the one around it.
@@ -1467,7 +1480,7 @@ export function Canvas({
     />
   );
 
-  return (
+  const canvas = (
     <div
       tabIndex={0}
       aria-label='Whiteboard canvas'
@@ -2139,7 +2152,8 @@ export function Canvas({
               (o) =>
                 o.sectionId === active.sectionId &&
                 !o.locked &&
-                !['timer', 'drawing', 'image', 'table', 'stamp'].includes(o.kind),
+                !hidden.has(o.id) &&
+                !['timer', 'drawing', 'image', 'table', 'stamp', 'link'].includes(o.kind),
             );
             if (!siblings.length) return;
             const index = siblings.findIndex((o) => o.id === active.id);
@@ -2201,6 +2215,7 @@ export function Canvas({
             at={tableEntry}
             report={setTableArea}
             menuRef={tableMenu}
+            undo={doc.undo}
             close={() => setEditing(null)}
             save={(table) =>
               doc.commit(
@@ -2392,15 +2407,21 @@ export function Canvas({
             />
           </div>
         )}
+      {!doc.unsaved && saved}
       {finding && (
         <BoardFind
           items={doc.objects}
           writable={writable}
           commit={doc.commit}
           close={() => setFinding(false)}
-          reveal={(o) => {
-            select([o.id]);
-            cam.reveal(o);
+          reveal={({ item, cell }) => {
+            select([item.id]);
+            const rect = cell ? cellRect(item, cell) : item;
+            cam.reveal(rect);
+            if (cell && writable && !item.locked) {
+              setTableEntry({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 });
+              startEditing(item.id);
+            }
           }}
         />
       )}
@@ -2482,6 +2503,41 @@ export function Canvas({
       )}
       {!inlineZoom && zoomControl}
     </div>
+  );
+  return (
+    <>
+      {doc.unsaved && (
+        <div
+          role='alert'
+          className='flex shrink-0 items-center justify-center gap-2 border border-borderColor bg-bgColor p-1 text-small'
+        >
+          <span className='px-1 text-error'>
+            {doc.memoryOnly
+              ? 'Unsaved · keep this tab open'
+              : doc.conflict
+                ? 'Board changed · unsaved draft'
+                : 'Unsaved draft in this tab'}
+          </span>
+          {!doc.conflict && (
+            <Button size='sm' variant='secondary' onClick={doc.retry}>
+              retry
+            </Button>
+          )}
+          <Button
+            size='sm'
+            variant='main'
+            className='shrink-0'
+            onClick={async () => {
+              const id = await doc.saveCopy();
+              if (id) navigate(generatePath(ROUTES.whiteboard, { id }));
+            }}
+          >
+            save a copy
+          </Button>
+        </div>
+      )}
+      {canvas}
+    </>
   );
 }
 

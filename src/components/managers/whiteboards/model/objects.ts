@@ -252,6 +252,8 @@ export type BoardObject = Rect & {
   sectionId?: string;
   /** A section whose contents are hidden: they are neither drawn nor picked. */
   contentsHidden?: boolean;
+  /** Locks that predated Lock all, restored when switching to background only. */
+  priorLocks?: string[];
   groupId?: string;
   startAnchor?: import('./connectors').Anchor;
   endAnchor?: import('./connectors').Anchor;
@@ -399,6 +401,25 @@ function reorderBand(
   return order.every((item, index) => item === items[index]) ? items : order;
 }
 
+export function sectionLock(
+  items: BoardObject[],
+  section: BoardObject,
+  inside: Set<string>,
+  scope: 'all' | 'background' | null,
+) {
+  const prior = new Set(section.priorLocks);
+  const priorLocks =
+    scope === 'all'
+      ? items.filter((o) => o.id !== section.id && inside.has(o.id) && o.locked).map((o) => o.id)
+      : undefined;
+  return items.map((o) => {
+    if (o.id === section.id) return { ...o, locked: !!scope, priorLocks };
+    if (!inside.has(o.id) || (scope === 'background' && !section.locked)) return o;
+    const locked = scope === 'all' || (scope === 'background' && prior.has(o.id));
+    return o.locked === locked ? o : { ...o, locked };
+  });
+}
+
 // A section owns its children by ID, even while a copy overlaps the original; sections nest,
 // so a section brings its children's children too.
 export function withChildren(items: BoardObject[], roots: Set<string>) {
@@ -485,6 +506,7 @@ export function duplicateItems(
           o.endAnchor && copies.has(o.endAnchor.id)
             ? { ...o.endAnchor, id: copies.get(o.endAnchor.id)! }
             : undefined,
+        priorLocks: o.priorLocks?.flatMap((id) => copies.get(id) ?? []),
         parentNode: o.parentNode && copies.get(o.parentNode),
         author,
         x: o.x + offset,

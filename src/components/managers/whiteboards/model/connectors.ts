@@ -307,7 +307,13 @@ export function route(
 }
 export function resolveConnections(items: BoardObject[]) {
   let context: ReturnType<typeof scene> | undefined;
+  let nodes: Set<string> | undefined;
   return items.map((o) => {
+    // Deletion, cut and paste-to-replace can all remove a mind-map parent.
+    if (o.parentNode) {
+      nodes ??= new Set(items.filter((item) => item.kind === 'mindmap').map((item) => item.id));
+      if (!nodes.has(o.parentNode)) return { ...o, parentNode: undefined };
+    }
     if (!isConnector(o.drawing) || !o.points || o.points.length < 2) return o;
     const points = worldPoints(o);
     const next = route(o, items, points[0], points[points.length - 1], (context ??= scene(items)));

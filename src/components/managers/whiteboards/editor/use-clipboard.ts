@@ -81,6 +81,7 @@ const object = z.object({
   locked: z.boolean(),
   groupId: z.string().optional(),
   sectionId: z.string().optional(),
+  priorLocks: z.array(z.string()).optional(),
   parentNode: z.string().optional(),
   shape: z.enum(shapes),
   color: z.custom<keyof typeof colors>(

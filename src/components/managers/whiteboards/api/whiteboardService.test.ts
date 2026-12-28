@@ -78,3 +78,18 @@ it('keeps the legacy board key and isolates the local list between workspaces', 
   team('sample-one');
   expect(await boards.ListWhiteboards()).toMatchObject([{ uuid, title: 'Ink' }]);
 });
+
+it('recovers a stale draft as an independent copy without modifying either revision', async () => {
+  const original = await boards.AddWhiteboard({ title: 'Original' });
+  const item = { kind: 'text', id: 'note', text: 'Latest' } as BoardObject;
+  await boards.SaveWhiteboardDocument(original.uuid, [item], 0);
+  const draft = [{ ...item, text: 'My draft' }];
+  const copy = await boards.AddWhiteboard({ title: 'Copy' }, draft);
+  expect(copy.uuid).not.toBe(original.uuid);
+  expect(copy.objectCount).toBe(1);
+  expect(await boards.GetWhiteboardDocument(original.uuid)).toEqual({
+    objects: [item],
+    revision: 1,
+  });
+  expect(await boards.GetWhiteboardDocument(copy.uuid)).toEqual({ objects: draft, revision: 1 });
+});
