@@ -1,5 +1,14 @@
+import { PhotoLayer } from '../objects/photo-layer';
+import { photoLayers } from '../model/photo-layers';
+import { usePictureLevels, useThumbnailStore } from '../objects/use-picture-levels';
 import { cacheWindow, spatialIndex } from '../model/spatial';
-import { overview, OverviewObject, StampSymbol, useOverviewDetail } from '../objects/overview';
+import {
+  overview,
+  speck,
+  OverviewObject,
+  StampSymbol,
+  useOverviewDetail,
+} from '../objects/overview';
 import { ConnectorHandles, Magnet } from '../objects/connector';
 import { propertyPosition, TABLE_CLEARANCE, tableEditArea } from './board-layout';
 import { along, route, snapAt } from '../model/connectors';
@@ -93,6 +102,7 @@ import { BoardZoom } from '../objects/section';
 import { SectionTitleEditor } from './section-title';
 import { textSizes, toggleMark } from '../model/text';
 import { fitText, withFontSize } from './text-fit';
+import { useJamImport } from '../import/use-jam-import';
 import { LibraryPicker } from 'components/managers/library/picker/library-picker';
 import type { LibraryItem, LibraryRef } from 'components/managers/library/api/types';
 import { FileCardModal } from 'components/managers/files/components/file-card-modal';
@@ -160,6 +170,7 @@ export function Canvas({
   saved?: ReactNode;
 }) {
   const navigate = useNavigate();
+  const jam = useJamImport();
   const viewport = useRef<HTMLDivElement>(null);
   const imagePicker = useRef<HTMLInputElement>(null);
   // The image the picker replaces; none places a new one.
@@ -752,6 +763,7 @@ export function Canvas({
         ? { label: 'Actions…', keys: '⌘K', run: () => setActions(true) }
         : { label: 'Find', keys: '⌘F', run: () => setFinding(true) },
       'divider',
+      { label: 'Import .jam…', disabled: !writable, run: jam.choose },
       {
         label: 'Edit',
         disabled: !writable,
@@ -1315,16 +1327,22 @@ export function Canvas({
   const editingId = active?.id;
   const singleId = single?.id;
   const previewId = connectorPreview?.id;
+  const imageLevels = usePictureLevels(visibleObjects, view, cam.camera.zoom, singleId);
+  const thumbnails = useThumbnailStore(visibleObjects, imageLevels);
   const objectViews = useMemo(() => {
     const symbols = new Map<string, { id: string; item: BoardObject }>();
+    const layers = photoLayers(visibleObjects, imageLevels, selectedIds, editingId);
     const nodes = visibleObjects.map((item) => {
+      if (item.kind === 'image') {
+        if (!imageLevels.has(item.id)) return null;
+        const layer = layers.get(item.id);
+        if (layer !== undefined)
+          return layer ? <PhotoLayer key={item.id} layer={layer} thumbnails={thumbnails} /> : null;
+      }
       if (item.id === previewId || (item.kind === 'text' && item.id === editingId)) return null;
-      if (
-        detail < 1 &&
-        !selectedIds.has(item.id) &&
-        item.id !== editingId &&
-        overview(item, detail)
-      ) {
+      const idle = !selectedIds.has(item.id) && item.id !== editingId;
+      if (idle && speck(item, detail)) return null;
+      if (detail < 1 && idle && overview(item, detail)) {
         let symbol;
         if (item.kind === 'stamp') {
           const key = JSON.stringify([item.monsterStamp, item.text, item.stampLook]);
@@ -1342,6 +1360,7 @@ export function Canvas({
           item={item}
           editing={item.id === editingId}
           selected={item.id === singleId}
+          imageLevel={item.kind === 'image' ? imageLevels.get(item.id) ?? 128 : undefined}
         />
       );
     });
@@ -1357,7 +1376,17 @@ export function Canvas({
         {nodes}
       </>
     );
-  }, [visibleObjects, previewId, editingId, singleId, selectedIds, detail, atlas]);
+  }, [
+    visibleObjects,
+    previewId,
+    editingId,
+    singleId,
+    selectedIds,
+    detail,
+    atlas,
+    imageLevels,
+    thumbnails,
+  ]);
 
   // useId's characters (colons, guillemets) vary by React version; url(#…) wants a plain name.
   const gridId = `wb-grid-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -2735,6 +2764,7 @@ export function Canvas({
         </div>
       )}
       {canvas}
+      {jam.view}
     </>
   );
 }

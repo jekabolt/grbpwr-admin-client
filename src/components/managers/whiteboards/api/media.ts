@@ -1,9 +1,13 @@
+import { PreviewRequests } from './preview-requests';
+import { encode, type PackedPicture } from './picture-codec';
+import { resizePicture } from './picture-renderer';
+import { PictureCache } from './picture-cache';
 import { v4 as uuid } from 'uuid';
 import type { BoardObject } from '../model/objects';
 import { scheduleSweep } from './media-cleanup';
 import { boardDb, transaction } from './board-db';
 
-export { imageKey } from './media-cleanup';
+export { imageKey } from '../model/image';
 const newKey = () => 'wb-image:' + uuid();
 
 // Keep the exact original bytes, including alpha and old animated GIFs.
@@ -21,101 +25,236 @@ export function splitImage(item: BoardObject, media: IDBObjectStore): BoardObjec
   return { ...item, imageSrc: key };
 }
 
-export const imageLevel = (pixels: number) =>
-  pixels <= 128 ? 128 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : 0;
-
-function encode(canvas: HTMLCanvasElement) {
-  return new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error('Image encoding failed'))),
-      'image/webp',
-      0.85,
-    ),
-  );
+const budget = 8 * 1024 * 1024;
+// Separate tiny previews from the few large renditions that would evict them.
+const requests = new PreviewRequests();
+const thumbs = new PictureCache(6 * 1024 * 1024, 1024, 30000);
+const previews = new PictureCache(budget);
+const cacheFor = (size: number) => (size === 128 ? thumbs : previews);
+let generation = 0;
+const originals = new PictureCache(budget);
+const knownSizes = new Map<string, number>();
+function remember(key: string, blob: Blob) {
+  knownSizes.set(key, blob.size);
+  if (knownSizes.size > 2048) knownSizes.delete(knownSizes.keys().next().value!);
 }
-
-async function preview(source: ImageBitmap | HTMLCanvasElement, size: number) {
-  const ratio = Math.min(1, size / Math.max(source.width, source.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(source.width * ratio));
-  canvas.height = Math.max(1, Math.round(source.height * ratio));
-  try {
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Image decoder unavailable');
-    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
-    return await encode(canvas);
-  } finally {
-    canvas.width = canvas.height = 0;
-  }
+export function clearPictures() {
+  generation++;
+  requests.clear();
+  thumbs.clear();
+  previews.clear();
+  originals.clear();
+  knownSizes.clear();
 }
 
 // WebKit can reject Blob values in transient/private IndexedDB stores.
-// Typed binary payloads also work there, with no base64 expansion.
 async function packed(blob: Blob) {
-  return { bytes: await blob.arrayBuffer(), type: blob.type };
+  return { bytes: await blob.arrayBuffer(), type: blob.type, optimized: true };
 }
 
-// New pictures enter the editor only once the full-size copy is durable.
-// Undo, cut/paste, drafts and copies can all reference the same immutable key.
-export async function savePicture(canvas: HTMLCanvasElement) {
+async function storePicture(original: Blob, small: Blob, medium?: Blob) {
   const key = newKey();
   const db = await boardDb();
-  const original = await encode(canvas);
-  const small = Math.max(canvas.width, canvas.height) > 128 ? await preview(canvas, 128) : original;
-  const [originalData, smallData] = await Promise.all([packed(original), packed(small)]);
+  const [data, thumb, detail] = await Promise.all([
+    packed(original),
+    packed(small),
+    medium && packed(medium),
+  ]);
   scheduleSweep();
   await transaction<void>(db, ['media'], 'readwrite', (store, done) => {
-    store('media').add(originalData, key);
-    store('media').add(smallData, [key, 128]);
+    const media = store('media');
+    media.add(data, key);
+    media.add(thumb, [key, 128]);
+    if (detail) media.add(detail, [key, 512]);
     done();
   });
+  remember(key, original);
+  originals.put(key, original);
+  thumbs.put(key + '/128', small);
+  if (medium) previews.put(key + '/512', medium);
   return key;
 }
 
-async function read(key: IDBValidKey) {
-  return transaction<Blob | undefined>(await boardDb(), ['media'], 'readonly', (store, done) => {
+export async function importPicture(file: File) {
+  const [master, small, medium] = await resizePicture(file, [1600, 128, 512]);
+  const imageSrc = await storePicture(master.blob, small.blob, medium.blob);
+  return { width: master.width, height: master.height, imageSrc };
+}
+
+// DXF previews are already rasterized. Keep transparent line work intact.
+export async function savePicture(canvas: HTMLCanvasElement) {
+  const original = await encode(canvas, 'image/webp');
+  const small =
+    Math.max(canvas.width, canvas.height) <= 128
+      ? original
+      : (await resizePicture(original, [128]))[0].blob;
+  return storePicture(original, small);
+}
+
+type Stored = { bytes: ArrayBuffer; type: string; optimized?: boolean };
+
+async function readBytes(key: IDBValidKey) {
+  return transaction<Stored | undefined>(await boardDb(), ['media'], 'readonly', (store, done) => {
     const req = store('media').get(key);
-    req.onsuccess = () => {
-      const data = req.result;
-      done(data ? new Blob([data.bytes], { type: data.type }) : undefined);
-    };
+    req.onsuccess = () => done(req.result);
   });
 }
 
-export async function loadPicture(key: string, size: number, signal: AbortSignal) {
-  if (size) {
-    const cached = await read([key, size]);
-    if (cached) return cached;
+async function read(key: IDBValidKey) {
+  const data = await readBytes(key);
+  return data
+    ? { blob: new Blob([data.bytes], { type: data.type }), optimized: !!data.optimized }
+    : undefined;
+}
+
+async function previewSource(key: string) {
+  const recent = originals.get(key);
+  if (recent) return recent;
+  const data = await readBytes(key);
+  if (!data) return;
+  // This ArrayBuffer is the IDB result clone, never the stored master.
+  // Only transient JPEG inputs can be handed off without a main-thread Blob.
+  if (
+    data.type === 'image/jpeg' &&
+    data.bytes instanceof ArrayBuffer &&
+    data.bytes.byteLength >= 256 * 1024
+  ) {
+    return { type: data.type, buffer: data.bytes, size: data.bytes.byteLength };
   }
-  if (signal.aborted) return;
-  const full = await read(key);
-  if (!full) throw new Error('Missing whiteboard picture');
-  if (!size || full.type === 'image/gif') return full;
-  if (signal.aborted) return;
-  // A preview is disposable. Storage pressure must never prevent viewing
-  // the saved picture, and a cancelled request must not start another resize.
-  try {
-    const bitmap = await createImageBitmap(full);
-    try {
-      if (signal.aborted) return;
-      const result =
-        Math.max(bitmap.width, bitmap.height) <= size ? full : await preview(bitmap, size);
-      if (signal.aborted) return;
-      const db = await boardDb();
-      const data = await packed(result);
-      void transaction<void>(db, ['media'], 'readwrite', (store, done) => {
-        store('media').put(data, [key, size]);
-        done();
-      }).catch(() => {
-        /* Best effort only. */
-      });
-      return result;
-    } finally {
-      bitmap.close();
-    }
-  } catch {
+  return new Blob([data.bytes], { type: data.type });
+}
+
+async function originalFor(key: string) {
+  const recent = originals.get(key);
+  if (recent) return recent;
+  const before = generation;
+  const blob = (await read(key))?.blob;
+  if (blob && before === generation && !document.hidden) {
+    remember(key, blob);
+    originals.put(key, blob);
+  }
+  return blob;
+}
+
+async function savePreview(db: IDBDatabase, key: string, size: number, blob: Blob) {
+  const data = await packed(blob);
+  await transaction<void>(db, ['media'], 'readwrite', (store, done) => {
+    store('media').put(data, [key, size]);
+    done();
+  });
+}
+
+// A sheet reads at most one small batch per transaction. A missing
+// thumbnail goes through the normal, cancellable original/resize path.
+export async function loadThumbnails(keys: string[], signal: AbortSignal) {
+  const found = new Map<string, Blob>();
+  const missing: string[] = [];
+  for (const key of new Set(keys)) {
+    const blob = thumbs.get(key + '/128');
+    if (blob) found.set(key, blob);
+    else if (!requests.absent(key + '/128')) missing.push(key);
+  }
+  if (missing.length) {
+    const db = await boardDb();
+    if (signal.aborted || document.hidden) return found;
+    await transaction<void>(db, ['media'], 'readonly', (store, done) => {
+      const media = store('media');
+      for (const key of missing) {
+        const q = media.get([key, 128]);
+        q.onsuccess = () => {
+          if (signal.aborted || document.hidden) return;
+          if (!q.result) {
+            requests.miss(key + '/128');
+            return;
+          }
+          const blob = new Blob([q.result.bytes], { type: q.result.type });
+          found.set(key, blob);
+          thumbs.put(key + '/128', blob);
+        };
+      }
+      done();
+    });
+  }
+  return found;
+}
+
+export async function loadPicture(
+  key: string,
+  size: number,
+  signal: AbortSignal,
+  hint = size,
+  missingThumb = false,
+) {
+  if (!size) {
+    const full = await originalFor(key);
+    if (!full) throw new Error('Missing whiteboard picture');
     return full;
   }
+  const id = key + '/' + size;
+  const recent = cacheFor(size).get(id);
+  if (recent) return recent;
+  const epoch = generation;
+  return requests.load(id, signal, async (wanted) => {
+    const cached =
+      (missingThumb && size === 128) || requests.absent(id) ? undefined : await read([key, size]);
+    if (!wanted()) return;
+    if (!cached) requests.miss(id);
+    // Replace oversized legacy PNG previews once per level.
+    if (
+      cached &&
+      (cached.optimized || cached.blob.type !== 'image/png' || cached.blob.size < 256 * 1024)
+    ) {
+      cacheFor(size).put(id, cached.blob);
+      return cached.blob;
+    }
+    // A surviving medium preview is enough to reconstruct a lost thumbnail.
+    const mediumId = key + '/512';
+    let source: Blob | PackedPicture | undefined = cached?.blob;
+    let useHint = true;
+    if (!source && size === 128) {
+      source = previews.get(mediumId);
+      if (!source && !requests.absent(mediumId)) {
+        source = (await read([key, 512]))?.blob;
+        if (!wanted()) return;
+        if (!source) requests.miss(mediumId);
+      }
+      if (source) {
+        useHint = false;
+        previews.put(mediumId, source);
+      }
+    }
+    if (!source) source = await previewSource(key);
+    if (!wanted()) return;
+    if (!source) {
+      requests.forget(id);
+      throw new Error('Missing whiteboard picture');
+    }
+    if (!('buffer' in source) && source.type === 'image/gif') return source;
+    try {
+      const db = await boardDb();
+      const levels = !cached && size === 128 && useHint && hint > 128 ? [size, hint] : [size];
+      const results = await resizePicture(source, levels, wanted, async () => {
+        if (!wanted()) return;
+        return (await read(key))?.blob;
+      });
+      // A finished decode belongs to the immutable media key. Cache it even
+      // when the requesting layer was replaced during the resize.
+      if (epoch !== generation || !results.length) return;
+      for (const result of results) {
+        const resultId = key + '/' + result.size;
+        requests.forget(resultId);
+        cacheFor(result.size).put(resultId, result.blob);
+        void savePreview(db, key, result.size, result.blob).catch(() => {
+          /* Optional under storage pressure. */
+        });
+      }
+      return results[0].blob;
+    } catch {
+      requests.forget(id);
+      if (!wanted()) return;
+      return 'buffer' in source ? (await read(key))?.blob : source;
+    }
+  });
 }
 
 // ClipboardEvent.setData is synchronous. Prepare only selected originals,
@@ -125,14 +264,31 @@ export async function preparePictures(
   output: Map<string, string>,
   signal: AbortSignal,
 ) {
-  let remaining = 8 * 1024 * 1024;
+  // Paste is atomic. If the known files alone exceed the transfer budget,
+  // local references still work without reading the whole selection.
+  if (keys.reduce((n, k) => n + (knownSizes.get(k) ?? 0), 0) > budget) return;
+  let remaining = budget;
+  const candidates = new Map<string, Blob>();
   for (const key of keys) {
-    if (signal.aborted || remaining <= 0) return;
-    const blob = await read(key);
-    if (!blob || signal.aborted || blob.size > remaining) continue;
+    if (signal.aborted) return;
+    if (remaining === 0) break;
+    const blob = await originalFor(key);
+    if (signal.aborted) return;
+    if (!blob) return;
+    if (blob.size > remaining) return;
     remaining -= blob.size;
+    candidates.set(key, blob);
+  }
+  // Do not allocate base64 strings for a set that cannot be transferred.
+  if (candidates.size !== keys.length) return;
+  for (const [key, blob] of candidates) {
+    if (signal.aborted) return;
     const value = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
+      const cancel = () => reader.abort();
+      signal.addEventListener('abort', cancel, { once: true });
+      reader.onloadend = () => signal.removeEventListener('abort', cancel);
+      reader.onabort = () => resolve('');
       reader.onload = () => resolve(String(reader.result));
       reader.onerror = () => reject(reader.error);
       reader.readAsDataURL(blob);

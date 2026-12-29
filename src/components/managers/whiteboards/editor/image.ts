@@ -1,4 +1,4 @@
-import { savePicture, imageKey } from '../api/media';
+import { savePicture, imageKey, importPicture } from '../api/media';
 import type { LibraryItem } from 'components/managers/library/api/types';
 import { isDxfFile } from 'components/managers/tech-card/patterns/dxf-quick-view-modal';
 import { canvasHasAlpha, encodeWithinLimit } from 'lib/features/encode-within-limit';
@@ -8,6 +8,10 @@ import { createObject } from '../model/objects';
 import type { Point } from '../model/camera';
 
 export async function readBoardImage(file: File, center: Point, author: string) {
+  if (typeof indexedDB !== 'undefined') {
+    const photo = await importPicture(file);
+    return boardImage(photo, center, author, photo.imageSrc);
+  }
   const bitmap = await createImageBitmap(file);
   const canvas = document.createElement('canvas');
   try {
@@ -20,8 +24,6 @@ export async function readBoardImage(file: File, center: Point, author: string) 
   } finally {
     bitmap.close();
   }
-  if (typeof indexedDB !== 'undefined')
-    return boardImage(canvas, center, author, await savePicture(canvas));
   // Older browsers without IndexedDB keep the inline format.
   const src = encodeWithinLimit(
     (type) => canvas.toDataURL(type, 0.85),
@@ -32,7 +34,12 @@ export async function readBoardImage(file: File, center: Point, author: string) 
   return boardImage(canvas, center, author, src);
 }
 
-function boardImage(canvas: HTMLCanvasElement, center: Point, author: string, imageSrc: string) {
+function boardImage(
+  canvas: { width: number; height: number },
+  center: Point,
+  author: string,
+  imageSrc: string,
+) {
   if (!imageKey.test(imageSrc) && !imageSrc.startsWith('data:image/'))
     throw Error('Image encoding failed');
   const scale = Math.min(1, 480 / Math.max(canvas.width, canvas.height));

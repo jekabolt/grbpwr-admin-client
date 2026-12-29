@@ -3,16 +3,22 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { chromium, webkit } from '@playwright/test';
 
+const codec = await build({
+  entryPoints: ['src/components/managers/whiteboards/api/picture.worker.ts'],
+  bundle: true,
+  write: false,
+});
 const result = await build({
   stdin: {
     resolveDir: process.cwd(),
     contents: `
  export * from './src/components/managers/whiteboards/api/whiteboardService';
+ export {boardDb} from './src/components/managers/whiteboards/api/board-db';
  export {pinDraft} from './src/components/managers/whiteboards/api/media-cleanup';
- export {savePicture,resolvePictures,loadPicture} from './src/components/managers/whiteboards/api/media';
+ export {importPicture,clearPictures,savePicture,resolvePictures,loadPicture} from './src/components/managers/whiteboards/api/media';
  `,
   },
-  define: { 'import.meta.env': '{}' },
+  define: { 'import.meta.env': '{}', 'import.meta.url': '"https://workspace.test/board.js"' },
   bundle: true,
   write: false,
   format: 'iife',
@@ -23,7 +29,9 @@ for (const engine of [webkit, chromium]) {
   try {
     const context = await browser.newContext();
     await context.route('**/*', (r) =>
-      r.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
+      r.request().url().endsWith('/picture.worker.ts')
+        ? r.fulfill({ contentType: 'text/javascript', body: codec.outputFiles[0].text })
+        : r.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
     );
     const tab = async () => {
       const page = await context.newPage();
@@ -211,9 +219,143 @@ for (const engine of [webkit, chromium]) {
       }, keys.orphan),
       true,
     );
+    const checkCodec = async (target) =>
+      target.evaluate(async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 1024;
+        canvas.height = 768;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#387696';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const file = async (type) =>
+          new File([await new Promise((r) => canvas.toBlob(r, type))], 'photo', { type });
+        const photo = await boards.importPicture(await file('image/jpeg'));
+        ctx.clearRect(0, 0, 320, 320);
+        const cutout = await boards.importPicture(await file('image/png'));
+        boards.clearPictures();
+        const signal = new AbortController().signal;
+        const samples = [];
+        for (const n of [0, 128, 512]) {
+          const bitmap = await createImageBitmap(
+            await boards.loadPicture(cutout.imageSrc, n, signal),
+          );
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(bitmap, 0, 0);
+          samples.push([
+            bitmap.width,
+            ctx.getImageData(5, 5, 1, 1).data[3],
+            ctx.getImageData(bitmap.width - 4, 5, 1, 1).data[3],
+          ]);
+          bitmap.close();
+        }
+        const thumb = await boards.loadPicture(photo.imageSrc, 512, signal);
+        return { samples, compressed: ['image/webp', 'image/jpeg'].includes(thumb.type) };
+      });
+    const wanted = {
+      samples: [
+        [1024, 0, 255],
+        [128, 0, 255],
+        [512, 0, 255],
+      ],
+      compressed: true,
+    };
+    assert.deepEqual(await checkCodec(next), wanted);
+    // A cold JPEG should yield both preview sizes without a second decode.
+    // Use real bytes and check pixels, including the native EXIF fallback.
+    const jpegTab = await tab();
+    const jpeg = await jpegTab.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1600;
+      canvas.height = 1200;
+      const ctx = canvas.getContext('2d');
+      const image = ctx.createImageData(1600, 1200);
+      let seed = 7;
+      for (let i = 0; i < image.data.length; i += 4) {
+        seed = (seed * 16807) % 2147483647;
+        image.data[i] = seed & 255;
+        image.data[i + 1] = (seed >> 8) & 255;
+        image.data[i + 2] = (seed >> 16) & 255;
+        image.data[i + 3] = 255;
+      }
+      ctx.putImageData(image, 0, 0);
+      ctx.fillStyle = '#d52e28';
+      ctx.fillRect(0, 0, 400, 400);
+      const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', 0.9));
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      // Replace encoder metadata so every engine sees the same two headers.
+      let at = 2;
+      while (bytes[at] === 255 && (bytes[at + 1] & 240) === 224)
+        at += 2 + bytes[at + 2] * 256 + bytes[at + 3];
+      const scan = bytes.subarray(at);
+      function picture(metadata) {
+        const data = new Uint8Array(2 + metadata.length + scan.length);
+        data.set([255, 216]);
+        data.set(metadata, 2);
+        data.set(scan, 2 + metadata.length);
+        return data;
+      }
+      const plain = picture([]);
+      // APP1, little-endian TIFF, orientation 6 (90 degrees clockwise).
+      const exif = picture([
+        255, 225, 0, 34, 69, 120, 105, 102, 0, 0, 73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1,
+        0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0,
+      ]);
+      const modes = [];
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message, ...args) {
+        if (message.sizes) modes.push(message.software);
+        return post.call(this, message, ...args);
+      };
+      const sizes = [];
+      for (const [source, rotated] of [
+        [plain, false],
+        [exif, true],
+      ]) {
+        const key = 'wb-image:' + crypto.randomUUID();
+        const db = await boards.boardDb();
+        const tx = db.transaction(['media'], 'readwrite');
+        tx.objectStore('media').put({ type: 'image/jpeg', bytes: source.buffer }, key);
+        await new Promise((ok, fail) => {
+          tx.oncomplete = ok;
+          tx.onabort = fail;
+        });
+        for (const size of [128, 512]) {
+          const preview = await boards.loadPicture(key, size, new AbortController().signal, 512);
+          const bitmap = await createImageBitmap(preview);
+          ctx.drawImage(bitmap, 0, 0);
+          const [red, green, blue] = ctx.getImageData(
+            rotated ? bitmap.width - 12 : 12,
+            12,
+            1,
+            1,
+          ).data;
+          sizes.push([bitmap.width, bitmap.height, red > 170 && green < 90 && blue < 90]);
+          bitmap.close();
+        }
+        const original = await boards.loadPicture(key, 0, new AbortController().signal);
+        const saved = new Uint8Array(await original.arrayBuffer());
+        if (saved.length !== source.length || !saved.every((v, i) => v === source[i]))
+          throw Error('JPEG master changed');
+      }
+      return { modes, sizes };
+    });
+    assert.deepEqual(jpeg.modes, engine === webkit ? [true] : [false, false]);
+    assert.deepEqual(jpeg.sizes, [
+      [128, 96, true],
+      [512, 384, true],
+      [96, 128, true],
+      [384, 512, true],
+    ]);
+    await jpegTab.close();
+    const fallback = await tab();
+    await fallback.evaluate(() => {
+      window.Worker = undefined;
+    });
+    assert.deepEqual(await checkCodec(fallback), wanted);
+    await fallback.close();
     console.log(
       engine.name(),
-      'migration, rollback, exact bytes, delta, tab conflict, copy, deletion, isolated import, drafts, shared tabs, clipboard and cleanup OK',
+      'migration, rollback, exact bytes, delta, tab conflict, copy, deletion, isolated import, drafts, shared tabs, clipboard, cleanup, worker, fallback, JPEG and alpha OK',
     );
   } finally {
     await browser.close();

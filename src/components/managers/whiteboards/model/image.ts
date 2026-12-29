@@ -1,5 +1,7 @@
 import type { Rect } from './camera';
 
+export const imageKey = /^wb-image:[0-9a-f-]{36}$/;
+
 // FigJam's image crop is non-destructive: the board keeps the whole picture and a window onto it.
 // The object's own rect is the window ("box"); `crop` says which part of the oriented picture
 // (after quarter turns and flips) the window shows, in fractions of that picture. Everything here
