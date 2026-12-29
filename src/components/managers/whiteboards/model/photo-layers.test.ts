@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { BoardObject } from './objects';
-import { photoLayers } from './photo-layers';
+import { independentPhotos, photoLayers } from './photo-layers';
 
 const items = Array.from(
   { length: 600 },
@@ -51,4 +51,33 @@ it('leaves very sparse groups independent and protects detail in close-up', () =
   ).toBe(0);
   const detail = new Map(items.map((o) => [o.id, 1024]));
   expect(photoLayers(items, detail, new Set()).size).toBe(0);
+});
+it('shares the pixel budget across short runs without painting through intervening shapes', () => {
+  const mixed = items.flatMap((item, i) =>
+    i % 10 === 9 ? [item, { ...item, kind: 'shape' as const, id: 'separator' + i }] : [item],
+  );
+  const plan = photoLayers(mixed, levels, new Set());
+  let area = 0;
+  for (let i = 0; i < 600; i += 10) {
+    const layer = plan.get(String(i))!;
+    expect(layer.photos.map((p) => p.item)).toEqual(items.slice(i, i + 10));
+    expect(plan.has('separator' + (i + 9))).toBe(false);
+    area += layer.w * layer.h;
+  }
+  expect(area).toBeLessThanOrEqual(4 * 1024 * 1024);
+});
+it('only lets disjoint photos bypass a missing preview, including subpixel overlaps', () => {
+  const initial = photoLayers(items, levels, new Set()).get('0')!;
+  expect(independentPhotos(initial)).toBe(true);
+  const check = (x: number, y: number) => {
+    const a = initial.photos[0];
+    return independentPhotos({
+      ...initial,
+      photos: [{ item: { ...a.item, x, y }, level: 128 }, a],
+    });
+  };
+  expect(check(45, 0)).toBe(false);
+  expect(check(146.1, 0)).toBe(false);
+  expect(check(0, 109.55)).toBe(false);
+  expect(check(0, 120)).toBe(true);
 });

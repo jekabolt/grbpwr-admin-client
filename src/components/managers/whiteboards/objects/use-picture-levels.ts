@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { ThumbnailStore } from './thumbnail-store';
 import { clearPictures, clearThumbnails } from '../api/media';
 import type { Rect } from '../model/camera';
 import { intersects, outline, type BoardObject } from '../model/objects';
@@ -89,4 +90,29 @@ export function usePictureLevels(
     return clearPictures;
   }, [shown]);
   return shown ? levels : empty;
+}
+
+export function useThumbnailStore(items: BoardObject[], levels: ReadonlyMap<string, number>) {
+  const [store] = useState(() => new ThumbnailStore());
+  const shown = usePicturesVisible();
+  useLayoutEffect(() => () => store.clear(), [store]);
+  useLayoutEffect(() => {
+    // iOS may suspend timers as soon as the tab loses visibility.
+    if (!shown) {
+      store.clear();
+      return;
+    }
+    // Give a zoomed-in reader time to return to the overview. On an empty
+    // viewport drop all retained pixels alongside the encoded thumbnails.
+    const timer = window.setTimeout(
+      () => {
+        const keys = new Set<string>();
+        for (const item of items) if (item.imageSrc && levels.has(item.id)) keys.add(item.imageSrc);
+        store.prune(keys);
+      },
+      levels.size ? 15000 : 5000,
+    );
+    return () => clearTimeout(timer);
+  }, [items, levels, shown, store]);
+  return store;
 }
