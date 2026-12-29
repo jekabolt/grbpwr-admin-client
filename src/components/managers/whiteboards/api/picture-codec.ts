@@ -53,7 +53,7 @@ function opaque(canvas: Surface) {
   return true;
 }
 
-async function compress(canvas: Surface, jpeg = false) {
+export async function compress(canvas: Surface, jpeg = false) {
   if (await (webp ??= supportsWebp())) return encode(canvas, 'image/webp');
   return encode(canvas, jpeg || opaque(canvas) ? 'image/jpeg' : 'image/png');
 }
