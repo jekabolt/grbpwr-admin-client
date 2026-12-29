@@ -631,6 +631,7 @@ try {
         await active.waitFor({ timeout: 8000 });
         await shot('shared');
         assert.equal(await active.getAttribute('data-desk-piece'), 'FP_L');
+        await active.locator('[data-contour-point]').first().waitFor();
         const far = await active.locator('[data-contour-point]').evaluateAll(
           (nodes) =>
             nodes
@@ -675,6 +676,7 @@ try {
         assert.equal(await get('Active piece').inputValue(), 'FP_L');
         if (process.argv.includes('--edge')) {
           await click('edit contour');
+          await active.locator('[data-contour-index]').first().waitFor();
           const segment = await active.locator('[data-contour-index]').evaluateAll(
             (nodes) =>
               nodes
