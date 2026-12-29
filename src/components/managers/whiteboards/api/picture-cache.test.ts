@@ -32,3 +32,25 @@ it('releases encoded bytes after idle and explicit clear', () => {
     vi.useRealTimers();
   }
 });
+it('expires only unused bytes and keeps the entry cap independent of the byte cap', () => {
+  vi.useFakeTimers();
+  try {
+    const cache = new PictureCache(64, 2),
+      blob = new Blob(['x']);
+    cache.put('still', blob);
+    cache.put('idle', blob);
+    vi.advanceTimersByTime(4200);
+    expect(cache.get('still')).toBe(blob);
+    vi.advanceTimersByTime(900);
+    expect(cache.get('idle')).toBeUndefined();
+    expect(cache.get('still')).toBe(blob);
+    cache.put('a', blob);
+    cache.put('b', blob);
+    expect(cache.get('still')).toBeUndefined();
+    vi.advanceTimersByTime(5100);
+    expect(cache.get('b')).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { usePicturesVisible } from './use-picture-levels';
 import { imageKey, loadPicture } from '../api/media';
 
 type Listener = (url: string) => void;
@@ -15,7 +16,7 @@ const entries = new Map<string, Entry>();
 const queue = new Set<Entry>();
 let running = 0;
 function pump() {
-  while (running < 3 && queue.size) {
+  while (!document.hidden && running < 3 && queue.size) {
     const job = queue.values().next().value!;
     queue.delete(job);
     running++;
@@ -69,13 +70,18 @@ function subscribe(key: string, size: number, show: Listener, hint = size) {
   };
 }
 
-export function usePicture(src: string | undefined, level: number) {
+export function usePicture(source: string | undefined, level: number) {
+  const src = usePicturesVisible() ? source : undefined;
   const [thumb, setThumb] = useState<{ src: string; url: string }>();
   const [detail, setDetail] = useState<{ src: string; level: number; url: string }>();
   const [initial] = useState(level);
   useEffect(() => {
     if (!src || !imageKey.test(src)) return;
-    return subscribe(src, 128, (url) => setThumb({ src, url }), initial);
+    const stop = subscribe(src, 128, (url) => setThumb({ src, url }), initial);
+    return () => {
+      stop();
+      setThumb(undefined);
+    };
   }, [src, initial]);
   const ready = thumb?.src === src;
   useEffect(() => {

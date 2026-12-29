@@ -1,3 +1,5 @@
+import { PhotoLayer } from '../objects/photo-layer';
+import { photoLayers } from '../model/photo-layers';
 import { usePictureLevels } from '../objects/use-picture-levels';
 import { cacheWindow, spatialIndex } from '../model/spatial';
 import { overview, OverviewObject, StampSymbol, useOverviewDetail } from '../objects/overview';
@@ -1319,7 +1321,13 @@ export function Canvas({
   const imageLevels = usePictureLevels(visibleObjects, view, cam.camera.zoom, singleId);
   const objectViews = useMemo(() => {
     const symbols = new Map<string, { id: string; item: BoardObject }>();
+    const layers = photoLayers(visibleObjects, imageLevels, selectedIds, editingId);
     const nodes = visibleObjects.map((item) => {
+      if (item.kind === 'image') {
+        if (!imageLevels.has(item.id)) return null;
+        const layer = layers.get(item.id);
+        if (layer !== undefined) return layer ? <PhotoLayer key={item.id} layer={layer} /> : null;
+      }
       if (item.id === previewId || (item.kind === 'text' && item.id === editingId)) return null;
       if (
         detail < 1 &&
