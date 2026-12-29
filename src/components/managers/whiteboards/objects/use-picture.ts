@@ -1,0 +1,84 @@
+import { useEffect, useState } from 'react';
+import { imageKey, loadPicture } from '../api/media';
+
+type Listener = (url: string) => void;
+type Entry = {
+  key: string;
+  size: number;
+  listeners: Set<Listener>;
+  url?: string;
+  controller: AbortController;
+};
+const entries = new Map<string, Entry>();
+const queue = new Set<Entry>();
+let running = 0;
+function pump() {
+  while (running < 3 && queue.size) {
+    const job = queue.values().next().value!;
+    queue.delete(job);
+    running++;
+    const signal = job.controller.signal;
+    void loadPicture(job.key, job.size, signal)
+      .then((blob) => {
+        if (!blob || signal.aborted) return;
+        job.url = URL.createObjectURL(blob);
+        job.listeners.forEach((show) => show(job.url!));
+      })
+      .catch(() => {
+        if (!signal.aborted) job.listeners.forEach((show) => show(''));
+      })
+      .finally(() => {
+        running--;
+        pump();
+      });
+  }
+}
+
+// Deduplicate copies and crop overlays. Releasing the last painted instance
+// cancels work still in the queue and lets WebKit discard the decoded bitmap.
+function subscribe(key: string, size: number, show: Listener) {
+  const id = key + '/' + size;
+  let job = entries.get(id);
+  if (!job) {
+    job = { key, size, controller: new AbortController(), listeners: new Set() };
+    entries.set(id, job);
+    queue.add(job);
+  }
+  const entry = job;
+  entry.listeners.add(show);
+  if (entry.url) show(entry.url);
+  pump();
+  return () => {
+    entry.listeners.delete(show);
+    if (entry.listeners.size) return;
+    queue.delete(entry);
+    entries.delete(id);
+    entry.controller.abort();
+    if (entry.url) URL.revokeObjectURL(entry.url);
+  };
+}
+
+export function usePicture(src: string | undefined, level: number) {
+  const [thumb, setThumb] = useState<{ src: string; url: string }>();
+  const [detail, setDetail] = useState<{ src: string; level: number; url: string }>();
+  useEffect(() => {
+    if (!src || !imageKey.test(src)) return;
+    return subscribe(src, 128, (url) => setThumb({ src, url }));
+  }, [src]);
+  useEffect(() => {
+    if (!src || !imageKey.test(src) || level === 128) return;
+    // Do not fetch a larger copy for every intermediate pinch level.
+    let release: (() => void) | undefined;
+    const timer = window.setTimeout(() => {
+      release = subscribe(src, level, (url) => setDetail({ src, level, url }));
+    }, 100);
+    return () => {
+      clearTimeout(timer);
+      release?.();
+      setDetail(undefined);
+    };
+  }, [src, level]);
+  if (!src || !imageKey.test(src)) return src;
+  if (detail?.src === src && detail.level === level && detail.url) return detail.url;
+  return thumb?.src === src ? thumb.url : undefined;
+}

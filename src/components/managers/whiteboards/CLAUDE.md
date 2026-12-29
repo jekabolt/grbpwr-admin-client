@@ -93,7 +93,7 @@ managers/whiteboards/
 
 **Undo.**
 
-- Single-user PRs use a snapshot history in the spirit of `tech-card/annotation/history.ts`: record before the gesture, not after.
+- Single-user undo stores inverse object changes and the affected slice of paint order. Grouped edits retain their pre-gesture baseline.
 - From the multiplayer PR on, use `Y.UndoManager` scoped to the local origin, so ⌘Z never reverts a colleague's edit.
 
 **Reuse before writing.**
@@ -105,7 +105,7 @@ managers/whiteboards/
 **Adapter.**
 
 - Follow `docs/kanban-tasks-plan.md` §0: `api/whiteboardService.ts` mirrors the future `adminService` RPCs one to one.
-- It is backed by `localStorage` until the backend ships, then flipped to the generated client.
+- It uses workspace-scoped IndexedDB for board metadata, object records, order and image bytes. Browsers without IndexedDB keep the legacy localStorage adapter.
 - Hooks and components never import `adminService` directly.
 
 ## Backend (outside this repo)
@@ -152,7 +152,7 @@ Use the official product guides as acceptance references on both desktop platfor
 - **Comments and mentions**. C currently creates an editable local pin. Add comment-specific permissions, author IDs, threads, replies, resolve/delete, anchor IDs, notifications and workspace member lookup for @mentions. Test posting and updating a thread across accounts, including a viewer with comment permission.
 - **Meetings and widgets**. Publish the team timer's authoritative start/pause/end time and voting sessions. Validate conflicts and permissions. Local timers support arrow adjustments and Enter. Shared voting, audio and music need session membership, media permissions and a signaling/media service. [Timer](https://help.figma.com/hc/en-us/articles/4402269549591)
 - **Resource library**. Option/Alt+2 opens the built-in sticker collection. Integrate workspace assets, published sticker sets and templates. Third-party widgets need a catalog, install authorization, a versioned state contract and an isolated runtime. Reuse this entry point for authorized resources. Test a revoked install and two editors updating one widget.
-- **Image assets**. Paste and Place image currently embed a compressed static preview in local board storage. Connect original image uploads, animated files and large boards to the media service when the board document contract can reference asset IDs. Exercise offline reload, permission changes and storage limits.
+- **Image assets**. Paste and Place image store a compressed picture separately from the document with resolution-dependent previews. Connect original image uploads, animated files and large boards to the media service when the board document contract can reference asset IDs. Exercise offline reload, permission changes and storage limits.
 - **Keyboard layout and accessibility QA**. Compare the in-product shortcut panel with the official help under each supported keyboard layout. Cover VoiceOver on macOS and NVDA on Windows, focus cycling, regional punctuation and operating-system shortcut conflicts.
 
 ## FigJam feature inventory and delivery plan

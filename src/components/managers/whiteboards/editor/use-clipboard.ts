@@ -1,3 +1,4 @@
+import { imageKey } from '../api/media';
 import { fitText } from './text-fit';
 import { useCallback, useEffect } from 'react';
 import { z } from 'zod';
@@ -60,7 +61,7 @@ const object = z.object({
   stampLook: z.object({ color: hex, cut: z.string().max(32).optional() }).optional(),
   imageSrc: z
     .string()
-    .regex(/^data:image\/(png|jpeg|webp|gif);base64,/)
+    .refine((src) => imageKey.test(src) || /^data:image\/(png|jpeg|webp|gif);base64,/.test(src))
     .optional(),
   dxfSource: z
     .object({
