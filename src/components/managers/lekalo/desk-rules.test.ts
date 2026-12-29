@@ -1,0 +1,253 @@
+import { it, expect, vi, afterEach } from 'vitest';
+import { readFile } from 'node:fs/promises';
+import { readShirtPatternSource } from './pattern-source';
+import { readShirtSizeState } from './size-range';
+import { readShirtDraftProject } from './draft-project';
+import { applyWorkspacePattern } from './workspace-pieces';
+import { assertRules, ruleValues } from './desk-rules';
+import { stationAnchor, ringAt } from './desk-measures';
+import { beginDesk, stageDesk, travelDesk, restoreDesk, draftResult } from './contour-session';
+import { type ContourPlan, reviewContour } from './contour-review';
+import type { Rule } from './desk-rule-schema';
+import { gradeCommit, inspectGrade, transfer } from './desk-grading';
+import { contourWriter, recoverRange } from './contour-storage';
+import { applyShirtPieceEdits, shirtPieceDimensions } from './piece-edits';
+import { materialMotion } from './contour-stitch';
+import { moveStations, outwardNormal } from './contour-geometry';
+import type { ShirtFixture } from './fixture';
+afterEach(() => vi.unstubAllGlobals());
+const rect = [
+  { x: 0, y: 0 },
+  { x: 120, y: 0 },
+  { x: 120, y: 200 },
+  { x: 0, y: 200 },
+];
+const grade = rect.map((p) => ({ x: p.x * 1.1, y: p.y * 1.2 }));
+const moved = rect.map((p, i) => (i === 1 ? { x: p.x + 5, y: p.y + 4 } : p));
+const geometry = {
+  pieces: [{ id: 'p', name: 'Panel', outline: rect, grades: { L: grade } }],
+  removed: [],
+};
+async function setup() {
+  const { fixture } = await readShirtDraftProject({
+    kind: 'draft',
+    id: crypto.randomUUID(),
+    size: 'M',
+    name: 'Test',
+  });
+  const source = applyWorkspacePattern(fixture, geometry);
+  const candidate = applyWorkspacePattern(fixture, {
+    ...geometry,
+    pieces: [{ ...geometry.pieces[0]!, outline: moved }],
+  });
+  const root: ContourPlan = {
+    geometry,
+    candidate: source,
+    apply: vi.fn(),
+    adjust: () => root,
+    propose: () => ({ ...root, candidate }),
+  };
+  return { source, root, candidate };
+}
+function rule(f: ShirtFixture, spec: Rule['spec'], pieceId = 'p'): Rule {
+  return { id: 'one', label: 'Pinned', pieceId, spec, values: ruleValues(f, pieceId, spec) };
+}
+const line = { pieceId: 'p', sewing: false, at: 'p:cut:0', end: 'p:cut:1' };
+const specs: Rule['spec'][] = [
+  { kind: 'point', sewing: false, at: line.end },
+  { kind: 'corner', sewing: false, at: line.end },
+  { kind: 'tangent', sewing: false, at: line.at },
+  { kind: 'direction', line, relative: { ...line, at: 'p:cut:2', end: 'p:cut:3' } },
+  { kind: 'direction', line, relative: { ...line, at: 'p:cut:0', end: 'p:cut:3' } },
+  {
+    kind: 'length',
+    watch: {
+      id: 'pin',
+      parts: [
+        {
+          pieceId: 'p',
+          sewing: false,
+          mode: 'along',
+          a: stationAnchor(line.at),
+          b: stationAnchor(line.end),
+        },
+      ],
+    },
+  },
+];
+for (const spec of specs)
+  it('protects ' + spec.kind + ' without changing a candidate', async () => {
+    const { source, candidate } = await setup();
+    const r = rule(source, spec);
+    expect(() => assertRules(source, [r])).not.toThrow();
+    expect(() => assertRules(candidate, [r])).toThrow('release');
+  });
+it('replays a lock, rejects conflicts, supports release and branching', async () => {
+  const { source, root } = await setup();
+  const lock = rule(source, specs[0]!);
+  const state = stageDesk(beginDesk(source, root), [{ pieceId: 'p', rules: [lock] }]);
+  const moved = {
+    pieceId: 'p',
+    proposal: { move: { vertexId: line.end, dx: 1, dy: 1, radius: 34 } },
+  };
+  const saved = JSON.stringify({
+    active: 'p',
+    version: '1',
+    past: state.past,
+    future: [],
+    result: draftResult(state.plan),
+  });
+  const restored = restoreDesk(saved, source, root, '1').state;
+  expect(() => stageDesk(restored, [moved])).toThrow('Pinned');
+  const step = stageDesk(restored, [{ pieceId: 'p', rules: [] }, moved]);
+  expect(travelDesk(travelDesk(step, false), false).plan.rules).toEqual([lock]);
+  expect(travelDesk(travelDesk(state, false), true).plan.rules).toEqual([lock]);
+  expect(stageDesk(travelDesk(state, false), [moved]).future).toEqual([]);
+});
+it('preserves increments, scales per axis and refuses crossed or reordered outlines', () => {
+  expect(transfer(rect, moved, grade, false, true)[1]).toEqual({ x: 137, y: 4 });
+  expect(transfer(rect, moved, grade, true, true)[1]).toEqual({ x: 137.5, y: 4.8 });
+  expect(() => transfer(rect, moved, grade.slice(1).concat(grade[0]!), true, true)).toThrow(
+    'order',
+  );
+  expect(() => transfer(rect, moved, grade.slice().reverse(), false, true)).toThrow('direction');
+  expect(() =>
+    transfer(rect, [...rect.slice(0, 1), { x: -200, y: 40 }, ...rect.slice(2)], grade, false, true),
+  ).toThrow();
+});
+function memory() {
+  const data = new Map<string, string>();
+  let fail = '';
+  const store = {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      if (fail && k.endsWith(fail)) throw Error('quota');
+      data.set(k, v);
+    },
+    removeItem: (k: string) => {
+      data.delete(k);
+    },
+  };
+  return {
+    store,
+    data,
+    block: (key: string) => {
+      fail = key;
+    },
+  };
+}
+it('guards the full set, restores all sizes on a failed write, undoes and redoes together', () => {
+  const { store, data, block } = memory();
+  const write = contourWriter('M', store);
+  const changes = ['S', 'L'].map((identity) => ({
+    identity,
+    before: null,
+    after: '{}',
+    check: () => {},
+  }));
+  block(':L');
+  expect(() => write({ a: 1 }, [], {}, [], changes)).toThrow('restored');
+  expect(data.size).toBe(0);
+  block('');
+  write({ a: 1 }, [], {}, [], changes);
+  const after = [...data];
+  const reverse = changes.map((g) => ({ ...g, before: g.after, after: null }));
+  write({}, [], {}, [], reverse);
+  expect(data.size).toBe(4);
+  write({ a: 1 }, [], {}, [], changes);
+  expect([...data]).toEqual(after);
+  store.setItem('lekalo:shirt-pieces:1:L', 'other');
+  expect(() => write({}, [], {}, [], reverse)).toThrow('changed');
+  expect(data.get('lekalo:shirt-pieces:1:M')).toBe('{"a":1}');
+});
+it('recovers interrupted sizes after a persistent storage failure', () => {
+  const { store, data, block } = memory();
+  const key = 'lekalo:shirt-pieces:1:L';
+  store.setItem(key, 'old');
+  block(':L');
+  expect(() =>
+    contourWriter('M', store)(
+      {},
+      [],
+      {},
+      [],
+      [{ identity: 'L', before: 'old', after: 'new', check: () => {} }],
+    ),
+  ).toThrow('interrupted');
+  block('');
+  recoverRange('M', store);
+  expect([...data]).toEqual([[key, 'old']]);
+});
+const original = process.env.LEKALO_SHIRT_TEST_RUL_DXF?.replace(/\.dxf$/i, '.rul');
+it.skipIf(!original)(
+  'transfers a real stitch move through RUL expansion and protects independent sizes',
+  async () => {
+    vi.stubGlobal('localStorage', memory().store);
+    const name = 'allsizes-l-m-s-xl-xs';
+    const bytes = await readFile('public/lekalo/sample/' + name + '.dxf');
+    const files = {
+      file: new File([Uint8Array.from(bytes)], name + '.dxf'),
+      rul: new File([Uint8Array.from(await readFile(original!))], name + '.rul'),
+    };
+    const source = (await readShirtPatternSource(files, 'M')).fixture;
+    const document = readShirtSizeState((await readShirtPatternSource(files, 'L')).fixture);
+    const id = 'BP_1',
+      piece = source.pieces.find((v) => v.pieceId === id)!;
+    const ring = ringAt(source, id, true)!;
+    const n = outwardNormal(ring, 0, true)!;
+    const move = moveStations(
+      ring,
+      [ring[0]!.vertexId, ring[1]!.vertexId],
+      { x: n.x * 5, y: n.y * 5 },
+      { before: 0, after: 0 },
+    );
+    const candidate = applyShirtPieceEdits(source, {
+      [id]: {
+        name: 'Back',
+        ...shirtPieceDimensions(piece),
+        moves: [materialMotion(source, id, move)],
+      },
+    });
+    const root: ContourPlan = {
+      geometry: { pieces: [], removed: [] },
+      candidate: source,
+      apply: vi.fn(),
+      adjust: () => root,
+      propose: () => ({ ...root, candidate }),
+    };
+    const state = stageDesk(beginDesk(source, root), [{ pieceId: id, proposal: { move } }]);
+    const review = reviewContour(source, candidate, id, new Set());
+    const data = {
+      document,
+      fixture: document.fixture,
+      independent: false,
+      before: null,
+      check: () => {},
+    };
+    const row = await inspectGrade('L', state, review, id, async () => data, []);
+    expect(row.blocked).toBeUndefined();
+    expect(row.shapes[0]!.sewing).toBe(true);
+    const saved = gradeCommit(root.geometry!, [row]).range![0]!;
+    expect(JSON.parse(saved.after!)[id].moves[0].stitch.offsets.length).toBeGreaterThan(0);
+    const locked = await inspectGrade(
+      'L',
+      state,
+      review,
+      id,
+      async () => ({ ...data, independent: true }),
+      [],
+    );
+    expect(locked.blocked).toContain('Independent');
+    const obsolete = await inspectGrade(
+      'L',
+      state,
+      review,
+      id,
+      async () => ({ ...data, before: JSON.stringify({ removedPiece: { moves: [] } }) }),
+      [],
+    );
+    expect(obsolete.blocked).toContain('unresolved edits');
+    expect(() => gradeCommit(root.geometry!, [row, locked])).toThrow();
+  },
+  90000,
+);

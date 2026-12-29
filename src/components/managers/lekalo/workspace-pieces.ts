@@ -1,3 +1,6 @@
+import { parameters, splitCubic, joinCubic } from './contour-cubic';
+import { ruleSchema, type Rule } from './desk-rule-schema';
+import { recoverContour, recoverRange } from './contour-storage';
 import { wsLocal } from 'lib/workspace/storage';
 import { z } from 'zod';
 import { Euler, Matrix4, Quaternion } from 'three';
@@ -19,6 +22,7 @@ import { shirtLayerGuideSchema, type ShirtLayerGuide } from './layer-guides';
 import { symmetryMatch, symmetryStations, type SymmetryLink } from './symmetry';
 
 export type WorkspaceOutlineCurve = Readonly<{
+  parameters?: readonly number[];
   startId: string;
   endId: string;
   startControl: ShirtPoint;
@@ -68,6 +72,7 @@ export type WorkspacePatternGeometry = Readonly<{
   outlineInsertions?: readonly z.infer<typeof outlineInsertion>[];
   pieces: readonly WorkspacePatternPiece[];
   layerGuides?: readonly ShirtLayerGuide[];
+  contourRules?: Rule[];
   symmetryLinks?: readonly SymmetryLink[];
 }>;
 
@@ -77,6 +82,7 @@ export const workspacePatternSchema = z.object({
   boundaryEdits: z.array(boundaryEditSchema).optional(),
   outlineInsertions: z.array(outlineInsertion).max(1024).optional(),
   layerGuides: z.array(shirtLayerGuideSchema).optional(),
+  contourRules: z.array(ruleSchema).optional(),
   symmetryLinks: z
     .array(z.object({ a: z.string().min(1), b: z.string().min(1), sewing: z.boolean() }))
     .max(128)
@@ -96,6 +102,7 @@ export const workspacePatternSchema = z.object({
               endId: z.string().min(1),
               startControl: point,
               endControl: point,
+              parameters: z.array(z.number().min(0).max(1)).optional(),
             }),
           )
           .max(256)
@@ -118,9 +125,19 @@ export const workspacePatternSchema = z.object({
           outlineVertexIds.length === outline.length &&
           ids.size === outline.length &&
           (!outlineCurves ||
-            outlineCurves.every(
-              ({ startId, endId }) => startId !== endId && ids.has(startId) && ids.has(endId),
-            ))
+            outlineCurves.every(({ startId, endId, parameters: ts }) => {
+              if (startId === endId || !ids.has(startId) || !ids.has(endId)) return false;
+              if (!ts) return true;
+              const count =
+                (outlineVertexIds.indexOf(endId) - outlineVertexIds.indexOf(startId) + ids.size) %
+                ids.size;
+              return (
+                ts.length === count + 1 &&
+                ts[0] === 0 &&
+                ts[count] === 1 &&
+                ts.every((v, i) => !i || v > ts[i - 1]!)
+              );
+            }))
         );
       }),
   ),
@@ -131,6 +148,9 @@ export const workspacePatternKey = (fixture: ShirtFixture) =>
   `lekalo:shirt-workspace-pieces:1:${shirtWorkspaceIdentity(fixture)}`;
 
 export function readWorkspacePattern(fixture: ShirtFixture): WorkspacePatternGeometry {
+  if (fixture.gradeSource)
+    recoverRange(shirtWorkspaceIdentity({ ...fixture.gradeSource, archiveId: fixture.archiveId }));
+  recoverContour(shirtWorkspaceIdentity(fixture));
   const guides = fixture.sheetLayers?.guides;
   try {
     const saved = workspacePatternSchema.parse(
@@ -305,28 +325,63 @@ export function editWorkspaceOutline(
   operation: 'split' | 'delete',
   center: ShirtPoint,
   ratio = 0.5,
+  insertedId?: string,
 ) {
   const ids = [...(piece.outlineVertexIds ?? piece.outline.map((_, i) => `${piece.id}:cut:${i}`))];
   const index = ids.indexOf(selectedId);
   if (index < 0) throw new Error('Choose a point on the outline.');
   const outline = [...piece.outline];
-  const nextId = ids[(index + 1) % ids.length];
-  const outlineCurves = piece.outlineCurves?.filter(({ startId, endId }) => {
-    const start = ids.indexOf(startId);
-    const end = ids.indexOf(endId);
-    const sinceStart = (index - start + ids.length) % ids.length;
-    const throughEnd = (end - start + ids.length) % ids.length;
-    return (
-      sinceStart > throughEnd ||
-      (operation === 'split' && selectedId === endId && nextId !== startId)
-    );
-  });
+  const curves = piece.outlineCurves ?? [];
+  const count = ids.length;
+  const span = (c: WorkspaceOutlineCurve) =>
+    (ids.indexOf(c.endId) - ids.indexOf(c.startId) + count) % count;
+  const step = (c: WorkspaceOutlineCurve) => (index - ids.indexOf(c.startId) + count) % count;
+  const times = (c: WorkspaceOutlineCurve) => parameters(c, span(c));
+  let outlineCurves = piece.outlineCurves;
   if (operation === 'split') {
-    const a = outline[index]!;
-    const b = outline[(index + 1) % outline.length]!;
-    ids.splice(index + 1, 0, `${piece.id}:cut:${crypto.randomUUID()}`);
-    outline.splice(index + 1, 0, { x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio });
+    const a = outline[index]!,
+      b = outline[(index + 1) % count]!;
+    const id = insertedId ?? piece.id + ':cut:' + crypto.randomUUID();
+    let point = { x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio };
+    outlineCurves = outlineCurves?.flatMap((c) => {
+      const i = step(c);
+      if (i >= span(c)) return [c];
+      // Reshaping inserts material samples, not new editable knots.
+      if (insertedId?.startsWith(piece.id + ':sample:')) return [];
+      const split = splitCubic(
+        c,
+        outline[ids.indexOf(c.startId)]!,
+        outline[ids.indexOf(c.endId)]!,
+        times(c),
+        i,
+        ratio,
+        id,
+      );
+      point = split.point;
+      return split.curves;
+    });
+    ids.splice(index + 1, 0, id);
+    outline.splice(index + 1, 0, point);
   } else {
+    const left = curves.find((c) => c.endId === selectedId);
+    const right = curves.find((c) => c.startId === selectedId);
+    const combined =
+      left &&
+      right &&
+      joinCubic(
+        outline[ids.indexOf(left.startId)]!,
+        outline[index]!,
+        outline[ids.indexOf(right.endId)]!,
+        left,
+        right,
+        times(left),
+        times(right),
+      );
+    outlineCurves = outlineCurves?.flatMap((c) => {
+      if (c === left || c === right) return c === left && combined ? [combined] : [];
+      const i = step(c);
+      return i < span(c) ? [{ ...c, parameters: times(c).filter((_, j) => j !== i) }] : [c];
+    });
     ids.splice(index, 1);
     outline.splice(index, 1);
   }
@@ -375,7 +430,7 @@ export function editWorkspaceCurve(
       curve.startControl,
       curve.endControl,
       outline[end]!,
-      i / samples,
+      curve.parameters?.[i] ?? i / samples,
     );
   }
   assertPatternOutline(outline);
@@ -436,7 +491,13 @@ export function replaceWorkspaceArc(
     const endId = index + 1 === curves.length ? idAt(end) : station ?? fresh();
     outline.push(curve.d);
     nextIds.push(endId);
-    edited.push({ startId, endId, startControl: curve.b, endControl: curve.c });
+    edited.push({
+      startId,
+      endId,
+      startControl: curve.b,
+      endControl: curve.c,
+      parameters: retainVertices ? [0, ...[...samples.keys()].sort((a, b) => a - b), 1] : undefined,
+    });
   }
   for (let i = Math.floor(end) + 1; i < start + count; i++) {
     outline.push(piece.outline[i % count]!);
@@ -906,7 +967,7 @@ function mirroredStations(
 ) {
   const ids = new Map(match.vertices);
   const reflected = vertices.map(({ vertexId, pointMm }) => {
-    const counterpart = ids.get(vertexId) ?? `${id}:sym:${crypto.randomUUID()}`;
+    const counterpart = ids.get(vertexId) ?? `${id}:sym:${vertexId}`;
     ids.set(vertexId, counterpart);
     return { id: counterpart, point: match.map(pointMm) };
   });
@@ -971,6 +1032,9 @@ export function syncSymmetryContours(
           if (!first || !last || !vertexIds.includes(first) || !vertexIds.includes(last)) return [];
           return [
             {
+              parameters: match.reversed
+                ? curve.parameters?.map((t) => 1 - t).reverse()
+                : curve.parameters,
               startId: match.reversed ? last : first,
               endId: match.reversed ? first : last,
               startControl: match.map(match.reversed ? curve.endControl : curve.startControl),

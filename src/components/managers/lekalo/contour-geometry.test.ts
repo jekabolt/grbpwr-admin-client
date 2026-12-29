@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  contourCrossing,
   alongOutline,
   appendContourMove,
   constrainHandle,
@@ -16,6 +17,10 @@ import { insertContourStations, removeContourInsertion } from './contour-insert'
 import { readShirtDraftProject } from './draft-project';
 import type { ShirtFixture } from './fixture';
 import { applyWorkspacePattern } from './workspace-pieces';
+import { notchNear } from './notch-mark-tool';
+import { markPath } from './pattern-marks';
+import { evaluateShirtPom, pomOutlineAnchor } from './points-of-measure';
+import { previewShirtSeamSpan } from './sewing';
 import {
   applyShirtPieceEdits,
   isShirtPieceEdit,
@@ -60,6 +65,25 @@ const state = {
     },
   ],
 };
+it('preserves a notch, a measurement and seam direction when splitting A–B and restoring it', () => {
+  const piece = base.pieces[0]!;
+  const notch = notchNear(piece, { x: 7, y: 0 })!;
+  const anchor = (x: number) => pomOutlineAnchor(base, piece, 'cut', { x, y: 0 });
+  const pom = {
+    parts: [{ mode: 'along' as const, a: anchor(7), b: anchor(15), direction: 'forward' as const }],
+  };
+  const { nextState, edit } = insertContourStations(source, base, state, piece, original, 0, {
+    kind: 'split',
+    ratio: 0.4,
+  });
+  const split = applyShirtPieceEdits(applyWorkspacePattern(source, nextState), { panel: edit });
+  for (const fixture of [base, split, applyWorkspacePattern(source, state)]) {
+    expect(markPath(fixture, notch)[0]).toMatchObject({ x: 7, y: 0 });
+    expect(evaluateShirtPom(fixture, pom, fixture.projection.sizeToken)?.mm).toBeCloseTo(8);
+    const span = previewShirtSeamSpan(fixture, { pieceId: 'panel', from: 'A', to: 'B' });
+    expect(span?.samples.map((p) => p.x)).toEqual(fixture === split ? [0, 4, 10] : [0, 10]);
+  }
+});
 let source: ShirtFixture, base: ShirtFixture, original: ShirtPieceEdit;
 beforeAll(async () => {
   source = (
@@ -199,4 +223,14 @@ describe('contour editing', () => {
       }
     },
   );
+});
+
+it('marks a real crossing for a rejected preview, never a shared corner', () => {
+  const a = { x: 0, y: 0 },
+    b = { x: 50, y: 0 },
+    c = { x: 50, y: 80 },
+    d = { x: 0, y: 80 };
+  expect(contourCrossing([a, b, c, d])).toBeUndefined();
+  expect(contourCrossing([a, b, b, c, d])).toBeUndefined();
+  expect(contourCrossing([a, b, d, c])?.at).toEqual({ x: 25, y: 40 });
 });

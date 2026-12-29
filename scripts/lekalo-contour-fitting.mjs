@@ -1,0 +1,225 @@
+import assert from 'node:assert/strict';
+export async function fitting({ editor, center, useWebKit, width }) {
+  const touch = width !== 1440;
+  const { page, tools, button, outline, enter, settle } = await editor(touch, false, {
+    width,
+    height: width === 390 ? 844 : 820,
+  });
+  const desk = page.locator('[data-contour-desk]');
+  const board = desk.locator('[data-fit-board]');
+  const press = async (el) => (touch ? el.tap({ timeout: 8000 }) : el.click({ timeout: 8000 }));
+  const main = (name) => press(button(name));
+  const ctl = (name) => press(board.getByRole('button', { name }));
+  const table = (name) => press(desk.getByRole('button', { name }));
+  const snap = async (label) => {
+    await page.waitForTimeout(140);
+    await page.screenshot({
+      path:
+        'test-results/fitting/' +
+        (useWebKit ? 'webkit' : 'chrome') +
+        '-' +
+        width +
+        '-' +
+        label +
+        '.png',
+    });
+    if (await board.isVisible()) {
+      assert.equal(await page.getByRole('dialog').count(), 0);
+      assert.ok(
+        await board.evaluate((el) =>
+          [
+            el,
+            el.querySelector('header'),
+            el.querySelector('footer'),
+            el.querySelector('[data-fit-controls]'),
+          ].every((e) => e.scrollWidth <= e.clientWidth + 1),
+        ),
+        'Fit controls overflow',
+      );
+      const paper = await board.locator('[data-desk-piece]').first().boundingBox();
+      assert.ok(paper.width > 150 && paper.height > 125, JSON.stringify(paper));
+    }
+  };
+  const draft = () =>
+    page.evaluate(() =>
+      JSON.parse(
+        Object.entries(localStorage).find(([k]) => k.includes('contour-draft:1:'))?.[1] ?? 'null',
+      ),
+    );
+  const mount = async () => {
+    await main(/^select$/i);
+    await main(/^fit pattern$/i);
+    await board.waitFor({ timeout: 5000 });
+  };
+  const result = async () => {
+    const text = await board.innerText();
+    console.log('Fitting', width, text.slice(0, 370));
+    assert.equal(await board.getByRole('alert').count(), 0, text);
+    assert.ok(await board.locator('[data-fit-result]').isVisible(), text);
+  };
+  const choose = async (name) =>
+    board.getByLabel('Fitting operation').selectOption({ value: name });
+  const seam = async (label) => board.getByLabel('Sewing seam').selectOption({ label });
+  const preview = async (n) => {
+    const field = board.getByRole('textbox').first();
+    if (touch) {
+      await field.tap();
+      const pad = board.locator('[data-contour-keypad]');
+      for (const digit of String(Math.abs(n)))
+        await press(pad.getByRole('button', { name: digit, exact: true }));
+      if (n < 0) await press(pad.getByRole('button', { name: '±', exact: true }));
+      if (n === 8) await snap('keypad');
+      await ctl(/^done$/i);
+    } else await field.fill(String(n));
+    assert.equal(await field.inputValue(), String(n));
+    await ctl(/^preview fitting$/i);
+    await result();
+  };
+  const initial = await outline();
+  await mount();
+  await snap('entry');
+  assert.equal(await board.getByLabel('Fitting operation').inputValue(), 'armhole');
+  const grip = board.locator('[data-fit-grip]');
+  const pos = await center(grip);
+  const svg = board.locator('[data-desk-piece]').first();
+  const box0 = await svg.getAttribute('viewBox');
+  if (touch && !useWebKit) {
+    const session = await page.context().newCDPSession(page);
+    const send = (type, ...touchPoints) =>
+      session.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const moved = { x: pos.x, y: pos.y + 10, id: 1 };
+    await send('touchStart', { ...pos, id: 1 });
+    await send('touchMove', moved);
+    await send('touchStart', moved, { x: pos.x - 45, y: pos.y, id: 2 });
+    await send('touchMove', moved, { x: pos.x - 98, y: pos.y, id: 2 });
+    await send('touchCancel');
+    await session.detach();
+    await page.waitForFunction(
+      (old) =>
+        document.querySelector('[data-fit-board] [data-desk-piece]').getAttribute('viewBox') !==
+        old,
+      box0,
+      { timeout: 5000 },
+    );
+    await ctl(/^fit drawing$/i);
+  } else {
+    await page.mouse.move(pos.x, pos.y);
+    await page.mouse.down();
+    await page.mouse.move(pos.x, pos.y + 10, { steps: 4 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+  }
+  assert.equal(await board.locator('[data-fit-result]').count(), 0);
+  assert.ok(!(await draft())?.past?.length);
+  await page.waitForTimeout(140);
+  const origin = await center(grip);
+  await page.mouse.move(origin.x, origin.y);
+  await page.mouse.down();
+  await page.mouse.move(origin.x, origin.y + 5, { steps: 4 });
+  await page.mouse.up();
+  await result();
+  await page.keyboard.press('Escape');
+  const fixed = await center(board.locator('[data-fit-dimension] circle').first());
+  await ctl(/^choose reference points$/i);
+  const tap = (p) => (touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
+  await tap(fixed);
+  await tap(origin);
+  assert.ok((await grip.count()) === 1, 'manual reference');
+  await ctl(/^choose reference points$/i);
+  if (!touch) {
+    await board.getByRole('textbox').first().fill('201');
+    await ctl(/^preview fitting$/i);
+    assert.equal(await board.getByRole('alert').count(), 1);
+    assert.ok(await board.getByRole('button', { name: 'Keep fitting' }).isDisabled());
+  }
+  await preview(8);
+  await snap('armhole');
+  if (touch) {
+    await page.setViewportSize(
+      width === 390 ? { width: 844, height: 390 } : { width: 820, height: 1180 },
+    );
+    await snap('rotate');
+    await result();
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 820 });
+  }
+  await ctl(/^compare original$/i);
+  assert.ok(await board.getByRole('button', { name: 'Keep fitting' }).isDisabled());
+  await ctl(/^compare original$/i);
+  await ctl(/^cancel$/i);
+  assert.equal(await outline(), initial);
+  assert.ok(!(await draft())?.past?.length);
+  await mount();
+  await ctl(/^switch change and target$/i);
+  await preview(142);
+  assert.match(await board.locator('[data-fit-result]').innerText(), /→ 142 mm/);
+  await snap('target');
+  await choose('waist');
+  await preview(-6);
+  await snap('waist');
+  await choose('chest');
+  await preview(12);
+  await snap('chest');
+  await choose('hem');
+  await preview(10);
+  await choose('armhole');
+  await preview(8);
+  await press(board.getByRole('button', { name: /^keep & check/i }).first());
+  assert.equal((await draft()).past.length, 1);
+  assert.ok((await desk.locator('[data-desk-piece]').count()) >= 2, 'linked pieces should open');
+  await mount();
+  await ctl(/^balance$/i);
+  await seam('Right side');
+  await board.getByRole('button', { name: /^adjust both sides$/i }).waitFor();
+  await page.waitForFunction(
+    () => document.querySelector('[aria-label="Adjust both sides"]')?.disabled === false,
+    null,
+    { timeout: 15000 },
+  );
+  console.log('Options', await board.locator('[data-fit-options]').innerText());
+  await ctl(/^adjust both sides$/i);
+  await result();
+  await snap('balance');
+  await ctl(/^keep fitting$/i);
+  assert.equal((await draft()).past.length, 2);
+  await mount();
+  await ctl(/^true seam$/i);
+  await seam('Right shoulder');
+  await ctl(/^curvature$/i);
+  assert.equal(await board.locator('[data-curve-comb]').count(), 2);
+  await snap('joint');
+  await ctl(/^check folded allowance$/i);
+  assert.ok(
+    (await board.getByRole('alert').count()) +
+      (await board.locator('[data-fit-result]').count()) ===
+      1,
+  );
+  await snap('fold');
+  await page.keyboard.press('Escape');
+  await ctl(/^preview fitting$/i);
+  await result();
+  await snap('true');
+  await ctl(/^keep fitting$/i);
+  const saved = await draft();
+  assert.equal(saved.past.length, 3);
+  await main(/^undo$/i);
+  assert.equal((await draft()).past.length, 2);
+  await main(/^redo$/i);
+  assert.deepEqual((await draft()).past, saved.past);
+  await settle();
+  await page.reload({ waitUntil: 'commit', timeout: 120000 });
+  await enter(true);
+  await table(/^resume$/i);
+  await desk.locator('[data-session-bar]').waitFor({ timeout: 12000 });
+  assert.deepEqual((await draft()).past, saved.past);
+  await table(/^apply all$/i);
+  if (await desk.locator('[data-desk-panel="warnings"]').isVisible())
+    await table(/^apply anyway$/i);
+  await desk.waitFor({ state: 'hidden', timeout: 9000 });
+  await main(/^undo$/i);
+  assert.equal(await outline(), initial);
+  await main(/^redo$/i);
+  assert.notEqual(await outline(), initial);
+  await settle();
+  await page.close();
+  console.log('Fit, balance, truing and replay', width);
+}

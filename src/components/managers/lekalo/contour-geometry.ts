@@ -30,15 +30,26 @@ export function validOffsets(value: unknown): value is Offset[] {
 // per vertex so a long editing session costs O(vertices), not O(gestures).
 export function appendContourMove(edit: ShirtPieceEdit, move: ContourMove): ShirtPieceEdit {
   const prior = edit.moves.at(-1);
-  if (!prior?.offsets || !move.offsets) return { ...edit, moves: [...edit.moves, move] };
-  const offsets = new Map(prior.offsets.map((o) => [o.vertexId, o]));
-  for (const { vertexId, dx, dy } of move.offsets) {
-    const was = offsets.get(vertexId);
-    offsets.set(vertexId, { vertexId, dx: dx + (was?.dx ?? 0), dy: dy + (was?.dy ?? 0) });
+  if (!prior?.offsets || !move.offsets || !!prior.stitch !== !!move.stitch)
+    return { ...edit, moves: [...edit.moves, move] };
+  function merge(before: readonly Offset[], after: readonly Offset[]) {
+    const offsets = new Map(before.map((o) => [o.vertexId, o]));
+    for (const { vertexId, dx, dy } of after) {
+      const was = offsets.get(vertexId);
+      offsets.set(vertexId, { vertexId, dx: dx + (was?.dx ?? 0), dy: dy + (was?.dy ?? 0) });
+    }
+    return [...offsets.values()];
   }
+  const stitch =
+    prior.stitch && move.stitch
+      ? { offsets: merge(prior.stitch.offsets, move.stitch.offsets) }
+      : undefined;
   return {
     ...edit,
-    moves: [...edit.moves.slice(0, -1), { ...move, offsets: [...offsets.values()] }],
+    moves: [
+      ...edit.moves.slice(0, -1),
+      { ...move, offsets: merge(prior.offsets, move.offsets), stitch },
+    ],
   };
 }
 
@@ -197,8 +208,7 @@ export function oppositeHandle(anchor: ShirtPoint, control: ShirtPoint, other: S
   };
 }
 
-// Preserve the residual of imported DXF samples. Native curves use uniform
-// parameter steps while fitted DXF handles use the original arc parameter.
+// Preserve DXF sample residuals. Native splits retain their material parameters.
 export function handleMove(
   vertices: readonly (Station & { normalizedArc: number })[],
   edits: readonly { curve: WorkspaceOutlineCurve; handle: Handle; to: ShirtPoint }[],
@@ -215,7 +225,7 @@ export function handleMove(
     };
     const span = at(stations.length - 1);
     for (let i = 1; i < stations.length - 1; i++) {
-      const t = native ? i / (stations.length - 1) : at(i) / span;
+      const t = native ? curve.parameters?.[i] ?? i / (stations.length - 1) : at(i) / span;
       const weight = 3 * t * (1 - t) * (handle === 'startControl' ? 1 - t : t);
       const { vertexId } = stations[i]!;
       const prior = all.get(vertexId);
@@ -253,4 +263,48 @@ export function contourRuns(
     }
   }
   return result;
+}
+
+// A visual hint after validation has rejected a draft. Only mark an actual crossing,
+// not a shared corner, collinear overlap or an arbitrary nearest vertex.
+export function contourCrossing(points: readonly ShirtPoint[]) {
+  const edges = points
+    .map((a, i) => {
+      const b = points[(i + 1) % points.length]!;
+      return {
+        a,
+        b,
+        left: Math.min(a.x, b.x),
+        right: Math.max(a.x, b.x),
+        bottom: Math.min(a.y, b.y),
+        top: Math.max(a.y, b.y),
+      };
+    })
+    .sort((a, b) => a.left - b.left);
+  for (let i = 0; i < edges.length; i++) {
+    const e = edges[i]!;
+    for (let j = i + 1; j < edges.length; j++) {
+      const other = edges[j]!;
+      if (other.left > e.right) break;
+      if (other.top < e.bottom || other.bottom > e.top) continue;
+      const dx = e.b.x - e.a.x,
+        dy = e.b.y - e.a.y;
+      const vx = other.b.x - other.a.x,
+        vy = other.b.y - other.a.y;
+      const det = dx * vy - dy * vx;
+      if (Math.abs(det) < 1e-10) continue;
+      const x = other.a.x - e.a.x,
+        y = other.a.y - e.a.y;
+      const t = (x * vy - y * vx) / det,
+        u = (x * dy - y * dx) / det;
+      if (t > 1e-8 && t < 1 - 1e-8 && u > 1e-8 && u < 1 - 1e-8)
+        return {
+          at: { x: e.a.x + t * dx, y: e.a.y + t * dy },
+          lines: [
+            [e.a, e.b],
+            [other.a, other.b],
+          ],
+        };
+    }
+  }
 }

@@ -1,0 +1,239 @@
+import { readFile } from 'node:fs/promises';
+import { it, describe, beforeAll, expect } from 'vitest';
+import { prepareLekaloShirtFixture, type ShirtFixture } from './fixture';
+import {
+  waistIntake,
+  construct,
+  material,
+  matchFold,
+  rankCorrections,
+  landmarks,
+  trueEnd,
+  balance,
+  type Task,
+} from './desk-fit';
+import { beginDesk, travelDesk, restoreDesk, draftResult } from './contour-session';
+import { applyWorkspacePattern, type WorkspacePatternGeometry } from './workspace-pieces';
+import { insertContourStations } from './contour-insert';
+import { materialMotion, stitchPiece } from './contour-stitch';
+import { appendContourMove } from './contour-geometry';
+import { applyShirtPieceEdits, shirtPieceDimensions, type ShirtPieceEdits } from './piece-edits';
+import type { ContourPlan } from './contour-review';
+
+const path = process.env.LEKALO_SHIRT_TEST_DXF ?? 'public/lekalo/sample/allsizes-l-m-s-xl-xs.dxf';
+describe('Fitting on the shirt stitch line', () => {
+  let raw: ShirtFixture;
+  beforeAll(async () => {
+    raw = await prepareLekaloShirtFixture(Uint8Array.from(await readFile(path!)).buffer);
+  }, 60000);
+  function plan(
+    geometry: WorkspacePatternGeometry = { pieces: [], removed: [] },
+    edits: ShirtPieceEdits = {},
+  ): ContourPlan {
+    const base = applyWorkspacePattern(raw, geometry);
+    const candidate = applyShirtPieceEdits(base, edits);
+    const edit = (id: string) =>
+      edits[id] ?? {
+        name: id,
+        ...shirtPieceDimensions(base.pieces.find((p) => p.pieceId === id)!),
+        moves: [],
+      };
+    const state: ContourPlan = {
+      geometry,
+      edits,
+      candidate,
+      apply: () => {
+        throw Error('unexpected write');
+      },
+      propose: (id, p) =>
+        plan(geometry, {
+          ...edits,
+          [id]: appendContourMove(edit(id), materialMotion(candidate, id, p.move)),
+        }),
+      adjust: (step) => {
+        if ('repair' in step) throw Error('notch');
+        return state.propose!(step.pieceId, step);
+      },
+      operate: (id, op) => {
+        if (op.kind === 'allowance')
+          return plan(geometry, { ...edits, [id]: { ...edit(id), allowanceProfile: op.profile } });
+        if (op.kind !== 'reshape') throw Error('unsupported');
+        const piece = candidate.pieces.find((v) => v.pieceId === id)!;
+        const displayed = op.sewing ? stitchPiece(candidate, piece)! : piece;
+        const c = insertContourStations(
+          raw,
+          base,
+          geometry,
+          displayed,
+          edit(id),
+          displayed.contours[0].vertices.findIndex((v) => v.vertexId === op.start),
+          op,
+          op.sewing,
+          op.seed,
+        );
+        return plan(c.nextState, { ...edits, [id]: c.edit });
+      },
+    };
+    return state;
+  }
+  const start = () => beginDesk(raw, plan());
+  function replay(next: ReturnType<typeof start>) {
+    const result = draftResult(next.plan);
+    const saved = JSON.stringify({
+      active: 'FP_L',
+      version: 'a',
+      past: next.past,
+      future: [],
+      result,
+    });
+    expect(draftResult(restoreDesk(saved, raw, next.root, 'a').state.plan)).toEqual(result);
+    const undo = travelDesk(next, false);
+    expect(undo.past.length).toBe(next.past.length - 1);
+    expect(draftResult(travelDesk(undo, true).plan)).toBe(result);
+  }
+  for (const [id, task, delta] of [
+    ['FP_L', 'armhole', 8],
+    ['BP_1', 'armhole', 8],
+    ['FP_R', 'neck', 4],
+    ['BP_1', 'hem', 10],
+    ['FP_L', 'shoulder', 2],
+    ['SL_R', 'sleeve', 12],
+    ['BP_1', 'waist', -10],
+    ['BP_1', 'chest', 20],
+  ] as [string, Task, number][]) {
+    it(
+      task + ' ' + id,
+      () => {
+        const result = construct(start(), id, task, delta, landmarks(raw, id, task)[0]);
+        expect(Math.abs(result.after - result.before - delta)).toBeLessThan(0.051);
+        replay(result.next);
+      },
+      60000,
+    );
+  }
+  it('rejects invalid targets and preserves the original state', () => {
+    const s = start(),
+      id = 'FP_L',
+      refs = landmarks(raw, id, 'armhole')[0]!;
+    for (const n of [0, Infinity, NaN, -201, 201])
+      expect(() => construct(s, id, 'armhole', n, refs)).toThrow();
+    expect(() => construct(s, id, 'depth', 3, { from: refs.to, to: refs.to })).toThrow();
+    expect(() => construct(s, id, 'width', 3, { from: 'missing', to: refs.to })).toThrow();
+    expect(() => construct(s, id, 'waist', -3, undefined, 99999)).toThrow();
+    expect(s.past).toHaveLength(0);
+  });
+  it('subtracts the dart width where the level crosses the legs and rejects overlap', () => {
+    const tip = { x: 50, y: 100 };
+    const dart = {
+      dart: {
+        id: 'd',
+        pieceId: 'BP_1',
+        kind: 'edge',
+        style: 'take-in',
+        widthMm: 20,
+        startId: 'a',
+        endId: 'b',
+        mouth: 0.5,
+        tip,
+      },
+      guide: [tip],
+      drills: [],
+      lengthMm: 100,
+      left: [{ x: 40, y: 0 }, tip],
+      right: [{ x: 60, y: 0 }, tip],
+    } as const;
+    const at = (y: number, twice = false) =>
+      waistIntake(
+        { ...raw, authoredDarts: twice ? [dart, dart] : [dart] },
+        'BP_1',
+        { x: 0, y },
+        { x: 120, y },
+      );
+    expect(at(50)).toBeCloseTo(10);
+    expect(at(25)).toBeCloseTo(15);
+    expect(at(105)).toBe(0);
+    expect(() => at(50, true)).toThrow('overlap');
+  });
+  it('keeps the stitch line of the back when only the front receives the chest change', () => {
+    const result = construct(start(), 'BP_1', 'chest', 12, undefined, undefined, 'first');
+    expect(result.after - result.before).toBeCloseTo(12, 1);
+    expect(material(result.next.plan.candidate, 'BP_1').ring).toEqual(material(raw, 'BP_1').ring);
+    replay(result.next);
+  });
+  it('does not widen the cuff', () => {
+    const id = 'SL_R';
+    const cuff = (f: ShirtFixture) =>
+      material(f, id).ring.reduce((a, b) => (a.pointMm.y < b.pointMm.y ? a : b));
+    const before = cuff(raw);
+    const after = construct(start(), id, 'sleeve', 12, landmarks(raw, id, 'sleeve')[0]);
+    expect(cuff(after.next.plan.candidate).pointMm).toEqual(before.pointMm);
+  });
+  it('keeps a locked point through direct and grouped edits', () => {
+    const s = start(),
+      id = 'FP_L',
+      refs = landmarks(raw, id, 'armhole')[0]!;
+    const p = material(raw, id).ring.find((v) => v.vertexId === refs.to)!.pointMm;
+    s.plan.rules = [
+      {
+        id: 'p',
+        pieceId: id,
+        label: 'Underarm',
+        spec: { kind: 'point', sewing: true, at: refs.to },
+        values: [p.x, p.y],
+      },
+    ];
+    expect(() => construct(s, id, 'armhole', 8, refs)).toThrow(/Underarm|fixed/);
+    expect(s.past).toHaveLength(0);
+  });
+  for (const mode of ['keep-a', 'keep-b'] as const)
+    it('holds the chosen side · ' + mode, () => {
+      const seam = raw.seams.find((v) => v.name === 'Right shoulder')!;
+      const locked = mode === 'keep-a' ? seam.sideA.pieceId : seam.sideB.pieceId;
+      const r = trueEnd(start(), seam.id, 'start', mode, 25);
+      expect(material(r.next.plan.candidate, locked).ring).toEqual(material(raw, locked).ring);
+      expect(r.after).toBeLessThan(1);
+      replay(r.next);
+    });
+  it('refuses to rebuild the whole imported cut to fix a corner', () => {
+    const seam = raw.seams.find((v) => v.name === 'Right shoulder')!;
+    expect(() => matchFold(start(), seam.id, 'end', 'BP')).toThrow(/another edge/);
+  });
+  it('folds the shoulder on a panel with an authored allowance and restores it', () => {
+    const seam = raw.seams.find((v) => v.name === 'Right shoulder')!;
+    const configured = plan().operate!('BP', {
+      kind: 'allowance',
+      profile: { defaultMm: 5, edges: [], corners: [] },
+    });
+    const result = matchFold(beginDesk(configured.candidate, configured), seam.id, 'end', 'BP');
+    expect(result.before).toBeGreaterThan(0.05);
+    expect(result.after).toBeLessThanOrEqual(0.05);
+    replay(result.next);
+  });
+  for (const end of ['start', 'end'] as const)
+    it(
+      'trues shoulder ' + end,
+      () => {
+        const id = raw.seams.find((v) => v.name === 'Right shoulder')!.id;
+        const result = trueEnd(start(), id, end, 'blend', 25);
+        expect(result.after).toBeLessThan(1);
+        replay(result.next);
+      },
+      60000,
+    );
+  for (const side of ['first', 'second', 'both'] as const)
+    it(
+      'offers correction ' + side,
+      () => {
+        const id = 'FP_L',
+          seam = raw.seams.find((v) => v.name === 'Left side')!.id;
+        const initial = construct(start(), id, 'armhole', 8, landmarks(raw, id, 'armhole')[0]);
+        const result = balance(initial.next, id, seam, side, new Set(), { unit: 'mm', limit: 3 });
+        expect(result.after).toBeLessThan(0.05);
+        expect(rankCorrections({ [side]: result })[0]?.movement).toBeGreaterThan(0);
+        if (side === 'both')
+          expect(result.correction!.changes.every((n) => Math.abs(n) > 0.05)).toBe(true);
+        replay(result.next);
+      },
+      60000,
+    );
+});

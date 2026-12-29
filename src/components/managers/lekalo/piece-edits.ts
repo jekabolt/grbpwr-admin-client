@@ -1,4 +1,6 @@
 import { stationDisplacement, validOffsets, type Offset } from './contour-geometry';
+import { anchorNotch, stitchStations } from './contour-stitch';
+import { recoverContour } from './contour-storage';
 import { wsLocal } from 'lib/workspace/storage';
 import { fitGrainInside } from 'lib/pattern-import/semantics/grain-inside';
 import { isPatternSlotKey, type PatternSlotKey } from './pattern-slots';
@@ -56,6 +58,8 @@ export type ShirtPieceEdit = Readonly<{
     edgeLength?: EdgeLengthAdjustment;
     exactVertex?: true;
     offsets?: readonly Offset[];
+    // Separate material stations. Older cut-based edits retain their original interpolation.
+    stitch?: { offsets: readonly Offset[] };
     dx: number;
     dy: number;
     radius: number;
@@ -63,7 +67,7 @@ export type ShirtPieceEdit = Readonly<{
 }>;
 export type ShirtPieceEdits = Readonly<Record<string, ShirtPieceEdit>>;
 
-type MapPoint = (point: ShirtPoint) => ShirtPoint;
+type MapPoint = ((point: ShirtPoint) => ShirtPoint) & { sewing?: (p: ShirtPoint) => ShirtPoint };
 const identityPoint: MapPoint = (point) => point;
 type Piece = ShirtFixture['pieces'][number];
 
@@ -94,16 +98,24 @@ function distanceFromEdge(point: ShirtPoint, start: ShirtPoint, end?: ShirtPoint
   );
 }
 
-export function mapShirtPiece(piece: Piece, edit: ShirtPieceEdit): MapPoint {
+export function mapShirtPiece(
+  piece: Piece,
+  edit: ShirtPieceEdit,
+  stations?: ReturnType<typeof stitchStations>,
+): MapPoint {
+  const exact = new Map<number, readonly Offset[]>();
   const { widthMm, heightMm } = shirtPieceDimensions(piece);
   const sx = edit.widthMm / widthMm;
   const sy = edit.heightMm / heightMm;
   if (sx === 1 && sy === 1 && !edit.moves.length) return identityPoint;
   const center = piece.sourceCenterMm;
-  const scale: MapPoint = ({ x, y }) => ({
-    x: center.x + sx * (x - center.x),
-    y: center.y + sy * (y - center.y),
-  });
+  const scale: MapPoint =
+    sx === 1 && sy === 1
+      ? identityPoint
+      : ({ x, y }) => ({
+          x: center.x + sx * (x - center.x),
+          y: center.y + sy * (y - center.y),
+        });
   const vertices = new Map(
     piece.contours[0].vertices.map(({ vertexId, pointMm }) => [vertexId, pointMm]),
   );
@@ -114,6 +126,7 @@ export function mapShirtPiece(piece: Piece, edit: ShirtPieceEdit): MapPoint {
     anchorStart,
     curveControl,
     offsets,
+    stitch,
     edgeLength,
     dx,
     dy,
@@ -127,6 +140,7 @@ export function mapShirtPiece(piece: Piece, edit: ShirtPieceEdit): MapPoint {
         vertexId,
         pointMm: currentPoint(pointMm),
       }));
+      if (stitch) exact.set(steps.length, stitch.offsets);
       steps.push(stationDisplacement(boundary, offsets, radius));
       continue;
     }
@@ -163,7 +177,28 @@ export function mapShirtPiece(piece: Piece, edit: ShirtPieceEdit): MapPoint {
       return { x: point.x + weight * dx, y: point.y + weight * dy };
     });
   }
-  return (point) => steps.reduce((current, step) => step(current), point);
+  const map: MapPoint = (point) => steps.reduce((current, step) => step(current), point);
+  if (stations && exact.size) {
+    const points = stations.map((s) => s.pointMm);
+    const indices = new Map(stations.map((s, i) => [s.vertexId, i]));
+    for (const [index, step] of steps.entries()) {
+      const offsets = exact.get(index);
+      if (!offsets) {
+        for (let i = 0; i < points.length; i++) points[i] = step(points[i]!);
+        continue;
+      }
+      for (const { vertexId, dx, dy } of offsets) {
+        const i = indices.get(vertexId);
+        if (i === undefined) throw new Error('An edited stitch point is missing.');
+        const p = points[i]!;
+        points[i] = { x: p.x + dx, y: p.y + dy };
+      }
+    }
+    const key = (p: ShirtPoint) => p.x + ',' + p.y;
+    const byPosition = new Map(stations.map((s, i) => [key(s.pointMm), points[i]!]));
+    map.sewing = (p) => byPosition.get(key(p)) ?? map(p);
+  }
+  return map;
 }
 
 export function isShirtPieceEdit(value: unknown): value is ShirtPieceEdit {
@@ -201,6 +236,11 @@ export function isShirtPieceEdit(value: unknown): value is ShirtPieceEdit {
       (move) =>
         move &&
         typeof move.vertexId === 'string' &&
+        (move.stitch === undefined ||
+          (move.offsets !== undefined &&
+            !!move.stitch &&
+            Array.isArray(move.stitch.offsets) &&
+            (!move.stitch.offsets.length || validOffsets(move.stitch.offsets)))) &&
         (move.offsets === undefined ||
           (validOffsets(move.offsets) &&
             !move.endVertexId &&
@@ -275,6 +315,7 @@ export function restoredPieceOrders(
 }
 
 export function readShirtPieceEdits(fixture: ShirtFixture): ShirtPieceEdits {
+  recoverContour(shirtWorkspaceIdentity(fixture));
   const initial: Record<string, ShirtPieceEdit> = { ...restoredPieceOrders(fixture, {}) };
   const imported = fixture.sheetLayers?.interfacing;
   if (imported?.size)
@@ -298,9 +339,12 @@ export function readShirtPieceEdits(fixture: ShirtFixture): ShirtPieceEdits {
         fixture.pieces.flatMap((piece) => {
           const edit = (raw as Record<string, unknown>)[piece.pieceId];
           const ids = new Set(piece.contours[0].vertices.map(({ vertexId }) => vertexId));
+          const stitchIds = new Set(stitchStations(fixture, piece)?.map((v) => v.vertexId));
           return isShirtPieceEdit(edit) &&
             edit.moves.every(
-              ({ vertexId, endVertexId, offsets }) =>
+              ({ vertexId, endVertexId, offsets, stitch }) =>
+                (!stitch ||
+                  (stitchIds.size > 0 && stitch.offsets.every((o) => stitchIds.has(o.vertexId)))) &&
                 ids.has(vertexId) &&
                 (!endVertexId || ids.has(endVertexId)) &&
                 (!offsets || offsets.every((o) => ids.has(o.vertexId))),
@@ -381,6 +425,14 @@ export function mapShirtPieceFeatures(
       };
     }),
     notches: features.notches.map((notch) => {
+      if (map.sewing && features.seamAllowance)
+        return anchorNotch(
+          notch,
+          features.seamAllowance.cut,
+          features.seamAllowance.sewing,
+          map,
+          map.sewing,
+        );
       const [a, b] = [map(notch.seg[0]), map(notch.seg[1])];
       return {
         ...notch,
@@ -396,7 +448,7 @@ export function mapShirtPieceFeatures(
     seamAllowance: features.seamAllowance && {
       ...features.seamAllowance,
       cut: features.seamAllowance.cut.map(map),
-      sewing: features.seamAllowance.sewing.map(map),
+      sewing: features.seamAllowance.sewing.map(map.sewing ?? map),
     },
   };
 }
@@ -449,8 +501,13 @@ function linkCollarLayers(
   const toFacing: MapPoint = ({ x, y }) => ({ x: x + offset.x, y: y + offset.y });
   const toShell: MapPoint = ({ x, y }) => ({ x: x - offset.x, y: y - offset.y });
   const both: MapPoint = (point) => toShell(facing(toFacing(shell(point))));
+  const other: MapPoint = (point) => toFacing(both(toShell(point)));
+  if (shell.sewing || facing.sewing) {
+    both.sewing = (p) => toShell((facing.sewing ?? facing)(toFacing((shell.sewing ?? shell)(p))));
+    other.sewing = (p) => toFacing(both.sewing!(toShell(p)));
+  }
   maps.set(shellId, both);
-  maps.set(facingId, (point) => toFacing(both(toShell(point))));
+  maps.set(facingId, other);
   for (const piece of fixture.pieces) {
     if (piece.pieceId !== shellId && piece.pieceId !== facingId) continue;
     edits[piece.pieceId] ??= {
@@ -469,6 +526,8 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
     const layer = fixture.pieces.find((piece) => piece.pieceId === pieceId)!;
     const source = fixture.pieces.find((piece) => piece.pieceId === sourceId)!;
     const layerVertices = layer.contours[0].vertices;
+    const layerSeam = stitchStations(fixture, layer),
+      sourceSeam = stitchStations(fixture, source);
     const sourceIndices = new Map(
       source.contours[0].vertices.map(({ vertexId }, index) => [vertexId, index]),
     );
@@ -488,6 +547,21 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
                 ...move,
                 vertexId: start,
                 endVertexId: end,
+                stitch:
+                  move.stitch && layerSeam
+                    ? {
+                        offsets: move.stitch.offsets.map((o) => {
+                          const i = sourceSeam?.findIndex((s) => s.vertexId === o.vertexId);
+                          if (
+                            i === undefined ||
+                            !layerSeam[i] ||
+                            layerSeam.length !== sourceSeam?.length
+                          )
+                            throw new Error('The layer no longer matches the stitch contour.');
+                          return { ...o, vertexId: layerSeam[i]!.vertexId };
+                        }),
+                      }
+                    : undefined,
                 offsets: move.offsets?.map((o) => {
                   const index = sourceIndices.get(o.vertexId);
                   const vertexId = index === undefined ? undefined : layerVertices[index]?.vertexId;
@@ -506,7 +580,10 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
     const edit = edits[piece.pieceId];
     if (!edit) continue;
     if (!isShirtPieceEdit(edit)) throw new Error('Enter a name and dimensions from 1 to 2000 mm.');
-    maps.set(piece.pieceId, mapShirtPiece(piece, edit));
+    const dual = edit.moves.some((m) => m.stitch);
+    const stations = dual ? stitchStations(fixture, piece) : undefined;
+    if (dual && !stations) throw new Error('The edited stitch contour is missing.');
+    maps.set(piece.pieceId, mapShirtPiece(piece, edit, stations));
   }
   linkCollarLayers(fixture, maps, resolved);
   if (!maps.size) return fixture;
@@ -560,7 +637,12 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
         const tablePiece = fixture.tableProjection.pieces.find(
           ({ pieceId }) => pieceId === piece.pieceId,
         );
-        const stations = allowanceStations(tablePiece, vertices, mapped.seamAllowance?.sewing, map);
+        const stations = allowanceStations(
+          tablePiece,
+          vertices,
+          mapped.seamAllowance?.sewing,
+          map.sewing ?? map,
+        );
         const { cut, sewing } = projectAllowance(
           stations,
           edit.allowanceProfile,
@@ -624,13 +706,17 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
         const sewing =
           mapped.seamAllowance?.sewing ??
           (importedSewing && importedSewing.vertices.length >= 3
-            ? importedSewing.vertices.map(({ pointMm }) => map(pointMm))
+            ? importedSewing.vertices.map(({ pointMm }) => (map.sewing ?? map)(pointMm))
             : vertices.map(({ pointMm }) => pointMm));
         const offset = offsetContour(sewing, edit.allowanceMm);
         if (!offset.report.ok || !ringStrictlyInside(sewing, offset.pts))
           throw new Error('The allowance must form one cut outline around the sewing line.');
+        const previousCut = mapped.seamAllowance?.cut ?? vertices.map((v) => v.pointMm);
         pieceFeatures.set(key, {
           ...mapped,
+          notches: mapped.notches.map((notch) =>
+            moveAllowanceNotch(notch, previousCut, sewing, offset.pts),
+          ),
           seamAllowance: { cut: offset.pts, sewing, cutPathId: 1, sewingPathId: 14 },
         });
       } else {
@@ -740,7 +826,12 @@ export function applyShirtPieceEdits(fixture: ShirtFixture, edits: ShirtPieceEdi
       pieces: fixture.tableProjection.pieces.map((piece) => {
         const map = maps.get(piece.pieceId);
         return map && map !== identityPoint
-          ? { ...piece, contours: piece.contours.map((contour) => mapContour(contour, map)) }
+          ? {
+              ...piece,
+              contours: piece.contours.map((contour) =>
+                mapContour(contour, contour.role === 'sewing-boundary' ? map.sewing ?? map : map),
+              ),
+            }
           : piece;
       }),
     },
