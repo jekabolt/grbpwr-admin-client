@@ -1,4 +1,4 @@
-import { renderPictures, type Rendition } from './picture-codec';
+import { renderPictures, pictureBlob, type PackedPicture, type Rendition } from './picture-codec';
 
 let worker: Worker | undefined;
 let idle: ReturnType<typeof setTimeout> | undefined;
@@ -10,7 +10,13 @@ function stop() {
   worker = undefined;
 }
 
-async function render(source: Blob, sizes: number[]) {
+let resumeAt = 0;
+async function render(
+  source: Blob | PackedPicture,
+  sizes: number[],
+  recover?: () => Promise<Blob | undefined>,
+) {
+  const packed = 'buffer' in source ? source : undefined;
   if (supported) {
     clearTimeout(idle);
     try {
@@ -32,12 +38,18 @@ async function render(source: Blob, sizes: number[]) {
           clearTimeout(timeout);
           reject(new Error('Invalid image worker response'));
         };
-        current.postMessage({ source, sizes });
+        try {
+          current.postMessage({ source, sizes }, packed ? [packed.buffer] : []);
+        } catch (error) {
+          clearTimeout(timeout);
+          reject(error);
+        }
       });
       // Do not carry a legacy full-resolution decoder into the next job.
       if (source.size >= 2 * 1024 * 1024 && !sizes.includes(1600)) {
         stop();
-        await new Promise((resolve) => setTimeout(resolve, 32));
+        // Let the completed thumbnail paint during the decoder cooldown.
+        resumeAt = performance.now() + 32;
       } else idle = setTimeout(stop, 1800);
       if (result) return result;
     } catch {
@@ -45,12 +57,25 @@ async function render(source: Blob, sizes: number[]) {
       supported = false;
     }
   }
-  return renderPictures(source, sizes);
+  if (packed && !packed.buffer.byteLength) {
+    const original = await recover?.();
+    return original ? renderPictures(original, sizes) : [];
+  }
+  return renderPictures(pictureBlob(source), sizes);
 }
 
 // One large bitmap at a time, including when several views miss the cache.
-export function resizePicture(source: Blob, sizes: number[], wanted?: () => boolean) {
-  const job = pending.then(() => (wanted && !wanted() ? [] : render(source, sizes)));
+export function resizePicture(
+  source: Blob | PackedPicture,
+  sizes: number[],
+  wanted?: () => boolean,
+  recover?: () => Promise<Blob | undefined>,
+) {
+  const job = pending.then(async () => {
+    const delay = resumeAt - performance.now();
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+    return wanted && !wanted() ? [] : render(source, sizes, recover);
+  });
   pending = job.then(
     () => {},
     () => {},

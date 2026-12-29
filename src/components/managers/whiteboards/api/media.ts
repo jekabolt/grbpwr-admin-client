@@ -1,5 +1,5 @@
 import { PreviewRequests } from './preview-requests';
-import { encode } from './picture-codec';
+import { encode, type PackedPicture } from './picture-codec';
 import { resizePicture } from './picture-renderer';
 import { PictureCache } from './picture-cache';
 import { v4 as uuid } from 'uuid';
@@ -91,23 +91,37 @@ export async function savePicture(canvas: HTMLCanvasElement) {
   return storePicture(original, small);
 }
 
+type Stored = { bytes: ArrayBuffer; type: string; optimized?: boolean };
+
+async function readBytes(key: IDBValidKey) {
+  return transaction<Stored | undefined>(await boardDb(), ['media'], 'readonly', (store, done) => {
+    const req = store('media').get(key);
+    req.onsuccess = () => done(req.result);
+  });
+}
+
 async function read(key: IDBValidKey) {
-  return transaction<{ blob: Blob; optimized: boolean } | undefined>(
-    await boardDb(),
-    ['media'],
-    'readonly',
-    (store, done) => {
-      const req = store('media').get(key);
-      req.onsuccess = () => {
-        const data = req.result;
-        done(
-          data
-            ? { blob: new Blob([data.bytes], { type: data.type }), optimized: !!data.optimized }
-            : undefined,
-        );
-      };
-    },
-  );
+  const data = await readBytes(key);
+  return data
+    ? { blob: new Blob([data.bytes], { type: data.type }), optimized: !!data.optimized }
+    : undefined;
+}
+
+async function previewSource(key: string) {
+  const recent = originals.get(key);
+  if (recent) return recent;
+  const data = await readBytes(key);
+  if (!data) return;
+  // This ArrayBuffer is the IDB result clone, never the stored master.
+  // Only transient JPEG inputs can be handed off without a main-thread Blob.
+  if (
+    data.type === 'image/jpeg' &&
+    data.bytes instanceof ArrayBuffer &&
+    data.bytes.byteLength >= 256 * 1024
+  ) {
+    return { type: data.type, buffer: data.bytes, size: data.bytes.byteLength };
+  }
+  return new Blob([data.bytes], { type: data.type });
 }
 
 async function originalFor(key: string) {
@@ -115,7 +129,7 @@ async function originalFor(key: string) {
   if (recent) return recent;
   const before = generation;
   const blob = (await read(key))?.blob;
-  if (blob && before === generation) {
+  if (blob && before === generation && !document.hidden) {
     remember(key, blob);
     originals.put(key, blob);
   }
@@ -195,7 +209,7 @@ export async function loadPicture(
     }
     // A surviving medium preview is enough to reconstruct a lost thumbnail.
     const mediumId = key + '/512';
-    let source = cached?.blob;
+    let source: Blob | PackedPicture | undefined = cached?.blob;
     let useHint = true;
     if (!source && size === 128) {
       source = previews.get(mediumId);
@@ -209,17 +223,20 @@ export async function loadPicture(
         previews.put(mediumId, source);
       }
     }
-    if (!source) source = await originalFor(key);
+    if (!source) source = await previewSource(key);
     if (!wanted()) return;
     if (!source) {
       requests.forget(id);
       throw new Error('Missing whiteboard picture');
     }
-    if (source.type === 'image/gif') return source;
+    if (!('buffer' in source) && source.type === 'image/gif') return source;
     try {
       const db = await boardDb();
       const levels = !cached && size === 128 && useHint && hint > 128 ? [size, hint] : [size];
-      const results = await resizePicture(source, levels, wanted);
+      const results = await resizePicture(source, levels, wanted, async () => {
+        if (!wanted()) return;
+        return (await read(key))?.blob;
+      });
       // A finished decode belongs to the immutable media key. Cache it even
       // when the requesting layer was replaced during the resize.
       if (epoch !== generation || !results.length) return;
@@ -234,7 +251,8 @@ export async function loadPicture(
       return results[0].blob;
     } catch {
       requests.forget(id);
-      return source;
+      if (!wanted()) return;
+      return 'buffer' in source ? (await read(key))?.blob : source;
     }
   });
 }
@@ -267,6 +285,10 @@ export async function preparePictures(
     if (signal.aborted) return;
     const value = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
+      const cancel = () => reader.abort();
+      signal.addEventListener('abort', cancel, { once: true });
+      reader.onloadend = () => signal.removeEventListener('abort', cancel);
+      reader.onabort = () => resolve('');
       reader.onload = () => resolve(String(reader.result));
       reader.onerror = () => reject(reader.error);
       reader.readAsDataURL(blob);

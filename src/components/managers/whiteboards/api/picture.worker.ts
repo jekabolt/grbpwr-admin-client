@@ -1,8 +1,8 @@
-import { renderPictures } from './picture-codec';
+import { renderPictures, pictureBlob, type PackedPicture } from './picture-codec';
 
-self.onmessage = async (e: MessageEvent<{ source: Blob; sizes: number[] }>) => {
+self.onmessage = async (e: MessageEvent<{ source: Blob | PackedPicture; sizes: number[] }>) => {
   try {
-    postMessage(await renderPictures(e.data.source, e.data.sizes));
+    postMessage(await renderPictures(pictureBlob(e.data.source), e.data.sizes));
   } catch {
     postMessage(null);
   }

@@ -1,24 +1,10 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { loadPicture, loadThumbnails } from '../api/media';
 import type { ThumbnailStore } from './thumbnail-store';
-import { independentPhotos, type Layer } from '../model/photo-layers';
+import { photoStacks, type Photo, type Layer } from '../model/photo-layers';
 import { ObjectView } from './board-object';
 
-type Photo = Layer['photos'][number];
-
-// Do not decode every layer in parallel on a board with interleaved shapes.
-// Queued layers check for cancellation before allocating any bitmaps.
-const lanes = [Promise.resolve(), Promise.resolve()];
-let lane = 0;
-
-function schedule(paint: () => Promise<void>) {
-  const index = lane++ % lanes.length;
-  const job = lanes[index].then(paint);
-  lanes[index] = job.catch(() => {
-    /* The caller renders the individual fallback. */
-  });
-  return job;
-}
+type Stack = { photos: Photo[]; next: number };
 
 async function render(
   canvas: HTMLCanvasElement,
@@ -26,139 +12,140 @@ async function render(
   store: ThumbnailStore,
   signal: AbortSignal,
 ) {
-  if (signal.aborted || document.hidden) return;
+  const stopped = () => signal.aborted || document.hidden;
+  if (stopped()) return;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw Error('No photo surface');
   const sx = l.w / l.width,
     sy = l.h / l.height;
   ctx.setTransform(sx, 0, 0, sy, -l.x * sx, -l.y * sy);
-  const independent = independentPhotos(l);
-  const upgrades = independent ? l.photos.filter((p) => p.level === 512) : [];
-  const base = upgrades.length
-    ? l.photos.map((photo) => (photo.level === 512 ? { ...photo, level: 128 } : photo))
-    : l.photos;
+
+  const upgrades = new Map<string, Photo[]>();
+  const stacks: Stack[] = photoStacks(l).map((photos) => {
+    const first = photos[0];
+    if (photos.length === 1 && first.level === 512) {
+      const key = first.item.imageSrc!;
+      const copies = upgrades.get(key);
+      if (copies) copies.push(first);
+      else upgrades.set(key, [first]);
+      return { photos: [{ item: first.item, level: 128 }], next: 0 };
+    }
+    return { photos, next: 0 };
+  });
   let painted = 0;
   const draw = ({ item: o }: Photo, bitmap: ImageBitmap) => {
     ctx.drawImage(bitmap, o.x, o.y, o.width, o.height);
     painted++;
   };
-  const stopped = () => signal.aborted || document.hidden;
-  const cached = (photo: Photo) =>
-    photo.level === 128 ? store.get(photo.item.imageSrc!) : undefined;
-  // Restore pixels before the browser can paint the new frame. No live
-  // bitmap reference is kept across an await (another layer may evict it).
-  const pending: Photo[] = [];
-  for (const photo of base) {
-    const bitmap = independent || !pending.length ? cached(photo) : undefined;
-    if (bitmap) draw(photo, bitmap);
-    else pending.push(photo);
-  }
-  canvas.dataset.painted = String(painted);
-  if (pending.length) await fill();
-  if (stopped() || !upgrades.length) return;
-  // The thumbnail is already visible. Only replace independent cells,
-  // one decode per lane, with no second layer or persistent detail bitmap.
-  await schedule(async () => {
-    for (const { item, level } of upgrades) {
-      if (stopped()) return;
-      const blob = await loadPicture(item.imageSrc!, level, signal);
-      if (stopped()) return;
-      if (!blob || blob.type === 'image/gif') throw Error('Detail unavailable');
-      const bitmap = await createImageBitmap(blob);
-      try {
-        if (stopped()) return;
-        ctx.clearRect(item.x, item.y, item.width, item.height);
-        ctx.drawImage(bitmap, item.x, item.y, item.width, item.height);
-      } finally {
-        bitmap.close();
+  const decode = async (key: string, level: number, shared: AbortSignal, ready?: Blob) => {
+    const blob = ready ?? (await loadPicture(key, level, shared, level, level === 128));
+    if (shared.aborted || document.hidden) return;
+    if (!blob || blob.type === 'image/gif') throw Error('Photo unavailable');
+    return createImageBitmap(blob);
+  };
+
+  // A stack can advance only from the bottom. Separate stacks are disjoint,
+  // so every ready copy can be painted without waiting on unrelated originals.
+  const advance = (active: Stack[]) => {
+    const pending = new Map<string, Stack[]>();
+    for (const stack of active) {
+      while (stack.next < stack.photos.length) {
+        const photo = stack.photos[stack.next];
+        const key = photo.item.imageSrc!;
+        const bitmap = photo.level === 128 ? store.get(key) : undefined;
+        if (!bitmap) {
+          const id = key + '/' + photo.level;
+          const copies = pending.get(id);
+          if (copies) copies.push(stack);
+          else pending.set(id, [stack]);
+          break;
+        }
+        draw(photo, bitmap);
+        stack.next++;
       }
     }
-  });
-
-  async function fill() {
-    const deferred: Photo[] = [];
-    await schedule(async () => {
-      for (let i = 0; i < pending.length; i += 24) {
+    canvas.dataset.painted = String(painted);
+    return Array.from(pending.values());
+  };
+  const paint = (copies: Stack[], ready?: Blob) => {
+    const { item, level } = copies[0].photos[copies[0].next];
+    const key = item.imageSrc!;
+    const queue = level !== 128 ? store.detail : ready ? store.small : store.cold;
+    return queue.paint(
+      level === 128 ? key : key + '/' + level,
+      signal,
+      (shared) => decode(key, level, shared, ready),
+      (bitmap) => {
         if (stopped()) return;
-        const chunk = pending.slice(i, i + 24);
-        const thumbs = await loadThumbnails(
-          chunk.filter((p) => p.level === 128 && !cached(p)).map((p) => p.item.imageSrc!),
-          signal,
-        );
-        if (stopped()) return;
-        for (let j = 0; j < chunk.length; ) {
-          if (stopped()) return;
-          const photo = chunk[j];
-          const bitmap = cached(photo);
-          if (bitmap) {
-            draw(photo, bitmap);
-            j++;
-            continue;
-          }
-          const batch: Photo[] = [];
-          while (
-            j < chunk.length &&
-            batch.length < 8 &&
-            chunk[j].level === 128 &&
-            thumbs.has(chunk[j].item.imageSrc!)
-          ) {
-            batch.push(chunk[j++]);
-          }
-          if (!batch.length) {
-            j++;
-            if (independent && photo.level === 128) {
-              deferred.push(photo);
-              continue;
-            }
-            batch.push(photo);
-          }
-          await decode(batch, thumbs);
+        for (const stack of copies) {
+          do {
+            draw(stack.photos[stack.next++], bitmap);
+          } while (
+            stack.photos[stack.next]?.item.imageSrc === key &&
+            stack.photos[stack.next].level === level
+          );
         }
-      }
-      if (!stopped()) canvas.dataset.painted = String(painted);
-    });
-    if (!deferred.length || stopped()) return;
-    // Rejoin the queue behind other layers with ready previews.
-    await schedule(async () => {
-      // A cold original is expensive. Do not make ready, disjoint cells
-      // wait on the resize worker. Overlaps always took the ordered path.
-      for (const photo of deferred) {
+        canvas.dataset.painted = String(painted);
+      },
+    );
+  };
+  const fill = async (active: Stack[]): Promise<void> => {
+    let pending = advance(active);
+    const deferred: Stack[][] = [];
+    while (pending.length && !stopped()) {
+      const readyStacks: Stack[] = [];
+      for (let i = 0; i < pending.length; i += 24) {
+        const chunk = pending.slice(i, i + 24);
+        const keys = chunk
+          .map(([s]) => s.photos[s.next])
+          .filter((p) => p.level === 128)
+          .map((p) => p.item.imageSrc!);
+        const thumbs = await loadThumbnails(keys, signal);
         if (stopped()) return;
-        const bitmap = cached(photo);
-        if (bitmap) draw(photo, bitmap);
-        else await decode([photo], new Map());
+        const jobs: Promise<void>[] = [];
+        for (const copies of chunk) {
+          const { item, level } = copies[0].photos[copies[0].next];
+          const ready = level === 128 && thumbs.get(item.imageSrc!);
+          if (ready) {
+            jobs.push(paint(copies, ready));
+            for (const stack of copies)
+              if (stack.next + 1 < stack.photos.length) readyStacks.push(stack);
+          } else deferred.push(copies);
+        }
+        await Promise.all(jobs);
+        if (stopped()) return;
       }
-      if (!stopped()) canvas.dataset.painted = String(painted);
-    });
-  }
-
-  async function decode(batch: Photo[], thumbs: Map<string, Blob>) {
-    const results = await Promise.allSettled(
-      batch.map(async ({ item, level }) => {
-        const key = item.imageSrc!;
-        const blob =
-          (level === 128 && thumbs.get(key)) ||
-          (await loadPicture(key, level, signal, level, level === 128));
-        if (!blob || stopped()) return;
-        if (blob.type === 'image/gif') throw Error('Animated photo');
-        return createImageBitmap(blob);
+      pending = advance(readyStacks);
+    }
+    // Drain every ready stack before requesting cold originals. When a
+    // missing base arrives, immediately release its own dependent cells.
+    await Promise.all(
+      deferred.map(async (copies) => {
+        if (stopped()) return;
+        await paint(copies);
+        if (!stopped() && copies.some((s) => s.next < s.photos.length)) await fill(copies);
       }),
     );
-    try {
-      if (stopped()) return;
-      for (let i = 0; i < results.length; i++) {
-        const result = results[i],
-          photo = batch[i];
-        if (result.status === 'rejected' || !result.value) throw Error('Photo unavailable');
-        draw(photo, result.value);
-        if (photo.level === 128 && store.retain(photo.item.imageSrc!, result.value))
-          result.value = undefined;
-      }
-      canvas.dataset.painted = String(painted);
-    } finally {
-      for (const result of results) if (result.status === 'fulfilled') result.value?.close();
-    }
-  }
+  };
+
+  await fill(stacks);
+  if (stopped()) return;
+  await Promise.all(
+    Array.from(upgrades, ([key, copies]) =>
+      store.detail.paint(
+        key + '/512',
+        signal,
+        (shared) => decode(key, 512, shared),
+        (bitmap) => {
+          if (stopped()) return;
+          for (const { item } of copies) {
+            ctx.clearRect(item.x, item.y, item.width, item.height);
+            ctx.drawImage(bitmap, item.x, item.y, item.width, item.height);
+          }
+        },
+      ),
+    ),
+  );
 }
 
 export const PhotoLayer = memo(

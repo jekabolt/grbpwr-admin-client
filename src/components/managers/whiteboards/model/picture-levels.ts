@@ -1,4 +1,4 @@
-import { fullImage } from './image';
+import { fullImage, imageKey } from './image';
 import type { Rect } from './camera';
 import { intersects, outline, type BoardObject } from './objects';
 
@@ -38,14 +38,27 @@ export function pictureLevels(
     return intersects(o.rotation ? outline(o) : o, keep ? near : view);
   });
   let remaining = 10 * 1024 * 1024;
+  // One decode per immutable source and rendition. Canvas backing stores
+  // have their own pixel budget, independent of how many cells share a key.
+  const charged = new Map<string, Set<number>>();
   const visit = (o: BoardObject) => {
     const full = fullImage(o);
     const pixels = Math.max(full.width, full.height) * zoom * Math.min(dpr, 2);
     let level = pictureLevel(pixels, previous.get(o.id));
-    if (level === 0 && remaining < 1600 ** 2) level = 1024;
-    if (level === 1024 && remaining < 1024 ** 2) level = 512;
-    if (level === 512 && remaining < 512 ** 2) level = 128;
-    remaining -= (level || 1600) ** 2;
+    const key = o.imageSrc && imageKey.test(o.imageSrc) ? o.imageSrc : undefined;
+    const paid = key ? charged.get(key) : undefined;
+    while (level !== 128 && !paid?.has(level)) {
+      const cost = (level || 1600) ** 2;
+      if (remaining >= cost) {
+        remaining -= cost;
+        if (key) {
+          if (paid) paid.add(level);
+          else charged.set(key, new Set([level]));
+        }
+        break;
+      }
+      level = level === 0 ? 1024 : level === 1024 ? 512 : 128;
+    }
     next.set(o.id, level);
   };
   const active = selected && images.find((o) => o.id === selected);

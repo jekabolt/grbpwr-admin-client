@@ -104,3 +104,31 @@ describe('Document edits', () => {
       }
   });
 });
+
+it('charges a shared medium rendition once and keeps the budget for distinct sources', () => {
+  const keys = Array.from({ length: 48 }, (_, i) => 'wb-image:' + String(i).padStart(36, '0'));
+  const photos = Array.from({ length: 144 }, (_, i) => ({
+    ...objects[0],
+    id: String(i),
+    kind: 'image' as const,
+    x: 0,
+    y: 0,
+    width: 146,
+    height: 110,
+    imageSrc: keys[i % 48],
+  }));
+  const view = { x: 0, y: 0, width: 390, height: 844 };
+  const shared = pictureLevels(
+    photos.map((o) => ({ ...o, imageSrc: keys[0] })),
+    view,
+    0.61,
+    2,
+    undefined,
+    new Map(),
+  );
+  expect([...shared.values()].filter((x) => x === 512)).toHaveLength(144);
+  const distinct = pictureLevels(photos, view, 0.61, 2, '0', new Map());
+  expect(distinct.get('0')).toBe(512);
+  expect([...distinct.values()].filter((x) => x === 512)).toHaveLength(120);
+  for (let i = 0; i < 48; i++) expect(distinct.get(String(i))).toBe(distinct.get(String(i + 48)));
+});
