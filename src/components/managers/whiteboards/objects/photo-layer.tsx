@@ -32,6 +32,22 @@ async function render(
     }
     return { photos, next: 0 };
   });
+  // In A/B/A stacks, painting the last A early would cover B incorrectly.
+  // Reserve only repeated renditions, within the shared picture-level budget.
+  const seen = new Set<string>();
+  const releases = new Map<string, () => void>();
+  for (const stack of stacks) {
+    for (const { item, level } of stack.photos) {
+      if (level === 128) continue;
+      const id = item.imageSrc! + '/' + level;
+      if (seen.has(id) && !releases.has(id)) releases.set(id, store.detail.reserve(id, level));
+      seen.add(id);
+    }
+  }
+  const release = () => {
+    for (const drop of releases.values()) drop();
+    releases.clear();
+  };
   let painted = 0;
   const draw = ({ item: o }: Photo, bitmap: ImageBitmap) => {
     ctx.drawImage(bitmap, o.x, o.y, o.width, o.height);
@@ -52,7 +68,8 @@ async function render(
       while (stack.next < stack.photos.length) {
         const photo = stack.photos[stack.next];
         const key = photo.item.imageSrc!;
-        const bitmap = photo.level === 128 ? store.get(key) : undefined;
+        const bitmap =
+          photo.level === 128 ? store.get(key) : store.detail.get(key + '/' + photo.level);
         if (!bitmap) {
           const id = key + '/' + photo.level;
           const copies = pending.get(id);
@@ -128,7 +145,13 @@ async function render(
     );
   };
 
-  await fill(stacks);
+  if (releases.size) signal.addEventListener('abort', release, { once: true });
+  try {
+    await fill(stacks);
+  } finally {
+    signal.removeEventListener('abort', release);
+    release();
+  }
   if (stopped()) return;
   await Promise.all(
     Array.from(upgrades, ([key, copies]) =>

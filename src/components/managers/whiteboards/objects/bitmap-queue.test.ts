@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { BitmapQueue } from './bitmap-queue';
 
 function image() {
-  return { close: vi.fn() } as unknown as ImageBitmap;
+  return { width: 128, height: 96, close: vi.fn() } as unknown as ImageBitmap;
 }
 it('paints all live subscribers synchronously with a single bitmap and closes it immediately', async () => {
   const queue = new BitmapQueue(2);
@@ -70,4 +70,26 @@ it('closes on paint failure and unblocks the next job', async () => {
   const next = image();
   await queue.paint('x', signal, async () => next, vi.fn());
   expect(next.close).toHaveBeenCalledOnce();
+});
+it('shares an ordered A/B/A pass across layers and releases on the final stack', async () => {
+  const q = new BitmapQueue(2);
+  const a = image(),
+    b = image(),
+    signal = new AbortController().signal;
+  const finish = q.reserve('a', 512),
+    other = q.reserve('a', 512);
+  const order: ImageBitmap[] = [];
+  const paint = (v: ImageBitmap) => order.push(v);
+  const load = vi.fn(async () => a);
+  await q.paint('a', signal, load, paint);
+  await q.paint('b', signal, async () => b, paint);
+  finish();
+  expect(a.close).not.toHaveBeenCalled();
+  await q.paint('a', signal, load, paint);
+  expect(load).toHaveBeenCalledOnce();
+  expect(order).toEqual([a, b, a]);
+  expect(b.close).toHaveBeenCalledOnce();
+  other();
+  expect(a.close).toHaveBeenCalledOnce();
+  expect(q.get('a')).toBeUndefined();
 });

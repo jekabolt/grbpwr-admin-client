@@ -1,13 +1,15 @@
 type Paint = (bitmap: ImageBitmap) => void;
+type Reservation = { count: number; limit: number; bitmap?: ImageBitmap };
 type Job = {
   controller: AbortController;
   targets: Set<Paint>;
   promise: Promise<void>;
 };
 
-// Each editor shares work in flight, never a cache of decoded detail.
-// Consume the bitmap synchronously, including copies on other canvas rows.
+// Share in-flight pixels across rows. A stack can also reserve a rendition
+// for non-adjacent copies, but only until its ordered paint finishes.
 export class BitmapQueue {
+  private reserved = new Map<string, Reservation>();
   private jobs = new Map<string, Job>();
   private lanes: Promise<void>[];
   private lane = 0;
@@ -19,6 +21,21 @@ export class BitmapQueue {
     this.lanes = Array.from({ length: parallelism }, () => Promise.resolve());
   }
 
+  reserve(key: string, limit: number) {
+    const entry: Reservation = this.reserved.get(key) ?? { count: 0, limit };
+    entry.count++;
+    this.reserved.set(key, entry);
+    return () => {
+      if (this.reserved.get(key) !== entry || --entry.count) return;
+      this.reserved.delete(key);
+      entry.bitmap?.close();
+    };
+  }
+
+  get(key: string) {
+    return this.reserved.get(key)?.bitmap;
+  }
+
   paint(
     key: string,
     signal: AbortSignal,
@@ -26,6 +43,11 @@ export class BitmapQueue {
     draw: Paint,
   ) {
     if (signal.aborted) return Promise.resolve();
+    const available = this.get(key);
+    if (available) {
+      draw(available);
+      return Promise.resolve();
+    }
     let job = this.jobs.get(key);
     if (!job) {
       const controller = new AbortController();
@@ -44,7 +66,11 @@ export class BitmapQueue {
         try {
           if (controller.signal.aborted) return;
           for (const paint of targets) paint(bitmap);
-          kept = this.retain?.(key, bitmap) ?? false;
+          const reserved = this.reserved.get(key);
+          if (reserved && Math.max(bitmap.width, bitmap.height) <= reserved.limit) {
+            reserved.bitmap = bitmap;
+            kept = true;
+          } else kept = this.retain?.(key, bitmap) ?? false;
         } finally {
           if (!kept) bitmap.close();
         }
@@ -80,5 +106,7 @@ export class BitmapQueue {
   clear() {
     for (const job of this.jobs.values()) job.controller.abort();
     this.jobs.clear();
+    for (const entry of this.reserved.values()) entry.bitmap?.close();
+    this.reserved.clear();
   }
 }
