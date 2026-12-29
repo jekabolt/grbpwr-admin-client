@@ -5,6 +5,7 @@ type Listener = (url: string) => void;
 type Entry = {
   key: string;
   size: number;
+  hint: number;
   listeners: Set<Listener>;
   url?: string;
   controller: AbortController;
@@ -19,7 +20,7 @@ function pump() {
     queue.delete(job);
     running++;
     const signal = job.controller.signal;
-    void loadPicture(job.key, job.size, signal)
+    void loadPicture(job.key, job.size, signal, job.hint)
       .then((blob) => {
         if (!blob || signal.aborted) return;
         job.url = URL.createObjectURL(blob);
@@ -46,11 +47,11 @@ function pump() {
 
 // Deduplicate copies and crop overlays. Releasing the last painted instance
 // cancels work still in the queue and lets WebKit discard the decoded bitmap.
-function subscribe(key: string, size: number, show: Listener) {
+function subscribe(key: string, size: number, show: Listener, hint = size) {
   const id = key + '/' + size;
   let job = entries.get(id);
   if (!job) {
-    job = { key, size, failures: 0, controller: new AbortController(), listeners: new Set() };
+    job = { key, size, hint, failures: 0, controller: new AbortController(), listeners: new Set() };
     entries.set(id, job);
     queue.add(job);
   }
@@ -71,12 +72,14 @@ function subscribe(key: string, size: number, show: Listener) {
 export function usePicture(src: string | undefined, level: number) {
   const [thumb, setThumb] = useState<{ src: string; url: string }>();
   const [detail, setDetail] = useState<{ src: string; level: number; url: string }>();
+  const [initial] = useState(level);
   useEffect(() => {
     if (!src || !imageKey.test(src)) return;
-    return subscribe(src, 128, (url) => setThumb({ src, url }));
-  }, [src]);
+    return subscribe(src, 128, (url) => setThumb({ src, url }), initial);
+  }, [src, initial]);
+  const ready = thumb?.src === src;
   useEffect(() => {
-    if (!src || !imageKey.test(src) || level === 128) return;
+    if (!ready || !src || !imageKey.test(src) || level === 128) return;
     // Do not fetch a larger copy for every intermediate pinch level.
     let release: (() => void) | undefined;
     const timer = window.setTimeout(() => {
@@ -87,7 +90,7 @@ export function usePicture(src: string | undefined, level: number) {
       release?.();
       setDetail(undefined);
     };
-  }, [src, level]);
+  }, [src, level, ready]);
   if (!src || !imageKey.test(src)) return src;
   if (detail?.src === src && detail.level === level && detail.url) return detail.url;
   return thumb?.src === src ? thumb.url : undefined;

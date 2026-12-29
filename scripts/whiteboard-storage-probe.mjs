@@ -3,16 +3,21 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { chromium, webkit } from '@playwright/test';
 
+const codec = await build({
+  entryPoints: ['src/components/managers/whiteboards/api/picture.worker.ts'],
+  bundle: true,
+  write: false,
+});
 const result = await build({
   stdin: {
     resolveDir: process.cwd(),
     contents: `
  export * from './src/components/managers/whiteboards/api/whiteboardService';
  export {pinDraft} from './src/components/managers/whiteboards/api/media-cleanup';
- export {savePicture,resolvePictures,loadPicture} from './src/components/managers/whiteboards/api/media';
+ export {importPicture,clearPictures,savePicture,resolvePictures,loadPicture} from './src/components/managers/whiteboards/api/media';
  `,
   },
-  define: { 'import.meta.env': '{}' },
+  define: { 'import.meta.env': '{}', 'import.meta.url': '"https://workspace.test/board.js"' },
   bundle: true,
   write: false,
   format: 'iife',
@@ -23,7 +28,9 @@ for (const engine of [webkit, chromium]) {
   try {
     const context = await browser.newContext();
     await context.route('**/*', (r) =>
-      r.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
+      r.request().url().endsWith('/picture.worker.ts')
+        ? r.fulfill({ contentType: 'text/javascript', body: codec.outputFiles[0].text })
+        : r.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
     );
     const tab = async () => {
       const page = await context.newPage();
@@ -211,9 +218,56 @@ for (const engine of [webkit, chromium]) {
       }, keys.orphan),
       true,
     );
+    const checkCodec = async (target) =>
+      target.evaluate(async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 1024;
+        canvas.height = 768;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#387696';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const file = async (type) =>
+          new File([await new Promise((r) => canvas.toBlob(r, type))], 'photo', { type });
+        const photo = await boards.importPicture(await file('image/jpeg'));
+        ctx.clearRect(0, 0, 320, 320);
+        const cutout = await boards.importPicture(await file('image/png'));
+        boards.clearPictures();
+        const signal = new AbortController().signal;
+        const samples = [];
+        for (const n of [0, 128, 512]) {
+          const bitmap = await createImageBitmap(
+            await boards.loadPicture(cutout.imageSrc, n, signal),
+          );
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(bitmap, 0, 0);
+          samples.push([
+            bitmap.width,
+            ctx.getImageData(5, 5, 1, 1).data[3],
+            ctx.getImageData(bitmap.width - 4, 5, 1, 1).data[3],
+          ]);
+          bitmap.close();
+        }
+        const thumb = await boards.loadPicture(photo.imageSrc, 512, signal);
+        return { samples, compressed: ['image/webp', 'image/jpeg'].includes(thumb.type) };
+      });
+    const wanted = {
+      samples: [
+        [1024, 0, 255],
+        [128, 0, 255],
+        [512, 0, 255],
+      ],
+      compressed: true,
+    };
+    assert.deepEqual(await checkCodec(next), wanted);
+    const fallback = await tab();
+    await fallback.evaluate(() => {
+      window.Worker = undefined;
+    });
+    assert.deepEqual(await checkCodec(fallback), wanted);
+    await fallback.close();
     console.log(
       engine.name(),
-      'migration, rollback, exact bytes, delta, tab conflict, copy, deletion, isolated import, drafts, shared tabs, clipboard and cleanup OK',
+      'migration, rollback, exact bytes, delta, tab conflict, copy, deletion, isolated import, drafts, shared tabs, clipboard, cleanup, worker, fallback, JPEG and alpha OK',
     );
   } finally {
     await browser.close();
