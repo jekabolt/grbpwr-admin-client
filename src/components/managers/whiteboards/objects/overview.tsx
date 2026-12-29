@@ -23,6 +23,10 @@ export function useOverviewDetail(count: number, zoom: number) {
   return count < 128 ? 1 : Math.min(target, settled);
 }
 
+/** Under two screen pixels: at the far zooms a large board needs, thousands of these add up. */
+export const speck = (item: Pick<BoardObject, 'width' | 'height'>, zoom: number) =>
+  zoom < 0.1 && Math.max(item.width, item.height) * zoom < 2;
+
 export function overview(item: BoardObject, zoom: number) {
   if (zoom >= 0.55) return false;
   if (item.kind === 'stamp') return item.width * zoom <= 24 && !!monsterStamp(item.monsterStamp);

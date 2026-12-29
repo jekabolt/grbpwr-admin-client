@@ -240,3 +240,11 @@ session replays pattern-import on the main checkout's code.
 - Where does the Hocuspocus service run? Next to the Go backend, or on its own host?
 - Anything else in the backend spec the owner changes while writing the Go part. This file is
   updated in the PR 04 branch to match what was actually built.
+
+## FigJam import
+
+- `import/` turns a `.jam` ("Save local copy…" in FigJam) into a new board, all in the browser. Reading runs in a worker; mapping runs on the main thread because `model/objects.ts` imports the React views.
+- The board is written last. A cancel or failure leaves no board, and the next cold start removes the pictures.
+- What the board cannot hold is counted and shown after the import, never dropped silently.
+- Tests use synthetic nodes. Never commit a real `.jam`: this repository is public.
+- Imported boards can hold over 10,000 objects and span 250,000 units. Below 10% zoom, objects under two screen pixels are not drawn (`speck`).
