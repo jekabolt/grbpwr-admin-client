@@ -28,7 +28,13 @@ export function photoLayers(
   let photos: Photo[] = [];
   function flush() {
     const overview = dense && photos.every((p) => p.level === 128);
-    if (photos.length >= (overview ? 4 : 12) && remaining > 0 && surfaces < 96) {
+    // When the camera settles, short rows of upgraded photos should stay
+    // on one canvas instead of remounting an SVG image per tile.
+    const medium =
+      levels.size >= 12 &&
+      photos.some((p) => p.level === 512) &&
+      photos.every((p) => p.level <= 512);
+    if (photos.length >= (medium ? 2 : overview ? 4 : 12) && remaining > 0 && surfaces < 96) {
       let x = Infinity,
         y = Infinity,
         right = -Infinity,
@@ -47,9 +53,10 @@ export function photoLayers(
       // large runs stay as individual pictures rather than losing detail.
       // A run of ten photos between two shapes should get its share of
       // the surface budget even when hundreds of other runs follow it.
-      const share = overview
-        ? Math.min(remaining, (budget * photos.length) / levels.size)
-        : remaining;
+      const share =
+        overview || medium
+          ? Math.min(remaining, (budget * photos.length) / levels.size)
+          : remaining;
       const capped = Math.min(
         scale,
         2048 / Math.max(width, height),
@@ -57,7 +64,7 @@ export function photoLayers(
       );
       const w = Math.floor(width * capped),
         h = Math.floor(height * capped);
-      if (w > 0 && h > 0 && capped >= scale * (overview ? 0.25 : 0.5)) {
+      if (w > 0 && h > 0 && capped >= scale * (overview ? 0.25 : medium ? 0.3 : 0.5)) {
         remaining -= w * h;
         surfaces++;
         layers.set(photos[0].item.id, { photos, x, y, width, height, w, h });

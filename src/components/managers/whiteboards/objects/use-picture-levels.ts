@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { ThumbnailStore } from './thumbnail-store';
-import { clearPictures, clearThumbnails } from '../api/media';
+import { clearPictures } from '../api/media';
 import type { Rect } from '../model/camera';
 import { intersects, outline, type BoardObject } from '../model/objects';
 import { fullImage } from '../model/image';
@@ -56,9 +56,10 @@ export function usePictureLevels(
   }, [levels, previous]);
 
   const hasImages = levels.size > 0;
+  const settle = levels.size >= 12 && !selected ? 350 : 170;
   useEffect(() => {
     if (hasImages) return;
-    const timeout = window.setTimeout(clearThumbnails, 5000);
+    const timeout = window.setTimeout(clearPictures, 2400);
     return () => clearTimeout(timeout);
   }, [hasImages]);
   useEffect(() => {
@@ -81,9 +82,9 @@ export function usePictureLevels(
           return previous;
         return next;
       });
-    }, 170);
+    }, settle);
     return () => clearTimeout(timer);
-  }, [items, x, y, width, height, zoom, selected, hasImages]);
+  }, [items, x, y, width, height, zoom, selected, hasImages, settle]);
 
   useEffect(() => {
     if (!shown) clearPictures();
@@ -110,7 +111,7 @@ export function useThumbnailStore(items: BoardObject[], levels: ReadonlyMap<stri
         for (const item of items) if (item.imageSrc && levels.has(item.id)) keys.add(item.imageSrc);
         store.prune(keys);
       },
-      levels.size ? 15000 : 5000,
+      levels.size ? 8000 : 2400,
     );
     return () => clearTimeout(timer);
   }, [items, levels, shown, store]);

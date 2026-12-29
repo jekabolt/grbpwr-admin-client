@@ -34,7 +34,11 @@ async function render(source: Blob, sizes: number[]) {
         };
         current.postMessage({ source, sizes });
       });
-      idle = setTimeout(stop, 1800);
+      // Do not carry a legacy full-resolution decoder into the next job.
+      if (source.size >= 2 * 1024 * 1024 && !sizes.includes(1600)) {
+        stop();
+        await new Promise((resolve) => setTimeout(resolve, 32));
+      } else idle = setTimeout(stop, 1800);
       if (result) return result;
     } catch {
       stop();
@@ -45,8 +49,8 @@ async function render(source: Blob, sizes: number[]) {
 }
 
 // One large bitmap at a time, including when several views miss the cache.
-export function resizePicture(source: Blob, sizes: number[], signal?: AbortSignal) {
-  const job = pending.then(() => (signal?.aborted ? [] : render(source, sizes)));
+export function resizePicture(source: Blob, sizes: number[], wanted?: () => boolean) {
+  const job = pending.then(() => (wanted && !wanted() ? [] : render(source, sizes)));
   pending = job.then(
     () => {},
     () => {},

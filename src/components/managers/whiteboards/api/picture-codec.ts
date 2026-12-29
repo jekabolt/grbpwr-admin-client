@@ -52,10 +52,49 @@ async function compress(canvas: Surface, jpeg = false) {
   return encode(canvas, jpeg || opaque(canvas) ? 'image/jpeg' : 'image/png');
 }
 
+// The decoder applies EXIF orientation. Request just one dimension to keep
+// the aspect ratio even when it swaps the axes. Only downsample JPEGs
+// whose shorter edge is already at least the requested width.
+export function jpegCanShrink(header: DataView, width: number) {
+  if (header.byteLength < 4 || header.getUint16(0) !== 0xffd8) return false;
+  for (let i = 2; i + 4 <= header.byteLength; ) {
+    if (header.getUint8(i++) !== 0xff) break;
+    const marker = header.getUint8(i++);
+    if (marker === 0xda || marker === 0xd9) break;
+    const length = header.getUint16(i);
+    if (length < 2 || i + length > header.byteLength) break;
+    if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+      if (length < 8) break;
+      const w = header.getUint16(i + 5),
+        h = header.getUint16(i + 3);
+      return Math.min(w, h) >= width && Math.max(w, h) > width;
+    }
+    i += length;
+  }
+  return false;
+}
+
+async function decode(source: Blob, width: number) {
+  if (source.type === 'image/jpeg' && width <= 1024 && source.size >= 256 * 1024) {
+    const header = new DataView(await source.slice(0, 128 * 1024).arrayBuffer());
+    if (jpegCanShrink(header, width)) {
+      try {
+        return {
+          bitmap: await createImageBitmap(source, { resizeWidth: width, resizeQuality: 'high' }),
+          resized: true,
+        };
+      } catch {
+        // Older engines may support only the default decode.
+      }
+    }
+  }
+  return { bitmap: await createImageBitmap(source), resized: false };
+}
+
 // All requested sizes share the same decode. Imported photos use a 1600px
 // master. Existing masters stay byte-for-byte unchanged in IndexedDB.
 export async function renderPictures(source: Blob, sizes: number[]): Promise<Rendition[]> {
-  const bitmap = await createImageBitmap(source);
+  const { bitmap, resized } = await decode(source, Math.max(...sizes));
   try {
     const out: Rendition[] = [];
     for (const size of sizes) {
@@ -63,6 +102,7 @@ export async function renderPictures(source: Blob, sizes: number[]): Promise<Ren
       const width = Math.max(1, Math.round(bitmap.width * ratio));
       const height = Math.max(1, Math.round(bitmap.height * ratio));
       if (
+        !resized &&
         ratio === 1 &&
         !sizes.includes(1600) &&
         (source.type !== 'image/png' || source.size < 256 * 1024)

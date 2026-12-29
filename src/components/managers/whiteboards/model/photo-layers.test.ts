@@ -81,3 +81,15 @@ it('only lets disjoint photos bypass a missing preview, including subpixel overl
   expect(check(0, 109.55)).toBe(false);
   expect(check(0, 120)).toBe(true);
 });
+it('keeps short rows of medium previews on bounded canvases during a pinch', () => {
+  const details = new Map<string, number>();
+  const rows = items.slice(0, 24 * 11);
+  for (let i = 0; i < rows.length; i++)
+    if (i % 24 < 5) details.set(String(i), details.size < 15 ? 128 : 512);
+  const plan = photoLayers(rows, details, new Set());
+  const sheets = Array.from(plan.values()).filter((v) => v !== null);
+  expect(sheets).toHaveLength(11);
+  expect(sheets.reduce((n, v) => n + v.w * v.h, 0)).toBeLessThanOrEqual(4 * 1024 * 1024);
+  expect(sheets.every((s) => independentPhotos(s))).toBe(true);
+  expect(sheets[10].w).toBeGreaterThan(sheets[0].w);
+});

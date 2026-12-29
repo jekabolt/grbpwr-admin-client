@@ -1,3 +1,4 @@
+import { PreviewRequests } from './preview-requests';
 import { encode } from './picture-codec';
 import { resizePicture } from './picture-renderer';
 import { PictureCache } from './picture-cache';
@@ -26,10 +27,8 @@ export function splitImage(item: BoardObject, media: IDBObjectStore): BoardObjec
 
 const budget = 8 * 1024 * 1024;
 // Separate tiny previews from the few large renditions that would evict them.
+const requests = new PreviewRequests();
 const thumbs = new PictureCache(6 * 1024 * 1024, 1024, 30000);
-export function clearThumbnails() {
-  thumbs.clear();
-}
 const previews = new PictureCache(budget);
 const cacheFor = (size: number) => (size === 128 ? thumbs : previews);
 let generation = 0;
@@ -41,6 +40,7 @@ function remember(key: string, blob: Blob) {
 }
 export function clearPictures() {
   generation++;
+  requests.clear();
   thumbs.clear();
   previews.clear();
   originals.clear();
@@ -138,7 +138,7 @@ export async function loadThumbnails(keys: string[], signal: AbortSignal) {
   for (const key of new Set(keys)) {
     const blob = thumbs.get(key + '/128');
     if (blob) found.set(key, blob);
-    else missing.push(key);
+    else if (!requests.absent(key + '/128')) missing.push(key);
   }
   if (missing.length) {
     const db = await boardDb();
@@ -148,7 +148,11 @@ export async function loadThumbnails(keys: string[], signal: AbortSignal) {
       for (const key of missing) {
         const q = media.get([key, 128]);
         q.onsuccess = () => {
-          if (signal.aborted || document.hidden || !q.result) return;
+          if (signal.aborted || document.hidden) return;
+          if (!q.result) {
+            requests.miss(key + '/128');
+            return;
+          }
           const blob = new Blob([q.result.bytes], { type: q.result.type });
           found.set(key, blob);
           thumbs.put(key + '/128', blob);
@@ -175,35 +179,64 @@ export async function loadPicture(
   const id = key + '/' + size;
   const recent = cacheFor(size).get(id);
   if (recent) return recent;
-  const cached = missingThumb && size === 128 ? undefined : await read([key, size]);
-  if (signal.aborted) return;
-  // Replace old, oversized Safari PNG previews lazily, once per level.
-  if (
-    cached &&
-    (cached.optimized || cached.blob.type !== 'image/png' || cached.blob.size < 256 * 1024)
-  ) {
-    cacheFor(size).put(id, cached.blob);
-    return cached.blob;
-  }
-  const source = cached?.blob ?? (await originalFor(key));
-  if (!source) throw new Error('Missing whiteboard picture');
-  if (source.type === 'image/gif') return source;
-  if (signal.aborted) return;
-  try {
-    const db = await boardDb();
-    const levels = !cached && size === 128 && hint > 128 ? [size, hint] : [size];
-    const results = await resizePicture(source, levels, signal);
-    if (signal.aborted) return;
-    for (const result of results) {
-      cacheFor(result.size).put(key + '/' + result.size, result.blob);
-      void savePreview(db, key, result.size, result.blob).catch(() => {
-        /* Optional under storage pressure. */
-      });
+  const epoch = generation;
+  return requests.load(id, signal, async (wanted) => {
+    const cached =
+      (missingThumb && size === 128) || requests.absent(id) ? undefined : await read([key, size]);
+    if (!wanted()) return;
+    if (!cached) requests.miss(id);
+    // Replace oversized legacy PNG previews once per level.
+    if (
+      cached &&
+      (cached.optimized || cached.blob.type !== 'image/png' || cached.blob.size < 256 * 1024)
+    ) {
+      cacheFor(size).put(id, cached.blob);
+      return cached.blob;
     }
-    return results[0]?.blob;
-  } catch {
-    return source;
-  }
+    // A surviving medium preview is enough to reconstruct a lost thumbnail.
+    const mediumId = key + '/512';
+    let source = cached?.blob;
+    let useHint = true;
+    if (!source && size === 128) {
+      source = previews.get(mediumId);
+      if (!source && !requests.absent(mediumId)) {
+        source = (await read([key, 512]))?.blob;
+        if (!wanted()) return;
+        if (!source) requests.miss(mediumId);
+      }
+      if (source) {
+        useHint = false;
+        previews.put(mediumId, source);
+      }
+    }
+    if (!source) source = await originalFor(key);
+    if (!wanted()) return;
+    if (!source) {
+      requests.forget(id);
+      throw new Error('Missing whiteboard picture');
+    }
+    if (source.type === 'image/gif') return source;
+    try {
+      const db = await boardDb();
+      const levels = !cached && size === 128 && useHint && hint > 128 ? [size, hint] : [size];
+      const results = await resizePicture(source, levels, wanted);
+      // A finished decode belongs to the immutable media key. Cache it even
+      // when the requesting layer was replaced during the resize.
+      if (epoch !== generation || !results.length) return;
+      for (const result of results) {
+        const resultId = key + '/' + result.size;
+        requests.forget(resultId);
+        cacheFor(result.size).put(resultId, result.blob);
+        void savePreview(db, key, result.size, result.blob).catch(() => {
+          /* Optional under storage pressure. */
+        });
+      }
+      return results[0].blob;
+    } catch {
+      requests.forget(id);
+      return source;
+    }
+  });
 }
 
 // ClipboardEvent.setData is synchronous. Prepare only selected originals,
