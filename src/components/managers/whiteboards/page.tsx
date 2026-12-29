@@ -23,6 +23,7 @@ import {
   useArchiveWhiteboard,
   useWhiteboards,
 } from './api/useWhiteboards';
+import { hasSkippedBoards } from './api/whiteboardService';
 import { whenAgo } from './model/when';
 
 type Scope = 'all' | 'mine' | 'archived';
@@ -95,6 +96,12 @@ export function Whiteboards() {
       <Text component='p' variant='label' size='micro'>
         Whiteboards are saved only in this browser on this device.
       </Text>
+      {!isLoading && hasSkippedBoards() && (
+        <div role='alert' className='border border-borderColor p-3 text-small'>
+          Some older whiteboards could not be imported. Their original data is still in this
+          browser. Keep your site data and reload to retry.
+        </div>
+      )}
       {isLoading ? (
         <Tiles min={220} loading />
       ) : nothingYet ? (

@@ -1,3 +1,4 @@
+import { protectMedia } from './media-cleanup';
 import { openWorkspaceDb, workspaceDbName } from 'lib/workspace/storage';
 
 export const stores = ['boards', 'objects', 'order', 'media'] as const;
@@ -21,7 +22,10 @@ export function boardDb() {
       };
       db.onversionchange = clear;
       db.onclose = clear;
-      resolve(db);
+      void protectMedia(db).then(
+        () => resolve(db),
+        () => resolve(db),
+      );
     };
   });
   connection = { name, ready };

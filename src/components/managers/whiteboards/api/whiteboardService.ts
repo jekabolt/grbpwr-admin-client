@@ -7,6 +7,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import {
   WhiteboardConflict,
+  WhiteboardNotFound,
   readAll,
   STORE_KEY,
   listRows,
@@ -25,7 +26,7 @@ import {
   WhiteboardDocument,
 } from './types';
 
-export { WhiteboardConflict };
+export { WhiteboardConflict, WhiteboardNotFound, hasSkippedBoards } from './board-store';
 const useDb = () => typeof indexedDB !== 'undefined';
 
 // The real RPCs read the author from the JWT. Locally the hook tells the adapter who is calling,
@@ -69,7 +70,7 @@ function writeAll(rows: StoredBoard[]) {
 }
 
 function notFound(uuid: string): Error {
-  return new Error(`whiteboard ${uuid} not found`);
+  return new WhiteboardNotFound(`whiteboard ${uuid} not found`);
 }
 
 const now = () => new Date().toISOString();

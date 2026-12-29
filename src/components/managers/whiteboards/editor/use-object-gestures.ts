@@ -32,7 +32,7 @@ type Gesture = {
   pointer: number;
   turnTap?: Point;
   hold?: { timer: number; x: number; y: number };
-  stampTap?: { art: SVGGElement; x: number; y: number };
+  stampTap?: Point & { id: string };
   mode: 'box' | 'move' | 'resize' | 'rotate' | 'hold';
   start: Point;
   lastMove?: BoardObject[];
@@ -183,7 +183,7 @@ export function useObjectGestures(
         rotate && target.closest('[data-touch-actions]')
           ? { x: e.clientX, y: e.clientY }
           : undefined,
-      stampTap: art ? { art, x: e.clientX, y: e.clientY } : undefined,
+      stampTap: art && id ? { id, x: e.clientX, y: e.clientY } : undefined,
       mode: anchored ? 'hold' : mode,
       start: point,
       base,
@@ -386,7 +386,11 @@ export function useObjectGestures(
       else setActionsFor(null);
     }
     if (g.stampTap && isTap(g.stampTap, e)) {
-      reactToStamp(g.stampTap.art);
+      // Selecting a tiny sticker replaces its overview symbol before pointerup.
+      const art = e.currentTarget.querySelector<SVGGElement>(
+        `[data-object="${CSS.escape(g.stampTap.id)}"] [data-stamp-art]`,
+      );
+      if (art) reactToStamp(art);
     } else if (g.mode !== 'box' || point.x !== g.start.x || point.y !== g.start.y) {
       return finish(g, update(point, !!g.turnTap && isTap(g.turnTap, e)));
     }
