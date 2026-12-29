@@ -51,3 +51,30 @@ export function stitchOffset(points: readonly Point[], gap: number): Point[] {
   if (ringSelfIntersects(result)) return [];
   return [...result, result[0]!];
 }
+
+export function pocketPoints(
+  origin: Point,
+  { width, height, corner, angle }: Extract<Recipe, { kind: 'pocket' }>,
+) {
+  const a = (angle * Math.PI) / 180;
+  return [
+    [0, 0],
+    [width, 0],
+    ...(corner
+      ? [
+          [width, height - corner],
+          [width - corner, height],
+          [corner, height],
+          [0, height - corner],
+        ]
+      : [
+          [width, height],
+          [0, height],
+        ]),
+  ]
+    .filter(([x, y], i, all) => !i || all[i - 1]![0] !== x || all[i - 1]![1] !== y)
+    .map(([x = 0, y = 0]) => ({
+      x: origin.x + x * Math.cos(a) + y * Math.sin(a),
+      y: origin.y + x * Math.sin(a) - y * Math.cos(a),
+    }));
+}

@@ -42,7 +42,7 @@ function lockReason(mark: PatternMark) {
     return 'Edit the construction in Finishing.';
   if (!canLinkPatternMark(mark)) return 'Edit this object with its construction tool.';
 }
-export function sources(f: ShirtFixture): Catalog {
+export function sources(f: ShirtFixture, ids = new Map<string, string>()): Catalog {
   const result: Catalog = new Map();
   const placket = f.panelLayout?.buttonRow;
   const replaced = replacesCanonicalPlacket(f.authoredFasteners ?? []);
@@ -64,8 +64,11 @@ export function sources(f: ShirtFixture): Catalog {
         const quad = v.kind === 'internal' && !ring ? v.authoredQuadratic : undefined;
         const pts = quad ? [quad[0], quad[2]] : nodes;
         const handle = (a: Point, b: Point) => vector(piece, times(sub(a, b), 2 / 3));
+        const key = JSON.stringify([id, internalSource]);
+        const stable = ids.get(key) ?? uuid();
+        ids.set(key, stable);
         const mark: PatternMark = {
-          id: uuid(),
+          id: stable,
           pieceId: id,
           internalSource,
           mode,
@@ -92,7 +95,7 @@ export function sources(f: ShirtFixture): Catalog {
                       v.label?.startsWith('draft-cad:fish-eye'))
                   ? 'Edit the source allowance or dart.'
                   : undefined;
-        result.set(JSON.stringify([id, internalSource]), { mark, name, source: mark, lock });
+        result.set(key, { mark, name, source: mark, lock });
       });
     }
   }
@@ -150,6 +153,7 @@ export function validateInternal(
   previous: Marks,
   next: Marks,
   linksOnly = false,
+  moved?: ReadonlySet<string>,
 ) {
   next = syncStations(previous, next);
   const f = internalFrame(base, next);
@@ -165,6 +169,10 @@ export function validateInternal(
     }
   if (byId.size !== next.length) throw Error('Duplicate line identity.');
   for (const m of [...previous, ...next]) if (old.get(m.id) !== byId.get(m.id)) changed.add(m.id);
+  if (moved)
+    for (const m of next)
+      if (moved.has(m.pieceId) && canLinkPatternMark(m) && !m.stitchFinish && !m.foldAtSeam)
+        changed.add(m.id);
   const affected = new Set(changed);
   const references = new Map<string, string[]>();
   for (const m of next)
@@ -172,10 +180,24 @@ export function validateInternal(
       if (r.kind === 'mark') references.set(r.markId, [...(references.get(r.markId) ?? []), m.id]);
     }
   for (const id of affected) for (const child of references.get(id) ?? []) affected.add(child);
+  const sourceIds = new Map<string, Set<string>>();
   for (const id of affected) {
     const m = byId.get(id);
     if (!m || (linksOnly && !m.internalRecipe && !m.internalSource && !m.pointBindings?.length))
       continue;
+    if (m.internalSource) {
+      if (!sourceIds.has(m.pieceId)) {
+        const features = shirtConstructionFeatures(base, m.pieceId);
+        sourceIds.set(
+          m.pieceId,
+          new Set(
+            features ? [...sourceKeys(features.internal), ...sourceKeys(features.drills)] : [],
+          ),
+        );
+      }
+      if (!sourceIds.get(m.pieceId)!.has(m.internalSource))
+        throw Error('Original DXF feature missing. Restore the source before applying.');
+    }
     for (const r of patternReferences(m)) {
       if (r.kind === 'mark' && patternBindingDependsOn(next, r.markId, m.id))
         throw Error('This link would create a cycle.');

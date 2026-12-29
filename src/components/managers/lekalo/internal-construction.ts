@@ -1,3 +1,4 @@
+import { pocketPoints } from './internal-recipe';
 import { v4 as uuid } from 'uuid';
 import { dist } from 'lib/grade-map/geom';
 import { closestOnPolyline } from 'lib/pattern-import/semantics/geom';
@@ -67,29 +68,7 @@ export function pocketShape(
     throw Error('Check pocket width, height and corner size.');
   const piece = f.pieces.find((p) => p.pieceId === r.pieceId)!;
   const { geometry, rule } = station(f, r, mm, offset);
-  const a = (angle * Math.PI) / 180;
-  const points = [
-    [0, 0],
-    [width, 0],
-    ...(corner
-      ? [
-          [width, height - corner],
-          [width - corner, height],
-          [corner, height],
-          [0, height - corner],
-        ]
-      : [
-          [width, height],
-          [0, height],
-        ]),
-  ]
-    .filter(([x, y], i, all) => !i || all[i - 1]![0] !== x || all[i - 1]![1] !== y)
-    .map(([x = 0, y = 0]) =>
-      add(geometry.target, {
-        x: x * Math.cos(a) + y * Math.sin(a),
-        y: x * Math.sin(a) - y * Math.cos(a),
-      }),
-    );
+  const points = pocketPoints(geometry.target, { kind: 'pocket', width, height, corner, angle });
   return {
     ...bind(newLine(piece, points, 'polygon'), { ...rule, translate: true }),
     internalRecipe: { kind: 'pocket', width, height, corner, angle },

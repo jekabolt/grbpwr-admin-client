@@ -1,7 +1,8 @@
+import { boundaryReferencePath, type BoundaryReference } from './point-line-binding';
 import { FineMove } from './touch-actions';
 import { useCadKeyboardHints } from './use-cad-keyboard-hints';
-import {ConstructionInk, Constraints} from './desk-constraints';
-import {assertRules} from './desk-rules';
+import { ConstructionInk, Constraints } from './desk-constraints';
+import { assertRules } from './desk-rules';
 import { RulerContext, useDeskRuler } from './desk-ruler';
 import { HandEditor } from './hand-editor';
 import {
@@ -25,13 +26,7 @@ import {
   BorderDashedIcon,
   DotsHorizontalIcon,
 } from 'ui';
-import {
-  Command,
-  Fields,
-  DetailView,
-  useContourSurface,
-  type NumberField,
-} from './contour-controls';
+import { Command, Fields, DetailView, type NumberField } from './contour-controls';
 import {
   directions,
   offsetRun,
@@ -156,6 +151,7 @@ type Draft = {
   grips?: { grip: CurveGrip; to: Point }[];
 };
 type Props = {
+  initialInternal?: boolean;
   poms: readonly import('./points-of-measure').ShirtPom[];
   grades?: import('./hand-grades').GradeReader;
   projectName: string;
@@ -205,11 +201,11 @@ function local(client: Point, matrix: DOMMatrix) {
   return { x: pt.x, y: -pt.y };
 }
 export function ShirtPieceHandles(props: Props) {
-  useContourSurface(props.canvas);
   const root = useMemo(() => props.begin(), [props.fixture]);
   if (!props.canvas) return null;
   return (
     <ContourDesk
+      initialInternal={props.initialInternal}
       grades={props.grades}
       poms={props.poms}
       first={props.displayed.pieceId}
@@ -232,6 +228,7 @@ export function ShirtPieceHandles(props: Props) {
             {...(session ? props.resolve(active, plan) : {})}
             desk={session ? binding : undefined}
             openDesk={binding.join}
+            openLines={binding.openLines}
             stage={binding.stage}
             unit={unit}
             fixture={session ? plan.candidate : props.fixture}
@@ -241,7 +238,11 @@ export function ShirtPieceHandles(props: Props) {
             undo={session ? binding.undo : props.undo}
             redo={session ? binding.redo : props.redo}
             plan={plan}
-            prepare={(proposal) => {const result=plan.propose!(active, proposal);assertRules(result.candidate,plan.rules,plan.poms);return result;}}
+            prepare={(proposal) => {
+              const result = plan.propose!(active, proposal);
+              assertRules(result.candidate, plan.rules, plan.poms);
+              return result;
+            }}
             operate={(operation) => binding.stage([{ pieceId: active, operation }])}
             previewDelete={(key) => plan.operate!(active, { kind: 'delete', key })}
             canDelete={(key) =>
@@ -280,6 +281,7 @@ function outlineDirection(p: Point, q: Point) {
 function ContourEditor({
   desk,
   openDesk,
+  openLines,
   projectName,
   pieces,
   onPiece,
@@ -303,8 +305,12 @@ function ContourEditor({
   stage,
   canDelete,
   previewDelete,
-}: EditingProps & { desk?: DeskBinding; openDesk?: (entry: Entry) => void }) {
-  const keyboardHints=useCadKeyboardHints();
+}: EditingProps & {
+  desk?: DeskBinding;
+  openLines: (reference?: BoundaryReference) => void;
+  openDesk?: (entry: Entry) => void;
+}) {
+  const keyboardHints = useCadKeyboardHints();
   const touch = useMediaQuery('(any-pointer: coarse)');
   const [projected, setProjected] = useState<{
     cut: readonly Point[];
@@ -398,6 +404,12 @@ function ContourEditor({
   const focusField = useRef<string | undefined>(undefined);
   const first = indexOf(selection.ids[0] ?? '');
   const last = indexOf(selection.ids.at(-1) ?? '');
+  const handoff: BoundaryReference | undefined = selection.edge && {
+    kind: 'boundary',
+    role: stitch ? 'sewing-boundary' : 'cut-boundary',
+    from: selection.edge.startId,
+    to: selection.edge.endId,
+  };
   const selected = new Set(selection.ids);
   const only = selection.ids.length === 1 ? vertices[first] : undefined;
   const deletion = useMemo(() => {
@@ -475,7 +487,7 @@ function ContourEditor({
     [vertices, first, selection.edge],
   );
   const normalAmount = (d: Point) => (normalAxis ? normalAxis.x * d.x + normalAxis.y * d.y : 0);
-  const scope=useContext(RulerContext);
+  const scope = useContext(RulerContext);
   const livePom = scope?.pins[0]?.pom;
   const result = useContourReview(
     fixture,
@@ -2181,7 +2193,28 @@ function ContourEditor({
           </Command>
         ));
       case 'constraints':
-        return <Constraints id={id} plan={plan} sewing={!!stitch} at={only?.vertexId} seam={desk?.seamId} edge={selection.edge??(selection.chain?{startId:selection.ids[0]!,endId:selection.ids.at(-1)!}:undefined)} update={rules=>guard(()=>{stage([{pieceId:id,rules}]);open();})} close={()=>open()}/>;
+        return (
+          <Constraints
+            id={id}
+            plan={plan}
+            sewing={!!stitch}
+            at={only?.vertexId}
+            seam={desk?.seamId}
+            edge={
+              selection.edge ??
+              (selection.chain
+                ? { startId: selection.ids[0]!, endId: selection.ids.at(-1)! }
+                : undefined)
+            }
+            update={(rules) =>
+              guard(() => {
+                stage([{ pieceId: id, rules }]);
+                open();
+              })
+            }
+            close={() => open()}
+          />
+        );
       case 'select':
         return (
           <>
@@ -2194,8 +2227,20 @@ function ContourEditor({
             <Command label='Measure on piece' disabled={dirty} onClick={ruler.display}>
               Live measurements
             </Command>
-            <Command disabled={dirty} onClick={()=>open('constraints')}>Constraints{plan.rules?.length?' · '+plan.rules.length:''}</Command>
-            {scope?.sizes&&<Command disabled={dirty} onClick={()=>{open();scope.sizes?.()}}>Size range</Command>}
+            <Command disabled={dirty} onClick={() => open('constraints')}>
+              Constraints{plan.rules?.length ? ' · ' + plan.rules.length : ''}
+            </Command>
+            {scope?.sizes && (
+              <Command
+                disabled={dirty}
+                onClick={() => {
+                  open();
+                  scope.sizes?.();
+                }}
+              >
+                Size range
+              </Command>
+            )}
             {inner && !net && (
               <Command
                 disabled={dirty}
@@ -2540,6 +2585,11 @@ function ContourEditor({
                 >
                   Set length
                 </Command>
+                {handoff && boundaryReferencePath(fixture, id, handoff) && (
+                  <Command disabled={dirty} onClick={() => openLines(handoff)}>
+                    Topstitch this edge
+                  </Command>
+                )}
                 <span className='block border-t border-borderColor px-2 py-1 text-control text-labelColor'>
                   Draft actions · Undo available
                 </span>
@@ -3522,7 +3572,8 @@ function ContourEditor({
             pointerEvents='none'
           />
         )}
-        <ConstructionInk id={id} unit={unit} fixture={fixture}/>{ruler.inkLayer}
+        <ConstructionInk id={id} unit={unit} fixture={fixture} />
+        {ruler.inkLayer}
       </g>
       {canvas &&
         createPortal(
@@ -3582,6 +3633,11 @@ function ContourEditor({
                 </span>
               </Command>
               <div className='ml-auto' />
+              {!dirty && pad === undefined && (
+                <Command label='Internal lines' onClick={() => openLines()}>
+                  Lines
+                </Command>
+              )}
               {pad === undefined ? ruler.button : ruler.bar}
               {!desk && draft && !draft.cursor && (
                 <Command
@@ -3724,10 +3780,15 @@ function ContourEditor({
               <div
                 data-contour-panel={panel}
                 data-top={
-                  panel==='constraints'||panel === 'pieces' || panel === 'select' || panel === 'linked' ? '' : undefined
+                  panel === 'constraints' ||
+                  panel === 'pieces' ||
+                  panel === 'select' ||
+                  panel === 'linked'
+                    ? ''
+                    : undefined
                 }
                 className={
-                  panel === 'linked'||panel==='constraints'
+                  panel === 'linked' || panel === 'constraints'
                     ? 'right-3 w-72'
                     : panel === 'pieces'
                       ? 'left-12 min-w-48'

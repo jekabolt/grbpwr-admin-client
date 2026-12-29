@@ -40,6 +40,8 @@ const titles = {
 type Mode = keyof typeof titles;
 type Props = {
   inspectRecipe?: boolean;
+  edgeStart?: import('./point-line-binding').BoundaryReference;
+  cameras: Map<string, { x: number; y: number; zoom: number }>;
   f: ShirtFixture;
   catalog: Catalog;
   marks: Marks;
@@ -93,6 +95,8 @@ const defaults = {
 };
 export function InternalTools({
   inspectRecipe,
+  edgeStart,
+  cameras,
   f,
   catalog,
   marks,
@@ -210,6 +214,12 @@ export function InternalTools({
   const options = useRef<HTMLElement>(null);
   const started = useRef(false);
   useLayoutEffect(() => {
+    if (!started.current && edgeStart) {
+      started.current = true;
+      start('topstitch');
+      setFirst({ pieceId, reference: edgeStart });
+      setFlip(patternBindingReference(f, pieceId, edgeStart)?.insideSign === -1);
+    }
     if (!started.current && inspectRecipe && initial?.internalRecipe) {
       started.current = true;
       start(initial.internalRecipe.kind, undefined, initial);
@@ -498,6 +508,7 @@ export function InternalTools({
       <div className='internal-stage relative flex min-h-0 flex-1'>
         <div className='internal-grid relative min-h-0 min-w-0 flex-1'>
           <InternalCanvas
+            cameras={cameras}
             key={activeId}
             scene={scene}
             tracks={[]}

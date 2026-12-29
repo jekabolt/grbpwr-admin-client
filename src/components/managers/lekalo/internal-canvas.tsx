@@ -44,6 +44,7 @@ export type Overlay = {
   muted?: boolean;
 };
 type Props = {
+  cameras?: Map<string, { x: number; y: number; zoom: number }>;
   hand?: HandCanvas;
   splitAt?: (m: PatternMark, pt: Point) => void;
   normal?: boolean;
@@ -101,6 +102,7 @@ function pointTarget(m: PatternMark, i: number): Target {
   return m.mode === 'drill' ? whole : { kind: 'point', index: i };
 }
 export function InternalCanvas({
+  cameras,
   hand,
   normal,
   related = [],
@@ -148,7 +150,13 @@ export function InternalCanvas({
   const [swept, setSwept] = useState<ReturnType<typeof draggedOffset>>();
   if (swept) proposed = insetPath(swept.rail, swept.mm, swept.other);
   const [hover, setHover] = useState<string>();
-  const [camera, setCamera] = useState<Camera>();
+  const [camera, setCamera] = useState<Camera | undefined>(() => {
+    const saved = cameras?.get(piece.pieceId);
+    return saved ? { x: saved.x, y: -saved.y, k: saved.zoom } : undefined;
+  });
+  useLayoutEffect(() => {
+    if (camera) cameras?.set(piece.pieceId, { x: camera.x, y: -camera.y, zoom: camera.k });
+  }, [camera, cameras, piece.pieceId]);
   const cut = shownPrecisionCut(fixture, piece);
   const stitch = shirtStitchingContour(fixture, piece.pieceId);
   const holes =

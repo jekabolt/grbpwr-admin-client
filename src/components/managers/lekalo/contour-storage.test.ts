@@ -116,3 +116,19 @@ it('only reads bounded thumbnail geometry, without trusting replay commands or r
   expect(readDeskPreview('{bad')).toBeUndefined();
   expect(readDeskPreview(null)).toBeUndefined();
 });
+
+it('restores a mixed transaction if the last write (darts) fails and reads pre-dart journals', () => {
+  const store = storage();
+  const write = contourWriter('M', store);
+  write({}, [], {}, [], [], []);
+  const prior = [...store.data];
+  store.block('shirt-darts');
+  expect(() => write({ x: 1 }, [1], { x: 1 }, [1], [], [1])).toThrow('interrupted');
+  store.block('');
+  recoverContour('M', store);
+  expect([...store.data]).toEqual(prior);
+  store.setItem('lekalo:contour-pending:1:M', JSON.stringify([null, null, null, null]));
+  recoverContour('M', store);
+  expect(store.getItem('lekalo:shirt-darts:1:M')).toBe('[]');
+  expect(store.data.size).toBe(1);
+});

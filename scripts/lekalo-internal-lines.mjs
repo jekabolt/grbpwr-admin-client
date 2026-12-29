@@ -103,7 +103,7 @@ try {
       p.evaluate(
         () => Object.entries(localStorage).find(([k]) => k.includes('shirt-pattern-marks:'))?.[1],
       );
-    const enter = async () => {
+    const enter = async (resume = false) => {
       if (p.url() !== 'about:blank')
         await p.goto('about:blank', { waitUntil: 'load', timeout: 60000 });
       await p.goto(url.href, { waitUntil: 'commit', timeout: 90000 });
@@ -121,6 +121,10 @@ try {
       const b = await material.boundingBox();
       await hit({ x: b.x + b.width / 4, y: b.y + b.height / 2 });
       await press(p.getByRole('button', { name: /^internal lines$/i }).first());
+      if (resume)
+        await press(
+          p.locator('[data-desk-panel="restore"]').getByRole('button', { name: /^resume/i }),
+        );
       await editor.waitFor();
       console.log(width, 'entered', useWebKit ? 'webkit' : 'chrome');
     };
@@ -602,6 +606,145 @@ try {
       await tool('edit topstitch');
       await field('Row spacing', 4);
       await done('update topstitch');
+      if (process.argv.includes('--joint')) {
+        const draft = () =>
+          p.evaluate(() =>
+            JSON.parse(
+              Object.entries(localStorage).find(([key]) => key.includes('contour-draft:'))?.[1] ??
+                'null',
+            ),
+          );
+        const tools = p.locator('[data-contour-tools]');
+        const outer = (name) => press(tools.getByRole('button', { name, exact: true }));
+        const active = p.locator('[data-desk-piece][data-active]');
+        const outlines = () =>
+          p.evaluate(() =>
+            JSON.parse(
+              Object.entries(localStorage).find(([key]) => key.includes('shirt-pieces:'))?.[1] ??
+                '{}',
+            ),
+          );
+        const originalOutlines = await outlines();
+        const initial = await saved();
+        const depth = (await draft()).past.length;
+        await click('edit contour');
+        await active.waitFor({ timeout: 8000 });
+        await shot('shared');
+        assert.equal(await active.getAttribute('data-desk-piece'), 'FP_L');
+        const far = await active.locator('[data-contour-point]').evaluateAll(
+          (nodes) =>
+            nodes
+              .map((el) => {
+                const r = el.getBoundingClientRect();
+                return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+              })
+              .sort((a, b) => b.x - a.x)[0],
+        );
+        await hit(far);
+        const choice = tools.locator('[data-contour-picker] button[aria-pressed=true]');
+        if (await choice.count()) await press(choice);
+        await shot('outer-point');
+        const number = tools.locator('footer input').first();
+        await number.fill('2', { timeout: 5000 });
+        await outer('Keep');
+        assert.equal((await draft()).past.length, depth + 1);
+        await outer('Internal lines');
+        await editor.waitFor();
+        assert.equal(await get('Active piece').inputValue(), 'FP_L');
+        await click('undo');
+        assert.equal((await draft()).past.length, depth);
+        await click('undo');
+        await click('redo');
+        assert.equal((await draft()).future.length, 1);
+        assert.equal(await saved(), initial);
+        await click('back to pattern');
+        await click('keep & exit');
+        await enter(true);
+        assert.equal(await get('Active piece').inputValue(), 'FP_L');
+        await click('redo');
+        assert.equal((await draft()).past.length, depth + 1);
+        await shot('joint-restored');
+        await click('review draft');
+        const summary = p.locator('[data-desk-panel="changes"]');
+        await press(summary.getByRole('button', { name: /^by piece$/i }));
+        assert.match(await summary.innerText(), /105 × 110/);
+        assert.doesNotMatch(await summary.innerText(), /100 × 110/);
+        await shot('joint-summary');
+        await press(summary.getByRole('button', { name: /^edit lines/i }).first());
+        await editor.waitFor();
+        assert.equal(await get('Active piece').inputValue(), 'FP_L');
+        if (process.argv.includes('--edge')) {
+          await click('edit contour');
+          const segment = await active.locator('[data-contour-index]').evaluateAll(
+            (nodes) =>
+              nodes
+                .map((el) => {
+                  const length = el.getTotalLength(),
+                    pt = el.getPointAtLength(length / 2).matrixTransform(el.getScreenCTM());
+                  return { x: pt.x, y: pt.y, length };
+                })
+                .sort((a, b) => b.length - a.length)[0],
+          );
+          await hit(segment);
+          if (await choice.count()) await press(choice);
+          await outer('Actions');
+          await shot('joint-menu');
+          await outer('Topstitch this edge');
+          await shot('joint-edge');
+          await done('add topstitch');
+          const last = (await draft()).past.at(-1).internal.put.at(-1);
+          assert.equal(last.internalRecipe.reference.role, 'sewing-boundary');
+          await click('undo');
+        }
+        await click('apply');
+        await editor.waitFor({ state: 'hidden', timeout: 6000 });
+        const warn = p.locator('[data-desk-panel="warnings"]');
+        if (await warn.isVisible())
+          await press(warn.getByRole('button', { name: /^apply anyway$/i }));
+        assert.equal(await draft(), null);
+        const applied = JSON.parse(await saved());
+        assert.equal(applied.filter((m) => m.stationPair?.kind === 'placket').length, 12);
+        assert.equal(applied.filter((m) => m.internalRecipe?.kind === 'topstitch').length, 2);
+        assert.equal(
+          applied.find((m) => m.internalRecipe?.kind === 'pocket').internalRecipe.width,
+          105,
+        );
+        const changedOutlines = await outlines();
+        const moves = (entries) => entries.FP_L?.moves ?? [];
+        assert.equal(moves(changedOutlines).length, moves(originalOutlines).length + 1);
+        if (!touch) {
+          await p.keyboard.press('Control+z');
+          // A first Undo materializes implicit DXF defaults in local storage.
+          const undone = await outlines();
+          assert.deepEqual(moves(undone), moves(originalOutlines));
+          assert.ok(!undone.FP_L.allowanceProfile);
+          for (const [key, value] of Object.entries(undone))
+            if (key !== 'FP_L') assert.deepEqual(value, changedOutlines[key]);
+          assert.deepEqual(JSON.parse(await saved()), JSON.parse(initial));
+          await p.keyboard.press('Control+Shift+z');
+          assert.deepEqual(await outlines(), changedOutlines);
+          assert.deepEqual(JSON.parse(await saved()), applied);
+        }
+        await enter();
+        await change('FP_L');
+        const pocket = applied.find((m) => m.internalRecipe?.kind === 'pocket');
+        const actual = await c
+          .locator('[data-internal-id="' + pocket.id + '"] polyline')
+          .evaluate((el) => {
+            const [a, b] = Array.from(el.points);
+            return Math.hypot(a.x - b.x, a.y - b.y);
+          });
+        assert.ok(Math.abs(actual - 105) < 0.01, 'Pocket geometry after reload: ' + actual);
+        await click('placket');
+        assert.equal(Number(await get('Pitch mm').inputValue()), 93);
+        assert.deepEqual(errors, []);
+        console.log(
+          width,
+          'joint contour, linked plackets, pocket, double stitch, undo, resume redo and apply passed',
+        );
+        await p.close();
+        continue;
+      }
       await tool('pleat');
       await place(135, 1230);
       await place(135, 1040);

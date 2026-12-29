@@ -1,3 +1,4 @@
+import { markPath } from './pattern-marks';
 import { useState, type ReactNode } from 'react';
 import { chestPomId } from './chest-adjustment';
 import { Command } from './contour-controls';
@@ -8,7 +9,13 @@ import type { Consequence } from './contour-dependencies';
 import type { ShirtFixture } from './fixture';
 
 function action(step: DeskCommand) {
-  if('rules' in step)return 'Constraints changed';
+  if ('internal' in step) {
+    const patch = step.internal;
+    if (patch.darts) return 'Dart changed';
+    if (patch.remove.length && !patch.put.length) return 'Drawing removed';
+    return '';
+  }
+  if ('rules' in step) return 'Constraints changed';
   if ('pair' in step)
     return step.pair[0].operation.kind === 'notch'
       ? 'Paired notches added'
@@ -34,6 +41,7 @@ export function DraftImpact({
   ids,
   name,
   onPiece,
+  onDrawing,
   seamCount,
   children,
 }: {
@@ -43,6 +51,7 @@ export function DraftImpact({
   ids: string[];
   name: (id: string) => string;
   onPiece: (id: string) => void;
+  onDrawing: (id: string, key: string) => void;
   seamCount: number;
   children: ReactNode;
 }) {
@@ -150,10 +159,33 @@ export function DraftImpact({
       )}
       {current === 'Edits' &&
         ids.map((id) => {
+          const updated = new Set(
+            steps.flatMap((s) => ('internal' in s ? s.internal.put.map((m) => m.id) : [])),
+          );
+          const drawings =
+            plan.internal?.marks.filter((m) => m.pieceId === id && updated.has(m.id)) ?? [];
+          // Describe the final drawing once, even if it was resized several times.
+          const details = new Map<string, string>();
+          for (const m of drawings) {
+            const r = m.internalRecipe;
+            if (r?.kind === 'pocket')
+              details.set(m.id, 'Pocket · ' + r.width + ' × ' + mm(r.height));
+            else if (r?.kind === 'topstitch') {
+              const count = drawings.filter(
+                (d) => d.internalRecipe?.kind === 'topstitch' && d.internalRecipe.group === r.group,
+              ).length;
+              details.set(r.group, 'Topstitch · ' + count + (count === 1 ? ' row' : ' rows'));
+            } else if (r?.kind === 'pleat') details.set(r.group, 'Pleat · ' + mm(r.depth));
+            else if (m.stationPair) details.set(m.stationPair.group, 'Matched marks changed');
+            else if (!m.internalSource) details.set('drawing', 'Internal drawing changed');
+          }
           const notes = effects.filter((e) => e.pieceId === id && !e.measurement);
           const actions = steps
             .filter(
-              (step) => step.pieceId === id || ('pair' in step && step.pair[1].pieceId === id),
+              (step) =>
+                step.pieceId === id ||
+                ('internal' in step && step.internal.put.some((m) => m.pieceId === id)) ||
+                ('pair' in step && step.pair[1].pieceId === id),
             )
             .filter((step) => {
               if (!('operation' in step)) return true;
@@ -169,7 +201,15 @@ export function DraftImpact({
               ? notes.filter((n) => n.label === focusRow.label && n.paths?.length)
               : [];
           const paths = (highlighted.length ? highlighted : notes).flatMap((e) => e.paths ?? []);
-          const rows = [...new Set([...actions, ...notes.map((e) => e.label)])];
+          if (!highlighted.length)
+            for (const m of drawings) paths.push(markPath(plan.candidate, m));
+          const rows = [
+            ...new Set([
+              ...details.values(),
+              ...actions.filter(Boolean),
+              ...notes.map((e) => e.label),
+            ]),
+          ];
           return (
             <div
               key={id}
@@ -178,6 +218,11 @@ export function DraftImpact({
             >
               {piece(id, paths.length ? paths : undefined)}
               <div>
+                {!!drawings.length && (
+                  <Command onClick={() => onDrawing(id, drawings.at(-1)!.id)}>
+                    Edit lines · {drawings.length}
+                  </Command>
+                )}
                 {rows.length
                   ? rows.map((label) =>
                       notes.some((n) => n.label === label && n.paths?.length) ? (

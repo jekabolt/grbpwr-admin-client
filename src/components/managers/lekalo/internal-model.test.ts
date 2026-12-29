@@ -1,3 +1,20 @@
+import {
+  beginDesk,
+  stageDesk,
+  travelDesk,
+  restoreDesk,
+  draftResult,
+  commitDesk,
+} from './contour-session';
+import type { ContourPlan } from './contour-review';
+import type { ShirtDart } from './darts';
+import {
+  rebaseInternal,
+  internalPatch,
+  internalPatchSchema,
+  replayInternal,
+} from './internal-desk';
+import { applyShirtPieceEdits, shirtPieceDimensions } from './piece-edits';
 import { pathModel, edgeRange, reshape, splitNear } from './internal-reshape';
 import { pairStations, unlinkGroup } from './internal-pairs';
 import {
@@ -66,6 +83,150 @@ beforeAll(async () => {
   cat = sources(f);
 }, 60000);
 describe('Shirt M internal geometry', () => {
+  it('replays 108 line edits plus a dart, retains redo and invalidates only the abandoned branch', () => {
+    const pieceId = 'FP_L',
+      piece = f.pieces.find((p) => p.pieceId === pieceId)!;
+    const line = newLine(
+      piece,
+      [
+        { x: 80, y: 1250 },
+        { x: 80, y: 1030 },
+      ],
+      'line',
+    );
+    const dart = makeDart(f, piece, { x: 185, y: 1180 }, { x: 185, y: 1020 }, 17, false, true, 0.4);
+    let applied = 0;
+    function plan(marks: readonly PatternMark[] = [], darts: ShirtDart[] = []): ContourPlan {
+      const data = { source: f, marks, darts };
+      return {
+        candidate: internalFrame(f, marks),
+        apply: () => {
+          applied++;
+        },
+        adjust: () => {
+          throw Error('unexpected seam');
+        },
+        internal: {
+          ...data,
+          update: (patch) => plan(replayInternal(data, patch), patch.darts ?? darts),
+        },
+      };
+    }
+    const root = plan();
+    let desk = beginDesk(f, root);
+    for (let i = 0; i < 108; i++) {
+      const moved = shift(f, line, { kind: 'whole' }, { x: i / 10, y: 0 });
+      desk = stageDesk(desk, [
+        {
+          pieceId,
+          internal: internalPatch(
+            desk.plan.internal!,
+            [moved],
+            desk.plan.internal!.darts,
+            undefined,
+            line.id,
+          ),
+        },
+      ]);
+    }
+    const end = desk.plan.internal!;
+    desk = stageDesk(desk, [
+      { pieceId, internal: internalPatch(end, end.marks, [dart], line.id, '') },
+    ]);
+    const last = draftResult(desk.plan);
+    const savedDart = JSON.stringify({
+      past: desk.past,
+      future: [],
+      result: last,
+      active: pieceId,
+      internal: true,
+      version: 'v1',
+    });
+    expect(restoreDesk(savedDart, f, root, 'v1').state.plan.internal?.darts).toEqual([dart]);
+    expect(desk.checkpoints.size).toBe(6);
+    desk = travelDesk(desk, false);
+    const raw = JSON.stringify({
+      past: desk.past,
+      future: desk.future,
+      result: draftResult(desk.plan),
+      active: pieceId,
+      internal: true,
+      version: 'v1',
+    });
+    const restored = restoreDesk(raw, f, root, 'v1').state;
+    expect(restored.past.length).toBe(108);
+    expect(() => restoreDesk(raw, f, root, 'v2')).toThrow('changed');
+    expect(() => restoreDesk(raw.replace(line.id, 'changed'), f, root, 'v1')).toThrow();
+    const redone = travelDesk(restored, true);
+    expect(draftResult(redone.plan)).toBe(last);
+    expect(
+      stageDesk(restored, [{ pieceId, internal: { put: [], remove: [line.id] } }]).future,
+    ).toEqual([]);
+    expect(() => commitDesk(redone, { ...f })).toThrow('changed');
+    expect(applied).toBe(0);
+    commitDesk(redone, f);
+    expect(applied).toBe(1);
+  });
+
+  it('keeps millimetres and both stitch rows through a moved outline and a JSON patch replay', () => {
+    const pieceId = 'FP_L',
+      piece = f.pieces.find((p) => p.pieceId === pieceId)!;
+    const line = inventory(cat, [], pieceId).find((i) => i.name.endsWith('94'))!.mark;
+    const shape = pocketShape(
+      internalFrame(f, [line]),
+      { pieceId, reference: { kind: 'mark', markId: line.id } },
+      300,
+      65,
+      100,
+      115,
+      15,
+      0,
+    );
+    const rows = stitchRows(
+      internalFrame(f, [line, shape]),
+      { pieceId, reference: { kind: 'mark', markId: shape.id } },
+      5,
+      3,
+      2,
+      4,
+    );
+    const dart = makeDart(f, piece, { x: 185, y: 1180 }, { x: 185, y: 1020 }, 17, false, true, 0.4);
+    const base = { source: f, marks: [], darts: [] };
+    const patch = internalPatchSchema.parse(
+      JSON.parse(
+        JSON.stringify(internalPatch(base, [line, shape, ...rows], [dart], undefined, shape.id)),
+      ),
+    );
+    const marks = replayInternal(base, patch);
+    const d = shirtPieceDimensions(piece);
+    const point = piece.contours[0].vertices.reduce((a, b) => (a.pointMm.x > b.pointMm.x ? a : b));
+    const next = applyShirtPieceEdits(f, {
+      [pieceId]: {
+        name: 'Left front',
+        ...d,
+        moves: [{ vertexId: point.vertexId, dx: 8, dy: 0, radius: 34 }],
+      },
+    });
+    expect(
+      shirtPieceDimensions(next.pieces.find((p) => p.pieceId === pieceId)!).widthMm,
+    ).toBeCloseTo(d.widthMm + 8);
+    const rebased = rebaseInternal(f, next, marks, patch.darts!);
+    const fixture = applyShirtDrawnMarks(next, validateInternal(next, marks, rebased.marks));
+    const ps = markPath(fixture, rebased.marks[1]!);
+    expect(dist(ps[0]!, ps[1]!)).toBeCloseTo(100, 6);
+    expect(ps[0]!.y - ps[3]!.y).toBeCloseTo(115, 6);
+    for (const [i, m] of rebased.marks.entries()) {
+      const before = markPath(internalFrame(f, marks), marks[i]!);
+      const after = markPath(fixture, m);
+      expect(after).toHaveLength(before.length);
+      expect(Math.max(...after.map((p, j) => dist(p, before[j]!)))).toBeLessThan(1e-6);
+    }
+    expect(applyShirtDarts(fixture, rebased.darts, true).authoredDarts![0]!.lengthMm).toBeCloseTo(
+      160,
+    );
+    expect(() => replayInternal({ ...base, marks }, { remove: [shape.id], put: [] })).toThrow();
+  });
+
   it('keeps straight sides and the two cubic segments of a Pen pocket after save', () => {
     const p = f.pieces.find((p) => p.pieceId === 'FP_L')!;
     const points = [
