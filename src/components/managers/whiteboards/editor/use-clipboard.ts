@@ -183,13 +183,31 @@ export function useBoardClipboard(
     ].join(',');
   }, [items, selected]);
   useEffect(() => {
-    const controller = new AbortController();
-    const cache = (originals.current = new Map<string, string>());
-    if (sources)
-      void preparePictures(sources.split(','), cache, controller.signal).catch(() => {
+    if (!sources) return;
+    let controller: AbortController | undefined;
+    const release = () => {
+      controller?.abort();
+      controller = undefined;
+      originals.current.clear();
+    };
+    const prepare = () => {
+      if (document.hidden) return release();
+      if (controller) return;
+      controller = new AbortController();
+      void preparePictures(sources.split(','), originals.current, controller.signal).catch(() => {
         /* Local copies still work. */
       });
-    return () => controller.abort();
+    };
+    document.addEventListener('visibilitychange', prepare);
+    window.addEventListener('pagehide', release);
+    window.addEventListener('pageshow', prepare);
+    prepare();
+    return () => {
+      document.removeEventListener('visibilitychange', prepare);
+      window.removeEventListener('pagehide', release);
+      window.removeEventListener('pageshow', prepare);
+      release();
+    };
   }, [sources]);
   const append = useRef<((copies: BoardObject[]) => void) | null>(null);
   useLayoutEffect(() => {

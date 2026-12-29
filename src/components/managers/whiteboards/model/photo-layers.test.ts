@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import type { BoardObject } from './objects';
-import { independentPhotos, photoLayers } from './photo-layers';
+import { photoStacks, photoLayers, type Layer } from './photo-layers';
 
+const independentPhotos = (l: Layer) => photoStacks(l).every((s) => s.length === 1);
 const items = Array.from(
   { length: 600 },
   (_, i) =>
@@ -92,4 +93,17 @@ it('keeps short rows of medium previews on bounded canvases during a pinch', () 
   expect(sheets.reduce((n, v) => n + v.w * v.h, 0)).toBeLessThanOrEqual(4 * 1024 * 1024);
   expect(sheets.every((s) => independentPhotos(s))).toBe(true);
   expect(sheets[10].w).toBeGreaterThan(sheets[0].w);
+});
+
+it('isolates a touching chain without reversing z order or blocking disjoint copies', () => {
+  const initial = photoLayers(items, levels, new Set()).get('0')!;
+  const photos = [200, 500, 0, 100, 590, 810].map((x, i) => ({
+    item: { ...items[i], x, y: 0 },
+    level: 128,
+  }));
+  expect(photoStacks({ ...initial, photos }).map((g) => g.map((p) => p.item.id))).toEqual([
+    ['0', '2', '3'],
+    ['1', '4'],
+    ['5'],
+  ]);
 });

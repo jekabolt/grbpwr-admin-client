@@ -1,7 +1,7 @@
 import { imageKey } from './image';
 import type { BoardObject } from './objects';
 
-type Photo = { item: BoardObject; level: number };
+export type Photo = { item: BoardObject; level: number };
 export type Layer = {
   photos: Photo[];
   x: number;
@@ -97,18 +97,38 @@ export function photoLayers(
   return layers;
 }
 
-// A missing thumbnail can be generated after the rest of the sheet only
-// when that cannot change compositing order, including antialiased edges.
-export function independentPhotos(layer: Layer) {
+// Keep paint order only within connected sets of touching pixels. Include
+// the antialiased boundary when adjacent world coordinates round to one pixel.
+export function photoStacks(layer: Layer): Photo[][] {
   const pad = Math.max(layer.width / layer.w, layer.height / layer.h);
-  const ordered = layer.photos.map((p) => p.item).sort((a, b) => a.x - b.x);
-  for (let i = 0; i < ordered.length; i++) {
-    const a = ordered[i];
-    for (let j = i + 1; j < ordered.length; j++) {
-      const b = ordered[j];
+  const items = layer.photos;
+  const parent = items.map((_, i) => i);
+  const root = (i: number) => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  };
+  const sorted = parent.slice().sort((i, j) => items[i].item.x - items[j].item.x);
+  for (let i = 0; i < sorted.length; i++) {
+    const index = sorted[i];
+    const a = items[index].item;
+    for (let j = i + 1; j < sorted.length; j++) {
+      const other = sorted[j];
+      const b = items[other].item;
       if (b.x >= a.x + a.width + pad) break;
-      if (b.y < a.y + a.height + pad && a.y < b.y + b.height + pad) return false;
+      if (b.y < a.y + a.height + pad && a.y < b.y + b.height + pad) {
+        parent[root(other)] = root(index);
+      }
     }
   }
-  return true;
+  const stacks = new Map<number, Photo[]>();
+  items.forEach((photo, i) => {
+    const id = root(i);
+    const stack = stacks.get(id);
+    if (stack) stack.push(photo);
+    else stacks.set(id, [photo]);
+  });
+  return Array.from(stacks.values());
 }

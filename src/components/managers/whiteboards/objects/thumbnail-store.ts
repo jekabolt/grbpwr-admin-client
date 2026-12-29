@@ -1,6 +1,11 @@
+import { BitmapQueue } from './bitmap-queue';
+
 // One editor owns these pixels. Keys refer to immutable media, never to
 // positions on the board. Callers must draw a borrowed bitmap synchronously.
 export class ThumbnailStore {
+  readonly cold = new BitmapQueue(1, (key, bitmap) => this.retain(key, bitmap));
+  readonly detail = new BitmapQueue(2);
+  readonly small = new BitmapQueue(8, (key, bitmap) => this.retain(key, bitmap));
   private entries = new Map<string, ImageBitmap>();
   private pixels = 0;
 
@@ -49,6 +54,9 @@ export class ThumbnailStore {
   }
 
   clear() {
+    this.cold.clear();
+    this.small.clear();
+    this.detail.clear();
     for (const bitmap of this.entries.values()) bitmap.close();
     this.entries.clear();
     this.pixels = 0;

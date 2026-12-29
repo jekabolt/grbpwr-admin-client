@@ -1,3 +1,9 @@
+export type PackedPicture = { buffer: ArrayBuffer; type: string; size: number };
+
+export function pictureBlob(source: Blob | PackedPicture) {
+  return 'buffer' in source ? new Blob([source.buffer], { type: source.type }) : source;
+}
+
 type Surface = HTMLCanvasElement | OffscreenCanvas;
 export type Rendition = { size: number; width: number; height: number; blob: Blob };
 
