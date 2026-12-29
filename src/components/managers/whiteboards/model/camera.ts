@@ -18,10 +18,11 @@ export type Size = { width: number; height: number };
 export type Rect = { x: number; y: number; width: number; height: number };
 export type Camera = { x: number; y: number; zoom: number };
 
-export const MIN_ZOOM = 0.1;
+/** Far enough to fit a board of about 400,000 units, such as an imported FigJam one. */
+export const MIN_ZOOM = 0.002;
 export const MAX_ZOOM = 4;
 /** The stops the − / + buttons walk through; a wheel zoom lands anywhere in between. */
-export const ZOOM_STOPS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4] as const;
+export const ZOOM_STOPS = [0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4] as const;
 /** Screen px left around the content when fitting. */
 export const FIT_PADDING = 64;
 

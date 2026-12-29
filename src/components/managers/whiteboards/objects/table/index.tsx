@@ -1,4 +1,5 @@
 import {
+  type CSSProperties,
   useLayoutEffect,
   useImperativeHandle,
   type Ref,
@@ -62,11 +63,13 @@ function Cells({
   table,
   width,
   height,
+  fontSize,
   hide,
 }: {
   table: TableData;
   width: number;
   height: number;
+  fontSize?: number;
   /** The cell being written: its text lives in the editor's field instead. */
   hide?: Cell;
 }) {
@@ -76,6 +79,7 @@ function Cells({
     <div
       className='grid h-full overflow-hidden bg-borderColor text-reading leading-snug text-textColor'
       style={{
+        fontSize,
         gridTemplateColumns: table.widths.map((w) => `${w * sx}px`).join(' '),
         gridTemplateRows: table.heights.map((h) => `${h * sy}px`).join(' '),
       }}
@@ -114,7 +118,12 @@ export function TableView(props: ViewProps) {
     <Frame {...props}>
       {!editing && item.table && (
         <foreignObject width={item.width} height={item.height} pointerEvents='none'>
-          <Cells table={item.table} width={item.width} height={item.height} />
+          <Cells
+            table={item.table}
+            width={item.width}
+            height={item.height}
+            fontSize={item.fontSize}
+          />
         </foreignObject>
       )}
     </Frame>
@@ -680,6 +689,7 @@ export function TableEditor({
         table={table}
         width={item.width}
         height={item.height}
+        fontSize={item.fontSize}
         hide={writing ? [editing.row, editing.col] : undefined}
       />
       {/* The chosen cells: a 2 px frame, lightly tinted when there is more than one. */}
@@ -719,12 +729,21 @@ export function TableEditor({
           onChange={(e: ChangeEvent<HTMLTextAreaElement>) => writeCell(e.target.value, e.target)}
           onPointerDown={(e: PointerEvent) => e.stopPropagation()}
           className={cn(
-            'absolute min-h-0 resize-none rounded-none border-0 px-4 py-3 text-reading! leading-snug break-words whitespace-pre-wrap text-textColor outline-none',
+            'absolute min-h-0 resize-none rounded-none border-0 px-4 py-3 text-(length:--cell-text)! leading-snug break-words whitespace-pre-wrap text-textColor outline-none',
             touch
               ? 'z-10 origin-top-left overflow-y-auto overscroll-contain bg-bgColor ring-2 ring-highlightColor'
               : 'overflow-hidden bg-transparent',
           )}
-          style={touch ? { left: cellBox.left, top: cellBox.top } : cellBox}
+          style={
+            {
+              left: cellBox.left,
+              top: cellBox.top,
+              width: touch ? undefined : cellBox.width,
+              height: touch ? undefined : cellBox.height,
+              // The touch field is laid out for the screen, not the board.
+              '--cell-text': !touch && item.fontSize ? `${item.fontSize}px` : 'var(--text-reading)',
+            } as CSSProperties
+          }
         />
       )}
       {/* Rules you can drag: the inner and outer right/bottom edges of every line. */}

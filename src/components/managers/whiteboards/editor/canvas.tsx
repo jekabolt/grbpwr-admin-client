@@ -2,7 +2,13 @@ import { PhotoLayer } from '../objects/photo-layer';
 import { photoLayers } from '../model/photo-layers';
 import { usePictureLevels, useThumbnailStore } from '../objects/use-picture-levels';
 import { cacheWindow, spatialIndex } from '../model/spatial';
-import { overview, OverviewObject, StampSymbol, useOverviewDetail } from '../objects/overview';
+import {
+  overview,
+  speck,
+  OverviewObject,
+  StampSymbol,
+  useOverviewDetail,
+} from '../objects/overview';
 import { ConnectorHandles, Magnet } from '../objects/connector';
 import { propertyPosition, TABLE_CLEARANCE, tableEditArea } from './board-layout';
 import { along, route, snapAt } from '../model/connectors';
@@ -1331,12 +1337,9 @@ export function Canvas({
           return layer ? <PhotoLayer key={item.id} layer={layer} thumbnails={thumbnails} /> : null;
       }
       if (item.id === previewId || (item.kind === 'text' && item.id === editingId)) return null;
-      if (
-        detail < 1 &&
-        !selectedIds.has(item.id) &&
-        item.id !== editingId &&
-        overview(item, detail)
-      ) {
+      const idle = !selectedIds.has(item.id) && item.id !== editingId;
+      if (idle && speck(item, detail)) return null;
+      if (detail < 1 && idle && overview(item, detail)) {
         let symbol;
         if (item.kind === 'stamp') {
           const key = JSON.stringify([item.monsterStamp, item.text, item.stampLook]);

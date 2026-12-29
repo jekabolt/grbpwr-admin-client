@@ -196,6 +196,15 @@ describe('mapJam', () => {
     expect(objects[1].groupId).toBe(objects[0].groupId);
   });
 
+  it('leaves out what a frame hides', () => {
+    const inside = node(3, 'STICKY', { transform: at(50, 50) }, 2);
+    const outside = node(4, 'STICKY', { transform: at(300, 0) }, 2);
+    expect(map([node(2, 'FRAME'), inside, outside]).objects).toHaveLength(1);
+    expect(
+      map([node(2, 'FRAME', { frameMaskDisabled: true }), inside, outside]).objects,
+    ).toHaveLength(2);
+  });
+
   it('reads a table in the order of its rows and columns', () => {
     const cell = (r: number, c: number, look: object, root = 1) => ({
       guidPath: { guids: [id(root, 40000000), id(r), id(c)] },
@@ -216,7 +225,7 @@ describe('mapJam', () => {
           ],
         },
         nodeGenerationData: {
-          overrides: [cell(10, 21, { textData: { characters: 'top right' } })],
+          overrides: [cell(10, 21, { fontSize: 40, textData: { characters: 'top right' } })],
         },
         derivedImmutableFrameData: {
           overrides: [
@@ -227,6 +236,7 @@ describe('mapJam', () => {
         },
       }),
     ]);
+    expect(objects[0].fontSize).toBe(40);
     expect(objects[0].table).toEqual({
       cells: [
         ['', 'top right'],

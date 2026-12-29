@@ -79,7 +79,7 @@ export function ZoomControl({
           title='Zoom to 100% (Shift+0)'
           onClick={onReset}
         >
-          {Math.round(zoom * 100)}%
+          {zoom < 0.01 ? '<1' : Math.round(zoom * 100)}%
         </Button>
       </ZoomControls>
       <span aria-hidden className='sm:mx-1 h-6 w-px bg-borderColor max-[22.5rem]:hidden' />

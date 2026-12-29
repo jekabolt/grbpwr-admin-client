@@ -5,7 +5,9 @@ import {
   boardPaints,
   colors,
   createObject,
+  intersects,
   normaliseLink,
+  outline,
   resolveConnections,
   sectionPaints,
   type BoardObject,
@@ -54,6 +56,7 @@ type Node = JamNode &
     textAutoResize?: string;
     sectionContentsHidden?: boolean;
     internalOnly?: boolean;
+    frameMaskDisabled?: boolean;
     shapeWithTextType?: string;
     connectorStart?: End;
     connectorEnd?: End;
@@ -239,6 +242,14 @@ function readTable(node: Node): TableData | undefined {
   };
 }
 
+/** Our table has one text size: the one most of its written cells use. */
+function tableTextSize(node: Node) {
+  const uses = new Map<number, number>();
+  for (const { fontSize, textData } of node.nodeGenerationData?.overrides ?? [])
+    if (fontSize && textData?.characters) uses.set(fontSize, (uses.get(fontSize) ?? 0) + 1);
+  return [...uses].sort((a, b) => b[1] - a[1])[0]?.[0];
+}
+
 function widgetLink(node: Node) {
   const raw = node.widgetSyncedState?.entries?.find((e) => e.key === 'syncedState:url')?.value;
   if (!raw) return null;
@@ -400,7 +411,11 @@ export function mapJam({ nodes, blobs }: JamFile, author: string): MappedJam {
       case 'TABLE': {
         const table = readTable(node);
         if (!table) return skip(node);
-        return add('table', node, owner, { ...upright(box), table });
+        return add('table', node, owner, {
+          ...upright(box),
+          table,
+          fontSize: tableTextSize(node),
+        });
       }
       case 'STAMP':
         return add('stamp', node, owner, { ...box, ...stampOf(node.name) });
@@ -427,11 +442,14 @@ export function mapJam({ nodes, blobs }: JamFile, author: string): MappedJam {
     }
   }
 
-  function walk(node: Node, parent: Matrix, owner: Owner) {
+  function walk(node: Node, parent: Matrix, owner: Owner, clip?: Rect) {
     if (node.visible === false) return;
     const world = multiply(parent, node.transform ?? IDENTITY);
     worlds.set(key(node.guid), world);
+    // A frame hides what lies outside it. Our board has no masks, so only what is wholly out goes.
+    if (clip && node.size && !intersects(outline(place(world, node.size)), clip)) return;
     let inside = owner;
+    let mask = clip;
     if (node.type === 'CONNECTOR') return void connectors.push({ node, world, owner });
     if (node.type === 'SECTION') {
       const section = add('section', node, owner, {
@@ -443,9 +461,12 @@ export function mapJam({ nodes, blobs }: JamFile, author: string): MappedJam {
       inside = { sectionId: section.id };
     } else if (FRAMES.includes(node.type)) {
       inside = { ...owner, groupId: owner.groupId ?? crypto.randomUUID() };
-      if (node.size) addBox(node, world, inside);
+      if (node.size) {
+        addBox(node, world, inside);
+        if (!node.frameMaskDisabled) mask = outline(place(world, node.size));
+      }
     } else if (node.type !== 'CANVAS') return void addNode(node, world, owner);
-    for (const child of children.get(key(node.guid)) ?? []) walk(child, world, inside);
+    for (const child of children.get(key(node.guid)) ?? []) walk(child, world, inside, mask);
   }
 
   /** FigJam keeps an end in the coordinates of whatever it points to, a section or the page too. */
