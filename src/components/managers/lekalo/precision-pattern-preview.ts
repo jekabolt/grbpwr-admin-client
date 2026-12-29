@@ -22,6 +22,7 @@ export type PrecisionSeamChange = Readonly<{
   before?: readonly [number, number];
   after?: readonly [number, number];
   sideNames: readonly string[];
+  shapeChanged?: boolean;
   sides: readonly (readonly ShirtSide[])[];
 }>;
 
@@ -88,13 +89,16 @@ export function comparePrecisionEdit(
   options: {
     line?: PrecisionComparison;
     sewingDimensions?: boolean;
+    includeStationarySeams?: boolean;
+    affectedPieceIds?: ReadonlySet<string>;
+    watch?: ReadonlySet<string>;
     pointShiftMm?: number;
     pieceLabels?: ReadonlyMap<string, string>;
   } = {},
 ): PrecisionPreview {
   const { line, sewingDimensions, pointShiftMm, pieceLabels } = options;
   const pieces = new Map<string, PrecisionComparison[]>();
-  const changedPieces = new Set([pieceId]);
+  const changedPieces = new Set(options.affectedPieceIds ?? [pieceId]);
   let dimensions: MillimeterChange[] = [];
   if (line) {
     dimensions = [
@@ -159,12 +163,18 @@ export function comparePrecisionEdit(
           ({ pieceId }) => changedPieces.has(pieceId),
         ),
     );
-    if (!touches) continue;
+    if (
+      !touches &&
+      !options.watch?.has(id) &&
+      (!options.includeStationarySeams || (previous && next))
+    )
+      continue;
     const sidesBefore = previous && shirtSeamDisplaySides(before, previous);
     const sidesAfter = next && shirtSeamDisplaySides(after, next);
     const lengthsBefore = previous && lengths(before, previous);
     const lengthsAfter = next && lengths(after, next);
     if (
+      !options.includeStationarySeams &&
       sidesBefore &&
       sidesAfter &&
       !differentSide(sidesBefore[0], sidesAfter[0]) &&
@@ -195,6 +205,12 @@ export function comparePrecisionEdit(
       before: lengthsBefore,
       after: lengthsAfter,
       sideNames,
+      shapeChanged:
+        options.includeStationarySeams &&
+        !!sidesBefore &&
+        !!sidesAfter &&
+        (differentSide(sidesBefore[0], sidesAfter[0]) ||
+          differentSide(sidesBefore[1], sidesAfter[1])),
       sides,
     });
   }

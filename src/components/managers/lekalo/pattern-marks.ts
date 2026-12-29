@@ -1,3 +1,4 @@
+import { recoverContour } from './contour-storage';
 import { wsLocal } from 'lib/workspace/storage';
 import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 import {
@@ -495,6 +496,7 @@ export function readPatternMarks(
   fixture: ShirtFixture,
   initial: readonly unknown[] | (() => readonly unknown[]) = [],
 ): readonly PatternMark[] {
+  recoverContour(shirtWorkspaceIdentity(fixture));
   let stored: string | null;
   try {
     stored = wsLocal.getItem(patternMarksKey(fixture));
