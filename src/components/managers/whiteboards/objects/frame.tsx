@@ -9,6 +9,7 @@ export type ViewProps = {
   selected: boolean;
   editing: boolean;
   preview?: boolean;
+  imageLevel?: number;
 };
 
 export function Frame({

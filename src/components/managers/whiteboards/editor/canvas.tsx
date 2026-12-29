@@ -1,3 +1,4 @@
+import { usePictureLevels } from '../objects/use-picture-levels';
 import { cacheWindow, spatialIndex } from '../model/spatial';
 import { overview, OverviewObject, StampSymbol, useOverviewDetail } from '../objects/overview';
 import { ConnectorHandles, Magnet } from '../objects/connector';
@@ -1315,6 +1316,7 @@ export function Canvas({
   const editingId = active?.id;
   const singleId = single?.id;
   const previewId = connectorPreview?.id;
+  const imageLevels = usePictureLevels(visibleObjects, view, cam.camera.zoom, singleId);
   const objectViews = useMemo(() => {
     const symbols = new Map<string, { id: string; item: BoardObject }>();
     const nodes = visibleObjects.map((item) => {
@@ -1342,6 +1344,7 @@ export function Canvas({
           item={item}
           editing={item.id === editingId}
           selected={item.id === singleId}
+          imageLevel={item.kind === 'image' ? imageLevels.get(item.id) ?? 128 : undefined}
         />
       );
     });
@@ -1357,7 +1360,7 @@ export function Canvas({
         {nodes}
       </>
     );
-  }, [visibleObjects, previewId, editingId, singleId, selectedIds, detail, atlas]);
+  }, [visibleObjects, previewId, editingId, singleId, selectedIds, detail, atlas, imageLevels]);
 
   // useId's characters (colons, guillemets) vary by React version; url(#…) wants a plain name.
   const gridId = `wb-grid-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;

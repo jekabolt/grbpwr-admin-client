@@ -1,6 +1,4 @@
-import { useContext, useId } from 'react';
-import { BoardZoom } from './section';
-import { imageLevel } from '../api/media';
+import { useId } from 'react';
 import { usePicture } from './use-picture';
 import type { Rect } from '../model/camera';
 import { fullImage } from '../model/image';
@@ -55,13 +53,9 @@ export function Window({ item, box }: { item: BoardObject; box: Rect }) {
   );
 }
 
-export function ImageView({ item, editing, selected }: ViewProps) {
+export function ImageView({ item, editing, selected, imageLevel = 128 }: ViewProps) {
   const clip = useId();
-  const zoom = useContext(BoardZoom);
   const full = fullImage(item);
-  const level = imageLevel(
-    Math.max(full.width, full.height) * zoom * (globalThis.devicePixelRatio || 1),
-  );
   // The crop editor draws the picture itself while it is open.
   if (editing) return null;
   const pad = 8;
@@ -82,7 +76,7 @@ export function ImageView({ item, editing, selected }: ViewProps) {
         <Window item={item} box={item} />
       </clipPath>
       <g clipPath={`url(#${clip})`}>
-        <Picture item={item} full={full} level={level} />
+        <Picture item={item} full={full} level={imageLevel} />
       </g>
       {selected && (
         <rect

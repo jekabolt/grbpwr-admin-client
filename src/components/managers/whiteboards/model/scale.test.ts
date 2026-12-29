@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { changes, applyChanges } from './changes';
 import { cacheWindow, spatialIndex } from './spatial';
 import { intersects, outline, type BoardObject } from './objects';
-import { imageLevel } from '../api/media';
+import { pictureLevel, pictureLevels } from './picture-levels';
 
 const objects = Array.from(
   { length: 2000 },
@@ -46,8 +46,34 @@ describe('Whiteboard overview', () => {
       expect(cacheWindow({ ...area, x: area.x + 0.25 }, zoom)).toEqual(window);
     }
   });
+  it('does not alternate originals and previews across a small pinch', () => {
+    expect(pictureLevel(1050, 1024)).toBe(1024);
+    expect(pictureLevel(1000, 0)).toBe(0);
+    expect(pictureLevel(145, 128)).toBe(128);
+    expect(pictureLevel(560, 512)).toBe(512);
+  });
+  it('reserves detail for visible and selected images and bounds stacked photos', () => {
+    const pictures = objects
+      .slice(0, 48)
+      .map((o) => ({ ...o, kind: 'image' as const, x: 0, y: 0, width: 480, height: 360 }));
+    const view = { x: 0, y: 0, width: 390, height: 844 };
+    const overview = pictureLevels(pictures, view, 0.1, 3, undefined, new Map());
+    expect(new Set(overview.values())).toEqual(new Set([128]));
+    const detail = pictureLevels(pictures, view, 1, 3, pictures[0].id, overview);
+    expect(detail.get(pictures[0].id)).toBe(1024);
+    expect([...detail.values()].filter((n) => n === 1024)).toHaveLength(10);
+    expect(pictureLevels(pictures, { ...view, x: 600 }, 1, 2, undefined, detail).size).toBe(0);
+  });
+  it('keeps detail only on a previously visible edge during a small pinch', () => {
+    const photo = { ...objects[0], kind: 'image' as const, x: 392, y: 0, width: 480, height: 360 };
+    const view = { x: 0, y: 0, width: 390, height: 844 };
+    const before = new Map([[photo.id, 1024]]);
+    expect(pictureLevels([photo], view, 1, 2, undefined, before).get(photo.id)).toBe(1024);
+    expect(pictureLevels([photo], view, 1, 2, undefined, new Map()).size).toBe(0);
+    expect(pictureLevels([photo], { ...view, x: -20 }, 1, 2, undefined, before).size).toBe(0);
+  });
   it('uses the smallest adequate picture level and then the original', () => {
-    expect([10, 128, 129, 512, 513, 1024, 1025].map(imageLevel)).toEqual([
+    expect([10, 144, 145, 512, 513, 1024, 1153].map((pixels) => pictureLevel(pixels))).toEqual([
       128, 128, 512, 512, 1024, 1024, 0,
     ]);
   });
