@@ -1,5 +1,5 @@
 import { assertRules } from './desk-rules';
-import {ruleSchema,type Rule} from './desk-rule-schema';
+import { ruleSchema, type Rule } from './desk-rule-schema';
 import { watchSchema } from './desk-measures';
 import { verifyHandPair, verifyReshape } from './hand-pair';
 import { z } from 'zod';
@@ -32,7 +32,7 @@ export type HandPair = {
   ];
 };
 export type DeskCommand =
-  | {pieceId:string; rules:Rule[]}
+  | { pieceId: string; rules: Rule[] }
   | HandPair
   | { pieceId: string; proposal: Proposal }
   | { pieceId: string; operation: ContourOperation }
@@ -47,17 +47,21 @@ export type DeskState = {
 };
 
 export function runDeskCommand(parent: ContourPlan, step: DeskCommand) {
-  if('rules' in step) {
-    const rules=ruleSchema.array().parse(step.rules);
+  if ('rules' in step) {
+    const rules = ruleSchema.array().parse(step.rules);
     // Allow removal of a stale reference even when another invalid lock remains.
-    assertRules(parent.candidate,rules.filter(r=>!parent.rules?.some(old=>JSON.stringify(old)===JSON.stringify(r))),parent.poms);
-    return {...parent,rules};
+    assertRules(
+      parent.candidate,
+      rules.filter((r) => !parent.rules?.some((old) => JSON.stringify(old) === JSON.stringify(r))),
+      parent.poms,
+    );
+    return { ...parent, rules };
   }
-  const next=runGeometry(parent,step);
-  assertRules(next.candidate,parent.rules,parent.poms);
-  return {...next,rules:parent.rules};
+  const next = runGeometry(parent, step);
+  assertRules(next.candidate, parent.rules, parent.poms);
+  return { ...next, rules: parent.rules };
 }
-function runGeometry(parent:ContourPlan,step:Exclude<DeskCommand,{rules:Rule[]}>){
+function runGeometry(parent: ContourPlan, step: Exclude<DeskCommand, { rules: Rule[] }>) {
   if ('pair' in step) {
     if (!parent.operate) throw new Error('Unsupported contour action.');
     const [a, b] = step.pair;
@@ -116,12 +120,16 @@ export function travelDesk(state: DeskState, redo: boolean): DeskState {
   );
   return { ...replay, future: [...state.future, step] };
 }
-export function commitDesk(state: DeskState, current: ShirtFixture,options?:import('./contour-review').DeskCommit) {
+export function commitDesk(
+  state: DeskState,
+  current: ShirtFixture,
+  options?: import('./contour-review').DeskCommit,
+) {
   if (state.source !== current)
     throw new Error('Pattern changed. Reopen this draft before applying.');
   if (state.past.length) {
-    assertRules(state.plan.candidate,state.plan.rules,state.plan.poms);
-    state.plan.apply({...options,rules:state.plan.rules});
+    assertRules(state.plan.candidate, state.plan.rules, state.plan.poms);
+    state.plan.apply({ ...options, rules: state.plan.rules });
   }
 }
 
@@ -163,7 +171,7 @@ const operation = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('allowance'), profile: allowanceProfileSchema.optional() }),
 ]);
 const command = z.union([
-  z.object({pieceId:key,rules:z.array(ruleSchema)}).strict(),
+  z.object({ pieceId: key, rules: z.array(ruleSchema) }).strict(),
   z.object({ pieceId: key, seamId: key, pair: z.tuple([side, side]) }).strict(),
   z.object({ pieceId: key, operation }).strict(),
   z
@@ -199,7 +207,12 @@ export function readDeskPreview(raw: string | null) {
   }
 }
 export function draftResult(plan: ContourPlan) {
-  return contourStamp([plan.geometry, plan.edits, plan.candidate.authoredPatternMarks,...(plan.rules?.length?[plan.rules]:[])]);
+  return contourStamp([
+    plan.geometry,
+    plan.edits,
+    plan.candidate.authoredPatternMarks,
+    ...(plan.rules?.length ? [plan.rules] : []),
+  ]);
 }
 export function restoreDesk(raw: string, source: ShirtFixture, root: ContourPlan, version: string) {
   const parsed = draftSchema.safeParse(JSON.parse(raw));

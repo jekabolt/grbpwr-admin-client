@@ -122,7 +122,7 @@ export async function interruptions({ editor, center, useWebKit }) {
     const table = tools.locator('[data-pair-table]');
     const input = table.locator('[data-contour-field] input');
     const chosen = table.locator('.pair-actions button[aria-pressed=true]').first();
-    const draft = table.getByRole('dialog', { name: 'Review draft' });
+    const draft = table.getByRole('region', { name: 'Review draft' });
     const checkSeamAccess = async () => {
       const covered = await table.locator('[data-select-piece]').evaluateAll((lines) =>
         lines.flatMap((line) => {

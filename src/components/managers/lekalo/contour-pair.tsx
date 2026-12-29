@@ -765,6 +765,7 @@ export function PairTable(
   const review = !!sheetView;
   const links = sheetView === 'links';
   const sheet = useRef<HTMLDivElement>(null);
+  const keypadHost = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!review) return;
     const opener = document.activeElement;
@@ -1071,7 +1072,7 @@ export function PairTable(
       aria-busy={working}
       className='pointer-events-auto absolute inset-0 z-10 flex flex-col bg-bgColor'
     >
-      <div inert={review}>
+      <div>
         <Toolbar layout='page' className='flex-nowrap min-h-0 px-2 py-1'>
           <BackLink disabled={working} aria-label='Back to contour' onClick={() => back()}>
             <span className='hidden sm:inline'>edit </span>contour
@@ -1123,7 +1124,8 @@ export function PairTable(
           </div>
         </Toolbar>
       </div>
-      <div className='pair-work' inert={review}>
+      <div className='pair-work'>
+        <div className='pair-input' ref={keypadHost} />
         <div className='pair-board'>
           <div className='pair-strip'>
             <div>
@@ -1215,12 +1217,11 @@ export function PairTable(
         </div>
       </div>
       {review ? (
-        <div className='pair-scrim'>
+        <div className='pair-dock'>
           <div
             className='pair-review'
             data-draft-review={links ? undefined : changedIds.size}
-            role='dialog'
-            aria-modal='true'
+            role='region'
             aria-label={links ? 'Linked seams' : 'Review draft'}
             tabIndex={-1}
             ref={sheet}
@@ -1454,6 +1455,7 @@ export function PairTable(
             )}
             {mode === 'manual' && (
               <Fields
+                keypadHost={keypadHost.current}
                 touch={touch}
                 items={[
                   {

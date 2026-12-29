@@ -10663,7 +10663,7 @@ function ShirtWorkbench({
     pieceId: string,
     repair?: Repair,
     write = contourWriter(shirtWorkspaceIdentity(baseFixture), wsLocal, [
-      fastenersKey(baseFixture), skippedSeamIdsKey(sourceFixture), shirtPomsKey(baseFixture), sizeRangeKey(sourceFixture),
+      fastenersKey(baseFixture), skippedSeamIdsKey(sourceFixture), shirtPomsKey(baseFixture),
       shirtDartsKey(shirtWorkspaceIdentity(sourceFixture)),elasticKey(shirtWorkspaceIdentity(sourceFixture)),
     ]),
     context = contourContext(),

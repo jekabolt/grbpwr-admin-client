@@ -31,13 +31,13 @@ export type ContourPlan = {
   propose?: (pieceId: string, proposal: Proposal) => ContourPlan;
   rules?: import('./desk-rule-schema').Rule[];
   poms?: readonly import('./points-of-measure').ShirtPom[];
-  apply:(options?:DeskCommit)=>void;
+  apply: (options?: DeskCommit) => void;
   adjust: (step: PairStep) => ContourPlan;
 };
 export type DeskCommit = {
- rules?: import('./desk-rule-schema').Rule[];
- geometry?: import('./workspace-pieces').WorkspacePatternGeometry;
- range?: import('./contour-storage').RangeChange[];
+  rules?: import('./desk-rule-schema').Rule[];
+  geometry?: import('./workspace-pieces').WorkspacePatternGeometry;
+  range?: import('./contour-storage').RangeChange[];
 };
 export type PrepareContour = (proposal: Proposal) => ContourPlan;
 

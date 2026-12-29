@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Button, Input, ChevronDownIcon, ArrowRightIcon } from 'ui';
 import type { ShirtPoint } from './fixture';
@@ -95,7 +96,9 @@ export function Fields({
   touch,
   right,
   flip,
+  keypadHost,
 }: {
+  keypadHost?: HTMLElement | null;
   items: NumberField[];
   pad?: number;
   onPad: (n?: number) => void;
@@ -131,6 +134,68 @@ export function Fields({
     fresh.current = false;
     item.update(text);
   }
+  const keypad = item && !item.disabled && pad !== undefined && (
+    <div
+      data-contour-keypad={right ? 'right' : 'left'}
+      className={
+        'absolute bottom-full mb-2 w-76 border border-borderColor bg-bgColor p-2 ' +
+        (right ? 'right-2' : 'left-2')
+      }
+      // Keep the field focused without suppressing WebKit's tap-generated click.
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      <div className='mb-1 flex items-center'>
+        <span className='mr-auto px-1 tabular-nums'>
+          {item.description ??
+            (item.label === '°' ? 'Angle' : item.label === 'mm' ? 'Distance' : item.label)}{' '}
+          · {item.value || '0'} {item.unit ?? 'mm'}
+        </span>
+        <Command label='Switch keypad side' onClick={flip}>
+          <ArrowRightIcon className={right ? 'rotate-180' : ''} />
+        </Command>
+        <Command label='Hide keypad' onClick={hidePad}>
+          <ChevronDownIcon />
+        </Command>
+      </div>
+      <div className='grid grid-cols-4 gap-1'>
+        {[
+          '7',
+          '8',
+          '9',
+          '⌫',
+          '4',
+          '5',
+          '6',
+          '+0.1',
+          '1',
+          '2',
+          '3',
+          '−0.1',
+          '±',
+          '0',
+          '.',
+          'Next',
+        ].map((key, i) => (
+          <Button
+            type='button'
+            key={key}
+            variant='surface'
+            className={
+              'min-h-11 border border-borderColor tabular-nums disabled:opacity-30 ' +
+              (key === 'Next'
+                ? 'bg-highlightColor/10 text-highlightColor'
+                : i % 4 === 3
+                  ? 'bg-pageBg'
+                  : 'hover:bg-pageBg')
+            }
+            onClick={() => press(key)}
+          >
+            {key === 'Next' ? (canAdvance ? items[1 - pad]?.label : 'done') : key}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
   return (
     <>
       {items.map(({ label, description, value, update, disabled, invalid, unit = 'mm' }, i) => (
@@ -172,68 +237,7 @@ export function Fields({
           />
         </label>
       ))}
-      {item && !item.disabled && pad !== undefined && (
-        <div
-          data-contour-keypad=''
-          className={
-            'absolute bottom-full mb-2 w-76 border border-borderColor bg-bgColor p-2 ' +
-            (right ? 'right-2' : 'left-2')
-          }
-          // Keep the field focused without suppressing WebKit's tap-generated click.
-          onMouseDown={(e) => e.preventDefault()}
-        >
-          <div className='mb-1 flex items-center'>
-            <span className='mr-auto px-1 tabular-nums'>
-              {item.description ??
-                (item.label === '°' ? 'Angle' : item.label === 'mm' ? 'Distance' : item.label)}{' '}
-              · {item.value || '0'} {item.unit ?? 'mm'}
-            </span>
-            <Command label='Switch keypad side' onClick={flip}>
-              <ArrowRightIcon className={right ? 'rotate-180' : ''} />
-            </Command>
-            <Command label='Hide keypad' onClick={hidePad}>
-              <ChevronDownIcon />
-            </Command>
-          </div>
-          <div className='grid grid-cols-4 gap-1'>
-            {[
-              '7',
-              '8',
-              '9',
-              '⌫',
-              '4',
-              '5',
-              '6',
-              '+0.1',
-              '1',
-              '2',
-              '3',
-              '−0.1',
-              '±',
-              '0',
-              '.',
-              'Next',
-            ].map((key, i) => (
-              <Button
-                type='button'
-                key={key}
-                variant='surface'
-                className={
-                  'min-h-11 border border-borderColor tabular-nums disabled:opacity-30 ' +
-                  (key === 'Next'
-                    ? 'bg-highlightColor/10 text-highlightColor'
-                    : i % 4 === 3
-                      ? 'bg-pageBg'
-                      : 'hover:bg-pageBg')
-                }
-                onClick={() => press(key)}
-              >
-                {key === 'Next' ? (canAdvance ? items[1 - pad]?.label : 'done') : key}
-              </Button>
-            ))}
-          </div>
-        </div>
-      )}
+      {keypadHost && keypad ? createPortal(keypad, keypadHost) : keypad}
     </>
   );
 }

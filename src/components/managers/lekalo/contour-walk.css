@@ -164,25 +164,51 @@
   gap: 3px;
 }
 
-.pair-scrim {
-  display: grid;
-  place-items: center;
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  background: var(--color-overlay);
-  padding: 16px;
-  grid-template-rows: minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr);
+.pair-dock {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--color-bgColor);
+  border-top: var(--edge);
 }
 .pair-review {
   display: flex;
+  min-height: 0;
   flex-direction: column;
-  max-height: 100%;
-  width: min(100%, 510px);
-  background: var(--color-bgColor);
-  border: var(--edge);
-  padding: var(--spacing-block) var(--spacing-block) 0;
+  flex: 1;
+  padding: 0 var(--spacing-block);
+}
+[data-pair-table]:has(.pair-dock) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(20rem, 32%, 29rem);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+[data-pair-table]:has(.pair-dock) > :first-child {
+  grid-column: 1/-1;
+}
+[data-pair-table]:has(.pair-dock) .pair-work {
+  min-height: 0;
+}
+[data-pair-table]:has(.pair-dock) .pair-actions {
+  display: none;
+}
+[data-pair-table]:has(.pair-dock) .pair-dock {
+  border-top: none;
+  border-left: var(--edge);
+}
+@media (max-width: 59.99rem) and (min-height: 31.26rem) {
+  [data-pair-table]:has(.pair-dock) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) min(44dvh, 23rem);
+  }
+  [data-pair-table]:has(.pair-dock) .pair-dock {
+    border-left: none;
+    border-top: var(--edge);
+  }
+  [data-pair-table]:has(.pair-dock) .pair-walk,
+  [data-pair-table]:has(.pair-dock) .pair-blocked {
+    display: none;
+  }
 }
 .pair-sheet-body {
   overflow: auto;
@@ -191,15 +217,6 @@
 }
 .pair-sheet-body > .pair-line:first-child {
   border-top: none;
-}
-.pair-review[data-draft-review] {
-  width: min(100%, 620px);
-}
-.pair-review[data-draft-review='1'] {
-  width: min(100%, 410px);
-}
-.pair-review[data-draft-review='2'] {
-  width: min(100%, 510px);
 }
 .draft-pieces {
   display: grid;
@@ -525,8 +542,11 @@ details[open] > .draft-check > span:last-child svg {
     flex: 1;
     flex-direction: column;
   }
-  .pair-scrim {
-    padding: 6px;
+  [data-pair-table]:has(.pair-dock) .pair-board {
+    display: flex;
+  }
+  [data-pair-table]:has(.pair-dock) :is(.pair-walk, .pair-blocked) {
+    display: none;
   }
 }
 
@@ -548,5 +568,76 @@ details[open] > .draft-check > span:last-child svg {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+}
+
+.pair-dock .draft-pieces {
+  grid-template-columns: 1fr;
+}
+.pair-dock .draft-pieces button {
+  display: grid;
+  grid-template-columns: 3.75rem 1fr;
+  gap: 0.125rem var(--spacing-stack);
+  text-align: left;
+  padding: var(--spacing-stack);
+}
+.pair-dock .draft-pieces button > span {
+  grid-column: 2;
+}
+.pair-dock .draft-pieces button > svg {
+  grid-column: 1;
+  grid-row: 1/4;
+  height: 4rem;
+  margin: 0;
+  width: 100%;
+}
+.pair-dock .pair-sheet-actions {
+  gap: 4px;
+  padding-block: 4px;
+}
+
+/* A numeric adjustment gets its own track, outside the two sewing edges. */
+.pair-input:empty {
+  display: none;
+}
+.pair-input {
+  width: min(20rem, 40%);
+  overflow: auto;
+  border-inline: var(--edge);
+}
+.pair-input:has([data-contour-keypad='right']) {
+  order: 1;
+}
+.pair-input [data-contour-keypad] {
+  position: static;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+}
+.pair-work:has(.pair-input:not(:empty)) {
+  min-height: 0;
+}
+@media (max-width: 59.99rem), (max-height: 32rem) {
+  .pair-work:has(.pair-input:not(:empty)) .pair-board {
+    display: flex;
+  }
+  .pair-work:has(.pair-input:not(:empty)) :is(.pair-walk, .pair-blocked) {
+    display: none;
+  }
+}
+@media (max-width: 48rem) and (min-height: 31.26rem) {
+  .pair-work:has(.pair-input:not(:empty)) {
+    flex-direction: column;
+  }
+  .pair-work .pair-input:not(:empty) {
+    order: 1;
+    width: 100%;
+    max-height: 33dvh;
+    border-width: 1px 0 0;
+  }
+  .pair-input [data-contour-keypad] > div:first-child > button:first-of-type {
+    display: none;
   }
 }

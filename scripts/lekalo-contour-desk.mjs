@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 export async function desk({ editor, center, useWebKit, width }) {
   const touch = width !== 1440;
-  const { page, tools, button, outline, point, enter } = await editor(touch, false, {
+  const { page, settle, tools, button, outline, point, enter } = await editor(touch, false, {
     width,
     height: width === 390 ? 844 : 820,
   });
@@ -218,11 +218,12 @@ export async function desk({ editor, center, useWebKit, width }) {
   assert.equal(await outline(), before);
   await main(/^redo$/i);
   assert.deepEqual(await saved(), after);
-  if (useWebKit) await page.waitForLoadState('networkidle', { timeout: 90000 });
+  await settle();
   await page.reload({ waitUntil: 'commit', timeout: 120000 });
   await enter();
   assert.equal(await outline(), back);
   assert.deepEqual(await saved(), after);
+  await settle();
   await page.close();
   console.log('Linked desk, draft undo/redo, commit, project undo/redo and reload passed', width);
 }

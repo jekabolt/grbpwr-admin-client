@@ -20,15 +20,17 @@ export type MeasurePart = z.infer<typeof part>;
 export type MeasureAnchor = z.infer<typeof anchor>;
 
 const id = z.string().min(1);
-const ref = z.object({pieceId:id,sewing:z.boolean(),at:id,end:id});
+const ref = z.object({ pieceId: id, sewing: z.boolean(), at: id, end: id });
 export const ruleSchema = z.object({
- id,pieceId:id,label:id,
- spec:z.discriminatedUnion('kind',[
- z.object({kind:z.enum(['point','corner','tangent']),sewing:z.boolean(),at:id}),
- z.object({kind:z.literal('direction'),line:ref,relative:ref.optional()}),
- z.object({kind:z.literal('length'),watch:watchSchema}),
- z.object({kind:z.literal('ease'),seam:id}),
- ]),
- values:z.array(z.number().finite()).min(1),
+  id,
+  pieceId: id,
+  label: id,
+  spec: z.discriminatedUnion('kind', [
+    z.object({ kind: z.enum(['point', 'corner', 'tangent']), sewing: z.boolean(), at: id }),
+    z.object({ kind: z.literal('direction'), line: ref, relative: ref.optional() }),
+    z.object({ kind: z.literal('length'), watch: watchSchema }),
+    z.object({ kind: z.literal('ease'), seam: id }),
+  ]),
+  values: z.array(z.number().finite()).min(1),
 });
-export type Rule=z.infer<typeof ruleSchema>;
+export type Rule = z.infer<typeof ruleSchema>;

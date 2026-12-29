@@ -40,6 +40,13 @@ const server = await createServer({
         import {workspacePatternKey} from '/src/components/managers/lekalo/workspace-pieces.ts';
         import {patternMarksKey} from '/src/components/managers/lekalo/pattern-marks.ts';
         import {shirtSeamStorageKey} from '/src/components/managers/lekalo/sewing.ts';
+        if(location.search.includes('rangeShirt')){
+          const name='allsizes-l-m-s-xl-xs';
+          const file=new File([await (await fetch('/lekalo/sample/'+name+'.dxf')).arrayBuffer()],name+'.dxf');
+          const rul=new File([await (await fetch('/range.rul')).arrayBuffer()],name+'.rul');
+          const lekaloSourceId=await writeActivePatternSource({file,rul,size:'M'});
+          history.replaceState({...history.state,lekaloSourceId},'','?graded');
+        }
         if(location.search.includes('relativePair')){
           const doc={kind:'draft',id:crypto.randomUUID(),name:'Paired sides',size:'M'};
           const {fixture}=await readShirtDraftProject(doc);
@@ -80,13 +87,26 @@ try {
     });
     page.setDefaultTimeout(30000);
 
+    if (process.argv.includes('--real-sizes')) {
+      const file = process.env.LEKALO_SHIRT_TEST_RUL_DXF;
+      if (!file) throw Error('Provide LEKALO_SHIRT_TEST_RUL_DXF for the graded shirt test.');
+      await page.route('**/range.rul', (route) =>
+        route.fulfill({ path: file.replace(/\.dxf$/i, '.rul') }),
+      );
+    }
     await page.goto(
-      paired
-        ? new URL(
-            process.argv.includes('--rules')?'?relativePair&ruleDemo':process.argv.includes('--hand-grades') ? '?relativePair&gradeDemo' : '?relativePair',
-            url,
-          ).href
-        : url.href,
+      process.argv.includes('--real-sizes')
+        ? new URL('?rangeShirt', url).href
+        : paired
+          ? new URL(
+              process.argv.includes('--rules')
+                ? '?relativePair&ruleDemo'
+                : process.argv.includes('--hand-grades')
+                  ? '?relativePair&gradeDemo'
+                  : '?relativePair',
+              url,
+            ).href
+          : url.href,
       {
         waitUntil: 'commit',
       },
@@ -144,8 +164,40 @@ try {
       console.log('Entered', touch ? 'touch' : 'desktop');
       return { x, y };
     };
+    // A previous networkidle event doesn't cover later imports by the mannequin workers.
+    // Wait for a new quiet window before tearing down WebKit's document.
+    const settle = async () => {
+      if (!useWebKit) return;
+      let last = Date.now();
+      const tick = () => {
+        last = Date.now();
+      };
+      page.on('worker', tick);
+      page.on('requestfinished', tick);
+      try {
+        await page.waitForLoadState('networkidle', { timeout: 90000 });
+        const limit = Date.now() + 30000;
+        while (Date.now() - last < 1800 && Date.now() < limit) await page.waitForTimeout(300);
+      } finally {
+        page.off('worker', tick);
+        page.off('requestfinished', tick);
+      }
+    };
     const body = await enter();
-    return { page, point, other, edge, transform, outline, edit, tools, button, enter, body };
+    return {
+      page,
+      point,
+      other,
+      edge,
+      transform,
+      outline,
+      edit,
+      tools,
+      button,
+      enter,
+      body,
+      settle,
+    };
   }
   async function center(el) {
     const b = await el.boundingBox();
@@ -999,7 +1051,7 @@ try {
     await checkType();
     console.log('Initial', await table.innerText());
     await snap(paired ? 'notch-before' : 'before');
-    const review = table.getByRole('dialog', { name: 'Review draft' });
+    const review = table.getByRole('region', { name: 'Review draft' });
     const cards = review.locator('[data-draft-piece]');
     const openDraft = async () => {
       const trigger = table.getByRole('button', { name: 'Review draft' }).first();
@@ -1036,8 +1088,17 @@ try {
       );
       const cursor = table.locator('[data-walk-contact]');
       await cursor.first().waitFor();
-      const positions = () =>
-        cursor.evaluateAll((list) => list.map((el) => el.getAttribute('transform')));
+      // A change of section can wrap the readout. Wait for ResizeObserver to
+      // settle before comparing the actual contact coordinates and scale.
+      const positions = async () => {
+        await page.evaluate(
+          () =>
+            new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+            ),
+        );
+        return cursor.evaluateAll((list) => list.map((el) => el.getAttribute('transform')));
+      };
       await press(/^start$/i);
       assert.equal(await table.locator('.pair-walk output').innerText(), '0.00 mm');
       const start = await positions();
@@ -1152,7 +1213,7 @@ try {
     await snap(paired ? 'notch' : 'matched');
     if (!paired) {
       await press(/^review affected seams$/i);
-      await table.getByRole('dialog', { name: 'Linked seams' }).waitFor();
+      await table.getByRole('region', { name: 'Linked seams' }).waitFor();
       await snap('links');
       const linked = table.locator('[data-open-seam]').first();
       if (touch) await linked.tap();
@@ -1303,9 +1364,30 @@ try {
         ? [390, 1180]
         : [1440, 390, 1180])
       await deskTools({ editor, center, useWebKit, width });
-  } else if(process.argv.includes('--rules')){
- const {rules}=await import('./lekalo-contour-rules.mjs');
- for(const width of process.argv.includes('--desktop-only')?[1440]:useWebKit?[390,1180]:[1440,390,1180])await rules({editor,center,useWebKit,width});
+  } else if (process.argv.includes('--locks')) {
+    const { locks } = await import('./lekalo-contour-rules.mjs');
+    for (const width of process.argv.includes('--desktop-only')
+      ? [1440]
+      : useWebKit
+        ? [390, 1180]
+        : [1440, 390, 1180])
+      await locks({ editor, center, useWebKit, width });
+  } else if (process.argv.includes('--real-sizes')) {
+    const { realSizes } = await import('./lekalo-contour-rules.mjs');
+    for (const width of process.argv.includes('--desktop-only')
+      ? [1440]
+      : useWebKit
+        ? [390, 1180]
+        : [1440, 390, 1180])
+      await realSizes({ editor, center, useWebKit, width });
+  } else if (process.argv.includes('--rules')) {
+    const { rules } = await import('./lekalo-contour-rules.mjs');
+    for (const width of process.argv.includes('--desktop-only')
+      ? [1440]
+      : useWebKit
+        ? [390, 1180]
+        : [1440, 390, 1180])
+      await rules({ editor, center, useWebKit, width });
   } else if (process.argv.includes('--menu-audit')) {
     for (const width of [390, 1180, 1440]) {
       const touch = width !== 1440;

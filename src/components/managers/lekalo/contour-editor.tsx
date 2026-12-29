@@ -1,5 +1,5 @@
-import {ConstructionInk, Constraints} from './desk-constraints';
-import {assertRules} from './desk-rules';
+import { ConstructionInk, Constraints } from './desk-constraints';
+import { assertRules } from './desk-rules';
 import { RulerContext, useDeskRuler } from './desk-ruler';
 import { HandEditor } from './hand-editor';
 import {
@@ -239,7 +239,11 @@ export function ShirtPieceHandles(props: Props) {
             undo={session ? binding.undo : props.undo}
             redo={session ? binding.redo : props.redo}
             plan={plan}
-            prepare={(proposal) => {const result=plan.propose!(active, proposal);assertRules(result.candidate,plan.rules,plan.poms);return result;}}
+            prepare={(proposal) => {
+              const result = plan.propose!(active, proposal);
+              assertRules(result.candidate, plan.rules, plan.poms);
+              return result;
+            }}
             operate={(operation) => binding.stage([{ pieceId: active, operation }])}
             previewDelete={(key) => plan.operate!(active, { kind: 'delete', key })}
             canDelete={(key) =>
@@ -472,7 +476,7 @@ function ContourEditor({
     [vertices, first, selection.edge],
   );
   const normalAmount = (d: Point) => (normalAxis ? normalAxis.x * d.x + normalAxis.y * d.y : 0);
-  const scope=useContext(RulerContext);
+  const scope = useContext(RulerContext);
   const livePom = scope?.pins[0]?.pom;
   const result = useContourReview(
     fixture,
@@ -1777,6 +1781,10 @@ function ContourEditor({
           : location && !location.precise
             ? 'No precise contour projection here. Select another position.'
             : undefined));
+  const conflict =
+    warning && typeof warning === 'string' && warning.startsWith('Lock ')
+      ? plan.rules?.[Number(warning.split(' ')[1]) - 1]
+      : undefined;
   useLayoutEffect(() => {
     if (!desk || hand) return;
     desk.accept.current = clearDraft;
@@ -2178,7 +2186,28 @@ function ContourEditor({
           </Command>
         ));
       case 'constraints':
-        return <Constraints id={id} plan={plan} sewing={!!stitch} at={only?.vertexId} seam={desk?.seamId} edge={selection.edge??(selection.chain?{startId:selection.ids[0]!,endId:selection.ids.at(-1)!}:undefined)} update={rules=>guard(()=>{stage([{pieceId:id,rules}]);open();})} close={()=>open()}/>;
+        return (
+          <Constraints
+            id={id}
+            plan={plan}
+            sewing={!!stitch}
+            at={only?.vertexId}
+            seam={desk?.seamId}
+            edge={
+              selection.edge ??
+              (selection.chain
+                ? { startId: selection.ids[0]!, endId: selection.ids.at(-1)! }
+                : undefined)
+            }
+            update={(rules) =>
+              guard(() => {
+                stage([{ pieceId: id, rules }]);
+                open();
+              })
+            }
+            close={() => open()}
+          />
+        );
       case 'select':
         return (
           <>
@@ -2191,8 +2220,20 @@ function ContourEditor({
             <Command label='Measure on piece' disabled={dirty} onClick={ruler.display}>
               Live measurements
             </Command>
-            <Command disabled={dirty} onClick={()=>open('constraints')}>Constraints{plan.rules?.length?' · '+plan.rules.length:''}</Command>
-            {scope?.sizes&&<Command disabled={dirty} onClick={()=>{open();scope.sizes?.()}}>Size range</Command>}
+            <Command disabled={dirty} onClick={() => open('constraints')}>
+              Constraints{plan.rules?.length ? ' · ' + plan.rules.length : ''}
+            </Command>
+            {scope?.sizes && (
+              <Command
+                disabled={dirty}
+                onClick={() => {
+                  open();
+                  scope.sizes?.();
+                }}
+              >
+                Size range
+              </Command>
+            )}
             {inner && !net && (
               <Command
                 disabled={dirty}
@@ -3497,7 +3538,8 @@ function ContourEditor({
             pointerEvents='none'
           />
         )}
-        <ConstructionInk id={id} unit={unit} fixture={fixture}/>{ruler.inkLayer}
+        <ConstructionInk id={id} unit={unit} fixture={fixture} />
+        {ruler.inkLayer}
       </g>
       {canvas &&
         createPortal(
@@ -3699,10 +3741,15 @@ function ContourEditor({
               <div
                 data-contour-panel={panel}
                 data-top={
-                  panel==='constraints'||panel === 'pieces' || panel === 'select' || panel === 'linked' ? '' : undefined
+                  panel === 'constraints' ||
+                  panel === 'pieces' ||
+                  panel === 'select' ||
+                  panel === 'linked'
+                    ? ''
+                    : undefined
                 }
                 className={
-                  panel === 'linked'||panel==='constraints'
+                  panel === 'linked' || panel === 'constraints'
                     ? 'right-3 w-72'
                     : panel === 'pieces'
                       ? 'left-12 min-w-48'
@@ -3731,7 +3778,32 @@ function ContourEditor({
               >
                 {crossing
                   ? 'The outline crosses at the marked point. Reduce the move or cancel.'
-                  : warning}
+                  : conflict && typeof warning === 'string'
+                    ? warning.split('. Cancel the move')[0]
+                    : warning}
+                {conflict && (
+                  <Command
+                    label={'Release ' + conflict.label}
+                    onClick={() =>
+                      guard(() => {
+                        stage([
+                          { pieceId: id, rules: plan.rules!.filter((r) => r.id !== conflict.id) },
+                        ]);
+                        // Releasing a saved lock enters the desk and resolves new vertex objects.
+                        // Keep the already parsed proposal through that refresh.
+                        setError('');
+                        setPad(undefined);
+                        if (draft) setPending(false);
+                        setDraft(
+                          (previous) =>
+                            previous && { ...previous, proposal: { ...previous.proposal } },
+                        );
+                      })
+                    }
+                  >
+                    Release
+                  </Command>
+                )}
                 {tab === 'zone' && error && Object.keys(rangeText).length > 0 && (
                   <Command
                     onClick={() => {
