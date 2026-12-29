@@ -3,7 +3,8 @@ import type { ShirtPoint as Point } from './fixture';
 import type { Station } from './contour-geometry';
 import { edgeLengthSpan } from './edge-length';
 
-export type Knot = Point & { tangent?: Point };
+import { node, sampleNodes, type Knot, type PathNode } from './desk-path';
+export type { Knot } from './desk-path';
 export type Guide = { at: Point; label: string; key: string; origin?: Point };
 export const minus = (a: Point, b: Point) => ({ x: a.x - b.x, y: a.y - b.y });
 export const plus = (a: Point, b: Point) => ({ x: a.x + b.x, y: a.y + b.y });
@@ -76,7 +77,8 @@ export function midpointSnap(s: number, total: number, unit: number, held: boole
 
 export function throughKnots(knots: readonly Knot[], closed = false): Knot[] {
   return knots.map((p, i) => {
-    if (p.tangent || (!closed && (i === 0 || i === knots.length - 1))) return p;
+    if (p.tangent || p.incoming || p.outgoing || (!closed && (i === 0 || i === knots.length - 1)))
+      return p;
     const a = knots[(i + knots.length - 1) % knots.length]!,
       b = knots[(i + 1) % knots.length]!;
     return { ...p, tangent: scale(direction(minus(b, a)), Math.min(dist(a, p), dist(p, b)) / 3) };
@@ -84,28 +86,7 @@ export function throughKnots(knots: readonly Knot[], closed = false): Knot[] {
 }
 export function penPath(knots: readonly Knot[], smooth: boolean) {
   const nodes = smooth ? throughKnots(knots) : knots;
-  const out: Point[] = [nodes[0]!];
-  for (let i = 1; i < nodes.length; i++) {
-    const a = nodes[i - 1]!,
-      b = nodes[i]!;
-    if (a.tangent || b.tangent) {
-      const c = a.tangent ? plus(a, a.tangent) : a,
-        d = b.tangent ? minus(b, b.tangent) : b;
-      const count = Math.max(
-        8,
-        Math.min(96, Math.ceil((dist(a, c) + dist(c, d) + dist(d, b)) / 3)),
-      );
-      for (let j = 1; j < count; j++) {
-        const t = j / count;
-        const x = lerp(a, c, t),
-          y = lerp(c, d, t),
-          z = lerp(d, b, t);
-        out.push(lerp(lerp(x, y, t), lerp(y, z, t), t));
-      }
-    }
-    out.push({ x: b.x, y: b.y });
-  }
-  return out;
+  return sampleNodes(nodes.map(node));
 }
 
 // A cubic falloff pins both ends, including the derivative. The grabbed
@@ -202,6 +183,7 @@ export type ShapeEdit = {
   points: Point[];
   keepLength?: boolean;
   nativeBend?: boolean;
+  nodes?: PathNode[];
 };
 // Pull an authored cubic by translating its two controls with least
 // squared displacement. Its parameter samples, IDs and end anchors stay put.

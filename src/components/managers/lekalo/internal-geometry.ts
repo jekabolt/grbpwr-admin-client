@@ -8,7 +8,7 @@ import {
   maximumPatternMarkPoints,
   type PatternMark,
 } from './pattern-marks';
-import { splitCubic } from './precision-pattern-curves';
+import { splitNodes } from './desk-path';
 import type { PointLineBinding } from './point-line-binding';
 
 export type Piece = ShirtFixture['pieces'][number];
@@ -195,19 +195,19 @@ export function splitEdge(f: ShirtFixture, mark: PatternMark, i: number, t = 0.5
     a = resolved[i]!,
     b = resolved[j]!;
   const { incoming, outgoing } = tangents(m);
-  const start = outgoing[i],
-    end = incoming[j];
-  let at = lerp(a, b, t),
-    left: Point | null = null,
-    right: Point | null = null;
-  if (start || end) {
-    const [l, r] = splitCubic([a, start ? add(a, start) : a, end ? sub(b, end) : b, b], t);
-    at = l[3];
-    left = sub(at, l[2]);
-    right = sub(r[1], at);
-    outgoing[i] = sub(l[1], a);
-    incoming[j] = sub(b, r[2]);
-  }
+  const split = splitNodes(
+    [
+      { ...a, outgoing: outgoing[i] ?? undefined },
+      { ...b, incoming: incoming[j] ?? undefined },
+    ],
+    0,
+    t,
+  );
+  const at = split[1]!;
+  outgoing[i] = split[0]!.outgoing ?? null;
+  incoming[j] = split[2]!.incoming ?? null;
+  const left = at.incoming ?? null,
+    right = at.outgoing ?? null;
   const translation = m.pointBindings?.some((b) => b.translate)
     ? sub(a, points[i]!)
     : { x: 0, y: 0 };

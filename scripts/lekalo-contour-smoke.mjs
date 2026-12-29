@@ -1374,7 +1374,11 @@ try {
       : useWebKit
         ? [390, 1180]
         : [1440, 390, 1180])
-      await hand({ editor, center, useWebKit, width });
+      if (
+        !process.argv.some((a) => a.startsWith('--width=')) ||
+        process.argv.includes('--width=' + width)
+      )
+        await hand({ editor, center, useWebKit, width });
   } else if (
     process.argv.includes('--desk-tools') ||
     process.argv.includes('--live-check') ||

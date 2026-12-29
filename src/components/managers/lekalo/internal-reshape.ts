@@ -1,3 +1,4 @@
+import { node } from './desk-path';
 import { dist, lerp, pointAt, project, type Path } from 'lib/grade-map/geom';
 import type { ShirtFixture, ShirtPoint as Point } from './fixture';
 import {
@@ -225,13 +226,14 @@ export function reshape(f: ShirtFixture, model: Model, span: Span, trial: Trial)
   const shift = rigid
     ? sub(toPieceFraction(piece, lineControls(f, m)[rigid.index]!), points[rigid.index]!)
     : { x: 0, y: 0 };
-  const tangent = (k: Knot) => (k.tangent ? vector(piece, k.tangent) : null);
-  outgoing[from] = tangent(knots[0]!);
-  incoming[endIndex] = tangent(knots.at(-1)!);
-  const interior = knots.slice(1, -1);
+  const nodes = knots.map(node);
+  const tangent = (v?: Point) => (v ? vector(piece, v) : null);
+  outgoing[from] = tangent(nodes[0]!.outgoing);
+  incoming[endIndex] = tangent(nodes.at(-1)!.incoming);
+  const interior = nodes.slice(1, -1);
   points.splice(from + 1, removed, ...interior.map((q) => sub(toPieceFraction(piece, q), shift)));
-  for (const array of [incoming, outgoing])
-    array.splice(from + 1, removed, ...interior.map(tangent));
+  incoming.splice(from + 1, removed, ...interior.map((q) => tangent(q.incoming)));
+  outgoing.splice(from + 1, removed, ...interior.map((q) => tangent(q.outgoing)));
   if (points.length > maximumPatternMarkPoints)
     throw Error('Too many points. Shorten the range or increase smoothing.');
   if (closed(m) && points.length < 3) throw Error('Keep at least three points on a closed path.');

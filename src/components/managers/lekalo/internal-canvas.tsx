@@ -44,6 +44,10 @@ export type Overlay = {
   muted?: boolean;
 };
 type Props = {
+  boxSelect?: (ids: string[]) => void;
+  outer?: (point: Point) => void;
+  sketch?: (points: Point[], unit: number) => void;
+  refine?: () => void;
   cameras?: Map<string, { x: number; y: number; zoom: number }>;
   hand?: HandCanvas;
   splitAt?: (m: PatternMark, pt: Point) => void;
@@ -82,6 +86,8 @@ type Props = {
   cancel: () => void;
 };
 type Gesture = {
+  box?: boolean;
+  stroke?: Point[];
   hand?: boolean;
   axis?: [Point, Point];
   start: Point;
@@ -93,6 +99,7 @@ type Gesture = {
   anchors: Point[];
   target?: Target;
   ids: string[];
+  nearest?: number;
   pan: boolean;
   add: boolean;
   moved: boolean;
@@ -103,6 +110,10 @@ function pointTarget(m: PatternMark, i: number): Target {
 }
 export function InternalCanvas({
   cameras,
+  boxSelect,
+  outer,
+  sketch,
+  refine,
   hand,
   normal,
   related = [],
@@ -147,6 +158,8 @@ export function InternalCanvas({
   const lastTap = useRef<{ id: string; time: number; at: Point } | undefined>(undefined);
   const [penDrag, setPenDrag] = useState<Point>();
   const [hint, setHint] = useState<{ at: Point; snap?: Snap; text: string }>();
+  const [boxRange, setBoxRange] = useState<[Point, Point]>();
+  const [stroke, setStroke] = useState<Point[]>();
   const [swept, setSwept] = useState<ReturnType<typeof draggedOffset>>();
   if (swept) proposed = insetPath(swept.rail, swept.mm, swept.other);
   const [hover, setHover] = useState<string>();
@@ -217,6 +230,8 @@ export function InternalCanvas({
     lastTap.current = undefined;
     setHint(undefined);
     setSwept(undefined);
+    setBoxRange(undefined);
+    setStroke(undefined);
     setPenDrag(undefined);
     setHover(undefined);
     touches.current.clear();
@@ -436,6 +451,8 @@ export function InternalCanvas({
       lastTap.current = undefined;
       setHint(undefined);
       setSwept(undefined);
+      setBoxRange(undefined);
+      setStroke(undefined);
       setPenDrag(undefined);
       gesture.current = undefined;
       cancel();
@@ -457,7 +474,7 @@ export function InternalCanvas({
       };
       return;
     }
-    const ids = objects
+    const hits = objects
       .map((o) => ({
         id: o.mark.id,
         d: o.path.length === 1 ? dist(q, o.path[0]!) : distanceToPolyline(q, o.path, false),
@@ -466,15 +483,20 @@ export function InternalCanvas({
       .sort((a, b) => a.d - b.d)
       // Keep coincident paths individually accessible without returning every
       // feature inside the finger radius on a zoomed-out small piece.
-      .filter((hit, _, hits) => hit.d <= hits[0]!.d + 4 * u)
-      .map((i) => i.id);
+      .filter((hit, _, hits) => hit.d <= hits[0]!.d + 4 * u);
+    const ids = hits.map((i) => i.id);
     const placed = drawing && e.button === 0 ? placement(e, q) : undefined;
     if (placed) setHint(placed);
     else if (!chooseRail && !drawing) inspect(q, r);
-    const t = copying ? whole : hit(q, r);
+    const t = copying || boxSelect || group.length ? whole : hit(q, r);
+    const groupHit = ids.find((key) => group.includes(key));
+    const box =
+      !!boxSelect && !groupHit && (!mark || !ids.includes(mark.id)) && e.button === 0 && !drawing;
+
     const selected =
       !!editable &&
-      (ids.includes(mark.id) ||
+      (groupHit ||
+        ids.includes(mark.id) ||
         t.kind === 'in' ||
         t.kind === 'out' ||
         (!ids.length && t.kind !== 'whole'));
@@ -492,6 +514,8 @@ export function InternalCanvas({
         : undefined;
     gesture.current = {
       start: p,
+      box,
+      stroke: sketch && e.button === 0 ? [placed?.at ?? q] : undefined,
       penAt: pen ? placed?.at : undefined,
       close: !!(pen && drawing && drawing.length >= 3 && placed?.at === drawing[0]),
       rail,
@@ -502,16 +526,19 @@ export function InternalCanvas({
             ...dependants(fixture.authoredPatternMarks ?? [], grab.mark.id).map((d) => d.id),
           ])
         : undefined,
-      anchors: grab
-        ? [grab.path[0]!, grab.path.at(-1)!]
-        : t.kind === 'point'
-          ? [nodes[t.index]!]
-          : t.kind === 'edge'
-            ? [nodes[t.index]!, nodes[(t.index + 1) % nodes.length]!]
-            : t.kind === 'whole' && nodes.length
-              ? [nodes[0]!, ...(nodes.length > 1 ? [nodes.at(-1)!] : [])]
-              : [],
+      anchors: groupHit
+        ? [q]
+        : grab
+          ? [grab.path[0]!, grab.path.at(-1)!]
+          : t.kind === 'point'
+            ? [nodes[t.index]!]
+            : t.kind === 'edge'
+              ? [nodes[t.index]!, nodes[(t.index + 1) % nodes.length]!]
+              : t.kind === 'whole' && nodes.length
+                ? [nodes[0]!, ...(nodes.length > 1 ? [nodes.at(-1)!] : [])]
+                : [],
       ids,
+      nearest: hits[0]?.d,
       target: selected ? t : grab ? whole : undefined,
       axis:
         selected && normal && (t.kind === 'edge' || t.kind === 'point') && nodes.length > 1
@@ -528,7 +555,7 @@ export function InternalCanvas({
               nodes[t.index + 1] ?? (closed(mark) ? nodes[0]! : nodes.at(-1)!),
             ]
           : undefined,
-      pan: e.button === 1 || (!selected && !grab && !drawing && !rail),
+      pan: e.button === 1 || (!box && !selected && !grab && !drawing && !rail),
       add: e.shiftKey,
       moved: false,
     };
@@ -587,6 +614,19 @@ export function InternalCanvas({
     if (!g.moved && dist(p, g.start) < (e.pointerType === 'touch' ? 5 : 3)) return;
     g.moved = true;
     lastTap.current = undefined;
+    if (g.box) {
+      setBoxRange([point(g.start), point(p)]);
+      return;
+    }
+    if (g.stroke) {
+      for (const sample of [...(e.nativeEvent.getCoalescedEvents?.() ?? []), e.nativeEvent]) {
+        const at = point({ x: sample.clientX, y: sample.clientY });
+        if (dist(at, g.stroke.at(-1)!) > u && g.stroke.length < 4096) g.stroke.push(at);
+      }
+      setStroke(g.stroke.slice());
+      setHint(placement(e, point(p)));
+      return;
+    }
     if (!g.pan && e.pointerType !== 'mouse') setLens(point(p));
     if (g.hand) {
       hand?.move(point(p), snapping && !e.altKey, false);
@@ -622,11 +662,51 @@ export function InternalCanvas({
     setHover(undefined);
     setHint(undefined);
     setSwept(undefined);
+    setBoxRange(undefined);
+    setStroke(undefined);
     setPenDrag(undefined);
     setLens(undefined);
     if (hand) {
       if (g.hand) hand.move(point(position(e)), snapping && !e.altKey, true);
       return;
+    }
+    if (g.box && boxSelect) {
+      if (!g.moved && g.ids.length) {
+        pick(g.ids, whole, true);
+        return;
+      }
+      const a = point(g.start),
+        b = point(position(e));
+      const inside = (q: Point) => (q.x - a.x) * (q.x - b.x) <= 0 && (q.y - a.y) * (q.y - b.y) <= 0;
+      boxSelect(
+        g.moved ? objects.filter((o) => !o.lock && o.path.every(inside)).map((o) => o.mark.id) : [],
+      );
+      return;
+    }
+    if (g.stroke && sketch) {
+      if (g.moved) sketch([...g.stroke.slice(0, -1), placement(e, point(position(e))).at], u);
+      return;
+    }
+    if (
+      !g.moved &&
+      (!g.target || g.target.kind === 'whole') &&
+      !g.add &&
+      !drawing &&
+      !chooseRail &&
+      outer
+    ) {
+      const at = point(g.start);
+      const boundary = Math.min(
+        distanceToPolyline(at, cut, true),
+        stitch ? distanceToPolyline(at, stitch, true) : Infinity,
+      );
+      if (
+        boundary <= u * (e.pointerType === 'touch' ? 14 : 8) &&
+        boundary + u < (g.nearest ?? Infinity)
+      ) {
+        outer(at);
+        return;
+      }
     }
     const prior = lastTap.current;
     lastTap.current = undefined;
@@ -680,7 +760,8 @@ export function InternalCanvas({
             snapRadius(e) * 1.5,
           ),
       );
-    } else if (
+    } else if (boxSelect || g.add) pick(g.ids, whole, true);
+    else if (
       g.target &&
       !g.grab &&
       !g.add &&
@@ -842,6 +923,8 @@ export function InternalCanvas({
             setHover(undefined);
             setHint(undefined);
             setSwept(undefined);
+            setBoxRange(undefined);
+            setStroke(undefined);
             setPenDrag(undefined);
           }
         }}
@@ -1012,6 +1095,30 @@ export function InternalCanvas({
               <circle data-handle={g.kind} cx={g.end.x} cy={-g.end.y} r={4 * u} fill='white' />
             </g>
           ))}
+          {boxRange && (
+            <rect
+              data-selection-box=''
+              x={Math.min(boxRange[0].x, boxRange[1].x)}
+              y={-Math.max(boxRange[0].y, boxRange[1].y)}
+              width={Math.abs(boxRange[1].x - boxRange[0].x)}
+              height={Math.abs(boxRange[1].y - boxRange[0].y)}
+              fill={blue}
+              fillOpacity={0.07}
+              stroke={blue}
+              strokeWidth={u}
+              strokeDasharray={u * 4}
+              pointerEvents='none'
+            />
+          )}
+          {stroke && (
+            <polyline
+              data-freehand=''
+              points={attr(stroke)}
+              fill='none'
+              stroke={blue}
+              strokeWidth={2 * u}
+            />
+          )}
           {drawing && (
             <g stroke={blue} strokeWidth={1.5 * u}>
               {pen ? (
@@ -1165,6 +1272,16 @@ export function InternalCanvas({
               ))}
             </g>
           )}
+          {drawing &&
+            drawing.length > 1 &&
+            refine &&
+            !lens &&
+            !penDrag &&
+            dimension(
+              middle(drawing.at(-1)!, drawing.at(-2)!),
+              dist(drawing.at(-1)!, drawing.at(-2)!).toFixed(2) + ' mm',
+              refine,
+            )}
           {!hint &&
             !lens &&
             hand?.offset !== undefined &&

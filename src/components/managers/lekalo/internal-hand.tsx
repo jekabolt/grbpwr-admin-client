@@ -397,7 +397,7 @@ export function useInternalHand(
                   report('');
                 }}
               >
-                {k}
+                {k === 'trace' ? 'Freehand' : k}
               </Action>
             ))}
             {!trial && (

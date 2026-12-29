@@ -22,7 +22,12 @@
   }
 }
 [data-contour-focus]
-  > :not([data-cad-zero-connect-canvas-v1], [data-contour-tools], [data-contour-desk]) {
+  > :not(
+    [data-cad-zero-connect-canvas-v1],
+    [data-contour-tools],
+    [data-contour-desk],
+    [data-internal-editor]
+  ) {
   display: none !important;
 }
 [data-contour-focus] [data-cad-zero-connect-piece]:not(:has([data-shirt-inline-edit])),
@@ -417,11 +422,6 @@
   }
 }
 
-@media (min-width: 64rem) {
-  [data-contour-desk='linked']:has([data-desk-panel='changes']) [data-desk-panes] {
-    margin-right: 23.5rem;
-  }
-}
 [data-desk-panel='warnings'] > button {
   padding-block: 0.375rem;
   border-bottom: 1px solid var(--color-borderColor);
@@ -688,7 +688,10 @@
   --tool-width: min(23rem, 38vw);
   --tool-height: min(32dvh, 17rem);
 }
-[data-contour-focus]:has([data-desk-panel][role='region'], [data-contour-panel]) {
+[data-contour-focus]:has(
+    [data-desk-panel][role='region']:not([data-desk-panel='changes']),
+    [data-contour-panel]
+  ) {
   --reserve-side: var(--tool-width);
   --reserve-end: 0px;
 }
@@ -746,7 +749,10 @@
   [data-contour-focus] {
     --tool-width: 100%;
   }
-  [data-contour-focus]:has([data-desk-panel][role='region'], [data-contour-panel]) {
+  [data-contour-focus]:has(
+      [data-desk-panel][role='region']:not([data-desk-panel='changes']),
+      [data-contour-panel]
+    ) {
     --reserve-side: 0px;
     --reserve-end: var(--tool-height);
   }
@@ -910,4 +916,20 @@
   [data-desk-panel] [data-impact-measure] button {
     min-width: 0;
   }
+}
+
+/* Draft review is transient. Opening it must never move the pattern. */
+[data-contour-focus] [data-contour-desk] [data-desk-panel='changes'][role='region'] {
+  inset: var(--desk-rows, 3rem) 0 auto;
+  margin-inline: auto;
+  width: min(30rem, 100%);
+  height: fit-content;
+  max-height: min(60dvh, 100% - var(--desk-rows, 3rem));
+  border-width: 0 1px 1px;
+  padding-bottom: var(--spacing-stack);
+}
+
+[data-contour-focus]:has(> [data-internal-editor]) > [data-cad-zero-connect-canvas-v1] {
+  visibility: hidden;
+  pointer-events: none;
 }

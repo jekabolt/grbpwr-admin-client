@@ -1,3 +1,4 @@
+import { pathNodes } from './desk-path';
 import { shirtDartsSchema } from './darts';
 import { internalPatchSchema, type InternalPatch } from './internal-desk';
 import { assertRules } from './desk-rules';
@@ -165,6 +166,7 @@ const reshape = z.object({
   points: z.array(point).min(2).max(32768),
   keepLength: z.boolean().optional(),
   nativeBend: z.boolean().optional(),
+  nodes: pathNodes.optional(),
 });
 const newNotch = z.object({ kind: z.literal('notch'), at: point, id: z.string().uuid() });
 const side = z.object({ pieceId: key, operation: z.union([reshape, newNotch]) });

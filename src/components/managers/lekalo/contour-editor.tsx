@@ -1,3 +1,5 @@
+import { DeskTools, type DeskTool } from './desk-tools';
+import { inventory, sources, internalFrame } from './internal-model';
 import { boundaryReferencePath, type BoundaryReference } from './point-line-binding';
 import { FineMove } from './touch-actions';
 import { useCadKeyboardHints } from './use-cad-keyboard-hints';
@@ -36,7 +38,7 @@ import {
 } from './contour-relative';
 import { CadTablePieceFeatureMarks } from './vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-feature-marks-v1';
 import { shirtConstructionFeatures, shirtStitchingContour } from './sewing';
-import { notchCutSpan } from './pattern-marks';
+import { notchCutSpan, markPath } from './pattern-marks';
 import { pathOf } from 'lib/grade-map/geom';
 import { dist } from 'lib/grade-map/geom';
 import { footOnSegment } from 'lib/pattern-import/semantics/geom';
@@ -229,6 +231,9 @@ export function ShirtPieceHandles(props: Props) {
             desk={session ? binding : undefined}
             openDesk={binding.join}
             openLines={binding.openLines}
+            nativeIds={binding.nativeIds}
+            enterEdge={binding.enterEdge}
+            covered={binding.covered}
             stage={binding.stage}
             unit={unit}
             fixture={session ? plan.candidate : props.fixture}
@@ -282,6 +287,9 @@ function ContourEditor({
   desk,
   openDesk,
   openLines,
+  nativeIds,
+  enterEdge,
+  covered,
   projectName,
   pieces,
   onPiece,
@@ -307,7 +315,10 @@ function ContourEditor({
   previewDelete,
 }: EditingProps & {
   desk?: DeskBinding;
-  openLines: (reference?: BoundaryReference) => void;
+  openLines: (reference?: BoundaryReference, focus?: string, tool?: DeskTool) => void;
+  nativeIds: Map<string, string>;
+  enterEdge?: Point;
+  covered: boolean;
   openDesk?: (entry: Entry) => void;
 }) {
   const keyboardHints = useCadKeyboardHints();
@@ -317,7 +328,7 @@ function ContourEditor({
     section?: Point[];
     caption: string;
   }>();
-  const [hand, setHand] = useState(false);
+  const [hand, setHand] = useState<'bend' | 'pen' | 'trace'>();
   const [cutId, setCutId] = useState<string>();
   const net =
     fixture.authoredAllowances?.has(cutDisplayed.pieceId) ||
@@ -351,7 +362,33 @@ function ContourEditor({
     [original, displayed, authored, imported],
   );
   const runs = useMemo(() => contourRuns(vertices, curves), [vertices, curves]);
-  const [selection, setSelection] = useState<Selection>(empty);
+  const [selection, setSelection] = useState<Selection>(() => {
+    if (!enterEdge) return empty;
+    let best = Infinity,
+      at = 0;
+    for (let i = 0; i < vertices.length; i++) {
+      const d = footOnSegment(
+        enterEdge,
+        vertices[i]!.pointMm,
+        vertices[(i + 1) % count]!.pointMm,
+      ).d;
+      if (d < best) {
+        best = d;
+        at = i;
+      }
+    }
+    const edge = edgeAt(at, enterEdge);
+    return { edge, ids: range(edge.startId, edge.endId) };
+  });
+  const innerPaths = useMemo(() => {
+    if (!plan.internal) return [];
+    const { source, marks } = plan.internal;
+    const frame = internalFrame(source, marks);
+    return inventory(sources(source, nativeIds), marks, id).flatMap(({ mark }) => {
+      const path = markPath(frame, mark);
+      return path.length ? [{ id: mark.id, path }] : [];
+    });
+  }, [plan.internal, id, nativeIds]);
   const [multi, setMulti] = useState(false);
   const [absolute, setAbsolute] = useState(false);
   const [normal, setNormal] = useState(false);
@@ -1775,7 +1812,7 @@ function ContourEditor({
       selection.edge ??
       (selection.chain ? { startId: selection.ids[0]!, endId: selection.ids.at(-1)! } : undefined),
     busy: dirty,
-    hidden: hand || !!panel,
+    hidden: !!hand || !!panel,
     beforeOpen: () => {
       open();
       lastTap.current = undefined;
@@ -2816,15 +2853,60 @@ function ContourEditor({
         );
     }
   };
-  function startHand() {
+  function startHand(mode: 'bend' | 'pen' | 'trace' = 'bend') {
     release();
     clearDraft();
     setMulti(false);
-    setHand(true);
+    setHand(mode);
+  }
+  const available =
+    !covered && !panel && !dirty && pad === undefined && !ruler.active && tab === 'move';
+  function useTool(k: DeskTool) {
+    if (k === 'multi') {
+      setMulti(!multi);
+      return;
+    }
+    if (k === 'direct') {
+      setMulti(false);
+      choose(empty);
+      return;
+    }
+    if (
+      (k === 'pen' || k === 'trace') &&
+      !selection.edge &&
+      !selection.chain &&
+      !selection.ids.length &&
+      plan.internal
+    ) {
+      openLines(undefined, undefined, k);
+      return;
+    }
+    startHand(k);
+  }
+  function handSpan() {
+    if (selection.edge) return selection.edge;
+    if (selection.chain) return { startId: selection.ids[0]!, endId: selection.ids.at(-1)! };
+    if (selection.ids.length === 2) {
+      const [a, b] = selection.ids as [string, string];
+      const length = (x: string, y: string) =>
+        polylineLength((edgeLengthSpan(vertices, x, y) ?? []).map((v) => v.pointMm));
+      return length(a, b) <= length(b, a) ? { startId: a, endId: b } : { startId: b, endId: a };
+    }
+    if (hand === 'pen' && selection.ids.length === 1) {
+      const key = selection.ids[0]!;
+      const record = plan.geometry?.editablePaths?.find(
+        (p) =>
+          p.pieceId === id &&
+          p.sewing === !!stitch &&
+          edgeLengthSpan(vertices, p.start, p.end)?.some((v) => v.vertexId === key),
+      );
+      if (record) return { startId: record.start, endId: record.end };
+    }
   }
   if (hand && canvas)
     return (
       <HandEditor
+        firstTool={hand}
         plan={plan}
         fixture={fixture}
         vertices={vertices}
@@ -2835,12 +2917,7 @@ function ContourEditor({
         sewing={!!stitch}
         unit={unit}
         touch={touch}
-        initial={
-          selection.edge ??
-          (selection.chain
-            ? { startId: selection.ids[0]!, endId: selection.ids.at(-1)! }
-            : undefined)
-        }
+        initial={handSpan()}
         canvas={canvas}
         desk={desk}
         stage={stage}
@@ -2850,7 +2927,7 @@ function ContourEditor({
         undo={undo}
         redo={redo}
         close={() => {
-          setHand(false);
+          setHand(undefined);
           choose(empty);
         }}
       />
@@ -2910,6 +2987,31 @@ function ContourEditor({
           fill='transparent'
           className='cursor-crosshair'
         />
+        {available &&
+          (!multi || !selection.ids.length) &&
+          innerPaths.map((line) => (
+            <polyline
+              key={line.id}
+              data-desk-line={line.id}
+              points={coords(
+                line.path.length === 1
+                  ? [line.path[0]!, { x: line.path[0]!.x + 0.01, y: line.path[0]!.y }]
+                  : line.path,
+              )}
+              stroke='transparent'
+              strokeWidth={(touch ? 18 : 9) * unit}
+              fill='none'
+              strokeLinecap='round'
+              pointerEvents='stroke'
+              className='cursor-pointer hover:stroke-highlightColor hover:stroke-opacity-25'
+              onPointerDown={(e) => e.stopPropagation()}
+              onPointerUp={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                openLines(undefined, line.id, multi || e.shiftKey ? 'multi' : undefined);
+              }}
+            />
+          ))}
         {draft && (
           <path
             d={'M' + coords(sourcePoints) + 'Z M' + coords(positions) + 'Z'}
@@ -3577,6 +3679,42 @@ function ContourEditor({
           />
         )}
         <ConstructionInk id={id} unit={unit} fixture={fixture} />
+        {available &&
+          selection.edge &&
+          measured > 0 &&
+          (() => {
+            const at = atEdge(selection.edge!);
+            const caption = mm(measured),
+              w = caption.length * 8 + 16;
+            return (
+              <g
+                transform={'translate(' + at.x + ' ' + -at.y + ') scale(' + unit + ')'}
+                data-desk-length=''
+                className='cursor-pointer'
+                onPointerDown={(e) => e.stopPropagation()}
+                onPointerUp={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLengthDelta(false);
+                  setLength(undefined);
+                  view('length');
+                }}
+              >
+                <rect x={-w / 2} y={-45} width={w} height={32} fill='transparent' />
+                <text
+                  textAnchor='middle'
+                  y={-24}
+                  fontSize={12}
+                  fill={stroke}
+                  stroke='var(--color-bgColor)'
+                  strokeWidth={4}
+                  paintOrder='stroke'
+                >
+                  {caption}
+                </text>
+              </g>
+            );
+          })()}
         {ruler.inkLayer}
       </g>
       {canvas &&
@@ -3584,6 +3722,11 @@ function ContourEditor({
           <div
             ref={dock}
             data-contour-tools=''
+            data-tool-space={
+              !panel && pad === undefined && !ruler.active && (tab === 'move' || tab === 'curve')
+                ? ''
+                : undefined
+            }
             className='pointer-events-none absolute inset-0 z-30 select-none text-small'
             onPointerDown={(e) => {
               // An intervening tool action ends an edge double-tap sequence.
@@ -3593,6 +3736,13 @@ function ContourEditor({
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => e.stopPropagation()}
           >
+            {available && (
+              <DeskTools
+                run={useTool}
+                active={multi ? 'multi' : 'direct'}
+                count={multi ? selection.ids.length : 0}
+              />
+            )}
             <header>
               <Command
                 label={desk ? 'Leave draft' : 'Back to pattern'}
@@ -3874,7 +4024,7 @@ function ContourEditor({
                 ) : !edits ? (
                   <>
                     {!multi && (
-                      <Command label='Shape by hand' onClick={startHand}>
+                      <Command label='Shape by hand' onClick={() => startHand()}>
                         shape
                       </Command>
                     )}
@@ -3895,7 +4045,7 @@ function ContourEditor({
                 ) : (
                   <>
                     {!dirty && (selection.edge || selection.chain) && tab === 'move' && (
-                      <Command label='Shape by hand' onClick={startHand}>
+                      <Command label='Shape by hand' onClick={() => startHand()}>
                         shape
                       </Command>
                     )}

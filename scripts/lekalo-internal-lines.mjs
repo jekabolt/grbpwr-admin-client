@@ -294,6 +294,179 @@ try {
         const box = n.getBoundingClientRect();
         return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
       });
+    if (process.argv.includes('--unified')) {
+      p.setDefaultTimeout(18000);
+      await click('snap');
+      const line = c.locator('[data-selected] polyline');
+      const lineId = () => c.locator('[data-selected]').first().getAttribute('data-internal-id');
+      const byId = (id) => c.locator('[data-internal-id="' + id + '"] polyline');
+      await click('pen');
+      await hit(await onPiece(90, 1170));
+      await hit(await onPiece(190, 1170));
+      await press(c.locator('[data-internal-dimension]'));
+      await field('Segment mm', 103);
+      await click('set distance');
+      await click('finish');
+      const one = await lineId();
+      assert.ok(Math.abs((await line.evaluate((n) => n.getTotalLength())) - 103) < 0.05);
+      await click('pen');
+      await hit(await onPiece(90, 1080));
+      await swipe(await onPiece(145, 1060), await onPiece(175, 1060), async () => {});
+      await hit(await onPiece(190, 1080));
+      await click('finish');
+      const two = await lineId();
+      const paths = () => Promise.all([one, two].map((id) => byId(id).getAttribute('points')));
+      const before = await paths();
+      if (!touch) {
+        await p.keyboard.down('Shift');
+        await hit(await mid(byId(one)));
+        assert.equal(await line.count(), 2);
+        await hit(await mid(byId(one)));
+        assert.equal(await line.count(), 1);
+        await p.keyboard.up('Shift');
+      }
+      await click('multi');
+      await hit(await mid(byId(one)));
+      assert.equal(await line.count(), 2);
+      if (touch) assert.ok((await btn('multi').boundingBox()).height >= 44);
+      await shot('multi');
+      if (touch && !useWebKit) {
+        const session = await p.context().newCDPSession(p);
+        const fire = (type, ...touchPoints) =>
+          session.send('Input.dispatchTouchEvent', { type, touchPoints });
+        const origin = await mid(byId(two));
+        const drag = { id: 1, x: origin.x + 17, y: origin.y + 13 };
+        await fire('touchStart', { ...origin, id: 1 });
+        await fire('touchMove', drag);
+        await editor.locator('[data-internal-lens]').waitFor();
+        assert.notDeepEqual(await paths(), before);
+        await fire('touchStart', drag, { id: 2, x: origin.x + 60, y: origin.y - 60 });
+        await fire('touchEnd');
+        await editor.locator('[data-internal-lens]').waitFor({ state: 'detached' });
+        await session.detach();
+        assert.deepEqual(
+          await paths(),
+          before,
+          'Interrupting a group drag must restore every line',
+        );
+        assert.equal(await line.count(), 2);
+      }
+      const a = await mid(byId(one));
+      await swipe(a, { x: a.x + 13, y: a.y + 12 }, async () => {});
+      const after = await paths();
+      const delta = after.map((v, i) =>
+        v
+          .split(' ')[0]
+          .split(',')
+          .map((n, j) => +n - Number(before[i].split(' ')[0].split(',')[j])),
+      );
+      assert.ok(
+        delta[0][0] > 4 && delta[0].every((v, i) => Math.abs(v - delta[1][i]) < 0.01),
+        JSON.stringify(delta),
+      );
+      await click('undo');
+      assert.deepEqual(await paths(), before);
+      await click('redo');
+      assert.deepEqual(await paths(), after);
+      await click('multi');
+      await hit(await onPiece(110, 985));
+      assert.equal(await line.count(), 0);
+      await swipe(await onPiece(57, 1225), await onPiece(242, 1010), async () => {
+        await c.locator('[data-selection-box]').waitFor();
+      });
+      assert.equal(await line.count(), 2);
+      await click('multi');
+      await hit(await onPiece(110, 985));
+      await click('freehand');
+      const from = await onPiece(92, 978),
+        to = await onPiece(185, 975);
+      if (touch && !useWebKit) {
+        const session = await p.context().newCDPSession(p);
+        for (let i = 0; i <= 12; i++)
+          await session.send('Input.dispatchTouchEvent', {
+            type: i ? 'touchMove' : 'touchStart',
+            touchPoints: [
+              {
+                x: from.x + ((to.x - from.x) * i) / 12,
+                y: from.y + 18 * Math.sin((i * Math.PI) / 12),
+              },
+            ],
+          });
+        await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await session.detach();
+      } else {
+        await p.mouse.move(from.x, from.y);
+        await p.mouse.down();
+        for (let i = 1; i <= 12; i++)
+          await p.mouse.move(
+            from.x + ((to.x - from.x) * i) / 12,
+            from.y + 18 * Math.sin((i * Math.PI) / 12),
+          );
+        await p.mouse.up();
+      }
+      await click(/^smooth /i);
+      await click('finish');
+      assert.ok((await line.evaluate((n) => n.points.length)) > 3);
+      await click('direct select');
+      await hit(await mid(byId(one)));
+      await hit(
+        await byId(one).evaluate((n) => {
+          const a = n.getPointAtLength(n.getTotalLength()).matrixTransform(n.getScreenCTM());
+          return { x: a.x, y: a.y };
+        }),
+      );
+      await click('pen');
+      await hit(await onPiece(220, 1110));
+      await click('finish');
+      assert.equal(await lineId(), one);
+      assert.equal(await line.evaluate((n) => n.points.length), 3);
+      await click('edit contour');
+      const target = p.locator('[data-desk-line="' + two + '"]');
+      await target.waitFor();
+      await shot('shared');
+      const panes = p.locator('[data-desk-panes]');
+      const full = await panes.boundingBox();
+      await press(p.getByRole('button', { name: 'Draft changes', exact: true }));
+      await p.locator('[data-desk-panel=changes]').waitFor();
+      assert.deepEqual(
+        await panes.boundingBox(),
+        full,
+        'Draft review must not resize the workspace',
+      );
+      const summary = p.locator('[data-desk-panel=changes]');
+      assert.equal(await summary.locator('[data-impact-tabs]').count(), 0);
+      assert.match(await summary.innerText(), /edit lines · 3/i);
+      assert.doesNotMatch(await summary.innerText(), /contour changed/i);
+      await shot('draft-popover');
+      await hit({ x: full.x + 16, y: full.y + full.height - 18 });
+      await p.locator('[data-desk-panel=changes]').waitFor({ state: 'detached' });
+      await press(
+        p.locator('[data-desk-tools]').getByRole('button', { name: 'Multi', exact: true }),
+      );
+      await hit(await mid(target));
+      await editor.waitFor();
+      assert.equal(await lineId(), two);
+      assert.equal(await btn('multi').getAttribute('aria-pressed'), 'true');
+      await hit(await mid(byId(one)));
+      assert.equal(await line.count(), 2);
+      await click('multi');
+      const boundary = c.locator('polygon').first();
+      await hit(
+        await boundary.evaluate((n) => {
+          const a = n.getPointAtLength(n.getTotalLength() * 0.43).matrixTransform(n.getScreenCTM());
+          return { x: a.x, y: a.y };
+        }),
+      );
+      await p.locator('[data-desk-length]').waitFor({ state: 'attached' });
+      await shot('edge-selected');
+      assert.deepEqual(errors, []);
+      console.log(
+        width,
+        'pen distance, multi, marquee, undo/redo, freehand, endpoint continuation, direct internal and contour picks passed',
+      );
+      await p.close();
+      continue;
+    }
     if (scenario === 'intervals') {
       await click('placket');
       await click('edit interval 3');
@@ -401,7 +574,7 @@ try {
       await click('undo');
       assert.equal(await pts(), bent);
       await click('bend');
-      await click('trace');
+      await click('freehand');
       const b = await pin('B'),
         end = await pin('A');
       const sample = Array.from({ length: 13 }, (_, i) => ({

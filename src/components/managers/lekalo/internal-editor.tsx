@@ -1,3 +1,6 @@
+import { DeskTools, type DeskTool } from './desk-tools';
+import { node, reverseNodes } from './desk-path';
+import { freehand, throughKnots, plus } from './hand-geometry';
 import { useInternalHand } from './internal-hand';
 import { splitNear } from './internal-reshape';
 import { InternalTools, dartGuides } from './internal-tools';
@@ -36,6 +39,8 @@ import {
 } from './internal-model';
 import {
   closed,
+  tangents,
+  vector,
   editablePath,
   lineControls,
   removeNode,
@@ -59,6 +64,7 @@ import './internal-editor.css';
 
 type Props = {
   source: ShirtFixture;
+  canvas: HTMLDivElement;
   original: Marks;
   first: string;
   labels: ReadonlyMap<string, string>;
@@ -69,13 +75,14 @@ type Props = {
     past: import('./contour-session').DeskCommand[];
     future: import('./contour-session').DeskCommand[];
     markId?: string;
+    startTool?: DeskTool;
     ids: Map<string, string>;
     edgeStart?: import('./point-line-binding').BoundaryReference;
     cameras: Map<string, { x: number; y: number; zoom: number }>;
     unsaved: boolean;
     stage: (snap: Snap, beforeId?: string, replace?: boolean) => void;
     travel: (redo: boolean) => void;
-    switchTo: (piece: string, mark?: string, review?: boolean) => void;
+    switchTo: (piece: string, mark?: string, review?: boolean, at?: Point) => void;
     keep: () => void;
   };
 };
@@ -100,7 +107,15 @@ type Panel =
   | 'delete'
   | 'links';
 type Snap = { darts: ShirtDart[]; marks: Marks; pieceId: string; id?: string };
-type Draw = { mode: PatternMark['mode']; points: Point[]; pen?: PenGrip[] };
+type Draw = {
+  mode: PatternMark['mode'];
+  points: Point[];
+  pen?: PenGrip[];
+  extend?: { mark: PatternMark; reverse: boolean };
+  raw?: Point[];
+  tolerance?: number;
+  sketch?: boolean;
+};
 const whole: Target = { kind: 'whole' };
 const modes = ['line', 'curve', 'polygon', 'rectangle', 'ellipse', 'drill'] as const;
 const shapeModes = ['line', 'polygon', 'curve'];
@@ -136,6 +151,7 @@ function samplePath(f: ShirtFixture, m: PatternMark) {
 }
 
 export function InternalEditor({
+  canvas,
   source,
   darts,
   original,
@@ -161,7 +177,8 @@ export function InternalEditor({
   const [panel, setPanel] = useState<Panel | undefined>(edgeStart ? 'tools' : undefined);
   const [filter, setFilter] = useState('all');
   const [group, setGroup] = useState<string[]>([]);
-  const [multi, setMulti] = useState(false);
+  const [multi, setMulti] = useState(desk.startTool === 'multi');
+  const [direct, setDirect] = useState(false);
   const [isolated, setIsolated] = useState(false);
   const [picks, setPicks] = useState<string[]>([]);
   const [fit, setFit] = useState(0);
@@ -180,7 +197,14 @@ export function InternalEditor({
   const chooseOnCanvas = useRef<(r: PointLineReference) => void>(null);
   const [normal, setNormal] = useState(false);
   const [linked, setLinked] = useState(true);
-  const [drawing, setDrawing] = useState<Draw>();
+  const [drawing, setDrawing] = useState<Draw | undefined>(() =>
+    desk.startTool === 'pen'
+      ? { mode: 'line', points: [], pen: [] }
+      : desk.startTool === 'trace'
+        ? { mode: 'line', points: [], sketch: true }
+        : undefined,
+  );
+  const [refining, refine] = useState(false);
   const [preview, setPreview] = useState<Marks>();
   const [error, setError] = useState('');
   const [ref, setRef] = useState<PointLineReference>();
@@ -269,7 +293,8 @@ export function InternalEditor({
   const restoreFocus = () => dialog.current?.focus({ preventScroll: true });
   useLayoutEffect(() => {
     const el = dialog.current!;
-    el.showModal();
+    el.show();
+    el.focus({ preventScroll: true });
     return () => el.close();
   }, []);
   function guard(fn: () => void) {
@@ -281,6 +306,8 @@ export function InternalEditor({
     }
   }
   function clear() {
+    setDirect(false);
+    refine(false);
     setMoved(undefined);
     choosePanel();
     setTarget(whole);
@@ -311,6 +338,12 @@ export function InternalEditor({
     if (studio && rowTravel.current?.(redo)) return;
     if (drawing) {
       setError('');
+      refine(false);
+      if (drawing.extend && drawing.points.length <= drawing.extend.mark.points.length) return;
+      if (drawing.raw) {
+        setDrawing({ mode: 'line', points: [], sketch: true });
+        return;
+      }
       if (!redo)
         setDrawing({
           ...drawing,
@@ -346,7 +379,11 @@ export function InternalEditor({
   }
   function select(next?: string, t: Target = whole, add = false) {
     setMoved(undefined);
-    if (next && (add || multi) && id && next !== id) {
+    if (next && next === id && (add || multi)) {
+      setSnap({ ...snap, id: group[0] });
+      setGroup(group.slice(1));
+      setTarget(whole);
+    } else if (next && (add || multi) && id && next !== id) {
       setGroup(group.includes(next) ? group.filter((k) => k !== next) : [...group, next]);
       setTarget(whole);
     } else {
@@ -403,6 +440,8 @@ export function InternalEditor({
   function shifted(t: Target, d: Point) {
     if (!mark || active?.lock) throw Error('Choose an editable object.');
     return selected.map((o) => {
+      if (selected.length > 1 && o.mark.pointBindings?.length)
+        throw Error('Anchored objects follow their reference. Select only the free lines.');
       if (o.lock) throw Error(o.lock);
       return shift(f, o.mark, selected.length > 1 ? whole : t, d, linked);
     });
@@ -491,6 +530,19 @@ export function InternalEditor({
       (['rectangle', 'ellipse'].includes(mode) && pts.length === 2)
     ) {
       guard(() => {
+        if (drawing.extend && pen) {
+          const { mark, reverse } = drawing.extend;
+          const all = pts.map((q, i) => ({ ...q, ...pen[i] }));
+          const nodes = reverse ? reverseNodes(all) : all;
+          const drawn = {
+            ...mark,
+            points: newLine(piece, nodes, 'line').points,
+            ...penVectors(piece, nodes),
+            mode: close ? ('polygon' as const) : ('line' as const),
+          };
+          commit(put(marks, drawn), drawn.id);
+          return;
+        }
         const drawn = {
           ...newLine(piece, pts, close ? 'polygon' : mode),
           ...(pen ? penVectors(piece, pen) : {}),
@@ -499,6 +551,7 @@ export function InternalEditor({
       });
     } else
       setDrawing({
+        ...drawing,
         mode,
         points: pts,
         pen: pen
@@ -510,6 +563,83 @@ export function InternalEditor({
     clear();
     setSnap({ ...snap, id: undefined });
     setDrawing({ mode, points: [], pen: pen ? [] : undefined });
+  }
+  function sketch(raw: Point[], tolerance: number) {
+    guard(() => {
+      if (raw.length < 3) throw Error('Drag to draw a line.');
+      const knots = throughKnots(freehand(raw, tolerance).knots).map(node);
+      setDrawing({
+        mode: 'line',
+        points: knots.map(({ x, y }) => ({ x, y })),
+        pen: knots,
+        raw,
+        tolerance,
+      });
+    });
+  }
+  function tool(k: DeskTool) {
+    if (preview) return;
+    guard(() => {
+      if (k === 'multi') {
+        setMulti(!multi);
+        setGroup([]);
+        setTarget(whole);
+        setDirect(false);
+        setMoved(undefined);
+        return;
+      }
+      if (k === 'direct') {
+        setDirect(true);
+        setMulti(false);
+        setGroup([]);
+        setTarget(whole);
+        return;
+      }
+      if (
+        k === 'pen' &&
+        ready &&
+        mark &&
+        isPoint &&
+        isPath &&
+        !closed(mark) &&
+        (index === 0 || index === nodes.length - 1) &&
+        !mark.pointBindings?.length &&
+        !mark.internalRecipe
+      ) {
+        const m = editablePath(f, mark),
+          { incoming, outgoing } = tangents(m);
+        const arm = (v?: Point | null) => (v ? vector(piece, v, true) : undefined);
+        const path = nodes.map((q, i) => ({
+          ...q,
+          incoming: arm(incoming[i]),
+          outgoing: arm(outgoing[i]),
+        }));
+        const reverse = index === 0;
+        const oriented = reverse ? reverseNodes(path) : path;
+        clear();
+        setDrawing({
+          mode: 'line',
+          points: oriented.map(({ x, y }) => ({ x, y })),
+          pen: oriented,
+          extend: { mark: m, reverse },
+        });
+        return;
+      }
+      if (k === 'pen' && (!ready || !mark || !isPath || target.kind === 'whole')) {
+        start('line', true);
+        return;
+      }
+      if (k === 'trace' && (!ready || !mark || mark.mode === 'drill')) {
+        clear();
+        select();
+        setDrawing({ mode: 'line', points: [], sketch: true });
+        return;
+      }
+      if (!mark || !ready || selected.length !== 1) throw Error('Select one editable line first.');
+      setMoved(undefined);
+      setMulti(false);
+      hand.open(mark, target, k);
+    });
   }
   function resetGesture() {
     setGestureKey((v) => v + 1);
@@ -523,8 +653,13 @@ export function InternalEditor({
     if (preview) resetGesture();
     else if (panel) choosePanel();
     else if (drawing) {
+      refine(false);
       setDrawing(undefined);
       setError('');
+    } else if (multi || group.length) {
+      setMulti(false);
+      setGroup([]);
+      select();
     } else if (mark) select();
     else leave();
   }
@@ -1230,7 +1365,7 @@ export function InternalEditor({
       ref={dialog}
       tabIndex={-1}
       aria-label='Internal lines'
-      className='m-0 h-dvh max-h-none w-screen max-w-none flex-col overflow-hidden bg-bgColor text-small text-textColor open:flex'
+      className='absolute inset-0 z-30 m-0 h-dvh max-h-none w-screen max-w-none flex-col overflow-hidden bg-bgColor text-small text-textColor open:flex'
       onCancel={(e) => {
         e.preventDefault();
         esc();
@@ -1465,6 +1600,37 @@ export function InternalEditor({
                 </div>
               )}
               <InternalCanvas
+                sketch={
+                  drawing?.sketch
+                    ? (raw, u) => sketch(raw, Math.min(1.25, Math.max(0.15, u * 1.25)))
+                    : undefined
+                }
+                refine={
+                  drawing?.pen &&
+                  !drawing.raw &&
+                  drawing.points.length > (drawing.extend?.mark.points.length ?? 1)
+                    ? () => refine(true)
+                    : undefined
+                }
+                boxSelect={
+                  multi && !panel && !shaping && !drawing
+                    ? (keys) => {
+                        const all = keys.length
+                          ? [...new Set([...selected.map((o) => o.mark.id), ...keys])]
+                          : [];
+                        setSnap({ ...snap, id: all[0] });
+                        setGroup(all.slice(1));
+                        setTarget(whole);
+                        setMoved(undefined);
+                        setError('');
+                      }
+                    : undefined
+                }
+                outer={
+                  !panel && !multi && !shaping && !drawing && !preview && !isolated
+                    ? (at) => guard(() => desk.switchTo(pieceId, id, false, at))
+                    : undefined
+                }
                 cameras={desk.cameras}
                 hand={hand.canvas}
                 normal={normal && selected.length === 1}
@@ -1515,7 +1681,7 @@ export function InternalEditor({
                   !shaping && !panel && placket ? () => openRow(placket.line) : undefined
                 }
                 snapping={snapping}
-                pointMode={panel === 'shape' || target.kind !== 'whole'}
+                pointMode={direct || panel === 'shape' || target.kind !== 'whole'}
                 chooseRail={panel === 'anchor' || panel === 'parallel' ? chooseRail : undefined}
                 omit={omit}
                 proposed={proposal}
@@ -1575,6 +1741,14 @@ export function InternalEditor({
               {error}
             </div>
           )}
+          {!shaping && !panel && !drawing && (
+            <DeskTools
+              internal
+              run={tool}
+              count={multi ? selected.length : 0}
+              active={multi ? 'multi' : direct ? 'direct' : undefined}
+            />
+          )}
           {hand.bar ?? (
             <footer className='shrink-0 border-t border-borderColor bg-bgColor'>
               <div
@@ -1582,60 +1756,72 @@ export function InternalEditor({
                 className='flex items-center justify-between gap-2 px-2 py-1 text-labelColor'
               >
                 <span className='min-w-0 truncate'>
-                  {panel === 'parallel'
-                    ? rail
-                      ? proposal
-                        ? rail.label + ' · offset in mm'
-                        : 'Try a smaller offset in mm'
-                      : 'Drag from an edge · offset in mm'
-                    : panel === 'distance'
-                      ? 'Move along drag direction · mm'
-                      : drawing
-                        ? drawing.pen
-                          ? drawing.points.length >= 3
-                            ? 'Tap start to close or Finish for an open line'
-                            : 'Pen · tap for a corner, drag for a curve'
-                          : drawing.mode +
-                            ' · ' +
-                            (drawing.points.length
-                              ? 'place next point'
-                              : 'touch and slide to place') +
-                            ' · ' +
-                            drawing.points.length
-                        : active && mark
-                          ? (isolated ? 'Isolated · ' : multi ? 'Multi · ' : '') +
-                            (active.source
-                              ? mark.mode === 'drill'
-                                ? 'Drill'
-                                : closed(mark)
-                                  ? 'Shape'
-                                  : 'Internal line'
-                              : active.mark.mode === 'drill'
-                                ? 'Mark'
-                                : closed(active.mark)
-                                  ? 'Closed shape'
-                                  : active.mark.mode === 'curve'
-                                    ? 'Curve'
-                                    : 'Line') +
-                            ' · ' +
-                            (mark.stationPair
-                              ? 'Synced · ' +
-                                fmt((current?.mark ?? mark).pointBindings![0]!.station.value) +
-                                ' mm'
-                              : active.lock ??
-                                (selected.length > 1
-                                  ? selected.length + ' objects'
-                                  : (target.kind === 'whole'
-                                      ? ready
-                                        ? 'Drag to move'
-                                        : ''
-                                      : title(target)) +
-                                    (len(shown, current?.mark ?? mark)
-                                      ? ' · ' + fmt(len(shown, current?.mark ?? mark)!) + ' mm'
-                                      : '')))
-                          : panel === 'trace'
-                            ? 'Tap the line to copy'
-                            : 'Drag a line or start drawing'}
+                  {multi && !panel
+                    ? 'Tap or box select · drag selection · ' + selected.length
+                    : drawing?.sketch
+                      ? 'Drag to draw · lift to preview'
+                      : drawing?.raw
+                        ? 'Freehand · ' + drawing.points.length + ' nodes'
+                        : drawing?.extend
+                          ? 'Continue from endpoint'
+                          : panel === 'parallel'
+                            ? rail
+                              ? proposal
+                                ? rail.label + ' · offset in mm'
+                                : 'Try a smaller offset in mm'
+                              : 'Drag from an edge · offset in mm'
+                            : panel === 'distance'
+                              ? 'Move along drag direction · mm'
+                              : drawing
+                                ? drawing.pen
+                                  ? drawing.points.length >= 3
+                                    ? 'Tap start to close or Finish for an open line'
+                                    : 'Pen · tap for a corner, drag for a curve'
+                                  : drawing.mode +
+                                    ' · ' +
+                                    (drawing.points.length
+                                      ? 'place next point'
+                                      : 'touch and slide to place') +
+                                    ' · ' +
+                                    drawing.points.length
+                                : active && mark
+                                  ? (isolated ? 'Isolated · ' : multi ? 'Multi · ' : '') +
+                                    (active.source
+                                      ? mark.mode === 'drill'
+                                        ? 'Drill'
+                                        : closed(mark)
+                                          ? 'Shape'
+                                          : 'Internal line'
+                                      : active.mark.mode === 'drill'
+                                        ? 'Mark'
+                                        : closed(active.mark)
+                                          ? 'Closed shape'
+                                          : active.mark.mode === 'curve'
+                                            ? 'Curve'
+                                            : 'Line') +
+                                    ' · ' +
+                                    (mark.stationPair
+                                      ? 'Synced · ' +
+                                        fmt(
+                                          (current?.mark ?? mark).pointBindings![0]!.station.value,
+                                        ) +
+                                        ' mm'
+                                      : active.lock ??
+                                        (selected.length > 1
+                                          ? selected.length + ' objects'
+                                          : (target.kind === 'whole'
+                                              ? ready
+                                                ? 'Drag to move'
+                                                : ''
+                                              : title(target)) +
+                                            (len(shown, current?.mark ?? mark)
+                                              ? ' · ' +
+                                                fmt(len(shown, current?.mark ?? mark)!) +
+                                                ' mm'
+                                              : '')))
+                                  : panel === 'trace'
+                                    ? 'Tap the line to copy'
+                                    : 'Drag a line or start drawing'}
                 </span>
                 <span className='shrink-0'>
                   {past.length
@@ -1654,6 +1840,27 @@ export function InternalEditor({
                     </Action>
                     {menu()}
                   </div>
+                ) : drawing && refining ? (
+                  <>
+                    <Action run={() => refine(false)}>Cancel</Action>
+                    <PairFields
+                      labels={['Segment mm']}
+                      values={[dist(drawing.points.at(-1)!, drawing.points.at(-2)!)]}
+                      action='Set distance'
+                      run={(value) =>
+                        guard(() => {
+                          const mm = numberOf(value);
+                          if (!(mm > 0)) throw Error('Enter a positive distance.');
+                          const points = drawing.points.slice(),
+                            a = points.at(-2)!,
+                            b = points.at(-1)!;
+                          points[points.length - 1] = plus(a, times(sub(b, a), mm / dist(a, b)));
+                          setDrawing({ ...drawing, points });
+                          refine(false);
+                        })
+                      }
+                    />
+                  </>
                 ) : drawing ? (
                   <>
                     <Action
@@ -1664,6 +1871,19 @@ export function InternalEditor({
                     >
                       Cancel
                     </Action>
+                    {drawing.raw && (
+                      <Action
+                        run={() =>
+                          sketch(
+                            drawing.raw!,
+                            drawing.tolerance! >= 3 ? 0.25 : Math.min(3, drawing.tolerance! * 2),
+                          )
+                        }
+                      >
+                        Smooth {fmt(drawing.tolerance!)} mm
+                      </Action>
+                    )}
+                    {drawing.extend && <Action run={() => start('line', true)}>New line</Action>}
                     {drawing.pen && drawing.pen.at(-1)?.outgoing && (
                       <Action
                         run={() =>
@@ -1686,7 +1906,14 @@ export function InternalEditor({
                     )}
                     <Action
                       main
-                      disabled={drawing.points.length < (drawing.mode === 'polygon' ? 3 : 2)}
+                      disabled={
+                        drawing.points.length <
+                        (drawing.extend
+                          ? drawing.extend.mark.points.length + 1
+                          : drawing.mode === 'polygon'
+                            ? 3
+                            : 2)
+                      }
                       run={() => draw({ x: 0, y: 0 }, true)}
                     >
                       Finish
@@ -1703,22 +1930,6 @@ export function InternalEditor({
                     <Action run={() => choosePanel('tools')}>Construct</Action>
                     {!active && (
                       <>
-                        <Action label='Pen' main={!panel} run={() => start('line', true)}>
-                          <svg
-                            width='16'
-                            height='16'
-                            viewBox='0 0 16 16'
-                            stroke='currentColor'
-                            fill='none'
-                            strokeWidth='1.3'
-                            aria-hidden='true'
-                          >
-                            <path d='M2 14L4 5L10 3L13 6L11 12ZM2 14L7 9M9 2L14 7' />
-                            <circle cx='8' cy='8' r='1.3' />
-                          </svg>
-                          Pen
-                        </Action>
-
                         <Action
                           label='Trace'
                           active={panel === 'trace'}
@@ -1742,25 +1953,6 @@ export function InternalEditor({
                           <Action label='Refine distance' run={() => choosePanel('distance')}>
                             {fmt(moved.mm)} mm
                           </Action>
-                        )}
-                        {ready &&
-                          selected.length === 1 &&
-                          (isPath || mark.mode === 'rectangle' || mark.mode === 'ellipse') && (
-                            <Action
-                              main={!panel}
-                              run={() =>
-                                guard(() => {
-                                  hand.open(mark, target);
-                                  choosePanel();
-                                  setMoved(undefined);
-                                })
-                              }
-                            >
-                              Bend
-                            </Action>
-                          )}
-                        {!moved && (!ready || !isPath) && (
-                          <Action run={() => start('line', true)}>Pen</Action>
                         )}
                         {ready && selected.length === 1 && mark.mode !== 'drill' && (
                           <Action
@@ -1813,6 +2005,6 @@ export function InternalEditor({
         </>
       )}
     </dialog>,
-    document.body,
+    canvas,
   );
 }

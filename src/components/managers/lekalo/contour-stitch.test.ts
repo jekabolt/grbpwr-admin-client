@@ -1,3 +1,5 @@
+import { sampleNodes } from './desk-path';
+import { lerp } from 'lib/grade-map/geom';
 import { it, expect, describe } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { distanceToPolyline, dist } from 'lib/grade-map/geom';
@@ -301,4 +303,79 @@ it('matches a locked seam on the other pattern without changing its allowance wi
   expect(b).toBeCloseTo(a);
   const { cut, sewing } = shirtConstructionFeatures(next, 'b')!.seamAllowance!;
   expect(distanceToPolyline({ x: 60, y: sewing[0]!.y }, cut, true)).toBeCloseTo(10);
+});
+
+it('keeps the allowance ordered after re-editing independent Pen handles on Shirt M', async () => {
+  const file = 'allsizes-l-m-s-xl-xs.dxf';
+  const source = await prepareLekaloShirtFixture(
+    Uint8Array.from(await readFile('public/lekalo/sample/' + file)).buffer,
+    file,
+    'M',
+  );
+  const id = 'BP_1',
+    piece = source.pieces.find((p) => p.pieceId === id)!;
+  const ring = stitchPiece(source, piece)!.contours[0].vertices;
+  const a = ring[0]!,
+    b = ring[1]!;
+  const center = lerp(a.pointMm, b.pointMm, 0.43);
+  // Last case reproduces the snapped side seam and handle on a 390px viewport.
+  for (const { scale, anchor } of [
+    { scale: 1, anchor: { ...center, x: center.x + 6 } },
+    { scale: 2.38, anchor: { ...center, x: center.x + 6 * 2.38 } },
+    { scale: 49.49787764115763 / 21, anchor: { x: 316.942749, y: -134.95457430962824 } },
+  ]) {
+    let state: import('./workspace-pieces').WorkspacePatternGeometry = { pieces: [], removed: [] };
+    let edit: import('./piece-edits').ShirtPieceEdit = {
+      name: 'back',
+      ...shirtPieceDimensions(piece),
+      moves: [],
+    };
+    let before = source;
+    for (const shift of [0, 9, -4]) {
+      const base = applyWorkspacePattern(source, state);
+      const stitch = stitchPiece(before, before.pieces.find((p) => p.pieceId === id)!)!;
+      const nodes = [
+        a.pointMm,
+        {
+          ...anchor,
+          incoming: { x: 0, y: 21 * scale },
+          outgoing: { x: shift * scale, y: (shift ? 19 : 21) * scale },
+        },
+        b.pointMm,
+      ];
+      const pts = stitch.contours[0].vertices;
+      const stop = pts.findIndex((v) => v.vertexId === b.vertexId);
+      const op = {
+        kind: 'reshape' as const,
+        start: a.vertexId,
+        end: b.vertexId,
+        seed: crypto.randomUUID(),
+        sewing: true,
+        nodes,
+        points: sampleNodes(nodes),
+        lo: 0,
+        hi: pts.slice(0, stop).reduce((s, v, i) => s + dist(v.pointMm, pts[i + 1]!.pointMm), 0),
+      };
+      const result = insertContourStations(source, base, state, stitch, edit, 0, op, true, op.seed);
+      state = result.nextState;
+      edit = result.edit;
+      const blank = applyWorkspacePattern(source, state);
+      before = applyShirtPieceEdits(blank, { [id]: edit });
+      const actual = before.pieces.find((p) => p.pieceId === id)!;
+      const cut = actual.contours[0].vertices.map((v) => v.pointMm);
+      const orig = blank.pieces
+        .find((p) => p.pieceId === id)!
+        .contours[0].vertices.map((v) => v.pointMm);
+      const reverse = cut.flatMap((p, i) => {
+        const b = cut[i + 1],
+          q = orig[i]!,
+          r = orig[i + 1];
+        if (!b || !r) return [];
+        const dot = (b.x - p.x) * (r.x - q.x) + (b.y - p.y) * (r.y - q.y);
+        return dot < 0 ? [{ i, d: dot / dist(q, r), orig: dist(q, r), p, b }] : [];
+      });
+      expect(reverse).toEqual([]);
+      assertPatternOutline(cut, orig);
+    }
+  }
 });

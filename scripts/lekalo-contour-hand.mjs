@@ -73,6 +73,49 @@ export async function hand({ editor, center, useWebKit, width }) {
       await page.mouse.up();
     }
   };
+  if (process.argv.includes('--reopen-path')) {
+    await tap(await center(edge));
+    await main(/^pen$/i);
+    await span.waitFor();
+    const knot = await pos(0.43);
+    await drag({ ...knot, x: knot.x + 6 }, { x: knot.x + 6, y: knot.y - 21 });
+    await ready('pen-grips');
+    await main(/^keep$/i);
+    await screen.waitFor();
+    const changed = await outline();
+    assert.notEqual(changed, shape);
+    await page.waitForLoadState('networkidle', { timeout: 120000 });
+    await page.reload({ waitUntil: 'networkidle', timeout: 120000 });
+    await enter(true);
+    await press(page.getByRole('button', { name: /^resume$/i }));
+    await screen.waitFor();
+    assert.equal(await outline(), changed);
+    await tap(await center(edge));
+    await main(/^pen$/i);
+    const grip = page.locator('[data-path-grip=outgoing]').first();
+    await grip.waitFor({ timeout: 8000 });
+    const p = await center(grip);
+    await drag({ ...p, id: 1 }, { x: p.x + 9, y: p.y + 2 });
+    const controls = await page
+      .locator('[data-path-grip]')
+      .evaluateAll((nodes) =>
+        Object.fromEntries(nodes.map((el) => [el.dataset.pathGrip, Number(el.getAttribute('cx'))])),
+      );
+    assert.ok(Math.abs(controls.outgoing - controls.anchor) > 1, 'The outgoing handle moved');
+    assert.ok(
+      Math.abs(controls.incoming - controls.anchor) < 0.1,
+      'The incoming handle stayed in place',
+    );
+    await ready('reopened-handles');
+    await main(/^keep$/i);
+    await screen.waitFor();
+    assert.notEqual(await outline(), changed);
+    await main(/^undo$/i);
+    assert.equal(await outline(), changed);
+    console.log('Reopened saved pen handles and undid independent handle change', width);
+    await page.close();
+    return;
+  }
   if (process.argv.includes('--hand-chain')) {
     // Exercise independent replacements in the same session. Undo must
     // restore both the path and its station IDs, including the first armhole.
@@ -103,7 +146,7 @@ export async function hand({ editor, center, useWebKit, width }) {
     await drag({ ...knot, x: knot.x + 6 }, { x: knot.x + 6, y: knot.y - 17 });
     await commit('pen-kept');
     await reenter();
-    await main(/^trace$/i);
+    await main(/^freehand$/i);
     const top = await pos(1);
     await drag(top, await pos(0.55));
     assert.ok(await button(/^keep$/i).isDisabled());
@@ -153,7 +196,7 @@ export async function hand({ editor, center, useWebKit, width }) {
   await ready('pen');
   assert.equal(await page.locator('[data-hand-tangent]').count(), 1);
   await main(/^cancel$/i);
-  await main(/^trace$/i);
+  await main(/^freehand$/i);
   const a = await pos(0),
     b = await pos(1);
   if (cdp) await send('touchStart', a);

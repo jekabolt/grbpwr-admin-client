@@ -1,3 +1,5 @@
+import type { DeskTool } from './desk-tools';
+import type { ShirtPoint as DeskPoint } from './fixture';
 import type { BoundaryReference } from './point-line-binding';
 import { InternalEditor } from './internal-editor';
 import { internalPatch } from './internal-desk';
@@ -298,7 +300,10 @@ function Pane({
 }
 
 type Binding = DeskBinding & {
-  openLines: (reference?: BoundaryReference) => void;
+  openLines: (reference?: BoundaryReference, focus?: string, tool?: DeskTool) => void;
+  nativeIds: Map<string, string>;
+  enterEdge?: DeskPoint;
+  covered: boolean;
   session: boolean;
   linked: boolean;
   join: (entry: Entry) => void;
@@ -345,6 +350,8 @@ export function ContourDesk({
   poms,
   editor,
 }: Props) {
+  const [startTool, setStartTool] = useState<DeskTool>();
+  const [enterEdge, setEnterEdge] = useState<DeskPoint>();
   const [internal, setInternal] = useState(initialInternal);
   const [shared, setShared] = useState(initialInternal);
   const [edgeStart, setEdgeStart] = useState<BoundaryReference>();
@@ -453,16 +460,16 @@ export function ContourDesk({
     );
   const ids = change
     ? members(change)
-    : [...new Set([first, ...state.past.map((p) => p.pieceId)])].filter((id) =>
+    : [...new Set([shared ? active : first, ...state.past.map((p) => p.pieceId)])].filter((id) =>
         labels.some((l) => l.id === id),
       );
   const solo = !shared && !selected && active === first;
-  const tabs = [...new Set([...ids, active, ...review.changedIds])].filter((id) =>
+  const tabs = [...new Set([first, ...ids, active, ...review.changedIds])].filter((id) =>
     labels.some((p) => p.id === id),
   );
   const session = !!history;
   const restoring = restoringPreview(panel);
-  useContourSurface(internal && !restoring ? null : canvas);
+  useContourSurface(canvas);
   if (!ids.includes(active)) ids.unshift(active);
   const name = (id: string) => labels.find((p) => p.id === id)?.label ?? id;
   const alignment = useAlignment(state.plan.candidate, source, change?.id, active, name, peer);
@@ -499,6 +506,7 @@ export function ContourDesk({
     focus: string | undefined = active === id && internal === lines ? markId : undefined,
   ) {
     backup.check();
+    setEnterEdge(undefined);
     if (next.plan !== state.plan) setRange(undefined);
     setState(next);
     setMarkId(focus);
@@ -657,13 +665,36 @@ export function ContourDesk({
     window.addEventListener('keydown', switchPiece, true);
     return () => window.removeEventListener('keydown', switchPiece, true);
   });
+  useEffect(() => {
+    if (panel !== 'changes') return;
+    const dismiss = (e: globalThis.PointerEvent) => {
+      if (
+        e.target instanceof Element &&
+        !e.target.closest('[data-desk-panel],[aria-label="Draft changes"]')
+      )
+        setPanel(undefined);
+    };
+    document.addEventListener('pointerdown', dismiss, true);
+    return () => document.removeEventListener('pointerdown', dismiss, true);
+  }, [panel]);
   const binding: Binding = {
-    openLines: (reference) =>
+    nativeIds,
+    enterEdge,
+    covered: !!panel,
+    openLines: (reference, focus, tool) =>
       guard(() => {
         setEdgeStart(reference);
         const next = withInput();
         if (!next) return;
-        save(next, active, selected, pins, true, reference ? undefined : markId);
+        save(
+          next,
+          active,
+          selected,
+          pins,
+          true,
+          reference ? undefined : focus ?? (tool ? undefined : markId),
+        );
+        setStartTool(tool);
         setShared(true);
         setInternal(true);
       }),
@@ -735,6 +766,7 @@ export function ContourDesk({
   if (internal && !restoring && drawing) {
     return (
       <InternalEditor
+        canvas={canvas}
         first={active}
         source={drawing.source}
         original={drawing.marks}
@@ -759,6 +791,7 @@ export function ContourDesk({
           past: state.past,
           future: state.future,
           markId,
+          startTool,
           unsaved,
           edgeStart,
           ids: nativeIds,
@@ -790,7 +823,8 @@ export function ContourDesk({
               'internal' in step ? (redo ? step.internal.id : step.internal.beforeId) : undefined,
             );
           },
-          switchTo: (id, focus, review) => {
+          switchTo: (id, focus, review, at) => {
+            setStartTool(undefined);
             save(
               state,
               id,
@@ -801,6 +835,7 @@ export function ContourDesk({
             );
             setInternal(false);
             setShared(true);
+            setEnterEdge(at);
             if (review) setPanel('changes');
           },
         }}
@@ -1271,6 +1306,7 @@ export function ContourDesk({
                     const next = withInput();
                     if (!next) return;
                     save(next, id, null, pins, true, key);
+                    setStartTool(undefined);
                     setEdgeStart(undefined);
                     setShared(true);
                     setInternal(true);

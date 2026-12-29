@@ -1,0 +1,85 @@
+[data-desk-tools] {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+  left: calc(env(safe-area-inset-left) + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  background: var(--color-bgColor);
+}
+[data-desk-tools][data-right] {
+  left: auto;
+  right: calc(env(safe-area-inset-right) + 8px);
+}
+[data-desk-tools] button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 8px;
+  text-transform: lowercase;
+}
+[data-desk-tools] button + button {
+  margin-top: -1px;
+}
+[data-desk-tools] button:last-child {
+  justify-content: center;
+}
+@media (any-pointer: coarse) {
+  [data-desk-tools] button {
+    min-height: 44px;
+  }
+}
+@media (max-width: 740px), (max-height: 590px) {
+  [data-desk-tools] {
+    flex-direction: row;
+    transform: none;
+    inset: auto 0 calc(var(--contour-footer) + env(safe-area-inset-bottom)) 0;
+  }
+  [data-desk-tools][data-right] {
+    left: 0;
+    right: 0;
+  }
+  [data-desk-tools='lines'] {
+    position: static;
+    flex-shrink: 0;
+  }
+  [data-desk-tools] button {
+    flex: 1;
+    min-height: 44px;
+    min-width: 0;
+    flex-direction: column;
+    gap: 1px;
+    padding: 0 2px;
+    justify-content: center;
+  }
+  [data-desk-tools] button + button {
+    margin: 0 0 0 -1px;
+  }
+  [data-desk-tools] button:last-child {
+    display: none;
+  }
+}
+@media (max-height: 460px) {
+  [data-desk-tools] button svg {
+    display: none;
+  }
+}
+
+@media (max-width: 740px), (max-height: 590px) {
+  /* Keep the same viewport throughout a drag, even when the tool strip hides.
+     Resizing the sheet resets the contacts used by two-finger zoom. */
+  [data-contour-focus]:has([data-contour-tools][data-tool-space]) {
+    --reserve-end: 44px;
+  }
+}
+
+@media (any-pointer: coarse), (max-width: 740px) {
+  [data-contour-focus] [data-desk-tools] button,
+  [data-contour-focus] [data-internal-editor] :is(button, input, select) {
+    min-height: 44px !important;
+  }
+}

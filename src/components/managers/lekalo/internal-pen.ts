@@ -1,8 +1,9 @@
 import type { ShirtPoint as Point } from './fixture';
-import { add, sub, vector, type Piece } from './internal-geometry';
+import { controls } from './desk-path';
+import { vector, type Piece } from './internal-geometry';
 import type { PatternMark } from './pattern-marks';
 
-export type PenGrip = { incoming?: Point; outgoing?: Point };
+export type PenGrip = import('./desk-path').Grip;
 
 export function penVectors(
   piece: Piece,
@@ -25,10 +26,8 @@ export function penStroke(points: Point[], grips: PenGrip[], close = false) {
       b = points[j]!;
     const out = grips[i - 1]?.outgoing,
       inc = grips[j]?.incoming;
-    d +=
-      out || inc
-        ? ' C' + xy(out ? add(a, out) : a) + ' ' + xy(inc ? sub(b, inc) : b) + ' ' + xy(b)
-        : ' L' + xy(b);
+    const [c, dest] = controls({ ...a, outgoing: out }, { ...b, incoming: inc });
+    d += out || inc ? ' C' + xy(c) + ' ' + xy(dest) + ' ' + xy(b) : ' L' + xy(b);
   }
   return d;
 }

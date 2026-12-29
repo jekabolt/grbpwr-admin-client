@@ -10856,7 +10856,7 @@ function ShirtWorkbench({
         const ring = (op.sewing ? stitchPiece(candidate, piece) : piece)?.contours[0].vertices;
         if (!ring) throw new Error('Stitch line unavailable.');
         const { targets, extra } = shapeStations(ring, op);
-        if (!extra.length) {
+        if (!extra.length && !op.nodes) {
           const offsets = ring.flatMap(({ vertexId, pointMm }) => {
             const p = targets.get(vertexId);
             return p ? [{ vertexId, dx: p.x - pointMm.x, dy: p.y - pointMm.y }] : [];

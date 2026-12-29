@@ -1,3 +1,4 @@
+import { sampleNodes } from './desk-path';
 import { shapeStations, type ShapeEdit } from './hand-geometry';
 import type { ShirtFixture, ShirtPoint } from './fixture';
 import { footOnSegment } from 'lib/pattern-import/semantics/geom';
@@ -149,6 +150,7 @@ export function insertContourStations(
   let draft = authored;
   const ids = material.map((v) => v.vertexId);
   const points = material.map((v) => v.pointMm);
+  const posed = ring.map((v) => v.pointMm);
   const added = [...(state.outlineInsertions ?? [])];
   const targets = new Map<string, ShirtPoint>();
   function insert(startId: string, ratio: number, target: ShirtPoint) {
@@ -171,6 +173,7 @@ export function insertContourStations(
       added.push({ pieceId, startId, endId: ids[j]!, ratio, id });
     }
     const p = mix(points[i]!, points[j]!, ratio);
+    posed.splice(i + 1, 0, mix(posed[i]!, posed[j]!, ratio));
     ids.splice(i + 1, 0, id);
     points.splice(i + 1, 0, p);
     targets.set(id, target);
@@ -221,14 +224,35 @@ export function insertContourStations(
       points,
       new Set(material.map((v) => v.vertexId)),
     );
+  if (op.kind === 'reshape' && (op.nodes || state.editablePaths?.length)) {
+    const editablePaths = (state.editablePaths ?? []).filter(
+      (p) =>
+        p.pieceId !== pieceId || p.sewing !== sewing || p.start !== op.start || p.end !== op.end,
+    );
+    if (op.nodes) {
+      const samples = sampleNodes(op.nodes);
+      if (
+        samples.length !== op.points.length ||
+        samples.some((p, i) => dist(p, op.points[i]!) > 1e-6)
+      )
+        throw Error('The path controls changed. Redraw this section.');
+      editablePaths.push({ pieceId, sewing, start: op.start, end: op.end, nodes: op.nodes });
+    }
+    nextState = { ...nextState, editablePaths };
+  }
   const updated = applyWorkspacePattern(source, nextState);
   const piece = updated.pieces.find((p) => p.pieceId === pieceId)!;
   if (sewing) {
     const fixture = applyShirtPieceEdits(updated, { [pieceId]: edit });
     const shown = stitchPiece(fixture, fixture.pieces.find((p) => p.pieceId === pieceId)!)!;
-    const adjusted = shown.contours[0].vertices.flatMap(({ vertexId, pointMm: p }) => {
-      const to = targets.get(vertexId);
-      return to && dist(p, to) > 1e-7 ? [{ vertexId, dx: to.x - p.x, dy: to.y - p.y }] : [];
+    // A newly subdivided stitch station has no history. Seat it on the
+    // displayed seam before computing the normals for the next allowance.
+    const seats = new Map(ids.map((id, i) => [id, posed[i]!]));
+    const inherited = shown.contours[0].vertices.flatMap(({ vertexId, pointMm: p }) => {
+      const to = seats.get(vertexId);
+      return to && targets.has(vertexId) && dist(p, to) > 1e-7
+        ? [{ vertexId, dx: to.x - p.x, dy: to.y - p.y }]
+        : [];
     });
     // A previous deformation may have moved the two cut endpoints. A
     // freshly inserted material sample must interpolate their current pose.
@@ -252,11 +276,22 @@ export function insertContourStations(
         ? []
         : [{ vertexId, dx: target.x - pointMm.x, dy: target.y - pointMm.y }];
     });
-    const withCut = correction.length
-      ? appendContourMove(edit, materialMotion(fixture, pieceId, contourMove(correction)))
-      : edit;
+    const withCut =
+      correction.length || inherited.length
+        ? appendContourMove(edit, {
+            ...contourMove(
+              correction.length ? correction : [{ vertexId: current[0]!.vertexId, dx: 0, dy: 0 }],
+            ),
+            stitch: { offsets: inherited },
+          })
+        : edit;
     const aligned =
       withCut === edit ? fixture : applyShirtPieceEdits(updated, { [pieceId]: withCut });
+    const alignedSew = stitchPiece(aligned, aligned.pieces.find((p) => p.pieceId === pieceId)!)!;
+    const adjusted = alignedSew.contours[0].vertices.flatMap(({ vertexId, pointMm: p }) => {
+      const to = targets.get(vertexId);
+      return to && dist(p, to) > 1e-7 ? [{ vertexId, dx: to.x - p.x, dy: to.y - p.y }] : [];
+    });
     return {
       nextState,
       targets,

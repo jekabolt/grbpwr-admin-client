@@ -175,10 +175,22 @@ function preserveOrder(cut: readonly Point[], out: Point[]) {
     for (let i = 0; i < cut.length; i++) {
       const j = (i + 1) % cut.length;
       const length = dist(cut[i]!, cut[j]!);
-      if (length < 1e-8 || length > 3) continue;
+      if (length < 1e-8 || length > 6) continue;
       const tangent = unit(cut[i]!, cut[j]!);
       const projection = dot(minus(out[j]!, out[i]!), tangent);
-      if (projection >= 0.6 * length || projection < -2) continue;
+      if (projection >= 0.6 * length || projection < -5) continue;
+      // The adaptive Pen sampler can leave wider gaps on a straight side.
+      // Correct a short reversal only between two forward-facing flanks.
+      if (length > 3 || projection < -2) {
+        const prev = (i + cut.length - 1) % cut.length,
+          next = (j + 1) % cut.length;
+        if (
+          projection > 0 ||
+          dot(tangent, minus(out[i]!, out[prev]!)) <= 0.85 * dist(out[i]!, out[prev]!) ||
+          dot(tangent, minus(out[next]!, out[j]!)) <= 0.85 * dist(out[next]!, out[j]!)
+        )
+          continue;
+      }
       const delta = (0.7 * length - projection) / 2;
       for (const [k, d] of [
         [i, -delta],

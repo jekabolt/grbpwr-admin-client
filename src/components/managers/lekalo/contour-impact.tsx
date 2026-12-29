@@ -70,8 +70,8 @@ export function DraftImpact({
     ['Measures', measures.length],
     ['Edits', ids.length],
   ] as const;
-  const current =
-    tabs.find(([key, count]) => key === tab && count)?.[0] ?? tabs.find(([, count]) => count)?.[0];
+  const visibleTabs = tabs.filter(([, count]) => count > 0);
+  const current = visibleTabs.find(([key]) => key === tab)?.[0] ?? visibleTabs[0]?.[0];
   const measure = measures.find((m) => m.id === selected) ?? measures[0];
   useLayoutEffect(() => {
     highlight(current === 'Measures' ? measure : undefined);
@@ -104,20 +104,19 @@ export function DraftImpact({
     );
   return (
     <>
-      <div
-        ref={tabsRef}
-        data-impact-tabs=''
-        className='grid grid-flow-col auto-cols-fr border-y border-borderColor'
-      >
-        {tabs.map(
-          ([key, count]) =>
-            count > 0 && (
-              <Command key={key} pressed={key === current} onClick={() => setTab(key)}>
-                {key === 'Edits' ? 'By piece' : key + ' ' + count}
-              </Command>
-            ),
-        )}
-      </div>
+      {visibleTabs.length > 1 && (
+        <div
+          ref={tabsRef}
+          data-impact-tabs=''
+          className='grid grid-flow-col auto-cols-fr border-y border-borderColor'
+        >
+          {visibleTabs.map(([key, count]) => (
+            <Command key={key} pressed={key === current} onClick={() => setTab(key)}>
+              {key === 'Edits' ? 'By piece' : key + ' ' + count}
+            </Command>
+          ))}
+        </div>
+      )}
       {current === 'Seams' && (
         <>
           <div className='py-stack text-labelColor'>Select a seam to compare both sides</div>
@@ -196,7 +195,6 @@ export function DraftImpact({
               details.set(r.group, 'Topstitch · ' + count + (count === 1 ? ' row' : ' rows'));
             } else if (r?.kind === 'pleat') details.set(r.group, 'Pleat · ' + mm(r.depth));
             else if (m.stationPair) details.set(m.stationPair.group, 'Matched marks changed');
-            else if (!m.internalSource) details.set('drawing', 'Internal drawing changed');
           }
           const notes = effects.filter((e) => e.pieceId === id && !e.measurement);
           const actions = steps
@@ -266,7 +264,9 @@ export function DraftImpact({
                         </div>
                       ),
                     )
-                  : 'Contour changed'}
+                  : drawings.length
+                    ? null
+                    : 'Contour changed'}
               </div>
             </div>
           );
