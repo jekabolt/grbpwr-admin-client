@@ -1,10 +1,27 @@
-import { memo } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { boardPaints, colors, type BoardObject } from '../model/objects';
 import { textSize, stickyStrip } from '../model/text';
 import { turn } from './board-object';
 import { shapeLineStyle } from './shape';
 import { monsterStamp } from '../model/stamps';
 import { MonsterStampArt } from './monster-stamp';
+
+// Downgrade immediately when zooming out, but keep the same SVG subtree
+// through a pinch that moves back and forth across a detail threshold.
+export function useOverviewDetail(count: number, zoom: number) {
+  const target = count < 128 || zoom >= 0.55 ? 1 : 2 ** (Math.ceil(4 * Math.log2(zoom)) / 4);
+  const [settled, setSettled] = useState(target);
+  useEffect(() => {
+    if (target === settled) return;
+    if (target < settled || count < 128) {
+      setSettled(target);
+      return;
+    }
+    const timer = window.setTimeout(() => setSettled(target), 160);
+    return () => window.clearTimeout(timer);
+  }, [target, settled, zoom, count]);
+  return count < 128 ? 1 : Math.min(target, settled);
+}
 
 export function overview(item: BoardObject, zoom: number) {
   if (zoom >= 0.55) return false;
@@ -68,7 +85,7 @@ export const OverviewObject = memo(function OverviewObject({
           <path
             pointerEvents='none'
             stroke={item.textColor ?? boardPaints.Black}
-            opacity={0.45}
+            strokeOpacity={0.45}
             strokeWidth={line * 0.22}
             d={Array.from(
               { length: rows },
