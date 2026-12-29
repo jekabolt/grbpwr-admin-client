@@ -23,7 +23,6 @@ import {
 } from 'ui';
 import { UnifiedTranslationFields } from 'components/shared/translation/unified-translation-fields';
 import { useCreateArchive, useUpdateArchive } from '../../archives/components/useArchiveQuery';
-import { HeroSectionModal } from '../../hero/components/hero-section-modal';
 import { useProductSelection } from '../../hero/components/useProductSelection';
 import { ArchivePreviewPanel } from './archive-preview-panel';
 import { ArchiveThumbnail } from './archive-thumbnail';
@@ -51,6 +50,7 @@ export function ArchiveForm({
   const [formError, setFormError] = useState<string | null>(null);
   const navigate = useNavigate();
   const { canWrite } = usePermissions();
+  const canEdit = canWrite(SECTION.archive);
 
   // Resolved read model → form (+ the resolved-product cache, keyed by block uid).
   const initial = useMemo(
@@ -282,7 +282,7 @@ export function ArchiveForm({
               </span>
             )}
           </div>
-          {canWrite(SECTION.archive) && (
+          {canEdit && (
             <Toolbar layout='actions'>
               <Button
                 type='button'
@@ -331,6 +331,7 @@ export function ArchiveForm({
         <div className='flex flex-col gap-gutter lg:flex-row lg:items-start'>
           <div className='max-h-[50vh] shrink-0 overflow-y-auto lg:max-h-none lg:overflow-visible lg:sticky lg:top-20 lg:w-60'>
             <BlockRail
+              readOnly={!canEdit}
               entityRefs={entityRefs}
               arrayHelpers={{ move }}
               deletedIndicesRef={deletedIndicesRef}
@@ -354,7 +355,7 @@ export function ArchiveForm({
       </form>
 
       <BlockEditorModal
-        editingUid={editingUid}
+        editingUid={canEdit ? editingUid : null}
         onOpenChange={(o) => {
           if (o) return;
           if (editingUid && editingUid === pendingNewUid) {
@@ -375,9 +376,11 @@ export function ArchiveForm({
         productApi={productApi}
       />
 
-      <HeroSectionModal open={addMenuOpen} onOpenChange={setAddMenuOpen} title='add a block'>
-        <SelectItemType onAdd={handleAddItem} />
-      </HeroSectionModal>
+      <SelectItemType
+        open={canEdit && addMenuOpen}
+        onOpenChange={setAddMenuOpen}
+        onAdd={handleAddItem}
+      />
 
       <ConfirmationModal
         open={confirmOpen}

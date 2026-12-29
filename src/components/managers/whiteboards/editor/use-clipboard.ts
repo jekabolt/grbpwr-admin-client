@@ -1,10 +1,12 @@
+import { imageKey, preparePictures, resolvePictures } from '../api/media';
 import { fitText } from './text-fit';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useLayoutEffect } from 'react';
 import { z } from 'zod';
 import {
   createObject,
   normaliseLink,
   duplicateItems,
+  removeSelection,
   withChildren,
   assignSections,
   bounds,
@@ -50,11 +52,20 @@ const object = z.object({
   height: z.number().positive(),
   text: z.string(),
   autoWidth: z.boolean().optional(),
+  fontSize: z.number().positive().optional(),
+  authorHidden: z.boolean().optional(),
+  rotation: z.number().finite().optional(),
+  contentsHidden: z.boolean().optional(),
+  stickyGrowth: z.object({ base: z.number().positive(), height: z.number().positive() }).optional(),
   monsterStamp: z.string().max(64).optional(),
   stampLook: z.object({ color: hex, cut: z.string().max(32).optional() }).optional(),
+  clipboardImage: z
+    .string()
+    .regex(/^data:image\/(png|jpeg|webp|gif);base64,.+/)
+    .optional(),
   imageSrc: z
     .string()
-    .regex(/^data:image\/(png|jpeg|webp|gif);base64,/)
+    .refine((src) => imageKey.test(src) || /^data:image\/(png|jpeg|webp|gif);base64,/.test(src))
     .optional(),
   dxfSource: z
     .object({
@@ -121,6 +132,7 @@ const object = z.object({
         .optional(),
     })
     .optional(),
+  verticalAlignment: z.enum(['top', 'middle', 'bottom']).optional(),
   alignment: z.enum(['left', 'center', 'right']).optional(),
   marks: z
     .array(
@@ -156,7 +168,59 @@ export function useBoardClipboard(
   select: (ids: string[]) => void,
   insertImage: (image: BoardObject) => void,
   center: () => Point,
+  current: { current: BoardObject[] },
 ) {
+  const originals = useRef(new Map<string, string>());
+  const sources = useMemo(() => {
+    if (!selected.length) return '';
+    const ids = withChildren(items, new Set(selected));
+    return [
+      ...new Set(
+        items.flatMap((o) =>
+          ids.has(o.id) && o.imageSrc && imageKey.test(o.imageSrc) ? [o.imageSrc] : [],
+        ),
+      ),
+    ].join(',');
+  }, [items, selected]);
+  useEffect(() => {
+    if (!sources) return;
+    let controller: AbortController | undefined;
+    const release = () => {
+      controller?.abort();
+      controller = undefined;
+      originals.current.clear();
+    };
+    const prepare = () => {
+      if (document.hidden) return release();
+      if (controller) return;
+      controller = new AbortController();
+      void preparePictures(sources.split(','), originals.current, controller.signal).catch(() => {
+        /* Local copies still work. */
+      });
+    };
+    document.addEventListener('visibilitychange', prepare);
+    window.addEventListener('pagehide', release);
+    window.addEventListener('pageshow', prepare);
+    prepare();
+    return () => {
+      document.removeEventListener('visibilitychange', prepare);
+      window.removeEventListener('pagehide', release);
+      window.removeEventListener('pageshow', prepare);
+      release();
+    };
+  }, [sources]);
+  const append = useRef<((copies: BoardObject[]) => void) | null>(null);
+  useLayoutEffect(() => {
+    append.current = writable
+      ? (copies) => {
+          const ids = new Set(copies.map((o) => o.id));
+          if (commit(assignSections([...current.current, ...copies], ids))) select([...ids]);
+        }
+      : null;
+    return () => {
+      append.current = null;
+    };
+  }, [writable, current, commit, select]);
   useEffect(() => {
     function ignore(e: ClipboardEvent) {
       return (
@@ -167,17 +231,23 @@ export function useBoardClipboard(
     function copy(e: ClipboardEvent) {
       if (ignore(e) || !e.clipboardData || !selected.length || (e.type === 'cut' && !writable))
         return;
-      const roots = new Set(
-        selected.filter((id) => e.type !== 'cut' || !items.find((o) => o.id === id)?.locked),
-      );
-      const ids = withChildren(items, roots),
+      const roots = new Set(selected);
+      const cut = e.type === 'cut' ? removeSelection(items, roots) : undefined;
+      const ids = cut?.gone ?? withChildren(items, roots),
         rows = items.filter((o) => ids.has(o.id));
       if (!rows.length) return;
       e.preventDefault();
-      e.clipboardData.setData(mime, JSON.stringify(rows));
+      const sent = new Set<string>();
+      const payload = rows.map((o) => {
+        const src = o.imageSrc;
+        if (!src || sent.has(src) || !originals.current.has(src)) return o;
+        sent.add(src);
+        return { ...o, clipboardImage: originals.current.get(src) };
+      });
+      e.clipboardData.setData(mime, JSON.stringify(payload));
       copied = rows;
       e.clipboardData.setData('text/plain', rows.map((o) => o.text).join('\n'));
-      if (e.type === 'cut' && commit(items.filter((o) => !ids.has(o.id)))) select([]);
+      if (cut && commit(cut.remaining)) select([]);
     }
     function paste(e: ClipboardEvent) {
       if (ignore(e) || !e.clipboardData || !writable) return;
@@ -199,7 +269,21 @@ export function useBoardClipboard(
           return;
         }
         if (!data.success) return;
-        copies = placed(data.data, author);
+        const embedded = new Map<string, string>();
+        const rows = data.data.map(({ clipboardImage, ...item }) => {
+          if (clipboardImage && item.imageSrc) embedded.set(item.imageSrc, clipboardImage);
+          return item;
+        });
+        copies = placed(rows, author);
+        if (copies.some((o) => o.imageSrc && imageKey.test(o.imageSrc))) {
+          e.preventDefault();
+          void resolvePictures(copies, embedded)
+            .then((result) => append.current?.(result))
+            .catch((error) =>
+              notifyFailure('WHITEBOARD', 'This picture could not be pasted.', error),
+            );
+          return;
+        }
       } else {
         const text = e.clipboardData.getData('text/plain');
         if (!text) return;
@@ -234,15 +318,17 @@ export function useBoardClipboard(
     (at: Point, replace?: BoardObject[]) => {
       if (!writable || !copied.length) return;
       const targets = replace?.filter((o) => !o.locked) ?? [];
-      const gone = withChildren(items, new Set(targets.map((o) => o.id)));
+      if (replace && !targets.length) return;
+      const remaining = replace
+        ? removeSelection(items, new Set(targets.map((o) => o.id))).remaining
+        : items;
       const copies = targets.length
         ? targets.flatMap((o) =>
             placed(copied, author, { x: o.x + o.width / 2, y: o.y + o.height / 2 }),
           )
         : placed(copied, author, at);
       const ids = new Set(copies.map((o) => o.id));
-      if (commit(assignSections([...items.filter((o) => !gone.has(o.id)), ...copies], ids)))
-        select([...ids]);
+      if (commit(assignSections([...remaining, ...copies], ids))) select([...ids]);
     },
     [items, author, writable, commit, select],
   );

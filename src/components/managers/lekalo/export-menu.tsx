@@ -53,7 +53,7 @@ const EXPORT_TABS = [
   { value: 'tech-pack', label: 'Tech Pack' },
   { value: 'images', label: 'Images' },
   { value: 'pattern', label: 'Pattern' },
-  { value: 'artwork', label: 'Artwork' },
+  { value: 'artwork', label: 'Art' },
   { value: 'project', label: 'Project' },
 ] as const;
 type ExportTab = (typeof EXPORT_TABS)[number]['value'];
@@ -281,7 +281,7 @@ export function ShirtExportMenu({
         className: buttonVariants({
           variant: inFileMenu ? 'underline' : 'simpleReverse',
           size: 'xs',
-          className: inFileMenu ? 'min-h-11 text-left' : 'inline-flex items-center gap-1 hover:bg-pageBg aria-expanded:bg-pageBg',
+          className: inFileMenu ? 'min-h-8 text-left' : 'inline-flex items-center gap-1 hover:bg-pageBg aria-expanded:bg-pageBg',
         }),
       }}
       openElement={
@@ -299,13 +299,13 @@ export function ShirtExportMenu({
           setError('');
           setTab(value);
         }}
-        className='max-w-full flex-wrap'
+        className='max-w-full flex-wrap [&>[role=radio]]:px-1'
         disabled={busy !== undefined}
       />
       {tab === 'tech-pack' && project && (
-        <div className='grid grid-cols-2 gap-1 border-b border-hairline py-2'>
+        <div className='grid grid-cols-2 gap-x-1 border-b border-hairline py-1'>
           {techPackSections.map((section) => (
-            <label key={section} className='flex items-center gap-1 text-micro [@media(pointer:coarse)]:min-h-11'>
+            <label key={section} className='ui-menu-row flex min-h-8 items-center gap-1 text-micro'>
               <CheckboxCommon
                 name={section}
                 checked={sections.includes(section)}
@@ -315,7 +315,7 @@ export function ShirtExportMenu({
                   )
                 }
               />
-              {section}
+              {section === 'Construction Callouts' ? 'Callouts' : section === 'Sample Measurements' ? 'Sample measures' : section}
             </label>
           ))}
         </div>
@@ -324,7 +324,7 @@ export function ShirtExportMenu({
         <div className='space-y-2 border-b border-hairline py-2'>
           <ViewSwitch
             label='Image view'
-            className='max-w-full flex-wrap'
+            className='max-w-full flex-wrap [&>[role=radio]]:px-1'
             value={imageView}
             options={[
               { value: 'all', label: 'All' },
@@ -365,7 +365,7 @@ export function ShirtExportMenu({
               checked={imageSettings.includeBody}
               onChange={(includeBody) => setImageSettings({ ...imageSettings, includeBody })}
             />
-            Include body
+            Mannequin
           </label>
           <label className='flex items-center gap-1 text-micro'>
             <CheckboxCommon
@@ -375,7 +375,7 @@ export function ShirtExportMenu({
                 setImageSettings({ ...imageSettings, includeBackground })
               }
             />
-            Include background
+            Background
           </label>
         </div>
       )}
@@ -387,7 +387,7 @@ export function ShirtExportMenu({
               checked={patternArtwork}
               onChange={setPatternArtwork}
             />
-            Include surface designs in images
+            Surface designs
           </label>
           <label className='flex items-center gap-1 text-micro'>
             <CheckboxCommon
@@ -395,7 +395,7 @@ export function ShirtExportMenu({
               checked={patternMeasurements}
               onChange={setPatternMeasurements}
             />
-            Include measurements in images
+            Measurements
           </label>
         </div>
       )}
@@ -436,7 +436,7 @@ export function ShirtExportMenu({
             ))}
           </ul>}
           {review.length > 0 && <details open={review.length <= 4}>
-            <summary className='cursor-pointer py-1'>Review before sending</summary>
+            <summary className='cursor-pointer py-1'>Review issues</summary>
             <ul aria-label='Review items' className='grid max-h-40 gap-1 overflow-y-auto'>
               {review.map(({ id, label, target }) => (
                 <li key={id}>
@@ -452,7 +452,7 @@ export function ShirtExportMenu({
             <summary className='cursor-pointer py-1 text-labelColor'>{passed.length} {passed.length === 1 ? 'check' : 'checks'} passed</summary>
             <ul className='grid gap-1 px-2 pb-1'>{passed.map(({ id, label }) => <li key={id}>{label}</li>)}</ul>
           </details>}
-          <Button type='button' size='xs' variant='main' className='min-h-8 w-full normal-case!'
+          <Button type='button' size='xs' variant='main' className='min-h-8 w-full'
             disabled={busy !== undefined || checking || required.length > 0 || !selected.download}
             onClick={() => { if (selected.download && !checking && !required.length) void save(selected.format, selected.download); }}>
             {busy ? 'Preparing download…' : `Download ${selected.format}`}

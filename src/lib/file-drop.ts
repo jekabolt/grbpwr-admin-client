@@ -33,6 +33,8 @@ export type ScreenFileDrop = {
    * measurements table). Absent — takes everything.
    */
   accepts?: (file: File) => boolean;
+  /** `false` when the file is read here and not uploaded: the upload size limit does not apply. */
+  uploads?: boolean;
   /** Extra lines under the label (the file library names the topics a batch inherits). */
   lines?: string[];
   /**

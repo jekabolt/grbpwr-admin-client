@@ -78,7 +78,8 @@ export function ShirtTextArtwork({
       open={open}
       onOpenChange={setOpen}
       noTail
-      triggerProps={{ className: 'min-h-7 border border-borderColor bg-bgColor px-2' }}
+      className='w-72 max-w-[calc(100vw-1rem)]'
+      triggerProps={{ className: 'min-h-8 border border-borderColor bg-bgColor px-2 uppercase' }}
       openElement={
         <Text component='span' size='micro'>
           Text
@@ -86,7 +87,7 @@ export function ShirtTextArtwork({
       }
     >
       <form
-        className='w-64 space-y-3'
+        className='min-w-0 space-y-2 [overflow-wrap:anywhere]'
         onSubmit={(event) => {
           event.preventDefault();
           void add();
@@ -128,7 +129,7 @@ export function ShirtTextArtwork({
         {text && (
           <Text
             component='p'
-            className='overflow-hidden text-ellipsis'
+            className='whitespace-pre-wrap [overflow-wrap:anywhere]'
             style={{ fontFamily: font, color }}
           >
             {text}
@@ -145,7 +146,7 @@ export function ShirtTextArtwork({
           </Text>
         )}
         <Button type='submit' size='xs' variant='main' disabled={!ready}>
-          Add text artwork
+          Add text
         </Button>
       </form>
     </GenericPopover>

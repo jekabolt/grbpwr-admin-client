@@ -11,7 +11,7 @@ import { useEffect, useMemo } from 'react';
 import { useWatch } from 'react-hook-form';
 
 import { pomKey, pomRequest, useDollCard } from './assembly-doll/use-doll-card';
-import { requestPoms, useDollStore } from './assembly-doll/doll-store';
+import { requestPoms, resetPatternMeasurements, useDollStore } from './assembly-doll/doll-store';
 import { hydrateFolds } from './assembly-folds/folds-store';
 import { hydrateSeams } from './assembly-seams/seams-store';
 import { skeletonCategoryOf } from './assembly-skeleton-source';
@@ -96,6 +96,7 @@ export function usePatternChart({
     categoryNames,
   ]);
 
+  useEffect(() => resetPatternMeasurements, [techCard?.id]);
   const card = useDollCard();
   const pkey = card ? pomKey(card) : null;
   useEffect(() => {

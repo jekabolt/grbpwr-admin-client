@@ -109,8 +109,7 @@ type Tool = 'pan' | 'seed' | 'bridge' | 'wall' | 'ignore' | 'shared' | 'lasso' |
 const HINT: Record<Tool, string> = {
   pan: 'click a piece to select · wheel zoom · drag pan',
   seed: 'click inside a piece the sheet did not number',
-  bridge:
-    'click a free end of the open outline, then each next point — two clicks bridge a gap, more draw the missing stretch · Esc to stop',
+  bridge: 'pick points between the two free ends',
   wall: 'click a line the fill should treat as an outline (a facing line, a seam)',
   ignore: 'click a line that is not an outline (frame, watermark, label box)',
   shared:
@@ -126,14 +125,10 @@ const SHEET_PEN = 'sheet';
 
 const TOOLS = [
   ['pan', 'pan', 'pan and select'],
-  [
-    'bridge',
-    'draw a stretch',
-    'clicks from one free end to the other: a stretch the file does not draw',
-  ],
-  ['wall', 'follow this line', 'a drawn line the fill should treat as an outline'],
-  ['ignore', 'ignore this line', 'a line that is not of the piece: no outline, no mark'],
-  ['shared', 'line shared by sizes', 'a line printed once for several sizes of the selected piece'],
+  ['bridge', 'bridge', 'clicks from one free end to the other: a stretch the file does not draw'],
+  ['wall', 'follow', 'a drawn line the fill should treat as an outline'],
+  ['ignore', 'ignore', 'a line that is not of the piece: no outline, no mark'],
+  ['shared', 'share', 'a line printed once for several sizes of the selected piece'],
   // owner, 7 Dec: «fill from a spot» is the quiet link under the list of pieces; join and split
   // are the answers of the questions that need them (part of piece N / two pieces touch)
 ] as const satisfies readonly (readonly [Tool, string, string])[];
@@ -2362,7 +2357,7 @@ export function PiecesStep({
           {
             label: 'fill from another spot',
             how: 'click another spot inside the piece',
-            title: 'click inside the piece: the fill starts again from there',
+            title: 'pick a point inside: the fill starts again from there',
             pressed: tool === 'reseed' && sel === activeFam.seed,
             onClick: () => arm('reseed'),
           },
@@ -2413,19 +2408,19 @@ export function PiecesStep({
           : 'draw a loop'
       : tool === 'bridge'
         ? bridgeAt
-          ? `click the next point · on the other free end the stretch is closed · Esc to stop`
-          : 'click a free end of the open outline'
+          ? `pick points up to the other end`
+          : 'pick a free end'
         : tool === 'reseed'
-          ? `click another spot inside piece ${selMark}`
+          ? `pick a new point in piece ${selMark}`
           : tool === 'seed'
-            ? 'click inside the piece'
+            ? 'pick a point inside'
             : tool === 'wall'
-              ? 'click the line the outline should follow'
+              ? 'pick an outline'
               : tool === 'ignore'
-                ? 'click the line to ignore'
+                ? 'pick a line to ignore'
                 : tool === 'shared'
                   ? sel != null
-                    ? `click the line piece ${selMark} shares with its other sizes`
+                    ? `pick a shared line on ${selMark}`
                     : 'select a piece first'
                   : '';
   /** The card asks a question: what the parser is stuck on, in the operator's words. */
@@ -2869,7 +2864,7 @@ export function PiecesStep({
           region={g.outer}
           parts={parts}
           className='w-full border border-hairline bg-bgColor'
-          style={{ height: 200 }}
+          style={{ height: 'clamp(72px, 12dvh, 160px)' }}
         />
         <div className='grid grid-cols-2 gap-2'>
           {pics.map((x, i) => (
@@ -2900,7 +2895,7 @@ export function PiecesStep({
                 parts={parts}
                 mode={x.mode}
                 className='w-full'
-                style={{ height: 96 }}
+                style={{ height: 'clamp(52px, 8dvh, 96px)' }}
               />
               <Text size='micro' component='span'>
                 {doing === x.label && session.busy ? `${x.label}…` : x.label}
@@ -3055,9 +3050,7 @@ export function PiecesStep({
     if (n === 1) return null;
     return (
       <Text size='micro' variant='label' component='p' data-testid='left-place'>
-        {workPlace.tried
-          ? 'No single place: the outline the program tried is drawn red dashed on the sheet.'
-          : 'No single place on the sheet for this size.'}
+        {workPlace.tried ? 'Red dashes show the attempted outline.' : 'No single location found.'}
       </Text>
     );
   };
@@ -3784,39 +3777,38 @@ export function PiecesStep({
     <SplitStage
       stackOnNarrow
       canvas={
-        <Panel
-          title='pieces on the sheet'
-          aside={
-            // the operator's own tools: an answer still starts the tool it needs; 5a (b9) every
-            // tool in one row, nothing behind «more tools»
-            <span className='flex flex-wrap items-center gap-1' data-testid='pieces-tools'>
-              <Button
-                size='xs'
-                variant='underline'
-                aria-pressed={showExcluded}
-                onClick={() => {
-                  setShowExcluded(!showExcluded);
-                  pickTool('pan');
-                }}
+        <Panel bodyClassName='p-0 flex flex-col'>
+          <div
+            className='pieces-tools'
+            role='group'
+            aria-label='outline tools'
+            data-testid='pieces-tools'
+          >
+            <Button
+              size='xs'
+              variant='underline'
+              aria-label='show excluded outlines'
+              aria-pressed={showExcluded}
+              onClick={() => {
+                setShowExcluded(!showExcluded);
+                pickTool('pan');
+              }}
+            >
+              {showExcluded ? 'hide' : 'excluded'}
+            </Button>
+            {TOOLS.map(([t, word, title]) => (
+              <Chip
+                quiet
+                key={t}
+                selected={tool === t}
+                pressed={tool === t}
+                onClick={() => pickTool(t)}
+                title={t === 'pan' ? HINT.pan : title}
               >
-                {showExcluded ? 'Hide excluded outlines' : 'Show excluded outlines'}
-              </Button>
-              {TOOLS.map(([t, word, title]) => (
-                <Chip
-                  quiet
-                  key={t}
-                  selected={tool === t}
-                  pressed={tool === t}
-                  onClick={() => pickTool(t)}
-                  title={t === 'pan' ? HINT.pan : title}
-                >
-                  {word}
-                </Chip>
-              ))}
-            </span>
-          }
-          bodyClassName='p-0 flex flex-col'
-        >
+                {word}
+              </Chip>
+            ))}
+          </div>
           {(tool === 'wall' || tool === 'bridge') && (
             <ChipRow>
               <Chip
@@ -3863,7 +3855,7 @@ export function PiecesStep({
             {/* a drawing tool is only ever started by an answer: the sheet says what to do */}
             {tool !== 'pan' && (
               <div
-                className='absolute inset-x-2 top-2 z-10 flex items-center gap-3 px-3 py-2 text-micro text-bgColor'
+                className='absolute inset-x-0 top-0 z-10 flex items-center gap-2 px-2 text-micro text-bgColor'
                 style={{ background: SHEET_INK.blue }}
               >
                 {/* (iii) the confirm sits on the sheet, not in the side panel: an open question
@@ -3883,7 +3875,7 @@ export function PiecesStep({
                       onClick={() => void confirmShared()}
                       className='h-auto px-0'
                     >
-                      declare shared by all sizes
+                      share across sizes
                     </Button>
                     <Button
                       variant='underlineReverse'
@@ -3905,7 +3897,7 @@ export function PiecesStep({
                   onClick={() => pickTool('pan')}
                   className='h-auto shrink-0 px-0'
                 >
-                  cancel · esc
+                  cancel
                 </Button>
               </div>
             )}
@@ -4676,7 +4668,7 @@ export function PiecesStep({
           </div>
           {/* B3 (owner, 15 Dec): every size is switched here — outline, marks and gaps follow */}
           {runSizes.length > 1 && (
-            <div className='flex flex-wrap items-center gap-2 px-2 py-1' data-testid='flat-sizes'>
+            <div className='pieces-sizes' data-testid='flat-sizes'>
               <Text size='micro' component='span'>
                 size
               </Text>
@@ -4783,7 +4775,7 @@ export function PiecesStep({
                   Nothing is left on this step.
                 </Text>
                 <Text component='p' size='micro'>
-                  {plural(families.length, 'piece')} closed. Continue in the bar below.
+                  {plural(families.length, 'piece')} closed. Continue below.
                 </Text>
               </div>
             )}
@@ -4798,14 +4790,14 @@ export function PiecesStep({
                   disabled={!!session.busy}
                   onClick={() => void restoreOutline(asideAt)}
                 >
-                  Restore selected outline
+                  restore outline
                 </Button>
               </div>
             )}
             {penDone && (
               <span className='flex flex-col gap-1' data-testid='pen-done'>
                 <Text size='micro' component='p'>
-                  {`The lines you showed are size ${penDone.size} now${penDone.scope === 'piece' ? ' on this piece' : ''}. The file records: pen of size ${penDone.size} shown by the operator.`}
+                  {`The lines you showed are size ${penDone.size}${penDone.scope === 'piece' ? ' on this piece' : ''}.`}
                 </Text>
                 <Button
                   variant='underline'
@@ -4975,7 +4967,7 @@ export function PiecesStep({
                         : undefined
                     }
                     className='w-full border border-hairline bg-bgColor'
-                    style={{ height: 160 }}
+                    style={{ height: 'clamp(72px, 12dvh, 160px)' }}
                   />
                 )}
                 {/* a garment: its picture IS the answer (hover lights its pieces on the sheet) */}
@@ -5029,17 +5021,17 @@ export function PiecesStep({
                             cutOff={pic.cutOff}
                             hot={on}
                             className='w-full'
-                            style={{ height: 240 }}
+                            style={{ height: 'clamp(72px, 12dvh, 144px)' }}
                           />
                           <Text size='micro' component='span'>
                             {doing === x.label && session.busy ? 'opening… · ' : ''}
                             {x.label} · {plural(g?.fams.length ?? 0, 'piece')} · size{' '}
                             {labelOf(pic.rank)}
-                            {pic.cutLines.length ? ' · its cutting line in blue' : ''}
+                            {pic.cutLines.length ? ' · blue cut line' : ''}
                             {suggested && named
                               ? named.strong
                                 ? ' · the card names it'
-                                : ' · suggested by the card'
+                                : ' · suggested'
                               : ''}
                           </Text>
                         </Button>
@@ -5116,7 +5108,7 @@ export function PiecesStep({
                                   outline={faceOutline(it.a.box, previews) ?? undefined}
                                   hosts={hj}
                                   className='w-full'
-                                  style={{ height: 96 }}
+                                  style={{ height: 'clamp(52px, 8dvh, 96px)' }}
                                 />
                                 <Text size='micro' variant='label' component='span'>
                                   {letterOf(i)} · {groupWord(groupNow.group, it, flipped)}
@@ -5161,7 +5153,7 @@ export function PiecesStep({
                           hosts={quizJoins}
                           title={`${wordOf(quizNow.a)} · ${asideWords(quizNow.a)}`}
                           className='w-full border border-borderColor bg-bgColor p-2'
-                          style={{ height: 220 }}
+                          style={{ height: 'clamp(84px, 14dvh, 180px)' }}
                         />
                         <div className='flex flex-wrap items-center gap-2'>
                           {(
@@ -5439,20 +5431,21 @@ export function PiecesStep({
                 variant='simpleReverse'
                 size='xs'
                 className='pieces-panel-row pieces-question-link'
-                onClick={() => {
+                onClick={(event) => {
+                  event.currentTarget.closest('.pieces-panel-body')?.scrollTo(0, 0);
                   setLeftOpen(null);
                   setActiveKey(p.key);
                   if (p.kind === 'region') jump({ seed: p.seed, rank: p.rank });
                 }}
               >
                 {p.kind === 'aside'
-                  ? 'Review outline relationships'
+                  ? 'Review outlines'
                   : p.kind === 'model'
-                    ? 'Choose the garment'
+                    ? 'Choose garment'
                     : p.kind === 'sheet'
-                      ? 'Review the sheet'
+                      ? 'Review sheet'
                       : p.kind === 'touch' || p.group
-                        ? 'Do these pieces belong together?'
+                        ? 'Join pieces?'
                         : leftName(p.seed)}{' '}
                 <span>question</span>
               </Button>
@@ -5471,7 +5464,7 @@ export function PiecesStep({
                   setShapesAll(true);
                 }}
               >
-                {`${shapeCount} sizes can take their shape from a neighbour size — see them all`}
+                {`${shapeCount} sizes · see shape options`}
               </Button>
             )}
             {families.length > 0 && (
@@ -5484,9 +5477,7 @@ export function PiecesStep({
                 data-testid='pieces-missing'
                 onClick={() => pickTool(tool === 'seed' ? 'pan' : 'seed')}
               >
-                {tool === 'seed'
-                  ? 'Click inside the missing piece on the sheet (Esc to stop)'
-                  : 'Add a missing piece'}
+                {tool === 'seed' ? 'stop adding pieces' : 'add piece'}
               </Button>
             )}
             {selected?.sharedOutline && (
@@ -5533,7 +5524,7 @@ export function PiecesStep({
               items={[
                 {
                   key: 'decisions',
-                  label: 'decisions',
+                  label: 'answers',
                   value: decisions.length,
                   disabled: !decisions.length,
                 },

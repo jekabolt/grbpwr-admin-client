@@ -20,7 +20,7 @@ export function localCaret(field: HTMLTextAreaElement) {
     wordSpacing: css.wordSpacing,
     lineHeight: css.lineHeight,
     letterSpacing: css.letterSpacing,
-    whiteSpace: 'pre-wrap',
+    whiteSpace: field.wrap === 'off' ? 'pre' : 'pre-wrap',
     overflowWrap: 'break-word',
     textAlign: css.textAlign,
   });
@@ -28,7 +28,9 @@ export function localCaret(field: HTMLTextAreaElement) {
   const marker = document.createElement('span');
   marker.textContent = field.value.slice(field.selectionStart) || '\u200b';
   mirror.append(marker);
-  document.body.append(mirror);
+  // A body mutation on every keystroke invalidates the entire board in WebKit.
+  // Keep the measuring node beside the canvas, outside its zoom transform.
+  (field.closest('[data-whiteboard-editor]') ?? document.body).append(mirror);
   const left = marker.offsetLeft - field.scrollLeft;
   const height = parseFloat(css.lineHeight) || parseFloat(css.fontSize) * 1.4;
   const top = Math.round(marker.offsetTop / height) * height - field.scrollTop;
@@ -42,6 +44,7 @@ function caret(field: HTMLTextAreaElement) {
   return {
     left: rect.left + (pos.left * rect.width) / field.offsetWidth,
     top: rect.top + (pos.top * rect.height) / field.offsetHeight,
+    height: (pos.height * rect.height) / field.offsetHeight,
   };
 }
 
@@ -54,6 +57,7 @@ export function useStickyMentions(enabled: boolean) {
     query: string;
     left: number;
     top: number;
+    height: number;
   } | null>(null);
   const dismissed = useRef<typeof trigger>(null);
   const [index, setIndex] = useState(0);
@@ -88,6 +92,7 @@ export function useStickyMentions(enabled: boolean) {
           query: trigger.query,
           left: trigger.left,
           top: trigger.top,
+          height: trigger.height,
           pick,
           dismiss: () => {
             dismissed.current = trigger;

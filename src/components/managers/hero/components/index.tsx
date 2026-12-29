@@ -72,6 +72,7 @@ export function Hero() {
   const { data: heroData, isLoading, isError, refetch } = useHero();
   const saveHero = useSaveHero();
   const { canWrite } = usePermissions();
+  const canEdit = canWrite(SECTION.hero);
   const published = useDoneFlash();
   const reverted = useDoneFlash();
   // Blocks left incomplete on publish: stands under the header until the next attempt.
@@ -115,10 +116,12 @@ export function Hero() {
     mode: 'onTouched',
   });
 
-  useBlockNavigation(hasUserMadeChanges);
+  // Removing a block only marks its uid until save. The form value has not changed yet.
+  const unsaved = hasUserMadeChanges || deletedIndicesRef.current.size > 0;
+  useBlockNavigation(unsaved);
 
   useEffect(() => {
-    if (heroData) {
+    if (heroData && !deletedIndicesRef.current.size && !form.formState.isDirty) {
       isResettingRef.current = true;
       const mappedData = mapHeroFullToFormData(heroData.hero);
       productsByEntityUidRef.current = mappedData.productsByEntityUid || {};
@@ -404,7 +407,7 @@ export function Hero() {
             <Text variant='uppercase' size='large'>
               hero
             </Text>
-            {hasUserMadeChanges && (
+            {unsaved && (
               <span className='border border-warning px-1.5 py-0.5 leading-none'>
                 <Text size='small' variant='uppercase' className='text-warning'>
                   unsaved changes
@@ -412,7 +415,7 @@ export function Hero() {
               </span>
             )}
           </div>
-          {canWrite(SECTION.hero) && (
+          {canEdit && (
             <div className='flex flex-wrap items-center gap-1'>
               {/* H9: frontend-only "undo" — loads the state from right before the
                   last publish back into the editor for review. */}
@@ -481,6 +484,7 @@ export function Hero() {
           <SectionStack row>
             <div className='max-h-[50vh] shrink-0 overflow-y-auto lg:max-h-none lg:overflow-visible lg:sticky lg:top-20 lg:w-60'>
               <BlockRail
+                readOnly={!canEdit}
                 entityRefs={entityRefs}
                 arrayHelpers={{ move }}
                 deletedIndicesRef={deletedIndicesRef}
@@ -503,7 +507,7 @@ export function Hero() {
         )}
 
         <BlockEditorModal
-          editingUid={editingUid}
+          editingUid={canEdit ? editingUid : null}
           onOpenChange={(o) => {
             if (o) return;
             // Closing a freshly-added block without confirming discards it.
@@ -525,18 +529,17 @@ export function Hero() {
           featuredProducts={featuredProducts}
         />
 
-        <HeroSectionModal open={addMenuOpen} onOpenChange={setAddMenuOpen} title='add a block'>
-          <SelectHeroType
-            append={append}
-            form={form}
-            entityRefs={entityRefs}
-            onAdded={(uid) => {
-              setAddMenuOpen(false);
-              setEditingUid(uid);
-              setPendingNewUid(uid);
-            }}
-          />
-        </HeroSectionModal>
+        <SelectHeroType
+          open={canEdit && addMenuOpen}
+          onOpenChange={setAddMenuOpen}
+          append={append}
+          entityRefs={entityRefs}
+          onAdded={(uid) => {
+            setAddMenuOpen(false);
+            setEditingUid(uid);
+            setPendingNewUid(uid);
+          }}
+        />
 
         <HeroSectionModal open={navOpen} onOpenChange={setNavOpen} title='nav featured'>
           <NavFeatured hero={heroData?.hero} />

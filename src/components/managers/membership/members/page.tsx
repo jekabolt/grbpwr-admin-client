@@ -37,7 +37,7 @@ export function Members() {
   const hasNext = offset + PAGE_SIZE < total;
 
   return (
-    <div className='flex flex-col w-full gap-6 pb-16'>
+    <div className='flex flex-col w-full gap-gutter pb-16'>
       <Toolbar layout='page'>
         <div className='flex items-baseline gap-2'>
           <Text variant='uppercase' size='large'>

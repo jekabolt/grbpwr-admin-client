@@ -237,7 +237,7 @@ function ToastRow({
       )}
       <span className='sr-only'>{SEV_WORD[sev]}</span>
 
-      <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
+      <div className='flex min-w-0 flex-1 flex-col gap-0.5 self-center'>
         <div className='break-words leading-4'>
           {head ? (
             <>
@@ -267,15 +267,8 @@ function ToastRow({
         ) : null}
       </div>
 
-      <div
-        className={
-          twoLines
-            ? 'flex shrink-0 flex-col items-end justify-between gap-1 self-stretch'
-            : 'flex shrink-0 flex-row-reverse items-center gap-2'
-        }
-      >
+      <div className='flex max-w-1/2 shrink-0 flex-row-reverse items-center gap-1'>
         <Close
-          size='sm'
           data-toast-close=''
           aria-label='dismiss'
           onClick={(e) => {
@@ -293,7 +286,7 @@ function ToastRow({
               action.onClick();
               dismiss(id);
             }}
-            className='relative shrink-0 px-0.5 text-micro font-bold uppercase tracking-label transition-opacity'
+            className='relative min-h-8 min-w-0 wrap-anywhere px-0.5 text-micro font-bold uppercase tracking-label transition-opacity'
           >
             {action.label}
           </Button>

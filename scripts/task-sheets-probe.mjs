@@ -6,8 +6,9 @@
 //
 // 0 = прошло, 1 = не прошло, 2 = стенд не поднялся.
 import { build as esbuild } from 'esbuild';
+import { readProbeStyles } from './probe-styles.mjs';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -45,13 +46,7 @@ if (!pwPath) die('no playwright');
 const pw = await import(pwPath);
 const chromium = pw.chromium ?? pw.default?.chromium;
 
-const assets = resolve(REPO, 'dist/assets');
-if (!existsSync(assets)) die('no dist/assets: run yarn build');
-// The main stylesheet and a lazy chunk can both be named index-*.css.
-const CSS = readdirSync(assets)
-  .filter((name) => /^index-.*\.css$/.test(name))
-  .map((name) => readFileSync(resolve(assets, name), 'utf8'))
-  .join('\n');
+const CSS = readProbeStyles({ inlineFonts: true });
 if (!CSS) die('no css in dist/assets');
 if (!CSS.includes('sheet-locked')) die('stale dist: no .sheet-locked');
 
@@ -375,7 +370,7 @@ await mount({
   await pause();
   ck((await d.getByText('1 unsaved').count()) === 1, 'close with changes asks');
   for (const w of ['save', 'discard', 'keep editing'])
-    ck((await word(d, w).count()) >= 1, `closing: ${w}`);
+    ck((await word(d, w).count()) === 1, `closing: exactly one ${w}`);
   await shot('4-full-closing');
   await word(d, 'keep editing').click();
   await pause();
@@ -456,6 +451,20 @@ await mount({
   await word(e, 'save').click();
   await pause(300);
   ck((await e.getByText('changed', { exact: true }).count()) === 1, 'empty name and time: changed');
+  // A newer workbook may exceed the read limit. Its missing bytes must not replace a draft.
+  await server((s) => {
+    s.contents[7].tooLarge = true;
+  });
+  await word(e, 'use theirs').click();
+  await pause(300);
+  ck((await e.getByText('not opened').count()) === 1, 'unavailable replacement shows an error');
+  ck(
+    (await e.getByText('1 changed').count()) === 1,
+    'unavailable replacement preserves the existing edit',
+  );
+  await server((s) => {
+    s.contents[7].tooLarge = false;
+  });
   await word(e, 'use theirs').click();
   await pause(400);
   ck((await e.getByText('no changes').count()) === 1, 'use theirs clears the draft');
@@ -558,8 +567,18 @@ await mount();
   const e = embed(0);
   await word(e, 'edit').click();
   await pause();
-  await cell(e, 'D12').click();
+  const target = cell(e, 'D12');
+  const before = await target.boundingBox();
+  ck(before.height >= 32 && before.width >= 44, 'phone: cell hit area', JSON.stringify(before));
+  const first = await cell(e, 'A2').boundingBox();
+  ck(first.width < 260, 'phone: a long footer does not stretch column A', String(first.width));
+  await target.click();
   await pause();
+  const after = await target.boundingBox();
+  ck(
+    before.height === after.height && before.width === after.width,
+    'phone: editing preserves the cell size',
+  );
   await page.keyboard.type('7');
   await pause();
   const m = await page.evaluate(() => ({
@@ -573,7 +592,10 @@ await mount();
   ck(m.doc <= m.win, 'phone: no page scroll sideways', JSON.stringify(m));
   ck(m.scroller === true, 'phone: table scrolls inside itself', JSON.stringify(m));
   await shot('10-phone-embed');
-  await word(e, 'open').click();
+  const opener = word(e, 'open');
+  const openingButton = await opener.elementHandle();
+  await opener.focus();
+  await page.keyboard.press('Enter');
   await pause(300);
   const d = page.getByRole('dialog');
   await shot('11-phone-full');
@@ -581,6 +603,99 @@ await mount();
   ck(box.width <= 375, 'phone: full screen fits', JSON.stringify(box));
   const inner = await d.evaluate((el) => el.scrollWidth <= el.clientWidth);
   ck(inner, 'phone: full screen bar does not overflow');
+  await word(d, 'close').click();
+  await pause();
+  for (const [width, height] of [
+    [320, 568],
+    [667, 320],
+    [1032, 790],
+  ]) {
+    await page.setViewportSize({ width, height });
+    const buttons = await d
+      .getByRole('button')
+      .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().toJSON()));
+    ck(
+      buttons.length === 3 &&
+        buttons.every((b) => b.x >= 0 && b.right <= width && b.bottom <= height),
+      `closing at ${width}: only three actions, all reachable`,
+      JSON.stringify(buttons),
+    );
+    await shot('closing-' + width);
+  }
+  await word(d, 'discard').click();
+  await pause(350);
+  ck(
+    await opener.evaluate((n) => n === document.activeElement),
+    'discard restores keyboard focus to open',
+    await openingButton.evaluate((n) =>
+      JSON.stringify([n.isConnected, document.activeElement.tagName]),
+    ),
+  );
+  ck((await e.getByText('1 changed').count()) === 0, 'discard clears the shared draft');
+}
+
+// An open editor must follow a role change without losing the user's existing draft.
+await mount();
+{
+  const e = embed(0);
+  await word(e, 'edit').click();
+  await cell(e, 'D12').click();
+  await page.keyboard.type('71');
+  await word(e, 'open').click();
+  const d = page.getByRole('dialog');
+  await cell(d, 'D12').waitFor();
+  await word(d, 'close').focus();
+  await page.keyboard.press('Escape');
+  await pause();
+  ck(
+    (await word(d, 'keep editing').count()) === 1,
+    'Escape ignores an active cell in the hidden embed',
+  );
+  if (await word(d, 'keep editing').count()) await word(d, 'keep editing').click();
+  await cell(d, 'D12').click();
+  await page.keyboard.press('Escape');
+  await pause();
+  ck(
+    (await d.count()) === 1 && (await d.locator('td input').count()) === 0,
+    'Escape in the actual field stays in the viewer',
+  );
+  await cell(d, 'D12').click();
+  await page.keyboard.type('72');
+  await word(d, 'save').focus();
+  await page.keyboard.press('Escape');
+  await pause();
+  ck(
+    (await word(d, 'keep editing').count()) === 1,
+    'Escape from toolbar after input asks for confirmation',
+  );
+  if (await word(d, 'keep editing').count()) await word(d, 'keep editing').click();
+  await cell(d, 'D12').click();
+  const changeRole = async (readonly) => {
+    await server((s, value) => {
+      s.readonly = value;
+    }, readonly);
+    await page.evaluate(() => window.__qc.invalidateQueries({ queryKey: ['accounts', 'current'] }));
+    await pause();
+  };
+  await changeRole(true);
+  ck((await d.getByText('view only').count()) === 1, 'open viewer reflects read-only mode');
+  ck((await d.locator('td input').count()) === 0, 'read-only mode closes the active input');
+  ck((await word(d, 'save').count()) === 0, 'read-only mode does not offer saving');
+  await word(d, 'close').click();
+  ck(
+    (await word(d, 'save').count()) === 0 && (await word(d, 'discard').count()) === 1,
+    'cannot save from close confirmation in read-only mode',
+  );
+  await word(d, 'keep editing').or(word(d, 'back')).click();
+  await changeRole(false);
+  ck(
+    (await word(d, 'save').isEnabled()) && (await cell(d, 'D12').innerText()) === '72',
+    'draft returns when editing resumes',
+  );
+  await word(d, 'close').click();
+  await word(d, 'discard').click();
+  await pause();
+  ck((await server((s) => s.saves.length)) === 0, 'role changes and discard do not send edits');
 }
 
 ck(pageErrors.length === 0, 'no page errors', pageErrors.join(' | '));

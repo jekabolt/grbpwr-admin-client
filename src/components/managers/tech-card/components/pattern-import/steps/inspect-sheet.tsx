@@ -196,7 +196,10 @@ export function InspectSheet({
     fit((v) => v + 1);
   };
   return (
-    <div className='flex min-h-0 flex-1 flex-col md:flex-row' data-testid='inspect-sheet'>
+    <div
+      className='import-check-body flex min-h-0 min-w-0 flex-1 flex-col md:flex-row'
+      data-testid='inspect-sheet'
+    >
       <div className='min-h-0 min-w-0 flex-1'>
         <SheetViewport bbox={bounds} focus={focus} fitRequest={reset}>
           {({ box, unit }) => (
@@ -272,14 +275,21 @@ export function InspectSheet({
         className='max-h-[45%] shrink-0 overflow-y-auto border-hairline bg-bgColor text-textBaseSize md:max-h-none md:w-80 md:border-l'
         aria-label='Inspect cut'
       >
-        <div className='grid gap-3 p-3'>
-          <div className='flex justify-between'>
+        <div className='grid gap-2 p-2'>
+          <div className='flex items-center justify-between'>
             <strong>INSPECT</strong>
-            <Button type='button' className='underline' onClick={() => choose(current.key)}>
-              Fit piece
+            <Button
+              type='button'
+              className='uppercase underline'
+              onClick={() => choose(current.key)}
+            >
+              fit piece
             </Button>
           </div>
-          <div className='flex gap-2'>
+          <div
+            className='grid gap-2'
+            style={{ gridTemplateColumns: 'minmax(0, 1fr) min(35%, 7rem)' }}
+          >
             <NativeSelect
               className='flex-1'
               aria-label='Piece'
@@ -292,7 +302,7 @@ export function InspectSheet({
                   value: row.key,
                   label:
                     row.block.identity +
-                    (sheets.length > 1 ? ' · ' + row.sheet.scope.target.scopeKey : ''),
+                    (sheets.length > 1 ? ' · ' + row.sheet.scope.filename : ''),
                 };
               })}
             />
@@ -303,25 +313,23 @@ export function InspectSheet({
               options={family.map((r) => ({ value: r.key, label: r.block.sizeToken }))}
             />
           </div>
-          <div className='grid grid-cols-2 gap-1'>
+          <div className='grid grid-cols-3 gap-1'>
             {modes.map((m) => (
               <Button
                 type='button'
                 key={m}
                 aria-pressed={mode === m}
-                className='border border-borderColor px-1 py-2 aria-pressed:border-textColor aria-pressed:bg-textColor aria-pressed:text-bgColor'
+                className='min-h-8 border border-borderColor px-1 py-1 uppercase aria-pressed:border-textColor aria-pressed:bg-textColor aria-pressed:text-bgColor'
                 onClick={() => setMode(m)}
               >
-                {m}
+                {m === 'Auto repairs' ? 'repairs' : m}
               </Button>
             ))}
           </div>
-          <p className='break-all'>
+          <p className='wrap-anywhere'>
             {block.block} · {Math.round(block.areaMm2 / 100)} cm²
           </p>
-          {showPrint && !source && (
-            <p className='text-error'>PDF alignment unavailable for this cut.</p>
-          )}
+          {showPrint && !source && <p className='text-error'>No PDF match for this cut.</p>}
           {showPrint && source && (
             <p className='text-labelColor'>
               Grey · PDF source{piece?.unfoldedFold ? ' · printed half only' : ''}
@@ -387,7 +395,7 @@ export function InspectSheet({
             </>
           )}
         </div>
-        <div className='border-t border-hairline p-3'>
+        <div className='border-t border-hairline p-2'>
           <strong>FINDINGS</strong>
           {!issues.length && !spots.length && (
             <p className='mt-2 text-labelColor'>
@@ -429,7 +437,7 @@ export function InspectSheet({
           ))}
         </div>
         {flagged.length > 0 && (
-          <div className='border-t border-hairline p-3'>
+          <div className='border-t border-hairline p-2'>
             <label className='grid gap-2'>
               <strong>FLAGGED CUTS · {flagged.length}</strong>
               <NativeSelect

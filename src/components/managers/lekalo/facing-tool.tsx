@@ -35,7 +35,7 @@ type CreatedFacing = {
 const mm = (value: number) => value.toLocaleString('en', { maximumFractionDigits: 2 }) + ' mm';
 const svgPoints = (points: readonly ShirtPoint[]) =>
   points.map(({ x, y }) => x + ',' + -y).join(' ');
-const fieldClass = 'max-w-full focus-visible:[outline:2px_solid_var(--color-highlightColor)]!';
+const fieldClass = 'max-w-full';
 
 function FacingEdgeOverlay({ points, unit }: { points: readonly ShirtPoint[]; unit: number }) {
   return (
@@ -210,7 +210,7 @@ export function useFacingTool({
         boundaries(target).filter((boundary) => (boundary.sourceRole ?? boundary.role) === role),
     })?.hit;
     if (!candidate) {
-      setError('Click an edge on the sewing line or choose it from the list.');
+      setError('Pick a sewing edge on the pattern or in the list.');
       return true;
     }
     const point = pointOnAddPointSpan(candidate);
@@ -380,13 +380,15 @@ export function useFacingTool({
                 value={draft.edgeKey}
                 onChange={(event) => chooseEdge(event.currentTarget.value)}
               >
-                <option value=''>Choose an edge</option>
+                <option value=''>Choose edge</option>
                 {edges.map(({ reference, order, axis, lengthMm, curved, seamName }) => {
-                  const edgeName =
-                    (reference.role === 'sewing-boundary' ? 'Sewing edge ' : 'Edge ') + order;
-                  const description = seamName
-                    ? [seamName, edgeName, mm(lengthMm)]
-                    : [edgeName, curved ? 'Curved' : axis, mm(lengthMm)];
+                  // Keep the unique number visible even when two long seam names start alike.
+                  const description = [
+                    '#' + order,
+                    seamName || (curved ? 'Curved' : axis),
+                    mm(lengthMm),
+                  ];
+                  if (reference.role === 'sewing-boundary') description.push('Sewing edge');
                   return (
                     <option key={referenceKey(reference)} value={referenceKey(reference)}>
                       {description.join(' · ')}
@@ -471,7 +473,7 @@ export function useFacingTool({
       </div>
       <footer className={canvasPanelFooterClass}>
         {edges.length > 0 && (
-          <div className='flex w-full flex-wrap items-center gap-1.5 @min-[36rem]:w-auto @min-[36rem]:flex-[3] [&>button]:flex-1 @max-[36rem]:[&>button]:whitespace-nowrap @max-[36rem]:[&>button]:px-1'>
+          <div className='flex w-full flex-wrap items-stretch gap-1.5 @min-[36rem]:w-auto @min-[36rem]:flex-[3] [&>button]:flex-1 @max-[36rem]:[&>button]:whitespace-nowrap @max-[36rem]:[&>button]:px-1'>
             <Button
               type='button'
               size='xs'
@@ -484,8 +486,8 @@ export function useFacingTool({
                 setPicking((active) => !active);
               }}
             >
-              <span className='@min-[24rem]:hidden'>Pick edge</span>
-              <span className='@max-[24rem]:hidden'>Pick on canvas</span>
+              <span className='@min-[44rem]:hidden'>Pick edge</span>
+              <span className='@max-[44rem]:hidden'>Pick on canvas</span>
             </Button>
             {edge && (
               <>

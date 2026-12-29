@@ -1,0 +1,14 @@
+/* The filter menus and dialogs render outside the list's DOM tree. */
+@media (pointer: coarse) {
+  :is(.compact, [data-tech-cards-dialog]) {
+    --menu-row: calc(var(--spacing) * 8);
+
+    & :is(:global(.ui-menu-row), :global(.ui-hit), summary) {
+      min-height: var(--menu-row);
+    }
+
+    & :global(.ui-menu-row[role='button'][aria-expanded]) {
+      padding-block: var(--spacing);
+    }
+  }
+}

@@ -648,10 +648,9 @@ function AspectRow({
                   )}
                 </Button>
                 <Close
-                  size='sm'
                   aria-label='remove image'
                   onClick={() => onRemoveImage(id)}
-                  className='absolute right-0.5 top-0.5 bg-bgColor'
+                  className='absolute right-0 top-0 bg-bgColor'
                 />
               </div>
               {inputIds.has(id) && (

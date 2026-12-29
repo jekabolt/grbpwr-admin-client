@@ -21,6 +21,7 @@ export function StickyView(props: ViewProps) {
   const Body = !props.editing && props.item.text.includes('@') ? MentionedCaption : Caption;
   const { width: w, height: h, color, author, authorHidden } = props.item;
   const fold = stickyStrip(props.item);
+  const signed = !authorHidden && !!author && !props.preview;
   const paper = (
     <g fill={colors[color]} style={{ filter: 'drop-shadow(0 2px 3px rgb(0 0 0 / 0.12))' }}>
       <path d={`M0 0H${w}V${h - fold}l${-fold} ${fold}H0Z`} />
@@ -30,10 +31,22 @@ export function StickyView(props: ViewProps) {
   );
   return (
     <Frame {...props} background={paper}>
+      {signed && props.selected && (
+        <foreignObject width={w} height={fold + 8} pointerEvents='none'>
+          <div
+            data-sticky-author=''
+            title={author}
+            className='flex h-full items-center px-2 text-micro text-textColor/60'
+          >
+            <span className='truncate'>{author}</span>
+          </div>
+        </foreignObject>
+      )}
       <Body
         {...props}
         footer={
-          !authorHidden && (
+          signed &&
+          !props.selected && (
             <small
               className='mt-auto max-w-full truncate pt-2 text-micro text-textColor/60'
               style={{ paddingRight: fold }}

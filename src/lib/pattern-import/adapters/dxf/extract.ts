@@ -8,6 +8,7 @@
 // Accounting: every record of BLOCKS/ENTITIES ends in exactly one bucket of the tally —
 // rendered / structural / dropped-with-a-reason. Nothing disappears silently.
 
+import { fileSha256Hex as sha256Hex } from '../../../features/sha256';
 import { captureOwnNativeCutHoles } from './native-cut-holes';
 import type {
   Affine,
@@ -1945,11 +1946,6 @@ function tallyOf(raw: RawDxf, b: Builder, innerComments: number) {
 }
 
 // ── public ──────────────────────────────────────────────────────────────────────────────────
-
-async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
-  const d = await crypto.subtle.digest('SHA-256', bytes);
-  return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, '0')).join('');
-}
 
 async function readDxfInternal(
   file: { id: string; name: string; bytes: ArrayBuffer; generatedFusing?: boolean },

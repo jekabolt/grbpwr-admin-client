@@ -350,7 +350,7 @@ import { useStepSeamUnlink } from './use-step-seam-unlink';
 import { isTopstitchThreadLine, type TopstitchLine } from './topstitch-lines';
 import { PieceAddChip, PieceRef, useFormAssemblyPieces, useFormPieces } from './piece-picker';
 import { PieceSilhouette, PieceTile, SILHOUETTE_INK } from './piece-silhouette';
-import { TechCardFormData } from './schema';
+import { operationWriteOrder, type TechCardFormData } from './schema';
 import { posesOf, rowsOf, useSeamsStore } from './assembly-seams/seams-store';
 import type {
   SeamWrites,
@@ -560,10 +560,10 @@ function waitForSeamWritesToSettle(): Promise<boolean> {
 
 const STEP_WRITE_SOURCE = Symbol('step-write-source');
 type TransactionGatedSeamWrites = SeamWrites & { [STEP_WRITE_SOURCE]: SeamWrites };
-// The WITH row: every tile shares one 72 px footprint, the silhouette fills it.
+// Keep the full 72 px silhouette. Reserve a column beside it for removal.
 const WITH_BOX = { w: 72, h: 72 };
 const WITH_CLOSE = cn(
-  'absolute top-px right-px z-10 size-7 bg-bgColor p-0 [@media(pointer:coarse)]:size-11',
+  'absolute top-px right-px z-10 size-7 bg-bgColor p-0 [@media(pointer:coarse)]:size-8',
   TILE_QUIET,
 );
 
@@ -5873,12 +5873,13 @@ function OperationEditor({
           variant='uppercase'
           tracking='label'
           component='span'
-          className='min-w-20 flex-1 truncate'
+          className='line-clamp-2 min-w-36 flex-1 break-words'
+          title={editorHeading}
           data-editor-heading={index}
         >
           {editorHeading}
         </Text>
-        <div className='ml-auto flex shrink-0 items-center gap-3 [@media(pointer:coarse)]:[&_button]:min-h-11'>
+        <div className='ml-auto flex flex-wrap items-center justify-end gap-2'>
           {draft && (
             <Button
               type='button'
@@ -6188,9 +6189,12 @@ function OperationEditor({
       )}
 
       <GroupLabel>with</GroupLabel>
-      <div className='flex flex-wrap gap-1.5'>
+      <div className='flex flex-wrap items-start gap-1.5'>
         {chosenLivePieces.map((key) => (
-          <span key={key} className='group relative inline-flex size-18 border border-borderColor'>
+          <span
+            key={key}
+            className='group relative inline-flex h-18 w-26 shrink-0 border pr-8 border-borderColor'
+          >
             <PieceTile
               found={pieceShapes?.get(pieceRefKey(key)) ?? null}
               previousFound={previousPieceShapes?.get(pieceRefKey(key)) ?? null}
@@ -6208,7 +6212,10 @@ function OperationEditor({
           </span>
         ))}
         {danglingPieces.map((key) => (
-          <span key={key} className='group relative inline-flex size-18 border border-error'>
+          <span
+            key={key}
+            className='group relative inline-flex h-18 w-26 shrink-0 border pr-8 border-error'
+          >
             <PieceTile found={null} name='missing' pxBox={WITH_BOX} className='size-18' />
             <Close
               aria-label='remove missing piece'
@@ -6220,7 +6227,7 @@ function OperationEditor({
         {chosenUnits.map((key) => (
           <span
             key={`u:${key}`}
-            className='group relative inline-flex size-18 border border-borderColor'
+            className='group relative inline-flex h-18 w-26 shrink-0 border pr-8 border-borderColor'
           >
             <UnitPictureTile
               leaves={assembly.res.units.get(key)?.leaves ?? []}
@@ -6243,7 +6250,7 @@ function OperationEditor({
           const previous = previousPieceShapes?.get(pieceRefKey(ghostKey)) ?? null;
           return (
             <Fragment key={`ghost:${ghostKey}`}>
-              <span className='group relative inline-flex size-18 border border-dashed border-error'>
+              <span className='group relative inline-flex h-18 w-26 shrink-0 border pr-8 border-dashed border-error'>
                 <PieceTile
                   found={null}
                   previousFound={previous}
@@ -6279,11 +6286,6 @@ function OperationEditor({
             </Fragment>
           );
         })}
-        <div className='size-18'>
-          <AddDoor shape='tile' className='size-full' onClick={onFlashPieces}>
-            piece
-          </AddDoor>
-        </div>
         {linkedMaterials.map((material) => {
           const lineKey = material.lineKey?.trim() ?? '';
           const counted = isCountedLine({
@@ -6294,15 +6296,19 @@ function OperationEditor({
           return (
             <span
               key={material.lineKey}
-              className='group relative h-18 w-24'
+              className='group relative h-18 w-26'
               onMouseEnter={() => onActiveBomChange?.(material.lineKey ?? null)}
               onMouseLeave={() => onActiveBomChange?.(null)}
             >
               <Tile
                 title={kindLabel(material.kind) ?? LINKABLE_SECTION_LABEL[material.section ?? '']}
-                className='justify-center'
+                className='justify-end pt-8'
               >
-                <Text size='micro' className='line-clamp-3 font-bold break-words uppercase'>
+                <Text
+                  size='micro'
+                  className='line-clamp-2 font-bold break-words uppercase'
+                  title={material.name?.trim()}
+                >
                   {material.name?.trim() || 'unnamed'}
                 </Text>
                 {lineKey && lineKey === applied.thread && (
@@ -6323,21 +6329,20 @@ function OperationEditor({
             </span>
           );
         })}
+        <AddDoor shape='inline' className='min-h-8 justify-center' onClick={onFlashPieces}>
+          piece
+        </AddDoor>
         {unlinkedBoms.length > 0 && (
-          <div className='h-18 w-24'>
-            <Tile
-              dashed
-              media={
-                <Placeholder
-                  className='flex-1 border-0'
-                  label={addingMaterial ? 'cancel' : '+ material'}
-                />
-              }
-              pressed={addingMaterial}
-              onClick={() => setAddingMaterial((open) => !open)}
-              className='p-0'
-            />
-          </div>
+          <Button
+            type='button'
+            size='sm'
+            variant='secondary'
+            aria-pressed={addingMaterial}
+            onClick={() => setAddingMaterial((open) => !open)}
+            className='self-start border-dashed px-2'
+          >
+            {addingMaterial ? 'cancel' : '+ material'}
+          </Button>
         )}
         <OperationMediaStrip
           name={`operations.${index}.media`}
@@ -8310,7 +8315,7 @@ export function OperationsField({
       }
       const park = getValues('construction.equipmentDefaults');
       const defaultSeamClass = getValues('construction.defaultSeamClass') ?? '';
-      const rows = steps.map((s) =>
+      const proposed = steps.map((s) =>
         rowFromStep(s, {
           machines: park?.machines ?? [],
           presses: park?.presses ?? [],
@@ -8325,6 +8330,17 @@ export function OperationsField({
       // значением: отозвать её сейчас — после отмены редактор предложит её снова, С МЕТКОЙ.
       revokeSuggestions.current?.();
       const settled = (getValues('operations') ?? []) as typeof current;
+      // Save groups scattered steps of a unit. Apply that same permutation to the new
+      // batch up front so the displayed steps and the undo snapshot survive autosave.
+      // An append must never renumber or remove an existing step.
+      const prefix = replacing ? [] : settled;
+      const order = operationWriteOrder({
+        ...getValues(),
+        operations: [...prefix, ...proposed],
+      });
+      const rows = prefix.every((_, i) => order[i] === i)
+        ? order.slice(prefix.length).map((index) => proposed[index - prefix.length])
+        : proposed;
       const before = {
         rows: replacing ? structuredClone(settled) : [],
         mediaCleared: !!getValues('mediaCleared'),

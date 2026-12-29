@@ -202,7 +202,9 @@ function checkNotches(
       walk === direction
         ? pairShirtPatternSeam(fixture, review, spacingMm)
         : pairSewingPaths({ a, b, direction: walk, spacingMm });
-    if (plan.status === 'ambiguous') return { message: plan.message };
+    if (plan.status === 'ambiguous') {
+      return { message: plan.code === 'notch-count' ? 'Notch mismatch' : plan.message };
+    }
     // Some assembly operations take up fabric in a fold before the seam is walked.
     if (plan.chainMetrics.lengthsM.some((length, i) => Math.abs(length * 1000 - lengths[i]!) > 0.1))
       return;

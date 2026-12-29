@@ -1,3 +1,4 @@
+import { selectNoteText } from './note-selection';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -193,7 +194,7 @@ export function NewNotePage() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (asking !== null || confirmLeave) return;
+      if (selectNoteText(e) || asking !== null || confirmLeave) return;
       if ((e.metaKey || e.ctrlKey) && (e.code === 'KeyS' || e.key.toLowerCase() === 's')) {
         e.preventDefault();
         save();

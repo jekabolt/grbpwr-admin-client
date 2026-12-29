@@ -21,7 +21,7 @@ import {
   ZOOM_MAX,
   ZOOM_MIN,
 } from '../utils/reader-find';
-import { ReaderPage, type PageHit } from './reader-page';
+import { ReaderPage, usePdfPageSize, type PageHit } from './reader-page';
 import { ReaderRail } from './reader-rail';
 
 /** Одна и та же пустая ссылка на все страницы без совпадений: подсветка пересчитывается по
@@ -49,7 +49,15 @@ const FIND_HOTKEY = /Mac|iPhone|iPad/.test(
  */
 // Имя с суффиксом Modal не для красоты: `FileReader` — это глобальный класс браузера, которым
 // в этом же клиенте читают загружаемые файлы. Компонент с таким именем перекрыл бы его в модуле.
-export function FileReaderModal({ id, onClose }: { id: number; onClose: () => void }) {
+export function FileReaderModal({
+  id,
+  initialPage = 1,
+  onClose,
+}: {
+  id: number;
+  initialPage?: number;
+  onClose: () => void;
+}) {
   const { data, isLoading, refetch, isFetching } = useLibraryFile(id);
   const file = data?.file;
   const name = file?.fileName ?? '';
@@ -110,6 +118,7 @@ export function FileReaderModal({ id, onClose }: { id: number; onClose: () => vo
         </ReaderShell>
       ) : readable ? (
         <PdfStage
+          initialPage={initialPage}
           name={name}
           url={file.url ?? ''}
           downloadUrl={file.downloadUrl ?? ''}
@@ -173,6 +182,7 @@ function NotReadable({ name, downloadUrl }: { name: string; downloadUrl: string 
 }
 
 function PdfStage({
+  initialPage,
   name,
   url,
   downloadUrl,
@@ -183,6 +193,7 @@ function PdfStage({
   onFindOpenChange,
   findFocus,
 }: {
+  initialPage: number;
   name: string;
   url: string;
   downloadUrl: string;
@@ -206,8 +217,17 @@ function PdfStage({
   } = usePdfDocument(url, urlsExpireAt);
   // Страница и масштаб живут ЗДЕСЬ, а не внутри загрузчика документа: обновление просроченной
   // ссылки меняет `url`, документ перезагружается — а человек обязан вернуться туда, где читал.
-  const [page, setPage] = useState(1);
-  const [zoom, setZoom] = useState(100);
+  const [page, setPage] = useState(initialPage);
+  const [manualZoom, setManualZoom] = useState<number | null>(null);
+  const scene = useRef<HTMLDivElement>(null);
+  const [available, setAvailable] = useState(0);
+  useEffect(() => {
+    const el = scene.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => setAvailable(entry.contentRect.width));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [doc]);
   const [spread, setSpread] = useState(false);
   const [query, setQuery] = useState('');
   // ЗАПРОС, ПО КОТОРОМУ РЕАЛЬНО ИЩУТ, отстаёт от набранного на четверть секунды. Каждая буква
@@ -254,6 +274,18 @@ function PdfStage({
   );
   const counts = useMemo(() => countsByPage(matches), [matches]);
   const shown = useMemo(() => visiblePages(page, spread, numPages), [page, spread, numPages]);
+  const left = usePdfPageSize(doc, shown[0]);
+  const right = usePdfPageSize(doc, shown[1]);
+  // The spread has one 12px gap. Leave room for rounding on fractional displays.
+  const fit =
+    left && available && (!shown[1] || right)
+      ? Math.max(
+          1,
+          Math.floor((100 * (available - (right ? 12 : 0))) / (left.width + (right?.width ?? 0))),
+        )
+      : null;
+  const zoom = manualZoom ?? Math.min(ZOOM_MAX, fit ?? 100);
+  const floor = Math.min(ZOOM_MIN, fit ?? ZOOM_MIN);
   const sync = useMemo(() => syncHitToPages(matches, hit, shown), [matches, hit, shown]);
 
   const hitsByPage = useMemo(() => {
@@ -294,13 +326,10 @@ function PdfStage({
   return (
     <>
       <Toolbar sticky className='max-sm:gap-1 max-sm:px-1.5'>
-        <b
-          title={name}
-          className='min-w-0 max-w-[34ch] truncate max-sm:max-w-none max-sm:flex-1 max-sm:basis-3/4'
-        >
+        <b title={name} className='min-w-0 flex-1 truncate'>
           {name}
         </b>
-        <div className='contents max-sm:order-last max-sm:flex max-sm:w-full max-sm:flex-wrap max-sm:items-center max-sm:gap-1'>
+        <div className='flex min-w-0 flex-wrap items-center gap-2 max-md:order-last max-md:w-full max-md:gap-1'>
           <div className='flex items-center gap-1 sm:gap-2'>
             <Text size='micro' variant='label' className='tabular-nums'>
               p. {page} of {numPages || <EmptyCell />}
@@ -318,21 +347,28 @@ function PdfStage({
               size='xs'
               variant='secondary'
               aria-label='next page'
-              disabled={page >= numPages}
+              disabled={!numPages || stepPage(page, spread, numPages, 1) === page}
               onClick={() => setPage(stepPage(page, spread, numPages, 1))}
             >
               ›
             </Button>
           </div>
           <ZoomControls
-            canZoomOut={zoom > ZOOM_MIN}
+            canZoomOut={zoom > floor}
             canZoomIn={zoom < ZOOM_MAX}
-            onZoomOut={() => setZoom(stepZoom(zoom, -1))}
-            onZoomIn={() => setZoom(stepZoom(zoom, 1))}
+            onZoomOut={() => setManualZoom(zoom <= ZOOM_MIN ? null : stepZoom(zoom, -1))}
+            onZoomIn={() => setManualZoom(stepZoom(zoom, 1))}
           >
-            <Text size='micro' variant='label' className='tabular-nums'>
+            <Button
+              size='xs'
+              variant='simpleReverse'
+              aria-label='Fit to width'
+              title='Fit to width'
+              className='min-w-11 px-1 tabular-nums'
+              onClick={() => setManualZoom(null)}
+            >
               {zoom}%
-            </Text>
+            </Button>
           </ZoomControls>
           {/* КНОПКА НАЗЫВАЕТ ДЕЙСТВИЕ, а не состояние: подпись «spread» на включённом
             развороте читалась как «нажми, чтобы развернуть» — и нажатие делало обратное.
@@ -341,7 +377,11 @@ function PdfStage({
             size='xs'
             variant='secondary'
             title={spread ? 'now: a spread' : 'now: a single page'}
-            onClick={() => setSpread((v) => !v)}
+            disabled={numPages < 2}
+            onClick={() => {
+              if (!spread) setPage(pageForSpread(page, 1, true, numPages));
+              setSpread(!spread);
+            }}
           >
             {spread ? 'single page' : 'spread'}
           </Button>
@@ -353,7 +393,6 @@ function PdfStage({
           >
             {FIND_HOTKEY} find
           </Button>
-          <span className='ml-auto hidden sm:block' />
           {downloadUrl && (
             <Button asChild size='xs' variant='secondary'>
               <a href={downloadUrl}>download</a>
@@ -494,24 +533,25 @@ function PdfStage({
           />
           {/* СЦЕНА — ЗЕМЛЯ, А НЕ БЛОК: рамки у неё нет, потому что рамка есть у страницы, а
               блок в блоке против DESIGN.md. Серая заливка и держит белый лист видимым. */}
-          <div className='min-h-0 flex-1 overflow-auto bg-pageBg p-3.5'>
+          <div ref={scene} className='min-h-0 flex-1 overflow-auto bg-pageBg p-3.5'>
             {/* w-max + mx-auto, а не justify-center: центрирование флексом обрезает ЛЕВЫЙ край
                 страницы, когда она шире окна, и на 200% до него уже не доскроллить. */}
             <div className='mx-auto flex w-max gap-3'>
-              {shown.map((n, i) => (
-                <ReaderPage
-                  // Ключ — МЕСТО в развороте, а не номер страницы. По номеру каждый перелист
-                  // размонтировал сцену и монтировал новую: размер терялся, кадр схлопывался
-                  // в заглушку 380×520 и разворачивался обратно — страница «моргала» на
-                  // каждом нажатии ›. При ключе-месте инстанс живёт, и прежний размер держит
-                  // кадр, пока считается новый.
-                  key={i}
-                  doc={doc}
-                  pageNumber={n}
-                  zoom={zoom}
-                  hits={hitsByPage.get(n) ?? NO_HITS}
-                />
-              ))}
+              {(manualZoom !== null || fit !== null) &&
+                shown.map((n, i) => (
+                  <ReaderPage
+                    // Ключ — МЕСТО в развороте, а не номер страницы. По номеру каждый перелист
+                    // размонтировал сцену и монтировал новую: размер терялся, кадр схлопывался
+                    // в заглушку 380×520 и разворачивался обратно — страница «моргала» на
+                    // каждом нажатии ›. При ключе-месте инстанс живёт, и прежний размер держит
+                    // кадр, пока считается новый.
+                    key={i}
+                    doc={doc}
+                    pageNumber={n}
+                    zoom={zoom}
+                    hits={hitsByPage.get(n) ?? NO_HITS}
+                  />
+                ))}
             </div>
           </div>
         </div>

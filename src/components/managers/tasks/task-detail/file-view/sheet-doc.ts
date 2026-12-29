@@ -4,6 +4,7 @@ import {
   looksNumeric,
   MAX_TABLE_ROWS,
   parseDelimited,
+  taskFileViewOf,
 } from './file-view';
 import { readSheets, type Sheet } from './sheet';
 import { openSheetBook, type SheetBook } from './sheet-edit';
@@ -17,10 +18,14 @@ export type SheetDoc = { sheets: Sheet[]; book: SheetBook | null };
  */
 const parsed = new WeakMap<SheetFileContent, Promise<SheetDoc>>();
 
-async function parse(fileName: string, data: SheetFileContent): Promise<SheetDoc> {
+async function parse(
+  fileName: string,
+  data: SheetFileContent,
+  contentType?: string,
+): Promise<SheetDoc> {
   const bytes = bytesFromBase64(data.content);
   const book = openSheetBook(fileName, bytes);
-  if (/\.(csv|tsv)$/i.test(fileName) || !fileName.includes('.')) {
+  if (taskFileViewOf(fileName, contentType) === 'delimited') {
     const rows = parseDelimited(decodeText(bytes));
     const shown = rows.slice(0, MAX_TABLE_ROWS);
     return {
@@ -39,10 +44,14 @@ async function parse(fileName: string, data: SheetFileContent): Promise<SheetDoc
   return { book, sheets: await readSheets(data.content) };
 }
 
-export function loadSheetDoc(fileName: string, data: SheetFileContent): Promise<SheetDoc> {
+export function loadSheetDoc(
+  fileName: string,
+  data: SheetFileContent,
+  contentType?: string,
+): Promise<SheetDoc> {
   const known = parsed.get(data);
   if (known) return known;
-  const next = parse(fileName, data);
+  const next = parse(fileName, data, contentType);
   parsed.set(data, next);
   return next;
 }

@@ -1,13 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { Select, Button, Close } from 'ui';
+import { Select, Button } from 'ui';
 import { pathOf, pointAt } from 'lib/grade-map/geom';
 import type { ShirtPoint } from './fixture';
 import { FitPatternIcon } from './finishing-review';
-import {
-  CanvasBottomPanel,
-  canvasPanelBodyClass,
-  canvasPanelHeaderClass,
-} from './canvas-bottom-panel';
+import { CanvasBottomPanel, canvasPanelBodyClass } from './canvas-bottom-panel';
 import type { GradedLengthEdge, GradedLengthRow } from './grade-lengths';
 
 const length = new Intl.NumberFormat('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -159,44 +155,96 @@ export function ShirtGradeLengthPanel({
       id='lekalo-grade-lengths'
       label='Graded lengths'
       resizeLabel='Graded lengths panel height'
+      closeLabel='Close graded lengths'
+      header={
+        <>
+          <h2 tabIndex={-1} ref={title} className='text-small font-semibold focus:outline-none'>
+            Graded lengths
+          </h2>
+          <div className='flex items-center gap-2'>
+            {piece && (
+              <Button
+                type='button'
+                size='xs'
+                variant='underline'
+                onClick={() => onPiece('')}
+                className='min-h-7'
+              >
+                All pieces
+              </Button>
+            )}
+            <Button
+              type='button'
+              size='xs'
+              variant='secondary'
+              onClick={onFit}
+              aria-label={fitLabel}
+              title={fitLabel}
+              className='grid! size-7 shrink-0 place-items-center p-0!'
+            >
+              <FitPatternIcon />
+            </Button>
+          </div>
+        </>
+      }
       height={height}
       onHeight={onHeight}
       onClose={onClose}
       className='@container/graded'
     >
-      <header className={canvasPanelHeaderClass}>
-        <h2 tabIndex={-1} ref={title} className='text-small font-semibold focus:outline-none'>
-          Graded lengths
-        </h2>
-        <div className='flex items-center gap-2'>
-          {piece && (
-            <Button
-              type='button'
-              size='xs'
-              variant='underline'
-              onClick={() => onPiece('')}
-              className='min-h-7'
-            >
-              All pieces
-            </Button>
-          )}
-          <Button
-            type='button'
-            size='xs'
-            variant='secondary'
-            onClick={onFit}
-            aria-label={fitLabel}
-            title={fitLabel}
-            className='grid! size-7 shrink-0 place-items-center p-0!'
-          >
-            <FitPatternIcon />
-          </Button>
-          <Close type='button' className='cad-panel-close' aria-label='Close graded lengths' onClick={onClose} />
-        </div>
-      </header>
-
       <div className={canvasPanelBodyClass + ' space-y-3 text-micro'}>
-        {edge ? (
+        <div className='grid gap-2 @min-[21rem]/graded:grid-cols-2'>
+          <label className='grid min-w-0 gap-1'>
+            Pattern piece
+            <Select
+              native
+              className={selectClass}
+              value={pieceId ?? ''}
+              onChange={(event) => onPiece(event.currentTarget.value)}
+            >
+              <option value=''>Choose a piece</option>
+              {pieces.map(({ id, label }) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label className='grid min-w-0 gap-1'>
+            Line to compare
+            <Select
+              native
+              className={selectClass}
+              disabled={!edges.length}
+              value={edge?.key ?? ''}
+              onChange={(event) => onEdge(event.currentTarget.value)}
+            >
+              <option value=''>
+                {piece && !edges.length ? 'No measurable lines' : 'Choose a line'}
+              </option>
+              {[
+                ['outline', outlineLabel],
+                ['internal', 'Internal lines'],
+              ].map(([kind, label]) => {
+                const matches = edges.filter(
+                  (line) => (line.kind === 'outline') === (kind === 'outline'),
+                );
+                return (
+                  matches.length > 0 && (
+                    <optgroup key={kind} label={label}>
+                      {matches.map(({ key, label: name, mm }) => (
+                        <option key={key} value={key}>
+                          {name} · {length.format(key === edge?.key ? baseMm : mm)} mm
+                        </option>
+                      ))}
+                    </optgroup>
+                  )
+                );
+              })}
+            </Select>
+          </label>
+        </div>
+        {edge && (
           <section aria-label='Lengths by size' className='space-y-2'>
             <div className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2'>
               <div>
@@ -306,8 +354,8 @@ export function ShirtGradeLengthPanel({
                 {canPreview && (
                   <p role='status' className='text-labelColor'>
                     {compared
-                      ? compared.size + ' on pattern. Click its value again to hide it.'
-                      : 'Click a value to show that size on the pattern.'}
+                      ? compared.size + ' on pattern. Select again to hide.'
+                      : 'Pick a value to show its size.'}
                   </p>
                 )}
                 {rows.some(({ projected }) => projected) && (
@@ -321,66 +369,7 @@ export function ShirtGradeLengthPanel({
               </>
             )}
           </section>
-        ) : (
-          <p className='text-control font-semibold'>
-            Click a line on the pattern to compare sizes.
-          </p>
         )}
-
-        <details className='border-t border-hairline pt-2'>
-          <summary className='cursor-pointer content-center uppercase text-labelColor'>Choose a line from the list</summary>
-          <div className='mt-2 grid gap-2 @min-[21rem]/graded:grid-cols-2'>
-            <label className='grid min-w-0 gap-1'>
-              Pattern piece
-              <Select
-                native
-                className={selectClass}
-                value={pieceId ?? ''}
-                onChange={(event) => onPiece(event.currentTarget.value)}
-              >
-                <option value=''>Choose a piece</option>
-                {pieces.map(({ id, label }) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <label className='grid min-w-0 gap-1'>
-              Line to compare
-              <Select
-                native
-                className={selectClass}
-                disabled={!edges.length}
-                value={edge?.key ?? ''}
-                onChange={(event) => onEdge(event.currentTarget.value)}
-              >
-                <option value=''>
-                  {piece && !edges.length ? 'No measurable lines' : 'Choose a line'}
-                </option>
-                {[
-                  ['outline', outlineLabel],
-                  ['internal', 'Internal lines'],
-                ].map(([kind, label]) => {
-                  const matches = edges.filter(
-                    (line) => (line.kind === 'outline') === (kind === 'outline'),
-                  );
-                  return (
-                    matches.length > 0 && (
-                      <optgroup key={kind} label={label}>
-                        {matches.map(({ key, label: name, mm }) => (
-                          <option key={key} value={key}>
-                            {name} · {length.format(key === edge?.key ? baseMm : mm)} mm
-                          </option>
-                        ))}
-                      </optgroup>
-                    )
-                  );
-                })}
-              </Select>
-            </label>
-          </div>
-        </details>
       </div>
     </CanvasBottomPanel>
   );

@@ -48,6 +48,46 @@ export type MediaIntakeOptions = {
   onFiles?: (files: LibraryFile[]) => void;
 };
 
+/** Keep both picker and direct paste queues current between React commits. */
+export function useIntakeQueue(accept: PasteAccept, limit?: number, reportRejected = false) {
+  const [queue, renderQueue] = useState<File[]>([]);
+  const queueRef = useRef<File[]>([]);
+  const setQueue = useCallback((next: File[]) => {
+    queueRef.current = next;
+    renderQueue(next);
+  }, []);
+  const removeFiles = useCallback(
+    (removed: Set<File>) => {
+      setQueue(queueRef.current.filter((file) => !removed.has(file)));
+    },
+    [setQueue],
+  );
+  const { showMessage } = useSnackBarStore();
+  const openFiles = useCallback(
+    (files: File[]) => {
+      const accepted = filesOfKind(files, accept);
+      if (!accepted.length) {
+        if ((reportRejected || accept === 'vector') && files.length)
+          showMessage(refusalOf(accept), 'error');
+        return;
+      }
+      const merged = mergeQueue(queueRef.current, accepted, limit);
+      if (merged.dropped > 0) {
+        const taken = accepted.length - merged.dropped;
+        showMessage(
+          taken > 0
+            ? `took ${taken} of ${accepted.length} — that is all the room left`
+            : `no room left — ${merged.dropped} did not fit`,
+          'error',
+        );
+      }
+      setQueue(merged.queue);
+    },
+    [accept, limit, reportRejected, setQueue, showMessage],
+  );
+  return { queue, openFiles, removeFiles, setQueue };
+}
+
 export function useMediaIntake({
   enabled = true,
   accept = 'image',
@@ -62,41 +102,8 @@ export function useMediaIntake({
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [dragging, setDragging] = useState(false);
-  /** Очередь на приёмку. Непустая — модалка открыта. */
-  const [queue, setQueue] = useState<File[]>([]);
-
+  const { queue, openFiles, removeFiles, setQueue } = useIntakeQueue(accept, limit);
   const busy = queue.length > 0;
-  // Живой снимок очереди: `openFiles` живёт в замыкании слушателя буфера дольше рендера, и
-  // читать очередь оттуда из пропа значило бы складывать вторую вставку с ПОЗАПРОШЛЫМ состоянием.
-  const queueRef = useRef<File[]>(queue);
-  queueRef.current = queue;
-  const { showMessage } = useSnackBarStore();
-
-  const openFiles = useCallback(
-    (files: File[]) => {
-      const accepted = filesOfKind(files, accept);
-      if (!accepted.length) {
-        // A vector-only slot says WHY a photo did not land: the frame looks like any other media
-        // slot, and a silent no-op would read as «the drop did not work».
-        if (accept === 'vector' && files.length) showMessage(refusalOf(accept), 'error');
-        return;
-      }
-      const merged = mergeQueue(queueRef.current, accepted, limit);
-      // МОЛЧАТЬ ПРО ОТБРОШЕННОЕ НЕЛЬЗЯ: до сих пор лишнее срезал `slice`, и человек узнавал об
-      // этом по недостающему кадру. Считает `mergeQueue`, говорит — здесь.
-      if (merged.dropped > 0) {
-        const taken = accepted.length - merged.dropped;
-        showMessage(
-          taken > 0
-            ? `took ${taken} of ${accepted.length} — that is all the room left`
-            : `no room left — ${merged.dropped} did not fit`,
-          'error',
-        );
-      }
-      setQueue(merged.queue);
-    },
-    [accept, limit, showMessage],
-  );
 
   usePasteFiles(
     {
@@ -181,7 +188,7 @@ export function useMediaIntake({
   // ДОСТАВКА И ОЧЕРЕДЬ — ДВА РАЗНЫХ СОБЫТИЯ, И РАЗНИМАТЬ ИХ ПРИШЛОСЬ. Пока отправка шла внутри
   // окна, «пачка доехала» и «очередь кончилась» совпадали. Теперь пачка может доехать НАПОЛОВИНУ:
   // доставленное уходит в форму сразу, а отказавшееся остаётся в очереди с причиной и кнопкой
-  // повтора. Очередью правит окно (`onQueueChange`), доставкой — владелец слота.
+  // повтора. Очередью правит окно (`onRemoveFiles`), доставкой — владелец слота.
   const finish = useCallback(
     (media: common_MediaFull[], opts: { grouped: boolean }) => onMedia(media, opts),
     [onMedia],
@@ -198,7 +205,7 @@ export function useMediaIntake({
       onDone={finish}
       grouping={grouping}
       onFiles={onFiles}
-      onQueueChange={setQueue}
+      onRemoveFiles={removeFiles}
       onCancel={() => setQueue([])}
     />
   );

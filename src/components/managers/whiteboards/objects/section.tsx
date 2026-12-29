@@ -99,7 +99,7 @@ export function SectionView({ item, selected, editing, preview }: ViewProps) {
           pointerEvents='none'
         />
       )}
-      {!editing && (
+      {!editing && (zoom >= 0.1 || item.width * zoom >= 48) && (
         <Screen item={item}>
           <span
             className={TAG}

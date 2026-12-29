@@ -24,3 +24,17 @@ export function readProbeStyles({ inlineFonts = false } = {}) {
     (_, file) => 'url(data:font/ttf;base64,' + readFileSync(new URL(file, assets), 'base64') + ')',
   );
 }
+
+export function readTechCardStyles() {
+  const shared = readProbeStyles({ inlineFonts: true });
+  if (!shared) throw new Error('Build the client first');
+  // Vite splits the tech card's command sizing into the route stylesheet.
+  const assets = resolve(process.env.DIST_DIR || 'dist', 'assets');
+  const card = readdirSync(assets)
+    .filter((name) => name.endsWith('.css') && !name.startsWith('index-'))
+    .map((name) => readFileSync(resolve(assets, name), 'utf8'))
+    .find((sheet) => sheet.includes('--card-command:'));
+  const css = shared + '\n' + (card ?? '');
+  if (!css.includes('--card-command:')) throw new Error('Missing the tech card stylesheet');
+  return css;
+}

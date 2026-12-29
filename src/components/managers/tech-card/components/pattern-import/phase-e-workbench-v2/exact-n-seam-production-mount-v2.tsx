@@ -226,7 +226,7 @@ function DeferredTopologyAnnotationAuthoring({
           variant='default'
           aria-label='Edit annotations'
           title='Edit annotations'
-          className='flex h-10 w-10 flex-none items-center justify-center p-0 hover:bg-pageBg'
+          className='flex size-8 flex-none items-center justify-center p-0 hover:bg-pageBg'
         >
           <Pencil1Icon aria-hidden width={16} height={16} />
         </Button>
@@ -234,6 +234,7 @@ function DeferredTopologyAnnotationAuthoring({
       <Dialog.Portal>
         <Dialog.Overlay className='fixed inset-0 z-[210] bg-textColor/50' />
         <Dialog.Content
+          data-tech-card-dialog=''
           className='fixed left-1/2 top-1/2 z-[211] max-h-[90vh] w-[min(46rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-auto border border-borderColor bg-bgColor'
           aria-describedby={undefined}
           onKeyDown={(event) => event.stopPropagation()}

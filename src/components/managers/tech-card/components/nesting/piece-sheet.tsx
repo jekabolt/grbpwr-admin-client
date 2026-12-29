@@ -91,7 +91,7 @@ const VIEW_TOGGLES: [keyof SheetViewPrefs, string][] = [
 ];
 
 const ICON_BTN =
-  'flex size-7 items-center justify-center border border-borderColor bg-bgColor text-labelColor hover:border-textColor hover:text-textColor [@media(pointer:coarse)]:size-11';
+  'flex size-7 items-center justify-center border border-borderColor bg-bgColor text-labelColor hover:border-textColor hover:text-textColor [@media(pointer:coarse)]:size-8 [@media(pointer:coarse)]:min-w-8';
 
 // A segmented row in a canvas corner, on the corner button's metrics (28px box, edge outline,
 // white fill); the chosen segment is ink-filled. Adjacent segments share one border.
@@ -821,7 +821,7 @@ export function PieceSheet({
           )}
           <GenericPopover
             noTail
-            className='w-42'
+            className='tech-card-popover w-42'
             contentProps={{ side: 'top', align: 'end', sideOffset: 4 }}
             triggerProps={{
               'aria-label': 'view settings',
@@ -849,7 +849,7 @@ export function PieceSheet({
               {VIEW_TOGGLES.map(([k, label]) => (
                 <label
                   key={k}
-                  className='flex cursor-pointer items-center gap-1.5 [@media(pointer:coarse)]:min-h-11'
+                  className='ui-menu-row flex cursor-pointer items-center gap-1.5 [@media(pointer:coarse)]:min-h-8'
                 >
                   <CheckboxCommon
                     checked={prefs[k]}

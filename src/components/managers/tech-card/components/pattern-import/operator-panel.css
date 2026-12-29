@@ -13,7 +13,8 @@
   gap: 0;
   min-width: 0;
   height: auto;
-  padding: 9px 10px;
+  padding: 4px 6px;
+  min-height: 32px;
   font: inherit;
   text-align: left;
   text-transform: none;
@@ -41,4 +42,11 @@
 }
 [data-panel-sections] > button[data-failed] > span {
   color: var(--color-error);
+}
+
+.pieces-panel-more > button,
+.details-sections > button {
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
 }

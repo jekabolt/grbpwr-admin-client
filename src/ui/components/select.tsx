@@ -29,7 +29,7 @@ export default function FieldSelect(props: NativeProps | PickerProps) {
         'block select-none',
         single && MODAL_FIELD_HEIGHT,
         single &&
-          'h-8 appearance-none [@media(pointer:coarse)]:h-[var(--menu-row,2.75rem)] [@media(pointer:coarse)]:[[data-modal-body]_&]:h-[var(--menu-row,2.75rem)]!',
+          'h-8 appearance-none truncate [@media(pointer:coarse)]:h-[var(--menu-row,2.75rem)] [@media(pointer:coarse)]:[[data-modal-body]_&]:h-[var(--menu-row,2.75rem)]!',
         showArrow &&
           'bg-no-repeat bg-[right_7px_center] pr-8 rtl:bg-[left_7px_center] rtl:pr-[7px] rtl:pl-8 forced-colors:appearance-auto forced-colors:bg-none!',
         className,

@@ -287,8 +287,8 @@
   width: 100%;
   height: auto;
 }
-.lk-site .lk-workspace-guest:focus-visible {
-  outline: 1px solid var(--lk-white);
+.lk-site :is(.lk-workspace-guest, .lk-shuffle-guest):focus-visible {
+  background: linear-gradient(var(--lk-white) 0 0) bottom center / 35% 3px no-repeat;
 }
 /* Start restoring the walk just before the guest clears the bottom edge. */
 .lk-site .lk-entry-layout .lk-walk {
@@ -330,9 +330,6 @@
 .lk-site .lk-shuffle-guest .pattern-face {
   width: 100%;
   height: 100%;
-}
-.lk-site .lk-shuffle-guest:focus-visible {
-  outline: 1px solid var(--lk-white);
 }
 /* Lower the centre as the cut squashes so its bottom stays on the landing line. */
 @keyframes lk-guest-drop {

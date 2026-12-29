@@ -2,7 +2,7 @@ import makeHumanBaseBasisUrl from '../../../assets/cloth/makehuman-hm08-visible-
 import makeHumanFemaleBasisUrl from '../../../assets/cloth/makehuman-hm08-female-visible-v1.bin?url';
 import makeHumanMaleBasisUrl from '../../../assets/cloth/makehuman-hm08-male-visible-v1.bin?url';
 import makeHumanNeutralBasisUrl from '../../../assets/cloth/makehuman-hm08-neutral-visible-v1.bin?url';
-import { sha256Hex } from '../../features/sha256';
+import { fileSha256Hex as sha256Hex } from '../../features/sha256';
 
 import type { CanonicalMeasurementKey } from './measurement-adapter';
 import type { MeasurementBodyFrameV2 } from './measurement-body-frame-v2';

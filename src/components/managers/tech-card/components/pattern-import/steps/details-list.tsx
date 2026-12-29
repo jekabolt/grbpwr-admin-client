@@ -17,7 +17,13 @@ export function readLine(spec: PieceSpec | undefined, grain: boolean): string | 
   const notches = Math.max(0, ...spec.sizes.map((z) => z.notches.length));
   return [
     cut,
-    spec.fabrics.join(', ') || null,
+    spec.fabrics
+      .map((name) =>
+        name.startsWith('TECH_CARD_BOM_PURPOSE_')
+          ? name.slice('TECH_CARD_BOM_PURPOSE_'.length).toLowerCase()
+          : name,
+      )
+      .join(', ') || null,
     grain ? 'grain ✓' : null,
     notches ? plural(notches, 'notch', 'notches') : null,
   ]
@@ -110,7 +116,7 @@ export function DetailsList({
     return (
       <li
         key={key}
-        className={cn('flex flex-col gap-1 py-2', seed != null && isOpen && 'bg-pageBg')}
+        className={cn('flex flex-col gap-1 py-1', seed != null && isOpen && 'bg-pageBg')}
         data-testid='details-row'
         data-row-seed={seed ?? 'file'}
         data-row-ask={asks.length ? 'yes' : undefined}

@@ -62,7 +62,7 @@ export function Categories() {
   });
 
   return (
-    <div className='flex w-full min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain'>
+    <div className='flex w-full min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain empty:hidden'>
       <CategoryButton href={baseHref}>{topCategoryName || categoryName || ''}</CategoryButton>
 
       {!!filteredSubCategories.length && <Text>/</Text>}

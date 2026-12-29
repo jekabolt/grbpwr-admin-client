@@ -61,7 +61,7 @@ const SeamPicker = lazy(() => import('./seam-picker'));
 const TILE_W = 106;
 const TILE_H = 72;
 const SEAM_CLOSE = cn(
-  'absolute top-px right-px z-10 size-7 bg-bgColor p-0 [@media(pointer:coarse)]:size-11',
+  'absolute top-px right-px z-10 size-7 bg-bgColor p-0 [@media(pointer:coarse)]:size-8',
   TILE_QUIET,
 );
 

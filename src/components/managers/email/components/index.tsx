@@ -23,7 +23,6 @@ import {
   Button,
   Section,
   SectionStack,
-  ConfirmationModal,
   Text,
   Form,
   InputField,
@@ -125,7 +124,9 @@ export function CampaignBuilder() {
     mode: 'onTouched',
   });
 
-  useBlockNavigation(hasUserMadeChanges);
+  // Removing a block only marks its uid until save. The form value has not changed yet.
+  const unsaved = hasUserMadeChanges || deletedIndicesRef.current.size > 0;
+  useBlockNavigation(unsaved);
 
   // Load an existing campaign into the form. Every background refetch (save
   // invalidation, auto-translate, window remount) re-runs this, so a reset would
@@ -135,7 +136,7 @@ export function CampaignBuilder() {
   useEffect(() => {
     if (routeId > 0 && campaignData) {
       const firstLoad = loadedForRef.current !== routeId;
-      if (!firstLoad && form.formState.isDirty) return;
+      if (!firstLoad && (form.formState.isDirty || deletedIndicesRef.current.size > 0)) return;
       loadedForRef.current = routeId;
       isResettingRef.current = true;
       const { productIdsByBlockUid, productsByBlockUid, ...formValues } =
@@ -218,7 +219,7 @@ export function CampaignBuilder() {
   // discarding work (the load effect also refuses to reset a dirty form).
   const handleAutoTranslate = useCallback(() => {
     if (!routeId || readOnly) return;
-    if (hasUserMadeChanges || form.formState.isDirty) {
+    if (unsaved || form.formState.isDirty) {
       notify({
         sev: 'error',
         subject: `CAMPAIGN ${routeId}`,
@@ -237,7 +238,7 @@ export function CampaignBuilder() {
         },
       },
     );
-  }, [routeId, readOnly, hasUserMadeChanges, form, autoTranslate, flashTranslated]);
+  }, [routeId, readOnly, unsaved, form, autoTranslate, flashTranslated]);
 
   // Cmd/Ctrl+S saves (when editable and no sub-modal is open).
   useEffect(() => {
@@ -287,7 +288,7 @@ export function CampaignBuilder() {
                 {STATUS_LABELS[currentStatus as keyof typeof STATUS_LABELS] ?? currentStatus}
               </Text>
             </span>
-            {hasUserMadeChanges && (
+            {unsaved && (
               <span className='border border-warning px-1.5 py-0.5 leading-none'>
                 <Text size='small' variant='uppercase' className='text-warning'>
                   unsaved changes
@@ -369,6 +370,7 @@ export function CampaignBuilder() {
         <SectionStack row>
           <div className='max-h-[50vh] shrink-0 overflow-y-auto lg:max-h-none lg:overflow-visible lg:sticky lg:top-20 lg:w-65'>
             <BlockRail
+              readOnly={!canEdit}
               entityRefs={entityRefs}
               arrayHelpers={{ move }}
               deletedIndicesRef={deletedIndicesRef}
@@ -439,7 +441,7 @@ export function CampaignBuilder() {
         </SectionStack>
 
         <BlockEditorModal
-          editingUid={editingUid}
+          editingUid={canEdit ? editingUid : null}
           featuredProducts={featuredProducts}
           onOpenChange={(o) => {
             if (o) return;
@@ -460,25 +462,18 @@ export function CampaignBuilder() {
           onDuplicate={handleDuplicate}
         />
 
-        <ConfirmationModal
-          open={addMenuOpen}
+        <SelectEmailType
+          open={canEdit && addMenuOpen}
           onOpenChange={setAddMenuOpen}
-          title='add a block'
           description='Pick an email block type to add to the campaign'
-          onConfirm={() => setAddMenuOpen(false)}
-          width='lg'
-          hideActions
-        >
-          <SelectEmailType
-            append={append}
-            entityRefs={entityRefs}
-            onAdded={(uid) => {
-              setAddMenuOpen(false);
-              setEditingUid(uid);
-              setPendingNewUid(uid);
-            }}
-          />
-        </ConfirmationModal>
+          append={append}
+          entityRefs={entityRefs}
+          onAdded={(uid) => {
+            setAddMenuOpen(false);
+            setEditingUid(uid);
+            setPendingNewUid(uid);
+          }}
+        />
 
         <TestSendModal
           open={testOpen}

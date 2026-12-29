@@ -133,7 +133,9 @@ export const CopyToClipboard: FC<CopyToClipboardProps> = ({
     <span className={cn('flex min-w-0 items-center gap-1', className)}>
       {!iconOnly && (
         <Text component='span' className='min-w-0 [overflow-wrap:anywhere]'>
-          {cutText ? shownText.slice(0, 4) + '...' + shownText.slice(-4) : shownText}
+          {cutText && shownText.length > 11
+            ? shownText.slice(0, 4) + '...' + shownText.slice(-4)
+            : shownText}
         </Text>
       )}
       <Tooltip.Provider delayDuration={300}>

@@ -707,6 +707,7 @@ export default function KitMarkerDialog({
 
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open
       onOpenChange={(o: boolean) => {
         // ЗАПИСЬ ИДЁТ — ЗАКРЫТЬ НЕЛЬЗЯ. `SaveTechCardMarker` — обычный fetch, отменить его нечем;

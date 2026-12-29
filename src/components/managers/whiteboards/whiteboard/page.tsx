@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { SnackBar } from 'components/shell/snackbar';
 import { ROUTES, SECTION } from 'constants/routes';
-import { BackLink, Input, Loader, Text } from 'ui';
+import { Button, BackLink, Input, Loader, Text } from 'ui';
 import { UNTITLED, Whiteboard } from '../api/types';
 import {
   useActor,
@@ -11,6 +11,7 @@ import {
   useWhiteboard,
   useWhiteboardDocument,
 } from '../api/useWhiteboards';
+import { WhiteboardNotFound } from '../api/whiteboardService';
 import { Canvas } from '../editor/canvas';
 import { whenAgo } from '../model/when';
 
@@ -21,10 +22,35 @@ export function WhiteboardEditor() {
   const canView = !resolved || canRead(SECTION.whiteboards);
   const writable = !resolved || canWrite(SECTION.whiteboards);
   const actor = useActor();
-  const { data: whiteboard, isLoading, isError } = useWhiteboard(id);
+  const detail = useWhiteboard(id);
+  const { data: whiteboard, isLoading, isError } = detail;
 
   const document = useWhiteboardDocument(id, canView);
 
+  if (canView && !(detail.error instanceof WhiteboardNotFound) && (isError || document.isError)) {
+    return (
+      <div
+        role='alert'
+        className='flex min-h-screen flex-col items-center justify-center gap-3 p-8 text-center'
+      >
+        <Text size='large'>Could not read this whiteboard</Text>
+        <Text size='micro' variant='label'>
+          Check browser storage and try again. Keep your site data to protect local boards.
+        </Text>
+        <Button
+          variant='secondary'
+          className='min-h-11'
+          onClick={() => {
+            void detail.refetch();
+            void document.refetch();
+          }}
+        >
+          retry
+        </Button>
+        <BackLink to={ROUTES.whiteboards}>whiteboards</BackLink>
+      </div>
+    );
+  }
   if (!canView || isError || document.isError) {
     return (
       <div className='flex min-h-screen flex-col items-center justify-center gap-2 bg-pageBg p-10 text-center'>
@@ -56,7 +82,14 @@ export function WhiteboardEditor() {
           author={actor}
           writable={writable}
           saved={<SavedAt iso={whiteboard.updatedAt} />}
-          title={<TitleField whiteboard={whiteboard} writable={writable} />}
+          title={(renameCopy, copyTitle) => (
+            <TitleField
+              whiteboard={whiteboard}
+              writable={writable}
+              renameCopy={renameCopy}
+              copyTitle={copyTitle}
+            />
+          )}
         />
       )}
       {/* The full-screen editor lives outside Layout. Reserve the dock height for notifications. */}
@@ -67,14 +100,26 @@ export function WhiteboardEditor() {
   );
 }
 
-function TitleField({ whiteboard, writable }: { whiteboard: Whiteboard; writable: boolean }) {
+function TitleField({
+  whiteboard,
+  writable,
+  renameCopy,
+  copyTitle,
+}: {
+  whiteboard: Whiteboard;
+  writable: boolean;
+  renameCopy?: (name: string) => void;
+  copyTitle?: string;
+}) {
   const rename = useRenameWhiteboard(whiteboard.uuid);
-  const [draft, setDraft] = useState(whiteboard.title);
-  useEffect(() => setDraft(whiteboard.title), [whiteboard.title]);
+  const title = copyTitle ?? whiteboard.title;
+  const [draft, setDraft] = useState(title);
+  useEffect(() => setDraft(title), [title]);
 
   const commit = () => {
     const next = draft.trim();
-    if (next === whiteboard.title) return setDraft(next);
+    if (next === title) return setDraft(next);
+    if (renameCopy) return renameCopy(next);
     rename.mutate(next, { onError: () => setDraft(whiteboard.title) });
   };
 
@@ -92,7 +137,7 @@ function TitleField({ whiteboard, writable }: { whiteboard: Whiteboard; writable
         onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
           if (e.key === 'Enter') e.currentTarget.blur();
           if (e.key === 'Escape') {
-            setDraft(whiteboard.title);
+            setDraft(title);
             // The blur that follows must see the reverted draft, so it runs after the render.
             const el = e.currentTarget;
             requestAnimationFrame(() => el.blur());

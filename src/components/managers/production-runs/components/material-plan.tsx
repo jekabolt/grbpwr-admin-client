@@ -417,8 +417,8 @@ export function MaterialPlan({
           </tbody>
         </DataTable>
       ) : (
-        <DataTable>
-          <thead>
+        <DataTable className='max-sm:block max-sm:[&_tbody]:block max-sm:[&_td]:min-w-0 max-sm:[&_td]:border-0 max-sm:[&_td]:px-0 max-sm:[&_td]:text-left max-sm:[&_td]:wrap-anywhere'>
+          <thead className='max-sm:sr-only'>
             <tr>
               <th>material</th>
               <th>required</th>
@@ -431,8 +431,11 @@ export function MaterialPlan({
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={wireInt(r.materialId)}>
-                <td>
+              <tr
+                key={wireInt(r.materialId)}
+                className='max-sm:grid max-sm:grid-cols-3 max-sm:items-center max-sm:gap-x-2 max-sm:border-b max-sm:border-hairline max-sm:py-1 max-sm:last:border-b-0'
+              >
+                <td className='max-sm:col-span-full max-sm:font-bold'>
                   {r.materialName}
                   {r.hasSizeNorms === false ? (
                     <Text variant='inactive' size='small'>
@@ -441,14 +444,23 @@ export function MaterialPlan({
                   ) : null}
                 </td>
                 <td>
+                  <MaterialColumnLabel>required</MaterialColumnLabel>
                   {num(r.required)} {r.unit}
                 </td>
-                <td>{num(r.onHand)}</td>
-                <td>{num(r.issued)}</td>
+                <td>
+                  <MaterialColumnLabel>on hand</MaterialColumnLabel>
+                  {num(r.onHand)}
+                </td>
+                <td>
+                  <MaterialColumnLabel>issued</MaterialColumnLabel>
+                  {num(r.issued)}
+                </td>
                 <td title='issued − required: >0 over-issued (scrap/overuse), <0 leftover'>
+                  <MaterialColumnLabel>Δ vs plan</MaterialColumnLabel>
                   {variance(r.issuedVariance, r.issued)}
                 </td>
                 <td className={isShort(r) ? 'font-bold' : ''}>
+                  <MaterialColumnLabel>shortage</MaterialColumnLabel>
                   {isShort(r) ? '! ' : ''}
                   {num(r.shortage)}
                 </td>
@@ -457,7 +469,7 @@ export function MaterialPlan({
                     <Button
                       type='button'
                       variant='secondary'
-                      className='uppercase'
+                      className='uppercase max-sm:w-full'
                       onClick={() =>
                         setIssue({
                           target: {
@@ -551,5 +563,19 @@ export function MaterialPlan({
         />
       ) : null}
     </div>
+  );
+}
+
+function MaterialColumnLabel({ children }: { children: string }) {
+  return (
+    <Text
+      component='span'
+      aria-hidden='true'
+      variant='label'
+      size='micro'
+      className='block uppercase sm:hidden'
+    >
+      {children}
+    </Text>
   );
 }

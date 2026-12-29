@@ -55,9 +55,10 @@
   min-width: 4ch;
   cursor: ew-resize;
 }
-.lp-cost :is(button, [role='spinbutton']):focus-visible {
-  outline: 1px solid var(--lk-highlight);
-  outline-offset: 2px;
+.lk-site .lp-amount :is(button, [role='spinbutton']):focus-visible {
+  background: var(--lk-ink);
+  color: var(--lk-white);
+  text-decoration: none;
 }
 .lk-site .lp-marker {
   --roll-cloth: #101013;

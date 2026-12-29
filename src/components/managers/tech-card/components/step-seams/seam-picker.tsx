@@ -1606,7 +1606,7 @@ export function SeamPickerBody({
           })()}
 
         <div
-          className='sticky bottom-0 box-content flex h-21 flex-none flex-wrap content-center items-center gap-x-3 border-t border-hairline bg-bgColor px-3 pb-[env(safe-area-inset-bottom)] md:gap-4.5 md:px-5'
+          className='sticky bottom-0 flex max-h-[35dvh] flex-none flex-wrap items-center gap-x-2 gap-y-1 overflow-y-auto border-t border-hairline bg-bgColor px-2 pt-1 pb-[calc(env(safe-area-inset-bottom)+var(--spacing))] md:gap-x-3 md:px-stack'
           data-seam-bar=''
         >
           {error && (
@@ -1846,6 +1846,7 @@ export function SeamPickerBody({
         />
       )}
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={createMirrorOpen}
         onOpenChange={setCreateMirrorOpen}
         onConfirm={() => void mirrorLeft()}
@@ -1855,6 +1856,7 @@ export function SeamPickerBody({
         {null}
       </ConfirmationModal>
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={replaceMirrorOpen}
         onOpenChange={setReplaceMirrorOpen}
         onConfirm={() => void mirrorLeft()}
@@ -1864,6 +1866,7 @@ export function SeamPickerBody({
         {null}
       </ConfirmationModal>
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={clearingLines}
         onOpenChange={setClearingLines}
         onConfirm={clearLines}
@@ -1877,6 +1880,7 @@ export function SeamPickerBody({
         </ChipRow>
       </ConfirmationModal>
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={clearingSeams}
         onOpenChange={setClearingSeams}
         onConfirm={() => void clearSeams()}

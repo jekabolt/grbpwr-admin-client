@@ -252,7 +252,7 @@ export function FuseFields({
           )
         }
       >
-        <div className='grid grid-cols-5 gap-1'>
+        <div className='grid grid-cols-[1fr_1fr_auto_1fr_1fr] gap-1'>
           {MODES.map(([m, l]) => (
             <Chip
               key={m || 'no'}

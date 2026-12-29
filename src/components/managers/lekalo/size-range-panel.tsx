@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckboxCommon, Input, Button, Close } from 'ui';
+import { CheckboxCommon, Input, Button } from 'ui';
 import {
   CanvasBottomPanel,
   defaultCanvasPanelHeight,
   canvasPanelBodyClass,
-  canvasPanelHeaderClass,
   canvasPanelFooterClass,
 } from './canvas-bottom-panel';
 import type { checkShirtSize, ShirtSizeRangeEdits } from './size-range';
@@ -104,6 +103,13 @@ export function SizeRangePanel({
       id='lekalo-size-range'
       label='Size range'
       resizeLabel='Size range panel height'
+      closeLabel='Close size range'
+      header={
+        <div className='flex min-w-0 flex-wrap items-baseline gap-x-2'>
+          <h2 className='text-small font-semibold'>Size range</h2>
+          <span className='text-micro text-labelColor'>Base {baseSize}</span>
+        </div>
+      }
       height={height}
       onHeight={setHeight}
       onClose={onClose}
@@ -116,13 +122,6 @@ export function SizeRangePanel({
           if (valid && !preview) onPreview(changes, shareValue);
         }}
       >
-        <header className={canvasPanelHeaderClass}>
-          <div className='flex min-w-0 flex-wrap items-baseline gap-x-2'>
-            <h2 className='text-small font-semibold'>Size range</h2>
-            <span className='text-micro text-labelColor'>Base {baseSize}</span>
-          </div>
-          <Close type='button' className='cad-panel-close' aria-label='Close size range' onClick={onClose} />
-        </header>
         <div
           className={
             canvasPanelBodyClass +

@@ -2138,7 +2138,9 @@ export async function playLocalShirtFitting(
             publish(
               record,
               step,
-              stoppedAtLimit && status === 'Cloth at rest' ? 'Cloth settling paused' : status,
+              stoppedAtLimit && (status === 'Cloth at rest' || status === 'Cloth settling paused')
+                ? 'Cloth step limit'
+                : status,
               positions,
             ),
           typeof record.resting === 'boolean' ? record.resting : undefined,

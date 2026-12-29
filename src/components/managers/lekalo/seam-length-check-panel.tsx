@@ -1,11 +1,10 @@
 import { useMemo, useRef, useState } from 'react';
-import { Button, ChevronDownIcon, Close, EmptyCell, Input, Text } from 'ui';
+import { Button, EmptyCell, Input, Text } from 'ui';
 import { FitPatternIcon } from './finishing-review';
 import {
   CanvasBottomPanel,
   canvasPanelBodyClass,
   canvasPanelFooterClass,
-  canvasPanelHeaderClass,
 } from './canvas-bottom-panel';
 import type { ShirtFixture, ShirtSeam } from './fixture';
 import { surfaceStitchPlan } from './sheet-surfaces';
@@ -470,38 +469,28 @@ export function SeamLengthCheckPanel({
       id='lekalo-seam-lengths'
       label='Check sewing length'
       resizeLabel='Sewing lengths panel height'
-      height={height}
-      onHeight={onHeight}
-      onClose={onClose}
-      className='@container/sewing'
-      compactDetail={Boolean(active && valid)}
-    >
-      <header className={canvasPanelHeaderClass + (active && valid ? ' gap-x-1!' : '')}>
-        {active && valid ? (
-          <>
-            <Button
-              type='button'
-              variant='surface'
-              size='xs'
-              aria-label='Back to seams'
-              title='Back to seams'
-              className='grid! size-[var(--panel-action)] shrink-0 place-items-center p-0!'
-              onClick={() => {
+      closeLabel='Close sewing length check'
+      back={
+        active && valid
+          ? {
+              label: 'Back to seams',
+              onClick: () => {
                 onBack();
                 requestAnimationFrame(() => previousRow.current?.focus());
-              }}
-            >
-              <ChevronDownIcon className='size-4 rotate-90' aria-hidden />
-            </Button>
-            <h2
-              ref={detailTitle}
-              tabIndex={-1}
-              title={rowTitle(active.seam)}
-              className='min-w-0 flex-1 text-center text-small font-semibold [overflow-wrap:anywhere] focus:outline-none'
-            >
-              {rowTitle(active.seam)}
-            </h2>
-          </>
+              },
+            }
+          : undefined
+      }
+      header={
+        active && valid ? (
+          <h2
+            ref={detailTitle}
+            tabIndex={-1}
+            title={rowTitle(active.seam)}
+            className='min-w-0 flex-1 text-center text-small font-semibold [overflow-wrap:anywhere] focus:outline-none'
+          >
+            {rowTitle(active.seam)}
+          </h2>
         ) : (
           <div className='grid min-w-0 flex-1 gap-0.5'>
             <Text component='h2' size='small' className='font-semibold'>
@@ -511,14 +500,14 @@ export function SeamLengthCheckPanel({
               {status}
             </Text>
           </div>
-        )}
-        <Close
-          type='button'
-          className='cad-panel-close'
-          aria-label='Close sewing length check'
-          onClick={onClose}
-        />
-      </header>
+        )
+      }
+      height={height}
+      onHeight={onHeight}
+      onClose={onClose}
+      className='@container/sewing'
+      compactDetail={Boolean(active && valid)}
+    >
       <div id='lekalo-seam-tolerance' hidden={Boolean(active && valid)}>
         <div className='flex items-center gap-1 border-b border-hairline px-2 py-1.5 md:px-3 [&>label]:max-w-72'>
           <label className='flex min-w-0 flex-1 items-center gap-2 text-control'>
@@ -544,7 +533,7 @@ export function SeamLengthCheckPanel({
                 variant={unit === next ? 'main' : 'secondary'}
                 aria-pressed={unit === next}
                 aria-label={next === 'mm' ? 'Millimetres' : 'Percent'}
-                className='size-[var(--panel-field)] normal-case!'
+                className='size-[var(--panel-action)] normal-case!'
                 onClick={() => onUnit(next)}
               >
                 {next}
@@ -558,9 +547,7 @@ export function SeamLengthCheckPanel({
           className={
             canvasPanelBodyClass +
             ' min-w-0 ' +
-            (active
-              ? 'cad-seam-sidebar hidden w-56 flex-none border-r border-hairline'
-              : '')
+            (active ? 'cad-seam-sidebar hidden w-72 flex-none border-r border-hairline' : '')
           }
         >
           {repairs.notice && (
@@ -597,7 +584,7 @@ export function SeamLengthCheckPanel({
                         size='xs'
                         variant={currentFilter === key ? 'main' : 'secondary'}
                         aria-pressed={currentFilter === key}
-                        className='min-w-0 flex-1 tabular-nums'
+                        className='min-w-0 flex-auto whitespace-nowrap px-1! tabular-nums'
                         onClick={() => setFilter(key)}
                       >
                         {title} {amount}
@@ -618,20 +605,20 @@ export function SeamLengthCheckPanel({
                       ({ easeMm }) => easeMm !== undefined,
                     )
                       ? 'Check section ease'
-                      : 'Check notch match';
+                      : 'Check notches';
                     return (
                       <li key={seam.id} className='border-b border-hairline'>
                         <Button
                           variant='surface'
                           aria-current={active?.seam.id === seam.id || undefined}
-                          className='flex! w-full items-center gap-2 px-1 py-1.5 text-left text-control! hover:bg-pageBg aria-current:bg-pageBg!'
+                          className='flex! w-full items-center gap-2 px-1 py-1 text-left text-control! hover:bg-pageBg aria-current:bg-pageBg!'
                           onClick={(event) => {
                             previousRow.current = event.currentTarget;
                             onSelect(seam.id);
                             requestAnimationFrame(focusDetail);
                           }}
                         >
-                          <span className='grid min-w-0 flex-1 gap-0.5'>
+                          <span className='flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]'>
                             <span className='font-semibold [overflow-wrap:anywhere]'>
                               {rowTitle(seam)}
                             </span>
@@ -1303,7 +1290,7 @@ function NotchSectionDetails({
         <p>
           {notches?.canReverse
             ? 'These notches match in the opposite direction.'
-            : 'These notches match in the opposite direction. Review the adjoining seams before reversing.'}
+            : 'Notches match in reverse. Check adjacent seams before reversing.'}
         </p>
       )}
       {!seam.joinedPlyOf && !seam.zipper && ((reverse && notches?.canReverse) || accept) && (
@@ -1355,9 +1342,9 @@ function SeamLengthRepairActions({
           </Text>
           <p>
             {neckline
-              ? 'Align the three seams at the shoulder notches and keep the centre notch pair.'
+              ? 'Align all three shoulder notches. Keep the centre pair.'
               : armholeMarks
-                ? 'Remove two projected marks from the old seam layout. Keep the sewn spans and their matching notches.'
+                ? 'Remove two old marks. Keep sewn spans and matching notches.'
                 : 'Reconnect ' + span.seams.length + ' seams at the original notches.'}
           </p>
           {!armholeMarks && (

@@ -19,7 +19,7 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
-import { Button, Placeholder, Text } from 'ui';
+import { Button, Close, Placeholder, Text } from 'ui';
 import { StepFoldsRow } from './assembly-folds/step-folds-row';
 import { mapStepPictureOf, StepView } from './assembly-map/step-view';
 import { useMapModel, type FormOp, type MapModel } from './assembly-map/use-map-model';
@@ -187,21 +187,17 @@ export function SeamWalk({
             <Text size='small' variant='label' className='min-w-0 truncate'>
               {[words, unit].filter(Boolean).join(' · ')}
             </Text>
-            <Button
-              type='button'
-              variant='underline'
-              size='xs'
+            <Close
+              aria-label='close seam walk'
               className='ml-auto'
               onClick={close}
               data-seam-walk-close=''
-            >
-              close
-            </Button>
+            />
           </header>
 
-          <div className='flex min-h-0 flex-col overflow-y-auto md:flex-row md:overflow-hidden'>
+          <div className='flex min-h-0 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden'>
             <WalkRail ops={ops} current={index} catalog={catalog} onPick={go} />
-            <main className='h-120 min-w-0 flex-none p-3 md:h-auto md:min-h-0 md:flex-1'>
+            <main className='h-120 min-w-0 flex-none p-3 lg:h-auto lg:min-h-0 lg:flex-1'>
               {shownJoin ? (
                 <Suspense fallback={<Placeholder label='loading' />}>
                   <SeamPickerBody
@@ -218,7 +214,7 @@ export function SeamWalk({
             </main>
             <aside
               data-seam-walk-result=''
-              className='min-w-0 flex-none overflow-y-auto border-borderColor bg-bgColor p-3 max-md:border-t md:w-80 md:border-l'
+              className='min-w-0 flex-none overflow-y-auto border-borderColor bg-bgColor p-3 max-lg:border-t lg:w-80 lg:border-l'
             >
               <Text size='micro' tracking='label' className='mb-2 block uppercase'>
                 result
@@ -228,7 +224,7 @@ export function SeamWalk({
             </aside>
           </div>
 
-          <footer className='flex min-h-13 items-center justify-end gap-6 border-t border-borderColor bg-bgColor px-4'>
+          <footer className='flex flex-wrap items-center justify-end gap-3 border-t border-borderColor bg-bgColor px-stack py-1.5'>
             <Button
               type='button'
               variant='underline'
@@ -294,7 +290,7 @@ function WalkRail({
     <nav
       aria-label='operations'
       data-seam-walk-rail=''
-      className='flex flex-none overflow-x-auto border-b border-borderColor bg-bgColor md:min-h-0 md:w-56 md:flex-col md:overflow-x-hidden md:overflow-y-auto md:border-r md:border-b-0'
+      className='flex flex-none overflow-x-auto border-b border-borderColor bg-bgColor lg:min-h-0 lg:w-56 lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:border-r lg:border-b-0'
     >
       {ops.map((op, index) => {
         const seams = op?.seamKeys?.length ?? 0;
@@ -309,12 +305,14 @@ function WalkRail({
             aria-current={selected ? 'step' : undefined}
             onClick={() => onPick(index)}
             data-seam-walk-op={op?.operationNumber ?? ''}
-            className='flex-none border-hairline text-left tabular-nums max-md:border-r md:w-full md:border-b'
+            className='flex-none border-hairline text-left tabular-nums max-lg:border-r lg:w-full lg:border-b'
           >
-            <span className='flex min-h-8 items-center gap-1.5'>
+            <span className='flex min-h-7 min-w-0 items-center gap-1.5'>
               <span className='w-8 shrink-0'>{op?.operationNumber ?? ''}</span>
-              <span className='shrink-0 max-md:hidden'>{type}</span>
-              <span className='min-w-0 flex-1 truncate opacity-70 max-md:hidden'>
+              <span className='min-w-0 truncate max-lg:hidden' title={type}>
+                {type}
+              </span>
+              <span className='min-w-0 flex-1 truncate opacity-70 max-lg:hidden'>
                 {op?.outputUnitName?.trim() ?? ''}
               </span>
               {seams > 0 && (

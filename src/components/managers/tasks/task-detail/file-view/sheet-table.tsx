@@ -6,7 +6,8 @@ import { addressOf, parseAddress, type SheetBook } from './sheet-edit';
 
 const CELL = 'border-b border-r border-borderColor px-1.5 py-0.5';
 // Отступ прокрутки: ячейка не должна встать под закреплённые шапку и номер строки.
-const CELL_ACTIVE = 'scroll-ml-8 scroll-mt-12 border-b border-r border-borderColor p-0';
+const VALUE_CELL = 'min-w-11 h-8 [@media(pointer:coarse)]:h-[var(--menu-row,2.75rem)]';
+const CELL_ACTIVE = 'scroll-ml-10 scroll-mt-[4.5rem]';
 const EDGE = `${CELL} sticky bg-pageBg text-labelColor`;
 
 type Overlay = { text: string; changed: boolean };
@@ -69,7 +70,7 @@ export function SheetTable({ sheet, editing }: { sheet: Sheet; editing?: SheetEd
   };
 
   return (
-    <table className='min-w-full border-separate border-spacing-0 text-textBaseSize'>
+    <table className='w-max min-w-full border-separate border-spacing-0 text-textBaseSize'>
       <thead>
         <tr>
           <th className={`${EDGE} left-0 top-0 z-[3] h-6`} />
@@ -161,11 +162,13 @@ const SheetRow = memo(
                   : undefined
               }
               className={[
-                isActive ? CELL_ACTIVE : CELL,
+                CELL,
+                VALUE_CELL,
+                isActive && CELL_ACTIVE,
+                r === 0 ? 'sticky top-6 z-[1]' : 'relative',
                 'whitespace-nowrap',
                 over?.changed ? 'bg-changed text-textColor' : 'bg-bgColor',
                 numeric ? 'text-right tabular-nums' : 'text-left',
-                r === 0 ? 'sticky top-6 z-[1]' : '',
                 book && locked ? 'sheet-locked' : '',
                 book && !locked ? 'cursor-cell' : '',
                 over?.changed && !isActive && selCol !== c
@@ -178,15 +181,25 @@ const SheetRow = memo(
                 .filter(Boolean)
                 .join(' ')}
             >
-              {isActive && editing ? (
+              {/* Keep the original value in the layout while the input covers it. An input
+                  must not resize its row or column when the selection moves. */}
+              <span
+                aria-hidden={isActive || undefined}
+                className={[
+                  'block max-w-[min(55vw,22rem)]',
+                  editing ? 'truncate' : 'whitespace-normal [overflow-wrap:anywhere]',
+                  isActive ? 'invisible' : '',
+                ].join(' ')}
+              >
+                {isActive ? cell?.text : text}
+              </span>
+              {isActive && editing && (
                 <CellInput
                   addr={addr}
                   value={editing.draft[addr] ?? editing.book.cell(bookIndex, addr).input}
                   editing={editing}
                   alignRight={!!numeric}
                 />
-              ) : (
-                text
               )}
             </td>
           );
@@ -238,7 +251,7 @@ function CellInput({
       autoComplete='off'
       aria-label={addr}
       value={value}
-      className={`h-[1.1875rem] min-h-0 min-w-[6ch] border-0 bg-bgColor px-1.5 py-0 text-textBaseSize text-textColor ${
+      className={`absolute inset-0 h-full min-h-0! min-w-0 border-0 bg-bgColor px-1.5 py-0 text-textBaseSize text-textColor ${
         alignRight ? 'text-right' : 'text-left'
       }`}
       onChange={(event: React.ChangeEvent<HTMLInputElement>) =>

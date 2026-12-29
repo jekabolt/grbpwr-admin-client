@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { useState, type ChangeEvent, type PointerEvent } from 'react';
 import { Button, CheckboxCommon, Input } from 'ui';
 import { ptsAttr } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
@@ -134,7 +135,7 @@ export function useIron(
     }
     const iron = mapIron(parsed.data, (id, p) => toPieceFraction(piece(id)!, p));
     const mark: PatternMark = {
-      id: saved?.id ?? crypto.randomUUID(),
+      id: saved?.id ?? uuidv4(),
       pieceId: iron.upper.pieceId,
       mode: 'line',
       points: [],

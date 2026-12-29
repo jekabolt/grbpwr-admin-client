@@ -1,3 +1,4 @@
+import { useViewerFocus } from 'components/shared/use-viewer-focus';
 import * as Dialog from '@radix-ui/react-dialog';
 import type { KeyboardEventHandler, ReactNode } from 'react';
 
@@ -17,6 +18,7 @@ export function ViewerShell({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const viewerFocus = useViewerFocus();
   return (
     <Dialog.Root
       open
@@ -27,6 +29,7 @@ export function ViewerShell({
       <Dialog.Portal>
         <Dialog.Overlay className='files-reader-overlay fixed inset-0 z-[var(--z-modal)] bg-overlay' />
         <Dialog.Content
+          {...viewerFocus}
           onEscapeKeyDown={onEscape}
           onKeyDown={onKeyDown}
           className='files-reader-content fixed inset-0 z-[var(--z-modal)] flex flex-col gap-2.5 bg-pageBg p-2.5 focus:outline-none'

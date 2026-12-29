@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { useId, useState, type ChangeEvent } from 'react';
 import { GenericPopover, Button, CheckboxCommon, Input, Select, Text } from 'ui';
 import { z } from 'zod';
@@ -153,7 +154,7 @@ export function ShirtColorwayMenu({
               variant='secondary'
               onClick={() => {
                 const next = {
-                  id: crypto.randomUUID(),
+                  id: uuidv4(),
                   name: `Colorway ${value.choices.length + 1}`,
                   design: active.design,
                 };

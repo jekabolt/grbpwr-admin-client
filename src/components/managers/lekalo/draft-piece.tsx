@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { useId, useState, type ChangeEvent } from 'react';
 import { Button, Input, Text } from 'ui';
 import type { WorkspacePatternPiece } from './workspace-pieces';
@@ -40,7 +41,7 @@ export function ShirtDraftPiece({
                 return { x: (w * Math.cos(angle)) / 2, y: (h * Math.sin(angle)) / 2 };
               });
         try {
-          onSave({ id: `piece-${crypto.randomUUID()}`, name: name.trim(), outline });
+          onSave({ id: `piece-${uuidv4()}`, name: name.trim(), outline });
         } catch (reason) {
           setError(reason instanceof Error ? reason.message : String(reason));
         }

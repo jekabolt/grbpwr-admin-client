@@ -94,6 +94,7 @@ export const adminService = {
     return Promise.resolve({});
   },
 };
+export const abortableAdminService = () => adminService;
 export const authService = adminService;
 export const frontendService = adminService;
 export const requestHandler = () => Promise.reject(new Error('${STUB_MARKER}'));

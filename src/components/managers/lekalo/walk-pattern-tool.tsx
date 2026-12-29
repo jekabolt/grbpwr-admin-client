@@ -342,6 +342,19 @@ export function useWalkPatternTool({
       </div>
       {placed && (
         <div className='flex flex-wrap items-center gap-1'>
+          {[-10, -1, 1, 10].map((delta) => (
+            <Button
+              key={delta}
+              type='button'
+              size='xs'
+              variant='secondary'
+              aria-label={`Walk ${delta} mm`}
+              onClick={() => step(walk + delta)}
+            >
+              {delta > 0 ? '+' : ''}
+              {delta} mm
+            </Button>
+          ))}
           {actionItems}
           <Button
             type='button'

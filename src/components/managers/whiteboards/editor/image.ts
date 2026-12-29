@@ -1,3 +1,4 @@
+import { savePicture, imageKey, importPicture } from '../api/media';
 import type { LibraryItem } from 'components/managers/library/api/types';
 import { isDxfFile } from 'components/managers/tech-card/patterns/dxf-quick-view-modal';
 import { canvasHasAlpha, encodeWithinLimit } from 'lib/features/encode-within-limit';
@@ -7,6 +8,10 @@ import { createObject } from '../model/objects';
 import type { Point } from '../model/camera';
 
 export async function readBoardImage(file: File, center: Point, author: string) {
+  if (typeof indexedDB !== 'undefined') {
+    const photo = await importPicture(file);
+    return boardImage(photo, center, author, photo.imageSrc);
+  }
   const bitmap = await createImageBitmap(file);
   const canvas = document.createElement('canvas');
   try {
@@ -19,9 +24,7 @@ export async function readBoardImage(file: File, center: Point, author: string) 
   } finally {
     bitmap.close();
   }
-  // WebKit can silently return PNG for WebP. Three ordinary photos then exceed
-  // browser storage. Preserve alpha and the original board quality. The quota
-  // applies to the whole store, so there is no fixed byte cap per photo.
+  // Older browsers without IndexedDB keep the inline format.
   const src = encodeWithinLimit(
     (type) => canvas.toDataURL(type, 0.85),
     'image/webp',
@@ -31,8 +34,14 @@ export async function readBoardImage(file: File, center: Point, author: string) 
   return boardImage(canvas, center, author, src);
 }
 
-function boardImage(canvas: HTMLCanvasElement, center: Point, author: string, imageSrc: string) {
-  if (!imageSrc.startsWith('data:image/')) throw Error('Image encoding failed');
+function boardImage(
+  canvas: { width: number; height: number },
+  center: Point,
+  author: string,
+  imageSrc: string,
+) {
+  if (!imageKey.test(imageSrc) && !imageSrc.startsWith('data:image/'))
+    throw Error('Image encoding failed');
   const scale = Math.min(1, 480 / Math.max(canvas.width, canvas.height));
   const width = canvas.width * scale,
     height = canvas.height * scale;
@@ -142,7 +151,14 @@ export async function readLibraryPicture(
   if (!preview || !file.id) throw Error('No pattern pieces found in this DXF');
   return {
     // Keep sharp line drawings in their original preview format.
-    ...boardImage(preview, center, author, preview.toDataURL('image/webp', 0.85)),
+    ...boardImage(
+      preview,
+      center,
+      author,
+      typeof indexedDB === 'undefined'
+        ? preview.toDataURL('image/webp', 0.85)
+        : await savePicture(preview),
+    ),
     alt: name,
     dxfSource: { id: file.id, name, rul },
   };

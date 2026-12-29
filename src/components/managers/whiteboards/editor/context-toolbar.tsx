@@ -23,6 +23,7 @@ import {
   Input,
   LINE,
   RotateCounterClockwiseIcon,
+  TextIcon,
 } from 'ui';
 import {
   basicShapes,
@@ -46,7 +47,7 @@ import {
   zoomImage,
   type Ratio,
 } from '../model/image';
-import { ShapeIcon, shapeNames } from '../objects/shape';
+import { ShapeIcon, shapeNames, shapeLineStyle } from '../objects/shape';
 import { strokeOf } from '../objects/drawing';
 import { sectionColors } from '../objects/section';
 import {
@@ -102,6 +103,15 @@ function Icon({ d }: { d: string | JSX.Element }) {
 }
 
 const ICONS = {
+  text: <TextIcon aria-hidden className='size-4' />,
+  back: 'M13 8H3M8 3L3 8l5 5',
+  more: (
+    <svg aria-hidden width='16' height='16' fill='currentColor'>
+      {[3, 8, 13].map((x) => (
+        <circle key={x} cx={x} cy='8' r='1.3' />
+      ))}
+    </svg>
+  ),
   replace: 'M2.5 3.5h11v9h-11zM2.5 10l3-3 3 3 2-2 3 3M11 1.5v4M9 3.5h4',
   crop: <CropIcon aria-hidden className='size-4' />,
   fit: 'M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4',
@@ -180,7 +190,10 @@ const fillMode = (opacity: number | undefined) =>
 
 export function ContextToolbar({
   editLabel,
-  touchActions,
+  selectionActions,
+  compact,
+  editing,
+  held,
   items,
   single,
   below,
@@ -202,7 +215,10 @@ export function ContextToolbar({
   cells,
 }: {
   editLabel: () => void;
-  touchActions?: ReactNode;
+  selectionActions?: ReactNode;
+  compact: boolean;
+  editing: boolean;
+  held: boolean;
   items: BoardObject[];
   single: BoardObject | undefined;
   /** Panels open under the toolbar: it sits under the selection, or there is no room above. */
@@ -243,20 +259,26 @@ export function ContextToolbar({
   };
 }) {
   const [open, setOpen] = useState<Panel | null>(null);
+  const [formatting, setFormatting] = useState(false);
+  const [moreText, setMoreText] = useState(false);
+  const shape = compact && single?.kind === 'shape';
+  const showText = shape && (editing || formatting);
   // Organize opens the board menu (with its submenu) under its button.
   const [organize, setOrganize] = useState<MenuAnchor | null>(null);
+  const sizeField = useRef<HTMLInputElement>(null);
+  const writing = useRef<HTMLTextAreaElement | null>(null);
   const linkField = useRef<HTMLInputElement>(null);
   const shapeItems = items.filter((o) => o.kind === 'shape');
-  const filled = items.filter((o) => o.kind === 'shape');
   const texts = items.filter((o) => o.kind === 'text');
   const notes = items.filter((o) => o.kind === 'sticky');
-  const fill = sharedValue(filled.map((o) => o.fill ?? boardPaints.White));
+  const fill = sharedValue(shapeItems.map((o) => o.fill ?? boardPaints.White));
   const line = sharedValue(shapeItems.map((o) => o.stroke ?? boardPaints['Dark gray']));
-  const lineStyle = sharedValue(shapeItems.map((o) => o.strokeStyle ?? 'Solid'));
+  const lineStyle = sharedValue(shapeItems.map(shapeLineStyle));
   const textColor = sharedValue(texts.map((o) => o.textColor ?? boardPaints.Black));
   const noteColor = sharedValue(notes.map((o) => o.color));
 
   function control(panel: Panel, label: string, face: ReactNode, body: ReactNode, chevron = true) {
+    const format = ['size', 'textAlign', 'text', 'sticky', 'link'].includes(panel);
     return (
       <GenericPopover
         anchorToToolbar
@@ -272,6 +294,26 @@ export function ContextToolbar({
           align: 'center',
           sideOffset: 8,
           'aria-label': label,
+          ...(format &&
+            editing && {
+              onOpenAutoFocus: (e) => {
+                const input = document.activeElement;
+                if (input instanceof HTMLTextAreaElement) {
+                  writing.current = input;
+                  e.preventDefault();
+                  if (panel === 'link') linkField.current?.focus({ preventScroll: true });
+                }
+              },
+              onMouseDownCapture: (e) => {
+                if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
+              },
+              onCloseAutoFocus: (e) => {
+                e.preventDefault();
+                if (document.activeElement === document.body)
+                  writing.current?.focus({ preventScroll: true });
+                writing.current = null;
+              },
+            }),
         }}
         className='w-max max-w-[calc(100vw-1rem)]'
         openElement={
@@ -283,7 +325,7 @@ export function ContextToolbar({
             className={BUTTON}
           >
             {face}
-            {chevron && <ChevronDownIcon aria-hidden className='size-3' />}
+            {chevron && !compact && <ChevronDownIcon aria-hidden className='size-3' />}
           </Button>
         }
       >
@@ -615,20 +657,18 @@ export function ContextToolbar({
       </span>,
     );
   }
-  if (filled.length)
+  if (shapeItems.length)
     groups.push(
       control(
         'fill',
         'Color',
         <PaintSample color={fill} />,
         <div className='grid gap-2'>
-          {!!shapeItems.length && (
-            <Segment
-              options={Object.keys(FILL_MODES) as FillMode[]}
-              value={fillMode(sharedValue(shapeItems.map((o) => o.fillOpacity)))}
-              pick={(mode) => change(['shape'], { fillOpacity: FILL_MODES[mode] })}
-            />
-          )}
+          <Segment
+            options={Object.keys(FILL_MODES) as FillMode[]}
+            value={fillMode(sharedValue(shapeItems.map((o) => o.fillOpacity)))}
+            pick={(mode) => change(['shape'], { fillOpacity: FILL_MODES[mode] })}
+          />
           <PaintChoice value={fill} save={(hex, g) => change(['shape'], { fill: hex }, g)} />
         </div>,
       ),
@@ -706,7 +746,16 @@ export function ContextToolbar({
             value={lineStyle === 'Dotted' ? undefined : lineStyle}
             pick={(strokeStyle) => change(['shape'], { strokeStyle })}
           />
-          <PaintChoice value={line} save={(stroke, g) => change(['shape'], { stroke }, g)} />
+          <PaintChoice
+            value={line}
+            save={(stroke, g) =>
+              change(
+                ['shape'],
+                { stroke, ...(lineStyle === 'None' ? { strokeStyle: 'Solid' as const } : {}) },
+                g,
+              )
+            }
+          />
         </div>,
       ),
     );
@@ -724,49 +773,72 @@ export function ContextToolbar({
     );
   // Stickies keep just their colour and size controls.
   const texty = items.length && items.every((o) => TEXT_KINDS.includes(o.kind)) ? items : [];
-  if (texty.length) {
+  if (shape && !showText) {
+    groups.push(iconButton('Edit text', 'text', editLabel));
+  } else if (texty.length) {
+    if (showText) {
+      groups.length = 0;
+      groups.push(
+        iconButton('Shape properties', 'back', () => {
+          if (document.activeElement instanceof HTMLTextAreaElement) document.activeElement.blur();
+          setFormatting(false);
+        }),
+      );
+    }
     const size = sharedValue(texty.map(textSize));
     const sizeName = Object.entries(textSizes).find(([, n]) => n === size)?.[0];
     const resize = (fontSize: number) => {
       edit((o) => withFontSize(o, fontSize));
+      writing.current?.focus({ preventScroll: true });
       setOpen(null);
+    };
+    const applySize = () => {
+      const n = Math.round(sizeField.current?.valueAsNumber ?? NaN);
+      if (n >= 1 && n <= 400) resize(n);
+      else sizeField.current?.focus();
     };
     groups.push(
       control(
         'size',
         'Text size',
         <span className='min-w-6 tabular-nums'>{sizeName ?? size ?? <EmptyCell />}</span>,
-        <div className='ui-command-strip grid w-[min(22rem,calc(100vw-2.25rem))] grid-cols-[repeat(6,minmax(0,1fr))_3.5rem] gap-1'>
-          {Object.entries(textSizes).map(([name, n]) => (
-            <Button
-              key={name}
-              aria-pressed={n === size}
-              onClick={() => resize(n)}
-              title={String(n)}
-              variant={n === size ? 'main' : 'secondary'}
-              size='sm'
-              className='min-w-0 px-0'
-            >
-              {name}
-            </Button>
-          ))}
+        <div className='ui-command-strip grid w-[min(25rem,calc(100vw-2.25rem))] grid-cols-[minmax(0,1fr)_3.25rem_2rem] gap-1 md:grid-cols-[minmax(0,1fr)_3.5rem_2.75rem]'>
+          <div className='grid grid-cols-6 min-[22rem]:gap-1'>
+            {Object.entries(textSizes).map(([name, n]) => (
+              <Button
+                key={name}
+                aria-pressed={n === size}
+                onClick={() => resize(n)}
+                title={String(n)}
+                variant={n === size ? 'main' : 'secondary'}
+                size='sm'
+                className='min-w-0 px-0'
+              >
+                {name}
+              </Button>
+            ))}
+          </div>
           <Input
             key={size}
+            ref={sizeField}
             type='number'
             name='text-size'
             inputMode='numeric'
             enterKeyHint='done'
-            className='px-1 text-center tabular-nums'
+            className='min-w-0 px-1 text-center tabular-nums'
             onFocus={(e) => e.currentTarget.select()}
             aria-label='Custom text size'
             min={1}
             max={400}
             defaultValue={size ?? ''}
             onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
-              const n = Math.round(Number(e.currentTarget.value));
-              if (e.key === 'Enter' && n >= 1 && n <= 400) resize(n);
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                applySize();
+              }
             }}
           />
+          {iconButton('Apply text size', 'done', applySize)}
         </div>,
       ),
     );
@@ -779,16 +851,18 @@ export function ContextToolbar({
       const link = texty.find((o) => o.marks?.some((m) => m.kind === 'link'))?.marks;
       const setLink = (url: string | undefined) => {
         edit((o) => ({ ...o, marks: linkAll(o, url) }));
+        writing.current?.focus({ preventScroll: true });
         setOpen(null);
       };
-      groups.push(
+      const bold = iconButton(
+        'Bold ⌘B',
+        'bold',
+        () => mark('bold'),
+        texty.every((o) => markedAll(o, 'bold')),
+      );
+      const marks = (
         <span className='flex items-center gap-1'>
-          {iconButton(
-            'Bold ⌘B',
-            'bold',
-            () => mark('bold'),
-            texty.every((o) => markedAll(o, 'bold')),
-          )}
+          {!compact && bold}
           {iconButton(
             'Strikethrough ⇧⌘X',
             'strike',
@@ -802,7 +876,6 @@ export function ContextToolbar({
             <div className='flex w-72 max-w-full items-center gap-1'>
               <Input
                 ref={linkField}
-                autoFocus
                 name='text-link'
                 aria-label='Link URL'
                 placeholder='Type or paste URL'
@@ -827,34 +900,63 @@ export function ContextToolbar({
             () => edit((o) => (bulleted(o) === listed ? { ...o, ...toggleBullets(o) } : o)),
             listed,
           )}
-        </span>,
+        </span>
       );
-      const align = sharedValue(
-        texty.map((o) => o.alignment ?? (o.kind === 'shape' ? 'center' : 'left')),
-      );
-      groups.push(
-        control(
-          'textAlign',
-          'Text alignment',
-          <Icon d={ICONS[align ?? 'left']} />,
-          <div className='flex gap-1'>
-            {(['left', 'center', 'right'] as const).map((alignment) => (
-              <Button
-                key={alignment}
-                title={`Align ${alignment}`}
-                aria-label={`Text align ${alignment}`}
-                aria-pressed={alignment === align}
-                onClick={() => change(TEXT_KINDS, { alignment })}
-                variant={alignment === align ? 'main' : 'secondary'}
-                size='sm'
-                className={BUTTON}
-              >
-                <Icon d={ICONS[alignment]} />
-              </Button>
-            ))}
-          </div>,
-        ),
-      );
+      if (!compact) groups.push(marks);
+      else if (moreText) {
+        groups.length = 0;
+        groups.push(
+          iconButton('Back to text formatting', 'back', () => setMoreText(false)),
+          marks,
+        );
+      } else groups.push(bold);
+      const align = sharedValue(texty.map((o) => o.alignment ?? 'left'));
+      const vertical = sharedValue(shapeItems.map((o) => o.verticalAlignment ?? 'top'));
+      if (!compact || !moreText)
+        groups.push(
+          control(
+            'textAlign',
+            'Text alignment',
+            <Icon d={ICONS[align ?? 'left']} />,
+            <div className='grid grid-cols-3 gap-1'>
+              {(['left', 'center', 'right'] as const).map((alignment) => (
+                <Button
+                  key={alignment}
+                  title={`Align ${alignment}`}
+                  aria-label={`Text align ${alignment}`}
+                  aria-pressed={alignment === align}
+                  onClick={() => {
+                    change(TEXT_KINDS, { alignment });
+                    // Shapes have a second axis in the same menu.
+                    if (!shapeItems.length) setOpen(null);
+                  }}
+                  variant={alignment === align ? 'main' : 'secondary'}
+                  size='sm'
+                  className={BUTTON}
+                >
+                  <Icon d={ICONS[alignment]} />
+                </Button>
+              ))}
+              {shapeItems.length > 0 &&
+                (['top', 'middle', 'bottom'] as const).map((verticalAlignment) => (
+                  <Button
+                    key={verticalAlignment}
+                    title={`Align ${verticalAlignment}`}
+                    aria-label={`Text align ${verticalAlignment}`}
+                    aria-pressed={verticalAlignment === vertical}
+                    onClick={() => change(['shape'], { verticalAlignment })}
+                    variant={verticalAlignment === vertical ? 'main' : 'secondary'}
+                    size='sm'
+                    className={BUTTON}
+                  >
+                    <Icon d={ICONS[`Align ${verticalAlignment}`]} />
+                  </Button>
+                ))}
+            </div>,
+          ),
+        );
+      if (compact && !moreText)
+        groups.push(iconButton('More text options', 'more', () => setMoreText(true)));
     }
   }
   const image = single?.kind === 'image' ? single : undefined;
@@ -1045,18 +1147,37 @@ export function ContextToolbar({
     );
   }
 
-  // Keep the existing colour and size controls on a note. For larger toolbars
-  // a hold opens a compact action row instead of wrapping to another line.
-  if (touchActions) {
-    if (single?.kind !== 'sticky') groups.length = 0;
-    groups.push(touchActions);
+  if (selectionActions) {
+    // These tools already fit beside Delete. Keep the target stationary on hold.
+    if (held && single?.kind !== 'sticky' && !isConnector(single?.drawing)) groups.length = 0;
+    groups.push(selectionActions);
   }
   if (!groups.length) return null;
   return (
-    <div role='toolbar' aria-label='Object properties' className={BAR}>
+    <div
+      role='toolbar'
+      aria-label='Object properties'
+      onPointerDownCapture={() => {
+        // Keep text controls mounted when a button takes focus from the editor.
+        if (shape && editing) setFormatting(true);
+      }}
+      onMouseDownCapture={(e) => {
+        // Keep the keyboard and toolbar in place until the press reaches its button.
+        if (editing && texty.length && e.currentTarget.contains(e.target as Node))
+          e.preventDefault();
+      }}
+      className={cn(
+        BAR,
+        compact && 'whiteboard-compact-properties',
+        compact &&
+          selectionActions &&
+          isConnector(single?.drawing) &&
+          'whiteboard-connector-properties',
+      )}
+    >
       {groups.map((group, i) => (
         <span key={i} className='flex max-w-full flex-wrap items-center justify-center gap-1'>
-          {i > 0 && <span aria-hidden className='mx-1 h-6 w-px bg-borderColor' />}
+          {i > 0 && !compact && <span aria-hidden className='mx-1 h-6 w-px bg-borderColor' />}
           {group}
         </span>
       ))}

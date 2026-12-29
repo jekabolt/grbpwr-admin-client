@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Button, Input } from 'ui';
 import { signedArea } from 'lib/pattern-import/write/geom';
@@ -283,6 +284,12 @@ export function useDrawPatternOutline(
     }
   }
 
+  function exactSegment() {
+    if (!points.length) return;
+    clearHover();
+    setDimension({ left: 0, top: 0, digit: '', angle: 0 });
+  }
+
   function beginDimension(digit: string) {
     const last = points.at(-1);
     const target = hover.current;
@@ -323,7 +330,7 @@ export function useDrawPatternOutline(
         true,
       );
       assertPatternOutline(outline);
-      const id = 'piece-' + crypto.randomUUID();
+      const id = 'piece-' + uuidv4();
       const reverse = signedArea(outline) < 0;
       const ids = outline.map((_, i) => `${id}:cut:${i}`);
       onSave({
@@ -377,13 +384,17 @@ export function useDrawPatternOutline(
           })()
         : undefined,
     beginDimension,
+    exactSegment,
     dimensionPanel: dimension && (
       <form
         aria-label='Pen segment dimensions'
-        className='absolute z-20 flex max-w-[calc(100%-var(--spacing)*4)] flex-wrap items-end gap-2 border border-borderColor bg-bgColor p-2 text-micro'
+        data-shirt-inline-edit=''
+        className='absolute z-30 grid w-64 max-w-[calc(100%-1rem)] grid-cols-2 items-end gap-1 border border-borderColor bg-bgColor p-2 text-micro'
         style={{
           left: `clamp(8px, ${dimension.left + 12}px, max(8px, calc(100% - 280px)))`,
-          top: `clamp(8px, ${dimension.top + 16}px, max(8px, calc(100% - 112px)))`,
+          top: dimension.digit
+            ? `clamp(8px, ${dimension.top + 16}px, max(8px, calc(100% - 112px)))`
+            : '4rem',
         }}
         onKeyDown={(event) => {
           if (event.key !== 'Escape') return;
@@ -410,10 +421,11 @@ export function useDrawPatternOutline(
             autoFocus
             defaultValue={dimension.digit}
             type='number'
+            inputMode='decimal'
             required
             step='any'
             min={0.01}
-            className='w-20'
+            className='w-full min-w-0'
           />
         </label>
         <label>
@@ -424,11 +436,14 @@ export function useDrawPatternOutline(
             type='number'
             required
             step='any'
-            className='w-20'
+            className='w-full min-w-0'
           />
         </label>
+        <Button type='button' size='xs' variant='secondary' onClick={() => setDimension(undefined)}>
+          Cancel
+        </Button>
         <Button type='submit' size='xs' variant='main'>
-          add point
+          Add point
         </Button>
       </form>
     ),

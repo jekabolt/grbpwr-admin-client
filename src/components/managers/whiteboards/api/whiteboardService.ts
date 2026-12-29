@@ -2,9 +2,20 @@
 // (docs/kanban-tasks-plan.md §0). Its methods mirror the future AdminService RPCs one to one
 // (CLAUDE.md → Backend → RPCs), so hooks and components never change when it is flipped.
 //
-// UNTIL THE BACKEND SHIPS it is backed by localStorage: one browser, one person, nothing shared.
+// UNTIL THE BACKEND SHIPS it is backed by workspace IndexedDB with a localStorage fallback: one browser, one person, nothing shared.
 // Switching to `adminService.*Whiteboard*` removes `setLocalActor` but keeps the signatures.
 import { v4 as uuidv4 } from 'uuid';
+import {
+  WhiteboardConflict,
+  WhiteboardNotFound,
+  readAll,
+  STORE_KEY,
+  listRows,
+  getRow,
+  addRow,
+  updateRow,
+  loadDocument,
+} from './board-store';
 import { wsLocal } from 'lib/workspace/storage';
 import type { BoardObject } from '../model/objects';
 import {
@@ -15,9 +26,8 @@ import {
   WhiteboardDocument,
 } from './types';
 
-export class WhiteboardConflict extends Error {}
-
-const STORE_KEY = 'whiteboards:v1';
+export { WhiteboardConflict, WhiteboardNotFound, hasSkippedBoards } from './board-store';
+const useDb = () => typeof indexedDB !== 'undefined';
 
 // The real RPCs read the author from the JWT. Locally the hook tells the adapter who is calling,
 // once the account is known; before that the author is blank, and «mine» matches nothing.
@@ -34,33 +44,13 @@ function metadata(b: StoredBoard): Whiteboard {
   return {
     uuid,
     title,
-    objectCount: b.objects?.length ?? 0,
+    objectCount: b.objects?.length ?? b.objectCount ?? 0,
     createdBy,
     createdAt,
     updatedBy,
     updatedAt,
     archivedAt,
   };
-}
-
-function readAll(): StoredBoard[] {
-  // A read error must not turn the next Add into a write over existing boards.
-  const raw = wsLocal.getItem(STORE_KEY);
-  if (raw === null) return [];
-  const parsed: unknown = JSON.parse(raw);
-  if (
-    !Array.isArray(parsed) ||
-    !parsed.every(
-      (row) =>
-        row &&
-        typeof row.uuid === 'string' &&
-        typeof row.updatedAt === 'string' &&
-        (row.objects === undefined || Array.isArray(row.objects)),
-    )
-  ) {
-    throw new Error('Stored whiteboards could not be read.');
-  }
-  return parsed;
 }
 
 function writeAll(rows: StoredBoard[]) {
@@ -80,12 +70,13 @@ function writeAll(rows: StoredBoard[]) {
 }
 
 function notFound(uuid: string): Error {
-  return new Error(`whiteboard ${uuid} not found`);
+  return new WhiteboardNotFound(`whiteboard ${uuid} not found`);
 }
 
 const now = () => new Date().toISOString();
 
-function patch(uuid: string, change: (w: StoredBoard) => StoredBoard): StoredBoard {
+async function patch(uuid: string, change: (w: StoredBoard) => StoredBoard): Promise<StoredBoard> {
+  if (useDb()) return updateRow(uuid, (row) => ({ ...change(row), revision: row.revision }));
   const rows = readAll();
   const i = rows.findIndex((w) => w.uuid === uuid);
   if (i < 0) throw notFound(uuid);
@@ -94,16 +85,35 @@ function patch(uuid: string, change: (w: StoredBoard) => StoredBoard): StoredBoa
   return rows[i];
 }
 
-// Objects and their revision share a row with metadata so a gesture is one storage write.
+// Object edits and the revision increment commit together.
 
 export const whiteboardService = {
   async GetWhiteboardDocument(uuid: string): Promise<WhiteboardDocument> {
+    if (useDb()) return loadDocument(uuid);
     const row = readAll().find((w) => w.uuid === uuid);
     if (!row) throw notFound(uuid);
     return { objects: row.objects ?? [], revision: row.revision ?? 0 };
   },
-  async SaveWhiteboardDocument(uuid: string, objects: BoardObject[], revision: number) {
-    const saved = patch(uuid, (row) => {
+  async SaveWhiteboardDocument(
+    uuid: string,
+    objects: BoardObject[],
+    revision: number,
+    previous?: BoardObject[],
+  ) {
+    if (useDb()) {
+      const {
+        revision: saved,
+        updatedAt,
+        updatedBy,
+      } = await updateRow(
+        uuid,
+        (row) => ({ ...row, updatedAt: now(), updatedBy: localActor }),
+        { objects, revision },
+        previous,
+      );
+      return { revision: saved, updatedAt, updatedBy };
+    }
+    const saved = await patch(uuid, (row) => {
       if ((row.revision ?? 0) !== revision)
         throw new WhiteboardConflict(
           'Board changed in another tab. Save a copy to keep both versions.',
@@ -114,7 +124,7 @@ export const whiteboardService = {
   },
   async ListWhiteboards(filter: ListWhiteboardsFilter = {}): Promise<Whiteboard[]> {
     const search = filter.search?.trim().toLowerCase() ?? '';
-    return readAll()
+    return (useDb() ? await listRows() : readAll())
       .filter((w) => !!w.archivedAt === !!filter.archived)
       .filter((w) => !filter.createdBy || w.createdBy === filter.createdBy)
       .filter((w) => !search || (w.title || UNTITLED).toLowerCase().includes(search))
@@ -123,6 +133,7 @@ export const whiteboardService = {
   },
 
   async GetWhiteboard(uuid: string): Promise<Whiteboard> {
+    if (useDb()) return metadata(await getRow(uuid));
     const found = readAll().find((w) => w.uuid === uuid);
     if (!found) throw notFound(uuid);
     return metadata(found);
@@ -141,13 +152,14 @@ export const whiteboardService = {
     };
     // Recovery copies must never leave an empty board behind on quota failure.
     const stored = initial ? { ...row, objects: initial, revision: 1 } : row;
-    writeAll([stored, ...readAll()]);
+    if (useDb()) await addRow(row, initial);
+    else writeAll([stored, ...readAll()]);
     return metadata(stored);
   },
 
   async UpdateWhiteboard(uuid: string, insert: WhiteboardInsert): Promise<Whiteboard> {
     return metadata(
-      patch(uuid, (w) => ({
+      await patch(uuid, (w) => ({
         ...w,
         title: insert.title.trim(),
         updatedBy: localActor,
@@ -157,10 +169,14 @@ export const whiteboardService = {
   },
 
   async ArchiveWhiteboard(uuid: string, archived: boolean): Promise<Whiteboard> {
-    return metadata(patch(uuid, (w) => ({ ...w, archivedAt: archived ? now() : '' })));
+    return metadata(await patch(uuid, (w) => ({ ...w, archivedAt: archived ? now() : '' })));
   },
 
   async DeleteWhiteboard(uuid: string): Promise<void> {
+    if (useDb()) {
+      await updateRow(uuid, () => null);
+      return;
+    }
     const rows = readAll();
     if (!rows.some((w) => w.uuid === uuid)) throw notFound(uuid);
     writeAll(rows.filter((w) => w.uuid !== uuid));

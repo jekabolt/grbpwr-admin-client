@@ -23,7 +23,7 @@ import { Fragment, useState } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { Button, Text } from 'ui';
 import { parseDecimalNumber } from 'utils/decimal';
-import { SortableEntity } from '../../hero/components/sortable-entity';
+import { SortableEntity } from 'components/shared/sortable-entity';
 import type { AssemblyBlock } from './assembly-blocks';
 import { type FoundPiece } from './nesting/dxf-geometry';
 import { operationHeading, seamClassInherits, seamClassLabel } from './operation-options';
@@ -282,7 +282,7 @@ function RailStep({
             if (key) onDropPiece(index, key);
           }}
           className={cn(
-            'grid min-h-14 grid-cols-[auto_minmax(0,1fr)] items-center bg-bgColor px-1 transition-colors',
+            'grid min-h-11 grid-cols-[auto_minmax(0,1fr)] items-center bg-bgColor px-1 transition-colors',
             ruleBelow && 'border-b border-hairline',
             selected && 'outline outline-1 -outline-offset-1 outline-textColor',
             over && 'bg-pageBg',
@@ -324,13 +324,13 @@ function RailStep({
             }}
             aria-current={selected}
             data-rail-step={index}
-            className='col-start-2 row-start-1 grid min-h-8 min-w-0 cursor-pointer select-none touch-pan-y [@media(pointer:coarse)]:min-h-11 grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-2 py-1 text-left'
+            className='col-start-2 row-start-1 grid min-h-8 min-w-0 cursor-pointer select-none touch-pan-y [@media(pointer:coarse)]:min-h-11 grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-2 py-0.5 text-left'
           >
             <StepIconCell index={index} />
             <Text size='control' component='span' className='w-6 shrink-0 tabular-nums'>
               {opNumber}
             </Text>
-            <span className='grid min-w-0 grid-rows-2 content-center'>
+            <span className='grid min-w-0 content-center'>
               <Text
                 size='control'
                 component='span'

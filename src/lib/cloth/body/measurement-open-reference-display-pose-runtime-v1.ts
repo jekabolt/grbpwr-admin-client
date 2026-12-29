@@ -1,6 +1,6 @@
 import repairedAnchorBundleUrl from '../../../assets/cloth/makehuman-hm08-repaired-waist-hip-rig-anchor-deltas-v1.bin?url';
 import repairedCoreRigBundleUrl from '../../../assets/cloth/makehuman-hm08-repaired-core-rig-v1.bin?url';
-import { sha256Hex } from '../../features/sha256';
+import { fileSha256Hex as sha256Hex } from '../../features/sha256';
 
 import {
   MAKEHUMAN_CORE_RIG_POSE_PRESETS_V1,

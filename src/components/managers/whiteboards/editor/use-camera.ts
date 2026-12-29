@@ -82,6 +82,11 @@ export function useCamera(
     [viewport],
   );
 
+  // A permissions change can leave a drawing tool active without its dock.
+  useEffect(() => {
+    if (!writable) setTool((current) => (current === 'hand' ? current : 'select'));
+  }, [writable]);
+
   // Wheel: React's onWheel is passive, and a passive listener cannot stop the page from
   // zooming on pinch — hence the native listener. ⌘/Ctrl + wheel (and trackpad pinch, which the
   // browser reports as ctrl + wheel) zooms under the cursor; a plain wheel or two-finger swipe pans.
@@ -89,6 +94,14 @@ export function useCamera(
     const el = viewport.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
+      // Let overlaid lists and text fields scroll independently of the drawing.
+      if (
+        e.defaultPrevented ||
+        typing(e.target) ||
+        (e.target instanceof Element &&
+          e.target.closest('[role="toolbar"],[role="dialog"],[role="listbox"]'))
+      )
+        return;
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) {
         const anchor = local(e.clientX, e.clientY);
@@ -194,18 +207,17 @@ export function useCamera(
 
   const panning = tool === 'hand' || spaceHeld;
 
-  // The drawing tools place objects immediately. Restrict a two-finger camera gesture
-  // to Select and Hand so a navigation gesture can never commit a drawing or an erasure.
+  // A second finger owns the gesture until both fingers lift, with every tool.
   const fingers = useRef(new Map<number, Point>());
   const pinching = useRef(false);
-  const startTouch = (e: PointerEvent<SVGSVGElement>) => {
-    if (e.pointerType !== 'touch' || typing(e.target) || (!panning && tool !== 'select'))
-      return false;
+  const startTouch = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'touch' || typing(e.target)) return false;
     const points = fingers.current;
     points.set(e.pointerId, local(e.clientX, e.clientY));
     if (points.size < 2 && !pinching.current) return false;
     e.preventDefault();
     e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
     pinching.current = true;
     drag.current = null;
     setDragging(false);
@@ -246,7 +258,7 @@ export function useCamera(
     setDragging(true);
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    setCursor(local(e.clientX, e.clientY));
+    if (e.pointerType !== 'touch') setCursor(local(e.clientX, e.clientY));
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     const dx = e.clientX - d.last.x;
@@ -263,7 +275,10 @@ export function useCamera(
   const pan = useCallback((dx: number, dy: number) => setCamera((c) => panBy(c, dx, dy)), []);
   return {
     pan,
-    revealInsertion: (item: Rect, area: Rect) => setCamera((c) => revealInsertion(c, item, area)),
+    revealInsertion: useCallback(
+      (item: Rect, area: Rect) => setCamera((c) => revealInsertion(c, item, area)),
+      [],
+    ),
     size,
     camera,
     tool,

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Select, Button, Close, EmptyCell } from 'ui';
+import { Select, Button, EmptyCell } from 'ui';
 import type { ShirtPoint } from './fixture';
 import {
   cornerFoldToleranceMm as thresholdMm,
@@ -11,7 +11,6 @@ import {
   CanvasBottomPanel,
   defaultCanvasPanelHeight,
   canvasPanelBodyClass,
-  canvasPanelHeaderClass,
   canvasPanelFooterClass,
 } from './canvas-bottom-panel';
 
@@ -101,29 +100,22 @@ export function CornerFoldReview({
       label='Corner fold check'
       resizeLabel='Fold check panel height'
       className='@container/foldcheck'
+      closeLabel='Close seam allowance'
+      back={{ label: 'Back to corner shape', onClick: onBack, ref: firstBack }}
+      header={
+        <h2
+          tabIndex={-1}
+          data-corner-fold-heading=''
+          className='min-w-0 flex-1 text-center text-small font-semibold'
+        >
+          Corner {index} fold check
+        </h2>
+      }
       height={height}
       onHeight={setHeight}
-      onClose={onBack}
+      onClose={onClose}
+      onEscape={onBack}
     >
-      <header className={canvasPanelHeaderClass}>
-        <div className='flex items-center gap-2'>
-          <Button
-            ref={firstBack}
-            type='button'
-            size='xs'
-            variant='underline'
-            className={small + ' px-0!'}
-            aria-label='Back to corner shape'
-            onClick={onBack}
-          >
-            <span aria-hidden>{'\u2190'}</span> Back
-          </Button>
-          <h2 tabIndex={-1} data-corner-fold-heading='' className='text-small font-semibold'>
-            Corner {index} fold check
-          </h2>
-        </div>
-        <Close type='button' className='cad-panel-close' aria-label='Close seam allowance' onClick={onClose} />
-      </header>
       <div
         className={
           canvasPanelBodyClass +

@@ -75,11 +75,11 @@ export function UploadTile({
         name={<FileName name={item.file.name} />}
         sub={
           failed ? (
-            <span className='flex items-baseline gap-2'>
+            <span className='flex flex-wrap items-center gap-x-2'>
               <Text size='micro' variant='error' component='span'>
                 failed
               </Text>
-              <Button type='button' variant='default' className='underline' onClick={onRetry}>
+              <Button type='button' variant='underline' className='min-h-8' onClick={onRetry}>
                 retry
               </Button>
             </span>
@@ -93,7 +93,6 @@ export function UploadTile({
         className='h-full'
       />
       <Close
-        size='sm'
         aria-label={`cancel ${item.file.name}`}
         onClick={onCancel}
         className={closeClassName}

@@ -105,7 +105,7 @@ function MenuList({
       {drill && back && (
         <div>
           <Button role='menuitem' onClick={back} className={ROW}>
-            <span aria-hidden>‹</span> Back
+            <span aria-hidden>‹</span> BACK
           </Button>
         </div>
       )}
@@ -140,7 +140,7 @@ function MenuList({
                   {entry.checked ? '✓' : ''}
                 </span>
               )}
-              <span className='flex-1'>{entry.label}</span>
+              <span className='flex-1 uppercase'>{entry.label}</span>
               {entry.keys && <span className='text-labelColor'>{entry.keys}</span>}
               {entry.items && <span aria-hidden>›</span>}
             </Button>

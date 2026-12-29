@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { usePicture } from './use-picture';
 import type { Rect } from '../model/camera';
 import { fullImage } from '../model/image';
 import type { BoardObject } from '../model/objects';
@@ -11,11 +12,15 @@ export function Picture({
   item,
   full,
   opacity,
+  level = 0,
 }: {
   item: BoardObject;
   full: Rect;
   opacity?: number;
+  level?: number;
 }) {
+  const url = usePicture(item.imageSrc, level);
+  if (!url) return <rect {...full} className='fill-borderColor' opacity={0.35} />;
   const turn = item.imageTurn ?? 0;
   const cx = full.x + full.width / 2;
   const cy = full.y + full.height / 2;
@@ -27,7 +32,7 @@ export function Picture({
       y={cy - height / 2}
       width={width}
       height={height}
-      href={item.imageSrc}
+      href={url}
       opacity={opacity}
       preserveAspectRatio='none'
       transform={`translate(${cx} ${cy}) scale(${item.flipX ? -1 : 1} ${item.flipY ? -1 : 1}) rotate(${turn * 90}) translate(${-cx} ${-cy})`}
@@ -48,8 +53,9 @@ export function Window({ item, box }: { item: BoardObject; box: Rect }) {
   );
 }
 
-export function ImageView({ item, editing, selected }: ViewProps) {
+export function ImageView({ item, editing, selected, imageLevel = 128 }: ViewProps) {
   const clip = useId();
+  const full = fullImage(item);
   // The crop editor draws the picture itself while it is open.
   if (editing) return null;
   const pad = 8;
@@ -70,7 +76,7 @@ export function ImageView({ item, editing, selected }: ViewProps) {
         <Window item={item} box={item} />
       </clipPath>
       <g clipPath={`url(#${clip})`}>
-        <Picture item={item} full={fullImage(item)} />
+        <Picture item={item} full={full} level={imageLevel} />
       </g>
       {selected && (
         <rect

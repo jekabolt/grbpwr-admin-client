@@ -19,7 +19,10 @@ function prohibited(token) {
   const [variants, raw] = split(token);
   const utility = raw.replace(/^!/u, '').replace(/!$/u, '');
   if (!variants || KEEP.has(utility)) return false;
-  if (!/^-?(?:outline|ring)(?:-.+)?$/u.test(utility)) return false;
+  const frame = /^-?(?:outline|ring)(?:-.+)?$/u.test(utility);
+  // Tailwind also accepts arbitrary CSS declarations, including important overrides.
+  const customFrame = /^\[(?:outline(?:-\w+)?|box-shadow):/u.test(utility);
+  if (!frame && !customFrame) return false;
   // `data-[focused=true]:outline` is a state the screen owns, not the keyboard's focus
   const plain = variants.replace(/(?:data|aria)-\[[^\]]*\]/gu, '');
   return /(?<![\w=])focus(?:-visible|-within)?(?![\w=-])/u.test(plain);
@@ -42,6 +45,6 @@ export default {
           });
         });
       }
-    });
+    }, context.sourceCode);
   },
 };

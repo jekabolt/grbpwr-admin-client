@@ -1,6 +1,8 @@
 // Start the local Vite frontend on 127.0.0.1:4179. All API requests are intercepted.
 // BOTH=1 runs Chromium and WebKit. MOUSE=1 uses a fine pointer. LIB=1 skips Tasks.
 // HEIGHTS=1 checks compact commands. DENSITY=1 isolates board navigation.
+// EDITOR_CHECK=1 checks quick view, description autosave and title changes.
+// BOARD_RECOVERY=1 checks slow, late and empty board list responses.
 // BOARD_HEADER=1 checks a long board name, counts and filter alignment.
 // LOG is an optional absolute screenshot path prefix. STAGE distinguishes multiple runs.
 import { populated } from './ui03-task-library-populated.mjs';
@@ -330,12 +332,17 @@ for (const engine of process.env.BOTH
       rec.stop();
       await stopped;
       stream.getTracks().forEach((t) => t.stop());
-      const frames = [71, 73].map((id) => {
-        ctx.fillStyle = id === 71 ? '#386198' : '#265645';
-        ctx.fillRect(0, 0, 128, 96);
+      const frames = Array.from({ length: 24 }, (_, i) => {
+        const id = i + 71;
+        if (id === 94) {
+          c.width = 96;
+          c.height = 128;
+        }
+        ctx.fillStyle = ['#386198', '#803e51', '#265645'][(id - 71) % 3];
+        ctx.fillRect(0, 0, c.width, c.height);
         ctx.fillStyle = 'white';
         ctx.font = '20px monospace';
-        ctx.fillText('IMG ' + id, 24, 55);
+        ctx.fillText('IMG ' + id, c.width / 2 - 40, c.height / 2 + 7);
         return c.toDataURL().split(',')[1];
       });
       return {
@@ -413,7 +420,10 @@ for (const engine of process.env.BOTH
       )
         return r.fulfill({
           contentType: 'image/png',
-          body: Buffer.from(frames[u.searchParams.get('frame') === '71' ? 0 : 1], 'base64'),
+          body: Buffer.from(
+            frames[Number(u.searchParams.get('frame')) - 71] ?? frames[2],
+            'base64',
+          ),
         });
       if (u.pathname === '/sample.png')
         return r.fulfill({
@@ -712,6 +722,150 @@ for (const engine of process.env.BOTH
         await esc();
       }
     };
+    if (process.env.EDITOR_CHECK) {
+      const row = tasks[0];
+      const original = row.task;
+      row.task = { ...original };
+      row.task.description = 'test description [pattern](/files/1)';
+      row.task.title = 'QA test';
+      let saved = 0;
+      await page.route('**/api/admin/task/update', async (route) => {
+        const { task } = route.request().postDataJSON();
+        saved++;
+        row.task = { ...row.task, ...task };
+        await route.fulfill({ json: {} });
+      });
+      await size(1032, 1290);
+      await go('/tasks/1');
+      const tile = page.getByText('pattern', { exact: true }).first();
+      await tile.tap();
+      await page.locator('[role=dialog]').first().waitFor();
+      console.log(engine.name(), 'file opened in quick view');
+      await page.keyboard.press('Escape');
+      await page.locator('[role=dialog]').first().waitFor({ state: 'hidden' });
+      await page.getByRole('textbox', { name: 'new comment' }).waitFor();
+      await btn('edit description').tap();
+      const edit = page.getByRole('textbox', { name: 'task description', exact: true });
+      await edit.waitFor();
+      await edit.selectText();
+      await page.keyboard.insertText('local content check');
+      await wait(2400);
+      assert.equal(await edit.innerText(), 'local content check');
+      assert.equal(saved, 1);
+      assert.equal(row.task.description.trim(), 'local content check');
+      await edit.press('Escape');
+      await btn('edit title').tap();
+      const title = page.getByRole('textbox', { name: 'task title', exact: true });
+      await title.fill('QA renamed');
+      await title.press('Enter');
+      await wait(700);
+      assert.equal(saved, 2);
+      assert.equal(row.task.title, 'QA renamed');
+      assert.equal(row.task.description.trim(), 'local content check');
+      await go('/tasks/1');
+      await page.getByText('local content check', { exact: true }).first().waitFor();
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), 'description persisted through title edit + reopen OK');
+      row.task = original;
+      continue;
+    }
+    if (process.env.BOARD_RECOVERY) {
+      // Hold the initial request until the user retries. A late empty response
+      // must not replace the recovered list, even after leaving the view.
+      await size(1032, 1290);
+      let release;
+      const gate = new Promise((resolve) => {
+        release = resolve;
+      });
+      let requests = 0;
+      await page.route('**/api/admin/task/board/list*', async (route) => {
+        requests++;
+        if (requests === 1) await gate;
+        else if (requests !== 3) return route.fallback();
+        await route.fulfill({ json: { boards: [] } }).catch(() => {});
+      });
+      await go('/tasks');
+      const retry = btn(/^retry$/i);
+      assert.equal(await retry.count(), 0);
+      await retry.waitFor({ timeout: 20000 });
+      assert.ok((await retry.boundingBox()).height >= 44);
+      await retry.tap();
+      const cards = page.locator('[data-task-card]:visible');
+      await cards.first().waitFor();
+      release();
+      await wait(350);
+      assert.equal(requests, 2);
+      assert.ok((await cards.count()) > 0);
+      console.log(engine.name(), 'pending list, retry and late response OK');
+      await size(320, 640);
+      await go('/tasks');
+      await page.getByText('No boards yet.', { exact: true }).waitFor();
+      assert.equal(await page.locator('[aria-busy=true]').count(), 0);
+      assert.equal(await page.locator('[aria-label="rename board"]').count(), 0);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+      await retry.tap();
+      await cards.first().waitFor();
+      assert.equal(requests, 4);
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), 'empty list, retry and board recovered at 320px OK');
+
+      // Keep the all-board counts available while the active board itself stalls.
+      let reads = 0;
+      let finish;
+      const stalled = new Promise((resolve) => {
+        finish = resolve;
+      });
+      await page.route('**/api/admin/task/list*', async (route) => {
+        if (!Number(new URL(route.request().url()).searchParams.get('boardId')))
+          return route.fallback();
+        if (++reads !== 1) return route.fallback();
+        await stalled;
+        await route.fulfill({ json: { tasks: [], total: 0 } }).catch(() => {});
+      });
+      await size(1032, 1290);
+      await go('/tasks');
+      await retry.waitFor({ timeout: 20000 });
+      await retry.tap();
+      await cards.first().waitFor();
+      finish();
+      await wait(350);
+      assert.equal(reads, 2);
+      assert.equal(requests, 5);
+      assert.ok((await cards.count()) > 0);
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), 'stalled cards recovered without reloading board list OK');
+
+      // A direct link uses a different, compact loading state.
+      let resume;
+      const direct = new Promise((resolve) => {
+        resume = resolve;
+      });
+      await page.route(
+        '**/api/admin/task/board/list*',
+        async (route) => {
+          await direct;
+          await route.abort().catch(() => {});
+        },
+        { times: 1 },
+      );
+      await go('/tasks?board=br1');
+      await retry.waitFor({ timeout: 20000 });
+      await retry.tap();
+      await cards.first().waitFor();
+      resume();
+      assert.equal(new URL(page.url()).searchParams.get('board'), 'br1');
+      console.log(engine.name(), 'direct board link recovered OK');
+
+      await page.route('**/api/admin/task/board/list*', (route) =>
+        route.fulfill({ json: { boards: [] } }),
+      );
+      await go('/tasks?board=mine');
+      await cards.first().waitFor();
+      assert.equal(await page.getByText('No boards yet.', { exact: true }).count(), 0);
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), 'my work stays visible with empty board list OK');
+      continue;
+    }
     if (process.env.ADMIN) {
       const { inspectAdmin } = await import('./ui03-task-library-admin.mjs');
       await inspectAdmin({ page, go, wait, size, calls, engine, errors, btn, click, esc });

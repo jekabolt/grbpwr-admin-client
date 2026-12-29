@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { dartPaths } from './darts';
 import { edgeLengthSpan } from './edge-length';
 import { inspectCornerFold, cornerFoldToleranceMm } from './corner-fold-check';
@@ -258,7 +259,7 @@ function waistSteps(
         sewing,
         start,
         end,
-        seed: crypto.randomUUID(),
+        seed: uuidv4(),
         lo: left - r,
         hi: left + r,
         points,
@@ -442,7 +443,7 @@ function sampled(
       sourceMm: [...src.cum],
       lo: 0,
       hi: src.total,
-      seed: crypto.randomUUID(),
+      seed: uuidv4(),
     },
   };
 }

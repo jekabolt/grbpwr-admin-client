@@ -260,7 +260,7 @@ export function PieceMultiPicker({
         ))}
         <GenericPopover
           title='pieces'
-          className='w-64'
+          className='tech-card-popover w-64'
           triggerProps={{ className: 'flex items-center' }}
           openElement={<Chip dashed>{chosen.length === 0 ? '+ pick pieces' : '+ more'}</Chip>}
         >
@@ -311,7 +311,7 @@ export function PieceAddChip({
       open={open}
       onOpenChange={setOpen}
       noTail
-      className='w-64'
+      className='tech-card-popover w-64'
       triggerProps={{
         className:
           'inline-flex items-center gap-1 whitespace-nowrap border border-dashed border-borderColor bg-bgColor px-2 py-px text-micro uppercase tracking-pill text-labelColor transition-colors hover:text-textColor focus:border-textColor focus:outline-none',
@@ -368,7 +368,7 @@ export function PieceSinglePicker({
       onOpenChange={setOpen}
       // A combobox anchored flush under its own field: a tail there reads as a mistake.
       noTail
-      className='w-64'
+      className='tech-card-popover w-64'
       triggerProps={{
         disabled,
         className: cn(

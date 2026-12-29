@@ -36,7 +36,7 @@ the `Board` primitive in `ui`. Everything in this feature is `whiteboard`:
 - Canvas: pan (Space or H plus drag, wheel), zoom under the cursor (⌘ plus wheel, Shift+1 fit, Shift+2 selection).
 - Editing: box select, move, resize, ⌘Z, ⌘D, Alt-drag duplicate, z-order (`]`, `[`, ⌘] and ⌘[), align, lock.
 - Sticky: 240×240, height grows with the text, fixed palette, author line, `S`, ⌘Enter for the next one.
-- Shape with text: six basic shapes. Older boards retain their original shapes.
+- Shape with text: six basic shapes. Older boards retain their original shapes. Text starts at the top left of the usable area. The editor and the caption share the same line box and both alignment axes. Extra lines remain editable and the preview shows an ellipsis without resizing the shape.
 - Text.
 - Connector: elbow, straight or curved; 5 end caps; a label; bound to object sides.
 - Section.
@@ -93,7 +93,7 @@ managers/whiteboards/
 
 **Undo.**
 
-- Single-user PRs use a snapshot history in the spirit of `tech-card/annotation/history.ts`: record before the gesture, not after.
+- Single-user undo stores inverse object changes and the affected slice of paint order. Grouped edits retain their pre-gesture baseline.
 - From the multiplayer PR on, use `Y.UndoManager` scoped to the local origin, so ⌘Z never reverts a colleague's edit.
 
 **Reuse before writing.**
@@ -105,7 +105,10 @@ managers/whiteboards/
 **Adapter.**
 
 - Follow `docs/kanban-tasks-plan.md` §0: `api/whiteboardService.ts` mirrors the future `adminService` RPCs one to one.
-- It is backed by `localStorage` until the backend ships, then flipped to the generated client.
+- Paint consecutive plain photos together on bounded canvas layers inside the SVG scene. Keep one hit target per photo and fall back to individual SVG objects for edits, transformed photos and animated files. Never start a photo load just because it entered the spatial index margin. Release surfaces and cancel queued preview work on hide or unmount. Share a bounded decoded thumbnail cache within each editor (8 MP, 768 entries, never full-size detail). Repaint cached pixels synchronously, including after selection changes. Preserve paint order within touching stacks. Paint independent copies from the same decode, share detail across layers and charge each immutable rendition once. Prune offscreen pixels after settling and clear on hide or unmount. Share pending preview work by key and size. Transfer only disposable IndexedDB result buffers for large JPEG previews. Recover from the unchanged master if the worker fails. Do not discard completed resizes when a layer goes away mid-job. Replace disjoint medium-detail cells directly on their canvas and release each detail bitmap after drawing. Decode large legacy JPEGs at preview resolution where supported and preserve original bytes. In WebKit, keep large JPEG blobs out of the native worker decoder. Use the existing PDF.js JPEG decoder lazily for bounded, ordinary previews. Leave imports, orientation, colour profiles, unsupported frames and recovery to the native page decoder.
+- It uses workspace-scoped IndexedDB for board metadata, object records, order and image bytes. Browsers without IndexedDB keep the legacy localStorage adapter.
+- During camera motion keep thumbnails available. Plan higher quality from the settled viewport with a decoded pixel budget. Keep encoded caches bounded and short lived, release the last object URL on unsubscribe, and preserve alpha on browsers that return PNG for WebP. Process one source bitmap at a time in the worker or inline fallback. Abort clipboard preparation and discard portable data on page hide. Rebuild for the current selection on return. Local paste uses immutable keys regardless of the portable clipboard byte budget.
+- Import legacy boards independently and retain malformed snapshots for recovery. Keep the latest conflicting draft on page hide. At a cold start, a workspace Web Lock guards media cleanup against active editors. Preserve archived boards and draft references. Without Web Locks defer cleanup. Clipboard image keys are workspace-local, so include portable bytes when available and reject missing originals before editing the destination.
 - Hooks and components never import `adminService` directly.
 
 ## Backend (outside this repo)
@@ -152,7 +155,7 @@ Use the official product guides as acceptance references on both desktop platfor
 - **Comments and mentions**. C currently creates an editable local pin. Add comment-specific permissions, author IDs, threads, replies, resolve/delete, anchor IDs, notifications and workspace member lookup for @mentions. Test posting and updating a thread across accounts, including a viewer with comment permission.
 - **Meetings and widgets**. Publish the team timer's authoritative start/pause/end time and voting sessions. Validate conflicts and permissions. Local timers support arrow adjustments and Enter. Shared voting, audio and music need session membership, media permissions and a signaling/media service. [Timer](https://help.figma.com/hc/en-us/articles/4402269549591)
 - **Resource library**. Option/Alt+2 opens the built-in sticker collection. Integrate workspace assets, published sticker sets and templates. Third-party widgets need a catalog, install authorization, a versioned state contract and an isolated runtime. Reuse this entry point for authorized resources. Test a revoked install and two editors updating one widget.
-- **Image assets**. Paste and Place image currently embed a compressed static preview in local board storage. Connect original image uploads, animated files and large boards to the media service when the board document contract can reference asset IDs. Exercise offline reload, permission changes and storage limits.
+- **Image assets**. Paste and Place image store a compressed picture separately from the document with resolution-dependent previews. Connect original image uploads, animated files and large boards to the media service when the board document contract can reference asset IDs. Exercise offline reload, permission changes and storage limits.
 - **Keyboard layout and accessibility QA**. Compare the in-product shortcut panel with the official help under each supported keyboard layout. Cover VoiceOver on macOS and NVDA on Windows, focus cycling, regional punctuation and operating-system shortcut conflicts.
 
 ## FigJam feature inventory and delivery plan
@@ -237,3 +240,11 @@ session replays pattern-import on the main checkout's code.
 - Where does the Hocuspocus service run? Next to the Go backend, or on its own host?
 - Anything else in the backend spec the owner changes while writing the Go part. This file is
   updated in the PR 04 branch to match what was actually built.
+
+## FigJam import
+
+- `import/` turns a `.jam` ("Save local copy…" in FigJam) into a new board, all in the browser. Reading runs in a worker; mapping runs on the main thread because `model/objects.ts` imports the React views.
+- The board is written last. A cancel or failure leaves no board, and the next cold start removes the pictures.
+- What the board cannot hold is counted and shown after the import, never dropped silently.
+- Tests use synthetic nodes. Never commit a real `.jam`: this repository is public.
+- Imported boards can hold over 10,000 objects and span 250,000 units. Below 10% zoom, objects under two screen pixels are not drawn (`speck`).

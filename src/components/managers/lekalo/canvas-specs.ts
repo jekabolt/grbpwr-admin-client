@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { useRef, useState, type PointerEvent } from 'react';
 import { inside } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
 import { grainlineArrow } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-feature-marks-v1';
@@ -99,7 +100,7 @@ export function useCanvasSpecs(fixture: ShirtFixture, save: (mark: PatternMark) 
     }
     try {
       save({
-        id: crypto.randomUUID(),
+        id: uuidv4(),
         mode: 'pin',
         pieceId: piece.pieceId,
         pinScope: scope,
@@ -177,7 +178,7 @@ export function useCanvasSpecs(fixture: ShirtFixture, save: (mark: PatternMark) 
     if (mode === 'pin' && pinScope) {
       if (pinScope === 'piece') {
         save({
-          id: crypto.randomUUID(),
+          id: uuidv4(),
           mode: 'pin',
           pieceId: piece.pieceId,
           pinScope,
@@ -226,7 +227,7 @@ export function useCanvasSpecs(fixture: ShirtFixture, save: (mark: PatternMark) 
         return;
       }
       const mark: PatternMark = {
-        id: crypto.randomUUID(),
+        id: uuidv4(),
         mode,
         pieceId: piece.pieceId,
         points: [toPieceFraction(piece, candidate.use)],
@@ -267,7 +268,7 @@ export function useCanvasSpecs(fixture: ShirtFixture, save: (mark: PatternMark) 
       return;
     }
     const mark: PatternMark = {
-      id: crypto.randomUUID(),
+      id: uuidv4(),
       mode,
       pieceId,
       points: multi && first ? [first.markPoint, markPoint] : [markPoint],

@@ -122,6 +122,7 @@ export function LayCard({
     <div className='flex flex-col'>
       <GroupLabel
         flush={index === 0}
+        className='flex-wrap wrap-anywhere'
         action={
           <div className='flex flex-wrap items-center gap-1.5'>
             {/* Бейдж устаревания ЗАМЕЩАЕТ статусный пилл, а не встаёт рядом — тот же приём, что у
@@ -135,16 +136,18 @@ export function LayCard({
               <Pill tone={VERDICT_PILL[verdict]}>{VERDICT_WORD[verdict]}</Pill>
             )}
             {canEdit ? (
-              <>
-                <Button type='button' variant='secondary' size='xs' onClick={onEdit}>
+              <div className='flex items-center gap-1'>
+                <Button
+                  type='button'
+                  variant='secondary'
+                  size='xs'
+                  className='min-h-8'
+                  onClick={onEdit}
+                >
                   edit
                 </Button>
-                <Close
-                  size='sm'
-                  aria-label={`delete lay ${lay.name || title}`}
-                  onClick={onDelete}
-                />
-              </>
+                <Close aria-label={`delete lay ${lay.name || title}`} onClick={onDelete} />
+              </div>
             ) : null}
           </div>
         }

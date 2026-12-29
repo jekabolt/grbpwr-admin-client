@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import {
   createContext,
   useContext,
@@ -245,7 +246,7 @@ export function useDeskRuler({
       return;
     }
     if (more && pin && !pin.pom) keep({ ...pin, goal: undefined, parts: [...pin.parts, part] });
-    else keep({ id: crypto.randomUUID(), parts: [part] });
+    else keep({ id: uuidv4(), parts: [part] });
   }
   function take(p: Point) {
     if (!pick) return;

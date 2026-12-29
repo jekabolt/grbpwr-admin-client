@@ -8,8 +8,8 @@ import type { LibraryItem, LibraryRef } from 'components/managers/library/api/ty
 import { visualKinds } from 'components/managers/library/picker/refs';
 import { useCopyToMedia } from 'components/managers/library/picker/use-copy-to-media';
 import { matchesSlotRatio, parseAspect, readSlotAspect } from '../utils/calculate-aspect';
-import { mergeQueue } from '../utils/intake-queue';
-import { acceptOf, filesOfKind, refusalOf } from '../utils/usePasteFiles';
+import { useIntakeQueue } from '../utils/useMediaIntake';
+import { acceptOf, refusalOf } from '../utils/usePasteFiles';
 import { isSvgMedia, isSvgUrl, useUploadMedia } from '../utils/useUploadMedia';
 import { MediaCropper } from './cropper';
 import { MediaIntakeDialog } from './media-intake-dialog';
@@ -73,13 +73,6 @@ export function MediaSelector({
    */
   const cropRequestRef = useRef(0);
   const [isUploading, setIsUploading] = useState(false);
-  /** Файлы, вставленные ⌘V прямо в диалоге. Непусто — открыта приёмная модалка. */
-  const [pasted, setPasted] = useState<File[]>([]);
-  // Живой снимок для замыкания слушателя буфера: вторая вставка обязана складываться с текущей
-  // очередью, а не с той, что была на рендере подписки.
-  const pastedRef = useRef<File[]>(pasted);
-  pastedRef.current = pasted;
-
   const uploadMedia = useUploadMedia();
   // A picture that lives in files becomes media on choose (D7), then goes the usual way.
   const copyToMedia = useCopyToMedia();
@@ -284,44 +277,13 @@ export function MediaSelector({
     [resolveToMedia, selectedMedia, handleSelectionChange, trayMode],
   );
 
-  /**
-   * ЕДИНСТВЕННЫЕ ВОРОТА ПРИЁМКИ — и предел живёт ровно здесь, на всех трёх дорогах сразу: ⌘V,
-   * «выбрать файл…» и бросок в сетку.
-   *
-   * Слот с фиксированным соотношением и одиночный слот принимают РОВНО ОДНУ картинку. Без предела
-   * приёмка проводит через кроп всё принесённое и ЗАГРУЖАЕТ каждое в бакет, а в слот встанет
-   * первое: выбрать три файла в обложку товара значило оставить два осиротевших объекта, о
-   * которых никто не узнает.
-   */
-  const takeFiles = useCallback(
-    (files: File[]) => {
-      if (!files.length) return;
-      // Бросок несёт что угодно, а приёмка открывает КРОП: PDF или zip показали бы пустой холст.
-      // ⌘V отсеивается самим перехватчиком буфера, у `input` фильтр — только подсказка диалога
-      // ОС, поэтому отбор стоит здесь, на общих воротах, и об отброшенном говорится вслух.
-      const usable = filesOfKind(files, accept);
-      if (!usable.length) {
-        showMessage(refusalOf(accept), 'error');
-        return;
-      }
-      const limit = oneAtATime || !allowMultiple ? 1 : undefined;
-      // ВСТАВКА ДОБАВЛЯЕТ, А НЕ ЗАМЕЩАЕТ — та же развилка, что и у приёмки слота, и живёт она в
-      // одном месте на обе дороги. Слот на одну картинку по-прежнему замещает кадр: «вставил не
-      // тот скриншот, вставил правильный» — это то, ради чего там жмут ⌘V второй раз.
-      const merged = mergeQueue(pastedRef.current, usable, limit);
-      if (merged.dropped > 0) {
-        const taken = usable.length - merged.dropped;
-        showMessage(
-          taken > 0
-            ? `took ${taken} of ${usable.length} — that is all the room left`
-            : `no room left — ${merged.dropped} did not fit`,
-          'error',
-        );
-      }
-      setPasted(merged.queue);
-    },
-    [oneAtATime, allowMultiple, accept, showMessage],
-  );
+  // Single-picture and fixed-ratio slots replace the queued image.
+  const {
+    queue: pasted,
+    openFiles: takeFiles,
+    removeFiles,
+    setQueue: setPasted,
+  } = useIntakeQueue(accept, trayMode ? undefined : 1, true);
 
   const handleCropSave = async (croppedDataUrl: string) => {
     setIsUploading(true);
@@ -493,7 +455,7 @@ export function MediaSelector({
         // Очередью правит сама приёмка: пачка может доехать наполовину, и отказавшееся
         // остаётся в ней с причиной. Гасить очередь здесь значило бы выбрасывать то, что
         // человек ещё может повторить.
-        onQueueChange={setPasted}
+        onRemoveFiles={removeFiles}
         onDone={commitMedia}
         onCancel={() => setPasted([])}
       />

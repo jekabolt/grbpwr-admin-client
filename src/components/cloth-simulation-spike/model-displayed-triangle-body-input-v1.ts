@@ -6,7 +6,7 @@ import {
 import { modelOpenReferenceDirectPoseGeometryEqualV9 } from 'components/managers/model/components/model-open-reference-direct-pose-v9';
 import { MEASUREMENT_BODY_FRAME_V2 } from 'lib/cloth/body/measurement-body-frame-v2';
 import { snapshotMeasurementSurfaceMeshV1 } from 'lib/cloth/body/measurement-open-reference-display-v1';
-import { sha256Hex } from 'lib/features/sha256';
+import { fileSha256Hex } from 'lib/features/sha256';
 
 const IDENTITY_KEYS = [
   'observationId',
@@ -375,8 +375,8 @@ export async function buildModelDisplayedTriangleBodyInputV1(
         'The current observation does not match the expected model/pose identity.',
       );
     const [positionsHash, trianglesHash] = await Promise.all([
-      sha256Hex(littleEndianBytes(first.mesh.positions)),
-      sha256Hex(littleEndianBytes(first.mesh.indices)),
+      fileSha256Hex(littleEndianBytes(first.mesh.positions)).catch(() => ''),
+      fileSha256Hex(littleEndianBytes(first.mesh.indices)).catch(() => ''),
     ]);
     checkSignal(signal);
     if (![positionsHash, trianglesHash].every((hash) => /^[0-9a-f]{64}$/u.test(hash)))

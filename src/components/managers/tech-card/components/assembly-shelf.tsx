@@ -385,7 +385,7 @@ export function AssemblyShelf({
       aria-expanded={!collapsed}
       title={collapsed ? 'expand the pieces shelf ([)' : 'collapse the shelf to its header ([)'}
       aria-label={collapsed ? 'expand the pieces shelf' : 'collapse the pieces shelf'}
-      className='cursor-pointer select-none text-micro leading-none text-labelColor transition-colors hover:text-textColor'
+      className='sticky left-0 z-10 inline-flex size-8 shrink-0 cursor-pointer select-none items-center justify-center bg-bgColor text-micro leading-none text-labelColor transition-colors hover:text-textColor'
     >
       <FoldCaret open={!collapsed} className='ml-0' />
     </span>
@@ -410,8 +410,8 @@ export function AssemblyShelf({
       className='flex min-h-0 flex-col border border-borderColor bg-bgColor'
       aria-label='pieces shelf'
     >
-      {/* ── шапка: 24px, и в свёрнутом виде она — вся полка ─────────────────────────────────── */}
-      <div className='flex h-6 shrink-0 items-center gap-2 overflow-hidden px-2'>
+      {/* ── шапка: 32px, и в свёрнутом виде она — вся полка ─────────────────────────────────── */}
+      <div className='flex h-8 shrink-0 items-center gap-2 overflow-x-auto overflow-y-hidden px-1 [scrollbar-width:none]'>
         {caret}
         {addMode ? (
           // ОРГАНЫ ШАПКИ УСТУПАЮТ МЕСТО СООБЩЕНИЮ: пока идёт добор, шапка занята одним — сказать, в
@@ -424,7 +424,7 @@ export function AssemblyShelf({
               component='span'
               className='min-w-0 truncate font-bold'
             >
-              adding to step {addMode.stepLabel} — click pieces · esc to finish
+              step {addMode.stepLabel} · tap pieces
             </Text>
             <span className='ml-auto shrink-0'>
               <Chip nonForm onClick={onExitAddMode} title='finish adding pieces (esc)'>
@@ -464,7 +464,12 @@ export function AssemblyShelf({
                 index={cwIndex}
                 onIndex={onColorwayIndex}
               />
-              <Text size='micro' variant='label' component='span' className='shrink-0'>
+              <Text
+                size='micro'
+                variant='label'
+                component='span'
+                className='shrink-0 max-md:hidden'
+              >
                 group by
               </Text>
               <ViewSwitch<ShelfAxis>

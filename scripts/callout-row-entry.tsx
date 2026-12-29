@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
+import { AnnotationSurface } from 'components/managers/tech-card/annotation/surface';
 import { CalloutRail } from 'components/managers/tech-card/components/design/callout-rail';
 import { seamClassOptions } from 'components/managers/tech-card/components/operation-options';
 
@@ -70,18 +71,39 @@ function Inner({ sel, tag }: { sel: number; tag: string }) {
   const [s, setS] = useState<number | null>(sel);
   const [h, setH] = useState<number | null>(null);
   return (
-    <div data-bench={tag} style={{ width: 460, background: '#fff', padding: 12 }}>
-      <CalloutRail
-        rows={cs.map((c, i) => ({ index: i, c: c as never, where: 'front' }))}
-        selected={s}
-        onSelect={setS}
-        hoverIndex={h}
-        onHover={setH}
-        onRemove={() => {}}
-        caps
-        purposes
-      />
-    </div>
+    <>
+      {tag === 'line' && (
+        <AnnotationSurface
+          src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='80'/%3E"
+          selectedKey={s === null ? null : String(s)}
+          onSelect={(key) => setS(key === null ? null : Number(key))}
+          onRemove={() => setS(null)}
+          callouts={[
+            {
+              key: String(sel),
+              kind: 'dim',
+              points: [
+                { x: 0.1, y: 0.2 },
+                { x: 0.7, y: 0.2 },
+              ],
+              label: { x: 0.4, y: 0.5 },
+            },
+          ]}
+        />
+      )}
+      <div data-bench={tag} style={{ width: 460, background: '#fff', padding: 12 }}>
+        <CalloutRail
+          rows={cs.map((c, i) => ({ index: i, c: c as never, where: 'front' }))}
+          selected={s}
+          onSelect={setS}
+          hoverIndex={h}
+          onHover={setH}
+          onRemove={() => {}}
+          caps
+          purposes
+        />
+      </div>
+    </>
   );
 }
 createRoot(document.getElementById('root')!).render(

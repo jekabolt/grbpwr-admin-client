@@ -2,6 +2,7 @@
 // requests serve.mjs answers for the native runner (fit stream, drag commands, playback), so the
 // fitting code reads one protocol whichever runner computes.
 
+import { v4 as uuidv4 } from 'uuid';
 import wasmUrl from '../vendor/lib/cloth/pkg/cloth_solver.wasm?url';
 import {
   BROWSER_FIT_CLOSED,
@@ -50,7 +51,7 @@ function end(id: string) {
 function openFit(scene: string, signal: AbortSignal | null | undefined): Response {
   if (!globalThis.crossOriginIsolated)
     return failure(503, 'The browser fitting needs a cross-origin isolated page.');
-  const id = crypto.randomUUID();
+  const id = uuidv4();
   const controlBuffer = new SharedArrayBuffer(BROWSER_FIT_CONTROL_WORDS * 4);
   const ringBuffer = new SharedArrayBuffer(BROWSER_FIT_RING_BYTES);
   const worker = new Worker(new URL('./browser-fit.worker.ts', import.meta.url), {

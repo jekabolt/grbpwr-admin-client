@@ -22,6 +22,7 @@ const { outputFiles } = await build({
       import {FormProvider,useForm} from 'react-hook-form';
       import {adminService} from 'api/api';
       import {LibraryPicker} from 'components/managers/library/picker/library-picker';
+      import {LibraryBrowser} from 'components/managers/library/browser/library-browser';
       import {AssemblyUnitEditor} from 'components/managers/tech-card/components/assembly-unit-editor';
       import {assemblySweep} from 'components/managers/tech-card/components/assembly-frontier';
       import {assemblyBlocks} from 'components/managers/tech-card/components/assembly-blocks';
@@ -62,6 +63,8 @@ const { outputFiles } = await build({
             {mode==='one'||mode==='many'?<LibraryPicker key={mode} title='pick' open={open} onOpenChange={setOpen}
              accept='visual' multiple={mode==='many'} selected={selected}
              onSelectionChange={refs=>{setSelected(refs);window.chosen=refs.map(x=>x.id);if(mode==='one')setOpen(false)}}/>
+            :mode==='page'?<LibraryBrowser mode="page" accept="any" multiple selected={selected}
+              onSelectionChange={refs=>{setSelected(refs);window.chosen=refs.map(x=>x.id)}}/>
             :mode==='unit'||frozen?<fieldset disabled={frozen} style={{minWidth:0}}>
               <AssemblyUnitEditor block={blocks[0]} blocks={blocks} res={result} smv="30" terminal
                 frozen={frozen} selectedIndex={1} pieceShapes={new Map()}
@@ -182,13 +185,46 @@ for (const engine of [chromium, webkit]) {
       await press(select(1));
       await expect.poll(chosen).toEqual([1, 2]);
       if (touch) {
-        await select(1).dispatchEvent('pointerdown', { pointerId: 53, pointerType: 'touch' });
+        const finger = { pointerId: 53, pointerType: 'touch', isPrimary: true, clientX: 24, clientY: 28 };
+        const second = { ...finger, pointerId: 54, isPrimary: false };
+        for (const reason of ['second tile', 'outside', 'scroll', 'cancel']) {
+          await select(1).dispatchEvent('pointerdown', finger);
+          const target = reason === 'outside' ? p.locator('body') : select(0);
+          if (reason === 'scroll') {
+            await select(1).dispatchEvent('pointermove', { ...finger, clientY: 40 });
+          } else if (reason === 'cancel') {
+            await select(1).dispatchEvent('pointercancel', finger);
+          } else {
+            await target.dispatchEvent('pointerdown', second);
+          }
+          await p.waitForTimeout(500);
+          assert.equal(await close.isVisible(), false, 'Unexpected preview after ' + reason);
+          assert.deepEqual(await chosen(), [1, 2]);
+          if (reason === 'outside' || reason === 'second tile')
+            await target.dispatchEvent('pointerup', second);
+          await select(1).dispatchEvent('pointerup', finger);
+        }
+        await select(1).dispatchEvent('pointerdown', finger);
+        await select(1).dispatchEvent('pointermove', { ...finger, clientX: 27 });
         await close.waitFor();
         await select(1).dispatchEvent('pointercancel', { pointerId: 53, pointerType: 'touch' });
         await press(close);
         await close.waitFor({ state: 'hidden' });
         await select(0).press('Enter');
         await expect.poll(chosen).toEqual([2]);
+        await mode('page');
+        const files = p.locator('[data-offset][data-selection-key]');
+        await files.nth(1).waitFor();
+        await files.first().dispatchEvent('pointerdown', finger);
+        await files.nth(1).dispatchEvent('pointerdown', second);
+        await p.waitForTimeout(500);
+        await files.nth(1).dispatchEvent('pointerup', second);
+        await files.first().dispatchEvent('pointerup', finger);
+        assert.equal(await files.locator('[aria-pressed=true]').count(), 0);
+        await files.first().dispatchEvent('pointerdown', finger);
+        await expect.poll(chosen).toEqual([1]);
+        await files.first().dispatchEvent('pointerup', finger);
+        log('second touch cancelled, next single hold selected one file');
       }
       log('preview, single and multi OK');
 

@@ -125,6 +125,18 @@
   }
 }
 
+/* Leave the camera in place while switching between selection and numeric entry. */
+[data-contour-tools] > header button[aria-label='Locked piece'] {
+  min-width: 0;
+  flex-shrink: 1;
+}
+[data-contour-tools] > header button svg {
+  flex-shrink: 0;
+}
+[data-contour-panel='pieces'] button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* Reserve both rows from entry so fit, pinch and selection keep the same camera. */
 @media (max-width: 47.99rem) {
   [data-contour-focus] {
@@ -1207,5 +1219,36 @@
     position: static;
     max-height: 3rem;
     margin: 0;
+  }
+}
+
+/* Keep the keypad on one side of the piece, including in landscape.
+   The focused field below already displays the live value. */
+@media (height <= 26rem) and (width >= 30rem) {
+  [data-contour-keypad] {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-areas:
+      'd7 d8 d9 erase plus side'
+      'd4 d5 d6 sign minus hide'
+      'd1 d2 d3 d0 dot next';
+    width: 18rem;
+    padding: 0.1875rem;
+    gap: 0.125rem;
+  }
+  [data-contour-keypad] > div {
+    display: contents;
+  }
+  [data-contour-keypad] strong {
+    display: none;
+  }
+  [data-contour-keypad] > div:first-child > button:first-of-type {
+    grid-area: side;
+  }
+  [data-contour-keypad] > div:first-child > button:last-of-type {
+    grid-area: hide;
+  }
+  [data-contour-keypad] > div:last-child button {
+    grid-area: var(--key);
   }
 }

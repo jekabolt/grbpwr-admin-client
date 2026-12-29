@@ -1316,6 +1316,26 @@ await openPanel();
     'на открытии фокус стоит на первой строке с предложением',
     String(focusedAtOpen),
   );
+  // With the production CSS loaded, the focused row can fall behind the footer
+  // on rotation. Verify the actual command Enter will apply before pressing it.
+  if (process.env.DIST_DIR) {
+    const { readTechCardStyles } = await import('./probe-styles.mjs');
+    const style = await page.addStyleTag({ content: readTechCardStyles() });
+    await page.evaluate(() => document.fonts.ready);
+    for (const [width, height] of [[320, 568], [667, 320], [1032, 790]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction(() => {
+        const row = document.activeElement;
+        const body = row.closest('[data-modal-body]')?.getBoundingClientRect();
+        const button = row.querySelector('[data-ratify-proposal]')?.getBoundingClientRect();
+        return body && button && button.top >= body.top - 1 && button.bottom <= body.bottom + 1;
+      }, undefined, { timeout: 3000 });
+      ck(await page.evaluate(() => document.activeElement?.dataset.ratifyRow) === focusedAtOpen,
+        'Enter keeps the same visible suggestion at ' + width);
+    }
+    await page.setViewportSize({ width: 1600, height: 2600 });
+    await style.evaluate(el => el.remove());
+  }
   const target = idxOf('F4');
   const before = await snapshot(target);
   await page.keyboard.press('Enter');

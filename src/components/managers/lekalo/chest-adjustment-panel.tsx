@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Input, Button, Close, EmptyCell } from 'ui';
+import { Input, Button, EmptyCell } from 'ui';
 import type { ShirtPoint } from './fixture';
 import {
   CanvasBottomPanel,
   defaultCanvasPanelHeight,
   canvasPanelBodyClass,
-  canvasPanelHeaderClass,
   canvasPanelFooterClass,
 } from './canvas-bottom-panel';
 import { chestDropMm, type readShirtChest } from './chest-adjustment';
@@ -74,6 +73,27 @@ export function ChestAdjustmentPanel({
       id='lekalo-chest-adjustment'
       label='Adjust half chest'
       resizeLabel='Chest adjustment panel height'
+      closeLabel='Close chest adjustment'
+      header={
+        <>
+          <div className='flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5'>
+            <h2 className='text-small font-semibold'>Adjust half chest</h2>
+            <span className='text-micro text-labelColor'>Size {size}</span>
+          </div>
+          {preview && (
+            <Button
+              type='button'
+              size='xs'
+              variant='secondary'
+              className='min-h-7 px-1.5 @min-[38rem]/chest:hidden!'
+              aria-expanded={showSeams}
+              onClick={() => setShowSeams(!showSeams)}
+            >
+              {showSeams ? 'Edit target' : 'Seams (' + preview.impact.seams.length + ')'}
+            </Button>
+          )}
+        </>
+      }
       height={height}
       onHeight={setHeight}
       onClose={onClose}
@@ -86,27 +106,6 @@ export function ChestAdjustmentPanel({
           if (valid && !preview) onPreview(requested, proportion);
         }}
       >
-        <header className={canvasPanelHeaderClass}>
-          <div className='flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5'>
-            <h2 className='text-small font-semibold'>Adjust half chest</h2>
-            <span className='text-micro text-labelColor'>Size {size}</span>
-          </div>
-          <div className='flex shrink-0 items-center gap-1'>
-            {preview && (
-              <Button
-                type='button'
-                size='xs'
-                variant='secondary'
-                className='min-h-7 px-1.5 @min-[38rem]/chest:hidden!'
-                aria-expanded={showSeams}
-                onClick={() => setShowSeams(!showSeams)}
-              >
-                {showSeams ? 'Edit target' : 'Seams (' + preview.impact.seams.length + ')'}
-              </Button>
-            )}
-            <Close type='button' className='cad-panel-close' aria-label='Close chest adjustment' onClick={onClose} />
-          </div>
-        </header>
         <div
           role='group'
           aria-label='Focus chest panel'

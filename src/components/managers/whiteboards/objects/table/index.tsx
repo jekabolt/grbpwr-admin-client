@@ -1,4 +1,5 @@
 import {
+  type CSSProperties,
   useLayoutEffect,
   useImperativeHandle,
   type Ref,
@@ -62,11 +63,13 @@ function Cells({
   table,
   width,
   height,
+  fontSize,
   hide,
 }: {
   table: TableData;
   width: number;
   height: number;
+  fontSize?: number;
   /** The cell being written: its text lives in the editor's field instead. */
   hide?: Cell;
 }) {
@@ -74,8 +77,9 @@ function Cells({
     sy = height / sum(table.heights);
   return (
     <div
-      className='grid h-full gap-px overflow-hidden border border-borderColor bg-borderColor text-reading leading-snug text-textColor'
+      className='grid h-full overflow-hidden bg-borderColor text-reading leading-snug text-textColor'
       style={{
+        fontSize,
         gridTemplateColumns: table.widths.map((w) => `${w * sx}px`).join(' '),
         gridTemplateRows: table.heights.map((h) => `${h * sy}px`).join(' '),
       }}
@@ -88,7 +92,11 @@ function Cells({
             <div
               key={`${r}-${c}`}
               data-cell={`${r},${c}`}
-              className='overflow-hidden px-4 py-3 break-words whitespace-pre-wrap'
+              className={cn(
+                'overflow-hidden border-b border-r border-borderColor px-4 py-3 break-words whitespace-pre-wrap',
+                !r && 'border-t',
+                !c && 'border-l',
+              )}
               style={{
                 gridRow: `${r + 1} / span ${span?.rows ?? 1}`,
                 gridColumn: `${c + 1} / span ${span?.cols ?? 1}`,
@@ -110,7 +118,12 @@ export function TableView(props: ViewProps) {
     <Frame {...props}>
       {!editing && item.table && (
         <foreignObject width={item.width} height={item.height} pointerEvents='none'>
-          <Cells table={item.table} width={item.width} height={item.height} />
+          <Cells
+            table={item.table}
+            width={item.width}
+            height={item.height}
+            fontSize={item.fontSize}
+          />
         </foreignObject>
       )}
     </Frame>
@@ -118,9 +131,11 @@ export function TableView(props: ViewProps) {
 }
 
 export function TableEditor({
-  item,
+  item: source,
   zoom,
   at,
+  cancelRef,
+  onGrow,
   save,
   close,
   report,
@@ -128,6 +143,8 @@ export function TableEditor({
   undo,
 }: {
   undo: (redo: boolean) => void;
+  cancelRef: Ref<() => void>;
+  onGrow: (item: BoardObject) => void;
   menuRef?: Ref<(at: MenuAnchor) => void>;
   item: BoardObject;
   zoom: number;
@@ -138,11 +155,17 @@ export function TableEditor({
   /** Tells the board which cells are chosen, for the toolbar's colour and merge. */
   report: (area: Area) => void;
 }) {
-  const table = item.table!;
+  // Keep resize previews out of storage and history until the initiating pointer lifts.
+  const [preview, setPreview] = useState<TableData | null>(null);
+  const base = source.table!;
+  const table = preview ?? base;
+  const sx = source.width / sum(base.widths),
+    sy = source.height / sum(base.heights);
+  const item = preview
+    ? { ...source, width: sx * sum(table.widths), height: sy * sum(table.heights) }
+    : source;
   const rows = table.heights.length,
     cols = table.widths.length;
-  const sx = item.width / sum(table.widths),
-    sy = item.height / sum(table.heights);
   const xs = edges(table.widths, sx),
     ys = edges(table.heights, sy);
   const u = 1 / zoom;
@@ -155,6 +178,7 @@ export function TableEditor({
   const [anchor, setAnchor] = useState<Cell>(start);
   const [lines, setLines] = useState<Lines | null>(null);
   const [writing, setWriting] = useState(false);
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
   const [menu, setMenu] = useState<MenuAnchor | null>(null);
   useImperativeHandle(
     menuRef,
@@ -167,6 +191,9 @@ export function TableEditor({
   const [drop, setDrop] = useState<{ axis: 'row' | 'col'; at: number; from: number } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const drag = useRef<{
+    pointer: number;
+    target?: number;
+    resized?: TableData;
     kind: 'resize' | 'move';
     axis: 'row' | 'col';
     index: number;
@@ -176,9 +203,9 @@ export function TableEditor({
     additive: boolean;
   } | null>(null);
 
-  const clampCell = (c: Cell): Cell => [
-    Math.max(0, Math.min(rows - 1, c[0])),
-    Math.max(0, Math.min(cols - 1, c[1])),
+  const clampCell = (c: Cell, data = table): Cell => [
+    Math.max(0, Math.min(data.heights.length - 1, c[0])),
+    Math.max(0, Math.min(data.widths.length - 1, c[1])),
   ];
   const [r, c] = clampCell(focus);
   const area: Area = lines
@@ -202,8 +229,8 @@ export function TableEditor({
     if (!writing) root.current?.focus();
   }, [writing]);
 
-  function choose(next: Cell, extend = false) {
-    const cell = clampCell(next);
+  function choose(next: Cell, extend = false, data = table) {
+    const cell = clampCell(next, data);
     setFocus(cell);
     if (!extend) setAnchor(cell);
     setLines(null);
@@ -226,7 +253,7 @@ export function TableEditor({
   }
   function commit(next: TableData, cell?: Cell) {
     save(next);
-    if (cell) choose(cell);
+    if (cell) choose(cell, false, next);
   }
 
   // Line commands: the menu, the keys and the dots all come here.
@@ -257,11 +284,26 @@ export function TableEditor({
     // FigJam grows the row to the text: the field reports how tall the text wants to be.
     if (field) {
       const have = ys[bottom + 1] - ys[top];
+      // A touch editor can be wider than the cell. Measure at the document
+      // width so changing the zoom never changes the saved row height.
+      const { width, height } = field.style;
+      const scroll = field.scrollTop;
+      if (touch) {
+        field.style.width = xs[left + (span?.cols ?? 1)] - xs[left] + 'px';
+        field.style.height = '0px';
+      }
       const want = field.scrollHeight;
+      if (touch) {
+        field.style.width = width;
+        field.style.height = height;
+        field.scrollTop = scroll;
+      }
       if (want > have + 1)
         next = resizeRow(next, bottom, next.heights[bottom] + (want - have) / sy);
     }
     save(next);
+    if (touch && next.heights[bottom] > table.heights[bottom])
+      onGrow({ ...item, height: sy * sum(next.heights) });
   }
 
   function key(e: KeyboardEvent<HTMLDivElement>) {
@@ -372,8 +414,10 @@ export function TableEditor({
   ) {
     e.stopPropagation();
     e.preventDefault();
+    if (!e.isPrimary || e.button !== 0 || drag.current) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = {
+      pointer: e.pointerId,
       kind,
       axis,
       index,
@@ -386,15 +430,16 @@ export function TableEditor({
   }
   function drift(e: PointerEvent<HTMLElement>) {
     const d = drag.current;
-    if (!d) return;
+    if (!d || d.pointer !== e.pointerId) return;
     const delta = ((d.axis === 'row' ? e.clientY : e.clientX) - d.from) / zoom;
-    if (Math.abs(delta) * zoom > 3) d.moved = true;
+    if (Math.abs(delta) * zoom > (e.pointerType === 'touch' ? 6 : 3)) d.moved = true;
     if (d.kind === 'resize') {
-      save(
+      if (!d.moved) return;
+      d.resized =
         d.axis === 'row'
-          ? resizeRow(table, d.index, d.size + delta / sy)
-          : resizeColumn(table, d.index, d.size + delta / sx),
-      );
+          ? resizeRow(base, d.index, d.size + delta / sy)
+          : resizeColumn(base, d.index, d.size + delta / sx);
+      setPreview(d.resized);
       return;
     }
     if (!d.moved || d.additive) return;
@@ -402,13 +447,44 @@ export function TableEditor({
     const centre = list[d.index] + (list[d.index + 1] - list[d.index]) / 2 + delta;
     let target = list.findIndex((edge, i) => i > 0 && centre < edge) - 1;
     if (target < 0) target = list.length - 2;
+    d.target = target;
     setDrop({ axis: d.axis, at: target, from: d.index });
   }
-  function release() {
-    const d = drag.current;
+  function cancelDrag(e?: PointerEvent<HTMLElement>) {
+    if (!drag.current || (e && e.pointerId !== drag.current.pointer)) return;
     drag.current = null;
-    if (d?.kind === 'move' && drop) moveLine(d.axis, d.index, drop.at);
+    setPreview(null);
     setDrop(null);
+  }
+  useImperativeHandle(cancelRef, () => cancelDrag, []);
+  function release(e: PointerEvent<HTMLElement>) {
+    const d = drag.current;
+    if (!d || d.pointer !== e.pointerId) return;
+    // A quick flick can finish beyond the last dispatched pointermove.
+    drift(e);
+    cancelDrag();
+    if (d.kind === 'resize' && !d.moved && e.pointerType === 'touch' && root.current) {
+      // A tap on the wider touch target still belongs to the underlying cell.
+      const bounds = root.current.getBoundingClientRect();
+      if (
+        e.clientX < bounds.right &&
+        e.clientY < bounds.bottom &&
+        e.clientX >= bounds.left &&
+        e.clientY >= bounds.top
+      ) {
+        const cell = cellAt({
+          x: item.x + (e.clientX - bounds.left) / zoom,
+          y: item.y + (e.clientY - bounds.top) / zoom,
+        });
+        choose(cell, e.shiftKey);
+        root.current.focus({ preventScroll: true });
+      }
+    }
+    if (d.target !== undefined) moveLine(d.axis, d.index, d.target);
+    if (d.resized) {
+      const sizes = d.axis === 'row' ? d.resized.heights : d.resized.widths;
+      if (sizes[d.index] !== d.size) save(d.resized);
+    }
   }
 
   const menuItems = (): MenuEntry[] => {
@@ -481,8 +557,80 @@ export function TableEditor({
     width: xs[a.right + 1] - xs[a.left],
     height: ys[a.bottom + 1] - ys[a.top],
   });
+  const cellBox = box({
+    top: editing.row,
+    left: editing.col,
+    bottom: editing.row + editing.rows - 1,
+    right: editing.col + editing.cols - 1,
+  });
+  // When the grid is fitted to a phone, the active cell can be a few pixels
+  // tall. Keep the same native field and magnify only its editing surface.
+  useLayoutEffect(() => {
+    const field = fieldRef.current;
+    const grid = root.current;
+    if (!field || !grid || !touch) return;
+    const visual = window.visualViewport;
+    function placeField() {
+      if (!field || !grid) return;
+      const canvas = grid.closest('[data-whiteboard-editor]');
+      const bounds = grid.getBoundingClientRect();
+      const head = canvas?.querySelector('[aria-label="Board"]')?.getBoundingClientRect();
+      const dock = canvas?.querySelector('.whiteboard-dock .dock-sticky')?.getBoundingClientRect();
+      const top = Math.max(head?.bottom ?? 0, visual?.offsetTop ?? 0) + 8;
+      const bottom =
+        Math.min(
+          dock?.top ?? innerHeight,
+          (visual?.offsetTop ?? 0) + (visual?.height ?? innerHeight),
+        ) - 8;
+      const left = (visual?.offsetLeft ?? 0) + 8;
+      const right = left + (visual?.width ?? innerWidth) - 16;
+      const targetX = bounds.x + cellBox.left * zoom;
+      const targetY = bounds.y + cellBox.top * zoom;
+      const scale = Math.min(1, zoom);
+      const width = Math.min(right - left, Math.max(120, (cellBox.width * zoom) / scale));
+      const height = Math.max(
+        44,
+        Math.min(160, bottom - Math.max(top, bounds.top), (cellBox.height * zoom) / scale),
+      );
+      // Let the magnified editor extend past the far edge of a tiny table.
+      // Its top and left edges share space with the drag handles.
+      const startX = Math.max(left, bounds.left);
+      const startY = Math.max(top, bounds.top);
+      const beside = bottom - startY < 44 && right - bounds.right >= width + 8;
+      const x = beside ? bounds.right + 8 : Math.min(Math.max(startX, targetX), right - width);
+      const y = Math.min(Math.max(startY, targetY), bottom - height);
+      field.style.width = (width * scale) / zoom + 'px';
+      field.style.height = (height * scale) / zoom + 'px';
+      field.style.transform = `translate(${(x - targetX) / zoom}px, ${(y - targetY) / zoom}px) scale(${1 / scale})`;
+    }
+    placeField();
+    visual?.addEventListener('resize', placeField);
+    visual?.addEventListener('scroll', placeField);
+    return () => {
+      visual?.removeEventListener('resize', placeField);
+      visual?.removeEventListener('scroll', placeField);
+    };
+  });
+
+  // WebKit can reset scrollTop after measuring a growing row. Follow the
+  // insertion point only when the text changes, never during a manual scroll.
+  const cellText = table.cells[editing.row][editing.col];
+  useLayoutEffect(() => {
+    const field = fieldRef.current;
+    if (!touch || !writing || !field || field.selectionStart !== field.selectionEnd) return;
+    if (field.selectionEnd === field.value.length) field.scrollTop = field.scrollHeight;
+    else if (!field.selectionStart) field.scrollTop = 0;
+  }, [touch, writing, cellText, editing.row, editing.col]);
+
   // The contextual menu handles insertion on touch. Keep one draggable grip per axis
   // so adjacent small cells do not compete for the same tap at low zoom.
+  // Keep the middle of even the smallest cell available for text selection.
+  const ruleRadius = (points: number[], i: number) => {
+    if (!touch || writing) return 4 * u;
+    const edge = points[i + 1];
+    const adjacent = Math.min(edge - points[i], (points[i + 2] ?? Infinity) - edge);
+    return Math.min(12 * u, adjacent / 4);
+  };
   const grip = (touch ? 44 : 24) * u;
   const rail = (touch ? -24 : RAIL) * u;
   const pill = (on: boolean) =>
@@ -503,6 +651,10 @@ export function TableEditor({
       tabIndex={0}
       className='relative outline-none'
       style={{ width: item.width, height: item.height }}
+      onPointerMove={drift}
+      onPointerUp={release}
+      onPointerCancel={cancelDrag}
+      onLostPointerCapture={cancelDrag}
       onKeyDown={key}
       onCopy={onCopy}
       onCut={onCopy}
@@ -537,34 +689,37 @@ export function TableEditor({
         table={table}
         width={item.width}
         height={item.height}
+        fontSize={item.fontSize}
         hide={writing ? [editing.row, editing.col] : undefined}
       />
       {/* The chosen cells: a 2 px frame, lightly tinted when there is more than one. */}
-      {(lines
-        ? lines.picked.map((i) =>
-            lines.axis === 'row'
-              ? { top: i, bottom: i, left: 0, right: cols - 1 }
-              : { left: i, right: i, top: 0, bottom: rows - 1 },
-          )
-        : [area]
-      ).map((a, i) => (
-        <div
-          key={i}
-          aria-hidden
-          className={cn(
-            'pointer-events-none absolute border-highlightColor',
-            !single || lines ? 'bg-highlightColor/8' : undefined,
-          )}
-          style={{ ...box(a), borderWidth: 2 * u }}
-        />
-      ))}
+      {!(touch && writing && single) &&
+        (lines
+          ? lines.picked.map((i) =>
+              lines.axis === 'row'
+                ? { top: i, bottom: i, left: 0, right: cols - 1 }
+                : { left: i, right: i, top: 0, bottom: rows - 1 },
+            )
+          : [area]
+        ).map((a, i) => (
+          <div
+            key={i}
+            aria-hidden
+            className={cn(
+              'pointer-events-none absolute border-highlightColor',
+              !single || lines ? 'bg-highlightColor/8' : undefined,
+            )}
+            style={{ ...box(a), borderWidth: 2 * u }}
+          />
+        ))}
       {writing && (
         <Textarea
+          ref={fieldRef}
           autoFocus
           autoGrow={false}
           name='table-cell'
           aria-label='Cell text'
-          value={table.cells[editing.row][editing.col]}
+          value={cellText}
           onFocus={(e: FocusEvent<HTMLTextAreaElement>) =>
             e.currentTarget.setSelectionRange(
               e.currentTarget.value.length,
@@ -573,13 +728,22 @@ export function TableEditor({
           }
           onChange={(e: ChangeEvent<HTMLTextAreaElement>) => writeCell(e.target.value, e.target)}
           onPointerDown={(e: PointerEvent) => e.stopPropagation()}
-          className='absolute min-h-0 resize-none rounded-none border-0 overflow-hidden bg-transparent px-4 py-3 text-reading leading-snug break-words whitespace-pre-wrap text-textColor outline-none'
-          style={box({
-            top: editing.row,
-            left: editing.col,
-            bottom: editing.row + editing.rows - 1,
-            right: editing.col + editing.cols - 1,
-          })}
+          className={cn(
+            'absolute min-h-0 resize-none rounded-none border-0 px-4 py-3 text-(length:--cell-text)! leading-snug break-words whitespace-pre-wrap text-textColor outline-none',
+            touch
+              ? 'z-10 origin-top-left overflow-y-auto overscroll-contain bg-bgColor ring-2 ring-highlightColor'
+              : 'overflow-hidden bg-transparent',
+          )}
+          style={
+            {
+              left: cellBox.left,
+              top: cellBox.top,
+              width: touch ? undefined : cellBox.width,
+              height: touch ? undefined : cellBox.height,
+              // The touch field is laid out for the screen, not the board.
+              '--cell-text': !touch && item.fontSize ? `${item.fontSize}px` : 'var(--text-reading)',
+            } as CSSProperties
+          }
         />
       )}
       {/* Rules you can drag: the inner and outer right/bottom edges of every line. */}
@@ -588,10 +752,8 @@ export function TableEditor({
           key={`cx${i}`}
           aria-hidden
           className='absolute top-0 h-full cursor-col-resize'
-          style={{ left: x - 4 * u, width: 8 * u }}
+          style={{ left: x - ruleRadius(xs, i), width: 2 * ruleRadius(xs, i) }}
           onPointerDown={(e) => grab(e, 'resize', 'col', i)}
-          onPointerMove={drift}
-          onPointerUp={release}
         />
       ))}
       {ys.slice(1).map((y, i) => (
@@ -599,10 +761,8 @@ export function TableEditor({
           key={`ry${i}`}
           aria-hidden
           className='absolute left-0 w-full cursor-row-resize'
-          style={{ top: y - 4 * u, height: 8 * u }}
+          style={{ top: y - ruleRadius(ys, i), height: 2 * ruleRadius(ys, i) }}
           onPointerDown={(e) => grab(e, 'resize', 'row', i)}
-          onPointerMove={drift}
-          onPointerUp={release}
         />
       ))}
       {/* Grips above each chosen column and left of each chosen row. */}
@@ -618,8 +778,6 @@ export function TableEditor({
             height: grip,
           }}
           onPointerDown={(e: PointerEvent<HTMLElement>) => grab(e, 'move', 'col', i)}
-          onPointerMove={drift}
-          onPointerUp={release}
         >
           <span className='bg-current' style={{ width: 20 * u, height: 6 * u }} />
         </Button>
@@ -636,8 +794,6 @@ export function TableEditor({
             width: grip,
           }}
           onPointerDown={(e: PointerEvent<HTMLElement>) => grab(e, 'move', 'row', i)}
-          onPointerMove={drift}
-          onPointerUp={release}
         >
           <span className='bg-current' style={{ width: 6 * u, height: 20 * u }} />
         </Button>

@@ -162,7 +162,7 @@ const bundle = readFileSync(outfile, 'utf8');
 // работу того, чего на странице нет. Берётся собранный `dist`; нет его — проверка ЧЕСТНО
 // пропускается, а не красится в зелёный.
 function adminCss() {
-  const dir = resolve(REPO, 'dist/assets');
+  const dir = resolve(process.env.DIST_DIR || resolve(REPO, 'dist'), 'assets');
   if (!existsSync(dir)) return null;
   const files = execFileSync('find', [dir, '-maxdepth', '1', '-name', '*.css'], { encoding: 'utf8' })
     .split('\n').filter(Boolean);
@@ -201,7 +201,7 @@ await page.route('http://stub.invalid/**', async (route) => {
 
 // 2×2 PNG. Настоящий кадр нужен для того, чтобы движок ЗАМЕРИЛ его (`Image.onload`) и посчитал
 // пределы: на битом файле обмер молча возвращает null, и «не пролезет» никогда бы не сработало.
-const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8z8DAwMDAwMDEAAMADgIBAWiJ8fMAAAAASUVORK5CYII=';
+const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR4AWL6z8DwH4SZGKAAAAAA//8qMqaOAAAABklEQVQDADYSBAFv606fAAAAAElFTkSuQmCC';
 
 async function mount(opts = {}) {
   await page.goto('http://probe.local/');
@@ -330,6 +330,37 @@ await paste({ count: 1, kind: 'text' });
 ck((await tiles()) === 2, 'вставка .txt очередь НЕ трогает', `их ${await tiles()}`);
 await paste({ count: 1, into: '[data-text-field]' });
 ck((await tiles()) === 2, 'вставка при фокусе в текстовом поле уходит в поле, не в слот', `их ${await tiles()}`);
+
+// Consecutive clipboard events can share a render. Keep their order, even after removing a tile.
+await page.setViewportSize({ width: 320, height: 640 });
+await page.evaluate((base64) => {
+  const png = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  for (let i = 3; i <= 18; i++) {
+    const data = new DataTransfer();
+    data.items.add(new File([png], 'photo-' + i + '.png', { type: 'image/png' }));
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }
+}, PNG_B64);
+const lastTile = page.getByRole('button', { name: 'photo-18.png', exact: true });
+await lastTile.waitFor();
+ck(await tiles() === 18, 'all same-render pastes retained in the strip');
+await lastTile.click();
+await page.getByRole('button', { name: 'remove photo-18.png', exact: true }).click();
+const currentTile = page.locator('[role="listitem"] [aria-current="true"]');
+await page.waitForTimeout(150);
+ck(await currentTile.getAttribute('aria-label') === 'photo-17.png', 'deletion selects the adjacent photo');
+const revealed = () => currentTile.evaluate((node) => {
+  const tile = node.parentElement.getBoundingClientRect();
+  const rail = node.closest('[role="list"]').getBoundingClientRect();
+  return tile.left >= rail.left - 1 && tile.right <= rail.right + 1;
+});
+ck(await revealed(), 'whole tile and remove action in view');
+await page.setViewportSize({ width: 1032, height: 790 });
+await page.waitForTimeout(200);
+await page.setViewportSize({ width: 375, height: 700 });
+await page.waitForTimeout(200);
+ck(await revealed(), 'current photo remains visible after resizing');
+await page.setViewportSize({ width: 1400, height: 1000 });
 
 // ── 2. ПОТОЛОК СЛОТА ───────────────────────────────────────────────────────────────────────────
 head('2. потолок слота: лишнее отбрасывается и НАЗЫВАЕТСЯ');
@@ -612,8 +643,106 @@ ck(after.size === doneSize, 'и вес остался тем, что реаль�
 ck(after.status === 'done', 'статус тоже не поехал', after.status);
 uploadDelayMs = 0;
 
+// File mode in the markdown editor. A metadata failure after upload must not send the file twice.
+await mount({ allowFiles: true });
+let fileUploads = 0;
+const fileReads = [];
+await page.route('**/api/files/upload', async (route) => {
+  const id = 6400 + ++fileUploads;
+  await route.fulfill({ json: { file: { id } } });
+});
+await page.route('**/api/admin/files/64*', async (route) => {
+  const id = Number(new URL(route.request().url()).pathname.split('/').pop());
+  fileReads.push(id);
+  if (id === 6402 && fileReads.length === 2) {
+    await route.fulfill({ status: 500, json: { message: 'file unavailable' } });
+    return;
+  }
+  await route.fulfill({ json: { file: { id } } });
+});
+await paste({ count: 3 });
+await page.getByRole('radio', { name: /^file$/i }).click({ timeout: 3500 });
+await page.getByRole('button', { name: /^upload$/i }).click();
+const attached = () => page.evaluate(() => window.__intake.attachedFiles().join(','));
+const retry = page.getByRole('button', { name: /^retry \(1\)$/i });
+await retry.waitFor({ timeout: 10000 });
+ck(await attached() === '6401,6403' && await tiles() === 1, 'only failed lookup retained');
+await retry.click();
+await page.waitForFunction(() => window.__intake.attachedFiles().length === 3, null, { timeout: 6000 });
+ck(await attached() === '6401,6403,6402' && fileUploads === 3 && fileReads.join(',') === '6401,6402,6403,6402',
+  'retry repeats only the missing lookup, without a duplicate upload');
+ck(!(await busy()), 'queue clears after the last file is delivered');
+
 ck(pageErrors.length === 0, 'за весь прогон ни одного исключения на странице', pageErrors[0] ?? '');
 
 await browser.close();
+
+// Compact commands must share one row and keep the preview visible, including on touch.
+if (CSS && !MUTATE_LIST.length) {
+  for (const engine of [chromium, mod.webkit ?? mod.default?.webkit]) {
+    const touchBrowser = await engine.launch();
+    try {
+      const touchPage = await touchBrowser.newPage({
+        viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true,
+      });
+      touchPage.setDefaultTimeout(7500);
+      touchPage.on('pageerror', (e) => ck(false, String(e)));
+      // WebKit also routes local blob: images through a catch-all.
+      await touchPage.route(/^https?:/, (route) => route.request().isNavigationRequest()
+        ? route.fulfill({ contentType: 'text/html', body: '<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div>' })
+        : route.abort());
+      await touchPage.goto('http://probe.local/');
+      await touchPage.addStyleTag({ content: CSS });
+      await touchPage.addScriptTag({ content: bundle });
+      await touchPage.evaluate(() => window.__intake.mount({}));
+      const input = touchPage.locator('[data-slot] input[type=file]');
+      const image = (i) => ({ name: 'test-' + i + '.png', mimeType: 'image/png', buffer: Buffer.from(PNG_B64, 'base64') });
+      await input.setInputFiles(image(1));
+      const button = (name) => touchPage.getByRole('button', { name, exact: true });
+      const aligned = async (names) => {
+        const boxes = await Promise.all(names.map((name) => button(name).boundingBox()));
+        return boxes.every((b) => b && b.y === boxes[0].y && b.height === boxes[0].height && b.width >= 32 &&
+          b.x >= 0 && b.x + b.width <= touchPage.viewportSize().width + 1);
+      };
+      for (const [width, height] of [[320, 640], [390, 844], [640, 320], [1032, 790]]) {
+        await touchPage.setViewportSize({ width, height });
+        await button('draw').waitFor();
+        await touchPage.waitForTimeout(150);
+        const label = engine.name() + ' ' + width;
+        ck(await aligned(['crop','rotate','flip','draw','text','remove']), label + ' single media row');
+        await button('draw').tap();
+        await button('pen').waitFor();
+        await touchPage.waitForTimeout(200);
+        ck(await aligned(['pen','arrow','eraser','colour bgColor','colour labelColor']), label + ' drawing tools and palette');
+        ck(await aligned([/^cancel$/i, /^done$/i]), label + ' paint actions');
+        ck(await button(/^done$/i).evaluate((b) => {
+          const s = getComputedStyle(b);
+          return s.color !== s.backgroundColor && s.backgroundColor !== 'rgba(0, 0, 0, 0)';
+        }), label + ' visible DONE on dark paint background');
+        const slider = await touchPage.getByRole('slider', { name: 'thickness' }).boundingBox();
+        const pic = await touchPage.locator('.cursor-crosshair > img').boundingBox();
+        ck(slider.width > slider.height && slider.y + slider.height <= pic.y &&
+          Math.abs(pic.x + pic.width / 2 - width / 2) <= 1, label + ' centered photo below brush thickness');
+        await button(/^cancel$/i).tap();
+      }
+      await button('draw').waitFor();
+      await button('remove').tap();
+      await touchPage.locator('[role=dialog]').waitFor({ state: 'hidden' });
+      await input.setInputFiles(Array.from({ length: 18 }, (_, i) => image(i + 1)));
+      await button('test-18.png').tap();
+      await button('remove test-18.png').tap();
+      await touchPage.setViewportSize({width:320,height:640});
+      await touchPage.waitForTimeout(300);
+      const last = button('test-17.png');
+      ck(await last.getAttribute('aria-current') === 'true' && await last.evaluate((node) => {
+        const b = node.parentElement.getBoundingClientRect();
+        const strip = node.closest('[role=list]').getBoundingClientRect();
+        return b.left >= strip.left - 1 && b.right <= strip.right + 1;
+      }), engine.name() + ' selected neighbour in view');
+    } finally {
+      await touchBrowser.close();
+    }
+  }
+}
 console.log(bad === 0 ? '\nВСЁ ЗЕЛЁНОЕ' : `\nПРОВАЛОВ: ${bad}`);
 process.exit(bad === 0 ? 0 : 1);

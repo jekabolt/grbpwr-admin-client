@@ -1,4 +1,4 @@
-import { adminService } from 'api/api';
+import { abortableAdminService, adminService } from 'api/api';
 import type {
   TaskTemplate as wire_TaskTemplate,
   common_MediaFull,
@@ -64,6 +64,7 @@ export interface TasksService {
   /** `matches` — one per card when `filter.query` is set: where the query hit it. */
   listTasks(
     filter: ListTasksFilter,
+    signal?: AbortSignal,
   ): Promise<{ tasks: Task[]; total: number; matches: TaskMatch[] }>;
   /**
    * Cards CURRENTLY DONE whose closing falls in [from, to), every board, archive included (the
@@ -101,7 +102,7 @@ export interface TasksService {
    * history line of its own instead of folding it into the current edit session. */
   updateTask(id: number, content: TaskInsert, opts?: { restore?: boolean }): Promise<void>;
   moveTask(id: number, boardId: number, status: TaskStatus, position: number): Promise<void>;
-  listBoards(): Promise<TaskBoardEntry[]>;
+  listBoards(signal?: AbortSignal): Promise<TaskBoardEntry[]>;
   /** The whole rail order: every board id exactly once. Answers the boards in the new order. */
   reorderBoards(ids: number[]): Promise<TaskBoardEntry[]>;
   /** `ticker` '' = the server derives it from the name. */
@@ -418,8 +419,8 @@ function mapComment(c: common_TaskComment): TaskComment {
 export const TASKS_PAGE_LIMIT = 1000;
 
 export const tasksService: TasksService = {
-  listTasks: (filter) =>
-    adminService
+  listTasks: (filter, signal) =>
+    (signal ? abortableAdminService(signal) : adminService)
       .ListTasks({
         board: undefined,
         boardId: filter.boardId ?? 0,
@@ -566,8 +567,8 @@ export const tasksService: TasksService = {
       .MoveTask({ id, board: undefined, boardId, status, position })
       .then(() => undefined),
 
-  listBoards: () =>
-    adminService
+  listBoards: (signal) =>
+    (signal ? abortableAdminService(signal) : adminService)
       .ListTaskBoards({})
       .then((r) => (r.boards ?? []).map(mapBoard).filter((b) => b.id > 0)),
 

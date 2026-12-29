@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent,
+} from 'react';
 import { Button, Close, Input } from 'ui';
 import { cn } from 'lib/utility';
 import { basicShapes, type ObjectKind, type Shape } from '../model/objects';
@@ -70,6 +78,10 @@ export function BoardActions({
   close: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const pointer = useRef<{ x: number; y: number } | null>(null);
   const [query, search] = useState('');
   const [index, highlight] = useState(0);
   useEffect(() => {
@@ -110,6 +122,22 @@ export function BoardActions({
   const enabled = found.filter((r) => !r.disabled);
   const current = enabled[Math.min(index, enabled.length - 1)];
 
+  const ticks = found.some((row) => row.checked !== undefined);
+  const activeId = current ? listId + '-' + found.indexOf(current) : undefined;
+
+  // Focus stays in the input. Move only the results, never the canvas behind them.
+  useLayoutEffect(() => {
+    const box = list.current;
+    if (!box) return;
+    if (index === 0) box.scrollTop = 0;
+    const active = box.querySelector('[aria-selected="true"]');
+    if (!active) return;
+    const bounds = box.getBoundingClientRect();
+    const row = active.getBoundingClientRect();
+    if (row.top < bounds.top) box.scrollTop -= bounds.top - row.top;
+    else if (row.bottom > bounds.bottom) box.scrollTop += row.bottom - bounds.bottom;
+  }, [activeId, index, query]);
+
   function run(row: Row) {
     remember(row.label);
     close();
@@ -130,7 +158,7 @@ export function BoardActions({
       ref={panel}
       role='dialog'
       aria-label='Actions'
-      className='absolute inset-x-0 bottom-full z-10 mb-2 flex h-80 max-h-[55dvh] flex-col bg-bgColor p-2 text-small text-textColor border border-textColor'
+      className='absolute inset-x-0 bottom-full z-10 mb-2 flex max-h-[min(20rem,55dvh)] flex-col bg-bgColor p-2 text-small text-textColor border border-textColor'
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === 'Escape') close();
@@ -138,8 +166,11 @@ export function BoardActions({
     >
       <div className='relative flex shrink-0 items-center'>
         <Input
+          ref={field}
           name='quick-action'
           aria-label='Search actions'
+          aria-controls={listId}
+          aria-activedescendant={activeId}
           inputMode='search'
           placeholder='search actions'
           autoFocus
@@ -154,12 +185,24 @@ export function BoardActions({
         {query && (
           <Close
             aria-label='Clear search'
-            onClick={() => search('')}
+            onClick={() => {
+              search('');
+              highlight(0);
+              field.current?.focus();
+            }}
             className='absolute right-0'
           />
         )}
       </div>
-      <div role='listbox' aria-label='Actions' className='mt-1 overflow-auto'>
+      {/* A new query must not inherit momentum from a swipe on the previous results. */}
+      <div
+        key={query}
+        ref={list}
+        id={listId}
+        role='listbox'
+        aria-label='Actions'
+        className='mt-1 min-h-0 overflow-y-auto overscroll-contain'
+      >
         {sections.map(
           ([title, rows]) =>
             rows.length > 0 && (
@@ -173,19 +216,30 @@ export function BoardActions({
                   <Button
                     key={row.label}
                     role='option'
+                    id={listId + '-' + found.indexOf(row)}
                     aria-selected={row === current}
                     disabled={row.disabled}
-                    onPointerEnter={() => !row.disabled && highlight(enabled.indexOf(row))}
+                    onPointerMove={(e) => {
+                      if (e.pointerType !== 'mouse') return;
+                      // WebKit can send a move under a stationary mouse when
+                      // the arrow keys scroll the highlighted option into view.
+                      const { clientX: x, clientY: y } = e;
+                      if (pointer.current?.x === x && pointer.current.y === y) return;
+                      pointer.current = { x, y };
+                      if (!row.disabled) highlight(enabled.indexOf(row));
+                    }}
                     onClick={() => run(row)}
                     className={cn(
                       'ui-menu-row flex min-h-8 w-full items-center gap-2 [@media(pointer:coarse)]:min-h-11 px-2 text-left disabled:text-labelColor disabled:opacity-60',
                       row === current && 'bg-pageBg',
                     )}
                   >
-                    <span aria-hidden className='w-4 shrink-0'>
-                      {row.checked ? '✓' : ''}
-                    </span>
-                    <span className='flex-1'>{row.label}</span>
+                    {ticks && (
+                      <span aria-hidden className='w-4 shrink-0'>
+                        {row.checked ? '✓' : ''}
+                      </span>
+                    )}
+                    <span className='flex-1 uppercase'>{row.label}</span>
                     {row.keys && <span className='text-labelColor'>{row.keys}</span>}
                   </Button>
                 ))}

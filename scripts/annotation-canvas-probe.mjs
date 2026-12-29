@@ -47,7 +47,7 @@ const MUTATIONS = {
   // Снята ветка Enter-в-редактор.
   enter: {
     file: /annotation\/surface\.tsx$/,
-    from: "      if (e.key === 'Enter' && !typing && !placing && selected !== null && byKey.has(selected)) {",
+    from: "      if (isEnter(e) && !typing && !drawing && selected !== null && byKey.has(selected)) {",
     to: '      if (false) {',
   },
   // R43: дыхание выбора снова снято у фигуры С РУЧКАМИ (правило R18) — выбор мерки говорят одни ручки.
@@ -85,7 +85,7 @@ const MUTATIONS = {
   // HX3: двери в зум с клавиатуры нет — кнопка на кадре не рисуется.
   kbddoor: { file: /annotation\/surface\.tsx$/, from: '          {onOpenLarge && (\n            <button', to: '          {false && (\n            <button' },
   // HX3: Enter на двери перехватывает слушатель окна — при выбранной выноске открывается её редактор.
-  kbdenter: { file: /annotation\/surface\.tsx$/, from: "      if (isEnter(e) && t?.closest?.('[data-open-large]')) return;\n", to: '' },
+  kbdenter: { file: /annotation\/surface\.tsx$/, from: "        if (t?.closest?.('[data-open-large], [aria-haspopup]')) return;\n", to: '' },
   // Порог заворота вернулся к «упёрся в самый конец»: первая стрелка не листает.
   rail: { file: /focused-annotator\.tsx$/, from: 'el.scrollLeft >= max - by / 2', to: 'el.scrollLeft >= max' },
   // Перенос строк в сетке не включается.

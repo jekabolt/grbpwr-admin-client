@@ -1,6 +1,6 @@
 import { common_FittingChangeRequest, common_MediaFull } from 'api/proto-http/admin';
 import { AnnotationKindKey } from 'components/managers/tech-card/annotation/kinds';
-import { createContext, useContext } from 'react';
+import { createContext, useContext, type Dispatch, type SetStateAction } from 'react';
 
 // Shared state of the fitting workspace (FITTING-WORKSPACE wave). Fitting-level fields
 // (mediaIds, callouts, comment, outcome, status) live in the react-hook-form FittingFormData
@@ -43,7 +43,9 @@ export type FittingWorkspace = {
   pendingMark: PendingMark | null;
   setPendingMark: (m: PendingMark | null) => void;
   drafts: DraftEdit[];
-  setDrafts: (d: DraftEdit[]) => void;
+  setDrafts: Dispatch<SetStateAction<DraftEdit[]>>;
+  draftsBusy: boolean;
+  setDraftsBusy: (busy: boolean) => void;
   // Flush the form-backed fields now instead of waiting for the debounce.
   saveNow: () => void;
   saveState: SaveState;

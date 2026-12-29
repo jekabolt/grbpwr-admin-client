@@ -136,6 +136,7 @@ export function WorkbenchLayoutMenu({
   );
   return (
     <GenericPopover
+      className='tech-card-popover'
       title={title}
       noTail
       open={open}

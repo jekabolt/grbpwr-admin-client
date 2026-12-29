@@ -83,18 +83,17 @@ export function HeroProductPicker({
               fit='cover'
             />
             <Close
-              size='sm'
               onClick={() => removeAt(i)}
               className='absolute right-0 top-0 bg-bgColor'
               aria-label='remove product'
             />
             {!single && selected.length > 1 && (
-              <div className='flex w-full justify-between'>
+              <div className='flex w-full justify-between gap-1'>
                 <Button
                   size='xs'
                   onClick={() => moveAt(i, -1)}
                   disabled={i === 0}
-                  className='bg-bgColor px-1 leading-none text-textColor disabled:opacity-30'
+                  className='min-h-8 flex-1 bg-bgColor px-1 leading-none text-textColor disabled:opacity-30'
                   aria-label='move product earlier'
                 >
                   ‹
@@ -103,7 +102,7 @@ export function HeroProductPicker({
                   size='xs'
                   onClick={() => moveAt(i, 1)}
                   disabled={i === selected.length - 1}
-                  className='bg-bgColor px-1 leading-none text-textColor disabled:opacity-30'
+                  className='min-h-8 flex-1 bg-bgColor px-1 leading-none text-textColor disabled:opacity-30'
                   aria-label='move product later'
                 >
                   ›

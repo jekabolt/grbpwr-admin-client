@@ -1,6 +1,6 @@
 import { expandRul, parseRul } from 'lib/pattern-import/adapters/rul';
 import { isUnsupportedFormat } from 'lib/pattern-import/adapters/sniff/errors';
-import { sha256Hex } from 'lib/features/sha256';
+import { fileSha256Hex as sha256Hex } from 'lib/features/sha256';
 import { readLekaloShirtCatalog, shirtFixtureFromCatalog, type ShirtFixture } from './fixture';
 import assembly from './assembly.json';
 import { restoredPanelLayout, type PanelLayout } from './torso-placement';

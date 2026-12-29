@@ -710,6 +710,7 @@ export function MarkerApplyHint({
       )}
 
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={open}
         onOpenChange={(o: boolean) => {
           setOpen(o);

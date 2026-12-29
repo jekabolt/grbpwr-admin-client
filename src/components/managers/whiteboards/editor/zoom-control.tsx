@@ -27,6 +27,9 @@ export function ZoomControl({
         inline
           ? 'ml-1 border-l border-borderColor pl-2 max-[23.75rem]:[&_.ui-menu-row]:w-9 max-[22.5rem]:ml-0 max-[22.5rem]:border-0 max-[22.5rem]:pl-0'
           : 'absolute bottom-2 right-2 border border-borderColor bg-bgColor p-1 max-xl:bottom-auto max-xl:top-18',
+        // Touch history needs room beside the centered dock even when an edit temporarily hides it.
+        !inline &&
+          'max-[84rem]:[@media(pointer:coarse)]:bottom-auto max-[84rem]:[@media(pointer:coarse)]:top-18',
       )}
       onPointerDown={(e) => e.stopPropagation()}
     >
@@ -76,7 +79,7 @@ export function ZoomControl({
           title='Zoom to 100% (Shift+0)'
           onClick={onReset}
         >
-          {Math.round(zoom * 100)}%
+          {zoom < 0.01 ? '<1' : Math.round(zoom * 100)}%
         </Button>
       </ZoomControls>
       <span aria-hidden className='sm:mx-1 h-6 w-px bg-borderColor max-[22.5rem]:hidden' />

@@ -1,3 +1,4 @@
+import { useViewerFocus } from 'components/shared/use-viewer-focus';
 import {
   useEffect,
   useMemo,
@@ -16,10 +17,8 @@ import { isPublishableType } from 'components/managers/library/api/library';
 import { useLibraryMutations } from 'components/managers/library/hooks/useLibraryMutations';
 import { copyFailureWord } from 'components/managers/library/picker/use-copy-to-media';
 import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
-import {
-  FileContentViewer,
-  type FileContentControls,
-} from 'components/managers/tasks/task-detail/file-view/file-content-viewer';
+import { PlainFileViewer } from 'components/managers/tasks/task-detail/file-view/task-file-viewer';
+import { FileContentViewer } from 'components/managers/tasks/task-detail/file-view/file-content-viewer';
 import {
   bytesFromBase64,
   decodeText,
@@ -33,9 +32,9 @@ import {
   Button,
   Chip,
   ChipRow,
-  Close,
   ConfirmationModal,
   CopyIcon,
+  DotsHorizontalIcon,
   GenericPopover,
   Input,
   Text,
@@ -62,7 +61,14 @@ import {
 import { viewerKindOf } from 'components/managers/tasks/components/task-media-viewer';
 import { isMarkdownNote, isReadablePdf } from '../utils/reader-find';
 import { FailureText } from './failure-text';
-import { ACCESS_GRID, AccessKey, AccessValue, FileAccessSection } from './file-access-section';
+import {
+  ACCESS_CHIP,
+  ACCESS_GRID,
+  ACCESS_ICON,
+  AccessKey,
+  AccessValue,
+  FileAccessSection,
+} from './file-access-section';
 import { FilePdfPreview } from './file-pdf-preview';
 import { FileReaderModal } from './file-reader';
 import { LibrarySheetViewer } from './library-sheet-viewer';
@@ -73,12 +79,10 @@ type ProjectRole = { id: number; name: string; role?: { roleId: number; roleName
 function ProjectRoleRow({
   row,
   saving,
-  phone,
   onPick,
 }: {
   row: ProjectRole;
   saving: boolean;
-  phone: boolean;
   onPick: (projectTopicId: number, roleId: number) => void;
 }) {
   const rolesQuery = useFileRoles(row.id, false, row.id > 0);
@@ -87,7 +91,12 @@ function ProjectRoleRow({
 
   return (
     <div className='flex flex-wrap items-center gap-1.5'>
-      <Text size='micro' variant='label' component='span' className='uppercase'>
+      <Text
+        size='micro'
+        variant='label'
+        component='span'
+        className='min-w-0 [overflow-wrap:anywhere]'
+      >
         {row.name}
       </Text>
       <ChipRow>
@@ -95,7 +104,7 @@ function ProjectRoleRow({
           selected={!row.role?.roleId}
           pressed={!row.role?.roleId}
           disabled={saving}
-          className={phone ? 'min-h-11' : undefined}
+          className={ACCESS_CHIP}
           onClick={() => onPick(row.id, 0)}
         >
           without role
@@ -109,7 +118,7 @@ function ProjectRoleRow({
               selected={selected}
               pressed={selected}
               disabled={saving}
-              className={phone ? 'min-h-11' : undefined}
+              className={ACCESS_CHIP}
               onClick={() => onPick(row.id, selected ? 0 : roleId)}
             >
               {role.name}
@@ -121,7 +130,7 @@ function ProjectRoleRow({
             selected
             pressed
             title='archived role'
-            className={phone ? 'min-h-11' : undefined}
+            className={ACCESS_CHIP}
             onClick={() => onPick(row.id, 0)}
           >
             {row.role.roleName || 'archived'}
@@ -150,6 +159,7 @@ export function FileCardModal({
   writable: boolean;
   onClose: () => void;
 }) {
+  const viewerFocus = useViewerFocus();
   const phone = useMediaQuery(PHONE_QUERY);
   const { data, isLoading, error, refetch } = useLibraryFile(id);
   const { updateFile, deleteFile, setRoles } = useFilesMutations();
@@ -175,7 +185,7 @@ export function FileCardModal({
   const [accessUrl, setAccessUrl] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [failure, setFailure] = useState<{ e: unknown; fallback: string }>();
-  const [reading, setReading] = useState(false);
+  const [readingPage, setReadingPage] = useState<number | null>(null);
   const [madePublic, setMadePublic] = useState(false);
   const [fullView, setFullView] = useState(false);
 
@@ -189,7 +199,7 @@ export function FileCardModal({
       fileView === 'delimited' ||
       fileView === 'html' ||
       fileView === 'text');
-  const contentQuery = useLibraryFileContent(id, previewable);
+  const contentQuery = useLibraryFileContent(id, previewable && !sheetFullView);
   const noteSource = useMemo(() => {
     const content = contentQuery.data?.content;
     if (!note || content === undefined || contentQuery.data?.tooLarge) return undefined;
@@ -452,10 +462,10 @@ export function FileCardModal({
   };
 
   // The preview takes every pixel the header, the filed line and the foot leave.
-  const previewBox = 'flex min-h-40 flex-1 flex-col';
+  const previewBox = 'flex min-h-0 flex-1 flex-col';
   const filePlate = file ? (
     <div
-      className={`${previewBox} items-center justify-center gap-0.5 border-b border-borderColor bg-pageBg`}
+      className={`${previewBox} items-center justify-center-safe gap-0.5 overflow-y-auto bg-pageBg`}
     >
       <Text component='span' className='max-w-full break-all px-3 text-center font-bold'>
         {file.fileName || extensionOf(file.fileName || '')}
@@ -473,51 +483,7 @@ export function FileCardModal({
 
   const touch = phone ? 'min-h-11' : '';
   // `Button asChild` renders an <a>: without its own flex box the label sits on the top edge.
-  const barButton = `!inline-flex items-center justify-center whitespace-nowrap ${touch}`;
-
-  // Sheet tabs are quiet words on one line that scrolls sideways; the full view adds its close.
-  const renderPreviewControls = (
-    full: boolean,
-    { tabs, activeTab, onTabChange, note: rowsNote }: FileContentControls,
-  ) => {
-    const hasTabs = tabs.length > 1;
-    if (!full && !hasTabs && !rowsNote) return null;
-    return (
-      <div className='flex min-h-9 shrink-0 items-center gap-2 border-b border-hairline px-3'>
-        <div className='flex min-w-0 flex-1 flex-nowrap items-center gap-4 overflow-x-auto'>
-          {hasTabs &&
-            tabs.map((tab) => {
-              const active = tab.index === activeTab;
-              return (
-                <Button
-                  key={tab.name}
-                  size='xs'
-                  variant='underline'
-                  aria-pressed={active}
-                  className={`shrink-0 !px-0 whitespace-nowrap underline-offset-2 ${
-                    active ? 'text-textColor' : '!no-underline text-labelColor'
-                  } ${phone ? 'min-h-11' : 'min-h-8'}`}
-                  onClick={() => onTabChange(tab.index)}
-                >
-                  {tab.name}
-                </Button>
-              );
-            })}
-        </div>
-        {rowsNote && (
-          <Text size='micro' variant='label' component='span' className='shrink-0'>
-            {rowsNote}
-          </Text>
-        )}
-        {full && (
-          <Close
-            className={`${phone ? 'size-11 p-3.5' : ''} shrink-0`}
-            onClick={() => setFullView(false)}
-          />
-        )}
-      </div>
-    );
-  };
+  const barButton = 'ui-menu-row !inline-flex items-center justify-center whitespace-nowrap';
 
   const chipsBusy = !writable || updateFile.isPending;
 
@@ -533,7 +499,7 @@ export function FileCardModal({
               selected={selectedProject}
               pressed={selectedProject}
               disabled={chipsBusy}
-              className={phone ? 'min-h-11' : undefined}
+              className={ACCESS_CHIP}
               onClick={() => toggleTopic(projectId)}
             >
               {project.name}
@@ -554,14 +520,12 @@ export function FileCardModal({
             key={project.id}
             row={project}
             saving={setRoles.isPending}
-            phone={phone}
             onPick={applyRole}
           />
         ))}
     </div>
   );
 
-  const chipTouch = `normal-case tracking-normal ${phone ? 'min-h-11' : ''}`;
   // Typed text → the matching topics not on the file yet, and «+ new» when nothing matches exactly.
   const topicDoors = normalizedTopicSearch
     ? shownTopics.filter((topic) => !selected.includes(Number(topic.id))).slice(0, 8)
@@ -582,7 +546,7 @@ export function FileCardModal({
           {selectedTopics.map((topic) => (
             <Chip
               key={Number(topic.id)}
-              className={chipTouch}
+              className={ACCESS_CHIP}
               onRemove={chipsBusy ? undefined : () => toggleTopic(Number(topic.id))}
             >
               {topic.name}
@@ -612,7 +576,7 @@ export function FileCardModal({
               key={Number(topic.id)}
               dashed
               disabled={chipsBusy}
-              className={chipTouch}
+              className={ACCESS_CHIP}
               onClick={() => {
                 setTopicSearch('');
                 toggleTopic(Number(topic.id));
@@ -625,7 +589,7 @@ export function FileCardModal({
             <Chip
               dashed
               disabled={updateFile.isPending}
-              className={chipTouch}
+              className={ACCESS_CHIP}
               onClick={addSearchedTopic}
             >
               + {topicSearch.trim()}
@@ -643,13 +607,12 @@ export function FileCardModal({
 
   const projectsWord = selectedProjects.map((project) => project.name).join(', ');
   const topicsWord = selectedTopics.map((topic) => topic.name).join(', ');
-  const iconButton = `flex shrink-0 items-center justify-center ${phone ? 'size-11' : 'size-8'}`;
 
   // The menu is one label table (owner, variant 3 · table of
   // https://claude.ai/artifact/MVnyyP7mUtLeq5kBRQyw2P): name, topics and access share one label
   // column; the name is edited in its row, make public and delete close the table.
   const menu = file ? (
-    <div className='flex flex-col'>
+    <div className='flex min-w-0 flex-col [overflow-wrap:anywhere]'>
       <div className={ACCESS_GRID}>
         <AccessKey phone={phone}>name</AccessKey>
         <AccessValue phone={phone}>
@@ -701,7 +664,7 @@ export function FileCardModal({
                     aria-label='copy link'
                     title='copy link'
                     onClick={copyKnownLink}
-                    className={`${iconButton} ml-auto text-labelColor hover:text-textColor`}
+                    className={`${ACCESS_ICON} ml-auto text-labelColor hover:text-textColor`}
                   >
                     <CopyIcon />
                   </Button>
@@ -714,7 +677,12 @@ export function FileCardModal({
           <>
             <AccessKey phone={phone}>{heldByTasks > 1 ? `tasks ${heldByTasks}` : 'task'}</AccessKey>
             <AccessValue phone={phone}>
-              <Button asChild size='xs' variant='underline' className='self-start normal-case'>
+              <Button
+                asChild
+                size='xs'
+                variant='underline'
+                className='max-w-full self-start whitespace-normal text-left normal-case'
+              >
                 <Link to={`/tasks/${firstTaskId}`} target='_blank' rel='noopener noreferrer'>
                   {firstTaskTitle || 'task'}
                 </Link>
@@ -757,7 +725,7 @@ export function FileCardModal({
                 setMenuOpen(false);
                 setConfirmDelete(true);
               }}
-              className={`${iconButton} -mr-2 ml-auto text-error hover:text-textColor disabled:text-borderColor`}
+              className={`${ACCESS_ICON} ml-auto text-error hover:text-textColor disabled:text-borderColor`}
             >
               <TrashIcon />
             </Button>
@@ -773,7 +741,7 @@ export function FileCardModal({
     : note
       ? openNote
       : readable
-        ? () => setReading(true)
+        ? () => setReadingPage(1)
         : previewable
           ? () => setFullView(true)
           : imagePreview || video
@@ -790,13 +758,13 @@ export function FileCardModal({
   if (file && dxfUrl) {
     // The tech card's pieces sheet; a drawing that is not a pattern keeps the line viewer.
     preview = (
-      <div className={`${previewBox} border-b border-borderColor`}>
+      <div className={previewBox}>
         <DxfView url={dxfUrl} fileName={file.fileName ?? undefined} className='min-h-0 flex-1' />
       </div>
     );
   } else if (file && video) {
     preview = (
-      <div className={`${previewBox} border-b border-borderColor bg-pageBg`}>
+      <div className={`${previewBox} bg-pageBg`}>
         <video
           src={file.url}
           poster={file.previewUrl || undefined}
@@ -809,9 +777,7 @@ export function FileCardModal({
     );
   } else if (file && note && noteSource !== undefined) {
     preview = (
-      <div
-        className={`${previewBox} overflow-y-auto overscroll-contain border-b border-borderColor px-3 py-2`}
-      >
+      <div className={`${previewBox} overflow-y-auto overscroll-contain px-3 py-2`}>
         {noteSource.trim() ? (
           <div onDoubleClick={writable ? editNoteAt : undefined}>
             <MarkdownView source={noteSource} />
@@ -823,9 +789,21 @@ export function FileCardModal({
         )}
       </div>
     );
+  } else if (file && sheetFullView) {
+    preview = (
+      <div className={previewBox}>
+        <LibrarySheetViewer
+          key={file.id}
+          file={file}
+          writable={sheetWritable}
+          open={fullView}
+          onClose={() => setFullView(false)}
+        />
+      </div>
+    );
   } else if (file && previewable) {
     preview = (
-      <div className={`${previewBox} border-b border-borderColor`}>
+      <div className={previewBox}>
         <FileContentViewer
           file={file}
           content={contentQuery.data?.content}
@@ -835,7 +813,6 @@ export function FileCardModal({
           isFetching={contentQuery.isFetching}
           onRetry={() => contentQuery.refetch()}
           bodyClassName='min-h-0 flex-1 overflow-auto bg-bgColor'
-          renderControls={(controls) => renderPreviewControls(false, controls)}
         />
       </div>
     );
@@ -845,8 +822,8 @@ export function FileCardModal({
         url={file.url}
         urlsExpireAt={file.urlsExpireAt ?? null}
         fallback={filePlate}
-        className='min-h-40 flex-1'
-        onOpen={() => setReading(true)}
+        className='min-h-0 flex-1'
+        onOpen={setReadingPage}
       />
     );
   } else if (file && imagePreview) {
@@ -856,7 +833,7 @@ export function FileCardModal({
         variant='default'
         aria-label='open picture'
         onClick={() => viewer.openAt(0)}
-        className={`${previewBox} !flex w-full cursor-zoom-in items-center justify-center overflow-hidden border-b border-borderColor bg-pageBg`}
+        className={`${previewBox} !flex w-full cursor-zoom-in items-center justify-center overflow-hidden bg-pageBg`}
       >
         <img src={file.previewUrl} alt='' className='size-full min-h-0 object-contain' />
       </Button>
@@ -865,27 +842,79 @@ export function FileCardModal({
 
   return (
     <ConfirmationModal
+      {...viewerFocus}
       open
       onOpenChange={(open) => {
         if (open) return;
         onClose();
       }}
       onConfirm={onClose}
-      title={file?.fileName || 'file'}
+      title={name || file?.fileName || 'file'}
       width='lg'
       hideActions
-      hideHeader
+      preview={!!file}
       fullScreen={phone}
+      headerActions={
+        file && (
+          <GenericPopover
+            open={menuOpen}
+            onOpenChange={(open) => {
+              // A click outside closes the menu before the name field can blur: save it here.
+              if (!open) saveName();
+              setMenuOpen(open);
+            }}
+            noTail
+            className={phone ? 'w-90 max-w-[calc(100vw-1rem)]' : 'w-80'}
+            triggerProps={{
+              'aria-label': 'more',
+              className: ACCESS_ICON,
+            }}
+            contentProps={{
+              align: 'end',
+              sideOffset: 4,
+              // The name row is the first field: focusing it on open would raise the phone
+              // keyboard and select the name under a stray keystroke.
+              onOpenAutoFocus: (event) => event.preventDefault(),
+            }}
+            openElement={<DotsHorizontalIcon aria-hidden />}
+          >
+            {menu}
+          </GenericPopover>
+        )
+      }
+      footerActions={
+        file && (
+          <>
+            {openAction ? (
+              <Button size='sm' variant='secondary' className={barButton} onClick={openAction}>
+                open
+              </Button>
+            ) : openHref ? (
+              <Button asChild size='sm' variant='secondary' className={barButton}>
+                <a href={openHref} target='_blank' rel='noopener noreferrer'>
+                  open
+                </a>
+              </Button>
+            ) : null}
+            {file.downloadUrl ? (
+              <Button asChild size='sm' variant='main' className={barButton}>
+                <a href={file.downloadUrl}>download</a>
+              </Button>
+            ) : (
+              <Button size='sm' variant='main' disabled className={barButton}>
+                download
+              </Button>
+            )}
+          </>
+        )
+      }
     >
       {isLoading ? (
-        <div className='flex items-center justify-between gap-2'>
-          <Text size='micro' variant='label'>
-            loading…
-          </Text>
-          <Close className={phone ? 'size-11 p-3.5' : undefined} onClick={onClose} />
-        </div>
+        <Text size='micro' variant='label'>
+          loading…
+        </Text>
       ) : !file ? (
-        <div className='flex items-center gap-2'>
+        <div className='flex flex-wrap items-center gap-2'>
           <Text size='micro' variant='error'>
             {Number.isFinite(id) && id > 0 ? (
               <FailureText e={error} fallback='file unavailable' />
@@ -896,66 +925,18 @@ export function FileCardModal({
           <Button size='sm' variant='secondary' onClick={() => refetch()}>
             retry
           </Button>
-          <Button size='sm' variant='secondary' onClick={onClose}>
-            close
-          </Button>
         </div>
       ) : (
-        <div
-          className={`${phone ? 'h-full' : '-m-stack h-[calc(90dvh-2px)]'} flex min-h-0 flex-col bg-bgColor`}
-        >
-          <div
-            className={`flex shrink-0 items-center gap-2 border-b border-borderColor bg-bgColor px-3 ${
-              phone ? 'pt-[env(safe-area-inset-top)]' : 'py-1.5'
-            }`}
-          >
-            <Text
-              component='span'
-              title={name || file.fileName || ''}
-              className={`${phone ? 'min-h-11' : 'min-h-8'} flex min-w-0 flex-1 items-center font-bold`}
-            >
-              <span className='truncate'>{name || file.fileName}</span>
-            </Text>
-            <GenericPopover
-              open={menuOpen}
-              onOpenChange={(open) => {
-                // A click outside closes the menu before the name field can blur: save it here.
-                if (!open) saveName();
-                setMenuOpen(open);
-              }}
-              noTail
-              className={phone ? 'w-90 max-w-[calc(100vw-1rem)]' : 'w-80'}
-              triggerProps={{
-                'aria-label': 'more',
-                className: `flex shrink-0 items-center justify-center ${phone ? 'size-11' : 'size-8'}`,
-              }}
-              contentProps={{
-                align: 'end',
-                sideOffset: 4,
-                // The name row is the first field: focusing it on open would raise the phone
-                // keyboard and select the name under a stray keystroke.
-                onOpenAutoFocus: (event) => event.preventDefault(),
-              }}
-              openElement={
-                <Text component='span' aria-hidden className='leading-none'>
-                  ⋯
-                </Text>
-              }
-            >
-              {menu}
-            </GenericPopover>
-            <Close className={`${phone ? 'size-11 p-3.5' : ''} shrink-0`} onClick={onClose} />
-          </div>
-
+        <div className='flex h-full min-h-0 flex-col'>
           {filed.length > 0 && (
             <Text
               size='micro'
               variant='label'
               tracking='label'
-              className='flex shrink-0 flex-wrap gap-x-1.5 px-3 pt-2 uppercase'
+              className='flex max-h-[20dvh] shrink-0 flex-wrap gap-x-1.5 overflow-y-auto overscroll-contain px-2.5 py-2 [overflow-wrap:anywhere]'
             >
               {filed.map(([label, value], index) => (
-                <span key={label} className='flex gap-1.5'>
+                <span key={label} className='flex min-w-0 gap-1.5'>
                   {index > 0 && <span>·</span>}
                   <span>
                     {label} <span className='text-textColor'>{value}</span>
@@ -965,84 +946,25 @@ export function FileCardModal({
             </Text>
           )}
 
-          <div className={`flex min-h-0 flex-1 flex-col ${filed.length > 0 ? 'pt-2' : ''}`}>
-            {preview}
-          </div>
+          {preview}
 
           {failure && (
-            <div className='mx-3 mt-2 shrink-0 border border-error px-stack py-2'>
+            <div className='m-stack max-h-[20dvh] shrink-0 overflow-auto border border-error px-stack py-2'>
               <Text size='micro'>
                 <FailureText e={failure.e} fallback={failure.fallback} />
               </Text>
             </div>
           )}
-
-          <div
-            className={`flex shrink-0 items-center gap-2 border-t border-borderColor bg-bgColor px-3 pt-2 ${
-              phone ? 'pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'pb-2'
-            }`}
-          >
-            {openAction ? (
-              <Button size='sm' variant='underline' className={barButton} onClick={openAction}>
-                open
-              </Button>
-            ) : openHref ? (
-              <Button asChild size='sm' variant='underline' className={barButton}>
-                <a href={openHref} target='_blank' rel='noopener noreferrer'>
-                  open
-                </a>
-              </Button>
-            ) : null}
-            <div className='ml-auto'>
-              {file.downloadUrl ? (
-                <Button asChild size='sm' variant='main' className={barButton}>
-                  <a href={file.downloadUrl}>download</a>
-                </Button>
-              ) : (
-                <Button size='sm' variant='main' disabled className={barButton}>
-                  download
-                </Button>
-              )}
-            </div>
-          </div>
         </div>
       )}
 
-      {fullView && file && sheetFullView && (
-        <LibrarySheetViewer
-          file={file}
-          writable={sheetWritable}
-          onClose={() => setFullView(false)}
-        />
+      {fullView && previewable && file && !sheetFullView && (
+        <PlainFileViewer file={file} query={contentQuery} onClose={() => setFullView(false)} />
       )}
 
-      {previewable && file && !sheetFullView && (
-        <ConfirmationModal
-          open={fullView}
-          onOpenChange={setFullView}
-          onConfirm={() => setFullView(false)}
-          title={file.fileName || 'file'}
-          hideActions
-          hideHeader
-          fullScreen
-        >
-          <div className='flex h-full flex-col bg-bgColor pt-[env(safe-area-inset-top)]'>
-            <FileContentViewer
-              file={file}
-              content={contentQuery.data?.content}
-              tooLarge={contentQuery.data?.tooLarge}
-              isLoading={contentQuery.isLoading}
-              isError={contentQuery.isError}
-              isFetching={contentQuery.isFetching}
-              onRetry={() => contentQuery.refetch()}
-              bodyClassName='min-h-0 flex-1 overflow-auto bg-bgColor pb-[env(safe-area-inset-bottom)]'
-              renderControls={(controls) => renderPreviewControls(true, controls)}
-            />
-          </div>
-        </ConfirmationModal>
+      {readingPage !== null && (
+        <FileReaderModal id={id} initialPage={readingPage} onClose={() => setReadingPage(null)} />
       )}
-
-      {reading && <FileReaderModal id={id} onClose={() => setReading(false)} />}
       {viewerItems.length > 0 && (
         <MediaViewer
           items={viewerItems}

@@ -615,7 +615,9 @@ export function ReceiveModal({
           groups.map((g) => (
             <div key={g.productId} className='flex flex-col gap-1'>
               <Text size='small'>
-                {g.productId ? `#${g.productId}` : '(unassigned — publish a product to book stock)'}
+                {g.productId
+                  ? `product #${g.productId}`
+                  : '(unassigned — publish a product to book stock)'}
               </Text>
               <div className='grid grid-cols-1 sm:grid-cols-[1fr_auto_auto_auto] items-center gap-2'>
                 <div className='hidden sm:contents'>

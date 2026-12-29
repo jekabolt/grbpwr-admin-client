@@ -158,7 +158,7 @@ export function OperationMediaStrip({
   return (
     <div
       className={cn(
-        'flex min-h-18 min-w-18 flex-1 flex-wrap gap-1.5 self-stretch',
+        'flex min-w-18 flex-1 flex-wrap items-start gap-1.5',
         intake.dragging && 'outline outline-1 outline-textColor',
       )}
       {...intake.regionHandlers}
@@ -212,11 +212,11 @@ export function OperationMediaStrip({
         <MediaSlot
           aspectRatio={['1:1']}
           frameAspect='1'
-          heightPx={72}
-          sizeClassName='size-18'
+          heightPx={32}
+          sizeClassName='w-24 whitespace-nowrap'
           compact
           hint={null}
-          label='+ photo'
+          label='+ PHOTO'
           allowMultiple
           limit={MAX_MEDIA_PER_STEP - fields.length}
           showVideos={false}
@@ -318,7 +318,6 @@ function StripClose({ title, onPress }: { title: string; onPress: () => void }) 
   return (
     <Close
       asChild
-      size='sm'
       tabIndex={0}
       title={title}
       aria-label={title}
@@ -332,7 +331,7 @@ function StripClose({ title, onPress }: { title: string; onPress: () => void }) 
         e.preventDefault();
         onPress();
       }}
-      className='absolute top-0 right-0 cursor-pointer bg-bgColor'
+      className='absolute top-0 right-0 cursor-pointer bg-bgColor p-0'
     />
   );
 }

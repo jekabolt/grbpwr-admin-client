@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { ToolHelp } from './finish-tool-picker';
 import { useState, type ChangeEvent, type PointerEvent } from 'react';
 import { Button, Input, Text } from 'ui';
@@ -24,15 +25,15 @@ export function ElasticMenu({ active, onMode }: { active: ElasticMode; onMode: (
     {(['elastic', 'shirring'] as const).map((mode) => (
       <div key={mode}>
         <div className='flex items-center gap-1'>
-          <Button type='button' size='xs' variant={active === mode ? 'main' : 'secondary'} className='min-h-8 flex-1 normal-case! text-left!'
+          <Button type='button' size='xs' variant={active === mode ? 'main' : 'secondary'} className='min-h-8 flex-1 text-left!'
             aria-pressed={active === mode} onClick={() => onMode(mode)}>
             <span className='flex items-center gap-2'><ElasticIcon mode={mode} />{label[mode]}</span>
           </Button>
           <ToolHelp label={label[mode]} shortcut={mode === 'elastic' ? 'E' : undefined} expanded={help === mode} onToggle={() => setHelp(help === mode ? undefined : mode)} />
         </div>
         {help === mode && <Text component='p' size='micro' className='px-1 pt-1'>
-          {mode === 'elastic' ? 'Click a free edge for a casing, or an internal line for sewn elastic.' :
-            'Click an edge or internal line to start parallel rows of elastic thread.'}
+          {mode === 'elastic' ? 'Pick a free edge for a casing or an inner line to sew.' :
+            'Pick an edge or inner line for parallel rows.'}
         </Text>}
       </div>
     ))}
@@ -75,7 +76,7 @@ export function useElasticTool(
       setSelected(saved); setMode(saved.kind); setLast(saved.kind); setError(''); return true;
     }
     const hit = locate(event);
-    if (!hit) { setError('Click an edge or an internal line.'); return true; }
+    if (!hit) { setError('Pick an edge or inner line.'); return true; }
     const { piece, mark } = hit;
     const vertex = piece.contours[0].vertices;
     let target: Elastic['target'];
@@ -87,7 +88,7 @@ export function useElasticTool(
     const match = operations.find(({ pieceId, kind, target: saved }) => pieceId === piece.pieceId && kind === mode &&
       JSON.stringify(saved) === JSON.stringify(target));
     setSelected(match ?? {
-      id: 'elastic-' + crypto.randomUUID(), kind: mode, pieceId: piece.pieceId, target,
+      id: 'elastic-' + uuidv4(), kind: mode, pieceId: piece.pieceId, target,
       ratio: mode === 'elastic' ? 1.5 : 1.8, rows: 5, spacingMm: 15, widthMm: 10,
     });
     setError(''); return true;
@@ -144,7 +145,7 @@ export function useElasticTool(
       {operations.some(({ id }) => id === selected.id) &&
         <Button type='button' size='xs' variant='underline' onClick={() => save(true)}>Remove</Button>}
       <Button type='button' size='xs' variant='underline' onClick={escape}>Cancel</Button>
-    </form> : 'Click an edge or an internal line.'}
+    </form> : 'Pick an edge or inner line.'}
     {(error || invalid) && <p role='alert'>{error || invalid}</p>}
   </div>;
   return { mode, last, begin, escape, pick, move, overlay, controls, edgeHint: hover, clearHover: () => setHover(undefined) };

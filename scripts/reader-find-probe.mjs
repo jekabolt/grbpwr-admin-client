@@ -228,6 +228,8 @@ console.log('\n3e · visiblePages / stepPage: разворот');
   eq(m.stepPage(3, false, TOTAL, 1), 4, 'листаем по одной');
   eq(m.stepPage(3, true, TOTAL, 1), 5, 'в развороте лист переворачивается через два');
   eq(m.stepPage(1, false, TOTAL, -1), 1, 'назад с первой некуда');
+  eq(m.stepPage(5, true, TOTAL, 1), 5, 'последний полный разворот не превращается в одиночный лист');
+  eq(m.stepPage(5, true, 7, 1), 7, 'последний одиночный лист остаётся доступен');
   eq(m.stepPage(6, true, TOTAL, 1), 6, 'вперёд с последней некуда');
 }
 

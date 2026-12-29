@@ -1,7 +1,7 @@
 import type { CalloutSuggestion } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
 import { annotationKindFromWire } from 'components/managers/tech-card/annotation/wire';
-import { Button, Close, Pill, Text } from 'ui';
+import { Button, CheckIcon, Close, Pill, Text } from 'ui';
 
 import { KindGlyph, onDoorKey } from './callout-rail';
 import { missingLabel, suggestionLabel } from './callout-suggest';
@@ -87,6 +87,8 @@ export function SuggestedCallouts({
               {g.rows.map((s) => {
                 const id = s.id ?? '';
                 const missing = (s.missing ?? []).filter(Boolean);
+                const compact = missing.length <= 1;
+                const label = suggestionLabel(s);
                 const source = s.fromData === false ? 'from picture' : (s.sourceLabel ?? '').trim();
                 return (
                   <div
@@ -105,23 +107,56 @@ export function SuggestedCallouts({
                     <span className='shrink-0 opacity-70'>
                       <KindGlyph kind={annotationKindFromWire(s.kind)} spec={s.spec ?? ''} />
                     </span>
-                    <Text size='micro' component='span' className='shrink truncate text-textColor'>
-                      {suggestionLabel(s)}
-                    </Text>
-                    <Text
-                      size='nano'
-                      variant='label'
-                      component='span'
-                      className='min-w-0 flex-1 truncate'
-                      data-callout-suggestion-label=''
+                    <div
+                      className={cn(
+                        'flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 py-1',
+                        compact && '[@media(pointer:fine)]:flex-nowrap',
+                      )}
                     >
-                      {source}
-                    </Text>
-                    {missing.map((m) => (
-                      <Pill key={m} tone='gap' className='shrink-0 px-1 text-nano'>
-                        {missingLabel(m)}
-                      </Pill>
-                    ))}
+                      <Text
+                        size='micro'
+                        component='span'
+                        title={label}
+                        className={cn(
+                          'min-w-0 wrap-anywhere text-textColor',
+                          compact && '[@media(pointer:fine)]:truncate',
+                        )}
+                      >
+                        {label}
+                      </Text>
+                      <Text
+                        size='nano'
+                        variant='label'
+                        component='span'
+                        title={source}
+                        className={cn(
+                          'min-w-0 grow wrap-anywhere',
+                          compact &&
+                            '[@media(pointer:fine)]:basis-11 [@media(pointer:fine)]:truncate',
+                        )}
+                        data-callout-suggestion-label=''
+                      >
+                        {source}
+                      </Text>
+                      {missing.length > 0 && (
+                        <span
+                          className={cn(
+                            'flex min-w-0 flex-wrap gap-1',
+                            compact && '[@media(pointer:fine)]:shrink-0',
+                          )}
+                        >
+                          {missing.map((m) => (
+                            <Pill
+                              key={m}
+                              tone='gap'
+                              className='max-w-full px-1 text-nano whitespace-normal wrap-anywhere'
+                            >
+                              {missingLabel(m)}
+                            </Pill>
+                          ))}
+                        </span>
+                      )}
+                    </div>
                     {!disabled && (
                       <>
                         <Button
@@ -129,17 +164,22 @@ export function SuggestedCallouts({
                           aria-label='accept'
                           title='accept'
                           data-callout-accept={id}
-                          onClick={() => onAccept(id)}
-                          className='flex h-5 w-5 shrink-0 items-center justify-center text-micro text-labelColor hover:text-textColor'
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onAccept(id);
+                          }}
+                          className='flex size-8 shrink-0 items-center justify-center p-0 text-labelColor hover:text-textColor'
                         >
-                          <span aria-hidden>✓</span>
+                          <CheckIcon aria-hidden className='size-4' />
                         </Button>
                         <Close
-                          size='sm'
                           aria-label='dismiss'
                           title='dismiss'
                           data-callout-dismiss={id}
-                          onClick={() => onDismiss(id)}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onDismiss(id);
+                          }}
                         />
                       </>
                     )}

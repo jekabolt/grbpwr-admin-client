@@ -149,12 +149,11 @@ export function ModelMedia({
         <>
           {busy && <PictureBusy kind='cut' />}
           <Close
-            size='sm'
             aria-label='remove photo'
             title='remove'
             onClick={() => field.onChange(rest)}
             className={cn(
-              'absolute right-2 top-2 z-10 max-md:size-6 border border-borderColor bg-bgColor',
+              'absolute right-1 top-1 z-10 border border-borderColor bg-bgColor',
               TILE_QUIET,
             )}
           />
@@ -168,7 +167,7 @@ export function ModelMedia({
               disabled={anyBusy}
               onClick={() => white.start(photo)}
               className={cn(
-                'absolute bottom-1 right-1 z-10 size-6 text-micro leading-none hover:border-textColor disabled:text-borderColor disabled:hover:border-borderColor',
+                'absolute bottom-1 right-1 z-10 flex size-8 items-center justify-center p-0 text-micro leading-none hover:border-textColor disabled:text-borderColor disabled:hover:border-borderColor',
                 TILE_QUIET,
                 busy && 'opacity-100 disabled:text-textColor',
               )}

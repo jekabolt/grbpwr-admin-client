@@ -1,3 +1,4 @@
+import { useViewerFocus } from 'components/shared/use-viewer-focus';
 import * as Dialog from '@radix-ui/react-dialog';
 import type { common_MediaFull } from 'api/proto-http/admin';
 import getCroppedImg, { urlToDataUrl } from 'lib/features/getCropped';
@@ -506,6 +507,7 @@ export function MediaViewer({
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const { showMessage } = useSnackBarStore();
   const tapTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const viewerFocus = useViewerFocus(onCloseAutoFocus);
   useEffect(() => {
     if (open) return;
     setChromeHidden(false);
@@ -600,7 +602,9 @@ export function MediaViewer({
 
   // Phone: a vertical swipe (up or down) closes — but never inside a mode (a stroke is not a swipe).
   const swipeClose = useCallback(() => onOpenChange(false), [onOpenChange]);
+  const [box, setBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const gestures = useMediaStageGestures({
+    viewportSize: box,
     active: stageLive && mode !== 'frame' && mode !== 'rotate' && mode !== 'callouts',
     resetKey,
     hasMany: hasMany && !mode,
@@ -624,7 +628,6 @@ export function MediaViewer({
    * либо налезал бы на неё, либо оставлял дыру. Колбэк-реф, а не эффект: узел монтируется на
    * проход позже `open` (Presence у Radix — см. `attachImg`).
    */
-  const [box, setBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const boxObserver = useRef<ResizeObserver | null>(null);
   const viewportRef = gestures.viewportRef;
   const attachViewport = useCallback(
@@ -941,7 +944,7 @@ export function MediaViewer({
       <Dialog.Portal>
         <Dialog.Overlay className='media-viewer-overlay fixed inset-0 z-[var(--z-modal)] bg-textColor' />
         <Dialog.Content
-          onCloseAutoFocus={onCloseAutoFocus}
+          {...viewerFocus}
           onKeyDown={handleKeyDown}
           // Esc inside a mode is `cancel`, not «close the viewer and lose the picture's place».
           onEscapeKeyDown={(e) => {
@@ -1200,8 +1203,10 @@ export function MediaViewer({
                           className={cn(
                             // White ground behind the picture: transparent PNGs (background-removed
                             // product shots, sketches) are unreadable on the near-black overlay.
-                            'h-auto w-auto max-h-[calc(100dvh-14rem)] max-w-full select-none bg-bgColor object-contain lg:max-h-[calc(100vh-11rem)]',
-                            chromeHidden && 'max-lg:max-h-dvh',
+                            // BlurhashImage also puts these classes on its clipping wrapper.
+                            // Once measured, the viewport alone limits the picture and its ink.
+                            'h-auto w-auto max-w-full select-none bg-bgColor object-contain',
+                            !fitStyle && 'max-h-dvh',
                             gestures.isZoomed && 'cursor-grab active:cursor-grabbing',
                             !gestures.isZoomed && !annotate.drawMode && 'cursor-zoom-in',
                           )}

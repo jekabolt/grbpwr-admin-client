@@ -126,7 +126,7 @@ const pwPath = resolvePlaywright();
 if (!pwPath) { console.log('playwright не найден — проба пропущена'); process.exit(0); }
 const pw = await import(pwPath);
 const chromium = pw.chromium ?? pw.default?.chromium;
-const cssDir = resolve(REPO, 'dist/assets');
+const cssDir = resolve(process.env.DIST_DIR || resolve(REPO, 'dist'), 'assets');
 const CSS = existsSync(cssDir)
   ? execFileSync('find', [cssDir, '-maxdepth', '1', '-name', 'index-*.css'], { encoding: 'utf8' }).split('\n').filter(Boolean).map((f) => readFileSync(f, 'utf8')).join('\n')
   : '';
@@ -460,7 +460,24 @@ for (const [name, g, media] of [['перед', front, 11], ['спина', back, 
 }
 const flatsOrder = await page.$$eval('[data-callout-suggested-flat]', (els) => els.map((el) => `${el.getAttribute('data-callout-suggested-flat')}:${el.querySelectorAll('[data-callout-suggestion]').length}`));
 check('группа suggested — по флэтам: перед 12, спина 4', JSON.stringify(flatsOrder) === '["11:12","12:4"]', JSON.stringify(flatsOrder));
-check('строки группы — одна строка', await page.$$eval('[data-callout-suggestion]', (els) => els.every((el) => el.getBoundingClientRect().height < 30)));
+// Measure the text directly. A single line now shares the row with two 32px buttons.
+const misaligned = await page.$$eval('[data-callout-suggestion]', (els) =>
+  els.filter((row) => {
+    const source = row.querySelector('[data-callout-suggestion-label]');
+    const accept = row.querySelector('[data-callout-accept]').getBoundingClientRect();
+    const dismiss = row.querySelector('[data-callout-dismiss]').getBoundingClientRect();
+    const center = (r) => r.y + r.height / 2;
+    const wrapped = [...source.parentElement.children].some((el) => {
+      const r = el.getBoundingClientRect();
+      return r.height > parseFloat(getComputedStyle(el).lineHeight) + 1 ||
+        Math.abs(center(r) - center(accept)) > 1 || r.right > accept.x;
+    });
+    return wrapped || accept.height !== 32 || dismiss.height !== accept.height ||
+      Math.abs(center(accept) - center(dismiss)) > 1 || accept.right > dismiss.x ||
+      row.scrollWidth > row.clientWidth || row.getBoundingClientRect().height > accept.height + 5;
+  }).map((row) => row.dataset.calloutSuggestion),
+);
+check('строки группы — одна строка', misaligned.length === 0, misaligned.join(' '));
 await page.hover('[data-callout-suggestion="f05"]');
 await page.waitForTimeout(100);
 await shot('29-dense-front-back');

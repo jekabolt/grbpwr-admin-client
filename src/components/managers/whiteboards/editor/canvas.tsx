@@ -1,5 +1,16 @@
+import { PhotoLayer } from '../objects/photo-layer';
+import { photoLayers } from '../model/photo-layers';
+import { usePictureLevels, useThumbnailStore } from '../objects/use-picture-levels';
+import { cacheWindow, spatialIndex } from '../model/spatial';
+import {
+  overview,
+  speck,
+  OverviewObject,
+  StampSymbol,
+  useOverviewDetail,
+} from '../objects/overview';
 import { ConnectorHandles, Magnet } from '../objects/connector';
-import { propertyPosition } from './board-layout';
+import { propertyPosition, TABLE_CLEARANCE, tableEditArea } from './board-layout';
 import { along, route, snapAt } from '../model/connectors';
 import { v4 as uuidv4 } from 'uuid';
 import { mindMapEdges, edgeInView } from '../model/mindmap';
@@ -8,9 +19,9 @@ import { arrange, layoutUnits, sortStickies, type Arrangement } from '../model/a
 import { BoardMenu, type MenuAnchor, type MenuEntry } from './board-menu';
 import { ObjectTextEditor } from './object-text-editor';
 import {
-  type CSSProperties,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useCallback,
   useId,
   useMemo,
@@ -37,7 +48,7 @@ import {
 import { useDockDrag } from './dock-tools';
 import { ToolDock, type DockStyle } from './tool-dock';
 import { InsertMenu } from './insert-menu';
-import { typing, useCamera } from './use-camera';
+import { typing, useCamera, type Tool } from './use-camera';
 import { ZoomControl } from './zoom-control';
 
 import type { WhiteboardDocument } from '../api/types';
@@ -50,6 +61,7 @@ import {
   assignSections,
   type DrawingTool,
   duplicateItems,
+  removeSelection,
   withChildren,
   hiddenContents,
   sectionLock,
@@ -58,6 +70,7 @@ import {
   BoardObject,
   createObject,
   intersects,
+  outline,
   ObjectKind,
   reorder,
   Shape,
@@ -83,13 +96,13 @@ import {
 } from '../model/table';
 import { tableFor } from '../objects/table/defaults';
 import { ObjectView, turn } from '../objects/board-object';
-import { StickerOutline } from '../objects/monster-stamp';
 import { StampBurst } from '../objects/stamp';
 import { placement, placementKind, ToolPreview } from './tool-preview';
 import { BoardZoom } from '../objects/section';
 import { SectionTitleEditor } from './section-title';
 import { textSizes, toggleMark } from '../model/text';
 import { fitText, withFontSize } from './text-fit';
+import { useJamImport } from '../import/use-jam-import';
 import { LibraryPicker } from 'components/managers/library/picker/library-picker';
 import type { LibraryItem, LibraryRef } from 'components/managers/library/api/types';
 import { FileCardModal } from 'components/managers/files/components/file-card-modal';
@@ -153,10 +166,11 @@ export function Canvas({
   author: string;
   writable: boolean;
   /** The board's name and badges, shown after the main menu in the top-left pill. */
-  title?: ReactNode;
+  title?: (renameCopy?: (name: string) => void, copyTitle?: string) => ReactNode;
   saved?: ReactNode;
 }) {
   const navigate = useNavigate();
+  const jam = useJamImport();
   const viewport = useRef<HTMLDivElement>(null);
   const imagePicker = useRef<HTMLInputElement>(null);
   // The image the picker replaces; none places a new one.
@@ -241,6 +255,7 @@ export function Canvas({
       if (imagePicker.current) insert(image);
     },
     viewCenter,
+    doc.current,
   );
   const gesture = useObjectGestures(doc, selected, select, author);
   const [emptyText, setEmptyText] = useState<BoardObject>();
@@ -266,6 +281,7 @@ export function Canvas({
   // Where the double-click that opened a table landed, and which of its cells are chosen.
   const [tableEntry, setTableEntry] = useState<Point | undefined>();
   const tableMenu = useRef<((at: MenuAnchor) => void) | null>(null);
+  const cancelTableDrag = useRef<(() => void) | null>(null);
   const [tableArea, setTableArea] = useState<Area | null>(null);
   const sectionStart = useRef<Point | null>(null);
   const [sectionRect, setSectionRect] = useState<BoardObject | null>(null);
@@ -375,6 +391,7 @@ export function Canvas({
   }
   const [finding, setFinding] = useState(false);
   const [recentActions, setRecentActions] = useState<string[]>([]);
+  const [hiddenTray, setHiddenTray] = useState<Tool | null>(null);
   const [actions, setActions] = useState(false);
   // What the bottom toolbar's trays chose: pens, sticky colour, shape, its fill and the stamp.
   const [dock, setDockState] = useState<DockStyle>({
@@ -410,7 +427,8 @@ export function Canvas({
       }
     }
     const item = placement(kind, point, author, dock, shape, centered);
-    if (touch && (kind === 'sticky' || kind === 'table' || kind === 'comment')) showTap(item);
+    if (touch && (kind === 'sticky' || kind === 'table' || kind === 'comment' || kind === 'shape'))
+      showTap(item);
     insert(item);
   }
   function quickCreate(item: BoardObject, sibling = false) {
@@ -544,11 +562,8 @@ export function Canvas({
     },
     remove() {
       const items = doc.current.current;
-      const gone = withChildren(
-        items,
-        new Set(items.filter((o) => selectedIds.has(o.id) && !o.locked).map((o) => o.id)),
-      );
-      if (gone.size && doc.commit(items.filter((o) => !gone.has(o.id)))) select([]);
+      const { gone, remaining } = removeSelection(items, selectedIds);
+      if (gone.size && doc.commit(remaining)) select([]);
     },
     order(forward: boolean, end: boolean) {
       doc.commit(reorder(doc.current.current, selectedIds, forward, end));
@@ -585,19 +600,35 @@ export function Canvas({
       for (let at = parent, need: Rect = section; at; ) {
         const outer = grown.get(at) ?? items.find((o) => o.id === at);
         if (!outer) break;
-        const box = bounds([outer, need])!;
+        // Leave room to select both borders even when wrapping the same text twice.
+        const box = bounds([
+          outer,
+          {
+            x: need.x - pad,
+            y: need.y - pad,
+            width: need.width + 2 * pad,
+            height: need.height + 2 * pad,
+          },
+        ])!;
         grown.set(at, box);
         need = box;
         at = items.find((o) => o.id === at)?.sectionId;
       }
-      const first = items.findIndex((o) => selectedIds.has(o.id));
+      // A second wrap can have exactly the same bounds as its parent.
+      // Assign the selected roots explicitly, preserving any nested sections.
+      const roots = new Set(inside.map((o) => o.id));
+      const first = items.findIndex((o) => roots.has(o.id));
       const next = [
         ...items.slice(0, first),
         { ...section, sectionId: parent },
         ...items.slice(first),
-      ].map((o) => (grown.has(o.id) ? { ...o, ...grown.get(o.id) } : o));
-      if (doc.commit(assignSections(next, withChildren(next, new Set(inside.map((o) => o.id))))))
-        select([section.id]);
+      ].map((o) => {
+        if (grown.has(o.id)) return { ...o, ...grown.get(o.id) };
+        if (roots.has(o.id) && !(o.sectionId && roots.has(o.sectionId)))
+          return { ...o, sectionId: section.id };
+        return o;
+      });
+      if (doc.commit(next)) select([section.id]);
     },
     lock() {
       changeSelected({ locked: !selection.every((o) => o.locked) }, true);
@@ -725,19 +756,20 @@ export function Canvas({
   function mainMenu(): MenuEntry[] {
     const none = !selection.length;
     const locked = selection.every((o) => o.locked);
-    return [
+    const entries: MenuEntry[] = [
       { label: 'Back to whiteboards', run: () => navigate(ROUTES.whiteboards) },
       'divider',
       writable
         ? { label: 'Actions…', keys: '⌘K', run: () => setActions(true) }
         : { label: 'Find', keys: '⌘F', run: () => setFinding(true) },
       'divider',
+      { label: 'Import .jam…', disabled: !writable, run: jam.choose },
       {
         label: 'Edit',
         disabled: !writable,
         items: [
-          { label: 'Undo', keys: '⌘Z', run: () => doc.undo(false) },
-          { label: 'Redo', keys: '⇧⌘Z', run: () => doc.undo(true) },
+          { label: 'Undo', keys: '⌘Z', disabled: !doc.canUndo, run: () => doc.undo(false) },
+          { label: 'Redo', keys: '⇧⌘Z', disabled: !doc.canRedo, run: () => doc.undo(true) },
           'divider',
           {
             label: 'Paste to replace',
@@ -810,6 +842,7 @@ export function Canvas({
         ],
       },
     ];
+    return writable ? entries : entries.filter((entry) => entry === 'divider' || !entry.disabled);
   }
   // What ⌘K searches, besides the tools: the main menu's commands and the text ones, greyed
   // where they do not apply, as FigJam lists them.
@@ -861,7 +894,28 @@ export function Canvas({
       { label: 'Zoom to 100%', keys: '⇧0', run: () => cam.zoomTo(1) },
     ];
   }
-  const erasing = useRef<{ pointer: number; group: symbol } | null>(null);
+  // Touch placement and erasing stay provisional until release. A pinch must
+  // leave the persisted document and both undo stacks exactly as they were.
+  const pendingDrop = useRef<{ pointer: number; kind: ObjectKind; at: Point } | null>(null);
+  const erasing = useRef<{ pointer: number; ids: Set<string> } | null>(null);
+  function finishErase(cancel: boolean) {
+    const stroke = erasing.current;
+    erasing.current = null;
+    if (!stroke?.ids.size) return;
+    const items = doc.current.current;
+    if (cancel || !doc.commit(items.filter((o) => !stroke.ids.has(o.id)))) doc.preview(items);
+  }
+  function cancelToolGesture() {
+    pendingDrop.current = null;
+    finishErase(true);
+    drawing.cancel();
+    textStart.current = null;
+    setTextBox(undefined);
+    tableStart.current = null;
+    setTableDraft(null);
+    sectionStart.current = null;
+    setSectionRect(null);
+  }
   function eraseAt(x: number, y: number) {
     const stroke = erasing.current;
     if (!stroke) return;
@@ -870,11 +924,14 @@ export function Canvas({
       ?.closest('[data-object]')
       ?.getAttribute('data-object');
     const items = doc.current.current;
-    if (items.some((o) => o.id === id && o.kind === 'drawing' && !o.locked))
-      doc.commit(
-        items.filter((o) => o.id !== id),
-        stroke.group,
-      );
+    if (
+      id &&
+      !stroke.ids.has(id) &&
+      items.some((o) => o.id === id && o.kind === 'drawing' && !o.locked)
+    ) {
+      stroke.ids.add(id);
+      doc.preview(items.filter((o) => !stroke.ids.has(o.id)));
+    }
   }
   const [burst, setBurst] = useState<{ point: Point; stamp: DockStyle['stamp'] } | null>(null);
   useEffect(() => {
@@ -1050,16 +1107,10 @@ export function Canvas({
         }
       }
       if (e.key === 'Escape') {
-        drawing.cancel();
+        cancelToolGesture();
         setLineStart(null);
-        textStart.current = null;
-        setTextBox(undefined);
-        tableStart.current = null;
-        setTableDraft(null);
         setKeyboardPoint(null);
         setStampPanel(false);
-        sectionStart.current = null;
-        setSectionRect(null);
         select([]);
         cam.setTool('select');
         return;
@@ -1239,15 +1290,103 @@ export function Canvas({
     const view = visibleWorld(cam.camera, cam.size);
     return edges.filter((edge) => edgeInView(edge, view));
   }, [edges, cam.camera, cam.size]);
-  const visibleObjects = useMemo(() => {
-    const visible = visibleWorld(cam.camera, cam.size);
-    // Sections under content, and an inner section over the one around it.
-    const rank = (o: BoardObject) =>
-      o.kind === 'section' ? sectionDepth(doc.objects, o) : Number.MAX_SAFE_INTEGER;
-    return doc.objects
-      .filter((o) => !hidden.has(o.id) && (intersects(o, visible) || o.id === editing))
-      .sort((a, b) => rank(a) - rank(b));
-  }, [cam.camera, cam.size, doc.objects, editing, hidden]);
+  // The paint order belongs to the document, not the camera. Compute each
+  // section's depth once, sharing a single parent index across all sections.
+  const ordered = useMemo(() => {
+    const items = doc.objects;
+    if (!items.some((o) => o.kind === 'section')) return items;
+    const byId = new Map(items.map((o) => [o.id, o]));
+    const sections = items
+      .filter((o) => o.kind === 'section')
+      .map((item) => ({ item, depth: sectionDepth(items, item, byId) }))
+      .sort((a, b) => a.depth - b.depth);
+    return [...sections.map((s) => s.item), ...items.filter((o) => o.kind !== 'section')];
+  }, [doc.objects]);
+  const query = useMemo(
+    () => spatialIndex(ordered.filter((item) => !hidden.has(item.id))),
+    [ordered, hidden],
+  );
+  const view = visibleWorld(cam.camera, cam.size);
+  const {
+    x: windowX,
+    y: windowY,
+    width: windowWidth,
+    height: windowHeight,
+  } = cacheWindow(view, cam.camera.zoom);
+  const visibleObjects = useMemo(
+    () => query({ x: windowX, y: windowY, width: windowWidth, height: windowHeight }, editing),
+    [query, windowX, windowY, windowWidth, windowHeight, editing],
+  );
+  const detail = useOverviewDetail(ordered.length, cam.camera.zoom);
+  const atlas = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+
+  // Keep the static tree intact while a pen stroke or text field changes.
+  const inkPreview = drawing.preview && isFreehand(drawing.preview) ? drawing.preview : null;
+  const connectorPreview = inkPreview ? null : drawing.preview;
+  const editText = active?.kind === 'text' ? active : undefined;
+  const editingId = active?.id;
+  const singleId = single?.id;
+  const previewId = connectorPreview?.id;
+  const imageLevels = usePictureLevels(visibleObjects, view, cam.camera.zoom, singleId);
+  const thumbnails = useThumbnailStore(visibleObjects, imageLevels);
+  const objectViews = useMemo(() => {
+    const symbols = new Map<string, { id: string; item: BoardObject }>();
+    const layers = photoLayers(visibleObjects, imageLevels, selectedIds, editingId);
+    const nodes = visibleObjects.map((item) => {
+      if (item.kind === 'image') {
+        if (!imageLevels.has(item.id)) return null;
+        const layer = layers.get(item.id);
+        if (layer !== undefined)
+          return layer ? <PhotoLayer key={item.id} layer={layer} thumbnails={thumbnails} /> : null;
+      }
+      if (item.id === previewId || (item.kind === 'text' && item.id === editingId)) return null;
+      const idle = !selectedIds.has(item.id) && item.id !== editingId;
+      if (idle && speck(item, detail)) return null;
+      if (detail < 1 && idle && overview(item, detail)) {
+        let symbol;
+        if (item.kind === 'stamp') {
+          const key = JSON.stringify([item.monsterStamp, item.text, item.stampLook]);
+          symbol = symbols.get(key);
+          if (!symbol) {
+            symbol = { id: 'wb-' + atlas + '-' + symbols.size, item };
+            symbols.set(key, symbol);
+          }
+        }
+        return <OverviewObject key={item.id} item={item} symbol={symbol?.id} />;
+      }
+      return (
+        <ObjectView
+          key={item.id}
+          item={item}
+          editing={item.id === editingId}
+          selected={item.id === singleId}
+          imageLevel={item.kind === 'image' ? imageLevels.get(item.id) ?? 128 : undefined}
+        />
+      );
+    });
+    return (
+      <>
+        {symbols.size > 0 && (
+          <defs>
+            {Array.from(symbols.values(), (entry) => (
+              <StampSymbol key={entry.id} {...entry} />
+            ))}
+          </defs>
+        )}
+        {nodes}
+      </>
+    );
+  }, [
+    visibleObjects,
+    previewId,
+    editingId,
+    singleId,
+    selectedIds,
+    detail,
+    atlas,
+    imageLevels,
+    thumbnails,
+  ]);
 
   // useId's characters (colons, guillemets) vary by React version; url(#…) wants a plain name.
   const gridId = `wb-grid-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -1325,6 +1464,48 @@ export function Canvas({
     return cam.size.width < 1280 ? 134 : 70;
   }
   const topLimit = headerLimit(!active);
+  const grid = touch && active?.kind === 'table' ? active : undefined;
+  const gridIdEditing = grid?.id;
+  const gridRows = grid?.table?.heights.length;
+  const gridColumns = grid?.table?.widths.length;
+  const { size, revealInsertion } = cam;
+  const { current: savedObjects } = doc;
+  const previousSize = useRef(size);
+  useLayoutEffect(() => {
+    const before = previousSize.current;
+    previousSize.current = size;
+    if (
+      !touch ||
+      active ||
+      !frame ||
+      (size.width === before.width && size.height === before.height)
+    )
+      return;
+    if (!intersects(frame, visibleWorld(camera, size)))
+      revealInsertion(frame, {
+        x: 16,
+        y: topLimit + barHeight + 20,
+        width: size.width - 32,
+        height: size.height - topLimit - barHeight - dockInset - 28,
+      });
+  }, [size, touch, active, frame, camera, revealInsertion, topLimit, barHeight, dockInset]);
+  // Reframe on structural changes only. Following every cell edit or manual
+  // resize would undo a deliberate user pan or interfere with a drag.
+  useLayoutEffect(() => {
+    if (!gridIdEditing) return;
+    const item = savedObjects.current.find((o) => o.id === gridIdEditing);
+    if (item) revealInsertion(item, tableEditArea(size, topLimit, dockInset, barHeight));
+  }, [
+    gridIdEditing,
+    gridRows,
+    gridColumns,
+    savedObjects,
+    size,
+    topLimit,
+    dockInset,
+    barHeight,
+    revealInsertion,
+  ]);
   // Keep the bar close, with room for resize targets and the rotation grip.
   const rotating = canTurn && !active && handleFrame;
   const clearance =
@@ -1355,6 +1536,12 @@ export function Canvas({
       : 0;
   const toolbarAt =
     screenFrame &&
+    (!touch ||
+      active ||
+      visibleObjects.some(
+        (item) =>
+          selectedIds.has(item.id) && intersects(item.rotation ? outline(item) : item, view),
+      )) &&
     propertyPosition(
       screenFrame,
       { width: barWidth, height: barHeight },
@@ -1364,17 +1551,16 @@ export function Canvas({
         width: cam.size.width - 16,
         height: cam.size.height - dockInset - topLimit,
       },
-      loneConnector && touch ? 24 : clearance,
+      grid ? TABLE_CLEARANCE : loneConnector && touch ? 24 : clearance,
       label ? { y: label.y - 20 * camera.zoom, height: 40 * camera.zoom } : undefined,
     );
 
-  const touchActions = gesture.showActions &&
-    movableFrame &&
+  const selectionActions = movableFrame &&
     writable &&
-    !active &&
-    cam.tool === 'select' && (
+    (!active || TEXT_KINDS.includes(active.kind)) &&
+    (cam.tool === 'select' || (loneConnector && isConnector(cam.tool))) && (
       <span data-touch-actions='' className='flex items-center gap-1'>
-        {canTurn && (
+        {canTurn && gesture.showActions && (
           <Button
             data-rotate='ne'
             type='button'
@@ -1399,14 +1585,18 @@ export function Canvas({
           </Button>
         )}
         <Button
-          data-touch-delete=''
+          data-touch-delete={gesture.showActions ? 'held' : 'ready'}
           type='button'
           variant='simpleReverse'
           size='sm'
           aria-label='Delete selection'
-          className='flex size-11 items-center justify-center p-0'
+          className={cn(
+            'flex size-8 items-center justify-center p-0',
+            gesture.showActions && 'bg-pageBg',
+          )}
           onClick={() => {
             gesture.dismissActions();
+            setEditing(null);
             commands.remove();
           }}
         >
@@ -1486,13 +1676,26 @@ export function Canvas({
       aria-label='Whiteboard canvas'
       ref={viewport}
       data-testid='whiteboard-canvas'
+      data-pause-gaze-on-drag=''
       className={cn(
-        'group/board relative flex-1 touch-none select-none overflow-hidden bg-pageBg',
+        'group/board relative flex-1 touch-none select-none overflow-clip bg-pageBg',
         cam.dragging ? 'cursor-grabbing' : cam.panning ? 'cursor-grab' : 'cursor-default',
       )}
       {...cam.handlers}
       onPointerDownCapture={(e) => {
-        if (!(e.target as Element).closest('[data-touch-actions]')) gesture.dismissActions();
+        const target = e.target as Element;
+        if (!target.closest('[data-touch-actions]')) gesture.dismissActions();
+        // Table controls and draggable dock buttons live outside the SVG.
+        // Track the first contact there too so a second one can take over.
+        if (
+          target.closest('[data-board-surface], [data-table-editor], [data-dock-drag]') &&
+          cam.startTouch(e)
+        ) {
+          cancelTableDrag.current?.();
+          dragTool.abort();
+          gesture.cancelGesture();
+          cancelToolGesture();
+        }
       }}
       onDragOver={(e) => {
         if (writable && e.dataTransfer.types.includes('Files')) e.preventDefault();
@@ -1599,25 +1802,17 @@ export function Canvas({
       )}
       <svg
         className='absolute inset-0 h-full w-full'
-        // Read by strokes that keep FigJam's board-unit width under a non-scaling stroke.
-        style={
-          {
-            '--board-zoom': camera.zoom,
-            '--sticker-outline': `url(#${gridId}-sticker)`,
-          } as CSSProperties
-        }
+        style={{ willChange: inkPreview || editText ? 'transform' : undefined }}
         aria-label='Whiteboard objects'
         data-board-surface=''
         onPointerLeave={() => {
           setHovering(false);
           drawing.clearSnap();
         }}
-        onPointerDownCapture={(e) => {
+        onPointerDownCapture={() => {
+          // Collapse inline trays without swallowing the first stroke or placement.
+          setHiddenTray(cam.tool);
           setHovering(false);
-          if (cam.startTouch(e)) {
-            gesture.cancelGesture();
-            drawing.cancel();
-          }
         }}
         onContextMenu={(e) => {
           if (!writable || typing(e.target)) return;
@@ -1688,7 +1883,7 @@ export function Canvas({
             return;
           }
           if (writable && cam.tool === 'eraser') {
-            erasing.current = { pointer: e.pointerId, group: Symbol() };
+            erasing.current = { pointer: e.pointerId, ids: new Set() };
             e.currentTarget.setPointerCapture(e.pointerId);
             eraseAt(e.clientX, e.clientY);
             return;
@@ -1727,7 +1922,10 @@ export function Canvas({
           if (dropKind) {
             if (writable) {
               e.preventDefault();
-              place(dropKind, point(e), cam.tool === 'ellipse' ? 'Ellipse' : shapeChoice);
+              if (e.pointerType === 'touch') {
+                pendingDrop.current = { pointer: e.pointerId, kind: dropKind, at: point(e) };
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } else place(dropKind, point(e), cam.tool === 'ellipse' ? 'Ellipse' : shapeChoice);
             }
           } else gesture.begin(e, point(e), writable);
         }}
@@ -1783,8 +1981,14 @@ export function Canvas({
           );
         }}
         onPointerUp={(e) => {
+          const drop = pendingDrop.current;
+          if (drop?.pointer === e.pointerId) {
+            pendingDrop.current = null;
+            place(drop.kind, drop.at, cam.tool === 'ellipse' ? 'Ellipse' : shapeChoice);
+            return;
+          }
           if (erasing.current?.pointer === e.pointerId) {
-            erasing.current = null;
+            finishErase(false);
             return;
           }
           if (drawing.update(e, point(e), true)) return;
@@ -1826,18 +2030,13 @@ export function Canvas({
           gesture.end(e, point(e));
         }}
         onPointerCancel={(e) => {
-          drawing.cancel();
-          textStart.current = null;
-          setTextBox(undefined);
-          tableStart.current = null;
-          setTableDraft(null);
-          sectionStart.current = null;
-          setSectionRect(null);
+          cancelToolGesture();
           gesture.end(e, point(e), true);
         }}
         onLostPointerCapture={(e) => {
-          erasing.current = null;
-          gesture.end(e, point(e), true);
+          if (pendingDrop.current?.pointer === e.pointerId) pendingDrop.current = null;
+          if (erasing.current?.pointer === e.pointerId) finishErase(true);
+          gesture.lostCapture(e);
         }}
         onDoubleClick={(e) => {
           // A quick tap followed by a hold can also synthesize a double click on release.
@@ -1858,7 +2057,6 @@ export function Canvas({
         }}
       >
         <defs>
-          <StickerOutline id={`${gridId}-sticker`} />
           <pattern
             id={gridId}
             width={step}
@@ -1891,16 +2089,7 @@ export function Canvas({
                 className='cursor-move fill-transparent'
               />
             )}
-            {visibleObjects.map((item) =>
-              drawing.preview?.id === item.id ? null : (
-                <ObjectView
-                  key={item.id}
-                  item={item}
-                  editing={item.id === active?.id}
-                  selected={selection.length === 1 && selectedIds.has(item.id)}
-                />
-              ),
-            )}
+            {objectViews}
             {keyboardPoint && (isConnector(cam.tool) || cam.tool === 'stamp') && (
               <circle
                 cx={keyboardPoint.x}
@@ -1968,8 +2157,8 @@ export function Canvas({
               (cam.tool === 'select' || isConnector(cam.tool)) && (
                 <ConnectorHandles item={single} zoom={camera.zoom} touch={touch} />
               )}
-            {drawing.preview && (
-              <ObjectView item={drawing.preview} selected={false} editing={false} />
+            {connectorPreview && (
+              <ObjectView item={connectorPreview} selected={false} editing={false} />
             )}
             {textBox && !textBox.autoWidth && (
               <rect
@@ -2142,6 +2331,22 @@ export function Canvas({
         </BoardZoom.Provider>
       </svg>
 
+      {/* Live ink and the text outline change on every sample. Isolate their
+          paint from the document SVG and leave hit testing on the board. */}
+      {(inkPreview || editText) && (
+        <svg
+          aria-hidden
+          className='pointer-events-none absolute inset-0 h-full w-full'
+          style={{ transform: 'translateZ(0)' }}
+        >
+          <g transform={`scale(${camera.zoom}) translate(${-camera.x} ${-camera.y})`}>
+            {editText && <ObjectView item={editText} editing selected={editText.id === singleId} />}
+            {inkPreview && (
+              <ObjectView item={inkPreview} selected={false} editing={false} preview />
+            )}
+          </g>
+        </svg>
+      )}
       {/* WebKit misplaces positioned fields in transformed SVG foreignObjects. */}
       {active && !['table', 'timer', 'image', 'section'].includes(active.kind) && (
         <ObjectTextEditor
@@ -2203,6 +2408,7 @@ export function Canvas({
       )}
       {active?.kind === 'table' && active.table && (
         <div
+          data-table-editor=''
           className='absolute left-0 top-0 origin-top-left'
           style={{
             transform: `translate(${worldToScreen(camera, active).x}px, ${worldToScreen(camera, active).y}px) scale(${camera.zoom})`,
@@ -2214,6 +2420,10 @@ export function Canvas({
             zoom={camera.zoom}
             at={tableEntry}
             report={setTableArea}
+            cancelRef={cancelTableDrag}
+            onGrow={(item) =>
+              revealInsertion(item, tableEditArea(size, topLimit, dockInset, barHeight))
+            }
             menuRef={tableMenu}
             undo={doc.undo}
             close={() => setEditing(null)}
@@ -2242,6 +2452,7 @@ export function Canvas({
         aria-hidden
         data-dismiss-tools=''
         onPointerDown={() => {
+          setHiddenTray(cam.tool);
           if (renamingSection)
             viewport.current
               ?.querySelector<HTMLInputElement>('input[name="section-title"]')
@@ -2293,7 +2504,7 @@ export function Canvas({
             <path d='M2 4h16M2 10h16M2 16h16' />
           </svg>
         </Button>
-        {title}
+        {title?.(doc.conflict ? doc.renameCopy : undefined, doc.copyTitle)}
         {inlineZoom && zoomControl}
       </div>
       {boardMenu && (
@@ -2321,7 +2532,7 @@ export function Canvas({
       )}
       {writable &&
         !renamingSection &&
-        (single?.kind !== 'stamp' || touchActions) &&
+        (single?.kind !== 'stamp' || selectionActions) &&
         selection.length > 0 &&
         !drawing.preview &&
         toolbarAt && (
@@ -2337,7 +2548,10 @@ export function Canvas({
           >
             <ContextToolbar
               editLabel={() => single && startEditing(single.id)}
-              touchActions={touchActions}
+              selectionActions={selectionActions}
+              compact={touch || inlineZoom}
+              editing={!!active}
+              held={gesture.showActions}
               items={selection.filter((o) => !o.locked)}
               single={single?.locked && single.kind !== 'section' ? undefined : single}
               below={toolbarAt.y + barHeight / 2 < cam.size.height / 2}
@@ -2426,7 +2640,18 @@ export function Canvas({
         />
       )}
       <ToolDock
-        drag={dragTool}
+        hiddenTray={hiddenTray}
+        setHiddenTray={setHiddenTray}
+        onInteract={() => {
+          if (editing) {
+            (document.activeElement as HTMLElement | null)?.blur();
+            setEditing(null);
+            setEmptyText(undefined);
+          }
+          if (picked.length) select([]);
+          gesture.dismissActions();
+        }}
+        drag={dragTool.bind}
         writable={writable}
         tool={cam.tool}
         onTool={(t) => {
@@ -2491,16 +2716,18 @@ export function Canvas({
           }}
         />
       </ToolDock>
-      {doc.objects.length > 0 && !visibleObjects.length && cam.size.width > 0 && (
-        <Button
-          type='button'
-          variant='secondary'
-          className='absolute top-1/2 left-1/2 min-h-11 -translate-x-1/2 -translate-y-1/2'
-          onClick={cam.fit}
-        >
-          Show all objects
-        </Button>
-      )}
+      {doc.objects.length > 0 &&
+        !visibleObjects.some((item) => intersects(item.rotation ? outline(item) : item, view)) &&
+        cam.size.width > 0 && (
+          <Button
+            type='button'
+            variant='secondary'
+            className='absolute top-1/2 left-1/2 min-h-11 -translate-x-1/2 -translate-y-1/2'
+            onClick={cam.fit}
+          >
+            Show all objects
+          </Button>
+        )}
       {!inlineZoom && zoomControl}
     </div>
   );
@@ -2537,6 +2764,7 @@ export function Canvas({
         </div>
       )}
       {canvas}
+      {jam.view}
     </>
   );
 }

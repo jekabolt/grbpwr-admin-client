@@ -424,11 +424,11 @@ function LineRow({
           )}
         </div>
         {canWrite && !recurring && (
-          <div className='flex shrink-0 items-center gap-2'>
-            <Button variant='underline' size='xs' onClick={onEdit}>
+          <div className='flex shrink-0 items-center gap-1'>
+            <Button variant='underline' size='xs' className='min-h-8' onClick={onEdit}>
               edit
             </Button>
-            <Close size='sm' aria-label='delete line' onClick={onDelete} />
+            <Close aria-label='delete line' onClick={onDelete} />
           </div>
         )}
       </div>

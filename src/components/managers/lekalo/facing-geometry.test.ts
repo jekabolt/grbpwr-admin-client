@@ -69,31 +69,30 @@ it('makes a separate facing with an exactly matched trimmed seam, width and cut 
   ).toThrow('at least 1 mm');
 });
 
-const fixturePath = process.env.LEKALO_SHIRT_TEST_DXF;
-it.skipIf(!fixturePath)(
-  'duplicates the curved sewing edge of the source shirt without using the cut allowance',
-  async () => {
-    const bytes = Uint8Array.from(await readFile(fixturePath!)).buffer;
-    const fixture = await prepareLekaloShirtFixture(bytes);
-    const edges = facingSourceEdges(fixture, 'FP_R');
-    expect(edges.every(({ reference }) => reference.role === 'sewing-boundary')).toBe(true);
-    const edge = edges.find(({ lengthMm }) => Math.abs(lengthMm - 127.91) < 1)!;
-    expect(edge.seamName).toBe('Neckline 1');
-    expect(edge.curved).toBe(true);
-    const geometry = planFacingGeometry(fixture, {
-      pieceId: 'FP_R',
-      reference: edge.reference,
-      widthMm: 30,
-      allowanceMm: 8,
-      trimStartMm: 5,
-      trimEndMm: 3,
-      side: 'inside',
-    });
-    expect(geometry.source.length).toBeGreaterThan(3);
-    expect(geometry.sewing.slice(0, geometry.source.length)).toEqual(geometry.source);
-    expect(pathOf(geometry.sewing.slice(0, geometry.source.length), false)?.total).toBeCloseTo(
-      edge.lengthMm - 8,
-      6,
-    );
-  },
-);
+const fixturePath =
+  process.env.LEKALO_SHIRT_TEST_DXF ||
+  new URL('../../../../public/lekalo/sample/allsizes-l-m-s-xl-xs.dxf', import.meta.url);
+it('duplicates the curved sewing edge of the source shirt without using the cut allowance', async () => {
+  const bytes = Uint8Array.from(await readFile(fixturePath)).buffer;
+  const fixture = await prepareLekaloShirtFixture(bytes);
+  const edges = facingSourceEdges(fixture, 'FP_R');
+  expect(edges.every(({ reference }) => reference.role === 'sewing-boundary')).toBe(true);
+  const edge = edges.find(({ lengthMm }) => Math.abs(lengthMm - 127.91) < 1)!;
+  expect(edge.seamName).toBe('Neckline 1');
+  expect(edge.curved).toBe(true);
+  const geometry = planFacingGeometry(fixture, {
+    pieceId: 'FP_R',
+    reference: edge.reference,
+    widthMm: 30,
+    allowanceMm: 8,
+    trimStartMm: 5,
+    trimEndMm: 3,
+    side: 'inside',
+  });
+  expect(geometry.source.length).toBeGreaterThan(3);
+  expect(geometry.sewing.slice(0, geometry.source.length)).toEqual(geometry.source);
+  expect(pathOf(geometry.sewing.slice(0, geometry.source.length), false)?.total).toBeCloseTo(
+    edge.lengthMm - 8,
+    6,
+  );
+}, 30_000);

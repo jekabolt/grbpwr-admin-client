@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { seamEdgeStops } from './seam-span';
 import { proportionalSewingPlan, resolveProportionalSeam } from './multi-edge-sewing';
 import { useEffect, useId, useRef, useState, type ChangeEvent, type PointerEvent } from 'react';
@@ -116,6 +117,14 @@ export function ShirtSewingEditor({
     );
   }
 
+  function undoSpan() {
+    const previous = history.current.pop();
+    if (!previous) return;
+    setChains(previous.chains);
+    setSlot(previous.slot);
+    setError('');
+  }
+
   function chooseSpan(index: number, draft: SideDraft, extend: boolean) {
     if (extend) {
       shiftChain.current = true;
@@ -161,7 +170,7 @@ export function ShirtSewingEditor({
       const newRatio = proportional && geometryChanged && proportionalSewingPlan(fixture,
         resolveProportionalSeam(fixture, [chainA, chainB], direction, stitchOn)).ratio;
       onSave({
-        id: editingSeam?.id ?? crypto.randomUUID(),
+        id: editingSeam?.id ?? uuidv4(),
         name: name.trim() || (shortcut ? `Seam ${fixture.seams.length + 1}` : ''),
         direction,
         stitchOn,
@@ -305,14 +314,12 @@ export function ShirtSewingEditor({
         if (!undo && event.key !== 'Delete' && event.key !== 'Backspace') return;
         event.preventDefault();
         event.stopPropagation();
-        const previous = history.current.pop();
-        if (!previous) return;
-        setChains(previous.chains);
-        setSlot(previous.slot);
-        setError('');
+        undoSpan();
       }}
     >
       <div className='flex flex-wrap items-end gap-2 border-b border-hairline p-2'>
+        <Button type='button' size='xs' variant='secondary' disabled={!history.current.length}
+          onClick={undoSpan}>Undo span</Button>
         <label className='min-w-32 flex-1 text-micro' htmlFor={`${id}-name`}>
           Seam name
           <Input
@@ -386,7 +393,8 @@ export function ShirtSewingEditor({
           return (
             <div key={label} className='flex min-h-0 min-w-0 flex-col'>
               <div className='p-2'>
-                {(mode === 'multi' || chains[index]!.length > 1) && (
+                {(mode === 'multi' || chains[index]!.length > 1 ||
+                  (index === 1 && !editingSeam && span && chains[0].every(spanWithEndpoints))) && (
                   <div role='group' className='flex flex-wrap gap-1 pb-1' aria-label={`${label} sewing spans`}>
                     {order.map((i, traversalIndex) => (
                       <Button

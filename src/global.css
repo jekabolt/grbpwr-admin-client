@@ -1,5 +1,11 @@
 @import 'tailwindcss';
 
+/* Tailwind 4.0 does not generate this utility. Keep long, unbroken user text
+   inside its column, including responsive and container variants. */
+@utility wrap-anywhere {
+  overflow-wrap: anywhere;
+}
+
 /* A real press on a live control; a span or a link is disabled only through aria. */
 @custom-variant press (&:active:not(:disabled, [disabled], [aria-disabled='true']));
 
@@ -850,6 +856,52 @@ body[data-dock-bottom] .sticky.bottom-0:not([role='dialog'] *) {
     user-select: text;
     -webkit-touch-callout: default;
   }
+}
+
+/* One grip for the pattern canvas and the assembly editor. Each layout
+   owns its hit area so adjacent buttons stay reachable. */
+[data-cad-resize] {
+  --grip-length: 2rem;
+  --grip-weight: 2px;
+  touch-action: none;
+  user-select: none;
+  translate: none;
+  cursor: row-resize;
+}
+
+[data-cad-resize]::after {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  width: var(--grip-length);
+  height: var(--grip-weight);
+  background: var(--color-labelColor);
+  pointer-events: none;
+}
+
+[data-cad-resize='vertical'] {
+  cursor: col-resize;
+  background: var(--color-borderColor);
+}
+
+[data-cad-resize='vertical']::after {
+  width: var(--grip-weight);
+  height: var(--grip-length);
+}
+
+[data-cad-resize]:is(:hover, :focus-visible, :active, [data-collapse-pending])::after {
+  background: var(--color-textColor);
+}
+
+[data-cad-resize]:is(:focus-visible, :active) {
+  --grip-weight: 3px;
+  outline: none;
+}
+
+[data-cad-resize][data-collapse-pending] {
+  --grip-length: 4rem;
+  --grip-weight: 4px;
 }
 
 /* Keep native range interaction. Separate the browser selectors because an

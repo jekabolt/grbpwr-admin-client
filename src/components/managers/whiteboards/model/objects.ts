@@ -219,6 +219,7 @@ export type BoardObject = Rect & {
   stroke?: string;
   strokeStyle?: 'Solid' | 'Dashed' | 'Dotted' | 'None';
   textColor?: string;
+  verticalAlignment?: 'top' | 'middle' | 'bottom';
   alignment?: 'left' | 'center' | 'right';
   marks?: import('./text').TextMark[];
   /** Text size in board units; FigJam's Small (16) when absent. */
@@ -436,6 +437,25 @@ export function withChildren(items: BoardObject[], roots: Set<string>) {
   return members;
 }
 
+// Delete, cut and paste-to-replace must agree on locked descendants.
+// Keep a locked branch intact and lift it out of any removed containers.
+export function removeSelection(items: BoardObject[], selected: Set<string>) {
+  const unlocked = items.filter((o) => !o.locked);
+  const gone = withChildren(
+    unlocked,
+    new Set(unlocked.filter((o) => selected.has(o.id)).map((o) => o.id)),
+  );
+  const parents = new Map(items.map((o) => [o.id, o.sectionId]));
+  const remaining = items
+    .filter((o) => !gone.has(o.id))
+    .map((o) => {
+      let owner = o.sectionId;
+      for (let i = 0; owner && gone.has(owner) && i < items.length; i++) owner = parents.get(owner);
+      return owner === o.sectionId ? o : { ...o, sectionId: owner };
+    });
+  return { gone, remaining };
+}
+
 /** FigJam's rule: an object belongs to a section when its centre is inside, however far it sticks out. */
 export function centredIn(s: Rect, o: Rect) {
   const [cx, cy] = [o.x + o.width / 2, o.y + o.height / 2];
@@ -444,15 +464,26 @@ export function centredIn(s: Rect, o: Rect) {
 
 /** Gives each changed object the smallest section around it; a section can sit in a larger one. */
 export function assignSections(items: BoardObject[], changed: Set<string>) {
+  const hidden = hiddenContents(items);
+  const byId = new Map(items.map((o) => [o.id, o]));
   const sections = items
-    .filter((o) => o.kind === 'section')
-    .sort((a, b) => a.width * a.height - b.width * b.height);
+    .filter((o) => o.kind === 'section' && !o.contentsHidden && !hidden.has(o.id))
+    .sort(
+      (a, b) =>
+        a.width * a.height - b.width * b.height ||
+        sectionDepth(items, b, byId) - sectionDepth(items, a, byId),
+    );
   return items.map((o) => {
-    if (!changed.has(o.id) || (o.sectionId && changed.has(o.sectionId))) return o;
+    if (!changed.has(o.id) || hidden.has(o.id) || (o.sectionId && changed.has(o.sectionId)))
+      return o;
     const area = o.width * o.height;
     const owner = sections.find(
       (s) =>
-        s.id !== o.id && centredIn(s, o) && (o.kind !== 'section' || s.width * s.height > area),
+        s.id !== o.id &&
+        centredIn(s, o) &&
+        (o.kind !== 'section' ||
+          s.width * s.height > area ||
+          (s.id === o.sectionId && s.width * s.height === area)),
     );
     return o.sectionId === owner?.id ? o : { ...o, sectionId: owner?.id };
   });
@@ -473,8 +504,11 @@ export function hiddenContents(items: BoardObject[]) {
 }
 
 /** How many sections an object sits in: an inner section is drawn over its outer one. */
-export function sectionDepth(items: BoardObject[], item: BoardObject) {
-  const byId = new Map(items.map((o) => [o.id, o]));
+export function sectionDepth(
+  items: BoardObject[],
+  item: BoardObject,
+  byId = new Map(items.map((o) => [o.id, o])),
+) {
   let depth = 0;
   for (let at = item.sectionId; at && depth < items.length; at = byId.get(at)?.sectionId) depth++;
   return depth;

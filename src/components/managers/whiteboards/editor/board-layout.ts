@@ -40,3 +40,12 @@ export function propertyPosition(
   // needs the lower edge free so that its caret can keep moving down.
   return { x, y: area.y - above <= below - last ? area.y : Math.max(area.y, last) };
 }
+
+// A 44px table grip sits 24px outside the grid. Leave room for it plus
+// a gap to the floating toolbar, including after a row or column is added.
+export const TABLE_CLEARANCE = 54;
+export function tableEditArea(size: Size, top: number, dock: number, bar: number): Rect {
+  const x = TABLE_CLEARANCE;
+  const y = top + bar + TABLE_CLEARANCE;
+  return { x, y, width: size.width - x - 12, height: size.height - y - dock - 8 };
+}

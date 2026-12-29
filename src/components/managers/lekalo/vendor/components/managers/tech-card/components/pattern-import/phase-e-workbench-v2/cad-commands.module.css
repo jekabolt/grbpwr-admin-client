@@ -1,0 +1,51 @@
+/* Compact only workbench commands. Drawing handles and form controls use
+   their own hit areas. Radix mounts dialogs and menus outside the editor. */
+@media (pointer: coarse) {
+  [data-lekalo-local-shirt],
+  [data-cad-dialog],
+  .fileMenu,
+  body:has([data-lekalo-local-shirt] [aria-expanded='true'], [data-cad-dialog])
+    :is([data-popover-scroll], [role='listbox']) {
+    --menu-row: calc(var(--spacing) * 8);
+
+    /* A checkbox has a full-row label. Do not stretch the square in a menu. */
+    & label > [role='checkbox'] {
+      min-height: 0;
+      min-width: 0;
+    }
+
+    &
+      :is(
+        :global(.ui-menu-row),
+        :global(.ui-hit),
+        summary,
+        [role='radio'],
+        [role='tab'],
+        [role='option']
+      ):not(
+        :where(
+            [role='checkbox'],
+            [role='switch'],
+            [role='combobox'],
+            :global(.cad-bottom-panel) input,
+            label,
+            :global(.touch-none),
+            :global(.seam-walk-tick),
+            [data-cad-resize],
+            [data-cad-zero-connect-canvas-v1] svg *
+          )
+      ) {
+      min-height: var(--menu-row);
+      min-width: var(--menu-row);
+    }
+  }
+
+  [data-lekalo-local-shirt] :global(.cad-bottom-panel) {
+    --panel-action: var(--menu-row);
+  }
+
+  /* Keep the tool glyph and its submenu arrow together. */
+  [data-lekalo-canvas-tools] :global(.ui-command-strip)[role='toolbar'] {
+    --menu-row: calc(var(--spacing) * 9);
+  }
+}

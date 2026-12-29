@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { emptyFormValues, Task, TaskFormValues } from 'components/managers/tasks/api/types';
+import { AvatarStack } from 'components/managers/tasks/components/avatar-stack';
 import { TaskCreateModal } from 'components/managers/tasks/components/task-create-modal';
 import {
   boardIdForLegacy,
@@ -50,7 +51,11 @@ function TaskTile({ task }: { task: Task }) {
       </Text>
 
       <div className='flex items-center justify-between gap-2 text-micro text-labelColor'>
-        <span className='truncate'>{t.assignee || 'unassigned'}</span>
+        {t.assignees.length ? (
+          <AvatarStack names={t.assignees} withTags />
+        ) : (
+          <span className='truncate'>unassigned</span>
+        )}
         {due.state !== 'none' && (
           <span
             className={cn(
@@ -167,27 +172,27 @@ export function TechCardTasksPanel({
           trigger.current.focus({ preventScroll: true });
         }}
         footer={
-          <Button asChild size='xs' variant='underline'>
-            <Link to={ROUTES.tasks}>open board</Link>
-          </Button>
+          <>
+            <Button asChild size='sm' variant='secondary' className='flex-1'>
+              <Link to={ROUTES.tasks}>open board</Link>
+            </Button>
+            {writable && (
+              <Button variant='main' size='sm' className='flex-1' onClick={() => setCreating(true)}>
+                + task
+              </Button>
+            )}
+          </>
         }
       >
         <div data-tech-card-panel='' className='flex min-w-0 flex-col gap-stack'>
-          <div className='flex flex-wrap items-center justify-between gap-2'>
-            <div className='flex min-w-0 flex-1 items-center gap-2'>
-              <div className='min-w-0 flex-1'>
-                <CardValue value={styleNumber || 'tech card'} label='style' />
-              </div>
-              {tasks.length > 0 && (
-                <Text variant='label' size='small'>
-                  {tasks.length}
-                </Text>
-              )}
+          <div className='flex min-w-0 items-center gap-2'>
+            <div className='min-w-0 flex-1'>
+              <CardValue value={styleNumber || 'tech card'} label='style' />
             </div>
-            {writable && (
-              <Button type='button' variant='secondary' size='sm' onClick={() => setCreating(true)}>
-                + task
-              </Button>
+            {tasks.length > 0 && (
+              <Text variant='label' size='small'>
+                {tasks.length}
+              </Text>
             )}
           </div>
 

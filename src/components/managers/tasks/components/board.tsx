@@ -202,7 +202,7 @@ export function Board({
   const activeTask = activeId != null ? tasks.find((t) => t.id === activeId) : undefined;
 
   useEffect(() => {
-    if (activeId == null) return undefined;
+    if (activeId == null || !pointer.current) return undefined;
     const track = (event: PointerEvent | TouchEvent) => {
       pointer.current = getEventCoordinates(event);
     };
@@ -218,7 +218,10 @@ export function Board({
   // it is pointed. The keyboard has no cursor: there the held card's own middle stands in.
   function followCursor(e: DragMoveEvent | DragOverEvent) {
     const status = e.over?.id as TaskStatus | undefined;
-    if (!status) return;
+    if (!status) {
+      setSlot(held?.home ?? null);
+      return;
+    }
     const box = e.active.rect.current.translated;
     const y = pointer.current?.y ?? (box ? box.top + box.height / 2 : null);
     if (y == null) return;
@@ -281,11 +284,16 @@ export function Board({
   };
 
   function handleDragEnd(e: DragEndEvent) {
+    if (!canWrite || !slot || e.over?.id !== slot.status) return handleDragCancel();
     setActiveId(null);
     startLanding();
     const activeIdNum = Number(e.active.id);
     const dragged = tasks.find((t) => t.id === activeIdNum);
-    if (!dragged || !slot) return;
+    if (!dragged) return;
+
+    // Hidden cards can occupy server positions between two visible neighbours.
+    // Releasing in the original gap must preserve the order of those hidden cards.
+    if (held?.home.status === slot.status && held.home.before === slot.before) return;
 
     // Read off the cards' own positions (see dropPosition): an index counted in the loaded column
     // dropped the card above every card a filter keeps out of it.
@@ -361,7 +369,7 @@ export function Board({
       {/* The phone status tabs scroll with the cards. */}
       <PhoneStatusStrip value={phoneStatus} counts={byStatus} onChange={setPhoneStatus} />
 
-      <BoardRow className='block gap-4 overflow-visible pb-4 sm:flex sm:overflow-x-auto'>
+      <BoardRow className='task-board block gap-4 overflow-visible pb-4 sm:flex sm:overflow-x-auto'>
         {STATUSES.map((status) => (
           <BoardColumn
             key={status}

@@ -1,7 +1,8 @@
+import { NotePhoneHeader } from './note-phone-header';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from 'lib/utility';
-import { Button, GenericPopover, Glyph, Input, Text } from 'ui';
+import { Button, GenericPopover, Glyph, Text } from 'ui';
 import { BlockSheet } from './block-sheet';
 import { MarkdownView } from './markdown-view';
 import { insertBlock, replaceBlock, splitBlocks } from './note-blocks';
@@ -156,7 +157,6 @@ export function NoteBlocksView({
   /** Последний открытый блок — чернильная полоса слева, чтобы видно было, где был. */
   const [selected, setSelected] = useState<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [renameDraft, setRenameDraft] = useState<string | null>(null);
 
   // Страница под слоем не прокручивается: жест по пустому месту слоя иначе уводил бы её.
   useEffect(() => {
@@ -218,128 +218,53 @@ export function NoteBlocksView({
     { label: 'wrap lines', on: wrapLines, run: () => onWrapLinesChange(!wrapLines) },
   ];
 
-  const commitRename = () => {
-    const next = renameDraft?.trim();
-    if (next && next !== name) onNameChange(next);
-    setRenameDraft(null);
-  };
-
   return (
     <>
       {createPortal(
         <div className='fixed inset-0 z-[var(--z-modal)] flex flex-col bg-pageBg text-textColor md:hidden'>
-          <div className='flex min-h-11 shrink-0 items-center gap-2 border-b border-borderColor bg-bgColor px-1.5'>
-            <Button size='sm' variant='underline' className='min-h-11 shrink-0' onClick={onLeave}>
-              done
-            </Button>
-            {renameDraft !== null ? (
-              // Rename как у названия задачи: тап по имени — правка на месте, ✓ × внутри поля
-              // (макет Eh8Yy9ePxWcWArHYu8UdvW, вариант 2).
-              <div className='flex min-w-0 flex-1 items-center gap-1 border border-textColor bg-bgColor pl-2'>
-                <Input
-                  name='noteRename'
-                  aria-label='note name'
-                  autoFocus
-                  value={renameDraft}
-                  autoComplete='off'
-                  autoCapitalize='off'
-                  autoCorrect='off'
-                  className='min-w-0 flex-1 border-0 bg-transparent px-0 font-bold'
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                    setRenameDraft(e.target.value)
-                  }
-                  onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      commitRename();
-                    }
-                    if (e.key === 'Escape') {
-                      e.preventDefault();
-                      setRenameDraft(null);
-                    }
-                  }}
-                />
-                {(
-                  [
-                    ['save name', 'check', commitRename, !renameDraft.trim()],
-                    ['cancel', 'close', () => setRenameDraft(null), false],
-                  ] as const
-                ).map(([label, glyph, onClick, off]) => (
-                  <Button
-                    key={glyph}
-                    type='button'
-                    variant='default'
-                    aria-label={label}
-                    disabled={off}
-                    onClick={onClick}
-                    className='flex min-h-11 w-9 shrink-0 items-center justify-center'
-                  >
-                    <Glyph name={glyph} />
-                  </Button>
-                ))}
-              </div>
-            ) : (
-              <div className='flex min-w-0 flex-1 items-center justify-center gap-1.5'>
-                <span
-                  role='img'
-                  aria-label={dirty ? 'not saved' : 'saved'}
-                  className={cn('size-1.5 shrink-0', dirty ? 'bg-error' : 'bg-success')}
-                />
-                <Button
-                  type='button'
-                  variant='default'
-                  aria-label='rename'
-                  onClick={() => setRenameDraft(name)}
-                  className='ui-menu-row min-w-0 truncate font-bold'
-                >
-                  {name || 'note'}
-                </Button>
-              </div>
-            )}
-            {dirty && (
-              <Button
-                size='sm'
-                variant='main'
-                className='min-h-11 shrink-0'
-                disabled={!canSave || saving}
-                onClick={onSave}
+          <NotePhoneHeader
+            name={name}
+            onNameChange={onNameChange}
+            saving={saving}
+            dirty={dirty}
+            canSave={canSave}
+            onSave={onSave}
+            onLeave={onLeave}
+            afterSave={
+              <GenericPopover
+                open={menuOpen}
+                onOpenChange={setMenuOpen}
+                noTail
+                className='w-48'
+                contentProps={{ align: 'end' }}
+                triggerProps={{
+                  'aria-label': 'note actions',
+                  className: 'ui-menu-row flex size-8 items-center justify-center',
+                }}
+                openElement={<Glyph name='more' width={16} height={16} />}
               >
-                {saving ? 'saving…' : 'save'}
-              </Button>
-            )}
-            <GenericPopover
-              open={menuOpen}
-              onOpenChange={setMenuOpen}
-              noTail
-              className='w-48'
-              contentProps={{ align: 'end' }}
-              triggerProps={{
-                'aria-label': 'note actions',
-                className: 'ui-menu-row flex size-8 items-center justify-center',
-              }}
-              openElement={<Glyph name='more' width={16} height={16} />}
-            >
-              <div role='menu' className='-mx-2 -my-1.5 flex flex-col divide-y divide-hairline'>
-                {menu.map((item) => (
-                  <Button
-                    key={item.label}
-                    size='sm'
-                    role={item.on === undefined ? 'menuitem' : 'menuitemcheckbox'}
-                    aria-checked={item.on}
-                    disabled={item.disabled}
-                    className='ui-menu-row flex min-h-11 w-full items-center justify-between text-left hover:bg-pageBg'
-                    onClick={() => {
-                      setMenuOpen(false);
-                      item.run();
-                    }}
-                  >
-                    <span>{item.label}</span>
-                    {item.on && <span aria-hidden>✓</span>}
-                  </Button>
-                ))}
-              </div>
-            </GenericPopover>
-          </div>
+                <div role='menu' className='-mx-2 -my-1.5 flex flex-col divide-y divide-hairline'>
+                  {menu.map((item) => (
+                    <Button
+                      key={item.label}
+                      size='sm'
+                      role={item.on === undefined ? 'menuitem' : 'menuitemcheckbox'}
+                      aria-checked={item.on}
+                      disabled={item.disabled}
+                      className='ui-menu-row flex min-h-11 w-full items-center justify-between text-left hover:bg-pageBg'
+                      onClick={() => {
+                        setMenuOpen(false);
+                        item.run();
+                      }}
+                    >
+                      <span>{item.label}</span>
+                      {item.on && <span aria-hidden>✓</span>}
+                    </Button>
+                  ))}
+                </div>
+              </GenericPopover>
+            }
+          />
 
           <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain'>
             <div className='flex flex-col gap-gutter pb-24'>
@@ -350,7 +275,11 @@ export function NoteBlocksView({
               )}
               {banners}
               {blocks.length > 0 && (
-                <div className='bg-bgColor py-1.5'>
+                <div
+                  data-note-document=''
+                  className='bg-bgColor py-1.5 [&[data-copying]>div]:select-text'
+                  onPointerDownCapture={(e) => e.currentTarget.removeAttribute('data-copying')}
+                >
                   {blocks.map((b, i) => (
                     <div
                       key={i}

@@ -32,9 +32,9 @@ export type FullnessResult = ReturnType<typeof openSlashes>;
 export type FullnessSpec = { kind: FullnessMode; style: Opening; cutWidthMm: number; count: number; pleatStyle: PleatStyle };
 
 const commands = [
-  ['spread', 'Slash & spread', 'S', 'Pick the point or edge that stays, then the one that opens. Choose Add another slash before the end point to continue.'],
-  ['gather', 'Gather', 'J', 'Double-click an edge or click the start and double-click the end of a section. Set the gather ratio.'],
-  ['pleat', 'Pleat', 'I', 'Double-click an edge or choose a section. Set the pleat count, depth and fold type.'],
+  ['spread', 'Spread', 'S', 'Pick the fixed side, then the opening side. Add extra slashes before the end point.'],
+  ['gather', 'Gather', 'J', 'Double-tap an edge or the end of a chosen span. Set the gather ratio.'],
+  ['pleat', 'Pleat', 'I', 'Choose a span or double-tap an edge. Set count, depth and fold.'],
 ] as const;
 const iconPaths = {
   spread: 'M2 11h18M6 7l-4 4 4 4m10-8 4 4-4 4',
@@ -64,7 +64,7 @@ export function FullnessMenu({ active, slashes, opening, shortcuts, onMode, onSl
   function option(kind: 'even' | 'draw' | Opening, title: string) {
     const active = kind === slashes || kind === opening;
     return <Button type='button' key={kind} aria-pressed={active} size='xs' variant={active ? 'main' : 'secondary'}
-      className='min-h-7 w-full normal-case! text-left!' onClick={() => kind === 'even' || kind === 'draw' ? onSlashes(kind) : onOpening(kind)}>
+      className='min-h-7 w-full text-left!' onClick={() => kind === 'even' || kind === 'draw' ? onSlashes(kind) : onOpening(kind)}>
       <span className='flex items-center gap-2'><FullnessIcon kind={kind} /><span className='grow'>{title}</span>
         {active && <CheckIcon width={14} height={14} aria-hidden />}</span>
     </Button>;
@@ -73,7 +73,7 @@ export function FullnessMenu({ active, slashes, opening, shortcuts, onMode, onSl
     {commands.map(([mode, label, key, text]) => <div key={mode}>
       <div className='flex items-center gap-1'>
         <Button type='button' size='xs' data-finish-tool-option='' aria-keyshortcuts={shortcuts ? key : undefined} aria-pressed={active === mode} variant={active === mode ? 'main' : 'secondary'}
-          className='min-h-8 flex-1 normal-case! text-left!' onClick={() => onMode(mode)}>
+          className='min-h-8 flex-1 text-left!' onClick={() => onMode(mode)}>
           <span className='flex items-center gap-2'><FullnessIcon kind={mode} />{label}</span>
         </Button>
         <ToolHelp label={label} shortcut={shortcuts ? key : undefined} expanded={help === mode} onToggle={() => setHelp(help === mode ? undefined : mode)} />
@@ -81,7 +81,7 @@ export function FullnessMenu({ active, slashes, opening, shortcuts, onMode, onSl
       {help === mode && <Text component='p' size='micro' className='px-1 pt-1'>{text}</Text>}
     </div>)}
     {onBackWidth && <Button type='button' size='xs' variant='secondary' data-finish-tool-option=''
-      className='min-h-8 w-full normal-case! text-left!' onClick={onBackWidth}>
+      className='min-h-8 w-full text-left!' onClick={onBackWidth}>
       <span className='flex items-center gap-2'><FullnessIcon kind='spread' />Local back width</span>
     </Button>}
     <div role='group' aria-label='Slash placement' className='space-y-1 border-t border-borderColor pt-2'>
@@ -247,7 +247,7 @@ export function useFullness(
       return true;
     }
     const hit = locate(event);
-    if (!hit) { setError('Click an edge of the pattern.'); return true; }
+    if (!hit) { setError('Pick a pattern edge.'); return true; }
     setNotice(undefined);
     setError('');
     if (mode === 'spread') {
@@ -268,7 +268,7 @@ export function useFullness(
       if (first.piece.pieceId !== hit.piece.pieceId) { setError('Pick a second edge on the same piece.'); return true; }
       const slash: Slash = [pointOnAddPointSpan(first), pointOnAddPointSpan(hit)];
       if (placement === 'draw' && (event.shiftKey || anotherSlash)) {
-        if (staged.length >= 15) { setError('Use up to 16 slashes. Click to finish the last one.'); return true; }
+        if (staged.length >= 15) { setError('Limit of 16 slashes. Finish the last one.'); return true; }
         setAnotherSlash(false);
         setStaged([...staged, slash]); setStagedPieceId(first.piece.pieceId); setFirst(undefined);
       } else {
@@ -472,7 +472,7 @@ export function useFullness(
           </Select>
         </label>
       </>}
-      {pickHold ? <span role='status'>Click the panel that stays in place.</span> : spec && <span role='status'>{mode === 'spread'
+      {pickHold ? <span role='status'>Pick the fixed panel.</span> : spec && <span role='status'>{mode === 'spread'
         ? `Fabric added ${fmt(area!)} cm²`
         : `${((measured! + spec.cutWidthMm * spec.count) / 10).toFixed(1)} cm open · ${(measured! / 10).toFixed(1)} cm ${mode === 'gather' ? 'gathered' : 'folded'}`}
       </span>}
@@ -480,14 +480,25 @@ export function useFullness(
       <Button type='button' size='xs' variant='underline' onClick={() => { const choosingSide = pickHold; if (escape() && !choosingSide) focusCanvas(); }}>Cancel</Button>
     </form> : mode === 'spread'
       ? <><span role='status'>{savedNotice ?? (first
-        ? (placement === 'even' ? 'Click the edge that opens.' : anotherSlash ? 'Pick the opening point, then start the next slash.' : 'Pick the opening point to finish.')
-        : (placement === 'even' ? 'Click the edge that stays.' : 'Pick the fixed point on a single-size piece before grading or editing the contour.'))}</span>
+        ? (placement === 'even' ? 'Pick the opening edge.' : anotherSlash ? 'Pick the opening point, then start the next slash.' : 'Pick the opening point to finish.')
+        : (placement === 'even' ? 'Pick the fixed edge.' : 'Pick a fixed point before grading or editing the outline.'))}</span>
         {first && placement === 'draw' && staged.length < 15 &&
           <Button type='button' size='xs' className='ml-2' variant={anotherSlash ? 'main' : 'secondary'}
             aria-pressed={anotherSlash} onClick={() => setAnotherSlash((prior) => !prior)}>Add another slash</Button>}</>
-      : first ? 'Start set. Click the end of the section, or double-click the start for the whole edge.'
-        : 'Double-click the whole edge, or click where the section starts.'}
+      : first ? 'Pick the end or use Whole edge.'
+        : 'Pick the start of the span.'}
     {(error || invalid) && <p role='alert'>{error || invalid}</p>}
+    {!selection && first && mode !== 'spread' && (
+      <Button type='button' size='xs' variant='secondary'
+        onClick={() => setSelection({ first, edge: section(cutHit(first)) })}>
+        Whole edge
+      </Button>
+    )}
+    {!selection && (first || staged.length > 0) && (
+      <Button type='button' size='xs' variant='secondary' onClick={back}>
+        {first ? 'Undo point' : 'Undo slash'}
+      </Button>
+    )}
   </div>;
   return { mode, last, opening, placement, begin, back, enter, escape, setPlacement: changePlacement, setOpening: (next: Opening) => { setError(''); setOpening(next); }, move, pick, finish, doubleClick, controls, overlay,
     edgeHint: hover, clearHover: () => setHover(undefined) };

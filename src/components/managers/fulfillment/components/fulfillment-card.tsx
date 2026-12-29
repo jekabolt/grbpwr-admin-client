@@ -50,8 +50,9 @@ export function FulfillmentCard({
               {overdue && <Pill tone='warn'>overdue</Pill>}
             </div>
             <Text size='micro' variant='label' component='span'>
-              placed {formatDateShort(card.placed) || <EmptyCell />}
-              {isToPack && age > 0 ? ` · ${age}d` : ''}
+              <span className='max-sm:sr-only'>placed </span>
+              {formatDateShort(card.placed) || <EmptyCell />}
+              {isToPack && age > 0 ? ` ·\u00a0${age}d` : ''}
             </Text>
           </div>
           <Text component='span' className='shrink-0 font-bold tabular-nums'>

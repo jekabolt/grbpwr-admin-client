@@ -172,3 +172,14 @@
     }
   }
 }
+
+/* A vector underlay scales with the artwork. Raster dilation on a large
+   sticker would rebuild a screen-sized filter for every pointer move. */
+.board-sticker-rim :is(path, rect, ellipse, circle, line, polygon, polyline, text) {
+  stroke: white;
+  stroke-width: 10px;
+
+  &[stroke]:not([stroke='none']) {
+    stroke-width: 15px;
+  }
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { worldToScreen } from '../model/camera';
-import { propertyPosition, revealInsertion } from './board-layout';
+import { propertyPosition, revealInsertion, TABLE_CLEARANCE, tableEditArea } from './board-layout';
 
 describe('whiteboard chrome', () => {
   it.each([320, 390, 820, 1280])(
@@ -52,6 +52,33 @@ describe('whiteboard chrome', () => {
       expect(camera.zoom).toBeCloseTo(Math.min(1, area.width / size.width));
     },
   );
+  it.each([
+    [320, 568, 66, 119],
+    [390, 844, 66, 119],
+    [820, 1180, 134, 96],
+    [1180, 820, 134, 96],
+    [844, 390, 66, 90],
+  ])('keeps touch grips and the last cell accessible at %i×%i', (width, height, top, dock) => {
+    const bar = { width: 168, height: 54 };
+    const area = tableEditArea({ width, height }, top, dock, bar.height);
+    const item = { x: 20, y: height - 165, width: 576, height: 192 };
+    const camera = revealInsertion({ x: 0, y: 0, zoom: 1 }, item, area);
+    const frame = {
+      ...worldToScreen(camera, item),
+      width: item.width * camera.zoom,
+      height: item.height * camera.zoom,
+    };
+    const controls = propertyPosition(
+      frame,
+      bar,
+      { x: 8, y: top, width: width - 16, height: height - top - dock },
+      TABLE_CLEARANCE,
+    );
+    expect(controls.y + bar.height).toBeLessThanOrEqual(frame.y - 46);
+    expect(frame.x - 46).toBeGreaterThanOrEqual(0);
+    expect(frame.x + frame.width).toBeLessThan(width);
+    expect(frame.y + frame.height).toBeLessThan(height - dock);
+  });
   it('leaves a visible insertion and zoom untouched', () => {
     const camera = { x: -100, y: -200, zoom: 0.75 };
     expect(

@@ -206,9 +206,11 @@ export function FileDropLayer() {
             {line}
           </Text>
         ))}
-        <Text size='micro' component='p' className='opacity-75'>
-          up to {formatBytes(MAX_UPLOAD_BYTES)} per file
-        </Text>
+        {(to.kind !== 'screen' || to.target.uploads !== false) && (
+          <Text size='micro' component='p' className='opacity-75'>
+            up to {formatBytes(MAX_UPLOAD_BYTES)} per file
+          </Text>
+        )}
       </div>
     </div>,
     document.body,

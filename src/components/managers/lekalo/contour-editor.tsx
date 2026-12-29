@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { ToolRail, CurveComb, useRail, type EditTool, type HandTool } from './contour-rail';
 import { guideAt, type Guide } from './hand-geometry';
 import { HandGuide } from './hand-guide';
@@ -6,6 +7,8 @@ import { ConstructionInk, Constraints } from './desk-constraints';
 import { assertRules } from './desk-rules';
 import { RulerContext, useDeskRuler } from './desk-ruler';
 import { HandEditor } from './hand-editor';
+import { FineMove } from './touch-actions';
+import { useCadKeyboardHints } from './use-cad-keyboard-hints';
 import {
   useContext,
   useEffect,
@@ -310,6 +313,7 @@ function ContourEditor({
   canDelete,
   previewDelete,
 }: EditingProps & { desk?: DeskBinding; openDesk?: (entry: Entry) => void }) {
+  const keyboardHints = useCadKeyboardHints();
   const touch = useMediaQuery('(any-pointer: coarse)');
   const [projected, setProjected] = useState<{
     cut: readonly Point[];
@@ -336,14 +340,14 @@ function ContourEditor({
     [stitch, cutImported],
   );
   function onInsert(i: number, ratio: number) {
-    const seed = crypto.randomUUID();
+    const seed = uuidv4();
     operate({ kind: 'split', start: vertices[i]!.vertexId, ratio, sewing: !!stitch, seed });
     return id + ':point:' + seed;
   }
   const onRound = (start: string) =>
-    operate({ kind: 'smooth', start, sewing: !!stitch, seed: crypto.randomUUID() });
+    operate({ kind: 'smooth', start, sewing: !!stitch, seed: uuidv4() });
   const onDelete = (key: string) => operate({ kind: 'delete', key });
-  const onNotch = (at: Point) => operate({ kind: 'notch', at, id: crypto.randomUUID() });
+  const onNotch = (at: Point) => operate({ kind: 'notch', at, id: uuidv4() });
   const vertices = displayed.contours[0].vertices;
   const count = vertices.length;
   const id = displayed.pieceId;
@@ -2420,6 +2424,12 @@ function ContourEditor({
                 </Command>
               ))}
             </div>
+            {!keyboardHints && !dirty && !!selection.ids.length && (
+              <FineMove
+                large={5}
+                move={(x, y) => guard(() => apply(deltaDraft(selection, { x, y })))}
+              />
+            )}
             <Command onClick={() => motion('move')}>Move</Command>
             {only && (
               <Command label='Absolute coordinates' onClick={() => motion('absolute')}>
@@ -2491,6 +2501,18 @@ function ContourEditor({
       case 'handle':
         return (
           <>
+            {!keyboardHints && !dirty && activeGrip && (
+              <FineMove
+                large={5}
+                move={(x, y) =>
+                  guard(() =>
+                    apply(
+                      curveDraft(activeGrip, plus(activeGrip.curve[activeGrip.handle], { x, y })),
+                    ),
+                  )
+                }
+              />
+            )}
             {grips.map((g, i) => (
               <Command
                 key={i}
@@ -2961,7 +2983,11 @@ function ContourEditor({
           const nav = event.target.getAttribute('data-contour-nav');
           if (nav && !nav.startsWith('grip:')) setRoving(nav);
         }}
-        aria-description='Page Up and Page Down navigate. Enter selects. Arrows move. Shift F10 opens actions.'
+        aria-description={
+          keyboardHints
+            ? 'Page Up and Page Down navigate. Enter selects. Arrows move. Shift F10 opens actions.'
+            : undefined
+        }
         className='touch-none select-none [-webkit-touch-callout:none]'
         onPointerDown={down}
         onPointerMove={move}
@@ -3954,14 +3980,14 @@ function ContourEditor({
                 )}
               </div>
             )}
-            <footer data-editing={edits ? '' : undefined}>
+            <footer data-editing={edits && panel !== 'pick' ? '' : undefined}>
               <div
                 className='flex min-w-0 flex-1 items-center gap-1 overflow-x-auto'
                 data-shirt-edge-length={tab === 'length' ? '' : undefined}
               >
                 {panel === 'pick' ? (
                   <span className='px-2 text-labelColor'>
-                    {touch ? 'Tap a row to select' : '↑ ↓  Preview · Enter to select'}
+                    {keyboardHints ? '↑ ↓  Preview · Enter to select' : 'Select a row'}
                   </span>
                 ) : !edits ? (
                   <>
@@ -3973,9 +3999,9 @@ function ContourEditor({
                         </span>
                       )}
                       <span className='hidden md:inline'>
-                        {touch
-                          ? '  ·  Hold for actions  ·  Pinch to zoom'
-                          : '  ·  Shift to add  ·  Right-click for actions  ·  PgUp / PgDn to browse'}
+                        {keyboardHints &&
+                          '  ·  Shift to add  ·  Right-click for actions  ·  PgUp / PgDn to browse'}
+                        {!keyboardHints && touch && '  ·  Hold for actions  ·  Pinch to zoom'}
                       </span>
                     </span>
                   </>
@@ -4152,6 +4178,7 @@ function ContourEditor({
                 </Command>
               )}
               <Command
+                label='Cancel'
                 disabled={!edits && !dirty && !warning && !panel}
                 onClick={() => {
                   if (dirty || gesture.current || error || tab === 'along') cancel();
@@ -4159,7 +4186,10 @@ function ContourEditor({
                   else choose(empty);
                 }}
               >
-                Cancel
+                <span aria-hidden='true' className='hidden max-[30rem]:inline'>
+                  ×
+                </span>
+                <span className='max-[30rem]:hidden'>Cancel</span>
               </Command>
               {tab === 'along' ? (
                 <>

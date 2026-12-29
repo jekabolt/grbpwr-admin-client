@@ -163,6 +163,7 @@ export function ShirtCatalogPicker({
         open={open}
         onOpenChange={setOpen}
         noTail
+        className='w-80 max-w-[calc(100vw-1rem)]'
         triggerProps={{
           disabled,
           'aria-label': 'Choose material',
@@ -170,11 +171,11 @@ export function ShirtCatalogPicker({
         }}
         openElement={
           <Text component='span' size='micro' className='truncate'>
-            {selected?.name ?? 'Choose warehouse fabric'}
+            {selected?.name ?? 'PICK FABRIC'}
           </Text>
         }
       >
-        <div className='w-80 max-w-[calc(100vw-2rem)] space-y-2' aria-label='Fabric library'>
+        <div className='min-w-0 space-y-2 [overflow-wrap:anywhere]' aria-label='Fabric library'>
           {needsSignIn ? (
             <WarehouseSignIn
               onSignedIn={() => {

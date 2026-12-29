@@ -533,8 +533,12 @@ export function RunPackDocument({
             <div className='text-right text-control leading-tight'>
               <div className='font-semibold uppercase'>{runStatusLabel(ins?.status)}</div>
               <div className='text-labelColor'>
-                planned {runDate(ins?.plannedStartAt) || '—'} → promised{' '}
-                {runDate(ins?.promisedAt) || '—'}
+                <span className='whitespace-nowrap'>
+                  planned {runDate(ins?.plannedStartAt) || '—'}
+                </span>{' '}
+                <span className='whitespace-nowrap'>
+                  → promised {runDate(ins?.promisedAt) || '—'}
+                </span>
               </div>
               <div>{factory ? `factory: ${factory}` : 'factory not assigned'}</div>
             </div>

@@ -1,11 +1,12 @@
+import { NotePhoneHeader } from './note-phone-header';
 import { renderFileTile } from './file-refs';
-import { useImperativeHandle, useRef, useState, type RefObject } from 'react';
+import { useImperativeHandle, useRef, type RefObject } from 'react';
 import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import {
   MarkdownEditor,
   type MarkdownEditorHandle,
 } from 'components/shared/markdown-editor/markdown-editor';
-import { Button, Glyph, Input, Pill, Text, Toolbar, ToolbarSpacer } from 'ui';
+import { Button, Input, Pill, Text, Toolbar, ToolbarSpacer } from 'ui';
 
 /** Каретка в документе редактора (позиции ProseMirror) и прокрутка страницы. */
 export interface NoteCaret {
@@ -81,8 +82,6 @@ export function NoteEditor({
 }) {
   const mdRef = useRef<MarkdownEditorHandle>(null);
   const phone = useMediaQuery(PHONE_QUERY);
-  /** Набираемое имя на месте названия (телефон); `null` — правки нет. */
-  const [renameDraft, setRenameDraft] = useState<string | null>(null);
 
   useImperativeHandle(
     handleRef,
@@ -135,106 +134,32 @@ export function NoteEditor({
     fresh && !dirty ? null : dirty ? (
       <Pill tone='attention'>not saved</Pill>
     ) : (
-      <Pill tone='ok'>{savedLabel ? `saved${phone ? '' : ' at'} ${savedLabel}` : 'saved'}</Pill>
+      <Pill tone='ok'>{savedLabel ? `saved at ${savedLabel}` : 'saved'}</Pill>
     );
-
-  const commitRename = () => {
-    const next = renameDraft?.trim();
-    if (next && next !== name) onNameChange(next);
-    setRenameDraft(null);
-  };
 
   return (
     <>
       {phone ? (
-        // ОДНА СТРОКА: выход слева, что правится и в каком оно состоянии — по центру, запись
-        // справа. Подсказок про ⌘ на телефоне нет: клавиш там нет.
-        <Toolbar className='ui-command-strip gap-1 px-1.5 py-1.5'>
-          <Button
-            size='sm'
-            variant='underline'
-            className='min-h-11 shrink-0'
-            onClick={onBack ?? onLeaveEdit}
-            aria-label={leaveLabel && !onBack ? 'close' : undefined}
-          >
-            {onBack ? 'back' : leaveLabel ?? 'done'}
-          </Button>
-          {renameDraft !== null ? (
-            // Rename как у названия задачи: правка на месте, ✓ × внутри поля (макет
-            // Eh8Yy9ePxWcWArHYu8UdvW, вариант 2; владелец 18.12 — «⋯» в поле больше нет).
-            <div className='flex min-w-0 flex-1 items-center gap-1 border border-textColor bg-bgColor pl-2'>
-              <Input
-                name='noteRename'
-                aria-label='note name'
-                autoFocus
-                value={renameDraft}
-                autoComplete='off'
-                autoCapitalize='off'
-                autoCorrect='off'
-                className='min-w-0 flex-1 border-0 bg-transparent px-0 font-bold'
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                  setRenameDraft(e.target.value)
-                }
-                onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    commitRename();
-                  }
-                  if (e.key === 'Escape') {
-                    e.preventDefault();
-                    setRenameDraft(null);
-                  }
-                }}
-              />
-              {(
-                [
-                  ['save name', 'check', commitRename, !renameDraft.trim()],
-                  ['cancel', 'close', () => setRenameDraft(null), false],
-                ] as const
-              ).map(([label, glyph, onClick, off]) => (
-                <Button
-                  key={glyph}
-                  type='button'
-                  variant='default'
-                  aria-label={label}
-                  disabled={off}
-                  onClick={onClick}
-                  className='flex min-h-11 w-9 shrink-0 items-center justify-center'
-                >
-                  <Glyph name={glyph} />
-                </Button>
-              ))}
-            </div>
-          ) : (
-            <div className='flex min-w-0 flex-1 flex-col items-center gap-0.5'>
-              <Button
-                type='button'
-                variant='default'
-                aria-label='rename'
-                onClick={() => setRenameDraft(name)}
-                className='ui-menu-row max-w-full truncate font-bold'
-              >
-                {name || namePlaceholder || 'note'}
-              </Button>
-              {savePill}
-            </div>
-          )}
-          {extra}
-          <Button
-            size='sm'
-            variant='main'
-            className='min-h-11 shrink-0'
-            onClick={onSave}
-            disabled={!canSave || saving}
-          >
-            {saving ? 'saving…' : 'save'}
-          </Button>
+        <>
+          <NotePhoneHeader
+            name={name}
+            onNameChange={onNameChange}
+            saving={saving}
+            dirty={dirty}
+            canSave={canSave}
+            onSave={onSave}
+            onLeave={onBack ?? onLeaveEdit}
+            leaveLabel={onBack ? 'back' : leaveLabel}
+            placeholder={namePlaceholder}
+            beforeSave={extra}
+            fresh={fresh}
+          />
           {sizeHint && (
-            <Text size='micro' variant='label' className='w-full'>
+            <Text size='micro' variant='label'>
               {sizeHint}
             </Text>
           )}
-        </Toolbar>
+        </>
       ) : (
         <Toolbar className='[@media(pointer:coarse)]:[&>button]:min-h-11'>
           <label className='flex items-center gap-2'>

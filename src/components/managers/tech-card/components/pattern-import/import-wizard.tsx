@@ -9,15 +9,17 @@
 import { describeSavedJoinFile } from './phase-e-workbench-v2/draft-cad-saved-join-file';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import type { ImportSession, SeedId, WizardStep } from 'lib/pattern-import/types';
 import { reportImportRefusal } from 'lib/observability';
-import { gradeRefusalDetail } from 'lib/pattern-import/adapters/sniff/errors';
+import { gradeRefusalDetail, refusalMessage } from 'lib/pattern-import/adapters/sniff/errors';
 import { cn } from 'lib/utility';
 import {
   BackLink,
   Button,
   CalloutBox,
   Chip,
+  Close,
   ConfirmationModal,
   Progress,
   HeaderWarnings,
@@ -552,6 +554,7 @@ function WizardBody({
     setPieceTarget(f);
     void api.dispatch({ type: 'back', to: 'pieces' });
   };
+  const phone = useMediaQuery(PHONE_QUERY);
   const at = stepIndex(session.step);
   const nextStep = STEPS[at + 1];
   const applied = api.apply.phase === 'done' && api.apply.result.ok;
@@ -574,8 +577,12 @@ function WizardBody({
   const offWizard = (t: string) => /on the card first|on the BOM tab/.test(t);
   // STOPFIX: a failed re-write after a storage change is said once, by the toggle on the check
   // step (with its retry) — the footer keeps the step's own question, not a red block
+  // A refusal (and its base-only action) belongs to the last submitted file list.
+  const [filesDirty, setFilesDirty] = useState(false);
   const footerError =
-    session.error && !(session.step === 'check' && api.writeStorage.rewriteError)
+    session.error &&
+    !(session.step === 'files' && filesDirty) &&
+    !(session.step === 'check' && api.writeStorage.rewriteError)
       ? session.error
       : null;
   // a pair that cannot be graded still holds a readable DXF: its base size can go on alone
@@ -714,9 +721,7 @@ function WizardBody({
       return {
         label:
           applyRunningLabel(api.apply) ??
-          (reviewsFixedEnd
-            ? 'Save new DXF revision'
-            : `apply ${plural(created, 'piece')} to the card`),
+          (reviewsFixedEnd ? 'save DXF revision' : `apply ${plural(created, 'piece')}`),
         onClick: blocked ? onAsk : () => void api.dispatch({ type: 'apply' }),
         disabled: !draft || applyRunning,
         loading: applyRunning,
@@ -736,7 +741,7 @@ function WizardBody({
       canDownloadUnresolvedDraft(session)
     ) {
       return {
-        label: `Download draft DXF (${draft.scopes.length})`,
+        label: `download draft DXF (${draft.scopes.length})`,
         title: 'Unresolved checks. Download for review only. Applying to the card is blocked.',
         onClick: () => void api.dispatch({ type: 'download' }),
       };
@@ -748,10 +753,10 @@ function WizardBody({
         // b9, 7 Dec (A6): a download-only card had «download .dxf (1)» twice here (the quiet one
         // downloads, this one opens the download screen) — one button, saying where it goes
         label: card.downloadOnly
-          ? `review, then download .dxf (${draft?.downloads.length ?? 0})…`
+          ? `review download (${draft?.downloads.length ?? 0})…`
           : reviewsFixedEnd
-            ? 'Review the DXF revision'
-            : `apply ${plural(created, 'piece')} to the card…`,
+            ? 'review DXF revision'
+            : `review ${plural(created, 'piece')}`,
         onClick: () => void api.next(),
         disabled: blocked || !nextStep,
         title: blocked ? blocker ?? undefined : 'review what goes to the card, then apply',
@@ -760,7 +765,7 @@ function WizardBody({
     const leftN = session.step === 'pieces' ? piecesLeft(session).length : 0;
     if (blocked)
       return {
-        label: leftN ? `${leftN} left — show the next` : 'next',
+        label: leftN ? `${leftN} left · next` : 'next',
         onClick: onAsk,
         disabled: !nextStep,
         title: `${blocker} — click to see where and how`,
@@ -846,8 +851,8 @@ function WizardBody({
     });
   if (card.downloadOnly)
     warnings.push({
-      text: 'download only: the BOM has no fabric line, so the run ends in a DXF download — add a fabric line on the BOM tab to apply an import',
-      action: { label: 'close the import and add it on the BOM tab', onClick: requestClose },
+      text: 'Download only. Add fabric in BOM to apply.',
+      action: { label: 'close and add fabric', onClick: requestClose },
     });
   if (replayOn)
     for (const m of misses) warnings.push({ text: `not replayed · ${m.why}`, action: coachOnly });
@@ -855,7 +860,14 @@ function WizardBody({
   const body = (() => {
     switch (session.step) {
       case 'files':
-        return <FilesStep api={api} stub={client.kind === 'stub'} onToggleStub={onToggleStub} />;
+        return (
+          <FilesStep
+            onDirtyChange={setFilesDirty}
+            api={api}
+            stub={client.kind === 'stub'}
+            onToggleStub={onToggleStub}
+          />
+        );
       case 'scale':
         return <ScaleStep api={api} />;
       case 'sheet':
@@ -913,7 +925,8 @@ function WizardBody({
       <Dialog.Portal>
         <Dialog.Overlay className='fixed inset-0 z-[var(--z-modal)] bg-overlay' />
         <Dialog.Content
-          className='fixed inset-0 z-[var(--z-modal)] bg-pageBg p-4 focus:outline-none'
+          className='fixed inset-0 z-[var(--z-modal)] bg-pageBg p-2 focus:outline-none md:p-4'
+          data-tech-card-dialog=''
           data-testid='pattern-import-wizard'
           data-step={session.step}
           data-initial-scope-key={initialScopeKey || undefined}
@@ -938,8 +951,8 @@ function WizardBody({
           </Dialog.Description>
           <div className='grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] gap-2 [&>*]:min-h-0 [&>*]:min-w-0'>
             {/* ── chrome: what, where in five words, the quiet switches ─────────────────── */}
-            <header className='flex flex-wrap items-center gap-x-4 gap-y-1 border border-borderColor bg-bgColor px-2 py-1.5'>
-              <span className='flex min-w-0 items-baseline gap-2'>
+            <header className='flex flex-wrap items-center gap-x-2 gap-y-1 border border-borderColor bg-bgColor px-2 py-1.5'>
+              <span className='flex min-w-0 items-baseline gap-2 max-sm:shrink-0'>
                 <Text
                   size='micro'
                   variant='uppercase'
@@ -947,14 +960,14 @@ function WizardBody({
                   component='span'
                   className='whitespace-nowrap font-bold'
                 >
-                  import pattern
+                  {phone ? 'import' : 'import pattern'}
                 </Text>
                 {(session.files.length > 0 || card.styleLabel) && (
                   <Text
                     size='micro'
                     variant='label'
                     component='span'
-                    className='min-w-0 max-w-[28ch] truncate'
+                    className='min-w-0 max-w-[28ch] truncate max-sm:hidden'
                     title={[card.styleLabel, ...session.files.map((f) => f.name)]
                       .filter(Boolean)
                       .join(' · ')}
@@ -966,12 +979,13 @@ function WizardBody({
                 )}
               </span>
               <Stepper
+                className='max-sm:order-last max-sm:w-full max-sm:justify-between max-sm:gap-0 max-sm:[&>span]:gap-1'
                 steps={STAGES.map((st, i) => {
                   const state = stageState(i);
                   const glyph = STAGE_GLYPH[state];
                   const word = (
                     <>
-                      {stageLabel(st)}
+                      {phone && st.key === 'scale' ? 'scale' : stageLabel(st)}
                       {glyph && (
                         <span
                           aria-hidden
@@ -1031,7 +1045,7 @@ function WizardBody({
                   {STEPS[at].label}
                 </HeaderNote>
               )}
-              <span className='ml-auto flex items-center gap-3'>
+              <span className='ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1'>
                 {client.kind === 'stub' && (
                   <HeaderNote
                     tone='attention'
@@ -1062,7 +1076,7 @@ function WizardBody({
                     </Chip>
                   </span>
                 )}
-                <HeaderWarnings items={warnings} />
+                <HeaderWarnings items={warnings} countOnly={phone} />
                 {guesses.length > 0 && <GuessesPill guesses={guesses} onDoor={guessDoor} />}
                 <Chip
                   quiet
@@ -1087,15 +1101,13 @@ function WizardBody({
                     setAutopilot(on);
                   }}
                 >
-                  autopilot {autopilot ? 'on' : 'off'}
+                  {phone ? 'auto' : 'autopilot'} {autopilot ? 'on' : 'off'}
                 </Chip>
-                <Chip
-                  nonForm
-                  onClick={requestClose}
+                <Close
+                  aria-label='close import'
                   title='close the import (the card is not changed)'
-                >
-                  close
-                </Chip>
+                  onClick={requestClose}
+                />
               </span>
             </header>
 
@@ -1134,7 +1146,7 @@ function WizardBody({
             </main>
 
             {/* ── actions: back · the one question · the one button ────────────────────── */}
-            <footer className='flex items-center gap-3 border border-borderColor bg-bgColor px-2 py-1.5'>
+            <footer className='flex max-h-[45dvh] flex-wrap items-center gap-x-2 gap-y-1 overflow-y-auto border border-borderColor bg-bgColor px-2 py-1.5'>
               {at > 0 && !applied ? (
                 <BackLink
                   className='shrink-0'
@@ -1142,7 +1154,7 @@ function WizardBody({
                   onClick={() => void api.dispatch({ type: 'back', to: STEPS[at - 1].id })}
                 />
               ) : null}
-              <div className='min-w-0 flex-1'>
+              <div className='min-w-0 flex-1 [overflow-wrap:anywhere] max-md:order-first max-md:max-h-[30dvh] max-md:basis-full max-md:overflow-y-auto max-md:empty:hidden'>
                 {stoppedLine ? (
                   // STOPFIX: a stop is the operator's own — one quiet line, the run is kept
                   <Text
@@ -1212,9 +1224,10 @@ function WizardBody({
                     size='sm'
                     className='shrink-0'
                     disabled={applyRunning || !!session.busy}
+                    aria-label={`download DXF (${draft.downloads.length})`}
                     onClick={() => void api.dispatch({ type: 'download' })}
                   >
-                    download .dxf ({draft.downloads.length})
+                    {phone ? 'DXF ↓' : `download DXF (${draft.downloads.length})`}
                   </Button>
                 )}
               {notGraded != null && !session.busy && (
@@ -1245,7 +1258,7 @@ function WizardBody({
                   disabled={applyRunning || Boolean(session.busy) || Boolean(blocker)}
                   onClick={() => void api.dispatch({ type: 'apply', replaceMatchingFile: true })}
                 >
-                  Save new DXF revision
+                  save DXF revision
                 </Button>
               ) : null}
               {!session.reviewingOutlines && (nextStep || session.step === 'apply') && (
@@ -1253,7 +1266,7 @@ function WizardBody({
                   ref={primaryRef}
                   variant='main'
                   size='sm'
-                  className='shrink-0'
+                  className='ml-auto max-w-full'
                   data-testid='pattern-import-primary'
                   data-coach={blocker && !footerError && !session.busy ? '' : undefined}
                   disabled={!!primary.disabled}
@@ -1273,6 +1286,7 @@ function WizardBody({
           )}
 
           <ConfirmationModal
+            contentData={{ 'data-tech-card-dialog': '' }}
             open={askClose}
             onOpenChange={setAskClose}
             onConfirm={() => {
@@ -1280,13 +1294,12 @@ function WizardBody({
               onClose();
             }}
             title='discard this import?'
-            confirmLabel='discard and close'
-            cancelLabel='keep working'
+            confirmLabel={phone ? 'discard' : 'discard and close'}
+            cancelLabel='continue'
             width='sm'
           >
             <Text size='micro' component='p'>
-              the run is not kept: the next import starts from the files again. the card is not
-              changed — nothing was applied.
+              Import progress will be lost. The card stays unchanged.
             </Text>
           </ConfirmationModal>
         </Dialog.Content>
@@ -1387,6 +1400,10 @@ function StageMessage({
         {message}
       </Text>
     );
+  const multipleSizes =
+    code === 'unsupported-format' && message.includes(refusalMessage('graded-dxf'));
+  const unknownFormat =
+    code === 'unsupported-format' && message.includes(refusalMessage('unknown-format'));
   const head =
     code === 'unsupported-format'
       ? 'cannot read the files'
@@ -1401,10 +1418,34 @@ function StageMessage({
               : 'stage failed';
   return (
     <CalloutBox tone='error' className='py-1'>
-      <div className='flex items-start justify-between gap-3'>
-        <Text size='micro' component='p' title={notGraded != null ? message : undefined}>
-          <b>! {notGraded != null ? 'not graded' : head}:</b> {notGraded ?? message}
+      <div className='flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1'>
+        <Text
+          size='micro'
+          component='p'
+          className='min-w-0 flex-1 basis-52 [overflow-wrap:anywhere] max-sm:basis-full'
+        >
+          {multipleSizes ? (
+            <>
+              <b>Multiple sizes.</b> Upload the base-size DXF + RUL or a ZIP with both.
+            </>
+          ) : unknownFormat ? (
+            <>
+              <b>Unknown format.</b> Use DXF, PDF, PLT, SVG, AI or a scan.
+            </>
+          ) : (
+            <>
+              <b>{notGraded != null ? 'Not graded' : head}.</b> {notGraded ?? message}
+            </>
+          )}
         </Text>
+        {(multipleSizes || unknownFormat || notGraded != null) && (
+          <details className='text-micro open:basis-full'>
+            <summary className='flex cursor-pointer items-center uppercase underline'>
+              details
+            </summary>
+            <p className='max-h-[12dvh] overflow-y-auto [overflow-wrap:anywhere]'>{message}</p>
+          </details>
+        )}
         {/* a refusal of the file's size is not a defect: nothing to report */}
         {code !== 'too-large' && (
           <Button

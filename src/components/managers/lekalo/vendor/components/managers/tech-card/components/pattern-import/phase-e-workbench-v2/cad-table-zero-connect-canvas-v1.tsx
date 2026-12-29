@@ -132,6 +132,7 @@ export type PatternImportDxfPhaseECadTableZeroConnectCanvasPropsV1 = Readonly<{
     pieceLabel?: (pieceId: string) => string | undefined;
   };
   directPan?: boolean;
+  additiveSelection?: boolean;
   keyboardView?: SheetKeyboardView;
   backdrop?: ReactNode;
   foreground?: ReactNode;
@@ -483,6 +484,7 @@ function CadTableZeroCanvas({
   onTablePick,
   notchDisplay,
   directPan,
+  additiveSelection,
   keyboardView,
   backdrop,
   foreground,
@@ -859,7 +861,7 @@ function CadTableZeroCanvas({
                 activatePatternImportDxfPhaseECadTableZeroCanvasPieceV1(
                   current,
                   viewKey,
-                  modifiers.toggle || modifiers.shiftKey,
+                  additiveSelection || modifiers.toggle || modifiers.shiftKey,
                   selectsPieces ? modifiers.pointMm : undefined,
                 ),
               );
@@ -877,7 +879,7 @@ function CadTableZeroCanvas({
               layout: selectPatternImportDxfPhaseECadTablePiecesInLassoV1(
                 current.layout,
                 points,
-                modifiers.toggle ? 'add' : modifiers.shiftKey ? 'toggle' : 'replace',
+                additiveSelection || modifiers.toggle ? 'add' : modifiers.shiftKey ? 'toggle' : 'replace',
               ),
             }))
           }

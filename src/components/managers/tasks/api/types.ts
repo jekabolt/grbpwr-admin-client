@@ -85,23 +85,9 @@ export interface TaskChecklistItem {
 export interface TaskInsert {
   title: string;
   description: string;
-  /**
-   * ИСПОЛНИТЕЛИ — СПИСОК, И ОН ИСТОЧНИК ИСТИНЫ. Порядок = порядок отображения (первый лишь
-   * витринный, «главного» исполнителя нет). Пустой список = никто не взял.
-   *
-   * Пока на проводе одиночное поле, список читается из него (`mapInsert`) и в него же СВОДИТСЯ
-   * на записи (`taskInsertToWire`). Форма поэтому физически не даёт выбрать двоих — терять
-   * второго молча нечем.
-   */
+  /** All assignees in display order. The API adapter also accepts older single-assignee records. */
   assignees: string[];
-  /**
-   * @deprecated — ВЫВОДИТСЯ из `assignees[0]`, удалить после волны.
-   *
-   * Живёт только ради `tech-card/tech-card-tasks-panel.tsx` вне домена задач: он печатает одно
-   * имя и переживает переход на список без правки. На ПУТИ ЗАПИСИ поле игнорируется — адаптер выводит его заново,
-   * поэтому рассинхрон двух полей невыразим (урок «ложное расщепление словарей»: два члена =
-   * один смысл, и второй обязан быть выводимым).
-   */
+  /** @deprecated Derived for compatibility. Use assignees for display and editing. */
   assignee: string; // AdminAccount.username; '' = unassigned
   priority: TaskPriority;
   dueDate: string | undefined; // RFC3339; undefined = no deadline (key always present, mirrors common_TaskInsert)

@@ -100,7 +100,9 @@ export async function checkWhiteboardInk(page, snapshot = async () => {}) {
         .locator('[aria-label="Main menu"] svg path')
         .evaluate((node) => node.getBoundingClientRect().x);
       const title = await header.locator('input[name="whiteboard-title"]').boundingBox();
-      const last = mobile ? await header.getByRole('button', { name: /^fit$/i }).boundingBox() : title;
+      const last = mobile
+        ? await header.getByRole('button', { name: /^fit$/i }).boundingBox()
+        : title;
       const left = icon - bounds.x;
       const right = bounds.x + bounds.width - last.x - last.width;
       expect(Math.abs(left - right)).toBeLessThan(1);
@@ -131,9 +133,11 @@ export async function checkWhiteboardInk(page, snapshot = async () => {}) {
     await tap('Marker');
     await paint(page.getByRole('toolbar', { name: 'Drawing tools' }), 'Black');
     await path(pts);
+    await expect(page.getByRole('toolbar', { name: 'Drawing tools' })).toBeHidden();
     await expect(art).toHaveAttribute('stroke-width', '4');
     await pick(...pts[11]);
     await check('tap ink in marker mode');
+    await expect(trash).toBeVisible();
     await snapshot('SELECTED');
     const before = await bounds();
     await act(props.getByRole('button', { name: 'Stroke width' }));
@@ -183,8 +187,9 @@ export async function checkWhiteboardInk(page, snapshot = async () => {}) {
     await expect.poll(async () => (await bounds()).x).toBeGreaterThan(before.x + 16);
     await undo();
     await expect.poll(async () => (await bounds()).x).toBeCloseTo(before.x, 0);
-    await pick(60, 186);
     await tap('Marker');
+    await expect(props).toHaveCount(0);
+    await expect(handles).toHaveCount(0);
     await path([pts[11], coords(0, 123)]);
     await expect(stroke).toHaveCount(2);
     await undo();
@@ -276,7 +281,8 @@ export async function checkWhiteboardInk(page, snapshot = async () => {}) {
     await box(356);
     await expect.poll(cornerY).toBeCloseTo(428, 0);
     await snapshot('THIN');
-    await page.keyboard.press('Delete');
+    await expect(trash).toBeVisible();
+    await act(trash);
     console.log('thin', engine, touch, 'remaining', await stroke.count());
     await expect(stroke).toHaveCount(1);
     await expect.poll(async () => (await geometry(0)).y).toBeCloseTo(540, 0);
@@ -371,15 +377,21 @@ export async function checkWhiteboardInk(page, snapshot = async () => {}) {
     await pick(w / 2, 290);
     const stamp = page.locator('[data-object][aria-label=stamp]');
     await expect(stamp).toHaveCount(1);
-    await expect(props).toHaveCount(0);
+    await expect(props).toHaveCount(1);
     await page.keyboard.press('Escape');
     await act(stamp);
     await expect(page.locator('g[data-resize]')).toHaveCount(4);
-    await expect(props).toHaveCount(0);
+    await expect(props).toHaveCount(1);
     const rotate = page.getByRole('button', { name: 'Rotate selection' });
     await expect(rotate).toHaveCount(0);
     await snapshot('STAMP');
-    await expect(trash).toHaveCount(0);
+    await expect(trash).toBeVisible();
+    if (!touch) {
+      await act(trash);
+      await expect(stamp).toHaveCount(0);
+      await undo();
+      await expect(stamp).toHaveCount(1);
+    }
     if (cd) {
       const center = async () => {
         // Measure the stationary frame, not the mascot bouncing after a tap.
@@ -390,7 +402,7 @@ export async function checkWhiteboardInk(page, snapshot = async () => {}) {
       await send('touchStart', x, y);
       await send('touchMove', x + 25, y + 10);
       await page.waitForTimeout(600);
-      await expect(trash).toHaveCount(0);
+      await expect(rotate).toHaveCount(0);
       await send('touchEnd');
       await expect.poll(async () => (await center())[0]).toBeCloseTo(x + 25, 0);
       await act(back);
@@ -413,10 +425,10 @@ export async function checkWhiteboardInk(page, snapshot = async () => {}) {
       });
       await page.waitForTimeout(600);
       await send('touchEnd');
-      await expect(trash).toHaveCount(0);
+      await expect(rotate).toHaveCount(0);
       await send('touchStart', x, y);
       await send('touchMove', x + 2, y + 2);
-      await expect(trash).toBeVisible({ timeout: 2000 });
+      await expect(rotate).toBeVisible({ timeout: 2000 });
       await send('touchEnd');
       await expect(stamp).toHaveCount(1);
       await expect(trash).toBeVisible();
@@ -451,13 +463,13 @@ export async function checkWhiteboardInk(page, snapshot = async () => {}) {
       console.log('ink', engine, touch, 'hold, drag, lock, pinch cancellation, explicit delete OK');
     }
     if (touch) {
-      if (!cd) await act(back);
+      if (!cd) await act(trash);
       await expect(stamp).toHaveCount(0);
-      await act(cd ? back : forward);
+      await act(back);
       await expect(stamp).toHaveCount(1);
-      await act(cd ? forward : back);
+      await act(forward);
       await expect(stamp).toHaveCount(0);
-      await act(cd ? back : forward);
+      await act(back);
       await expect(stamp).toHaveCount(1);
       await snapshot('HISTORY');
       console.log('ink', engine, touch, 'history buttons undo redo undo OK');
@@ -539,7 +551,7 @@ export async function checkWhiteboardInk(page, snapshot = async () => {}) {
     await field.press('Escape');
     await dimensions(270, 180);
     await snapshot('SHORTNOTE');
-    await page.keyboard.press('Delete');
+    await act(trash);
     await expect(note).toHaveCount(0);
     // On the fresh QA board, two notes 30 units apart must keep a gap even
     // when the lower-right corner is pulled almost to the opposite corner.
@@ -591,6 +603,31 @@ export async function checkWhiteboardInk(page, snapshot = async () => {}) {
       touch,
       'shrink, four corners, interior move, stamp without empty bar OK',
     );
+    if (touch) {
+      await page.keyboard.press('r');
+      await pick(100, 300);
+      await field.press('Escape');
+      const buttons = props.getByRole('button');
+      await expect(buttons).toHaveCount(5);
+      await expect(trash).toBeVisible();
+      const boxes = await buttons.evaluateAll((items) =>
+        items.map((button) => {
+          const { x, y, width, height } = button.getBoundingClientRect();
+          return [x, y, width, height];
+        }),
+      );
+      boxes.forEach((rect, i) => expect(rect).toEqual([boxes[0][0] + i * 48, boxes[0][1], 44, 44]));
+      await act(props.getByRole('button', { name: 'Edit text' }));
+      await field.fill('Label');
+      await act(props.getByRole('button', { name: /^Bold/ }));
+      await expect(props.getByRole('button', { name: /^Bold/ })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      await act(props.getByRole('button', { name: 'Shape properties' }));
+      await act(trash);
+      await expect(props).toHaveCount(0);
+    }
     console.log('pass', engine, 'select style undo drag resize marquee draw-through zoom');
   } finally {
     await cd?.detach();

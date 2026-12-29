@@ -1,3 +1,5 @@
+import { pinDraft } from '../api/media-cleanup';
+import { applyChanges, changes, type Changes } from '../model/changes';
 import { fitText, isTextCard } from './text-fit';
 import { useRef, useState, useEffect, useCallback, useLayoutEffect } from 'react';
 import { wsSession } from 'lib/workspace/storage';
@@ -10,34 +12,77 @@ import { resolveConnections, type BoardObject } from '../model/objects';
 
 // A failed local write may still fit in this tab's separate session store. Never
 // promote the draft to the latest shared revision just because the page reloaded.
-function readDraft(key: string): WhiteboardDocument | null {
+type Draft = WhiteboardDocument & { copyTitle?: string; closing?: boolean };
+// Internal navigation unmounts the editor without beforeunload. When both
+// stores reject a write, retain the newest snapshot for this tab's lifetime.
+const volatileDrafts = new Map<string, Draft>();
+function warnOnUnload(event: BeforeUnloadEvent) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+function readDraft(key: string, board: WhiteboardDocument): Draft | null {
+  const latest = volatileDrafts.get(key);
+  if (latest) return latest;
   try {
     const draft = JSON.parse(wsSession.getItem(key) ?? 'null');
-    return Array.isArray(draft?.objects) && Number.isInteger(draft.revision) ? draft : null;
+    if (!Array.isArray(draft?.objects) || !Number.isInteger(draft.revision)) return null;
+    // The transaction may have committed between pagehide and actual unload.
+    if (
+      draft.closing &&
+      board.revision >= draft.revision &&
+      JSON.stringify(board.objects) === JSON.stringify(draft.objects)
+    ) {
+      wsSession.removeItem(key);
+      pinDraft(key);
+      return null;
+    }
+    return draft;
   } catch {
     return null;
   }
 }
-function storeDraft(key: string, draft: WhiteboardDocument | null) {
+function storeDraft(key: string, draft: Draft | null) {
   try {
     if (draft) wsSession.setItem(key, JSON.stringify(draft));
     else wsSession.removeItem(key);
-    return true;
+    pinDraft(key, draft?.objects);
   } catch {
-    return false;
+    if (draft) {
+      volatileDrafts.set(key, draft);
+      window.addEventListener('beforeunload', warnOnUnload);
+      return false;
+    }
   }
+  volatileDrafts.delete(key);
+  if (!volatileDrafts.size) window.removeEventListener('beforeunload', warnOnUnload);
+  return true;
 }
 
 export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, writable: boolean) {
   const qc = useQueryClient();
   const draftKey = 'whiteboard-draft:' + board.uuid;
-  const [restored] = useState(() => (writable ? readDraft(draftKey) : null));
+  const [restored] = useState(() => (writable ? readDraft(draftKey, board) : null));
   const current = useRef(restored?.objects ?? board.objects);
   const revision = useRef(restored?.revision ?? board.revision);
   const [unsaved, setUnsaved] = useState(!!restored);
   const failed = useRef(!!restored);
   const [conflict, setConflict] = useState(!!restored && restored.revision !== board.revision);
-  const [memoryOnly, setMemoryOnly] = useState(false);
+  const copyTitle = useRef(restored?.copyTitle);
+  const [memoryOnly, setMemoryOnly] = useState(() => !!restored && volatileDrafts.has(draftKey));
+  function backup() {
+    setMemoryOnly(
+      !storeDraft(draftKey, {
+        objects: current.current,
+        revision: revision.current,
+        copyTitle: copyTitle.current,
+      }),
+    );
+  }
+  function renameCopy(name: string) {
+    copyTitle.current = name;
+    backup();
+  }
   useEffect(() => {
     if (!unsaved) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -47,8 +92,8 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [unsaved]);
-  const past = useRef<BoardObject[][]>([]);
-  const future = useRef<BoardObject[][]>([]);
+  const past = useRef<Changes[]>([]);
+  const future = useRef<Changes[]>([]);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [objects, preview] = useState(current.current);
@@ -69,7 +114,10 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
       preview(current.current);
     }
   }, []);
+  const persisted = useRef<BoardObject[] | undefined>(restored ? undefined : board.objects);
   const pending = useRef(Promise.resolve());
+  const queued = useRef<BoardObject[] | null>(null);
+  const closing = useRef(false);
 
   // A typing burst changes the live view immediately. Only its last snapshot
   // needs serializing, even when the user leaves the board before the pause.
@@ -82,21 +130,52 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
     job.write();
   }, []);
   useEffect(() => {
-    window.addEventListener('pagehide', flushText);
+    // Closing a tab may interrupt an async transaction even after a flush.
+    // Preserve the last queued document synchronously only at that boundary.
+    const checkpoint = () => {
+      flushText();
+      if (failed.current) {
+        // The rejected revision stays the draft base. A conflicting async
+        // write may never settle if Safari closes the page during typing.
+        storeDraft(draftKey, {
+          objects: current.current,
+          revision: revision.current,
+          copyTitle: copyTitle.current,
+        });
+      } else if (queued.current) {
+        closing.current = true;
+        storeDraft(draftKey, {
+          objects: queued.current,
+          revision: revision.current,
+          closing: true,
+        });
+      }
+    };
+    const visibility = () => {
+      if (document.visibilityState === 'hidden') checkpoint();
+    };
+    window.addEventListener('pagehide', checkpoint);
+    document.addEventListener('visibilitychange', visibility);
     return () => {
-      window.removeEventListener('pagehide', flushText);
+      window.removeEventListener('pagehide', checkpoint);
+      document.removeEventListener('visibilitychange', visibility);
       flushText();
     };
-  }, [flushText]);
+  }, [flushText, draftKey]);
   const persist = (objects: BoardObject[]) => {
+    queued.current = objects;
     pending.current = pending.current.then(async () => {
       try {
         const { revision: saved, ...updated } = await whiteboardService.SaveWhiteboardDocument(
           board.uuid,
           objects,
           revision.current,
+          persisted.current,
         );
-        if (failed.current) {
+        persisted.current = objects;
+        if (queued.current === objects) queued.current = null;
+        if ((closing.current || failed.current) && !queued.current) {
+          closing.current = false;
           storeDraft(draftKey, null);
           failed.current = false;
           setUnsaved(false);
@@ -113,9 +192,7 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
         // Keep both the live editor and its undo stack. A newer edit may have
         // arrived while the rejected snapshot was waiting in the write queue.
         setConflict(error instanceof WhiteboardConflict);
-        setMemoryOnly(
-          !storeDraft(draftKey, { objects: current.current, revision: revision.current }),
-        );
+        backup();
         if (!failed.current) notifyFailure('WHITEBOARD', 'Changes could not be saved.', error);
         failed.current = true;
         setUnsaved(true);
@@ -134,7 +211,7 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
     const unconnected =
       typing?.kind === 'text' &&
       !next.some((o) => o.startAnchor?.id === typing.id || o.endAnchor?.id === typing.id);
-    const objects = sameBox || unconnected ? next : resolveConnections(next);
+    const objects = sameBox || unconnected ? next : resolveConnections(next, current.current);
     current.current = objects;
     preview(objects);
     if (typing)
@@ -151,13 +228,17 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
     return true;
   }
 
-  const lastGroup = useRef<symbol | undefined>(undefined);
+  const lastGroup = useRef<{ key: symbol; base: BoardObject[] } | undefined>(undefined);
   function commit(next: BoardObject[], group?: symbol, typing?: BoardObject) {
     const before = current.current;
     if (before === next) return true;
     if (!save(next, typing)) return false;
-    if (!group || group !== lastGroup.current) past.current = [...past.current.slice(-99), before];
-    lastGroup.current = group;
+    const sameGroup = group && lastGroup.current?.key === group;
+    const base = sameGroup ? lastGroup.current!.base : before;
+    if (sameGroup) past.current.pop();
+    past.current.push(changes(current.current, base));
+    if (past.current.length > 100) past.current.shift();
+    lastGroup.current = group ? { key: group, base } : undefined;
     future.current = [];
     setCanUndo(true);
     setCanRedo(false);
@@ -168,10 +249,11 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
     const from = redo ? future.current : past.current;
     const to = redo ? past.current : future.current;
     const before = current.current;
-    const next = from.at(-1);
+    const patch = from.at(-1);
+    const next = patch && applyChanges(before, patch);
     if (next && save(next)) {
       from.pop();
-      to.push(before);
+      to.push(changes(current.current, before));
       setCanUndo(past.current.length > 0);
       setCanRedo(future.current.length > 0);
     }
@@ -189,7 +271,7 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
     const original = qc.getQueryData<Whiteboard>(whiteboardKeys.detail(board.uuid));
     try {
       const copy = await whiteboardService.AddWhiteboard(
-        { title: (original?.title || 'untitled') + ' (copy)' },
+        { title: copyTitle.current || (original?.title || 'untitled') + ' (copy)' },
         current.current,
       );
       storeDraft(draftKey, null);
@@ -213,6 +295,8 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
     unsaved,
     memoryOnly,
     conflict,
+    copyTitle: copyTitle.current,
+    renameCopy,
     retry,
     saveCopy,
   };

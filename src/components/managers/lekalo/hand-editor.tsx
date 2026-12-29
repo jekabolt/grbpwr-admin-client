@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { ToolRail, CurveComb, type RailState, type EditTool, type HandTool } from './contour-rail';
 import { ConstructionInk } from './desk-constraints';
 import { RulerContext, useDeskRuler } from './desk-ruler';
@@ -432,7 +433,7 @@ export function HandEditor({
               )
             )
               throw new Error('A notch is already here.');
-            step = { pieceId: id, operation: { kind: 'notch', at: p, id: crypto.randomUUID() } };
+            step = { pieceId: id, operation: { kind: 'notch', at: p, id: uuidv4() } };
           } else {
             if (!trial.line) throw new Error('Draw the replacement first.');
             const op: ShapeEdit = {
@@ -443,7 +444,7 @@ export function HandEditor({
               hi: state.hi,
               points: trial.line,
               sewing,
-              seed: crypto.randomUUID(),
+              seed: uuidv4(),
               keepLength: lock && tool === 'bend',
               nativeBend: trial.nativeBend,
             };

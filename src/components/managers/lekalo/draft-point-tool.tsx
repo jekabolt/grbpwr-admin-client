@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { ToolHelp } from './finish-tool-picker';
 import { useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { Button, CheckIcon, DotsHorizontalIcon, EyeOpenIcon, Input, Select, Text, ToggleSwitch } from 'ui';
@@ -107,10 +108,11 @@ function LineKindIcon({ kind }: { kind: DraftLineKind }) {
   );
 }
 
-export function DraftPointMenu({ kind, guidelines, onSheet, onKind, onGuidelines }: {
+export function DraftPointMenu({ kind, guidelines, onSheet, onPickLocation, onKind, onGuidelines }: {
   kind: DraftLineKind;
   guidelines: boolean;
   onSheet: () => void;
+  onPickLocation?: () => void;
   onKind: (next: DraftLineKind) => void;
   onGuidelines: (visible: boolean) => void;
 }) {
@@ -121,8 +123,8 @@ export function DraftPointMenu({ kind, guidelines, onSheet, onKind, onGuidelines
         <span>Draft point</span>
         <ToolHelp label='Draft point' shortcut='K' expanded={help} onToggle={() => setHelp(!help)} />
       </div>
-      {help && <Text component='p' size='micro'>Tap the sheet to add a point. Drag to move it. Select a point and choose Point from here to build from it.</Text>}
-      <Button type='button' size='xs' variant='secondary' className='min-h-8 w-full normal-case! text-left!' onClick={onSheet}>
+      {help && <Text component='p' size='micro'>Tap to add, drag to move. Select a point to build from it.</Text>}
+      <Button type='button' size='xs' variant='secondary' className='min-h-8 w-full text-left!' onClick={onSheet}>
         <span className='flex items-center gap-2'>
           <svg viewBox='0 0 18 18' width={16} height={16} fill='none' stroke='currentColor' strokeWidth='1.4' strokeLinejoin='round' aria-hidden>
             <path d='M4 2h6l4 4v10H4V2Zm6 0v4h4M9 8v5M6.5 10.5h5' />
@@ -130,11 +132,16 @@ export function DraftPointMenu({ kind, guidelines, onSheet, onKind, onGuidelines
           New draft sheet
         </span>
       </Button>
+      {onPickLocation && (
+        <Button type='button' size='xs' variant='secondary' className='min-h-8 w-full' onClick={onPickLocation}>
+          Place sheet
+        </Button>
+      )}
       <div role='group' aria-label='New lines' className='space-y-1'>
         <Text component='p' size='micro'>New lines</Text>
         {draftLineKinds.map((value) => (
           <Button key={value} type='button' size='xs' variant={value === kind ? 'main' : 'secondary'}
-            aria-pressed={value === kind} className='min-h-7 w-full normal-case! text-left!' onClick={() => onKind(value)}>
+            aria-pressed={value === kind} className='min-h-7 w-full text-left!' onClick={() => onKind(value)}>
             <span className='flex items-center gap-2'>
               <LineKindIcon kind={value} />
               <span className='grow'>{lineLabels[value]}</span>
@@ -159,6 +166,7 @@ export function useDraftPoint(
   onTrace: (sheet: DraftSheet) => void,
   getMeasurements: () => DraftSheet['measurements'],
 ) {
+  const [pickLocation, setPickLocation] = useState(false);
   const [active, setActive] = useState(false);
   const [kind, setKind] = useState<DraftLineKind>('guideline');
   const [guidelines, setGuidelines] = useState(true);
@@ -178,6 +186,7 @@ export function useDraftPoint(
   }
   function begin(next = false) {
     cancelDrag();
+    setPickLocation(false);
     setActive(next);
     setHover(undefined);
     setContext(undefined);
@@ -202,6 +211,7 @@ export function useDraftPoint(
     commit(sheets.map((item) => item.id === sheet.id ? sheet : item), after);
   }
   function createSheet(svg?: SVGSVGElement | null, at?: ShirtPoint) {
+    setPickLocation(false);
     const box = svg?.viewBox.baseVal;
     const origin = at ?? { x: (box ? box.x + box.width / 2 : 0) - width / 2, y: (box ? -box.y - box.height / 2 : 0) + height / 2 };
     let number = sheets.length + 1;
@@ -210,7 +220,7 @@ export function useDraftPoint(
     const offsets = sheets.filter((sheet) => Math.abs(sheet.origin.x - origin.x) < width &&
       Math.abs(sheet.origin.y - origin.y) < height).length;
     const sheet: DraftSheet = {
-      id: crypto.randomUUID(), name: `Draft ${number}`,
+      id: uuidv4(), name: `Draft ${number}`,
       origin: { x: origin.x + offsets * step, y: origin.y - offsets * step },
       width, height, grain: 90, notes: '', measurements: getMeasurements(), points: [], lines: [],
     };
@@ -222,7 +232,7 @@ export function useDraftPoint(
     });
   }
   function appendPoint(sheet: DraftSheet, rule: DraftPointRule, from?: string, lineKind = kind) {
-    const point = { id: crypto.randomUUID(), name: nextDraftPointName(sheet.points), rule };
+    const point = { id: uuidv4(), name: nextDraftPointName(sheet.points), rule };
     const lines = from && lineKind !== 'point' ? [...sheet.lines, { from, to: point.id, kind: lineKind }] : sheet.lines;
     replace({ ...sheet, points: [...sheet.points, point], lines }, () => {
       setSelected({ sheetId: sheet.id, pointId: point.id });
@@ -256,6 +266,12 @@ export function useDraftPoint(
     const svg = canvasSvg(event.target);
     const sample = svg && position(svg, event.clientX, event.clientY);
     if (!svg || !sample) return false;
+    if (pickLocation) {
+      event.preventDefault();
+      event.stopPropagation();
+      createSheet(svg, sample.at);
+      return true;
+    }
     const sheet = hitSheet(sheets, sample);
     setContext(undefined);
     if (!sheet) {
@@ -337,7 +353,12 @@ export function useDraftPoint(
   const targetSheet = sheets.find(({ id }) => id === context?.sheetId);
   const targetPoint = targetSheet?.points.find(({ id }) => id === context?.pointId);
 
-  const controls = active && <>
+  const controls = active && (pickLocation ? (
+    <div className='absolute bottom-12 left-2 z-20 flex items-center gap-2 border border-borderColor bg-bgColor px-2 text-micro'>
+      Tap the sheet origin.
+      <Button type='button' size='xs' variant='underline' onClick={() => setPickLocation(false)}>Cancel</Button>
+    </div>
+  ) : <>
     {!sheets.length && !context && <Text component='p' size='micro'
       className='pointer-events-none absolute bottom-44 left-9 z-10 md:bottom-12 border border-borderColor bg-bgColor px-2 py-1'>
       Choose New draft sheet in the Draft point menu.
@@ -393,10 +414,10 @@ export function useDraftPoint(
         }}>Trace pattern lines</Button>}
       </div>
     )}
-  </>;
+  </>);
 
   return {
-    active, begin, reset, kind, setKind, guidelines, setGuidelines, createSheet, pick, move, finish, escape, contextMenu, controls,
+    active, begin, reset, setPickLocation, kind, setKind, guidelines, setGuidelines, createSheet, pick, move, finish, escape, contextMenu, controls,
     overlay: <DraftSheetOverlay sheets={sheets} selected={active ? selected : undefined}
       guidelines={guidelines} preview={preview} hover={active ? hover : undefined} />,
   };
@@ -560,7 +581,7 @@ function DraftInspector({ sheet, point, onUpdate, onSelectSheet, onSelectPoint, 
       </label>
       <Button type='submit' size='xs' variant='main'>Apply</Button>
       <Button type='button' size='xs' variant='secondary' onClick={onTrace}>Trace pattern lines</Button>
-      <Button type='button' size='xs' variant='underline' onClick={onUseMeasurements}>Use current mannequin measurements</Button>
+      <Button type='button' size='xs' variant='underline' onClick={onUseMeasurements}>Use mannequin sizes</Button>
       <details className='relative py-1'>
         <summary aria-label='Draft steps' className='cursor-pointer'>{sheet.points.length} steps</summary>
         <ol className='absolute right-0 bottom-full max-h-40 min-w-32 overflow-auto border border-borderColor bg-bgColor p-2'>

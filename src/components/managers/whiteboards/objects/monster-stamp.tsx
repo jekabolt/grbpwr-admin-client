@@ -329,15 +329,27 @@ function FaceSticker({
 export function MonsterStampArt({
   stamp,
   size,
+  outline = false,
+  still = false,
   text,
   look,
 }: {
   stamp: MonsterStamp;
   size: number;
+  outline?: boolean;
+  still?: boolean;
   text?: string;
   look?: StampLook;
 }) {
   const cut = look?.cut ? pieces.find((p) => p.key === look.cut) : undefined;
+  const art =
+    'piece' in stamp ? (
+      <FaceSticker stamp={stamp} cut={cut} color={look?.color} />
+    ) : (
+      <g transform='translate(-50 -50)'>
+        <Sign id={stamp.id} text={text} look={look && { color: look.color, path: cut?.cut }} />
+      </g>
+    );
   return (
     <svg
       viewBox='0 0 100 100'
@@ -350,14 +362,13 @@ export function MonsterStampArt({
       strokeLinecap='round'
       strokeLinejoin='round'
     >
-      <g ref={followPointer} transform='translate(50 50)'>
-        {'piece' in stamp ? (
-          <FaceSticker stamp={stamp} cut={cut} color={look?.color} />
-        ) : (
-          <g transform='translate(-50 -50)'>
-            <Sign id={stamp.id} text={text} look={look && { color: look.color, path: cut?.cut }} />
-          </g>
-        )}
+      {outline && (
+        <g aria-hidden transform='translate(50 50)' className='board-sticker-rim'>
+          {art}
+        </g>
+      )}
+      <g ref={still ? undefined : followPointer} transform='translate(50 50)'>
+        {art}
       </g>
     </svg>
   );

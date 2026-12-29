@@ -148,12 +148,12 @@ export function FlatBoard({
               />
             </label>
             <Chip quiet selected={nested} pressed={nested} onClick={() => setNested(!nested)}>
-              Show other sizes
+              {nested ? 'one size' : 'all sizes'}
             </Chip>
           </>
         )}
         <Text size='micro' component='span' className='min-w-0 flex-1 truncate'>
-          {focused ? focused.label : onPick ? 'Select a piece to inspect it' : ''}
+          {focused ? focused.label : onPick ? 'select piece' : ''}
         </Text>
       </div>
       <svg
@@ -176,6 +176,8 @@ export function FlatBoard({
           const available = Math.floor((visible.x1 - visible.x0 + gap * 0.65) / (fs * 0.65));
           const code = piece.label.split(' — ')[0];
           const status = !s ? `No size ${size}` : !closed ? 'Open' : piece.onFold ? 'On fold' : '';
+          const label = piece.number ?? piece.label;
+          const showStatus = status && String(label).length + 3 + status.length <= available;
           const name = [piece.label, code].find(
             (label) =>
               label !== 'piece ' + piece.number && label.length + 4 + status.length <= available,
@@ -189,7 +191,7 @@ export function FlatBoard({
               className={onPick ? 'cursor-pointer' : undefined}
               role={onPick ? 'button' : undefined}
               tabIndex={onPick ? 0 : undefined}
-              aria-label={piece.label}
+              aria-label={status ? `${piece.label} · ${status}` : piece.label}
               onPointerEnter={() => point(piece.key)}
               onPointerLeave={() => point(null)}
               onFocus={() => point(piece.key)}
@@ -284,10 +286,10 @@ export function FlatBoard({
                 paintOrder='stroke'
               >
                 <tspan x={cx} fontWeight='bold' fill={on ? SHEET_INK.blue : SHEET_INK.ink}>
-                  {piece.number ?? piece.label}
+                  {label}
                 </tspan>
                 {piece.number != null && name && <tspan fontSize={fs * 0.85}> · {name}</tspan>}
-                {status && (
+                {showStatus && (
                   <tspan fontSize={fs * 0.85} fill={closed ? SHEET_INK.blue : SHEET_INK.red}>
                     {' · '}
                     {status}
@@ -300,7 +302,7 @@ export function FlatBoard({
       </svg>
       {missing.length > 0 && (
         <Text size='micro' variant='label' component='p'>
-          not drawn (nothing read yet): {missing.map((p) => p.label).join(', ')}
+          Not drawn · {missing.map((p) => p.label).join(', ')}
         </Text>
       )}
     </div>

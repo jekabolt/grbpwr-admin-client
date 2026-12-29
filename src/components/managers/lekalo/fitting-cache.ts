@@ -1,5 +1,5 @@
 import { openWorkspaceDb } from 'lib/workspace/storage';
-import { sha256Hex } from 'lib/features/sha256';
+import { fileSha256Hex as sha256Hex } from 'lib/features/sha256';
 import {
   projectCurrentModelDisplayedTriangleBodyInputV1,
   type ModelDisplayedTriangleBodyOwnedInputV1,

@@ -59,7 +59,7 @@ const inlinePatchKey = (taskId: number) => ['task-inline-patch', taskId] as cons
 export function useTasks(filter: ListTasksFilter, enabled = true) {
   return useQuery({
     queryKey: tasksKeys.list(filter),
-    queryFn: () => tasksService.listTasks(filter),
+    queryFn: ({ signal }) => tasksService.listTasks(filter, signal),
     staleTime: 30_000,
     enabled,
   });
@@ -73,7 +73,7 @@ export function useTasks(filter: ListTasksFilter, enabled = true) {
 export function useTaskBoards(enabled = true) {
   return useQuery({
     queryKey: tasksKeys.boards(),
-    queryFn: () => tasksService.listBoards(),
+    queryFn: ({ signal }) => tasksService.listBoards(signal),
     staleTime: 60_000,
     enabled,
   });

@@ -39,7 +39,6 @@ const label = (stamp: MonsterStamp) => ('label' in stamp ? stamp.label : stamp.i
 type Props = {
   open: boolean;
   active: boolean;
-  disabled: boolean;
   choice: StampChoice;
   drag?: DockDrag;
   setOpen: (open: boolean) => void;
@@ -47,16 +46,7 @@ type Props = {
   change: (choice: StampChoice) => void;
 };
 
-export function StickerPicker({
-  open,
-  active,
-  disabled,
-  choice,
-  drag,
-  setOpen,
-  activate,
-  change,
-}: Props) {
+export function StickerPicker({ open, active, choice, drag, setOpen, activate, change }: Props) {
   const phone = useMediaQuery(PHONE_QUERY);
   const [looks, setLooks] = useState<StampLooks>({});
   const trigger = useRef<HTMLButtonElement>(null);
@@ -92,7 +82,6 @@ export function StickerPicker({
         <Button
           aria-label='Stickers'
           aria-pressed={active}
-          disabled={disabled}
           {...drag?.({ stamp: choice })}
           variant='surface'
           size={null}

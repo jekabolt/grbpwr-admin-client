@@ -249,22 +249,39 @@
 }
 
 /* Docked drawing tools share one density, independent of the width of the split pane. */
-.cad-bottom-panel {
+.cad-bottom-panel,
+[data-finishing-dialog] {
   --panel-field: calc(var(--spacing) * 8);
   --panel-action: var(--panel-field);
 }
 
 @media (pointer: coarse) {
-  .cad-bottom-panel {
+  .cad-bottom-panel,
+  [data-finishing-dialog] {
     --panel-field: calc(var(--spacing) * 11);
   }
 }
 
 @media (width < 48rem), (height < 30rem) {
-  .cad-bottom-panel {
+  .cad-bottom-panel,
+  [data-finishing-dialog] {
     --panel-field: calc(var(--spacing) * 9);
     --panel-action: var(--menu-row);
   }
+}
+
+/* The native radio is visually hidden. Indicate keyboard focus on its visible label. */
+[data-finish-options] input:focus + span > span {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* Inside the portalled sheet, only form fields inherit the panel sizing. */
+[data-finishing-dialog]
+  [data-modal-body]
+  :is(input:not([type='checkbox'], [type='radio'], [type='range']), select, [role='combobox']) {
+  --menu-row: var(--panel-field);
+  min-height: var(--panel-field);
 }
 
 .cad-bottom-panel :where(button:not([role='checkbox'], [role='switch'], .seam-walk-tick), summary) {
@@ -326,38 +343,7 @@
   container-type: size;
 }
 
-/* Same grab line on each axis. The touch target extends into the title or the
-   middle third of a vertical split so it cannot cover the corner controls. */
-[data-cad-resize] {
-  --grip-length: 2rem;
-  --grip-weight: 2px;
-  touch-action: none;
-  user-select: none;
-  translate: none;
-  cursor: row-resize;
-}
-
-[data-cad-resize]::after {
-  content: '';
-  position: absolute;
-  inset: 50% auto auto 50%;
-  translate: -50% -50%;
-  width: var(--grip-length);
-  height: var(--grip-weight);
-  background: var(--color-labelColor);
-  pointer-events: none;
-}
-
-[data-cad-resize='vertical'] {
-  cursor: col-resize;
-  background: var(--color-borderColor);
-}
-
-[data-cad-resize='vertical']::after {
-  width: var(--grip-weight);
-  height: var(--grip-length);
-}
-
+/* Leave corner controls reachable on a touch split. */
 [data-cad-resize='vertical']::before {
   content: '';
   position: absolute;
@@ -368,20 +354,6 @@
   [data-cad-resize='vertical']::before {
     inset: 33.333% -22px;
   }
-}
-
-[data-cad-resize]:is(:hover, :focus-visible, :active, [data-collapse-pending])::after {
-  background: var(--color-textColor);
-}
-
-[data-cad-resize]:is(:focus-visible, :active) {
-  --grip-weight: 3px;
-  outline: none;
-}
-
-[data-cad-resize][data-collapse-pending] {
-  --grip-length: 4rem;
-  --grip-weight: 4px;
 }
 
 /* Short seam details need only the space used by their readings and actions. */

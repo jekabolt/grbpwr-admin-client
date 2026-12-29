@@ -3230,7 +3230,7 @@ export function NestingModal({
     effective && !running ? (
       <GenericPopover
         noTail
-        className='w-47.5'
+        className='tech-card-popover w-47.5'
         contentProps={{ align: 'end', side: 'top', sideOffset: 4 }}
         triggerProps={{
           'aria-label': 'download',
@@ -3442,6 +3442,7 @@ export function NestingModal({
       .join(' · ') || 'auto';
   const quizNesting = (
     <GenericPopover
+      className='tech-card-popover'
       contentProps={{ align: 'end' }}
       triggerProps={{
         name: 'nest-lay',
@@ -3590,7 +3591,7 @@ export function NestingModal({
     <GenericPopover
       open={piecesOpen}
       onOpenChange={setPiecesOpen}
-      className='w-80'
+      className='tech-card-popover w-80 max-w-[calc(100vw-1rem)]'
       contentProps={{ align: 'end' }}
       triggerProps={{
         className: FACT_TRIGGER,
@@ -3644,6 +3645,9 @@ export function NestingModal({
           return (
             <div key={p.id} className='flex items-center gap-1.5'>
               <CheckboxCommon
+                cell
+                className='ui-menu-row size-8 shrink-0'
+                aria-label={p.name}
                 name={`nest-piece-${p.id}`}
                 checked={s.checked && fits}
                 disabled={!fits || busy}
@@ -3696,6 +3700,7 @@ export function NestingModal({
   );
   return (
     <ConfirmationModal
+      contentData={{ 'data-tech-card-dialog': '' }}
       open={files != null || view != null}
       onOpenChange={(o) => {
         if (!o) requestClose();
@@ -3986,6 +3991,7 @@ export function NestingModal({
 
       {/* Save dialog: name + BOM fabric slot. Nested Radix dialogs portal independently. */}
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={saveOpen}
         onOpenChange={(o) => {
           if (!o && !saving) setSaveOpen(false);
@@ -4102,6 +4108,7 @@ export function NestingModal({
 
       {/* Новый запуск сносит ручные правки — подтверждение, а не молчаливая потеря. */}
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={runConfirm}
         onOpenChange={(o) => {
           if (!o) setRunConfirm(false);
@@ -4118,6 +4125,7 @@ export function NestingModal({
 
       {/* Закрытие и смена параметров тоже сносят правки — то же подтверждение. */}
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={wipeConfirm != null}
         onOpenChange={(o) => {
           if (!o) setWipeConfirm(null);

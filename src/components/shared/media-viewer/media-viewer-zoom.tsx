@@ -2,7 +2,7 @@ import { Input } from 'ui';
 import { loadSourcePixels } from 'components/managers/media/utils/getExpanded';
 import { urlToDataUrl } from 'lib/features/getCropped';
 import { cn } from 'lib/utility';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 // Real pan + zoom and a session-only draw overlay for the media viewer's image
 // stage. Kept out of media-viewer.tsx to keep the gesture math (wheel-zoom
@@ -47,6 +47,7 @@ function clampPan(x: number, y: number, scale: number, base: Size, viewport: Siz
  * viewer's original behavior.
  */
 export function useMediaStageGestures(params: {
+  viewportSize: Size;
   active: boolean;
   resetKey: unknown;
   hasMany: boolean;
@@ -70,10 +71,30 @@ export function useMediaStageGestures(params: {
     scaleRef.current = s;
     setScaleState(s);
   };
+  // Remember which point of the fitted picture is centred. The viewport and
+  // image resize independently, so a temporary clamp must not move this anchor.
+  const panAnchor = useRef<Point>({ x: 0, y: 0 });
   const setPos = (p: Point) => {
+    const base = baseSizeRef.current;
+    panAnchor.current = { x: base.w ? p.x / base.w : 0, y: base.h ? p.y / base.h : 0 };
     posRef.current = p;
     setPosState(p);
   };
+
+  const { viewportSize } = params;
+  useLayoutEffect(() => {
+    if (scaleRef.current <= 1 || !baseSize.w || !baseSize.h || !viewportSize.w || !viewportSize.h)
+      return;
+    const pos = clampPan(
+      panAnchor.current.x * baseSize.w,
+      panAnchor.current.y * baseSize.h,
+      scaleRef.current,
+      baseSize,
+      viewportSize,
+    );
+    posRef.current = pos;
+    setPosState(pos);
+  }, [baseSize, viewportSize]);
 
   // Fresh image (nav / reopen) → fresh zoom.
   useEffect(() => {
@@ -203,6 +224,7 @@ export function useMediaStageGestures(params: {
       // finger whose pointerup was lost (the picture changed under it, a cancel never arrived) —
       // left there it turns the next one-finger swipe into a "pinch" and zooms instead of closing.
       if (e.isPrimary) {
+        justSwiped.current = false;
         pointers.current.clear();
         pinch.current = null;
         drag.current = null;
@@ -233,7 +255,7 @@ export function useMediaStageGestures(params: {
           startPosX: posRef.current.x,
           startPosY: posRef.current.y,
         };
-      } else if (e.pointerType === 'touch' && (hasMany || onSwipeClose)) {
+      } else if (e.pointerType === 'touch' && scaleRef.current === 1 && (hasMany || onSwipeClose)) {
         swipe.current = {
           pointerId: e.pointerId,
           startClientX: e.clientX,
@@ -292,6 +314,8 @@ export function useMediaStageGestures(params: {
         const dx = e.clientX - swipe.current.startClientX;
         const dy = e.clientY - swipe.current.startClientY;
         swipe.current = null;
+        // Cancellation and capture loss end tracking without navigating.
+        if (e.type !== 'pointerup') return;
         if (onSwipeClose && Math.abs(dy) > SWIPE_THRESHOLD && Math.abs(dy) > Math.abs(dx)) {
           justSwiped.current = true;
           onSwipeClose();
@@ -359,6 +383,8 @@ export const ANNOTATE_WIDTHS = [
 ] as const;
 
 interface Stroke {
+  /** Each stroke keeps its own coordinate system across resizes and export. */
+  size: Size;
   color: string;
   /** Captured per stroke, so changing the pen never rewrites ink already laid down. */
   width: number;
@@ -394,12 +420,17 @@ const paintDot = (
   ctx.fill();
 };
 
+function setStrokeTransform(ctx: CanvasRenderingContext2D, size: Size) {
+  ctx.setTransform(ctx.canvas.width / size.w, 0, 0, ctx.canvas.height / size.h, 0, 0);
+}
+
 // One painter for both destinations — the live overlay and the exported file — so what gets saved
 // is what was drawn, rather than a second implementation that can drift from it.
 const paintStrokes = (ctx: CanvasRenderingContext2D, strokes: Stroke[]) => {
   for (const stroke of strokes) {
     const [first, ...rest] = stroke.points;
     if (!first) continue;
+    setStrokeTransform(ctx, stroke.size);
     const w = stroke.width || STROKE_WIDTH;
     if (rest.length === 0) {
       paintDot(ctx, first, stroke.color, w);
@@ -536,14 +567,7 @@ async function bakePicture(opts: {
     ctx.putImageData(image, 0, 0);
   }
 
-  if (strokes.length) {
-    // Штрихи хранятся в координатах ПОКАЗАННОГО кадра, поэтому масштабируются до натуральных:
-    // экспорт — полное разрешение, а не снимок экрана.
-    ctx.save();
-    ctx.scale(w / (baseSize.w || w), h / (baseSize.h || h));
-    paintStrokes(ctx, strokes);
-    ctx.restore();
-  }
+  paintStrokes(ctx, strokes);
   return out;
 }
 
@@ -698,8 +722,10 @@ export function useImageAnnotate(params: { resetKey: unknown; baseSize: Size }) 
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
+    ctx.resetTransform();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     paintStrokes(ctx, strokesRef.current);
+    if (currentRef.current) paintStrokes(ctx, [currentRef.current]);
   }, []);
 
   // Match the canvas's pixel buffer to the image's displayed size (DPR-scaled
@@ -708,20 +734,19 @@ export function useImageAnnotate(params: { resetKey: unknown; baseSize: Size }) 
     const canvas = canvasRef.current;
     if (!drawMode || !canvas || baseSize.w === 0 || baseSize.h === 0) return;
     const dpr = window.devicePixelRatio || 1;
-    canvas.width = baseSize.w * dpr;
-    canvas.height = baseSize.h * dpr;
-    canvas.getContext('2d')?.scale(dpr, dpr);
+    canvas.width = Math.max(1, Math.round(baseSize.w * dpr));
+    canvas.height = Math.max(1, Math.round(baseSize.h * dpr));
     redraw();
   }, [drawMode, baseSize.w, baseSize.h, redraw]);
 
-  const toCanvasPoint = (e: { clientX: number; clientY: number }): Point | null => {
+  const toCanvasPoint = (e: { clientX: number; clientY: number }, size: Size): Point | null => {
     const canvas = canvasRef.current;
-    if (!canvas || baseSize.w === 0) return null;
+    if (!canvas || !size.w || !size.h) return null;
     const rect = canvas.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return null;
     return {
-      x: ((e.clientX - rect.left) * baseSize.w) / rect.width,
-      y: ((e.clientY - rect.top) * baseSize.h) / rect.height,
+      x: ((e.clientX - rect.left) * size.w) / rect.width,
+      y: ((e.clientY - rect.top) * size.h) / rect.height,
     };
   };
 
@@ -730,22 +755,24 @@ export function useImageAnnotate(params: { resetKey: unknown; baseSize: Size }) 
       if (!drawMode) return;
       e.preventDefault();
       e.stopPropagation();
-      const pt = toCanvasPoint(e);
+      const pt = toCanvasPoint(e, baseSize);
       if (!pt) return;
       canvasRef.current?.setPointerCapture(e.pointerId);
-      currentRef.current = { color, width, points: [pt] };
+      currentRef.current = { color, width, points: [pt], size: baseSize };
       const ctx = canvasRef.current?.getContext('2d');
-      if (ctx) paintDot(ctx, pt, color, width);
+      if (ctx) {
+        setStrokeTransform(ctx, baseSize);
+        paintDot(ctx, pt, color, width);
+      }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [drawMode, color, width, baseSize.w, baseSize.h],
+    [drawMode, color, width, baseSize],
   );
 
   const onPointerMove = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
       if (!drawMode || !currentRef.current) return;
       e.preventDefault();
-      const pt = toCanvasPoint(e);
+      const pt = toCanvasPoint(e, currentRef.current.size);
       if (!pt) return;
       const pts = currentRef.current.points;
       const last = pts[pts.length - 1];
@@ -755,8 +782,7 @@ export function useImageAnnotate(params: { resetKey: unknown; baseSize: Size }) 
         paintSegment(ctx, last, pt, currentRef.current.color, currentRef.current.width);
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [drawMode, baseSize.w, baseSize.h],
+    [drawMode],
   );
 
   const finishStroke = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {

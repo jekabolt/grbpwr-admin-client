@@ -82,40 +82,40 @@ export function shirtExportChecks(output: ShirtExportOutput, input: Inputs): Shi
     checks.push({ id, state, label, target });
 
   if (output === 'glb') {
-    if (input.fittingRunning) add('fitting', 'required', 'Wait for the current fitting to finish.', fitting);
+    if (input.fittingRunning) add('fitting', 'required', 'Wait for fitting to finish.', fitting);
     else if (canExportShirtGlb(input.acceptedCloth)) {
       add('fitting', 'pass', 'Current fitting has exportable cloth geometry.');
     } else if (!count) {
       add('pieces', 'required', 'Add a pattern piece before fitting.', pattern);
     } else if (!input.hasSewing) {
-      add('sewing', 'required', 'Add a seam so the garment can be fitted.', { kind: 'sewing' });
+      add('sewing', 'required', 'Add a seam for fitting.', { kind: 'sewing' });
     } else {
-      add('fitting', 'required', 'Run a fitting to export the current 3D cloth.', fitting);
+      add('fitting', 'required', 'Run a fitting for 3D export.', fitting);
     }
     return checks;
   }
   if (output === 'images') {
     if (!input.canCapture)
-      add('view', 'required', 'Open the 3D workspace to capture images.', fitting);
+      add('view', 'required', 'Open 3D for images.', fitting);
     else if (!count)
-      add('pieces', 'required', 'Add a pattern piece to capture an image.', pattern);
+      add('pieces', 'required', 'Add a piece for images.', pattern);
     else if (input.fittingRunning)
-      add('fitting', 'review', 'The fitting is in progress. Images capture the current state.', fitting);
+      add('fitting', 'review', 'Fitting in progress. Images show this frame.', fitting);
     else if (!canExportShirtGlb(input.acceptedCloth))
-      add('fitting', 'review', 'Images will show the initial arrangement. Run a fitting for a sewn view.', fitting);
+      add('fitting', 'review', 'Pieces are unsewn. Run a fitting first for a sewn view.', fitting);
     else add('view', 'pass', 'Images will show the current fitted garment.');
     return checks;
   }
   if (output === 'artwork') {
     if (project?.artwork?.size) add('artwork', 'pass', 'The attached print is available as its original image.');
-    else add('artwork', 'required', 'Add a print to a pattern piece.', print);
+    else add('artwork', 'required', 'Add a print to a piece.', print);
     return checks;
   }
   if (output === 'project' || output === 'source-dxf') {
     const hasUploadedSource = source?.uploadedBytes === undefined ||
       (source.uploadedBytes instanceof Blob ? source.uploadedBytes.size : source.uploadedBytes.byteLength) > 0;
     if (sourceSize && hasUploadedSource) add('source', 'pass', 'The source DXF is available.');
-    else add('source', 'required', 'Load the original pattern before exporting this file.', pattern);
+    else add('source', 'required', 'Load the original pattern.', pattern);
     if (output === 'project') {
       if (!project || (!count && !project.draftSheets?.length))
         add('project', 'required', 'Add a pattern piece or a draft sheet.', pattern);

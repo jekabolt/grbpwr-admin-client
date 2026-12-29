@@ -1,5 +1,6 @@
 import { type ChangeEvent, useState } from 'react';
 import { generatePath, useNavigate } from 'react-router-dom';
+import { useScreenFileDrop } from 'lib/file-drop';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
 import {
@@ -23,6 +24,8 @@ import {
   useArchiveWhiteboard,
   useWhiteboards,
 } from './api/useWhiteboards';
+import { hasSkippedBoards } from './api/whiteboardService';
+import { isJam, useJamImport } from './import/use-jam-import';
 import { whenAgo } from './model/when';
 
 type Scope = 'all' | 'mine' | 'archived';
@@ -50,6 +53,14 @@ export function Whiteboards() {
   const add = useAddWhiteboard();
   const archive = useArchiveWhiteboard();
   const archived = useWhiteboards({ archived: true });
+  const jam = useJamImport();
+  useScreenFileDrop({
+    enabled: canView && writable && !isError,
+    label: 'import as a new whiteboard',
+    accepts: isJam,
+    uploads: false,
+    onFiles: (files) => jam.start(files[0]),
+  });
 
   const open = (w: Whiteboard) => navigate(generatePath(ROUTES.whiteboard, { id: w.uuid }));
   const create = () => add.mutate({ title: '' }, { onSuccess: open });
@@ -90,11 +101,26 @@ export function Whiteboards() {
             {whiteboards.length}
           </Text>
         )}
+        {writable && (
+          <>
+            <ToolbarSpacer />
+            <Button variant='secondary' size='sm' className='uppercase' onClick={jam.choose}>
+              import .jam
+            </Button>
+          </>
+        )}
       </Toolbar>
+      {jam.view}
 
       <Text component='p' variant='label' size='micro'>
         Whiteboards are saved only in this browser on this device.
       </Text>
+      {!isLoading && hasSkippedBoards() && (
+        <div role='alert' className='border border-borderColor p-3 text-small'>
+          Some older whiteboards could not be imported. Their original data is still in this
+          browser. Keep your site data and reload to retry.
+        </div>
+      )}
       {isLoading ? (
         <Tiles min={220} loading />
       ) : nothingYet ? (

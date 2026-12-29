@@ -74,6 +74,7 @@ export function Combobox({
   // «моско» + Enter работает), от СТРЕЛОК и от НАВЕДЕНИЯ; без них Enter не делает ничего.
   const rootRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
 
   const groups = useMemo(() => (open ? filter(query) : []), [open, query, filter]);
   // Плоский список строк — по нему ходят стрелки. Шапки групп в него не входят: клавиша,
@@ -120,7 +121,9 @@ export function Combobox({
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       close();
+      triggerRef.current?.focus({ preventScroll: true });
       return;
     }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -154,6 +157,7 @@ export function Combobox({
         aria-expanded={open}
         aria-invalid={invalid || undefined}
         aria-label={placeholder}
+        ref={triggerRef}
         data-combobox-trigger={name}
         disabled={readOnly}
         onClick={() => (open ? close() : setOpen(true))}

@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { shapeStations, type ShapeEdit } from './hand-geometry';
 import type { ShirtFixture, ShirtPoint } from './fixture';
 import { footOnSegment } from 'lib/pattern-import/semantics/geom';
@@ -127,7 +128,7 @@ export function insertContourStations(
   index: number,
   op: Operation,
   sewing = false,
-  seed: string = crypto.randomUUID(),
+  seed: string = uuidv4(),
 ) {
   const pieceId = displayed.pieceId;
   if (base.authoredLayers?.some((l) => l.sourceId === pieceId || l.pieceId === pieceId))

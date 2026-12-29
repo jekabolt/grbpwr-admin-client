@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { useState, type ChangeEvent, type PointerEvent } from 'react';
 import { Button, Input, Text } from 'ui';
 import { shirtFastenerSchema, type ShirtFastener, type ShirtFastenerStation } from './fasteners';
@@ -47,7 +48,7 @@ export function useFastenerTool(fixture: ShirtFixture, onSave: (fastener: ShirtF
     }
     try {
       const result = shirtFastenerSchema.safeParse({
-        id: crypto.randomUUID(),
+        id: uuidv4(),
         name,
         diameterMm: Number(diameter),
         holeAngle: Number(angle),

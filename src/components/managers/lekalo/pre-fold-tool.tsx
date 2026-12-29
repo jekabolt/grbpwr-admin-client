@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { useMemo, useState, type ChangeEvent, type PointerEvent } from 'react';
 import { Button, Input } from 'ui';
 import { distanceToPolyline, pathOf, pointAt } from 'lib/grade-map/geom';
@@ -171,7 +172,7 @@ export function usePreFold(
       return;
     }
     try {
-      const id = line.saved?.id ?? crypto.randomUUID();
+      const id = line.saved?.id ?? uuidv4();
       const next: PatternMark = line.saved
         ? { ...line.saved, clothFold: fold.data }
         : {

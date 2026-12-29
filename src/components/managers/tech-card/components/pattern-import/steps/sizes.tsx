@@ -457,7 +457,12 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
   const currentStart = Array.from({ length: slots }, (_, s) => s).find(sameWindow) ?? null;
   const centred = Math.floor(Math.abs(span) / 2);
   // an in-order answer given (every drawn size answered, as one window): the question is closed
-  const windowAnswered = currentStart != null && drawn.every((e) => e.origin === 'operator');
+  // Empty DXF rows also satisfy every(), but there is no pair to show in the folded answer.
+  const windowAnswered =
+    drawn.length > 0 &&
+    cards.length > 0 &&
+    currentStart != null &&
+    drawn.every((e) => e.origin === 'operator');
   // the quiz: asked while the drawn sizes do not all map by name (a size off the card, a guess, a dupe)
   const orderAsked =
     drawn.length > 0 &&
@@ -779,7 +784,7 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
       const isSize = c.role === 'size' && !!c.sizeLabel;
       return {
         text: isSize
-          ? `is this line really size ${c.sizeLabel}?`
+          ? `is this line size ${c.sizeLabel}?`
           : ROLE_QUESTION[c.role] ?? `is this line ${ROLE_WORD[c.role] ?? c.role}?`,
         title: confirmTitle(c),
         askKey: 'sizes-confirm',
@@ -788,7 +793,7 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
         answers: [
           { label: 'yes', primary: true, onClick: () => confirmRow(c) },
           {
-            label: c.role === 'size' ? 'no, another size' : 'no, it is something else',
+            label: c.role === 'size' ? 'change size' : 'change type',
             title: 'open the line: say what it is, split it or join it to another size',
             onClick: () => {
               if (c.role !== 'size') setOtherOpen(true);
@@ -866,7 +871,7 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
       (mapAsk === 'dupe'
         ? dupe(e.card?.sizeId)
         : mapAsk === 'none' && !showOrderBar && e.source.rank === firstUnmapped);
-    const name = c ? c.sizeLabel || '(no name)' : e?.source.label || '(no name)';
+    const name = (c ? c.sizeLabel : e?.source.label) || 'unnamed';
     return (
       <MapRow
         key={key}
@@ -946,7 +951,7 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
               }
             />
           ) : (
-            <span className='text-labelColor'>not in the size list</span>
+            <span className='text-labelColor'>unlisted</span>
           )
         }
         q={q}
@@ -1190,13 +1195,29 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
               <HeaderWarnings items={warnings} />
             </span>
           }
-          bodyClassName='p-block'
+          bodyClassName='p-2 md:p-block'
         >
           <div className='flex flex-col gap-4'>
             {card.sizes.length === 0 && (
               <Text component='p' className='text-error'>
                 ! the card has no sizes yet. set them on the card first
               </Text>
+            )}
+            {drawn.length === 0 && mapAsk === 'none' && (
+              <div data-ask-zone='' className='flex flex-wrap items-center gap-2'>
+                <Text component='p' size='micro'>
+                  No sizes to map. Check the file’s size labels.
+                </Text>
+                <Button
+                  variant='secondary'
+                  size='sm'
+                  disabled={!!session.busy}
+                  {...ask('sizes-map', true, 'choose a file with size labels')}
+                  onClick={() => void api.dispatch({ type: 'back', to: 'files' })}
+                >
+                  back to files
+                </Button>
+              </div>
             )}
             {lineMode && (
               <div data-testid='size-lines-card' className='flex flex-col gap-2'>
@@ -1601,38 +1622,39 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
 
             <div>
               <div className='grid gap-x-2 pb-2 text-labelColor' style={MAP_GRID}>
-                <span>in the file</span>
+                <span>file</span>
                 <span />
-                <span>on the card</span>
+                <span>card</span>
                 <span />
               </div>
               <div className='divide-y divide-hairline border-t border-hairline'>
                 {sizeRows.map((c) => mapRow(`c${c.id}`, c, entryOfClass(c.id)))}
                 {loose.map((e) => mapRow(`r${e.source.rank}-${e.source.label}`, null, e))}
                 {/* card sizes no file size goes to: the gap, said where it is */}
-                {sizes.map.unmapped
-                  .filter((cs) => !assumed?.some((a) => a?.sizeId === cs.sizeId))
-                  .map((cs) => (
-                    <MapRow
-                      key={`card-${cs.sizeId}`}
-                      left={
-                        <>
-                          <SwatchCell />
-                          <span className='text-labelColor'>nothing</span>
-                        </>
-                      }
-                      linked={false}
-                      right={
-                        <CardGapBox
-                          name={cs.name}
-                          drawn={drawn}
-                          nameOf={drawnName}
-                          busy={!!session.busy}
-                          onPick={(e) => setCard(e, String(cs.sizeId))}
-                        />
-                      }
-                    />
-                  ))}
+                {drawn.length > 0 &&
+                  sizes.map.unmapped
+                    .filter((cs) => !assumed?.some((a) => a?.sizeId === cs.sizeId))
+                    .map((cs) => (
+                      <MapRow
+                        key={`card-${cs.sizeId}`}
+                        left={
+                          <>
+                            <SwatchCell />
+                            <EmptyCell />
+                          </>
+                        }
+                        linked={false}
+                        right={
+                          <CardGapBox
+                            name={cs.name}
+                            drawn={drawn}
+                            nameOf={drawnName}
+                            busy={!!session.busy}
+                            onPick={(e) => setCard(e, String(cs.sizeId))}
+                          />
+                        }
+                      />
+                    ))}
               </div>
             </div>
 
@@ -1719,7 +1741,7 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
 
             {otherRows.length > 0 && (
               <Fold
-                label={`${otherRows.length} other ${otherRows.length === 1 ? 'line' : 'lines'} · not sizes`}
+                label={`${otherRows.length} other ${otherRows.length === 1 ? 'line' : 'lines'}`}
                 // the asked line is shown above the list; the fold opens only for the others
 
                 open={otherOpen ?? (otherPending > 0 && !hoisted)}
@@ -2320,7 +2342,9 @@ function LinePicture({
 
 /** The fixed slot the line sample sits in, so the size names line up under one another. */
 function SwatchCell({ children }: { children?: React.ReactNode }) {
-  return <span className='flex h-6 w-15 shrink-0 items-center overflow-hidden'>{children}</span>;
+  return (
+    <span className='flex h-6 w-12 shrink-0 items-center overflow-hidden md:w-15'>{children}</span>
+  );
 }
 
 /**
@@ -2382,8 +2406,13 @@ function MapRow({
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
 }) {
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open && q?.askOn) row.current?.scrollIntoView({ block: 'nearest' });
+  }, [open, q?.askOn]);
   return (
     <div
+      ref={row}
       {...(zone ? { 'data-ask-zone': '', 'data-ask-label': q?.askOn ? q.text : undefined } : {})}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
@@ -2394,7 +2423,7 @@ function MapRow({
         onPick();
       }}
     >
-      <div className='grid min-h-12 items-center gap-x-2 py-1.5' style={MAP_GRID}>
+      <div className='grid min-h-10 items-center gap-x-2 py-1' style={MAP_GRID}>
         <span className='flex min-w-0 items-center gap-2' title={title}>
           {left}
         </span>
@@ -2423,7 +2452,7 @@ function MapRow({
         </span>
       </div>
       {q && open && (
-        <div className='flex flex-col gap-2 pb-3 pl-17'>
+        <div className='flex flex-col gap-1 pb-2 sm:pl-17'>
           <Text component='p' className='text-warning' title={q.title}>
             {q.text}
           </Text>
@@ -2523,6 +2552,13 @@ function CardSizeBox({
 }) {
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [sizeName, setSizeName] = useState(renameFrom);
+  const saveName = () => {
+    const value = sizeName.trim();
+    if (value !== renameFrom) onRename?.(value);
+    setOpen(false);
+    setRenaming(false);
+  };
   const guess = !e.card && !e.notDrawn && !!assumed;
   const label = e.card
     ? e.card.name
@@ -2549,7 +2585,7 @@ function CardSizeBox({
         setOpen(v);
         if (!v) setRenaming(false);
       }}
-      className='w-58'
+      className='tech-card-popover w-58'
       triggerProps={{
         className: boxCls(!!e.card, invalid, guess),
         disabled: busy,
@@ -2572,23 +2608,30 @@ function CardSizeBox({
         <div className='flex flex-col gap-2 py-1'>
           <Input
             autoFocus
-            defaultValue={renameFrom}
+            value={sizeName}
+            onChange={(ev) => setSizeName(ev.target.value)}
             onFocus={(ev: React.FocusEvent<HTMLInputElement>) => ev.currentTarget.select()}
             aria-label='size name'
             className='h-7'
             onKeyDown={(ev: React.KeyboardEvent<HTMLInputElement>) => {
               if (ev.key === 'Enter') {
-                const v = ev.currentTarget.value.trim();
-                if (v !== renameFrom) onRename(v);
-                setOpen(false);
-                setRenaming(false);
+                ev.preventDefault();
+                saveName();
               }
               if (ev.key === 'Escape') setRenaming(false);
             }}
           />
           <Text component='p' className='text-labelColor'>
-            enter to save. the name of another size joins the two
+            Matching names merge sizes.
           </Text>
+          <div className='flex items-center justify-end gap-2'>
+            <Button size='xs' variant='underline' onClick={() => setRenaming(false)}>
+              cancel
+            </Button>
+            <Button size='xs' variant='main' onClick={saveName}>
+              save
+            </Button>
+          </div>
         </div>
       ) : (
         <div role='menu' className='flex flex-col'>
@@ -2609,7 +2652,16 @@ function CardSizeBox({
             leave out
           </MenuItem>
           {(onRename || onMore) && <span className='my-1 border-t border-hairline' />}
-          {onRename && <MenuItem onSelect={() => setRenaming(true)}>rename…</MenuItem>}
+          {onRename && (
+            <MenuItem
+              onSelect={() => {
+                setSizeName(renameFrom);
+                setRenaming(true);
+              }}
+            >
+              rename…
+            </MenuItem>
+          )}
           {onMore && (
             <MenuItem
               onSelect={() => {
@@ -2617,7 +2669,7 @@ function CardSizeBox({
                 onMore();
               }}
             >
-              more about this line
+              line details
             </MenuItem>
           )}
         </div>
@@ -2645,7 +2697,7 @@ function CardGapBox({
     <GenericPopover
       open={open}
       onOpenChange={setOpen}
-      className='w-58'
+      className='tech-card-popover w-58'
       triggerProps={{
         className: boxCls(false, false),
         disabled: busy,

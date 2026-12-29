@@ -467,7 +467,7 @@ export function SheetStep({ api }: { api: ImportSessionApi; card?: CardContext }
           <Text size='micro' variant='label' component='p' className='shrink-0 px-2 py-1'>
             {busy && removed.length
               ? 'putting the sheet together again…'
-              : 'click a page to remove it'}
+              : 'select a page to remove'}
           </Text>
         </Panel>
       }
@@ -653,7 +653,7 @@ export function SheetStep({ api }: { api: ImportSessionApi; card?: CardContext }
                 }
               : {})}
           >
-            <Fold label='fix the layout' ask={gridAsks ? 'sheet-grid' : undefined} {...gridFold}>
+            <Fold label='fix layout' ask={gridAsks ? 'sheet-grid' : undefined} {...gridFold}>
               <div className='flex flex-col gap-2'>
                 {sheets.length > 1 && (
                   <Field label='layout of sheet'>
@@ -1065,6 +1065,7 @@ function LayoutPick({
       <div className='max-h-[42dvh] max-w-full overflow-auto overscroll-contain'>
         <div
           className='grid w-max gap-0.5'
+          data-sheet-grid=''
           style={{ gridTemplateColumns: `repeat(${C}, max-content)` }}
           onPointerLeave={() => setAt(null)}
           role='grid'
@@ -1097,7 +1098,7 @@ function LayoutPick({
         </div>
       </div>
       <Text size='micro' variant='label' component='p' className='tabular-nums'>
-        {shown.r} × {shown.c} pages · {at ? 'click to apply' : 'as found — click a size to apply'}
+        {shown.r} × {shown.c} pages · {at ? 'click to apply' : 'detected · select to apply'}
       </Text>
     </div>
   );

@@ -1,6 +1,7 @@
 import { parameters, splitCubic, joinCubic } from './contour-cubic';
 import { ruleSchema, type Rule } from './desk-rule-schema';
 import { recoverContour, recoverRange } from './contour-storage';
+import { v4 as uuidv4 } from 'uuid';
 import { wsLocal } from 'lib/workspace/storage';
 import { z } from 'zod';
 import { Euler, Matrix4, Quaternion } from 'three';
@@ -219,7 +220,7 @@ export function workspaceCutPiece(
   quantity: number,
 ): WorkspacePatternPiece {
   return {
-    id: `piece-${crypto.randomUUID()}`,
+    id: `piece-${uuidv4()}`,
     name,
     outline: spec.cut,
     sewing: spec.seam ?? undefined,
@@ -260,7 +261,7 @@ export function copyWorkspacePatternPiece(
     patternImportDxfPhaseECadTablePieceKeyV1(piece.pieceId, piece.pieceLineKey),
   );
   return {
-    id: `piece-${crypto.randomUUID()}`,
+    id: `piece-${uuidv4()}`,
     name,
     outline: rings[0]!,
     sewing: rings[1],
@@ -341,7 +342,7 @@ export function editWorkspaceOutline(
   if (operation === 'split') {
     const a = outline[index]!,
       b = outline[(index + 1) % count]!;
-    const id = insertedId ?? piece.id + ':cut:' + crypto.randomUUID();
+    const id = insertedId ?? piece.id + ':cut:' + uuidv4();
     let point = { x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio };
     outlineCurves = outlineCurves?.flatMap((c) => {
       const i = step(c);
@@ -452,7 +453,7 @@ export function replaceWorkspaceArc(
 ): WorkspacePatternPiece {
   const count = piece.outline.length;
   const ids = piece.outlineVertexIds ?? piece.outline.map((_, i) => `${piece.id}:cut:${i}`);
-  const fresh = () => `${piece.id}:cut:${crypto.randomUUID()}`;
+  const fresh = () => `${piece.id}:cut:${uuidv4()}`;
   const start = from % count;
   const end = to % count > start ? to % count : (to % count) + count;
   const idAt = (offset: number) => (Number.isInteger(offset) ? ids[offset % count]! : fresh());

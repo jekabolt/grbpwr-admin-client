@@ -11,6 +11,7 @@ import { PopoverContent } from './popover';
 import { Close } from './close';
 
 interface DatePickerProps {
+  id?: string;
   value?: Date;
   onChange: (date: Date | undefined) => void;
   disabled?: boolean;
@@ -57,6 +58,7 @@ function rangeLabel(from?: Date, to?: Date): string {
 // surface. Rendered through a Portal at z-[var(--z-popover)] so it clears the create/edit
 // modal (z-50) and escapes its overflow/stacking context.
 export function DatePicker({
+  id,
   value,
   onChange,
   disabled,
@@ -66,48 +68,56 @@ export function DatePicker({
   boxed,
 }: DatePickerProps) {
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const display = value ? format(value, compact ? 'd MMM yyyy' : 'PPP') : placeholder;
 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger asChild>
-        <Button
-          variant='surface'
-          disabled={disabled}
-          aria-label={label ? `${label} · ${display}` : undefined}
-          className={cn(
-            'flex w-full items-center justify-between gap-2 bg-bgColor text-left text-textBaseSize disabled:opacity-50',
-            boxed
-              ? BOXED_TRIGGER
-              : compact
-                ? 'min-h-8 border-b-0 bg-transparent py-0 text-control uppercase leading-none tracking-label focus:outline-none'
-                : 'border-b border-borderColor py-1 focus:outline-none',
-          )}
-        >
-          <span className={cn(!value && 'text-labelColor')}>{display}</span>
-          {value ? (
-            <Close
-              asChild
-              size='sm'
-              tabIndex={-1}
-              aria-label='clear date'
-              className={cn(compact && 'text-current')}
-              onClick={(e) => {
-                e.stopPropagation();
-                onChange(undefined);
-              }}
-            />
-          ) : (
-            // Та же стрелка, что у Select: один глиф раскрытия на весь экран.
-            <span
-              aria-hidden
-              className={cn('shrink-0 rotate-180', compact ? 'text-current' : 'text-textColor')}
-            >
-              <Arrow />
-            </span>
-          )}
-        </Button>
-      </Popover.Trigger>
+      <span className='flex w-full min-w-0 items-center gap-1'>
+        <Popover.Trigger asChild>
+          <Button
+            id={id}
+            ref={trigger}
+            variant='surface'
+            disabled={disabled}
+            aria-label={label ? `${label} · ${display}` : undefined}
+            className={cn(
+              'flex min-w-0 flex-1 items-center justify-between gap-2 bg-bgColor text-left text-textBaseSize disabled:opacity-50',
+              boxed
+                ? BOXED_TRIGGER
+                : compact
+                  ? 'min-h-8 border-b-0 bg-transparent py-0 text-control uppercase leading-none tracking-label focus:outline-none'
+                  : 'min-h-8 border-b border-borderColor py-1 focus:outline-none',
+            )}
+          >
+            <span className={cn('min-w-0 truncate', !value && 'text-labelColor')}>{display}</span>
+            {!value && (
+              // Та же стрелка, что у Select: один глиф раскрытия на весь экран.
+              <span
+                aria-hidden
+                className={cn('shrink-0 rotate-180', compact ? 'text-current' : 'text-textColor')}
+              >
+                <Arrow />
+              </span>
+            )}
+          </Button>
+        </Popover.Trigger>
+        {value && (
+          <Close
+            aria-label='clear date'
+            disabled={disabled}
+            className={cn(
+              !boxed && '[@media(pointer:coarse)]:size-11',
+              compact && 'text-current',
+              boxed && 'border border-borderColor bg-bgColor',
+            )}
+            onClick={() => {
+              onChange(undefined);
+              trigger.current?.focus({ preventScroll: true });
+            }}
+          />
+        )}
+      </span>
       <PopoverContent
         noTail
         sideOffset={4}

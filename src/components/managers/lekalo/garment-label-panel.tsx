@@ -1,4 +1,5 @@
 import {
+  finishColourClass,
   FinishNumberSetting,
   FinishSettingsDialog,
   type FinishFieldValidation,
@@ -232,7 +233,7 @@ export function LabelFields({
             onInvalid={(invalid) => onInvalid?.(field, invalid)}
           />
         ))}
-        <label className='grid gap-1 text-micro'>
+        <label className='col-span-2 grid min-w-0 gap-1 text-micro'>
           Attachment
           <Select
             name='label-stitch'
@@ -253,31 +254,29 @@ export function LabelFields({
           />
         </label>
       </div>
-      <details className='border-t border-hairline pt-2'>
-        <summary className='cursor-pointer text-micro'>Colour and rotation</summary>
-        <div className='mt-2 grid grid-cols-2 gap-2'>
-          <label className='grid gap-1 text-micro'>
-            Colour
-            <Input
-              type='color'
-              value={value.color}
-              onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
-                onChange({ ...value, color: event.target.value })
-              }
-            />
-          </label>
-          <FinishNumberSetting
-            key={value.kind}
-            label='Rotation (°)'
-            min={-360}
-            max={360}
-            value={value.turn}
-            error='Enter −360° to 360°.'
-            onChange={(turn) => onChange({ ...value, turn })}
-            onInvalid={(invalid) => onInvalid?.('turn', invalid)}
+      <div className='grid grid-cols-2 gap-2'>
+        <label className='grid min-w-0 content-start gap-1 text-micro'>
+          Colour
+          <Input
+            type='color'
+            className={finishColourClass}
+            value={value.color}
+            onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+              onChange({ ...value, color: event.target.value })
+            }
           />
-        </div>
-      </details>
+        </label>
+        <FinishNumberSetting
+          key={value.kind}
+          label='Rotation (°)'
+          min={-360}
+          max={360}
+          value={value.turn}
+          error='Enter −360° to 360°.'
+          onChange={(turn) => onChange({ ...value, turn })}
+          onInvalid={(invalid) => onInvalid?.('turn', invalid)}
+        />
+      </div>
       {value.kind === 'Hang tag' && (
         <Text component='p' size='micro'>
           Attached with a thread loop.

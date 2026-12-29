@@ -108,6 +108,7 @@ export type ButtonSettings = {
   mirror: boolean;
   lockWidth: boolean;
 };
+const initialDiameterMm = 11.43;
 export const initialButtonSettings: ButtonSettings = {
   finish: {
     button: 'four-hole',
@@ -116,10 +117,10 @@ export const initialButtonSettings: ButtonSettings = {
     material: 'glossy-resin',
     sewing: 'Cross',
   },
-  diameterMm: 11.43,
+  diameterMm: initialDiameterMm,
   holeAngle: 0,
   count: 5,
-  width: 15,
+  width: initialDiameterMm,
   first: 20,
   last: 25,
   standOnly: false,
@@ -192,9 +193,10 @@ export function projectButtonStand(
     x: point.x + normal.x * mm,
     y: point.y + normal.y * mm,
   });
+  const width = settings.lockWidth ? settings.diameterMm : settings.width;
   const selected = new Set(indices);
   const expanded = outline.map((point, index) =>
-    selected.has(index) ? move(point, settings.width) : point,
+    selected.has(index) ? move(point, width) : point,
   );
   const line = [a, b] as const;
   const buttons = settings.standOnly
@@ -207,13 +209,11 @@ export function projectButtonStand(
         settings.last,
       );
   const holeLength = settings.finish.holeLengthMm ?? settings.diameterMm + 3;
-  const holes = buttons.map((point) =>
-    move(point, Math.min(3, settings.width - 1) - holeLength / 2),
-  );
+  const holes = buttons.map((point) => move(point, Math.min(3, width - 1) - holeLength / 2));
   return {
     expanded,
     line,
-    extension: [a, move(a, settings.width), move(b, settings.width), b],
+    extension: [a, move(a, width), move(b, width), b],
     buttons,
     holes,
   };

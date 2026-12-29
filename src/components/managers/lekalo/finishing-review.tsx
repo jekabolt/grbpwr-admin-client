@@ -173,7 +173,7 @@ export function FinishReview({
                         variant='surface'
                         aria-pressed={issue.id === picked}
                         ref={issue.id === picked ? pickedRow : undefined}
-                        className='grid min-h-9 w-full gap-0.5 px-2 py-1.5 text-left text-micro
+                        className='flex min-h-8 w-full flex-wrap items-baseline gap-x-2 gap-y-0.5 px-2 py-1 text-left text-micro [overflow-wrap:anywhere]
                         hover:bg-pageBg aria-pressed:bg-pageBg'
                         onClick={() => {
                           setPicked(issue.id);
@@ -181,7 +181,9 @@ export function FinishReview({
                         }}
                       >
                         <span className='font-bold'>{issue.title}</span>
-                        <span className='text-labelColor'>{issue.action}</span>
+                        <span className='min-w-0 flex-1 basis-32 text-labelColor'>
+                          {issue.action}
+                        </span>
                       </Button>
                     </div>
                   ))}

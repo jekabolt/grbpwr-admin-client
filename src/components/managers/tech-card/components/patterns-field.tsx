@@ -4247,18 +4247,17 @@ export function PatternsField({
     return (
       <li key={sheet.key} className='py-1'>
         <div className='flex items-center gap-1.5'>
-          <div
-            aria-hidden
-            className='h-14 w-14 shrink-0 border border-borderColor bg-pageBg opacity-40'
-          />
           <div className='min-w-0 flex-1'>
-            <span title={sheet.fileName} className='block truncate text-micro text-labelColor'>
+            <span
+              title={sheet.fileName}
+              className='line-clamp-2 text-micro text-labelColor [overflow-wrap:anywhere]'
+            >
               {sheet.fileName}
             </span>
+            <Text size='nano' variant='label' component='span' className='tabular-nums'>
+              {date ? `removed · ${date}` : 'removed'}
+            </Text>
           </div>
-          <Text size='nano' variant='label' component='span' className='shrink-0 tabular-nums'>
-            {date ? `removed · ${date}` : 'removed'}
-          </Text>
           <span className='inline-flex shrink-0 items-center gap-1'>
             {restorable && (
               <Button
@@ -4382,8 +4381,8 @@ export function PatternsField({
         {...rowDrop}
         {...sheetDrag}
       >
-        <div className='flex items-center gap-1.5'>
-          <div className='min-w-0 flex-1'>
+        <div className='flex flex-wrap items-center gap-x-1.5'>
+          <div className='min-w-0 flex-1 max-sm:basis-full'>
             {editing?.index === index ? (
               <Input
                 name={`pattern-rename-${index}`}
@@ -4421,7 +4420,7 @@ export function PatternsField({
                   type='button'
                   variant='underline'
                   title={nameTitle}
-                  className='min-w-0 truncate text-left text-micro normal-case'
+                  className='line-clamp-2 min-w-0 text-left text-micro whitespace-normal normal-case [overflow-wrap:anywhere]'
                   onClick={() => {
                     if (!(!dxf || rowGroup)) return;
                     if (nameClick.current != null) window.clearTimeout(nameClick.current);
@@ -4495,7 +4494,7 @@ export function PatternsField({
               )}
             </>
           )}
-          <span className='inline-flex shrink-0 items-center gap-1'>
+          <span className='ml-auto inline-flex shrink-0 items-center gap-1'>
             {stray && canEdit && storageSizeId > 0 && (
               <Button
                 type='button'
@@ -4568,7 +4567,6 @@ export function PatternsField({
             )}
             {canEdit && (
               <Close
-                size='sm'
                 aria-label={`delete ${labelOf(row)}`}
                 title='delete'
                 disabled={isSubmitting || slotBusy}
@@ -5213,11 +5211,10 @@ export function PatternsField({
             onClick={(event) => event.stopPropagation()}
           >
             <Close
-              size='sm'
               aria-label='remove slot'
               title='remove slot'
               disabled={busy || isSubmitting}
-              className='size-5 text-textColor hover:bg-textColor hover:text-bgColor hover:no-underline'
+              className='text-textColor hover:bg-textColor hover:text-bgColor hover:no-underline'
               onClick={() => (fileCount > 0 ? setConfirmScopeKey(key) : dropAddedSlot(g.scope))}
             />
           </div>
@@ -5318,22 +5315,22 @@ export function PatternsField({
     );
   }
 
-  // «+ slot»: a menu inside the tile — BOM lines without a tile, then a new material.
+  // Keep the choices in flow so a long BOM cannot cover the file actions below.
   function renderAddSlot() {
-    const menuRow = 'flex w-full justify-between gap-2 border-t border-hairline p-2 text-left';
+    const menuRow =
+      'flex w-full shrink-0 items-center justify-between gap-2 border-t border-hairline px-2 py-1 text-left';
     return (
-      <div ref={slotMenuRef} className='relative'>
+      <div ref={slotMenuRef} className='mt-2'>
         <AddDoor
-          shape='tile'
           title='Add slot'
           aria-expanded={slotMenuOpen}
-          className='h-full min-h-36 w-full'
+          className='justify-center md:py-1'
           onClick={() => setSlotMenuOpen((open) => !open)}
         >
           slot
         </AddDoor>
         {slotMenuOpen && (
-          <div className='absolute inset-x-2 top-2 z-20 flex flex-col border border-textColor bg-bgColor'>
+          <div className='mt-1 flex max-h-60 flex-col overflow-y-auto border border-textColor bg-bgColor'>
             {tilePlan.free.length > 0 && (
               <Text
                 size='micro'
@@ -5989,8 +5986,8 @@ export function PatternsField({
             <Tiles min={200}>
               {tileGroups.map(renderTile)}
               {pdfEntries.length > 0 && renderExtraTile(PDF_KEY, 'PDF', pdfEntries)}
-              {canEdit && renderAddSlot()}
             </Tiles>
+            {canEdit && renderAddSlot()}
           </div>
           {renderSelected()}
         </>
@@ -6027,6 +6024,7 @@ export function PatternsField({
       {renderRemovedVersions()}
 
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={occupiedAsk != null}
         onOpenChange={(open) => {
           if (!open) setOccupiedAsk(null);
@@ -6098,6 +6096,7 @@ export function PatternsField({
       </ConfirmationModal>
 
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={deleting != null}
         onOpenChange={(o) => {
           if (!o) setDeleting(null);
@@ -6129,6 +6128,7 @@ export function PatternsField({
 
       {/* In-app PDF viewer, kept for the legacy rows. */}
       <ConfirmationModal
+        contentData={{ 'data-tech-card-dialog': '' }}
         open={viewing != null && !isDxfUrl(viewing.url)}
         onOpenChange={(o) => {
           if (!o) setViewing(null);

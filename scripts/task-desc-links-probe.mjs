@@ -83,7 +83,7 @@ if (!CSS) dieNotRun('нет dist/assets/index-*.css — сначала `yarn bui
 
 // ─── СЕТЕВОЙ СЛОЙ ───────────────────────────────────────────────────────────────────────────
 const STUB_MARKER = 'PROBE_STUB_TASK_DESC_LINKS_NETWORK';
-const REAL_API_MARKER = 'Grpc-Metadata-Authorization';
+const REAL_API_MODULE = 'src/api/api.ts';
 const STUB_SOURCE = `
 globalThis.__PROBE_STUB = '${STUB_MARKER}';
 const state = (globalThis.__server = globalThis.__server || { task: null, updates: [], comments: [] });
@@ -114,6 +114,7 @@ const service = new Proxy({}, {
     : undefined),
 });
 export const adminService = service;
+export const abortableAdminService = () => service;
 export const authService = service;
 export const frontendService = service;
 export const requestHandler = () => Promise.reject(new Error('${STUB_MARKER}'));
@@ -121,7 +122,12 @@ export const requestHandler = () => Promise.reject(new Error('${STUB_MARKER}'));
 const stub = {
   name: 'stub-network-layer',
   setup(b) {
-    b.onResolve({ filter: /(^|\/)api\/api$/ }, () => ({ path: 'stub', namespace: 'probe-stub' }));
+    // Resolve both api/api and the relative imports inside src/api.
+    b.onResolve({ filter: /(?:^|\/)api$/ }, ({ path, resolveDir }) => {
+      if (path === 'api/api' || resolve(resolveDir, path) === resolve(REPO, 'src/api/api')) {
+        return { path: 'stub', namespace: 'probe-stub' };
+      }
+    });
     b.onLoad({ filter: /.*/, namespace: 'probe-stub' }, () => ({
       contents: STUB_SOURCE,
       loader: 'js',
@@ -130,7 +136,8 @@ const stub = {
 };
 
 const outfile = resolve(tmpdir(), `task-desc-links-${process.pid}.js`);
-await esbuild({
+const { metafile } = await esbuild({
+  metafile: true,
   entryPoints: [resolve(HERE, 'task-detail-inline-probe-entry.tsx')],
   bundle: true,
   platform: 'browser',
@@ -156,8 +163,9 @@ let bundle = readFileSync(outfile, 'utf8');
 rmSync(outfile, { force: true });
 if (!bundle.includes(STUB_MARKER))
   dieNotRun(`в сборке нет «${STUB_MARKER}» — сетевой слой НЕ заглушен`);
-if (bundle.includes(REAL_API_MARKER))
-  dieNotRun(`в сборке есть «${REAL_API_MARKER}» — настоящий api-слой внутри`);
+if (Object.keys(metafile.inputs).some(path => path === REAL_API_MODULE || path.endsWith('/' + REAL_API_MODULE))) {
+  dieNotRun('настоящий api-слой внутри');
+}
 
 if (process.argv.includes('--dump')) {
   const { writeFileSync } = await import('node:fs');

@@ -63,9 +63,9 @@ export function LaySectionRows({
   const markerOf = (id: number) => runMarkers.find((m) => (m.id ?? 0) === id);
 
   return (
-    <div className='flex flex-col gap-1'>
-      <DataTable>
-        <thead>
+    <div className='@container flex min-w-0 flex-col gap-1'>
+      <DataTable className='@max-xl:block @max-xl:[&_tbody]:block @max-xl:[&_td]:min-w-0 @max-xl:[&_td]:border-0 @max-xl:[&_td]:p-0'>
+        <thead className='@max-xl:sr-only'>
           <tr>
             <th>#</th>
             <th data-align='left'>marker</th>
@@ -85,9 +85,15 @@ export function LaySectionRows({
             // краснеет здесь же, а не после круга к серверу.
             const oddInFaceToFace = faceToFace && plies > 0 && plies % 2 !== 0;
             return (
-              <tr key={s.sectionKey}>
-                <td>{i + 1}</td>
-                <td data-align='left'>
+              <tr
+                key={s.sectionKey}
+                className='@max-xl:grid @max-xl:grid-cols-[auto_minmax(0,1fr)_auto] @max-xl:items-center @max-xl:gap-2 @max-xl:border-b @max-xl:border-hairline @max-xl:py-2'
+              >
+                <td>
+                  <span className='hidden @max-xl:inline'>#</span>
+                  {i + 1}
+                </td>
+                <td data-align='left' className='@max-xl:col-span-2 @max-xl:row-start-2'>
                   <MarkerPicker
                     value={s.markerId}
                     runMarkers={runMarkers}
@@ -100,7 +106,8 @@ export function LaySectionRows({
                     disabled={disabled}
                   />
                 </td>
-                <td>
+                <td className='@max-xl:col-start-3 @max-xl:row-start-2 @max-xl:grid @max-xl:grid-cols-[auto_4rem] @max-xl:items-center @max-xl:gap-x-1'>
+                  <span className='hidden text-micro text-labelColor @max-xl:inline'>plies</span>
                   <Input
                     name={`plies-${s.sectionKey}`}
                     className='w-16 text-right'
@@ -114,18 +121,22 @@ export function LaySectionRows({
                     }
                   />
                   {oddInFaceToFace ? (
-                    <Text size='micro' className='text-error'>
+                    <Text size='micro' className='text-error @max-xl:col-span-full'>
                       odd
                     </Text>
                   ) : null}
                 </td>
-                <td>{sectionLen == null ? <EmptyCell /> : `${sectionLen.toFixed(1)} cm`}</td>
-                <td>
+                <td className='@max-xl:col-start-2 @max-xl:row-start-1 @max-xl:wrap-anywhere'>
+                  <span className='sr-only'>section length </span>
+                  {sectionLen == null ? <EmptyCell /> : `${sectionLen.toFixed(1)} cm`}
+                </td>
+                <td className='@max-xl:col-start-3 @max-xl:row-start-1'>
                   <div className='flex items-center justify-end gap-1'>
                     <Button
                       type='button'
                       variant='secondary'
                       size='xs'
+                      className='size-8 p-0'
                       disabled={disabled || i === 0}
                       aria-label={`move section ${i + 1} up`}
                       onClick={() => move(i, -1)}
@@ -136,6 +147,7 @@ export function LaySectionRows({
                       type='button'
                       variant='secondary'
                       size='xs'
+                      className='size-8 p-0'
                       disabled={disabled || i === sections.length - 1}
                       aria-label={`move section ${i + 1} down`}
                       onClick={() => move(i, 1)}
@@ -143,7 +155,6 @@ export function LaySectionRows({
                       ↓
                     </Button>
                     <Close
-                      size='sm'
                       disabled={disabled}
                       aria-label={`delete section ${i + 1}`}
                       onClick={() => onChange(sections.filter((_, idx) => idx !== i))}

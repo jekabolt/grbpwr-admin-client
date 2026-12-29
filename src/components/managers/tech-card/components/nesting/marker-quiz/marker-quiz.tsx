@@ -453,7 +453,7 @@ export function MarkerQuiz(p: MarkerQuizProps) {
     switch (step) {
       case 'spread':
         return (
-          <div className='grid w-full max-w-3xl gap-4 sm:grid-cols-2'>
+          <div className='grid w-full max-w-3xl gap-2 sm:grid-cols-2'>
             {(
               [
                 ['single', 'One layer', 'scissors'],
@@ -776,14 +776,18 @@ export function PictureChoice({
     <Button
       aria-pressed={picked}
       disabled={disabled}
-      className={`flex flex-col gap-2 border p-4 text-left transition-colors hover:border-textColor ${
+      className={`grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-x-2 border p-2 text-left transition-colors hover:border-textColor ${
         picked ? 'border-textColor' : 'border-borderColor'
       }`}
       onClick={onClick}
     >
-      {children}
-      <Text component='span'>{name}</Text>
-      <Label>{sub}</Label>
+      <div className='row-span-2 min-w-0'>{children}</div>
+      <Text component='span' className='self-end'>
+        {name}
+      </Text>
+      <span className='self-start'>
+        <Label>{sub}</Label>
+      </span>
     </Button>
   );
 }
@@ -840,7 +844,7 @@ export function QuizFrame({
 }) {
   return (
     <div className={`flex flex-col ${ONE_SIZE}`}>
-      <div className='flex min-h-96 flex-col items-center gap-4 px-2 pt-2 pb-4'>
+      <div className='flex min-w-0 flex-col items-center gap-stack px-2 pt-2 pb-stack'>
         <Text component='h2' className='text-center'>
           {question}
         </Text>
