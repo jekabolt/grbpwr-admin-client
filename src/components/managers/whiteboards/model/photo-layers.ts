@@ -21,10 +21,14 @@ export function photoLayers(
   editing?: string,
 ) {
   const layers = new Map<string, Layer | null>();
-  let remaining = 4 * 1024 * 1024;
+  const budget = 4 * 1024 * 1024;
+  let remaining = budget;
+  const dense = levels.size >= 48;
+  let surfaces = 0;
   let photos: Photo[] = [];
   function flush() {
-    if (photos.length >= 12 && remaining > 0) {
+    const overview = dense && photos.every((p) => p.level === 128);
+    if (photos.length >= (overview ? 4 : 12) && remaining > 0 && surfaces < 96) {
       let x = Infinity,
         y = Infinity,
         right = -Infinity,
@@ -41,15 +45,21 @@ export function photoLayers(
         height = bottom - y;
       // Bound the backing store regardless of world extents. Sparse or very
       // large runs stay as individual pictures rather than losing detail.
+      // A run of ten photos between two shapes should get its share of
+      // the surface budget even when hundreds of other runs follow it.
+      const share = overview
+        ? Math.min(remaining, (budget * photos.length) / levels.size)
+        : remaining;
       const capped = Math.min(
         scale,
         2048 / Math.max(width, height),
-        Math.sqrt(remaining / (width * height)),
+        Math.sqrt(share / (width * height)),
       );
       const w = Math.floor(width * capped),
         h = Math.floor(height * capped);
-      if (w > 0 && h > 0 && capped >= scale * 0.5) {
+      if (w > 0 && h > 0 && capped >= scale * (overview ? 0.25 : 0.5)) {
         remaining -= w * h;
+        surfaces++;
         layers.set(photos[0].item.id, { photos, x, y, width, height, w, h });
         for (let i = 1; i < photos.length; i++) layers.set(photos[i].item.id, null);
       }
@@ -78,4 +88,20 @@ export function photoLayers(
   }
   flush();
   return layers;
+}
+
+// A missing thumbnail can be generated after the rest of the sheet only
+// when that cannot change compositing order, including antialiased edges.
+export function independentPhotos(layer: Layer) {
+  const pad = Math.max(layer.width / layer.w, layer.height / layer.h);
+  const ordered = layer.photos.map((p) => p.item).sort((a, b) => a.x - b.x);
+  for (let i = 0; i < ordered.length; i++) {
+    const a = ordered[i];
+    for (let j = i + 1; j < ordered.length; j++) {
+      const b = ordered[j];
+      if (b.x >= a.x + a.width + pad) break;
+      if (b.y < a.y + a.height + pad && a.y < b.y + b.height + pad) return false;
+    }
+  }
+  return true;
 }

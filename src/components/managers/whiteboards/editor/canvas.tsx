@@ -1,6 +1,6 @@
 import { PhotoLayer } from '../objects/photo-layer';
 import { photoLayers } from '../model/photo-layers';
-import { usePictureLevels } from '../objects/use-picture-levels';
+import { usePictureLevels, useThumbnailStore } from '../objects/use-picture-levels';
 import { cacheWindow, spatialIndex } from '../model/spatial';
 import { overview, OverviewObject, StampSymbol, useOverviewDetail } from '../objects/overview';
 import { ConnectorHandles, Magnet } from '../objects/connector';
@@ -1319,6 +1319,7 @@ export function Canvas({
   const singleId = single?.id;
   const previewId = connectorPreview?.id;
   const imageLevels = usePictureLevels(visibleObjects, view, cam.camera.zoom, singleId);
+  const thumbnails = useThumbnailStore(visibleObjects, imageLevels);
   const objectViews = useMemo(() => {
     const symbols = new Map<string, { id: string; item: BoardObject }>();
     const layers = photoLayers(visibleObjects, imageLevels, selectedIds, editingId);
@@ -1326,7 +1327,8 @@ export function Canvas({
       if (item.kind === 'image') {
         if (!imageLevels.has(item.id)) return null;
         const layer = layers.get(item.id);
-        if (layer !== undefined) return layer ? <PhotoLayer key={item.id} layer={layer} /> : null;
+        if (layer !== undefined)
+          return layer ? <PhotoLayer key={item.id} layer={layer} thumbnails={thumbnails} /> : null;
       }
       if (item.id === previewId || (item.kind === 'text' && item.id === editingId)) return null;
       if (
@@ -1368,7 +1370,17 @@ export function Canvas({
         {nodes}
       </>
     );
-  }, [visibleObjects, previewId, editingId, singleId, selectedIds, detail, atlas, imageLevels]);
+  }, [
+    visibleObjects,
+    previewId,
+    editingId,
+    singleId,
+    selectedIds,
+    detail,
+    atlas,
+    imageLevels,
+    thumbnails,
+  ]);
 
   // useId's characters (colons, guillemets) vary by React version; url(#…) wants a plain name.
   const gridId = `wb-grid-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;

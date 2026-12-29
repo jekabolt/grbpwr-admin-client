@@ -1,6 +1,7 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { loadPicture, loadThumbnails } from '../api/media';
-import type { Layer } from '../model/photo-layers';
+import type { ThumbnailStore } from './thumbnail-store';
+import { independentPhotos, type Layer } from '../model/photo-layers';
 import { ObjectView } from './board-object';
 
 type Photo = Layer['photos'][number];
@@ -10,73 +11,132 @@ type Photo = Layer['photos'][number];
 const lanes = [Promise.resolve(), Promise.resolve()];
 let lane = 0;
 
-function schedule(canvas: HTMLCanvasElement, layer: Layer, signal: AbortSignal) {
+function schedule(paint: () => Promise<void>) {
   const index = lane++ % lanes.length;
-  const job = lanes[index].then(() => {
-    if (!signal.aborted) return paint(canvas, layer, signal);
-  });
+  const job = lanes[index].then(paint);
   lanes[index] = job.catch(() => {
     /* The caller renders the individual fallback. */
   });
   return job;
 }
 
-// Decode a small batch in parallel but draw in paint order. Never leave a
-// bitmap alive after its pixels have been copied to the layer.
-async function paint(canvas: HTMLCanvasElement, l: Layer, signal: AbortSignal) {
+async function render(
+  canvas: HTMLCanvasElement,
+  l: Layer,
+  store: ThumbnailStore,
+  signal: AbortSignal,
+) {
+  if (signal.aborted || document.hidden) return;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw Error('No photo surface');
   const sx = l.w / l.width,
     sy = l.h / l.height;
   ctx.setTransform(sx, 0, 0, sy, -l.x * sx, -l.y * sy);
-  for (let i = 0; i < l.photos.length; ) {
-    if (signal.aborted || document.hidden) return;
-    const chunk = l.photos.slice(i, i + 24);
-    const thumbs = await loadThumbnails(
-      chunk.filter((p) => p.level === 128).map((p) => p.item.imageSrc!),
-      signal,
-    );
-    for (let j = 0; j < chunk.length; ) {
-      if (signal.aborted || document.hidden) return;
-      const batch: Photo[] = [];
-      while (
-        j < chunk.length &&
-        batch.length < 8 &&
-        thumbs.has(chunk[j].item.imageSrc!) &&
-        chunk[j].level === 128
-      )
-        batch.push(chunk[j++]);
-      if (!batch.length) batch.push(chunk[j++]);
-      const results = await Promise.allSettled(
-        batch.map(async ({ item, level }) => {
-          const key = item.imageSrc!;
-          const blob =
-            (level === 128 && thumbs.get(key)) ||
-            (await loadPicture(key, level, signal, level, level === 128));
-          if (!blob || signal.aborted || document.hidden) return;
-          if (blob.type === 'image/gif') throw Error('Animated photo');
-          return createImageBitmap(blob);
-        }),
+  let painted = 0;
+  const draw = ({ item: o }: Photo, bitmap: ImageBitmap) => {
+    ctx.drawImage(bitmap, o.x, o.y, o.width, o.height);
+    painted++;
+  };
+  const stopped = () => signal.aborted || document.hidden;
+  const cached = (photo: Photo) =>
+    photo.level === 128 ? store.get(photo.item.imageSrc!) : undefined;
+  // Restore pixels before the browser can paint the new frame. No live
+  // bitmap reference is kept across an await (another layer may evict it).
+  const independent = independentPhotos(l);
+  const pending: Photo[] = [];
+  for (const photo of l.photos) {
+    const bitmap = independent || !pending.length ? cached(photo) : undefined;
+    if (bitmap) draw(photo, bitmap);
+    else pending.push(photo);
+  }
+  canvas.dataset.painted = String(painted);
+  if (!pending.length) return;
+  const deferred: Photo[] = [];
+  await schedule(async () => {
+    for (let i = 0; i < pending.length; i += 24) {
+      if (stopped()) return;
+      const chunk = pending.slice(i, i + 24);
+      const thumbs = await loadThumbnails(
+        chunk.filter((p) => p.level === 128 && !cached(p)).map((p) => p.item.imageSrc!),
+        signal,
       );
-      try {
-        if (signal.aborted || document.hidden) return;
-        for (let n = 0; n < results.length; n++) {
-          const result = results[n],
-            o = batch[n].item;
-          if (result.status === 'rejected' || !result.value) throw Error('Photo unavailable');
-          ctx.drawImage(result.value, o.x, o.y, o.width, o.height);
+      if (stopped()) return;
+      for (let j = 0; j < chunk.length; ) {
+        if (stopped()) return;
+        const photo = chunk[j];
+        const bitmap = cached(photo);
+        if (bitmap) {
+          draw(photo, bitmap);
+          j++;
+          continue;
         }
-      } finally {
-        for (const result of results) if (result.status === 'fulfilled') result.value?.close();
+        const batch: Photo[] = [];
+        while (
+          j < chunk.length &&
+          batch.length < 8 &&
+          chunk[j].level === 128 &&
+          thumbs.has(chunk[j].item.imageSrc!)
+        ) {
+          batch.push(chunk[j++]);
+        }
+        if (!batch.length) {
+          j++;
+          if (independent && photo.level === 128) {
+            deferred.push(photo);
+            continue;
+          }
+          batch.push(photo);
+        }
+        await decode(batch, thumbs);
       }
-      i += batch.length;
-      canvas.dataset.painted = String(i);
+    }
+    if (!stopped()) canvas.dataset.painted = String(painted);
+  });
+  if (!deferred.length || stopped()) return;
+  // Rejoin the queue behind other layers with ready previews.
+  await schedule(async () => {
+    // A cold original is expensive. Do not make ready, disjoint cells
+    // wait on the resize worker. Overlaps always took the ordered path.
+    for (const photo of deferred) {
+      if (stopped()) return;
+      const bitmap = cached(photo);
+      if (bitmap) draw(photo, bitmap);
+      else await decode([photo], new Map());
+    }
+    if (!stopped()) canvas.dataset.painted = String(painted);
+  });
+
+  async function decode(batch: Photo[], thumbs: Map<string, Blob>) {
+    const results = await Promise.allSettled(
+      batch.map(async ({ item, level }) => {
+        const key = item.imageSrc!;
+        const blob =
+          (level === 128 && thumbs.get(key)) ||
+          (await loadPicture(key, level, signal, level, level === 128));
+        if (!blob || stopped()) return;
+        if (blob.type === 'image/gif') throw Error('Animated photo');
+        return createImageBitmap(blob);
+      }),
+    );
+    try {
+      if (stopped()) return;
+      for (let i = 0; i < results.length; i++) {
+        const result = results[i],
+          photo = batch[i];
+        if (result.status === 'rejected' || !result.value) throw Error('Photo unavailable');
+        draw(photo, result.value);
+        if (photo.level === 128 && store.retain(photo.item.imageSrc!, result.value))
+          result.value = undefined;
+      }
+      canvas.dataset.painted = String(painted);
+    } finally {
+      for (const result of results) if (result.status === 'fulfilled') result.value?.close();
     }
   }
 }
 
 export const PhotoLayer = memo(
-  function PhotoLayer({ layer }: { layer: Layer }) {
+  function PhotoLayer({ layer, thumbnails }: { layer: Layer; thumbnails: ThumbnailStore }) {
     const ref = useRef<HTMLCanvasElement>(null);
     const [failed, setFailed] = useState(false);
     useLayoutEffect(() => {
@@ -86,14 +146,14 @@ export const PhotoLayer = memo(
       canvas.height = layer.h;
       canvas.dataset.painted = '0';
       const controller = new AbortController();
-      void schedule(canvas, layer, controller.signal).catch(() => {
+      void render(canvas, layer, thumbnails, controller.signal).catch(() => {
         if (!controller.signal.aborted) setFailed(true);
       });
       return () => {
         controller.abort();
         canvas.width = canvas.height = 0;
       };
-    }, [layer, failed]);
+    }, [layer, failed, thumbnails]);
     if (failed)
       return (
         <>
@@ -135,6 +195,7 @@ export const PhotoLayer = memo(
     );
   },
   (a, b) =>
+    a.thumbnails === b.thumbnails &&
     a.layer.w === b.layer.w &&
     a.layer.h === b.layer.h &&
     a.layer.photos.length === b.layer.photos.length &&
