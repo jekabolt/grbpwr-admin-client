@@ -8,7 +8,8 @@ const result = await build({
     resolveDir: process.cwd(),
     contents: `
  export * from './src/components/managers/whiteboards/api/whiteboardService';
- export {loadPicture} from './src/components/managers/whiteboards/api/media';
+ export {pinDraft} from './src/components/managers/whiteboards/api/media-cleanup';
+ export {savePicture,resolvePictures,loadPicture} from './src/components/managers/whiteboards/api/media';
  `,
   },
   define: { 'import.meta.env': '{}' },
@@ -139,9 +140,80 @@ for (const engine of [webkit, chromium]) {
       ];
     });
     assert.deepEqual(verified, [6, ['a', 'z'], true, 0, 1]);
+    // A second tab must not sweep media that could still be in the first
+    // tab's undo stack. A later cold start can reclaim just the orphan.
+    const keys = await page.evaluate(async () => {
+      const api = boards.whiteboardService;
+      const canvas = document.createElement('canvas');
+      const original = (await api.ListWhiteboards())[0];
+      const saved = (await api.GetWhiteboardDocument(original.uuid)).objects[1].imageSrc;
+      await api.ArchiveWhiteboard(original.uuid, true);
+      const orphan = await boards.savePicture(canvas);
+      const pinned = await boards.savePicture(canvas);
+      boards.pinDraft('draft', [{ imageSrc: pinned }]);
+      const row = {
+        uuid: 'good',
+        title: 'good',
+        updatedAt: '2026',
+        objects: [{ id: 'one', kind: 'sticky' }],
+      };
+      localStorage.setItem(
+        'whiteboards:v1',
+        JSON.stringify([{ ...row, uuid: 'bad', objects: [...row.objects, ...row.objects] }, row]),
+      );
+      return { saved, orphan, pinned };
+    });
+    const check = async (target) =>
+      target.evaluate(async (keys) => {
+        const api = boards.whiteboardService;
+        const list = await api.ListWhiteboards();
+        const kept = JSON.parse(localStorage.getItem('whiteboards:v1'));
+        const available = async (key) => {
+          try {
+            return !!(await boards.loadPicture(key, 0, new AbortController().signal)).size;
+          } catch {
+            return false;
+          }
+        };
+        return {
+          ids: list.map((o) => o.uuid),
+          kept: kept.map((o) => o.uuid),
+          saved: await available(keys.saved),
+          pinned: await available(keys.pinned),
+          orphan: await available(keys.orphan),
+        };
+      }, keys);
+    const live = await tab();
+    const expected = { ids: ['good'], kept: ['bad'], saved: true, pinned: true, orphan: true };
+    assert.deepEqual(await check(live), expected);
+    await Promise.all([live.close(), page.close(), other.close()]);
+    const next = await tab();
+    assert.deepEqual(await check(next), { ...expected, orphan: false });
+    assert.equal(
+      await next.evaluate(async (key) => {
+        const photo = { id: 'photo', kind: 'image', imageSrc: key };
+        try {
+          await boards.resolvePictures([photo], new Map());
+          return false;
+        } catch {
+          /* Missing external references cannot be pasted. */
+        }
+        const payload = document.createElement('canvas').toDataURL();
+        const [a, b] = await boards.resolvePictures(
+          [photo, { ...photo, id: 'second' }],
+          new Map([[key, payload]]),
+        );
+        return (
+          a.imageSrc !== key &&
+          a.imageSrc === b.imageSrc &&
+          !!(await boards.loadPicture(a.imageSrc, 0, new AbortController().signal)).size
+        );
+      }, keys.orphan),
+      true,
+    );
     console.log(
       engine.name(),
-      'migration, rollback, exact bytes, delta, tab conflict, copy and deletion OK',
+      'migration, rollback, exact bytes, delta, tab conflict, copy, deletion, isolated import, drafts, shared tabs, clipboard and cleanup OK',
     );
   } finally {
     await browser.close();

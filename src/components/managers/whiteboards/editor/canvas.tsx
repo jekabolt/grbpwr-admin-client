@@ -61,6 +61,7 @@ import {
   BoardObject,
   createObject,
   intersects,
+  outline,
   ObjectKind,
   reorder,
   Shape,
@@ -243,6 +244,7 @@ export function Canvas({
       if (imagePicker.current) insert(image);
     },
     viewCenter,
+    doc.current,
   );
   const gesture = useObjectGestures(doc, selected, select, author);
   const [emptyText, setEmptyText] = useState<BoardObject>();
@@ -1507,7 +1509,10 @@ export function Canvas({
     screenFrame &&
     (!touch ||
       active ||
-      visibleObjects.some((item) => selectedIds.has(item.id) && intersects(item, view))) &&
+      visibleObjects.some(
+        (item) =>
+          selectedIds.has(item.id) && intersects(item.rotation ? outline(item) : item, view),
+      )) &&
     propertyPosition(
       screenFrame,
       { width: barWidth, height: barHeight },
@@ -2683,7 +2688,7 @@ export function Canvas({
         />
       </ToolDock>
       {doc.objects.length > 0 &&
-        !visibleObjects.some((item) => intersects(item, view)) &&
+        !visibleObjects.some((item) => intersects(item.rotation ? outline(item) : item, view)) &&
         cam.size.width > 0 && (
           <Button
             type='button'

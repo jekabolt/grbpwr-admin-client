@@ -8,6 +8,7 @@ type Entry = {
   listeners: Set<Listener>;
   url?: string;
   controller: AbortController;
+  failures: number;
 };
 const entries = new Map<string, Entry>();
 const queue = new Set<Entry>();
@@ -25,7 +26,16 @@ function pump() {
         job.listeners.forEach((show) => show(job.url!));
       })
       .catch(() => {
-        if (!signal.aborted) job.listeners.forEach((show) => show(''));
+        if (signal.aborted) return;
+        if (++job.failures <= 2) {
+          // A transient transaction abort must not strand all subscribers
+          // behind a blank thumbnail. Release this queue slot while waiting.
+          window.setTimeout(() => {
+            if (signal.aborted) return;
+            queue.add(job);
+            pump();
+          }, 120 * job.failures);
+        } else job.listeners.forEach((show) => show(''));
       })
       .finally(() => {
         running--;
@@ -40,7 +50,7 @@ function subscribe(key: string, size: number, show: Listener) {
   const id = key + '/' + size;
   let job = entries.get(id);
   if (!job) {
-    job = { key, size, controller: new AbortController(), listeners: new Set() };
+    job = { key, size, failures: 0, controller: new AbortController(), listeners: new Set() };
     entries.set(id, job);
     queue.add(job);
   }

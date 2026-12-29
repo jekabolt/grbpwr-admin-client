@@ -579,9 +579,17 @@ export function TableEditor({
       const targetY = bounds.y + cellBox.top * zoom;
       const scale = Math.min(1, zoom);
       const width = Math.min(right - left, Math.max(120, (cellBox.width * zoom) / scale));
-      const height = Math.max(44, Math.min(160, bottom - top, (cellBox.height * zoom) / scale));
-      const x = Math.max(left, Math.min(targetX, right - width, bounds.right - width));
-      const y = Math.max(top, Math.min(targetY, bottom - height, bounds.bottom - height));
+      const height = Math.max(
+        44,
+        Math.min(160, bottom - Math.max(top, bounds.top), (cellBox.height * zoom) / scale),
+      );
+      // Let the magnified editor extend past the far edge of a tiny table.
+      // Its top and left edges share space with the drag handles.
+      const startX = Math.max(left, bounds.left);
+      const startY = Math.max(top, bounds.top);
+      const beside = bottom - startY < 44 && right - bounds.right >= width + 8;
+      const x = beside ? bounds.right + 8 : Math.min(Math.max(startX, targetX), right - width);
+      const y = Math.min(Math.max(startY, targetY), bottom - height);
       field.style.width = (width * scale) / zoom + 'px';
       field.style.height = (height * scale) / zoom + 'px';
       field.style.transform = `translate(${(x - targetX) / zoom}px, ${(y - targetY) / zoom}px) scale(${1 / scale})`;

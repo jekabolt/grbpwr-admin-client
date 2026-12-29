@@ -1,3 +1,4 @@
+import { pinDraft } from '../api/media-cleanup';
 import { applyChanges, changes, type Changes } from '../model/changes';
 import { fitText, isTextCard } from './text-fit';
 import { useRef, useState, useEffect, useCallback, useLayoutEffect } from 'react';
@@ -33,6 +34,7 @@ function readDraft(key: string, board: WhiteboardDocument): Draft | null {
       JSON.stringify(board.objects) === JSON.stringify(draft.objects)
     ) {
       wsSession.removeItem(key);
+      pinDraft(key);
       return null;
     }
     return draft;
@@ -44,6 +46,7 @@ function storeDraft(key: string, draft: Draft | null) {
   try {
     if (draft) wsSession.setItem(key, JSON.stringify(draft));
     else wsSession.removeItem(key);
+    pinDraft(key, draft?.objects);
   } catch {
     if (draft) {
       volatileDrafts.set(key, draft);
@@ -131,7 +134,15 @@ export function useObjectDocument(board: WhiteboardDocument & { uuid: string }, 
     // Preserve the last queued document synchronously only at that boundary.
     const checkpoint = () => {
       flushText();
-      if (queued.current && !failed.current) {
+      if (failed.current) {
+        // The rejected revision stays the draft base. A conflicting async
+        // write may never settle if Safari closes the page during typing.
+        storeDraft(draftKey, {
+          objects: current.current,
+          revision: revision.current,
+          copyTitle: copyTitle.current,
+        });
+      } else if (queued.current) {
         closing.current = true;
         storeDraft(draftKey, {
           objects: queued.current,

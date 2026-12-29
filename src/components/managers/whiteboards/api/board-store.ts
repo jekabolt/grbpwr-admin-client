@@ -3,25 +3,29 @@ import { changes } from '../model/changes';
 import type { BoardObject } from '../model/objects';
 import type { Whiteboard, WhiteboardDocument } from './types';
 import { boardDb, transaction, stores } from './board-db';
+import { scheduleSweep } from './media-cleanup';
 import { splitImage } from './media';
 
 type Row = Whiteboard & { revision: number };
 type Legacy = Whiteboard & Partial<WhiteboardDocument>;
 export class WhiteboardConflict extends Error {}
 export const STORE_KEY = 'whiteboards:v1';
+export class WhiteboardNotFound extends Error {}
+function legacyRow(row: unknown): row is Legacy {
+  return (
+    !!row &&
+    typeof row === 'object' &&
+    'uuid' in row &&
+    typeof row.uuid === 'string' &&
+    'updatedAt' in row &&
+    typeof row.updatedAt === 'string' &&
+    (!('objects' in row) || Array.isArray(row.objects))
+  );
+}
 export function readAll(raw = wsLocal.getItem(STORE_KEY)): Legacy[] {
   if (raw === null) return [];
   const parsed: unknown = JSON.parse(raw);
-  if (
-    !Array.isArray(parsed) ||
-    !parsed.every(
-      (row) =>
-        row &&
-        typeof row.uuid === 'string' &&
-        typeof row.updatedAt === 'string' &&
-        (row.objects === undefined || Array.isArray(row.objects)),
-    )
-  )
+  if (!Array.isArray(parsed) || !parsed.every(legacyRow))
     throw new Error('Stored whiteboards could not be read.');
   return parsed;
 }
@@ -41,55 +45,90 @@ function ids(items: BoardObject[]) {
   return order;
 }
 
-// Import v1 once. A failed quota check, duplicate id or interrupted upgrade
-// leaves the original intact. Two tabs may attempt the same migration.
+// Each v1 board is independent. Keep conflicting or malformed originals in
+// v1 for recovery, without making already migrated documents inaccessible.
 let imported: { name: string; ready: Promise<IDBDatabase> } | undefined;
+const skipped = new Set<string>();
+let incomplete = false;
+export function hasSkippedBoards() {
+  return incomplete;
+}
+
+async function importBoard(db: IDBDatabase, { objects = [], revision = 0, ...row }: Legacy) {
+  const order = ids(objects);
+  const added = await transaction<boolean>(db, [...stores], 'readwrite', (store, done, fail) => {
+    const req = store('boards').getKey(row.uuid);
+    req.onsuccess = () => {
+      if (req.result !== undefined) return done(false);
+      try {
+        store('boards').add({ ...row, revision, objectCount: objects.length }, row.uuid);
+        store('order').add(order, row.uuid);
+        writeItems(store('objects'), store('media'), row.uuid, objects);
+        done(true);
+      } catch (error) {
+        fail(error);
+      }
+    };
+  });
+  if (!added) return false;
+  return transaction<boolean>(db, ['boards', 'objects', 'order'], 'readonly', (store, done) => {
+    const meta = store('boards').get(row.uuid);
+    const keys = store('order').get(row.uuid);
+    const count = store('objects').count(range(row.uuid));
+    count.onsuccess = () =>
+      done(
+        !!meta.result && keys.result?.length === count.result && count.result === objects.length,
+      );
+  });
+}
+
 async function migrate() {
   const db = await boardDb();
   const raw = wsLocal.getItem(STORE_KEY);
+  skipped.clear();
+  incomplete = false;
   if (raw === null) return db;
-  const rows = readAll(raw);
-  let exclusive = true;
-  await transaction<void>(db, [...stores], 'readwrite', (store, done, fail) => {
-    for (const { objects = [], revision = 0, ...row } of rows) {
-      const req = store('boards').getKey(row.uuid);
-      req.onsuccess = () => {
-        // A tab on a previous release could have written a second copy.
-        // Never discard its snapshot if this id already exists.
-        if (req.result !== undefined) {
-          exclusive = false;
-          return;
-        }
-        try {
-          store('boards').add({ ...row, revision, objectCount: objects.length }, row.uuid);
-          store('order').add(ids(objects), row.uuid);
-          writeItems(store('objects'), store('media'), row.uuid, objects);
-        } catch (error) {
-          fail(error);
-        }
-      };
-    }
-    done();
-  });
-  if (exclusive && wsLocal.getItem(STORE_KEY) === raw) {
-    // Confirm each board and its full ordered object set before releasing v1.
-    await transaction<void>(db, ['boards', 'objects', 'order'], 'readonly', (store, done, fail) => {
-      for (const row of rows) {
-        const meta = store('boards').get(row.uuid);
-        const keys = store('order').get(row.uuid);
-        const count = store('objects').count(range(row.uuid));
-        count.onsuccess = () => {
-          if (
-            !meta.result ||
-            keys.result?.length !== count.result ||
-            count.result !== (row.objects?.length ?? 0)
-          )
-            fail(new Error('Whiteboard migration incomplete'));
-        };
+  let rows: unknown;
+  try {
+    rows = JSON.parse(raw);
+  } catch {
+    rows = null;
+  }
+  if (!Array.isArray(rows)) {
+    incomplete = true;
+    return db;
+  }
+  const retained: unknown[] = [];
+  let storageError: unknown;
+  for (const row of rows) {
+    if (legacyRow(row)) {
+      try {
+        if (await importBoard(db, row)) continue;
+      } catch (error) {
+        if (error instanceof DOMException) storageError = error;
       }
-      done();
+    }
+    retained.push(row);
+    if (row && typeof row.uuid === 'string') skipped.add(row.uuid);
+  }
+  incomplete = retained.length > 0;
+  // Do not rewrite a snapshot changed by another tab while import was running.
+  if (wsLocal.getItem(STORE_KEY) === raw) {
+    if (!retained.length) wsLocal.removeItem(STORE_KEY);
+    else if (retained.length < rows.length) {
+      try {
+        wsLocal.setItem(STORE_KEY, JSON.stringify(retained));
+      } catch {
+        /* The full original is still safe. */
+      }
+    }
+  }
+  if (storageError) {
+    const count = await transaction<number>(db, ['boards'], 'readonly', (store, done) => {
+      const req = store('boards').count();
+      req.onsuccess = () => done(req.result);
     });
-    if (wsLocal.getItem(STORE_KEY) === raw) wsLocal.removeItem(STORE_KEY);
+    if (!count) throw storageError;
   }
   return db;
 }
@@ -115,7 +154,14 @@ export async function listRows() {
 export async function getRow(uuid: string) {
   return transaction<Row>(await database(), ['boards'], 'readonly', (store, done, fail) => {
     const req = store('boards').get(uuid);
-    req.onsuccess = () => (req.result ? done(req.result) : fail(new Error('Whiteboard not found')));
+    req.onsuccess = () =>
+      req.result
+        ? done(req.result)
+        : fail(
+            skipped.has(uuid)
+              ? new Error('Board import incomplete')
+              : new WhiteboardNotFound('Whiteboard not found'),
+          );
   });
 }
 export async function loadDocument(uuid: string): Promise<WhiteboardDocument> {
@@ -181,6 +227,7 @@ export async function updateRow(
             );
           const next = change(row);
           if (!next) {
+            scheduleSweep();
             rows.delete(uuid);
             store('objects').delete(range(uuid));
             store('order').delete(uuid);
@@ -188,6 +235,8 @@ export async function updateRow(
             return;
           }
           if (document) {
+            if (!delta || delta.remove.length || delta.put.some((o) => o.kind === 'image'))
+              scheduleSweep();
             const objects = store('objects');
             if (!delta) objects.delete(range(uuid));
             else for (const id of delta.remove) objects.delete([uuid, id]);

@@ -106,6 +106,7 @@ managers/whiteboards/
 
 - Follow `docs/kanban-tasks-plan.md` §0: `api/whiteboardService.ts` mirrors the future `adminService` RPCs one to one.
 - It uses workspace-scoped IndexedDB for board metadata, object records, order and image bytes. Browsers without IndexedDB keep the legacy localStorage adapter.
+- Import legacy boards independently and retain malformed snapshots for recovery. Keep the latest conflicting draft on page hide. At a cold start, a workspace Web Lock guards media cleanup against active editors. Preserve archived boards and draft references. Without Web Locks defer cleanup. Clipboard image keys are workspace-local, so include portable bytes when available and reject missing originals before editing the destination.
 - Hooks and components never import `adminService` directly.
 
 ## Backend (outside this repo)

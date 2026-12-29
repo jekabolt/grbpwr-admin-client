@@ -1,8 +1,9 @@
 import { v4 as uuid } from 'uuid';
 import type { BoardObject } from '../model/objects';
+import { scheduleSweep } from './media-cleanup';
 import { boardDb, transaction } from './board-db';
 
-export const imageKey = /^wb-image:[0-9a-f-]{36}$/;
+export { imageKey } from './media-cleanup';
 const newKey = () => 'wb-image:' + uuid();
 
 // Keep the exact original bytes, including alpha and old animated GIFs.
@@ -62,6 +63,7 @@ export async function savePicture(canvas: HTMLCanvasElement) {
   const original = await encode(canvas);
   const small = Math.max(canvas.width, canvas.height) > 128 ? await preview(canvas, 128) : original;
   const [originalData, smallData] = await Promise.all([packed(original), packed(small)]);
+  scheduleSweep();
   await transaction<void>(db, ['media'], 'readwrite', (store, done) => {
     store('media').add(originalData, key);
     store('media').add(smallData, [key, 128]);
@@ -114,4 +116,72 @@ export async function loadPicture(key: string, size: number, signal: AbortSignal
   } catch {
     return full;
   }
+}
+
+// ClipboardEvent.setData is synchronous. Prepare only selected originals,
+// one at a time, and bound the extra memory retained for large selections.
+export async function preparePictures(
+  keys: string[],
+  output: Map<string, string>,
+  signal: AbortSignal,
+) {
+  let remaining = 8 * 1024 * 1024;
+  for (const key of keys) {
+    if (signal.aborted || remaining <= 0) return;
+    const blob = await read(key);
+    if (!blob || signal.aborted || blob.size > remaining) continue;
+    remaining -= blob.size;
+    const value = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+    if (!signal.aborted) output.set(key, value);
+  }
+}
+
+// Never persist an external id without its bytes. Copies in this workspace
+// reuse their original; foreign imports get a new immutable local id.
+export async function resolvePictures(items: BoardObject[], originals: Map<string, string>) {
+  const sources = new Map<string, BoardObject>();
+  for (const item of items) {
+    if (item.imageSrc?.startsWith('wb-image:')) sources.set(item.imageSrc, item);
+  }
+  if (!sources.size) return items;
+  const missing = new Error('Copy the image again from its original board or insert the file.');
+  const replacements = new Map<string, string>();
+  if (typeof indexedDB === 'undefined') {
+    for (const src of sources.keys()) {
+      const data = originals.get(src);
+      if (!data) throw missing;
+      replacements.set(src, data);
+    }
+  } else {
+    await transaction<void>(await boardDb(), ['media'], 'readwrite', (store, done, fail) => {
+      const media = store('media');
+      for (const [src, item] of sources) {
+        const req = media.getKey(src);
+        req.onsuccess = () => {
+          if (req.result !== undefined) return;
+          try {
+            const data = originals.get(src);
+            if (!data) throw missing;
+            scheduleSweep();
+            const key = splitImage({ ...item, imageSrc: data }, media).imageSrc;
+            if (!key || key === data) throw missing;
+            replacements.set(src, key);
+          } catch (error) {
+            fail(error);
+          }
+        };
+      }
+      done();
+    });
+  }
+  return items.map((o) =>
+    o.imageSrc && replacements.has(o.imageSrc)
+      ? { ...o, imageSrc: replacements.get(o.imageSrc) }
+      : o,
+  );
 }

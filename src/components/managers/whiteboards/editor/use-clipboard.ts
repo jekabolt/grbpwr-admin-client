@@ -1,6 +1,6 @@
-import { imageKey } from '../api/media';
+import { imageKey, preparePictures, resolvePictures } from '../api/media';
 import { fitText } from './text-fit';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useLayoutEffect } from 'react';
 import { z } from 'zod';
 import {
   createObject,
@@ -59,6 +59,10 @@ const object = z.object({
   stickyGrowth: z.object({ base: z.number().positive(), height: z.number().positive() }).optional(),
   monsterStamp: z.string().max(64).optional(),
   stampLook: z.object({ color: hex, cut: z.string().max(32).optional() }).optional(),
+  clipboardImage: z
+    .string()
+    .regex(/^data:image\/(png|jpeg|webp|gif);base64,.+/)
+    .optional(),
   imageSrc: z
     .string()
     .refine((src) => imageKey.test(src) || /^data:image\/(png|jpeg|webp|gif);base64,/.test(src))
@@ -164,7 +168,41 @@ export function useBoardClipboard(
   select: (ids: string[]) => void,
   insertImage: (image: BoardObject) => void,
   center: () => Point,
+  current: { current: BoardObject[] },
 ) {
+  const originals = useRef(new Map<string, string>());
+  const sources = useMemo(() => {
+    if (!selected.length) return '';
+    const ids = withChildren(items, new Set(selected));
+    return [
+      ...new Set(
+        items.flatMap((o) =>
+          ids.has(o.id) && o.imageSrc && imageKey.test(o.imageSrc) ? [o.imageSrc] : [],
+        ),
+      ),
+    ].join(',');
+  }, [items, selected]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const cache = (originals.current = new Map<string, string>());
+    if (sources)
+      void preparePictures(sources.split(','), cache, controller.signal).catch(() => {
+        /* Local copies still work. */
+      });
+    return () => controller.abort();
+  }, [sources]);
+  const append = useRef<((copies: BoardObject[]) => void) | null>(null);
+  useLayoutEffect(() => {
+    append.current = writable
+      ? (copies) => {
+          const ids = new Set(copies.map((o) => o.id));
+          if (commit(assignSections([...current.current, ...copies], ids))) select([...ids]);
+        }
+      : null;
+    return () => {
+      append.current = null;
+    };
+  }, [writable, current, commit, select]);
   useEffect(() => {
     function ignore(e: ClipboardEvent) {
       return (
@@ -181,7 +219,14 @@ export function useBoardClipboard(
         rows = items.filter((o) => ids.has(o.id));
       if (!rows.length) return;
       e.preventDefault();
-      e.clipboardData.setData(mime, JSON.stringify(rows));
+      const sent = new Set<string>();
+      const payload = rows.map((o) => {
+        const src = o.imageSrc;
+        if (!src || sent.has(src) || !originals.current.has(src)) return o;
+        sent.add(src);
+        return { ...o, clipboardImage: originals.current.get(src) };
+      });
+      e.clipboardData.setData(mime, JSON.stringify(payload));
       copied = rows;
       e.clipboardData.setData('text/plain', rows.map((o) => o.text).join('\n'));
       if (cut && commit(cut.remaining)) select([]);
@@ -206,7 +251,21 @@ export function useBoardClipboard(
           return;
         }
         if (!data.success) return;
-        copies = placed(data.data, author);
+        const embedded = new Map<string, string>();
+        const rows = data.data.map(({ clipboardImage, ...item }) => {
+          if (clipboardImage && item.imageSrc) embedded.set(item.imageSrc, clipboardImage);
+          return item;
+        });
+        copies = placed(rows, author);
+        if (copies.some((o) => o.imageSrc && imageKey.test(o.imageSrc))) {
+          e.preventDefault();
+          void resolvePictures(copies, embedded)
+            .then((result) => append.current?.(result))
+            .catch((error) =>
+              notifyFailure('WHITEBOARD', 'This picture could not be pasted.', error),
+            );
+          return;
+        }
       } else {
         const text = e.clipboardData.getData('text/plain');
         if (!text) return;
