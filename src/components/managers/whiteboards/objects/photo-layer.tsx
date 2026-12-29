@@ -32,6 +32,11 @@ async function render(
   const sx = l.w / l.width,
     sy = l.h / l.height;
   ctx.setTransform(sx, 0, 0, sy, -l.x * sx, -l.y * sy);
+  const independent = independentPhotos(l);
+  const upgrades = independent ? l.photos.filter((p) => p.level === 512) : [];
+  const base = upgrades.length
+    ? l.photos.map((photo) => (photo.level === 512 ? { ...photo, level: 128 } : photo))
+    : l.photos;
   let painted = 0;
   const draw = ({ item: o }: Photo, bitmap: ImageBitmap) => {
     ctx.drawImage(bitmap, o.x, o.y, o.width, o.height);
@@ -42,69 +47,90 @@ async function render(
     photo.level === 128 ? store.get(photo.item.imageSrc!) : undefined;
   // Restore pixels before the browser can paint the new frame. No live
   // bitmap reference is kept across an await (another layer may evict it).
-  const independent = independentPhotos(l);
   const pending: Photo[] = [];
-  for (const photo of l.photos) {
+  for (const photo of base) {
     const bitmap = independent || !pending.length ? cached(photo) : undefined;
     if (bitmap) draw(photo, bitmap);
     else pending.push(photo);
   }
   canvas.dataset.painted = String(painted);
-  if (!pending.length) return;
-  const deferred: Photo[] = [];
+  if (pending.length) await fill();
+  if (stopped() || !upgrades.length) return;
+  // The thumbnail is already visible. Only replace independent cells,
+  // one decode per lane, with no second layer or persistent detail bitmap.
   await schedule(async () => {
-    for (let i = 0; i < pending.length; i += 24) {
+    for (const { item, level } of upgrades) {
       if (stopped()) return;
-      const chunk = pending.slice(i, i + 24);
-      const thumbs = await loadThumbnails(
-        chunk.filter((p) => p.level === 128 && !cached(p)).map((p) => p.item.imageSrc!),
-        signal,
-      );
+      const blob = await loadPicture(item.imageSrc!, level, signal);
       if (stopped()) return;
-      for (let j = 0; j < chunk.length; ) {
+      if (!blob || blob.type === 'image/gif') throw Error('Detail unavailable');
+      const bitmap = await createImageBitmap(blob);
+      try {
         if (stopped()) return;
-        const photo = chunk[j];
-        const bitmap = cached(photo);
-        if (bitmap) {
-          draw(photo, bitmap);
-          j++;
-          continue;
-        }
-        const batch: Photo[] = [];
-        while (
-          j < chunk.length &&
-          batch.length < 8 &&
-          chunk[j].level === 128 &&
-          thumbs.has(chunk[j].item.imageSrc!)
-        ) {
-          batch.push(chunk[j++]);
-        }
-        if (!batch.length) {
-          j++;
-          if (independent && photo.level === 128) {
-            deferred.push(photo);
-            continue;
-          }
-          batch.push(photo);
-        }
-        await decode(batch, thumbs);
+        ctx.clearRect(item.x, item.y, item.width, item.height);
+        ctx.drawImage(bitmap, item.x, item.y, item.width, item.height);
+      } finally {
+        bitmap.close();
       }
     }
-    if (!stopped()) canvas.dataset.painted = String(painted);
   });
-  if (!deferred.length || stopped()) return;
-  // Rejoin the queue behind other layers with ready previews.
-  await schedule(async () => {
-    // A cold original is expensive. Do not make ready, disjoint cells
-    // wait on the resize worker. Overlaps always took the ordered path.
-    for (const photo of deferred) {
-      if (stopped()) return;
-      const bitmap = cached(photo);
-      if (bitmap) draw(photo, bitmap);
-      else await decode([photo], new Map());
-    }
-    if (!stopped()) canvas.dataset.painted = String(painted);
-  });
+
+  async function fill() {
+    const deferred: Photo[] = [];
+    await schedule(async () => {
+      for (let i = 0; i < pending.length; i += 24) {
+        if (stopped()) return;
+        const chunk = pending.slice(i, i + 24);
+        const thumbs = await loadThumbnails(
+          chunk.filter((p) => p.level === 128 && !cached(p)).map((p) => p.item.imageSrc!),
+          signal,
+        );
+        if (stopped()) return;
+        for (let j = 0; j < chunk.length; ) {
+          if (stopped()) return;
+          const photo = chunk[j];
+          const bitmap = cached(photo);
+          if (bitmap) {
+            draw(photo, bitmap);
+            j++;
+            continue;
+          }
+          const batch: Photo[] = [];
+          while (
+            j < chunk.length &&
+            batch.length < 8 &&
+            chunk[j].level === 128 &&
+            thumbs.has(chunk[j].item.imageSrc!)
+          ) {
+            batch.push(chunk[j++]);
+          }
+          if (!batch.length) {
+            j++;
+            if (independent && photo.level === 128) {
+              deferred.push(photo);
+              continue;
+            }
+            batch.push(photo);
+          }
+          await decode(batch, thumbs);
+        }
+      }
+      if (!stopped()) canvas.dataset.painted = String(painted);
+    });
+    if (!deferred.length || stopped()) return;
+    // Rejoin the queue behind other layers with ready previews.
+    await schedule(async () => {
+      // A cold original is expensive. Do not make ready, disjoint cells
+      // wait on the resize worker. Overlaps always took the ordered path.
+      for (const photo of deferred) {
+        if (stopped()) return;
+        const bitmap = cached(photo);
+        if (bitmap) draw(photo, bitmap);
+        else await decode([photo], new Map());
+      }
+      if (!stopped()) canvas.dataset.painted = String(painted);
+    });
+  }
 
   async function decode(batch: Photo[], thumbs: Map<string, Blob>) {
     const results = await Promise.allSettled(
