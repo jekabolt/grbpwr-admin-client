@@ -1,0 +1,1103 @@
+import {Sizes,type RangeSelection} from './desk-sizes';
+import {gradeCommit,type GradeRow} from './desk-grading';
+import { AlignedPiece, JointGuide, useAlignment } from './desk-joint';
+import type { Alignment } from './desk-align';
+import { RulerContext, MeasureInk } from './desk-ruler';
+import { readWatch, type Watch } from './desk-measures';
+import { GradeChecks } from './hand-grades';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type PointerEvent,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { shirtWorkspaceIdentity } from './fixture';
+import { contourBackup, contourStamp } from './contour-storage';
+import { bboxOf } from 'lib/grade-map/geom';
+import type { ShirtFixture } from './fixture';
+import { CadTablePieceFeatureMarks } from './vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-feature-marks-v1';
+import { shirtConstructionFeatures, shirtStitchingContour } from './sewing';
+import { shownPrecisionCut } from './precision-pattern-preview';
+import { DraftImpact } from './contour-impact';
+import { seamLabel, namedSeam, seamHeadline, seamBrief } from './contour-pair';
+import { seamWithinTolerance } from './contour-seams';
+import { Command } from './contour-controls';
+import {
+  coords,
+  reviewContour,
+  ReviewNotes,
+  type ContourPlan,
+  type Proposal,
+} from './contour-review';
+import type { Change } from './contour-fit';
+import {
+  beginDesk,
+  draftResult,
+  readDeskPreview,
+  restoreDesk,
+  stageDesk,
+  travelDesk,
+  commitDesk,
+  type DeskCommand,
+} from './contour-session';
+import type { Tolerance } from './contour-seams';
+
+export type Entry = {
+  first: string;
+  change: Pick<Change, 'id'>;
+  steps: DeskCommand[];
+};
+export type DeskBinding = {
+  seamId?: string;
+  aligned?: boolean;
+  peerPreview?: (next?: ShirtFixture) => void;
+  accept: { current: (() => void) | undefined };
+  pending: { current: (() => Proposal | undefined | false) | undefined };
+  preview: (review: ReturnType<typeof reviewContour> | undefined) => void;
+  stage: (steps: DeskCommand[], peer?: string) => void;
+  interrupt: { current: (() => void) | undefined };
+};
+type Camera = { x: number; y: number; zoom: number };
+type PaneProps = {
+  id: string;
+  source: ShirtFixture;
+  fixture: ShirtFixture;
+  change?: Change;
+  active: boolean;
+  fit: number;
+  cameras: Map<string, Camera>;
+  activate: () => void;
+  interrupt: () => void;
+  aligned?: Alignment;
+  focus?: XY;
+  measure?: ReturnType<typeof readWatch>;
+  handles: (unit: number) => ReactNode;
+};
+type XY = { x: number; y: number };
+const middle = (a: XY, b: XY) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const span = (a: XY, b: XY) => Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+function Pane({
+  id,
+  source,
+  fixture,
+  active,
+  fit,
+  cameras,
+  change,
+  activate,
+  interrupt,
+  handles,
+  measure,
+  aligned,
+  focus,
+}: PaneProps) {
+  const view = useRef<SVGSVGElement>(null);
+  const piece = fixture.pieces.find((p) => p.pieceId === id)!;
+  const cut = shownPrecisionCut(fixture, piece);
+  const before = shownPrecisionCut(source, source.pieces.find((p) => p.pieceId === id)!);
+  const sewing = shirtStitchingContour(fixture, id);
+  const features = shirtConstructionFeatures(fixture, id);
+  const rings = [
+    cut,
+    ...(fixture.tableProjection.pieces
+      .find((p) => p.pieceId === id)
+      ?.contours.filter((c) => c.role === 'hole')
+      .map((c) => c.vertices.map((v) => v.pointMm)) ?? []),
+  ];
+  const [size, setSize] = useState({ w: 1, h: 1 });
+  const [normal, setNormal] = useState<Camera | undefined>(() => cameras.get(id));
+  const [detail, setDetail] = useState<Camera>();
+  const camera = aligned ? detail : normal;
+  const setCamera = aligned ? setDetail : setNormal;
+  useLayoutEffect(() => setDetail(undefined), [!!aligned, aligned?.progress]);
+  const lastFit = useRef(fit);
+  useLayoutEffect(() => {
+    if (normal) cameras.set(id, normal);
+    else cameras.delete(id);
+  }, [normal, cameras, id]);
+  const touches = useRef(new Map<number, XY>());
+  const moving = useRef(false);
+  const tap = useRef<XY | undefined>(undefined);
+  const reset = () => {
+    touches.current.clear();
+    moving.current = false;
+  };
+  useLayoutEffect(() => {
+    const svg = view.current!;
+    const obs = new ResizeObserver(() => {
+      reset();
+      setSize({ w: Math.max(1, svg.clientWidth), h: Math.max(1, svg.clientHeight) });
+    });
+    obs.observe(svg);
+    window.addEventListener('blur', reset);
+    return () => {
+      obs.disconnect();
+      window.removeEventListener('blur', reset);
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (lastFit.current !== fit) setCamera(undefined);
+    lastFit.current = fit;
+  }, [fit, setCamera]);
+  const { w, h } = size;
+  const box = bboxOf([...cut, ...before]);
+  const base = aligned
+    ? 150 / Math.min(w, h)
+    : Math.max(
+        (box.maxX - box.minX) / Math.max(w - 68, w * 0.66),
+        (box.maxY - box.minY) / Math.max(h - 68, h * 0.66),
+        0.001,
+      );
+  const center =
+    camera ??
+    (aligned
+      ? { x: (focus ?? aligned.fixed.at).x, y: -(focus ?? aligned.fixed.at).y, zoom: 1 }
+      : { x: (box.maxX + box.minX) / 2, y: -(box.maxY + box.minY) / 2, zoom: 1 });
+  const unit = base / center.zoom;
+  function zoom(at: XY, to: XY, factor: number) {
+    const rect = view.current!.getBoundingClientRect();
+    setCamera((prev) => {
+      const c = prev ?? center;
+      const z = Math.min(32, Math.max(aligned ? 0.04 : 0.5, c.zoom * factor));
+      const x = rect.x + w / 2,
+        y = rect.y + h / 2;
+      return {
+        zoom: z,
+        x: c.x + base * ((at.x - x) / c.zoom - (to.x - x) / z),
+        y: c.y + base * ((at.y - y) / c.zoom - (to.y - y) / z),
+      };
+    });
+  }
+  useEffect(() => {
+    const svg = view.current!;
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (touches.current.size) return;
+      const at = { x: e.clientX, y: e.clientY };
+      zoom(at, at, Math.exp(-e.deltaY * 0.002));
+    };
+    svg.addEventListener('wheel', wheel, { passive: false });
+    return () => svg.removeEventListener('wheel', wheel);
+  });
+  const point = (e: PointerEvent) => ({ x: e.clientX, y: e.clientY });
+  function start(e: PointerEvent<SVGSVGElement>) {
+    const t = touches.current;
+    t.set(e.pointerId, point(e));
+    tap.current = t.size === 1 && e.button === 0 ? point(e) : undefined;
+    if (t.size >= 2 || e.button === 1 || e.target === view.current) {
+      if (t.size === 2) interrupt();
+      moving.current = true;
+      for (const key of t.keys())
+        if (e.currentTarget.isConnected) e.currentTarget.setPointerCapture(key);
+      e.stopPropagation();
+    }
+  }
+  function move(e: PointerEvent<SVGSVGElement>) {
+    const t = touches.current;
+    if (!t.has(e.pointerId)) return;
+    if (tap.current && span(tap.current, point(e)) > 5) tap.current = undefined;
+    const a = Array.from(t.values());
+    t.set(e.pointerId, point(e));
+    if (!moving.current) return;
+    e.stopPropagation();
+    const b = Array.from(t.values());
+    if (t.size === 2)
+      zoom(middle(a[0]!, a[1]!), middle(b[0]!, b[1]!), span(b[0]!, b[1]!) / span(a[0]!, a[1]!));
+    if (t.size === 1) zoom(a[0]!, b[0]!, 1);
+  }
+  function end(e: PointerEvent) {
+    const t = touches.current;
+    t.delete(e.pointerId);
+    if (!t.size) moving.current = false;
+  }
+  return (
+    <svg
+      ref={view}
+      data-desk-piece={id}
+      data-active={active || undefined}
+      className='h-full min-h-0 w-full min-w-0 touch-none'
+      viewBox={[center.x - (w * unit) / 2, center.y - (h * unit) / 2, w * unit, h * unit].join(' ')}
+      onPointerDownCapture={start}
+      onPointerMoveCapture={move}
+      onPointerUpCapture={end}
+      onPointerCancelCapture={end}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!active && tap.current) activate();
+      }}
+    >
+      <g pointerEvents='none' fill='none'>
+        <path
+          d={rings.map((r) => 'M' + coords(r) + 'Z').join(' ')}
+          fillRule='evenodd'
+          fill='var(--color-pageBg)'
+          stroke='var(--color-textColor)'
+          vectorEffect='non-scaling-stroke'
+        />
+        <polygon
+          points={coords(before)}
+          stroke='var(--color-labelColor)'
+          strokeDasharray='4 4'
+          vectorEffect='non-scaling-stroke'
+        />
+        {features && (
+          <CadTablePieceFeatureMarks
+            features={features}
+            materialRings={rings}
+            unit={unit}
+            hiddenLayers={
+              new Set([
+                'pieceLabel',
+                'materialLabel',
+                'textMarks',
+                ...(active ? (['notches'] as const) : []),
+              ])
+            }
+            notchDisplay={{ showAllowance: true, resolveId: () => '', onSelect: () => {} }}
+          />
+        )}
+        {sewing && (
+          <polygon
+            points={coords(sewing)}
+            stroke='var(--color-labelColor)'
+            strokeDasharray='3 3'
+            vectorEffect='non-scaling-stroke'
+          />
+        )}
+        {(change?.row?.sides ?? change?.sides ?? [])
+          .flat()
+          .filter((p) => p.pieceId === id)
+          .map((part, i) => (
+            <polyline
+              key={i}
+              points={coords(part.samples)}
+              stroke='var(--color-highlightColor)'
+              strokeOpacity={0.6}
+              strokeWidth={4}
+              vectorEffect='non-scaling-stroke'
+            />
+          ))}
+      </g>
+      {aligned && <AlignedPiece aligned={aligned} source={source} unit={unit} measure={measure} />}
+      {!active && <MeasureInk reading={measure} id={id} unit={unit} />}
+      {active && w > 1 && h > 1 && handles(unit)}
+      {aligned && <JointGuide aligned={aligned} unit={unit} />}
+    </svg>
+  );
+}
+
+type Binding = DeskBinding & {
+  session: boolean;
+  linked: boolean;
+  join: (entry: Entry) => void;
+
+  active: string;
+  ids: string[];
+  plan: ContourPlan;
+  fit: () => void;
+  leave: () => void;
+  select: (id: string) => void;
+  undo?: () => void;
+  redo?: () => void;
+};
+type Props = {
+  first: string;
+  canvas: HTMLDivElement;
+  unit: number;
+  root: ContourPlan;
+  poms: readonly import('./points-of-measure').ShirtPom[];
+
+  current: ShirtFixture;
+  skipped: ReadonlySet<string>;
+  tolerance: Tolerance;
+  labels: { id: string; label: string }[];
+  exit: () => void;
+  grades?: import('./hand-grades').GradeReader;
+  editor: (binding: Binding, unit: number) => ReactNode;
+};
+const restoringPreview = (panel?: string) =>
+  panel === 'restore' || panel === 'conflict' || panel === 'forget';
+export function ContourDesk({
+  first,
+  canvas,
+  unit,
+  root,
+  current,
+  skipped,
+  tolerance,
+  labels,
+  exit,
+  grades,
+  poms,
+  editor,
+}: Props) {
+  const [history, setState] = useState<ReturnType<typeof beginDesk>>();
+  const state = history ?? beginDesk(current, root);
+  const source = state.source;
+  const [pins, setPins] = useState<Watch[]>([]);
+  const [active, setActive] = useState(first);
+  const [selected, setSelected] = useState<string>();
+  const [backup] = useState(() =>
+    contourBackup(shirtWorkspaceIdentity(current) + ':' + current.projection.sizeToken),
+  );
+  const [panel, setPanel] = useState<
+    | 'sizes'
+    | 'confirmDiscard'
+    | 'warnings'
+    | 'changes'
+    | 'discard'
+    | 'restore'
+    | 'conflict'
+    | 'forget'
+    | undefined
+  >(() => (backup.read() ? 'restore' : undefined));
+  const [selection,setRange]=useState<RangeSelection>();
+  const [overlayRow,display]=useState<GradeRow>();
+  const range=selection?.plan===state.plan?selection:undefined;
+  const [message, setMessage] = useState('');
+  const [unsaved, setUnsaved] = useState(false);
+  const [peer, setPeer] = useState<ShirtFixture>();
+  const [preview, setPreview] = useState<ReturnType<typeof reviewContour>>();
+  const [fit, setFit] = useState<Record<string, number>>({});
+  const [cameras] = useState(() => new Map<string, Camera>());
+  const pending = useRef<DeskBinding['pending']['current']>(undefined);
+  const accept = useRef<(() => void) | undefined>(undefined);
+  const interrupt = useRef<(() => void) | undefined>(undefined);
+  const review = useMemo(
+    () =>
+      reviewContour(
+        source,
+        state.plan.candidate,
+        first,
+        skipped,
+        tolerance,
+        undefined,
+        undefined,
+        selected ? new Set([selected]) : undefined,
+      ),
+    [source, state.plan, first, skipped, tolerance.limit, tolerance.unit, selected],
+  );
+  const change = selected ? review.seams.find((s) => s.id === selected) : undefined;
+  const live = preview?.seams.find((s) => s.id === selected) ?? change;
+  const issues = review.seams.filter((s) => !seamWithinTolerance(s, tolerance));
+  const unknown = review.notices.filter(
+    (n) => n.status === 'Not measured' || n.status === 'Removed',
+  );
+  const sizes=[...new Set([...source.sizeOptions,...review.otherSizes,...(source.gradeContours.get(active)?.keys()??[])])].filter(s=>s!==review.size);
+  const rulesChanged=JSON.stringify(state.plan.rules??[])!==JSON.stringify(root.rules??[]);
+  const copy = useMemo(
+    () => (restoringPreview(panel) ? readDeskPreview(backup.read()) : undefined),
+    [panel, backup],
+  );
+  const conflict = useRef(false);
+  const [abandon, setAbandon] = useState(false);
+  const attention = issues.length > 0 || unknown.length > 0;
+  const dialog = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!panel || !dialog.current) return;
+    const previous = document.activeElement;
+    const surface = dialog.current;
+    const lock = panel !== 'changes';
+    const blocked = lock
+      ? Array.from(
+          canvas.querySelectorAll<HTMLElement>(
+            ':scope > [data-contour-tools]:not([inert]),:scope > [data-cad-zero-connect-canvas-v1]:not([inert])',
+          ),
+        )
+      : [];
+    for (const element of blocked) element.inert = true;
+    surface.focus({ preventScroll: true });
+    return () => {
+      for (const element of blocked) element.inert = false;
+      if (
+        previous instanceof HTMLElement &&
+        previous.isConnected &&
+        surface.contains(document.activeElement)
+      )
+        previous.focus({ preventScroll: true });
+    };
+  }, [panel, canvas]);
+  const members = (s: Change) =>
+    [...new Set(s.sides.flat().map((part) => part.pieceId))].filter(
+      (id) => labels.some((p) => p.id === id) && source.pieces.some((p) => p.pieceId === id),
+    );
+  const ids = change
+    ? members(change)
+    : [...new Set([first, ...state.past.map((p) => p.pieceId)])].filter((id) =>
+        labels.some((l) => l.id === id),
+      );
+  const solo = !selected && active === first;
+  const tabs = [...new Set([...ids, active, ...review.changedIds])].filter((id) =>
+    labels.some((p) => p.id === id),
+  );
+  const session = !!history;
+  const restoring = restoringPreview(panel);
+  if (!ids.includes(active)) ids.unshift(active);
+  const name = (id: string) => labels.find((p) => p.id === id)?.label ?? id;
+  const alignment = useAlignment(state.plan.candidate, source, change?.id, active, name, peer);
+  const stack = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = stack.current;
+    if (!node) return;
+    const sync = () => canvas.style.setProperty('--desk-rows', node.offsetHeight + 'px');
+    const observer = new ResizeObserver(sync);
+    observer.observe(node);
+    sync();
+    return () => {
+      observer.disconnect();
+      canvas.style.removeProperty('--desk-rows');
+    };
+  }, [canvas, session, restoring]);
+  function guard(fn: () => void) {
+    try {
+      setMessage('');
+      fn();
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : String(e));
+    }
+  }
+  function version(plan: ContourPlan) {
+    return contourStamp([plan.version, tolerance.unit, tolerance.limit, [...skipped].sort()]);
+  }
+  function save(
+    next: typeof state,
+    id = active,
+    seam: string | null | undefined = selected,
+    watches = pins,
+  ) {
+    backup.check();
+    if(next.plan!==state.plan)setRange(undefined);
+    setState(next);
+    setActive(id);
+    if (alignment.on && selected !== seam) alignment.toggle();
+    setSelected(seam ?? undefined);
+    setPanel(undefined);
+    try {
+      if (!next.past.length && !next.future.length) return;
+      const outlines = [
+        ...new Set(
+          next.past.flatMap((step) =>
+            'pair' in step ? step.pair.map((s) => s.pieceId) : [step.pieceId],
+          ),
+        ),
+      ].flatMap((id) => {
+        const fixture = next.plan.candidate;
+        const piece = fixture.pieces.find((p) => p.pieceId === id);
+        if (!piece) return [];
+        const ring = shownPrecisionCut(fixture, piece);
+        const stride = Math.ceil(ring.length / 256);
+        return [
+          {
+            id,
+            points: ring
+              .filter((_, k) => k % stride === 0)
+              .map((p) => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2) })),
+          },
+        ];
+      });
+      backup.save({
+        watches,
+        savedAt: Date.now(),
+        outlines,
+        version: version(next.root),
+        result: draftResult(next.plan),
+        active: id,
+        seam: seam ?? undefined,
+        past: next.past,
+        future: next.future,
+      });
+      setUnsaved(false);
+      setMessage(next.plan!==state.plan&&range?.rows.length?'Draft changed. Review sizes again. Only '+review.size+' is selected.':'');
+    } catch {
+      setUnsaved(true);
+    }
+  }
+  function restore() {
+    try {
+      backup.check();
+      const saved = restoreDesk(backup.read()!, current, root, version(root));
+      if (!labels.some((p) => p.id === saved.active)) throw new Error('Piece unavailable.');
+      setPins(saved.watches ?? []);
+      setState(saved.state);
+      setActive(saved.active);
+      setSelected(saved.seam);
+      setPanel(undefined);
+      setMessage('');
+    } catch (e) {
+      conflict.current = true;
+      setPanel('conflict');
+      setMessage(e instanceof Error ? e.message : String(e));
+    }
+  }
+  function close() {
+    conflict.current = false;
+    backup.clear();
+    setUnsaved(false);
+    setRange(undefined);
+    setState(undefined);
+    setPanel(undefined);
+    setActive(first);
+    setSelected(undefined);
+    setMessage('');
+    setPins([]);
+    cameras.clear();
+    if (alignment.on) alignment.toggle();
+  }
+  function stage(steps: DeskCommand[], peer?: string) {
+    save(stageDesk(state, steps), peer);
+  }
+  function join(entry: Entry) {
+    save(stageDesk(state, entry.steps), entry.first, entry.change.id);
+  }
+  function withInput() {
+    const proposal = pending.current?.();
+    if (proposal === false) return;
+    if (!proposal) return state;
+    const next = stageDesk(state, [{ pieceId: active, proposal }]);
+    backup.check();
+    accept.current?.();
+    return next;
+  }
+  function select(id: string, seam?: Change) {
+    guard(() => {
+      const next = withInput();
+      if (!next) return;
+      save(next, id, seam?.id ?? (change && !members(change).includes(id) ? null : selected));
+    });
+  }
+  const travel = (redo: boolean) =>
+    guard(() => {
+      save(travelDesk(state, redo));
+    });
+  const leave = () => {
+    if (restoring || !session) exit();
+    else if (panel) setPanel(undefined);
+    else if (state.past.length) setPanel('discard');
+    else guard(close);
+  };
+  useEffect(() => {
+    function switchPiece(e: KeyboardEvent) {
+      if (panel && e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (panel === 'forget') setPanel(conflict.current ? 'conflict' : 'restore');
+        else if (restoring) exit();
+        else if (panel === 'confirmDiscard') setPanel('discard');
+        else setPanel(undefined);
+        return;
+      }
+      if (
+        panel ||
+        !e.altKey ||
+        (e.key !== 'PageUp' && e.key !== 'PageDown') ||
+        ids.length < 2 ||
+        document.querySelector('[data-pair-table]')
+      )
+        return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      select(ids[(ids.indexOf(active) + (e.key === 'PageUp' ? -1 : 1) + ids.length) % ids.length]!);
+    }
+    window.addEventListener('keydown', switchPiece, true);
+    return () => window.removeEventListener('keydown', switchPiece, true);
+  });
+  const binding: Binding = {
+    seamId: selected,
+    aligned: alignment.on,
+    peerPreview: setPeer,
+    session,
+    join,
+    linked: !solo,
+    active,
+    ids,
+    plan: state.plan,
+    stage,
+    pending,
+    accept,
+    preview: setPreview,
+    interrupt,
+    select,
+    leave,
+    fit: () => setFit({ ...fit, [active]: (fit[active] ?? 0) + 1 }),
+    undo: state.past.length ? () => travel(false) : undefined,
+    redo: state.future.length ? () => travel(true) : undefined,
+  };
+  function openSizes(){
+    guard(()=>{
+      const next=withInput();
+      if(!next)return;
+      if(!session||next!==state)save(next);
+      display(undefined);
+      setPanel('sizes');
+    });
+  }
+  function applyDesk(confirm = false) {
+    guard(() => {
+      const next = withInput();
+      if (!next) return;
+      if (!next.past.length || (next === state && !review.changedIds.size&&!rulesChanged))
+        throw new Error('No changes to apply.');
+      if (next !== state) {
+        save(next);
+        if(range?.rows.length){setPanel('sizes');return;}
+      }
+      const report =
+        next === state
+          ? review
+          : reviewContour(source, next.plan.candidate, first, skipped, tolerance);
+      const risk = !!range?.rows.length||
+        report.seams.some((s) => !seamWithinTolerance(s, tolerance)) ||
+        report.notices.some((n) => n.status === 'Not measured' || n.status === 'Removed');
+      if (risk && (!confirm || next !== state)) {
+        setPanel('warnings');
+        return;
+      }
+      setPanel(undefined);
+      backup.check();
+      commitDesk(next, current,range?.rows.length?gradeCommit(next.plan.geometry!,range.rows):undefined);
+      close();
+    });
+  }
+  const overlay = (
+    <div
+      data-contour-desk={solo ? 'solo' : 'linked'}
+      className='absolute inset-x-0 z-10 flex min-h-0 flex-col bg-bgColor text-small'
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      {!restoring && (
+        <div
+          ref={stack}
+          className='shrink-0'
+          data-session-stack=''
+          inert={!!panel && panel !== 'changes'}
+        >
+          <div
+            data-session-bar=''
+            inert={!!panel && panel !== 'changes'}
+            className='flex shrink-0 items-center gap-1 border-b border-borderColor bg-bgColor px-1'
+          >
+            <div data-desk-tabs='' className='flex min-w-0 flex-1 overflow-x-auto'>
+              {tabs.map((id) => (
+                <Command
+                  key={id}
+                  pressed={id === active}
+                  label={'Edit ' + name(id)}
+                  onClick={() => select(id)}
+                >
+                  <span className='normal-case'>{name(id)}</span>
+                </Command>
+              ))}
+            </div>
+            {change && (
+              <Command label='Align seam' pressed={alignment.on} onClick={alignment.toggle}>
+                Align
+              </Command>
+            )}
+            <Command
+              label='Draft changes'
+              main={attention}
+              menu
+              onClick={() =>
+                guard(() => {
+                  if (panel === 'changes') {
+                    setPanel(undefined);
+                    return;
+                  }
+                  const next = withInput();
+                  if (!next) return;
+                  if (next !== state) save(next);
+                  setPanel('changes');
+                })
+              }
+            >
+              <span className='hidden normal-case sm:inline'>
+                Draft ·{' '}
+                {live && seamLabel(live.name) + ' · ' + seamBrief(namedSeam(live, name)) + ' · '}
+              </span>
+              <span className='normal-case'>
+                <span className='hidden sm:inline'>{review.size}</span>
+                <span className='hidden sm:inline'>
+                  {' '}
+                  · {review.changedIds.size} {review.changedIds.size === 1 ? 'piece' : 'pieces'}
+                </span>
+              </span>
+              <span className='normal-case sm:hidden'>
+                Draft
+                <span data-draft-count=''>
+                  {' '}
+                  · {review.changedIds.size} · {review.size}
+                </span>
+              </span>
+            </Command>
+            <Command
+              main={!attention}
+              disabled={!state.past.length && !preview?.changedIds.size}
+              onClick={() => applyDesk()}
+            >
+              {range?.rows.length?'Apply '+(1+range.rows.length)+' sizes':'Apply all'}
+            </Command>
+          </div>
+          {alignment.bar}
+        </div>
+      )}
+      {(message || unsaved) && (
+        <div role='alert' className='border-b border-borderColor px-2 py-stack text-error'>
+          {message || (unsaved ? 'Draft in memory only. Free local space before closing.' : '')}
+          {unsaved && !restoring && (
+            <Command onClick={() => guard(() => save(state))}>Retry local save</Command>
+          )}
+          {message.startsWith('Not saved.') &&
+            session &&
+            ' Your draft is still open. Retry Apply all.'}
+          {message.startsWith('Not saved.') && !panel && (
+            <Command onClick={() => applyDesk()}>Retry</Command>
+          )}
+          {message && !restoring && <Command onClick={() => setMessage('')}>Dismiss</Command>}
+        </div>
+      )}
+      {!solo && (
+        <div
+          data-desk-panes=''
+          data-aligned={alignment.aligned ? '' : undefined}
+          inert={!!panel && panel !== 'changes'}
+          className='flex min-h-0 flex-1'
+        >
+          {ids.map((id) => (
+            <Pane
+              key={id}
+              id={id}
+              source={source}
+              fixture={active !== id && peer ? peer : state.plan.candidate}
+              change={active !== id && peer ? live : change}
+              active={active === id}
+              fit={fit[id] ?? 0}
+              cameras={cameras}
+              activate={() => select(id)}
+              interrupt={() => interrupt.current?.()}
+              aligned={active === id ? alignment.aligned : undefined}
+              focus={alignment.focus}
+              measure={
+                pins[0] && (active !== id || alignment.aligned)
+                  ? readWatch(peer ?? state.plan.candidate, pins[0], poms)
+                  : undefined
+              }
+              handles={(unit) => editor(binding, unit)}
+            />
+          ))}
+        </div>
+      )}
+      {panel && (
+        <div
+          data-desk-panel={panel}
+          ref={dialog}
+          tabIndex={-1}
+          aria-modal={panel === 'changes' ? undefined : true}
+          onKeyDown={(e) => {
+            if (panel === 'changes' || e.key !== 'Tab') return;
+            const elements =
+              e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+            const first = elements[0],
+              last = elements[elements.length - 1];
+            if (!first || !last) return;
+            if (e.shiftKey && (e.target === first || e.target === e.currentTarget)) {
+              e.preventDefault();
+              last.focus();
+            } else if (!e.shiftKey && e.target === last) {
+              e.preventDefault();
+              first.focus();
+            }
+          }}
+          role='dialog'
+          aria-label={
+            restoring
+              ? 'Local draft'
+              : panel==='sizes'?'Size range':panel === 'changes'
+                ? 'Draft changes'
+                : panel === 'warnings'
+                  ? 'Review before applying'
+                  : 'Leave draft'
+          }
+          className='absolute right-1 top-12 max-h-[calc(100%-3.25rem)] w-80 max-w-full overflow-auto border border-borderColor bg-bgColor p-2'
+        >
+          {panel==='sizes'?<Sizes state={state} active={active} review={review} sizes={sizes} load={grades} pins={pins} previous={range} display={display} close={()=>setPanel(undefined)} done={(next)=>{setRange(next);setPanel(undefined);}}/>:restoring ? (
+            <>
+              <div className='px-2 py-stack'>
+                Contour draft · {review.size}
+                {copy && (
+                  <div className='text-labelColor'>
+                    Saved on this device ·{' '}
+                    {new Date(copy.savedAt).toLocaleString(undefined, {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    })}
+                  </div>
+                )}
+              </div>
+              {!!copy?.outlines.length && (
+                <div data-copy-preview='' className='px-2'>
+                  <div className='flex flex-wrap gap-3'>
+                    <span className='flex items-center gap-1 text-highlightColor'>
+                      <span className='w-4 border-t border-current' />
+                      Draft
+                    </span>
+                    <span className='flex items-center gap-1'>
+                      <span className='w-4 border-t border-dashed border-current' />
+                      Pattern
+                    </span>
+                  </div>
+                  <div className='grid grid-cols-3 gap-1 py-stack'>
+                    {copy.outlines.map(({ id, points }) => {
+                      const piece = current.pieces.find((p) => p.pieceId === id);
+                      const now = piece ? shownPrecisionCut(current, piece) : [];
+                      const box = bboxOf([...points, ...now]);
+                      return (
+                        <div key={id} className='break-words text-center'>
+                          <svg
+                            aria-hidden='true'
+                            className='h-24 w-full'
+                            viewBox={[
+                              box.minX - 10,
+                              -box.maxY - 10,
+                              box.maxX - box.minX + 20,
+                              box.maxY - box.minY + 20,
+                            ].join(' ')}
+                          >
+                            <polygon
+                              points={coords(points)}
+                              fill='var(--color-pageBg)'
+                              stroke='var(--color-highlightColor)'
+                              vectorEffect='non-scaling-stroke'
+                            />
+                            <polygon
+                              points={coords(now)}
+                              fill='none'
+                              stroke='currentColor'
+                              strokeDasharray='3 3'
+                              vectorEffect='non-scaling-stroke'
+                            />
+                          </svg>
+                          {name(id)}
+                          {!piece && ' · unavailable'}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              <div className='px-2 py-stack'>
+                {panel === 'restore'
+                  ? 'Resume your local draft? Changes stay in the draft until you apply them.'
+                  : panel === 'forget'
+                    ? 'Discard the changes saved on this device? The pattern will stay as it is.'
+                    : 'This draft could not be restored. Back to pattern keeps the local copy.'}
+              </div>
+              <div className='flex flex-wrap justify-end'>
+                <Command onClick={exit}>Back to pattern</Command>
+                {panel === 'forget' ? (
+                  <>
+                    <Command onClick={() => setPanel(conflict.current ? 'conflict' : 'restore')}>
+                      Cancel
+                    </Command>
+                    <Command main onClick={() => guard(close)}>
+                      Discard
+                    </Command>
+                  </>
+                ) : (
+                  <>
+                    <Command onClick={() => setPanel('forget')}>Discard draft</Command>
+                    {panel === 'restore' && (
+                      <Command main onClick={restore}>
+                        Resume
+                      </Command>
+                    )}
+                  </>
+                )}
+              </div>
+            </>
+          ) : panel === 'warnings' ? (
+            <>
+              <div className='px-2 py-stack' role='alert'>
+                {!!range?.rows.length&&<div className="pb-2">Apply to {[review.size,...range.rows.map(r=>r.size)].join(' + ')} · {range.scale?'Proportional':'Same mm'}
+                {range.rows.map(r=><div key={r.size}>{r.size} · {r.warnings.join(' · ')||'Checked'}</div>)}</div>}
+                {issues.length
+                  ? issues.length +
+                    ' seam' +
+                    (issues.length === 1 ? '' : 's') +
+                    ' to check before applying'
+                  : unknown.length?'Some seams could not be checked':''}
+              </div>
+              {issues.map((s) => (
+                <Command
+                  key={s.id}
+                  disabled={!members(s).length}
+                  onClick={() => select(members(s).includes(active) ? active : members(s)[0]!, s)}
+                >
+                  <span className='w-full whitespace-normal text-left normal-case'>
+                    {seamLabel(s.name)} · {seamHeadline(namedSeam(s, name))} →
+                  </span>
+                </Command>
+              ))}
+              <ReviewNotes review={review} hideSizes={!!range?.rows.length} />
+              <div className='flex flex-wrap justify-end'>
+                <Command onClick={() => setPanel(undefined)}>Cancel</Command>
+                <Command onClick={() => applyDesk(true)}>{range?.rows.length?'Confirm sizes':'Apply anyway'}</Command>
+                <Command main onClick={() => setPanel('changes')}>
+                  Review draft
+                </Command>
+              </div>
+            </>
+          ) : panel === 'confirmDiscard' ? (
+            <>
+              <div className='px-2 py-stack'>
+                {abandon
+                  ? 'Exit without saving your latest changes? The saved copy will stay on this device.'
+                  : 'Discard all changes to ' +
+                    review.changedIds.size +
+                    (review.changedIds.size === 1 ? ' piece' : ' pieces') +
+                    '? This deletes the local draft.'}
+              </div>
+              <div className='flex flex-wrap justify-end'>
+                <Command onClick={() => (abandon ? exit() : guard(close))}>
+                  {abandon ? 'Exit without saving' : 'Discard draft'}
+                </Command>
+                <Command main onClick={() => setPanel(undefined)}>
+                  Continue editing
+                </Command>
+              </div>
+            </>
+          ) : panel === 'discard' ? (
+            <>
+              <div className='px-2 py-stack'>
+                Keep the draft on this device or discard your changes? The pattern will stay as it
+                is.
+              </div>
+              <div className='flex flex-wrap justify-end'>
+                <Command onClick={() => setPanel(undefined)}>Continue editing</Command>
+                <Command
+                  disabled={unsaved}
+                  onClick={() =>
+                    guard(() => {
+                      backup.check();
+                      exit();
+                    })
+                  }
+                >
+                  Keep &amp; exit
+                </Command>
+
+                {(message || unsaved) && (
+                  <Command
+                    onClick={() => {
+                      setAbandon(true);
+                      setPanel('confirmDiscard');
+                    }}
+                  >
+                    Exit without saving
+                  </Command>
+                )}
+                <Command
+                  onClick={() => {
+                    setAbandon(false);
+                    setPanel('confirmDiscard');
+                  }}
+                >
+                  Discard
+                </Command>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className='flex items-center justify-between'>
+                {unsaved ? 'In memory' : 'Local draft'} · {review.changedIds.size}{' '}
+                {review.changedIds.size === 1 ? 'piece' : 'pieces'}
+                <Command label='Close draft' onClick={() => setPanel(undefined)}>
+                  ×
+                </Command>
+              </div>
+              {attention && (
+                <div className='px-1 pb-2 text-highlightColor'>
+                  {issues.length > 0
+                    ? issues.length + ' seam' + (issues.length === 1 ? '' : 's') + ' to check'
+                    : 'Review unmeasured seams'}
+                </div>
+              )}
+              {!!(state.plan.rules?.length||rulesChanged)&&<div className="p-2">Constraints · {state.plan.rules?.length??0}{state.plan.rules?.map((r,i)=><div key={r.id}>{i+1} · {name(r.pieceId)} · {r.label}</div>)}</div>}
+              {!!sizes.length&&<Command onClick={openSizes}>Size range · {[review.size,...(range?.rows.map(r=>r.size)??[])].join(' + ')}</Command>}
+              <GradeChecks review={review} base={source} now={state.plan.candidate} load={grades} />
+              <ReviewNotes review={review} hideSizes />
+              <DraftImpact
+                source={source}
+                plan={state.plan}
+                steps={state.past}
+                ids={[...review.changedIds]}
+                name={name}
+                onPiece={(id) =>
+                  select(
+                    id,
+                    review.seams.find((s) => members(s).includes(id)),
+                  )
+                }
+                seamCount={review.seams.length}
+              >
+                {[...issues, ...review.seams.filter((s) => !issues.includes(s))].map((s) => {
+                  const pair = members(s);
+                  return (
+                    <Command
+                      key={s.id}
+                      disabled={!pair.length}
+                      onClick={() => select(pair.includes(active) ? active : pair[0]!, s)}
+                    >
+                      <span className='flex w-full flex-col items-start whitespace-normal text-left normal-case'>
+                        <span>{seamLabel(s.name)}</span>
+                        <span
+                          className={
+                            seamWithinTolerance(s, tolerance)
+                              ? 'text-labelColor'
+                              : 'text-highlightColor'
+                          }
+                        >
+                          {seamHeadline(namedSeam(s, name))}
+                        </span>
+                      </span>
+                    </Command>
+                  );
+                })}
+              </DraftImpact>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+  return (
+    <RulerContext.Provider
+      value={{
+        source,
+        poms,
+        pins,
+        label: name,
+        hide: !!panel,
+        rules:state.plan.rules,
+        overlay:panel==='sizes'?overlayRow:range?.overlay,
+        sizes:sizes.length?openSizes:undefined,
+        session,
+        update: (list) => {
+          setPins(list);
+          if (session && (state.past.length || state.future.length))
+            guard(() => save(state, active, selected, list));
+        },
+      }}
+    >
+      {solo && !restoring && editor(binding, unit)}
+      {(session || restoring || message) && createPortal(overlay, canvas)}
+    </RulerContext.Provider>
+  );
+}

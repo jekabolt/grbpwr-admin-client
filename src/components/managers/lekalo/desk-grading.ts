@@ -1,0 +1,160 @@
+import {dist,pathOf} from 'lib/grade-map/geom';
+import {shirtWorkspaceIdentity,type ShirtFixture,type ShirtPoint as Point} from './fixture';
+import {assertPatternOutline,applyWorkspacePattern,type WorkspacePatternGeometry} from './workspace-pieces';
+import {contourMove,appendContourMove,type Station} from './contour-geometry';
+import {materialMotion} from './contour-stitch';
+import {shirtPieceDimensions,isShirtPieceEdit} from './piece-edits';
+import {ringAt,readWatch,type Watch} from './desk-measures';
+import {assertRules} from './desk-rules';
+import {checkHandGrade,type GradeReader} from './hand-grades';
+import {contourDependencies} from './contour-dependencies';
+import {shirtSeamDisplayLengths} from './sewing';
+import {mm,type DeskCommit,type reviewContour} from './contour-review';
+import type {DeskState} from './contour-session';
+type Review=ReturnType<typeof reviewContour>;
+type Shape={id:string;name:string;base:Point[];before:Point[];after?:Point[];overlay:Point[];sewing:boolean};
+export type GradeRow={size:string;shapes:Shape[];blocked?:string;warnings:string[];notes:string[];change?:NonNullable<DeskCommit['range']>[number];embedded?:boolean};
+const points=(v:readonly Station[])=>v.map(p=>p.pointMm);
+const matches=(v:readonly Station[],w:readonly Station[])=>v.length===w.length&&v.every((p,i)=>p.vertexId===w[i]!.vertexId);
+function box(p:Point[]){
+ const x=p.map(v=>v.x),y=p.map(v=>v.y),l=Math.min(...x),t=Math.min(...y);
+ const w=Math.max(...x)-l,h=Math.max(...y)-t;
+ return {l,t,w,h,cx:l+w/2,cy:t+h/2};
+}
+function centered(p:Point[],base:Point[]){
+ const a=box(p),b=box(base);return p.map(v=>({x:v.x+b.cx-a.cx,y:v.y+b.cy-a.cy}));
+}
+const normalized=(p:Point[])=>{
+ const a=box(p);return p.map(v=>({x:(v.x-a.l)/a.w,y:(v.y-a.t)/a.h}));
+};
+const winding=(p:Point[])=>Math.sign(p.reduce((s,v,i)=>s+v.x*p[(i+1)%p.length]!.y-v.y*p[(i+1)%p.length]!.x,0));
+export function transfer(before:Point[],after:Point[],grade:Point[],proportional:boolean,embedded:boolean){
+ if(grade.length!==before.length||before.length!==after.length||winding(grade)!==winding(before))throw Error('Different point count or direction. Match the contours first.');
+ if(embedded){
+ // Outline-only grades have no material IDs. Require the same ordered construction.
+ const a=normalized(before),b=normalized(grade);
+ if(a.some((p,i)=>!(dist(p,b[i]!)<0.08)))throw Error('Point order or shape differs. Check the grade.');
+ }
+ const a=box(before),b=box(grade);
+ const result=grade.map((p,i)=>({x:p.x+(after[i]!.x-before[i]!.x)*(proportional?b.w/a.w:1),y:p.y+(after[i]!.y-before[i]!.y)*(proportional?b.h/a.h:1)}));
+ assertPatternOutline(result,grade);
+ if(winding(result)!==winding(grade))throw Error('This change reverses the outline.');
+ return result;
+}
+const perimeter=(p:Point[])=>pathOf(p,true)?.total??0;
+function addMeasures(row:GradeRow,pins:Watch[],before:ShirtFixture,after:ShirtFixture,poms:NonNullable<DeskState['plan']['poms']>){
+ for(const [i,pin] of pins.entries()){
+ const label=poms.find(p=>p.id===pin.pom)?.name??'Pinned measure '+(i+1);
+ const a=readWatch(before,pin,poms),b=readWatch(after,pin,poms);
+ if(!a||!b)row.warnings.push(label+' unavailable');
+ else row.notes.push(label+' · '+mm(a.mm)+' → '+mm(b.mm));
+ }
+}
+export async function inspectGrade(size:string,state:DeskState,review:Review,active:string,load:GradeReader|undefined,pins:Watch[],proportional=false):Promise<GradeRow>{
+ const row:GradeRow={size,shapes:[],warnings:[],notes:[]};
+ const {source,plan}=state;
+ const ids=review.changedIds.size?[...review.changedIds]:[active];
+ const geometry=plan.geometry;
+ const entries=ids.map(id=>geometry?.pieces.find(p=>p.id===id));
+ const embedded=entries.some(p=>!!p?.grades?.[size]);
+ let grade:Awaited<ReturnType<GradeReader>>|undefined;
+ let reason='';
+ if(!embedded)try{grade=await load?.(size);}catch(e){reason=(e as Error).message;}
+ const doc=grade?.document;
+ row.embedded=embedded;
+ const target=doc?.fixture??grade?.fixture;
+ for(const id of ids){
+ const sewing=!!target&&!!ringAt(source,id,true)&&!!ringAt(target,id,true);
+ const base=ringAt(plan.candidate,id,sewing);
+ const ring=target&&ringAt(target,id,sewing);
+ const data=ring?points(ring):geometry?.pieces.find(p=>p.id===id)?.grades?.[size]??source.gradeContours.get(id)?.get(size);
+ if(!base||!data?.length)continue;
+ const before=[...data];
+ row.shapes.push({id,name:source.pieceDisplayNames.get(id)??id,sewing,base:points(base),before,overlay:centered(before,points(base))});
+ }
+ try{
+ if(grade?.independent)throw Error('Independent size or open draft. Changes protected.');
+ if(!embedded&&(!doc||!target||target.projection.sizeToken!==size||!grade?.check||grade.before===undefined||!source.canonicalShirt||!doc.raw.gradedShirt||doc.raw.gradeSource?.sha256!==source.sha256||doc.raw.archiveId!==source.archiveId))
+ throw Error(reason||'No verified grade assembly. View only.');
+ if(!review.changedIds.size)throw Error('Keep a contour change in the draft to transfer it.');
+ if(row.shapes.length!==ids.length)throw Error('A changed piece has no matching grade.');
+ if(!geometry||review.marked.size||state.past.some(step=>!('rules' in step)&&(!('proposal' in step)||!!step.proposal.repair)))throw Error('Transfer moves separately from notches, redraws and allowance edits.');
+ const edits={...doc?.edits};
+ const base=doc&&applyWorkspacePattern(doc.raw,doc.geometry);
+ for(const s of row.shapes){
+ const {id,sewing}=s;
+ const a=ringAt(source,id,sewing)!,b=ringAt(plan.candidate,id,sewing)!;
+ if(!matches(a,b)||!!ringAt(source,id,true)!==sewing||!!ringAt(plan.candidate,id,true)!==sewing||!!(target&&ringAt(target,id,true))!==sewing)throw Error(s.name+' · stitch line or anchors differ.');
+ if(source.unverifiedStitchContours.has(id)||target?.unverifiedStitchContours.has(id))throw Error(s.name+' · verify stitch line first.');
+ if([geometry,doc?.geometry].some(g=>g?.symmetryLinks?.some(v=>v.a===id||v.b===id)))throw Error('Review linked symmetry in this size before transferring.');
+ if(!a.some((p,i)=>dist(p.pointMm,b[i]!.pointMm)>1e-6))throw Error(s.name+' · no transferable move.');
+ if(embedded&&(!entries.find(p=>p?.id===id)?.grades?.[size]||source.allowanceProfiles?.has(id)))throw Error('No corresponding construction in this grade.');
+ const next=transfer(points(a),points(b),s.before,proportional,embedded);
+ if(doc&&base&&target){
+ const other=ringAt(target,id,sewing)!;
+ if(!matches(a,other))throw Error(s.name+' · material anchors differ.');
+ const original=base.pieces.find(v=>v.pieceId===id)!;
+ const edit=edits[id]??{name:s.name,...shirtPieceDimensions(original),moves:[]};
+ const offsets=other.flatMap((v,i)=>dist(v.pointMm,next[i]!)>1e-7?[{vertexId:v.vertexId,dx:next[i]!.x-v.pointMm.x,dy:next[i]!.y-v.pointMm.y}]:[]);
+ if(!offsets.length)throw Error('No movement in this grade.');
+ edits[id]=appendContourMove(edit,materialMotion(target,id,contourMove(offsets)));
+ if(!isShirtPieceEdit(edits[id]))throw Error('This grade cannot store the change.');
+ }
+ s.after=next;
+ const prior=perimeter(points(a))-perimeter(s.before),future=perimeter(s.base)-perimeter(next);
+ if(prior*future<0&&Math.abs(prior)>0.1)row.warnings.push(s.name+' · size order changed');
+ }
+ if(doc&&target&&base&&grade?.check&&grade.before!==undefined){
+ const next=doc.rebuild(base,edits);
+ for(const s of row.shapes){
+ const ring=ringAt(next,s.id,s.sewing);
+ if(!ring||ring.length!==s.after!.length||ring.some((v,i)=>dist(v.pointMm,s.after![i]!)>0.02))throw Error(s.name+' · grade conflicts with existing edits.');
+ assertPatternOutline(points(ringAt(next,s.id,false)!),points(ringAt(target,s.id,false)!));
+ }
+ assertRules(next,doc.geometry.contourRules,doc.poms);
+ for(const lock of doc.seams.filter(v=>v.equalLength)){
+ const seam=next.seams.find(v=>v.id===lock.id);
+ if(!seam)throw Error('Missing locked seam.');
+ const [a,b]=shirtSeamDisplayLengths(next,seam);
+ if(Math.abs(a-b)>=0.35)throw Error(seam.name+' · equal length locked.');
+ }
+ const effects=contourDependencies(target,next,doc.poms);
+ for(const e of effects){
+ if(e.blocked)throw Error(e.label);
+ if(e.measurement)row.notes.push(e.measurement.name+' · '+mm(e.measurement.before)+' → '+mm(e.measurement.after));
+ else row.notes.push(e.label);
+ }
+ const checks=checkHandGrade(source,plan.candidate,next,review.changedIds,review.tolerance);
+ row.notes.push(checks.count+' seams checked');
+ row.warnings.push(...checks.warnings);
+ addMeasures(row,pins,target,next,doc.poms);
+ row.change={identity:shirtWorkspaceIdentity(target),check:grade.check,before:grade.before,after:JSON.stringify(edits)};
+ }else{
+ row.warnings.push('Cut outlines only. Stitch lines, allowances and notches not verified.');
+ const fixture=(after:boolean)=>({...source,pieces:source.pieces.map(p=>{
+ const shape=row.shapes.find(s=>s.id===p.pieceId);
+ return shape?{...p,contours:[{...p.contours[0],vertices:p.contours[0].vertices.map((v,i)=>({...v,pointMm:(after?shape.after!:shape.before)[i]!}))}]}:p;
+ })}) as ShirtFixture;
+ addMeasures(row,pins.filter(p=>!p.pom&&p.parts.every(v=>ids.includes(v.pieceId)&&!v.sewing)),fixture(false),fixture(true),[]);
+ }
+ for(const s of row.shapes)s.overlay=centered(s.after!,s.base);
+ }catch(e){row.blocked=(e as Error).message;for(const s of row.shapes)delete s.after;}
+ return row;
+}
+export function gradeCommit(geometry:WorkspacePatternGeometry,rows:GradeRow[]):DeskCommit{
+ let updated=geometry;
+ const range:NonNullable<DeskCommit['range']>=[];
+ for(const row of rows){
+ if(row.blocked||!row.shapes.length||row.shapes.some(s=>!s.after))throw Error('Review size '+row.size+' again.');
+ if(row.change)range.push(row.change);
+ else if(row.embedded){
+ updated={...updated,pieces:updated.pieces.map(p=>{
+ const s=row.shapes.find(v=>v.id===p.id);
+ if(!s)return p;
+ if(JSON.stringify(p.grades?.[row.size])!==JSON.stringify(s.before))throw Error('Size '+row.size+' changed.');
+ return {...p,grades:{...p.grades,[row.size]:s.after!}};
+ })};
+ }else throw Error('No size document.');
+ }
+ return {geometry:updated,range};
+}

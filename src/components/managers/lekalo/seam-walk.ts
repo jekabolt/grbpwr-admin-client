@@ -23,6 +23,7 @@ type SeamWalkSection = {
 type SeamWalkNotch = { pieceId: string; point: ShirtPoint };
 
 type SeamWalkStop = {
+  landmark?: string;
   progress: number;
   notch?: { a: SeamWalkNotch; b: SeamWalkNotch };
 };
@@ -103,6 +104,17 @@ export function planSeamWalk(
   const walkStops = stops.map((pairIndex): SeamWalkStop => {
     const { a, b, notch } = pair.pairs[pairIndex]!;
     return {
+      landmark:
+        pairIndex === 0
+          ? 'start'
+          : pairIndex === pair.pairs.length - 1
+            ? 'end'
+            : JSON.stringify([
+                a.pieceId,
+                notch?.a.sourceId ?? notch?.a.matchKey ?? notch?.a.point,
+                b.pieceId,
+                notch?.b.sourceId ?? notch?.b.matchKey ?? notch?.b.point,
+              ]),
       progress: (a.arcMm + b.arcMm) / length,
       notch: notch && {
         a: { pieceId: a.pieceId, point: notch.a.point },

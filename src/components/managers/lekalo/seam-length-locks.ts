@@ -1,5 +1,8 @@
 import type { ShirtFixture } from './fixture';
 import { applyShirtPieceEdits, shirtPieceDimensions, type ShirtPieceEdits } from './piece-edits';
+import { appendContourMove } from './contour-geometry';
+import { materialMotion, stitchStations } from './contour-stitch';
+import { editableSeamSpan } from './contour-seam-span';
 import { seamChains } from './seam-chain';
 import { applyShirtCustomSeams, shirtSeamDisplayLengths, type ShirtCustomSeam } from './sewing';
 import { assertPatternOutline } from './workspace-pieces';
@@ -60,9 +63,27 @@ export function equalizeShirtLockedSeams(
         ...shirtPieceDimensions(source),
         moves: [],
       };
+      const dual = stitchStations(fixture, pattern);
+      const span = dual && editableSeamSpan(fixture, seam, side, !chooseSecond);
+      if (dual && !span)
+        throw new Error(seam.name + ' needs a confirmed stitch span before locking.');
       const trial = (movement: number) => {
         if (Math.abs(movement) > max)
           throw new Error(seam.name + ' needs a smaller length change to lock it.');
+        if (span) {
+          const move = materialMotion(fixture, source.pieceId, {
+            vertexId: span.start,
+            endVertexId: span.end,
+            edgeLength: {
+              scale: 1 + movement / span.length,
+              anchor: span.reverse ? 'end' : 'start',
+            },
+            dx: 0,
+            dy: 0,
+            radius: Math.max(12, length * 0.44, Math.abs(movement) * 2.25),
+          });
+          return { ...edits, [source.pieceId]: appendContourMove(existing, move) };
+        }
         return {
           ...edits,
           [source.pieceId]: {
@@ -117,7 +138,17 @@ export function equalizeShirtLockedSeams(
     if (!mismatched) {
       for (const pieceId of adjusted) {
         const piece = fixture.pieces.find((value) => value.pieceId === pieceId)!;
-        assertPatternOutline(piece.contours[0].vertices.map(({ pointMm }) => pointMm));
+        const source = base.pieces.find((p) => p.pieceId === pieceId)!;
+        assertPatternOutline(
+          piece.contours[0].vertices.map(({ pointMm }) => pointMm),
+          source.contours[0].vertices.map((v) => v.pointMm),
+        );
+        const sewing = stitchStations(fixture, piece);
+        if (sewing)
+          assertPatternOutline(
+            sewing.map((v) => v.pointMm),
+            stitchStations(base, source)?.map((v) => v.pointMm),
+          );
       }
       return edits;
     }
