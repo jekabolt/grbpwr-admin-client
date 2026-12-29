@@ -7,8 +7,8 @@ import { edgeLengthSpan } from './edge-length';
 
 // An exact vertex needs only its own ID. An interior location is a fraction
 // of the full material interval, including any subsequently inserted points.
-import type { MeasureAnchor,MeasurePart,Watch } from './desk-rule-schema';
-export {watchSchema,type MeasureAnchor,type MeasurePart,type Watch} from './desk-rule-schema';
+import type { MeasureAnchor, MeasurePart, Watch } from './desk-rule-schema';
+export { watchSchema, type MeasureAnchor, type MeasurePart, type Watch } from './desk-rule-schema';
 export type MeasureSegment = { pieceId: string; points: Point[]; mm: number; guides?: Point[][] };
 export type MeasureValue = { mm: number; segments: MeasureSegment[] };
 export type MovingRing = { pieceId: string; sewing: boolean; vertices: readonly Station[] };

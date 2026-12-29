@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 export async function session({ editor, center, useWebKit, width }) {
   const touch = width !== 1440;
-  const { page, point, button, tools, enter, outline } = await editor(touch, false, {
+  const { page, settle, point, button, tools, enter, outline } = await editor(touch, false, {
     width,
     height: width === 390 ? 844 : 820,
   });
@@ -119,7 +119,7 @@ export async function session({ editor, center, useWebKit, width }) {
   await main(/^undo$/i);
   assert.equal((await saved()).future.length, 1);
   assert.deepEqual(await values(), initial);
-  if (useWebKit) await page.waitForLoadState('networkidle', { timeout: 90000 });
+  await settle();
   await page.reload({ waitUntil: 'commit' });
   await enter(true);
   await snap('restore');
@@ -146,11 +146,20 @@ export async function session({ editor, center, useWebKit, width }) {
   assert.doesNotMatch(await measure.innerText(), /· [A-Z] ·/);
   assert.ok((await measure.locator('[data-draft-path]').count()) > 0);
   await fits();
+  await screen
+    .locator('[data-ruler-line="BP_1"]')
+    .first()
+    .waitFor({ state: 'attached', timeout: 5000 });
   await snap('measures');
   await ctl(/^half chest/i);
   assert.equal(await measure.locator('[data-draft-shape]').count(), 3);
   assert.ok((await measure.locator('[data-draft-path]').count()) >= 3);
   await fits();
+  assert.ok(await measure.evaluate((node) => {
+    const dock = node.closest('[data-desk-panel]').getBoundingClientRect();
+    const label = node.firstElementChild.getBoundingClientRect();
+    return label.top >= dock.top && label.bottom <= dock.bottom;
+  }), 'Selecting a measure must bring its name back into view');
   await snap('chest');
   await ctl(/^by piece/i);
   await fits();
@@ -206,7 +215,7 @@ export async function session({ editor, center, useWebKit, width }) {
   assert.ok(!get(undone, 'shirt-pieces').FP_L?.allowanceProfile);
   await main(/^redo$/i);
   assert.deepEqual(await values(), applied);
-  if (useWebKit) await page.waitForLoadState('networkidle', { timeout: 90000 });
+  await settle();
   await page.reload({ waitUntil: 'commit' });
   await enter();
   assert.ok(await page.locator('[data-contour-point*=":point:"]').count());
@@ -221,7 +230,7 @@ export async function session({ editor, center, useWebKit, width }) {
   await screen.waitFor({ state: 'hidden', timeout: 5000 });
   assert.deepEqual(await saved(), local);
   assert.deepEqual(await values(), applied);
-  if (useWebKit) await page.waitForLoadState('networkidle', { timeout: 90000 });
+  await settle();
   await page.reload({ waitUntil: 'commit' });
   await enter(true);
   await ctl(/^resume$/i);
@@ -235,7 +244,7 @@ export async function session({ editor, center, useWebKit, width }) {
   assert.match(await screen.getByRole('alert').innerText(), /changed/i);
   assert.deepEqual(await saved(), local);
   assert.deepEqual(await values(), external);
-  if (useWebKit) await page.waitForLoadState('networkidle', { timeout: 90000 });
+  await settle();
   await page.reload({ waitUntil: 'commit' });
   await enter(true);
   await ctl(/^resume$/i);
@@ -250,6 +259,7 @@ export async function session({ editor, center, useWebKit, width }) {
   await ctl(/^discard$/i);
   assert.deepEqual(await values(), external);
   assert.equal(await saved(), null);
+  await settle();
   await page.close();
   console.log('Mixed session, restore, failed write, retry, undo, redo, reopen passed', width);
 }

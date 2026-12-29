@@ -1,6 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
-import {ruleSchema,type Rule} from './desk-rule-schema';
-import { recoverContour,recoverRange } from './contour-storage';
+import { ruleSchema, type Rule } from './desk-rule-schema';
+import { recoverContour, recoverRange } from './contour-storage';
 import { wsLocal } from 'lib/workspace/storage';
 import { z } from 'zod';
 import { Euler, Matrix4, Quaternion } from 'three';
@@ -81,7 +81,7 @@ export const workspacePatternSchema = z.object({
   boundaryEdits: z.array(boundaryEditSchema).optional(),
   outlineInsertions: z.array(outlineInsertion).max(1024).optional(),
   layerGuides: z.array(shirtLayerGuideSchema).optional(),
-  contourRules:z.array(ruleSchema).optional(),
+  contourRules: z.array(ruleSchema).optional(),
   symmetryLinks: z
     .array(z.object({ a: z.string().min(1), b: z.string().min(1), sewing: z.boolean() }))
     .max(128)
@@ -136,7 +136,8 @@ export const workspacePatternKey = (fixture: ShirtFixture) =>
   `lekalo:shirt-workspace-pieces:1:${shirtWorkspaceIdentity(fixture)}`;
 
 export function readWorkspacePattern(fixture: ShirtFixture): WorkspacePatternGeometry {
-  if(fixture.gradeSource)recoverRange(shirtWorkspaceIdentity({...fixture.gradeSource,archiveId:fixture.archiveId}));
+  if (fixture.gradeSource)
+    recoverRange(shirtWorkspaceIdentity({ ...fixture.gradeSource, archiveId: fixture.archiveId }));
   recoverContour(shirtWorkspaceIdentity(fixture));
   const guides = fixture.sheetLayers?.guides;
   try {

@@ -8,9 +8,13 @@ import { shirtStitchingContour } from './sewing';
 import { pathOf } from 'lib/grade-map/geom';
 
 type Review = ReturnType<typeof reviewContour>;
-export type GradeReader = (
-  size: string,
-) => Promise<{ fixture: ShirtFixture; independent: boolean;document?:ReturnType<typeof import('./size-range').readShirtSizeState>;before?:string|null;check?:()=>void }>;
+export type GradeReader = (size: string) => Promise<{
+  fixture: ShirtFixture;
+  independent: boolean;
+  document?: ReturnType<typeof import('./size-range').readShirtSizeState>;
+  before?: string | null;
+  check?: () => void;
+}>;
 function perimeter(f: ShirtFixture, id: string) {
   const p = f.pieces.find((v) => v.pieceId === id);
   if (!p) return;
@@ -79,7 +83,7 @@ export function checkHandGrade(
     for (const s of involved(now))
       if (!found.has(key(s))) warnings.push(s.name + ' · seam not matched');
   }
-  return { measurements, warnings, count: checks.length };
+  return { measurements, warnings, count: checks.length, checks };
 }
 export function GradeChecks({
   base,

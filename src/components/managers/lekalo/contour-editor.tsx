@@ -1792,6 +1792,10 @@ function ContourEditor({
           : location && !location.precise
             ? 'No precise contour projection here. Select another position.'
             : undefined));
+  const conflict =
+    warning && typeof warning === 'string' && warning.startsWith('Lock ')
+      ? plan.rules?.[Number(warning.split(' ')[1]) - 1]
+      : undefined;
   useLayoutEffect(() => {
     if (!desk || hand) return;
     desk.accept.current = clearDraft;
@@ -3817,7 +3821,32 @@ function ContourEditor({
               >
                 {crossing
                   ? 'The outline crosses at the marked point. Reduce the move or cancel.'
-                  : warning}
+                  : conflict && typeof warning === 'string'
+                    ? warning.split('. Cancel the move')[0]
+                    : warning}
+                {conflict && (
+                  <Command
+                    label={'Release ' + conflict.label}
+                    onClick={() =>
+                      guard(() => {
+                        stage([
+                          { pieceId: id, rules: plan.rules!.filter((r) => r.id !== conflict.id) },
+                        ]);
+                        // Releasing a saved lock enters the desk and resolves new vertex objects.
+                        // Keep the already parsed proposal through that refresh.
+                        setError('');
+                        setPad(undefined);
+                        if (draft) setPending(false);
+                        setDraft(
+                          (previous) =>
+                            previous && { ...previous, proposal: { ...previous.proposal } },
+                        );
+                      })
+                    }
+                  >
+                    Release
+                  </Command>
+                )}
                 {tab === 'zone' && error && Object.keys(rangeText).length > 0 && (
                   <Command
                     onClick={() => {

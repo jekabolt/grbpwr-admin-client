@@ -1,4 +1,4 @@
-import {ConstructionInk} from './desk-constraints';
+import { ConstructionInk } from './desk-constraints';
 import { RulerContext, useDeskRuler } from './desk-ruler';
 import { previewRing } from './desk-measures';
 import { lineCrossings } from './drawing-snap';
@@ -934,7 +934,8 @@ export function HandEditor({
               )}
             </g>
           ))}
-        <ConstructionInk id={id} unit={unit} fixture={fixture}/>{ruler.inkLayer}
+        <ConstructionInk id={id} unit={unit} fixture={fixture} />
+        {ruler.inkLayer}
       </g>
       {createPortal(
         <div

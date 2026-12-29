@@ -593,7 +593,7 @@ export function filterPatternMarks(fixture: ShirtFixture, data: unknown[]): Patt
           mark.guideline === true &&
           ironSchema.safeParse(mark.iron).success &&
           mark.iron.upper.pieceId === mark.pieceId &&
-          fixture.pieces.some((piece) => piece.pieceId === mark.iron.lower.pieceId))) &&
+          fixture.pieces.some((piece) => piece.pieceId === mark.iron?.lower.pieceId))) &&
       (mark.clothFold === undefined ||
         ((mark.mode === 'line' || mark.mode === 'curve') &&
           clothFoldSchema.safeParse(mark.clothFold).success)) &&

@@ -1,5 +1,5 @@
 import { markPath } from './pattern-marks';
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { chestPomId } from './chest-adjustment';
 import { Command } from './contour-controls';
 import { DraftShape } from './contour-draft';
@@ -42,6 +42,7 @@ export function DraftImpact({
   name,
   onPiece,
   onDrawing,
+  highlight,
   seamCount,
   children,
 }: {
@@ -52,6 +53,7 @@ export function DraftImpact({
   name: (id: string) => string;
   onPiece: (id: string) => void;
   onDrawing: (id: string, key: string) => void;
+  highlight: (value?: Consequence['measurement']) => void;
   seamCount: number;
   children: ReactNode;
 }) {
@@ -60,6 +62,7 @@ export function DraftImpact({
     .flatMap((e) => (e.measurement ? [e.measurement] : []))
     .sort((a, b) => Math.abs(b.after - b.before) - Math.abs(a.after - a.before));
   const [focusRow, setFocusRow] = useState<{ id: string; label: string }>();
+  const tabsRef = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<string>();
   const [tab, setTab] = useState('Seams');
   const tabs = [
@@ -70,6 +73,18 @@ export function DraftImpact({
   const current =
     tabs.find(([key, count]) => key === tab && count)?.[0] ?? tabs.find(([, count]) => count)?.[0];
   const measure = measures.find((m) => m.id === selected) ?? measures[0];
+  useLayoutEffect(() => {
+    highlight(current === 'Measures' ? measure : undefined);
+    // Keep the result and the tabs visible when selecting a row below the fold.
+    const tabsNode = tabsRef.current;
+    const dock = tabsNode?.closest<HTMLElement>('[data-desk-panel]');
+    if (current === 'Measures' && tabsNode && dock) {
+      const header = dock.firstElementChild;
+      dock.scrollTop +=
+        tabsNode.getBoundingClientRect().top - (header ?? dock).getBoundingClientRect().bottom;
+    }
+    return () => highlight(undefined);
+  }, [current, measure, highlight]);
   function piece(id: string, focus?: Consequence['paths'], width?: number) {
     return (
       <Command key={id} label={'Edit ' + name(id) + ' on the desk'} onClick={() => onPiece(id)}>
@@ -83,10 +98,14 @@ export function DraftImpact({
       </Command>
     );
   }
-  if (!current) return <div className='py-stack'>No changes in this draft</div>;
+  if (!current)
+    return steps.some((step) => 'rules' in step) ? null : (
+      <div className='py-stack'>No changes in this draft</div>
+    );
   return (
     <>
       <div
+        ref={tabsRef}
         data-impact-tabs=''
         className='grid grid-flow-col auto-cols-fr border-y border-borderColor'
       >
@@ -101,16 +120,33 @@ export function DraftImpact({
       </div>
       {current === 'Seams' && (
         <>
-          <div className='grid grid-cols-2 gap-1 py-stack'>{ids.map((id) => piece(id))}</div>
           <div className='py-stack text-labelColor'>Select a seam to compare both sides</div>
           {children}
+          <div className='grid grid-cols-2 gap-1 py-stack'>{ids.map((id) => piece(id))}</div>
         </>
       )}
       {current === 'Measures' && measure && (
         <div data-impact-measure={measure.id}>
-          <div className='pt-2 text-center'>{measure.name}</div>
+          <div className='py-1 text-center'>{measure.name}</div>
+          {measure.id === chestPomId &&
+            Math.abs(measure.segments.reduce((sum, s) => sum + s.mm, 0) / 2 - measure.after) <
+              0.005 && <div className='pb-2 text-center text-labelColor'>Sum of widths ÷ 2</div>}
+          <div className='grid grid-cols-3 bg-pageBg py-stack text-center'>
+            {['Before', 'Now', 'Change'].map((key, i) => (
+              <div key={key}>
+                <div className='text-labelColor'>{key}</div>
+                <span className='whitespace-nowrap'>
+                  {
+                    [mm(measure.before), mm(measure.after), signed(measure.after - measure.before)][
+                      i
+                    ]
+                  }
+                </span>
+              </div>
+            ))}
+          </div>
           <div
-            className='grid pb-2'
+            className='grid py-1'
             style={{
               gridTemplateColumns:
                 'repeat(' +
@@ -129,23 +165,6 @@ export function DraftImpact({
                   : undefined,
               ),
             )}
-          </div>
-          {measure.id === chestPomId &&
-            Math.abs(measure.segments.reduce((sum, s) => sum + s.mm, 0) / 2 - measure.after) <
-              0.005 && <div className='pb-2 text-center text-labelColor'>Sum of widths ÷ 2</div>}
-          <div className='grid grid-cols-3 bg-pageBg py-stack text-center'>
-            {['Before', 'Now', 'Change'].map((key, i) => (
-              <div key={key}>
-                <div className='text-labelColor'>{key}</div>
-                <span className='whitespace-nowrap'>
-                  {
-                    [mm(measure.before), mm(measure.after), signed(measure.after - measure.before)][
-                      i
-                    ]
-                  }
-                </span>
-              </div>
-            ))}
           </div>
           {measures.map((m) => (
             <Command key={m.id} pressed={m === measure} onClick={() => setSelected(m.id)}>

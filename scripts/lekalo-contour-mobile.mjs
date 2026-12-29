@@ -17,7 +17,7 @@ export async function mobile({ editor, center, useWebKit }) {
     await page.touchscreen.tap(p.x, p.y);
   };
   const table = tools.locator('[data-pair-table]');
-  const review = table.getByRole('dialog', { name: 'Review draft' });
+  const review = table.getByRole('region', { name: 'Review draft' });
   const audit = async (name, root = tools) => {
     const { width, height } = page.viewportSize();
     const id = engine + '-' + name + '-' + width;
@@ -186,9 +186,25 @@ export async function mobile({ editor, center, useWebKit }) {
   await audit('adjust', table);
   await table.locator('[data-contour-field] input').first().tap();
   await key('2');
+  const clearEdges = async () => {
+    const paper = await table.locator('.pair-drawing').boundingBox();
+    const keys = await pad.boundingBox();
+    assert.ok(paper && keys && paper.height > 70 && paper.width > 140);
+    assert.ok(
+      keys.x >= paper.x + paper.width - 1 ||
+        keys.x + keys.width <= paper.x + 1 ||
+        keys.y >= paper.y + paper.height - 1 ||
+        keys.y + keys.height <= paper.y + 1,
+      'Adjustment keyboard must leave the two sewing edges available',
+    );
+  };
   await audit('adjust-pad', table);
+  await clearEdges();
   await resize(844, 390);
   await audit('adjust-rotated', table);
+  await clearEdges();
+  await key('Switch keypad side');
+  await clearEdges();
   await resize(390, 844);
   await key('done');
   await tap(/^cancel adjustment$/i);

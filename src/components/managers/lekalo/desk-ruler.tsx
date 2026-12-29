@@ -34,9 +34,10 @@ type Scope = {
   pins: Watch[];
   update: (pins: Watch[]) => void;
   session: boolean;
-  sizes?:()=>void;
-  rules?:import('./desk-rule-schema').Rule[];
-  overlay?:import('./desk-grading').GradeRow;
+  sizes?: () => void;
+  rules?: import('./desk-rule-schema').Rule[];
+  overlay?: import('./desk-grading').GradeRow;
+  inspection?: MeasureValue;
   hide: boolean;
   label: (id: string) => string;
 };
@@ -328,7 +329,7 @@ export function useDeskRuler({
       <div
         data-contour-panel='ruler'
         data-ruler-ui={top}
-        role='dialog'
+        role='region'
         aria-label='Live measurements'
         className='text-small'
       >
@@ -539,89 +540,90 @@ export function useDeskRuler({
         </Command>
       </div>
     ) : null;
-  const inkLayer =
-    scope.hide || hidden ? null : (
-      <>
-        {!pick && <MeasureInk reading={pending ? undefined : actual} id={id} unit={unit} />}
-        {pick && (
-          <g data-ruler-pick={pick.mode}>
-            <polygon
-              points={coords(vertices.map((v) => v.pointMm))}
+  const inkLayer = scope.inspection ? (
+    <MeasureInk reading={scope.inspection} id={id} unit={unit} />
+  ) : scope.hide || hidden ? null : (
+    <>
+      {!pick && <MeasureInk reading={pending ? undefined : actual} id={id} unit={unit} />}
+      {pick && (
+        <g data-ruler-pick={pick.mode}>
+          <polygon
+            points={coords(vertices.map((v) => v.pointMm))}
+            stroke={ink}
+            strokeWidth={unit * 1.6}
+            fill='none'
+            pointerEvents='none'
+          />
+          {sketch && (
+            <MeasureInk reading={{ segments: [sketch], mm: sketch.mm }} id={id} unit={unit} />
+          )}
+          {first && hover && (
+            <line
+              x1={first.x}
+              y1={-first.y}
+              x2={hover.x}
+              y2={-hover.y}
               stroke={ink}
-              strokeWidth={unit * 1.6}
-              fill='none'
-              pointerEvents='none'
+              strokeWidth={unit}
+              strokeDasharray={unit * 3}
             />
-            {sketch && (
-              <MeasureInk reading={{ segments: [sketch], mm: sketch.mm }} id={id} unit={unit} />
-            )}
-            {first && hover && (
-              <line
-                x1={first.x}
-                y1={-first.y}
-                x2={hover.x}
-                y2={-hover.y}
-                stroke={ink}
-                strokeWidth={unit}
-                strokeDasharray={unit * 3}
-              />
-            )}
-            {first && <circle cx={first.x} cy={-first.y} r={6 * unit} fill={ink} />}
-            {hover && (
-              <circle
-                cx={hover.x}
-                cy={-hover.y}
-                r={4 * unit}
-                fill={paper}
-                stroke={ink}
-                strokeWidth={unit * 1.5}
-              />
-            )}
-            <rect
-              x={-100000}
-              y={-100000}
-              width={200000}
-              height={200000}
-              fill='transparent'
-              className='cursor-crosshair'
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                if (e.button || !e.isPrimary) return;
-                const p = local(e);
-                if (!p) return;
-                contact.current = { id: e.pointerId };
-                e.currentTarget.setPointerCapture(e.pointerId);
-                show(p);
-              }}
-              onPointerMove={(e) => {
-                e.stopPropagation();
-                if (contact.current?.id === e.pointerId) show(local(e));
-              }}
-              onPointerUp={(e) => {
-                e.stopPropagation();
-                if (contact.current?.id !== e.pointerId) return;
-                contact.current = undefined;
-                show(undefined);
-                const p = local(e);
-                if (p) take(p);
-              }}
-              onLostPointerCapture={() => {
-                contact.current = undefined;
-                show(undefined);
-              }}
-              onPointerCancel={() => {
-                contact.current = undefined;
-                show(undefined);
-              }}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-              }}
+          )}
+          {first && <circle cx={first.x} cy={-first.y} r={6 * unit} fill={ink} />}
+          {hover && (
+            <circle
+              cx={hover.x}
+              cy={-hover.y}
+              r={4 * unit}
+              fill={paper}
+              stroke={ink}
+              strokeWidth={unit * 1.5}
             />
-          </g>
-        )}
-      </>
-    );
+          )}
+          <rect
+            x={-100000}
+            y={-100000}
+            width={200000}
+            height={200000}
+            fill='transparent'
+            className='cursor-crosshair'
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              if (e.button || !e.isPrimary) return;
+              const p = local(e);
+              if (!p) return;
+              contact.current = { id: e.pointerId };
+              e.currentTarget.setPointerCapture(e.pointerId);
+              show(p);
+            }}
+            onPointerMove={(e) => {
+              e.stopPropagation();
+              if (contact.current?.id === e.pointerId) show(local(e));
+            }}
+            onPointerUp={(e) => {
+              e.stopPropagation();
+              if (contact.current?.id !== e.pointerId) return;
+              contact.current = undefined;
+              show(undefined);
+              const p = local(e);
+              if (p) take(p);
+            }}
+            onLostPointerCapture={() => {
+              contact.current = undefined;
+              show(undefined);
+            }}
+            onPointerCancel={() => {
+              contact.current = undefined;
+              show(undefined);
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+          />
+        </g>
+      )}
+    </>
+  );
   // Pulling toward a target keeps the user's drag direction. Solve against
   // the same station weights as the drag and refuse an ill-conditioned snap.
   function magnet(delta: Point, move: (d: Point) => ContourMove) {
