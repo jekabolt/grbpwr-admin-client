@@ -1,5 +1,5 @@
 import { cacheWindow, spatialIndex } from '../model/spatial';
-import { overview, OverviewObject, StampSymbol } from '../objects/overview';
+import { overview, OverviewObject, StampSymbol, useOverviewDetail } from '../objects/overview';
 import { ConnectorHandles, Magnet } from '../objects/connector';
 import { propertyPosition, TABLE_CLEARANCE, tableEditArea } from './board-layout';
 import { along, route, snapAt } from '../model/connectors';
@@ -1303,10 +1303,7 @@ export function Canvas({
     () => query({ x: windowX, y: windowY, width: windowWidth, height: windowHeight }, editing),
     [query, windowX, windowY, windowWidth, windowHeight, editing],
   );
-  const detail =
-    ordered.length < 128 || cam.camera.zoom >= 0.55
-      ? 1
-      : 2 ** (Math.ceil(4 * Math.log2(cam.camera.zoom)) / 4);
+  const detail = useOverviewDetail(ordered.length, cam.camera.zoom);
   const atlas = useId().replace(/[^a-zA-Z0-9_-]/g, '');
 
   // Keep the static tree intact while a pen stroke or text field changes.
