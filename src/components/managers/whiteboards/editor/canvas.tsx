@@ -102,6 +102,7 @@ import { BoardZoom } from '../objects/section';
 import { SectionTitleEditor } from './section-title';
 import { textSizes, toggleMark } from '../model/text';
 import { fitText, withFontSize } from './text-fit';
+import { useJamImport } from '../import/use-jam-import';
 import { LibraryPicker } from 'components/managers/library/picker/library-picker';
 import type { LibraryItem, LibraryRef } from 'components/managers/library/api/types';
 import { FileCardModal } from 'components/managers/files/components/file-card-modal';
@@ -169,6 +170,7 @@ export function Canvas({
   saved?: ReactNode;
 }) {
   const navigate = useNavigate();
+  const jam = useJamImport();
   const viewport = useRef<HTMLDivElement>(null);
   const imagePicker = useRef<HTMLInputElement>(null);
   // The image the picker replaces; none places a new one.
@@ -761,6 +763,7 @@ export function Canvas({
         ? { label: 'Actions…', keys: '⌘K', run: () => setActions(true) }
         : { label: 'Find', keys: '⌘F', run: () => setFinding(true) },
       'divider',
+      { label: 'Import .jam…', disabled: !writable, run: jam.choose },
       {
         label: 'Edit',
         disabled: !writable,
@@ -2761,6 +2764,7 @@ export function Canvas({
         </div>
       )}
       {canvas}
+      {jam.view}
     </>
   );
 }

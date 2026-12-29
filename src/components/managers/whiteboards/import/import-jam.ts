@@ -1,3 +1,4 @@
+import { scheduleSweep } from '../api/media-cleanup';
 import { importPicture } from '../api/media';
 import type { Whiteboard } from '../api/types';
 import { whiteboardService } from '../api/whiteboardService';
@@ -61,6 +62,9 @@ export async function importJam(file: File, options: ImportOptions): Promise<Imp
   if (!objects.length) throw new JamError('This board is empty.');
   try {
     const sources = await storePictures(pictures, jam.pictures, options);
+    // Let the last progress step paint: measuring text blocks the page for a moment.
+    await new Promise((painted) => setTimeout(painted));
+    options.signal?.throwIfAborted();
     // Our font is wider than FigJam's, so text is measured again in it.
     const placed = objects.map((o): BoardObject => {
       const imageSrc = sources.get(o.id);
@@ -71,6 +75,8 @@ export async function importJam(file: File, options: ImportOptions): Promise<Imp
     const board = await whiteboardService.AddWhiteboard({ title }, placed);
     return { board, skipped, missingPictures: pictures.length - sources.size };
   } catch (error) {
+    // Pictures stored before the failure belong to no board.
+    scheduleSweep();
     if (isFull(error))
       throw new JamError('Not enough browser storage for this board. Free up space and try again.');
     throw error;
