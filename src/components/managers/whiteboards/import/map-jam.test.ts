@@ -205,6 +205,25 @@ describe('mapJam', () => {
     ).toHaveLength(2);
   });
 
+  it('centres text in a shape and keeps breaks made inside a paragraph', () => {
+    const text = inner(1, {
+      textAlignVertical: 'TOP',
+      textData: { characters: 'one\u2028two' },
+    });
+    const { objects } = map([
+      node(2, 'SHAPE_WITH_TEXT', { nodeGenerationData: { overrides: [text] } }),
+    ]);
+    expect(objects[0]).toMatchObject({ text: 'one\ntwo', verticalAlignment: 'middle' });
+  });
+
+  it('drops a connector whose ends share one point', () => {
+    const end = { endpointNodeID: id(PAGE), magnet: 'NONE', position: { x: 5, y: 5 } };
+    expect(map([node(2, 'CONNECTOR', { connectorStart: end, connectorEnd: end })])).toMatchObject({
+      objects: [],
+      skipped: {},
+    });
+  });
+
   it('reads a table in the order of its rows and columns', () => {
     const cell = (r: number, c: number, look: object, root = 1) => ({
       guidPath: { guids: [id(root, 40000000), id(r), id(c)] },
@@ -232,6 +251,9 @@ describe('mapJam', () => {
             cell(10, 20, { size: { x: 30, y: 60 } }, 0),
             cell(10, 21, { size: { x: 70, y: 60 } }, 0),
             cell(11, 20, { size: { x: 30, y: 40 } }, 0),
+            // The text inside a cell has a size too. It must not replace the cell's.
+            cell(10, 20, { size: { x: 9, y: 9 } }, 1),
+            cell(11, 20, { size: { x: 9, y: 9 } }, 1),
           ],
         },
       }),

@@ -226,7 +226,10 @@ function readTable(node: Node): TableData | undefined {
   );
   const sizes = new Map(
     node.derivedImmutableFrameData?.overrides?.flatMap((o) =>
-      o.size && o.guidPath?.guids?.length === 3 ? [[cellOf(o), o.size]] : [],
+      // A path that starts with 0 is the cell, with 1 the text inside it.
+      o.size && o.guidPath?.guids?.length === 3 && o.guidPath.guids[0].localID === 0
+        ? [[cellOf(o), o.size]]
+        : [],
     ),
   );
   const { x = 0, y = 0 } = node.size ?? {};
@@ -375,7 +378,7 @@ export function mapJam({ nodes, blobs }: JamFile, author: string): MappedJam {
           ...upright(box),
           ...readText(body),
           fontSize: body.fontSize,
-          alignment: readAlignment(body).alignment,
+          alignment: readAlignment(body),
           textColor: solid(body.fillPaints)?.hex,
           color: paper ? stickyColor(paper.hex) : 'Yellow',
           author: signature,
@@ -387,7 +390,9 @@ export function mapJam({ nodes, blobs }: JamFile, author: string): MappedJam {
         return add('shape', node, owner, {
           ...box,
           ...readText(body),
-          ...readAlignment(body),
+          alignment: readAlignment(body),
+          // FigJam centres the text's own box in every shape, whatever the text says.
+          verticalAlignment: 'middle',
           ...paintOf(part(node, 0) ?? {}),
           fontSize: body.fontSize,
           textColor: solid(body.fillPaints)?.hex,
@@ -404,7 +409,7 @@ export function mapJam({ nodes, blobs }: JamFile, author: string): MappedJam {
           height: box.height + 16,
           ...readText(node),
           fontSize: node.fontSize,
-          alignment: readAlignment(node).alignment,
+          alignment: readAlignment(node),
           textColor: solid(node.fillPaints)?.hex,
           autoWidth: node.textAutoResize === 'WIDTH_AND_HEIGHT',
         });
@@ -504,6 +509,8 @@ export function mapJam({ nodes, blobs }: JamFile, author: string): MappedJam {
   for (const { node, owner } of connectors) {
     const start = readEnd(node.connectorStart);
     const end = readEnd(node.connectorEnd);
+    // A stray click leaves a line whose ends share one point. FigJam shows nothing there.
+    if (Math.hypot(end.point.x - start.point.x, end.point.y - start.point.y) < 1) continue;
     const look = part(node, 0) ?? node;
     const label = node.nodeGenerationData?.overrides?.find((o) => o.textData?.characters);
     add('drawing', node, owner, {

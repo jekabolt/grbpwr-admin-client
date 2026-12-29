@@ -9,7 +9,6 @@ type Style = {
 export type JamTextStyle = Style & {
   fontSize?: number;
   textAlignHorizontal?: string;
-  textAlignVertical?: string;
   textData?: {
     characters?: string;
     lines?: { lineType?: string; indentationLevel?: number }[];
@@ -49,7 +48,8 @@ export function readText(node: JamTextStyle): { text: string; marks?: TextMark[]
     if (i) text += '\n';
     if (marker) text += '  '.repeat(Math.max(0, indentationLevel - 1)) + marker;
     const start = text.length;
-    text += line;
+    // Shift+Enter in FigJam: a line break inside a paragraph, which our text would not show.
+    text += line.replaceAll('\u2028', '\n');
     for (let c = 0; c < line.length; c++) {
       const own = styles.get(characterStyleIDs[source + c] ?? 0);
       const at = start + c;
@@ -63,11 +63,6 @@ export function readText(node: JamTextStyle): { text: string; marks?: TextMark[]
   return { text, ...(marks.length && { marks }) };
 }
 
-export function readAlignment(node: JamTextStyle) {
-  const across = { LEFT: 'left', CENTER: 'center', RIGHT: 'right' } as const;
-  const down = { TOP: 'top', CENTER: 'middle', BOTTOM: 'bottom' } as const;
-  return {
-    alignment: across[(node.textAlignHorizontal ?? 'LEFT') as keyof typeof across],
-    verticalAlignment: down[(node.textAlignVertical ?? 'TOP') as keyof typeof down],
-  };
-}
+const across = { LEFT: 'left', CENTER: 'center', RIGHT: 'right' } as const;
+export const readAlignment = (node: JamTextStyle) =>
+  across[(node.textAlignHorizontal ?? 'LEFT') as keyof typeof across];
