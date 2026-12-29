@@ -1,3 +1,4 @@
+import { imageKey } from '../model/image';
 import { wsLocal, wsSession } from 'lib/workspace/storage';
 import type { BoardObject } from '../model/objects';
 
@@ -13,7 +14,6 @@ export function scheduleSweep() {
 }
 
 const pinPrefix = 'whiteboard-media-draft:';
-export const imageKey = /^wb-image:[0-9a-f-]{36}$/;
 
 // Session storage is private to one tab. Publish just the image keys, never
 // the draft text, so a different tab can protect a suspended draft too.

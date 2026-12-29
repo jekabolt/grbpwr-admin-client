@@ -6,7 +6,7 @@ import type { BoardObject } from '../model/objects';
 import { scheduleSweep } from './media-cleanup';
 import { boardDb, transaction } from './board-db';
 
-export { imageKey } from './media-cleanup';
+export { imageKey } from '../model/image';
 const newKey = () => 'wb-image:' + uuid();
 
 // Keep the exact original bytes, including alpha and old animated GIFs.
@@ -25,7 +25,14 @@ export function splitImage(item: BoardObject, media: IDBObjectStore): BoardObjec
 }
 
 const budget = 8 * 1024 * 1024;
+// Separate tiny previews from the few large renditions that would evict them.
+const thumbs = new PictureCache(6 * 1024 * 1024, 1024, 30000);
+export function clearThumbnails() {
+  thumbs.clear();
+}
 const previews = new PictureCache(budget);
+const cacheFor = (size: number) => (size === 128 ? thumbs : previews);
+let generation = 0;
 const originals = new PictureCache(budget);
 const knownSizes = new Map<string, number>();
 function remember(key: string, blob: Blob) {
@@ -33,6 +40,8 @@ function remember(key: string, blob: Blob) {
   if (knownSizes.size > 2048) knownSizes.delete(knownSizes.keys().next().value!);
 }
 export function clearPictures() {
+  generation++;
+  thumbs.clear();
   previews.clear();
   originals.clear();
   knownSizes.clear();
@@ -61,7 +70,7 @@ async function storePicture(original: Blob, small: Blob, medium?: Blob) {
   });
   remember(key, original);
   originals.put(key, original);
-  previews.put(key + '/128', small);
+  thumbs.put(key + '/128', small);
   if (medium) previews.put(key + '/512', medium);
   return key;
 }
@@ -104,8 +113,9 @@ async function read(key: IDBValidKey) {
 async function originalFor(key: string) {
   const recent = originals.get(key);
   if (recent) return recent;
+  const before = generation;
   const blob = (await read(key))?.blob;
-  if (blob) {
+  if (blob && before === generation) {
     remember(key, blob);
     originals.put(key, blob);
   }
@@ -120,23 +130,59 @@ async function savePreview(db: IDBDatabase, key: string, size: number, blob: Blo
   });
 }
 
-export async function loadPicture(key: string, size: number, signal: AbortSignal, hint = size) {
+// A sheet reads at most one small batch per transaction. A missing
+// thumbnail goes through the normal, cancellable original/resize path.
+export async function loadThumbnails(keys: string[], signal: AbortSignal) {
+  const found = new Map<string, Blob>();
+  const missing: string[] = [];
+  for (const key of new Set(keys)) {
+    const blob = thumbs.get(key + '/128');
+    if (blob) found.set(key, blob);
+    else missing.push(key);
+  }
+  if (missing.length) {
+    const db = await boardDb();
+    if (signal.aborted || document.hidden) return found;
+    await transaction<void>(db, ['media'], 'readonly', (store, done) => {
+      const media = store('media');
+      for (const key of missing) {
+        const q = media.get([key, 128]);
+        q.onsuccess = () => {
+          if (signal.aborted || document.hidden || !q.result) return;
+          const blob = new Blob([q.result.bytes], { type: q.result.type });
+          found.set(key, blob);
+          thumbs.put(key + '/128', blob);
+        };
+      }
+      done();
+    });
+  }
+  return found;
+}
+
+export async function loadPicture(
+  key: string,
+  size: number,
+  signal: AbortSignal,
+  hint = size,
+  missingThumb = false,
+) {
   if (!size) {
     const full = await originalFor(key);
     if (!full) throw new Error('Missing whiteboard picture');
     return full;
   }
   const id = key + '/' + size;
-  const recent = previews.get(id);
+  const recent = cacheFor(size).get(id);
   if (recent) return recent;
-  const cached = await read([key, size]);
+  const cached = missingThumb && size === 128 ? undefined : await read([key, size]);
   if (signal.aborted) return;
   // Replace old, oversized Safari PNG previews lazily, once per level.
   if (
     cached &&
     (cached.optimized || cached.blob.type !== 'image/png' || cached.blob.size < 256 * 1024)
   ) {
-    previews.put(id, cached.blob);
+    cacheFor(size).put(id, cached.blob);
     return cached.blob;
   }
   const source = cached?.blob ?? (await originalFor(key));
@@ -149,7 +195,7 @@ export async function loadPicture(key: string, size: number, signal: AbortSignal
     const results = await resizePicture(source, levels, signal);
     if (signal.aborted) return;
     for (const result of results) {
-      previews.put(key + '/' + result.size, result.blob);
+      cacheFor(result.size).put(key + '/' + result.size, result.blob);
       void savePreview(db, key, result.size, result.blob).catch(() => {
         /* Optional under storage pressure. */
       });
