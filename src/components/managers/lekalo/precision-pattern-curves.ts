@@ -25,7 +25,7 @@ function markCurveSpans(mark: PatternMark, map: (point: ShirtPoint) => ShirtPoin
   });
 }
 
-function splitCubic([a, b, c, d]: Cubic, t: number): readonly [Cubic, Cubic] {
+export function splitCubic([a, b, c, d]: Cubic, t: number): readonly [Cubic, Cubic] {
   const ab = lerp(a, b, t),
     bc = lerp(b, c, t),
     cd = lerp(c, d, t);

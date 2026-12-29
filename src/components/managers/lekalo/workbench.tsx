@@ -747,6 +747,8 @@ import { neighboringButtonSpacing, prepareFastenerSlide } from './fastener-slide
 import { readShirtPatternSource, type PatternSourceFiles } from './pattern-source';
 import { ShirtMannequinSilhouette } from './mannequin-silhouette';
 import { assertInternalGeometry, useInternalDrawing } from './internal-drawing';
+import { validateInternal } from './internal-model';
+import { InternalEditor } from './internal-editor';
 import { ShirtInternalLineEditor } from './internal-line-editor';
 import {
   readTableLayout,
@@ -2808,6 +2810,14 @@ function ShirtWorkbench({
   }>();
   const closingCanvasMenu = useRef(false);
   const lastViewport = useRef<'pattern' | 'fitting'>('pattern');
+  const [internalSession, setInternalSession] = useState<{
+    first: string;
+    source: ShirtFixture;
+    fixture: ShirtFixture;
+    marks: typeof patternMarks;
+    darts: typeof darts;
+    versions: Map<string, string | null>;
+  }>();
   const [selectedMarkId, setSelectedMarkId] = useState<string>();
   const [notchLinkId, setNotchLinkId] = useState<string>();
   const canvasNotches = useMemo(() => shirtCanvasNotches(fixture), [fixture]);
@@ -9545,7 +9555,19 @@ function ShirtWorkbench({
         return;
       }
     }
+    // A legacy drawing command may also move or remove an anchor used by
+    // this editor. Validate affected dependants before recording the change.
+    if (!internalSession && patternMarks.some((m) => m.internalSource || m.stationPair || m.internalRecipe)) {
+      try {
+        next = validateInternal(fixture, patternMarks, next, true);
+      } catch (reason) {
+        setError(true);
+        setMessage(reason instanceof Error ? reason.message : String(reason));
+        return;
+      }
+    }
     const neededForFit = (mark: PatternMark) =>
+      mark.internalSource ||
       mark.foldAtSeam ||
       mark.clothFold ||
       mark.iron ||
@@ -10054,7 +10076,7 @@ function ShirtWorkbench({
     });
   }
 
-  function writeDarts(next: readonly ShirtDart[]) {
+  function checkedDarts(next: readonly ShirtDart[]) {
     const changes = [
       ...darts.filter((dart) => !next.includes(dart)),
       ...next.filter((dart) => !darts.includes(dart)),
@@ -10063,7 +10085,11 @@ function ShirtWorkbench({
       throw new Error('Unlink the mirrored pieces before changing a dart.');
     const parsed = shirtDartsSchema.safeParse(next);
     if (!parsed.success) throw new Error('Check the dart width and points.');
-    const accepted = parsed.data;
+    return parsed.data;
+  }
+
+  function writeDarts(next: readonly ShirtDart[]) {
+    const accepted = checkedDarts(next);
     applyShirtDarts(dartBaseFixture, accepted, true);
     const key = shirtDartsKey(shirtWorkspaceIdentity(sourceFixture));
     recordChange(darts, accepted, (value) => {
@@ -14803,6 +14829,32 @@ function ShirtWorkbench({
     requestAnimationFrame(() => notchToolTrigger.current?.focus({ preventScroll: true }));
   }
 
+  function openInternalLines(id = selectedPieceId ?? fixture.pieces[0]?.pieceId) {
+    if (!id || running || importing) return;
+    const source = {
+      ...applyShirtCustomSeams(applyShirtPieceEdits(baseFixture, pieceEdits), customSeams),
+      authoredFasteners: fasteners,
+    };
+    const keys = [
+      patternMarksKey(baseFixture),
+      workspacePatternKey(sourceFixture),
+      shirtPieceStorageKey(baseFixture),
+      shirtSeamStorageKey(baseFixture),
+      fastenersKey(baseFixture),
+      shirtDartsKey(shirtWorkspaceIdentity(sourceFixture)),
+    ];
+    selectCanvasTool();
+    setDrawingMenuOpen(false);
+    setInternalSession({
+      darts,
+      first: id,
+      source,
+      fixture,
+      marks: patternMarks,
+      versions: new Map(keys.map((k) => [k, wsLocal.getItem(k)])),
+    });
+  }
+
   function beginInternalDrawing(mode: InternalMarkMode, topstitch = false) {
     selectCanvasTool();
     if (mode === 'line' && !topstitch) setLastLineTool('line');
@@ -15808,6 +15860,16 @@ function ShirtWorkbench({
         }}
       >
         <div role='group' aria-label='Drawing tools' className='grid w-56 gap-1'>
+          <Button
+            type='button'
+            size='xs'
+            variant='secondary'
+            className='min-h-8 w-full text-left!'
+            disabled={running || importing || !fixture.pieces.length}
+            onClick={() => openInternalLines()}
+          >
+            Edit internal lines
+          </Button>
           {(
             [
               ['line', 'Internal line', <LineToolIcon key='line' tool='line' />],
@@ -16992,6 +17054,16 @@ function ShirtWorkbench({
       >
         Edit contour
       </Button>
+      <Button
+        type='button'
+        size='xs'
+        className={canvasCommandClass}
+        variant='default'
+        disabled={running || importing}
+        onClick={() => openInternalLines(focusedPiece.pieceId)}
+      >
+        Internal lines
+      </Button>
     </CanvasSelectionBar>
   );
   const selectionNavigation = pieceCommandsAvailable && !pieceActions && focusActions && (
@@ -17975,6 +18047,61 @@ function ShirtWorkbench({
             )}
           </div>
         </ConfirmationModal>
+      )}
+      {internalSession && (
+        <InternalEditor
+          first={internalSession.first}
+          source={internalSession.source}
+          original={internalSession.marks}
+          darts={internalSession.darts}
+          labels={patternToolLabels}
+          close={() => setInternalSession(undefined)}
+          apply={(next, nextDarts) => {
+            if (
+              running ||
+              importing ||
+              internalSession.darts !== darts ||
+              internalSession.fixture !== fixture ||
+              internalSession.marks !== patternMarks ||
+              [...internalSession.versions].some(([k, v]) => wsLocal.getItem(k) !== v)
+            )
+              throw Error('The saved project changed. Reopen it before applying.');
+            if (nextDarts === darts) {
+              previewPrecisionFixture(
+                applyShirtPieceEdits(baseFixture, pieceEdits),
+                customSeams,
+                next,
+              );
+              writePatternMarks(next);
+            } else {
+              const accepted = checkedDarts(nextDarts);
+              const drawn = applyShirtDrawnMarks(internalSession.source, next);
+              const candidate = applyShirtDarts(applyShirtFasteners(drawn, fasteners), accepted, true);
+              withFinishingCuts(applyShirtElastic(candidate, next, elasticOperations));
+              const mk = patternMarksKey(baseFixture);
+              const dk = shirtDartsKey(shirtWorkspaceIdentity(sourceFixture));
+              recordChange(
+                { marks: patternMarks, darts },
+                { marks: next, darts: accepted },
+                (value) => {
+                  const before = wsLocal.getItem(mk);
+                  wsLocal.setItem(mk, JSON.stringify(value.marks));
+                  try {
+                    wsLocal.setItem(dk, JSON.stringify(value.darts));
+                  } catch (reason) {
+                    if (before === null) wsLocal.removeItem(mk);
+                    else wsLocal.setItem(mk, before);
+                    throw reason;
+                  }
+                  setPatternMarks(value.marks);
+                  setDarts(value.darts);
+                  discardFitting();
+                },
+              );
+            }
+            setSelectedMarkId(undefined);
+          }}
+        />
       )}
       <CadWorkbenchStudioRailsV1
         className='flex-1'
@@ -22091,6 +22218,7 @@ function ShirtWorkbench({
                                     mark.pieceId === pieceId &&
                                     !bindingTool.active &&
                                     !facingTool.drafting &&
+                                    !mark.internalSource &&
                                     !mark.pointBindings?.length &&
                                     !mark.waistband &&
                                     !mark.reinforcement &&

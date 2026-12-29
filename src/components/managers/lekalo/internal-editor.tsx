@@ -1,0 +1,1749 @@
+import { useInternalHand } from './internal-hand';
+import { splitNear } from './internal-reshape';
+import { InternalTools, dartGuides } from './internal-tools';
+import type { ShirtDart } from './darts';
+import { syncStations, unlinkGroup } from './internal-pairs';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { v4 as uuid } from 'uuid';
+import { Button, Select, ResetIcon, EnterFullScreenIcon, ArrowRightIcon } from 'ui';
+import { dist, pathOf } from 'lib/grade-map/geom';
+import type { ShirtFixture, ShirtPoint as Point } from './fixture';
+import {
+  markPath,
+  canReferencePatternLine,
+  canLinkPatternMark,
+  patternBindingReference,
+  patternMarkControls,
+  type PatternMark,
+} from './pattern-marks';
+
+import type { PointLineReference } from './point-line-binding';
+import { InternalCanvas, attr } from './internal-canvas';
+import { Action, AnchorFields, PairFields, Field, fmt, numberOf } from './internal-fields';
+import {
+  pairedRow,
+  dependants,
+  inventory,
+  internalFrame,
+  newLine,
+  put,
+  rowAlong,
+  sources,
+  validateInternal,
+  type Marks,
+  type Item,
+} from './internal-model';
+import {
+  closed,
+  editablePath,
+  lineControls,
+  removeNode,
+  setCorner,
+  setPathLength,
+  shift,
+  splitEdge,
+  sub,
+  times,
+  transformLine,
+  unbind,
+  type Target,
+} from './internal-geometry';
+import { snapScene, insetPath, type Rail } from './internal-snap';
+import { shirtStitchingContour } from './sewing';
+import { shownPrecisionCut } from './precision-pattern-preview';
+import { penVectors, type PenGrip } from './internal-pen';
+import { RowStudio } from './internal-row';
+import { rowsOnPiece } from './internal-spacing';
+import './internal-editor.css';
+
+type Props = {
+  source: ShirtFixture;
+  original: Marks;
+  first: string;
+  labels: ReadonlyMap<string, string>;
+  close: () => void;
+  darts: ShirtDart[];
+  apply: (marks: Marks, darts: ShirtDart[]) => void;
+};
+type Panel =
+  | 'length'
+  | 'recipe'
+  | 'tools'
+  | 'more'
+  | 'distance'
+  | 'parallel'
+  | 'objects'
+  | 'trace'
+  | 'pick'
+  | 'move'
+  | 'shape'
+  | 'anchor'
+  | 'row'
+  | 'copy'
+  | 'draw'
+  | 'discard'
+  | 'restore'
+  | 'delete'
+  | 'links';
+type Snap = { darts: ShirtDart[]; marks: Marks; pieceId: string; id?: string };
+type Draw = { mode: PatternMark['mode']; points: Point[]; pen?: PenGrip[] };
+const whole: Target = { kind: 'whole' };
+const modes = ['line', 'curve', 'polygon', 'rectangle', 'ellipse', 'drill'] as const;
+const shapeModes = ['line', 'polygon', 'curve'];
+const title = (t: Target) =>
+  t.kind === 'whole'
+    ? 'Object'
+    : (t.kind === 'edge' ? 'Edge ' : t.kind === 'point' ? 'Point ' : 'Handle ') + (t.index + 1);
+const len = (f: ShirtFixture, m: PatternMark) => pathOf(markPath(f, m), false)?.total;
+function samplePath(f: ShirtFixture, m: PatternMark) {
+  const path = markPath(f, m);
+  if (!path.length) return;
+  const xs = path.map((p) => p.x),
+    ys = path.map((p) => -p.y);
+  const x = Math.min(...xs),
+    y = Math.min(...ys),
+    w = Math.max(...xs) - x,
+    h = Math.max(...ys) - y;
+  const unit = Math.max(w / 40, h / 24, 0.1);
+  return (
+    <svg
+      viewBox={[x - 3 * unit, y - 3 * unit, w + 6 * unit, h + 6 * unit].join(' ')}
+      className='h-7 w-12 shrink-0'
+      fill='none'
+      stroke='currentColor'
+    >
+      {path.length > 1 ? (
+        <polyline points={attr(path)} vectorEffect='non-scaling-stroke' strokeWidth={1.5} />
+      ) : (
+        <circle cx={x} cy={y} r={unit} strokeWidth={unit * 0.25} />
+      )}
+    </svg>
+  );
+}
+
+export function InternalEditor({ source, darts, original, first, labels, close, apply }: Props) {
+  const zoomSelection = useRef<() => void>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [catalog] = useState(() => sources(source));
+  const [snap, setSnap] = useState<Snap>({ pieceId: first, marks: original, darts });
+  const [past, setPast] = useState<Snap[]>([]);
+  const [future, setFuture] = useState<Snap[]>([]);
+  const [target, setTarget] = useState<Target>(whole);
+  const [panel, setPanel] = useState<Panel>();
+  const [filter, setFilter] = useState('all');
+  const [group, setGroup] = useState<string[]>([]);
+  const [multi, setMulti] = useState(false);
+  const [isolated, setIsolated] = useState(false);
+  const [picks, setPicks] = useState<string[]>([]);
+  const [fit, setFit] = useState(0);
+  const [copiesCount, setCopiesCount] = useState('1');
+  const [snapping, setSnapping] = useState(true);
+  const [rail, setRail] = useState<Rail>();
+  const [gap, setGap] = useState('10');
+  const [moved, setMoved] = useState<{
+    before: Marks;
+    ids: string[];
+    direction: Point;
+    mm: number;
+    t: Target;
+  }>();
+  const [flip, setFlip] = useState(false);
+  const chooseOnCanvas = useRef<(r: PointLineReference) => void>(null);
+  const [normal, setNormal] = useState(false);
+  const [linked, setLinked] = useState(true);
+  const [drawing, setDrawing] = useState<Draw>();
+  const [preview, setPreview] = useState<Marks>();
+  const [error, setError] = useState('');
+  const [ref, setRef] = useState<PointLineReference>();
+  const [gestureKey, setGestureKey] = useState(0);
+  const { marks, pieceId, id } = snap;
+  const piece = source.pieces.find((p) => p.pieceId === pieceId)!;
+  const f = useMemo(() => internalFrame(source, marks), [source, marks]);
+
+  const items = useMemo(() => inventory(catalog, marks, pieceId), [catalog, marks, pieceId]);
+  const scene = useMemo(
+    () =>
+      snapScene(f, pieceId, items, shownPrecisionCut(f, piece), shirtStitchingContour(f, pieceId)),
+    [f, piece, pieceId, items],
+  );
+  const proposal =
+    panel === 'parallel' && rail ? insetPath(rail, Number(gap.replace(',', '.')), flip) : undefined;
+  const hand = useInternalHand(f, marks, scene, (next) => commit(next, id, whole));
+  const shaping = !!hand.canvas;
+  const draft = hand.next ?? preview;
+  const shown = draft ? internalFrame(source, draft) : f;
+  const live = draft ? inventory(catalog, draft, pieceId) : items;
+  const active = items.find((i) => i.mark.id === id);
+  const mark = active?.mark;
+  const nodes = mark ? lineControls(f, mark) : [];
+  const index = target.kind === 'whole' ? 0 : target.index;
+  const isPoint = target.kind === 'point';
+  const edge = target.kind === 'edge';
+  const isPath = !!mark && shapeModes.includes(mark.mode);
+  const selected = items.filter((o) => o.mark.id === id || group.includes(o.mark.id));
+  const row = mark && canReferencePatternLine(mark) ? rowAlong(f, mark, items) : [];
+  const tracks = useMemo(() => rowsOnPiece(f, items), [f, items]);
+  const placket = useMemo(
+    () => tracks.find((t) => pairedRow(f, catalog, t.line, t.row)),
+    [f, catalog, tracks],
+  );
+  const owner =
+    mark?.mode === 'drill'
+      ? tracks.find((t) => t.row.some((r) => r.mark.id === mark.id))
+      : undefined;
+  const tools = panel === 'tools' || panel === 'recipe';
+  const studio = panel === 'row' && mark && canReferencePatternLine(mark) ? mark : undefined;
+  const mate = studio ? pairedRow(f, catalog, studio, row) : undefined;
+  const axisPath = studio ? markPath(f, studio) : [];
+  const connected = row.find((r) => r.mark.stationPair?.kind === 'placket');
+  const reverse = connected
+    ? !!connected.mark.pointBindings?.[0]?.fromEnd
+    : !!mate && axisPath[0]!.y < axisPath.at(-1)!.y;
+  const alternatives = useMemo(() => {
+    if (!studio || mate || row.length < 2 || connected) return [];
+    return source.pieces
+      .filter((p) => p.pieceId !== pieceId)
+      .flatMap((p) => {
+        const list = inventory(catalog, marks, p.pieceId);
+        return rowsOnPiece(f, list)
+          .filter((t) => t.row.length === row.length && !t.row.some((r) => r.mark.stationPair))
+          .map((t) => ({ ...t, name: list.find((i) => i.mark.id === t.line.id)!.name }));
+      });
+  }, [studio, !!mate, row.length, !!connected, source, pieceId, catalog, marks, f]);
+  const [pickedDrill, setPickedDrill] = useState<string>();
+  const rowTravel = useRef<((redo: boolean) => boolean) | null>(null);
+  const [rowHistory, setRowHistory] = useState(0);
+  const openRow = (line: PatternMark, drill?: string) => {
+    clear();
+    setPickedDrill(drill);
+    setSnap({ ...snap, marks, id: line.id, pieceId: line.pieceId });
+    choosePanel('row');
+  };
+  const children = mark ? dependants(marks, mark.id) : [];
+  const anchors = mark?.pointBindings ?? [];
+  const ready = !!mark && !active?.lock;
+  const label = (key: string) => labels.get(key) ?? key;
+  const unresolved = (m: PatternMark) =>
+    m.pointBindings?.length && patternMarkControls(f, m).results.some((r) => !r.geometry);
+  const choosePanel = (next?: Panel) => {
+    setPanel(next);
+    if (next !== 'shape') setNormal(false);
+    if (next !== 'row') setPickedDrill(undefined);
+    if (next === 'trace') setPicks([]);
+    setRail(undefined);
+    setFlip(false);
+    setCopiesCount(next === 'row' ? '2' : '1');
+    setRef(undefined);
+    setError('');
+  };
+  const restoreFocus = () => dialog.current?.focus({ preventScroll: true });
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  function guard(fn: () => void) {
+    try {
+      setError('');
+      fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  function clear() {
+    setMoved(undefined);
+    choosePanel();
+    setTarget(whole);
+    setGroup([]);
+    setIsolated(false);
+    setMulti(false);
+    setDrawing(undefined);
+    setPreview(undefined);
+  }
+  function leave() {
+    if (shaping) {
+      hand.close();
+      return;
+    }
+    if (studio || tools) {
+      choosePanel();
+      return;
+    }
+    if (past.length || drawing?.points.length) choosePanel('discard');
+    else close();
+  }
+  function travel(redo: boolean) {
+    if (shaping) {
+      if (!redo) hand.undo();
+      return;
+    }
+    if (tools) return;
+    if (studio && rowTravel.current?.(redo)) return;
+    if (drawing) {
+      setError('');
+      if (!redo)
+        setDrawing({
+          ...drawing,
+          points: drawing.points.slice(0, -1),
+          pen: drawing.pen?.slice(0, -1),
+        });
+      return;
+    }
+    const next = (redo ? future : past).at(-1);
+    if (!next) return;
+    clear();
+    setPast(redo ? [...past, snap] : past.slice(0, -1));
+    setFuture(redo ? future.slice(0, -1) : [...future, snap]);
+    setSnap(next);
+  }
+  function commit(next: Marks, selectedId = id, after: Target = whole, nextDarts = snap.darts) {
+    next = validateInternal(source, marks, next);
+    setMoved(undefined);
+    setPast([...past, snap]);
+    setFuture([]);
+    setSnap({ marks: next, pieceId, id: selectedId, darts: nextDarts });
+    setTarget(after);
+    setDrawing(undefined);
+    setPreview(undefined);
+    choosePanel();
+    restoreFocus();
+  }
+  function keep(build: () => PatternMark[], after: Target = whole) {
+    guard(() => commit(put(marks, ...build()), id, after));
+  }
+  function select(next?: string, t: Target = whole, add = false) {
+    setMoved(undefined);
+    if (next && (add || multi) && id && next !== id) {
+      setGroup(group.includes(next) ? group.filter((k) => k !== next) : [...group, next]);
+      setTarget(whole);
+    } else {
+      if (next !== id) {
+        setIsolated(false);
+        setGroup([]);
+      }
+      setSnap({ ...snap, id: next });
+      setTarget(t);
+      if (!multi) setGroup([]);
+    }
+    choosePanel(next === id && panel === 'shape' ? 'shape' : undefined);
+    restoreFocus();
+  }
+  function pick(ids: string[], t: Target, add: boolean) {
+    if (panel === 'trace') {
+      const paths = items.filter(
+        (o) => ids.includes(o.mark.id) && !o.lock && canReferencePatternLine(o.mark),
+      );
+      if (paths.length === 1) traceObject(paths[0]!);
+      else {
+        setPicks(paths.map((o) => o.mark.id));
+        setError(
+          paths.length
+            ? 'Overlapping lines. Choose one below.'
+            : 'Tap an internal line to trace it.',
+        );
+      }
+      return;
+    }
+    if (!panel && !add && !multi && ids.length >= 2) {
+      const onRow = tracks.filter(
+        (t) => ids.includes(t.line.id) && t.row.some((r) => ids.includes(r.mark.id)),
+      );
+      if (
+        onRow.length === 1 &&
+        ids.every((k) => k === onRow[0]!.line.id || onRow[0]!.row.some((r) => r.mark.id === k))
+      ) {
+        openRow(
+          onRow[0]!.line,
+          ids.find((k) => k !== onRow[0]!.line.id),
+        );
+        return;
+      }
+    }
+    if (ids.length > 1) {
+      if (add) setMulti(true);
+      setPicks(ids);
+      choosePanel('pick');
+      return;
+    }
+    select(ids[0], t, add);
+  }
+  function shifted(t: Target, d: Point) {
+    if (!mark || active?.lock) throw Error('Choose an editable object.');
+    return selected.map((o) => {
+      if (o.lock) throw Error(o.lock);
+      return shift(f, o.mark, selected.length > 1 ? whole : t, d, linked);
+    });
+  }
+  function makeCopies(d: Point, done: boolean) {
+    const count = numberOf(copiesCount);
+    if (!Number.isInteger(count) || count < 1 || count > 256)
+      throw Error('Choose 1 to 256 copies per operation.');
+    const copies = Array.from({ length: count }, (_, step) =>
+      selected.map((o) => {
+        if (o.lock) throw Error(o.lock);
+        const m = unbind(f, o.mark);
+        return shift(
+          f,
+          { ...m, id: uuid(), internalSource: undefined, stationPair: undefined },
+          whole,
+          times(d, step + 1),
+        );
+      }),
+    ).flat();
+    const next = put(marks, ...copies);
+    if (!done) {
+      setPreview(next);
+      return;
+    }
+    commit(next, copies[0]!.id);
+    setMulti(false);
+    setGroup(copies.slice(1).map((m) => m.id));
+    setIsolated(false);
+  }
+  function move(t: Target, d: Point, done: boolean, grab?: string) {
+    if (done) setPreview(undefined);
+    const remember = (ids: string[]) => {
+      if (ids.some((key) => marks.find((m) => m.id === key)?.stationPair)) return;
+      const mm = Math.hypot(d.x, d.y);
+      if (mm > 0.0001 && t.kind !== 'in' && t.kind !== 'out')
+        setMoved({
+          before: marks,
+          ids,
+          direction: times(d, 1 / mm),
+          mm,
+          t: ids.length > 1 ? whole : t,
+        });
+    };
+    guard(() => {
+      if (panel === 'copy') {
+        makeCopies(d, done);
+        return;
+      }
+      const grabbed = grab && items.find((o) => o.mark.id === grab);
+      if (grabbed && !grabbed.lock) {
+        const moved = put(marks, shift(f, grabbed.mark, whole, d));
+        if (done) {
+          commit(moved, grabbed.mark.id);
+          remember([grabbed.mark.id]);
+          setGroup([]);
+        } else setPreview(moved);
+        return;
+      }
+      const next = put(marks, ...shifted(t, d));
+      if (done) {
+        commit(next, id, t);
+        remember(selected.map((o) => o.mark.id));
+      } else setPreview(syncStations(marks, next));
+    });
+  }
+  function draw(at: Point, finish = false, tangent?: Point, close = false) {
+    if (!drawing) return;
+    const { mode, points, pen } = drawing;
+    if (pen && !finish && points.length && dist(points.at(-1)!, at) < 1e-6) {
+      const last = pen.at(-1)!;
+      if (last.outgoing || tangent) {
+        setDrawing({ ...drawing, pen: [...pen.slice(0, -1), { ...last, outgoing: tangent }] });
+      } else if (points.length >= 2) draw(at, true);
+      return;
+    }
+    if (!finish && points.length && dist(points.at(-1)!, at) < 1e-7) {
+      setError('Same point. Zoom in to separate close points or use Trace.');
+      return;
+    }
+    setError('');
+    const pts = finish ? points : [...points, at];
+    if (
+      finish ||
+      mode === 'drill' ||
+      (['rectangle', 'ellipse'].includes(mode) && pts.length === 2)
+    ) {
+      guard(() => {
+        const drawn = {
+          ...newLine(piece, pts, close ? 'polygon' : mode),
+          ...(pen ? penVectors(piece, pen) : {}),
+        };
+        commit(put(marks, drawn), drawn.id);
+      });
+    } else
+      setDrawing({
+        mode,
+        points: pts,
+        pen: pen
+          ? [...pen, { incoming: points.length ? tangent : undefined, outgoing: tangent }]
+          : undefined,
+      });
+  }
+  function start(mode: PatternMark['mode'], pen = false) {
+    clear();
+    setSnap({ ...snap, id: undefined });
+    setDrawing({ mode, points: [], pen: pen ? [] : undefined });
+  }
+  function resetGesture() {
+    setGestureKey((v) => v + 1);
+    setPreview(undefined);
+  }
+  function esc() {
+    if (shaping) {
+      hand.back();
+      return;
+    }
+    if (preview) resetGesture();
+    else if (panel) choosePanel();
+    else if (drawing) {
+      setDrawing(undefined);
+      setError('');
+    } else if (mark) select();
+    else leave();
+  }
+  // A tapped toolbar control may unmount before the next hardware key.
+  // Some touch browsers then dispatch Escape to the document body.
+  useLayoutEffect(() => {
+    function handle(e: KeyboardEvent) {
+      if (
+        e.key === 'Escape' &&
+        dialog.current?.open &&
+        !dialog.current.contains(e.target as Node)
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        esc();
+      }
+    }
+    document.addEventListener('keydown', handle, true);
+    return () => document.removeEventListener('keydown', handle, true);
+  });
+  const current = live.find((o) => o.mark.id === id);
+  const reference =
+    ref?.kind === 'mark' ? live.find((o) => o.mark.id === ref.markId)?.mark : undefined;
+  const highlight =
+    ref?.kind === 'boundary'
+      ? patternBindingReference(shown, pieceId, ref)?.points
+      : reference
+        ? markPath(shown, reference)
+        : undefined;
+  const location = mark && nodes[index];
+  const next = nodes[(index + 1) % nodes.length];
+  const segment = location && next ? dist(location, next) : 0;
+  const omit = new Set([...selected.map((o) => o.mark.id), ...children.map((o) => o.id)]);
+  if (isolated) for (const o of items) omit.add(o.mark.id);
+  function chooseRail(line?: Rail) {
+    if (!line?.reference) {
+      setError('Pick a visible seam, edge or internal line.');
+      return;
+    }
+    setError('');
+    if (panel === 'anchor') chooseOnCanvas.current?.(line.reference);
+    else {
+      setRail(line);
+      setFlip(false);
+    }
+  }
+  const trace = mark && draft ? markPath(f, mark) : undefined;
+  function traceObject(item: Item) {
+    guard(() => {
+      const m = unbind(f, item.mark);
+      const drawing: PatternMark = {
+        id: uuid(),
+        pieceId,
+        points: m.points,
+        mode: m.mode,
+        beginsOnEdge: m.beginsOnEdge,
+        tangentFractions: m.tangentFractions,
+        incomingTangentFractions: m.incomingTangentFractions,
+      };
+      commit(put(marks, drawing), drawing.id);
+      setIsolated(true);
+      setMulti(false);
+      setGroup([]);
+    });
+  }
+  const objects = (list: Item[]) => (
+    <div className='internal-list grid gap-1'>
+      {list.map((o) => {
+        const l = len(f, o.mark);
+        return (
+          <Button
+            key={o.mark.id}
+            aria-label={'Select ' + o.name}
+            data-internal-item={o.name}
+            type='button'
+            variant='surface'
+            className={
+              'flex min-h-11 w-full items-center gap-2 border-b border-borderColor p-1 text-left hover:bg-pageBg ' +
+              (selected.includes(o) ? 'text-highlightColor' : '')
+            }
+            onClick={() => (panel === 'trace' ? traceObject(o) : select(o.mark.id))}
+          >
+            {samplePath(f, o.mark)}
+            <span className='min-w-0 flex-1 truncate'>
+              <span className='block truncate'>{o.name}</span>
+              <span className='text-labelColor'>
+                {unresolved(o.mark)
+                  ? 'Check anchor'
+                  : o.lock
+                    ? o.mark.internalSource && !o.source
+                      ? 'Missing source'
+                      : 'Protected'
+                    : o.mark.pointBindings?.length
+                      ? 'Anchored'
+                      : o.source === o.mark
+                        ? 'Source'
+                        : o.source
+                          ? 'Edited'
+                          : 'Drawn'}
+              </span>
+            </span>
+            {l !== undefined && <span>{fmt(l)} mm</span>}
+          </Button>
+        );
+      })}
+      {!list.length && <p>No objects in this view.</p>}
+    </div>
+  );
+  function menu() {
+    if (panel === 'objects')
+      return (
+        <>
+          <Select
+            native
+            value={filter}
+            aria-label='Filter objects'
+            onChange={(e) => setFilter(e.target.value)}
+          >
+            {[
+              'all',
+              'imported',
+              'drawn',
+              'lines',
+              'shapes',
+              'drills',
+              'guides',
+              'stitching',
+              'anchored',
+              'unresolved',
+              'protected',
+            ].map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </Select>
+          {objects(
+            items.filter((o) => {
+              switch (filter) {
+                case 'imported':
+                  return !!o.source;
+                case 'drawn':
+                  return !o.source;
+                case 'drills':
+                  return o.mark.mode === 'drill';
+                case 'lines':
+                  return ['line', 'curve'].includes(o.mark.mode);
+                case 'shapes':
+                  return closed(o.mark);
+                case 'guides':
+                  return !!o.mark.guideline;
+                case 'stitching':
+                  return !!o.mark.stitchMm || o.mark.mode === 'topstitch-edge';
+                case 'unresolved':
+                  return !!unresolved(o.mark) || !!(o.mark.internalSource && !o.source);
+                case 'anchored':
+                  return !!o.mark.pointBindings?.length;
+                case 'protected':
+                  return !!o.lock;
+                default:
+                  return true;
+              }
+            }),
+          )}
+        </>
+      );
+    if (panel === 'pick')
+      return <>{objects(picks.flatMap((key) => items.filter((i) => i.mark.id === key)))}</>;
+    if (panel === 'discard')
+      return (
+        <>
+          <p>Discard all changes on every piece?</p>
+          <Action run={() => choosePanel()}>Continue editing</Action>
+          <Action main run={close}>
+            Discard
+          </Action>
+        </>
+      );
+    if (panel === 'trace')
+      return (
+        <>
+          <p>Tap a line on the piece to trace it. You can move the copy separately.</p>
+          {objects(
+            items.filter(
+              (o) =>
+                (!picks.length || picks.includes(o.mark.id)) &&
+                !o.lock &&
+                canReferencePatternLine(o.mark),
+            ),
+          )}
+          {picks.length > 0 && (
+            <Action
+              run={() => {
+                setPicks([]);
+                setError('');
+              }}
+            >
+              Show all
+            </Action>
+          )}
+        </>
+      );
+    if (panel === 'parallel')
+      return (
+        <>
+          <div className='flex items-end gap-1'>
+            <Field name='Distance from line (mm)' value={gap} update={setGap} />
+            <Action active={flip} disabled={!rail} run={() => setFlip(!flip)}>
+              Flip
+            </Action>
+            <Action
+              main
+              disabled={!proposal}
+              run={() =>
+                guard(() => {
+                  if (!proposal) return;
+                  const line = newLine(piece, [...proposal], 'line');
+                  commit(put(marks, line), line.id);
+                  setGroup([]);
+                  setIsolated(false);
+                  setMulti(false);
+                })
+              }
+            >
+              Create parallel
+            </Action>
+          </div>
+        </>
+      );
+    if (panel === 'draw')
+      return (
+        <div className='grid grid-cols-2 gap-1'>
+          <Action label='Trace' run={() => choosePanel('trace')}>
+            Trace a line
+          </Action>
+          <Action label='Parallel' run={() => choosePanel('parallel')}>
+            From edge
+          </Action>
+          {modes.map((m) => (
+            <Action key={m} label={m} run={() => start(m)}>
+              {m === 'drill' ? 'Drill mark' : m === 'polygon' ? 'Closed shape' : m}
+            </Action>
+          ))}
+        </div>
+      );
+    if (!mark || !active) return;
+    switch (panel) {
+      case 'length':
+        return (
+          <>
+            <span>
+              {closed(mark) ? 'Scale about the first point' : 'Scale from ' + (flip ? 'B' : 'A')}
+            </span>
+            {!closed(mark) && (
+              <Action active={flip} run={() => setFlip(!flip)}>
+                Fix {flip ? 'A' : 'B'}
+              </Action>
+            )}
+            <PairFields
+              key={mark.id}
+              labels={[closed(mark) ? 'Perimeter mm' : 'Length mm']}
+              values={[pathOf(markPath(f, mark), false)?.total ?? 0]}
+              action='Set size'
+              run={(value) => keep(() => [setPathLength(f, mark, numberOf(value), flip)])}
+            />
+            <Action
+              run={() =>
+                guard(() => {
+                  hand.open(mark, target);
+                  choosePanel();
+                })
+              }
+            >
+              Reshape
+            </Action>
+          </>
+        );
+      case 'distance':
+        if (!moved) return;
+        return (
+          <>
+            <PairFields
+              labels={['Distance (mm)']}
+              values={[moved.mm]}
+              action='Set distance'
+              run={(v) =>
+                guard(() => {
+                  const mm = numberOf(v);
+                  if (mm <= 0) throw Error('Enter a positive distance.');
+                  const before = internalFrame(source, moved.before);
+                  const from = inventory(catalog, moved.before, pieceId);
+                  const replacements = moved.ids.map((key) =>
+                    shift(
+                      before,
+                      from.find((o) => o.mark.id === key)!.mark,
+                      moved.t,
+                      times(moved.direction, mm),
+                    ),
+                  );
+                  const next = validateInternal(
+                    source,
+                    moved.before,
+                    put(moved.before, ...replacements),
+                  );
+                  setSnap({ ...snap, marks: next });
+                  setFuture([]);
+                  setMoved({ ...moved, mm });
+                  choosePanel();
+                  restoreFocus();
+                })
+              }
+            />
+          </>
+        );
+      case 'more':
+        return (
+          <div className='grid grid-cols-2 gap-1'>
+            {ready && selected.length === 1 && row.length < 2 && canReferencePatternLine(mark) && (
+              <Action run={() => choosePanel('row')}>Add row</Action>
+            )}
+            {mark.internalSource && !active.source && (
+              <Action run={() => keep(() => [{ ...mark, internalSource: undefined }])}>
+                Keep as drawing
+              </Action>
+            )}
+            <Action
+              active={isolated}
+              run={() => {
+                setIsolated(!isolated);
+                choosePanel();
+              }}
+            >
+              Isolate
+            </Action>
+            {ready && (
+              <Action
+                run={() => {
+                  setIsolated(false);
+                  setTarget(whole);
+                  choosePanel('copy');
+                }}
+              >
+                Copy
+              </Action>
+            )}
+            {ready && selected.length === 1 && mark.mode === 'drill' && (
+              <Action
+                disabled={active.source === mark}
+                run={() => choosePanel(active.source ? 'restore' : 'delete')}
+              >
+                {active.source ? 'Restore' : 'Delete'}
+              </Action>
+            )}
+            <Action
+              active={multi}
+              run={() => {
+                setMulti(!multi);
+                setGroup([]);
+                choosePanel();
+              }}
+            >
+              Multi
+            </Action>
+            {ready && mark.mode !== 'drill' && (
+              <Action
+                run={() => {
+                  choosePanel('parallel');
+                  setRail(scene.rails.find((r) => r.id === mark.id && r.reference));
+                }}
+              >
+                Parallel
+              </Action>
+            )}
+            {ready && <Action run={() => choosePanel('move')}>Precision</Action>}
+            <Action run={() => start('line', true)}>New pen line</Action>
+            <Action run={() => select()}>Deselect</Action>
+            <Action run={() => choosePanel('draw')}>Shapes</Action>
+          </div>
+        );
+      case 'move':
+        return (
+          <>
+            <details>
+              <summary className='flex min-h-11 cursor-pointer items-center underline'>
+                Coordinates
+              </summary>
+              <PairFields
+                labels={['ΔX mm', 'ΔY mm']}
+                values={[0, 0]}
+                action='Move'
+                run={(x, y) =>
+                  keep(() => shifted(target, { x: numberOf(x), y: numberOf(y) }), target)
+                }
+              />
+            </details>
+            {selected.length === 1 && edge && location && next && (
+              <>
+                <PairFields
+                  labels={['Normal mm']}
+                  values={[0]}
+                  action='Offset'
+                  run={(v) =>
+                    keep(() => {
+                      if (!segment) throw Error('Choose a nonzero segment.');
+                      const d = sub(next, location);
+                      return shifted(target, times({ x: -d.y, y: d.x }, numberOf(v) / segment));
+                    }, target)
+                  }
+                />
+                <PairFields
+                  labels={['Chord mm']}
+                  values={[segment]}
+                  action='Set length'
+                  run={(x) =>
+                    keep(() => {
+                      const length = numberOf(x);
+                      if (length <= 0 || !segment) throw Error('Enter a positive length.');
+                      return [
+                        shift(
+                          f,
+                          mark,
+                          { kind: 'point', index: (index + 1) % nodes.length },
+                          times(sub(next, location), length / segment - 1),
+                        ),
+                      ];
+                    }, target)
+                  }
+                />
+              </>
+            )}
+            {target.kind === 'whole' && selected.length === 1 && nodes.length > 1 && (
+              <details>
+                <summary className='flex min-h-11 cursor-pointer items-center underline'>
+                  Rotate or mirror
+                </summary>
+                <PairFields
+                  labels={['Angle °']}
+                  values={[0]}
+                  action='Rotate'
+                  run={(v) => keep(() => [transformLine(f, mark, numberOf(v))])}
+                />
+                <Action run={() => keep(() => [transformLine(f, mark, 0, true)])}>
+                  Mirror left / right
+                </Action>
+              </details>
+            )}
+          </>
+        );
+      case 'anchor':
+        return (
+          <AnchorFields
+            chooseOnCanvas={chooseOnCanvas}
+            key={mark.id + ':' + index}
+            fixture={f}
+            items={items}
+            mark={mark}
+            index={index}
+            keep={keep}
+            preview={setRef}
+          />
+        );
+      case 'links':
+        return (
+          <>
+            {mark.stationPair && (
+              <>
+                <span>Synced · pair #{mark.stationPair.slot + 1}</span>
+                {marks
+                  .filter(
+                    (m) =>
+                      m.id !== id &&
+                      m.stationPair?.group === mark.stationPair!.group &&
+                      m.stationPair?.slot === mark.stationPair!.slot,
+                  )
+                  .map((peer) => (
+                    <Action
+                      key={peer.id}
+                      run={() => {
+                        clear();
+                        setSnap({ ...snap, id: peer.id, pieceId: peer.pieceId });
+                        choosePanel('links');
+                      }}
+                    >
+                      Go to {label(peer.pieceId)}
+                    </Action>
+                  ))}
+                <Action run={() => keep(() => unlinkGroup(marks, mark.stationPair!.group))}>
+                  Disconnect pair{mark.stationPair.kind === 'placket' ? 's' : ''}
+                </Action>
+              </>
+            )}
+
+            {!!anchors.length && (
+              <>
+                <span>Anchors</span>
+                {anchors.map((b) => {
+                  const r = b.reference;
+                  return (
+                    <Action
+                      key={b.index}
+                      run={() => {
+                        setTarget({ kind: 'point', index: b.index });
+                        choosePanel('anchor');
+                        setRef(r);
+                      }}
+                    >
+                      P{b.index + 1} ·{' '}
+                      {r.kind === 'mark'
+                        ? items.find((o) => o.mark.id === r.markId)?.name ?? 'missing'
+                        : r.role}{' '}
+                      · {fmt(b.station.value * (b.station.unit === 'ratio' ? 100 : 1))}
+                      {b.station.unit === 'ratio' ? '%' : ' mm'} {b.fromEnd ? 'from B' : 'from A'}
+                    </Action>
+                  );
+                })}
+                {!mark.stationPair && (
+                  <Action run={() => keep(() => [unbind(f, mark)])}>Release all</Action>
+                )}
+              </>
+            )}
+            {!!children.length && (
+              <>
+                <span>Follows this object · {children.length}</span>
+                {objects(items.filter((i) => children.includes(i.mark)))}
+              </>
+            )}
+          </>
+        );
+      case 'copy':
+        return (
+          <>
+            <p>Drag the selected line to place a copy. Multiple copies repeat the same spacing.</p>
+            <Field name='Copies' value={copiesCount} update={setCopiesCount} />
+            <details>
+              <summary className='flex min-h-11 cursor-pointer items-center underline'>
+                Exact spacing
+              </summary>
+              <PairFields
+                labels={['ΔX mm', 'ΔY mm']}
+                values={[5, 0]}
+                action='Copy'
+                run={(x, y) => guard(() => makeCopies({ x: numberOf(x), y: numberOf(y) }, true))}
+              />
+            </details>
+          </>
+        );
+      case 'restore':
+      case 'delete':
+        return (
+          <>
+            <p>{panel === 'restore' ? 'Restore the original geometry?' : 'Remove this drawing?'}</p>
+            {!!children.length && (
+              <p>{children.length} dependent objects. Release or replace their anchors first.</p>
+            )}
+            <Action
+              main
+              disabled={!!children.length}
+              run={() =>
+                guard(() => {
+                  commit(
+                    marks.filter((m) => m.id !== id),
+                    active.source?.id ?? '',
+                  );
+                  setIsolated(false);
+                })
+              }
+            >
+              {panel === 'restore' ? 'Restore source' : 'Delete drawing'}
+            </Action>
+          </>
+        );
+      case 'shape':
+        return (
+          <>
+            <Select
+              native
+              aria-label='Edit target'
+              value={target.kind === 'whole' ? 'whole' : (edge ? 'edge' : 'point') + '-' + index}
+              onChange={(e) => {
+                const [kind, i] = e.target.value.split('-');
+                setTarget(
+                  kind === 'whole'
+                    ? whole
+                    : { kind: kind === 'point' ? 'point' : 'edge', index: Number(i) },
+                );
+              }}
+            >
+              <option value='whole'>Whole object</option>
+              {nodes.flatMap((_, i) => [
+                <option key={'p' + i} value={'point-' + i}>
+                  Point {i + 1}
+                </option>,
+                ...(isPath && (i < nodes.length - 1 || closed(mark))
+                  ? [
+                      <option key={'e' + i} value={'edge-' + i}>
+                        Edge {i + 1}
+                      </option>,
+                    ]
+                  : []),
+              ])}
+            </Select>
+            <Action run={() => zoomSelection.current?.()}>Zoom to {title(target)}</Action>
+            {isPath && (
+              <Action active={normal} run={() => setNormal(!normal)}>
+                Move normal
+              </Action>
+            )}
+            {!isPath && (
+              <Action run={() => keep(() => [editablePath(f, mark)])}>Convert to path</Action>
+            )}
+            {isPath && (
+              <>
+                {edge && (
+                  <PairFields
+                    labels={['Split %']}
+                    values={[50]}
+                    action='Split'
+                    run={(v) =>
+                      keep(() => [splitEdge(f, mark, index, numberOf(v) / 100)], {
+                        kind: 'point',
+                        index: index + 1,
+                      })
+                    }
+                  />
+                )}
+                {(isPoint || target.kind === 'in' || target.kind === 'out') && (
+                  <>
+                    <div className='grid grid-cols-2 gap-1'>
+                      <Action run={() => keep(() => [setCorner(f, mark, index, true)], target)}>
+                        Smooth
+                      </Action>
+                      <Action
+                        run={() =>
+                          keep(() => [setCorner(f, mark, index, false)], { kind: 'point', index })
+                        }
+                      >
+                        Corner
+                      </Action>
+                      <Action active={linked} run={() => setLinked(!linked)}>
+                        Link handles
+                      </Action>
+                      <Action run={() => keep(() => [removeNode(mark, index)])}>
+                        Delete point
+                      </Action>
+                    </div>
+                  </>
+                )}
+                {target.kind === 'whole' && (
+                  <Action
+                    disabled={nodes.length < 3 || !!mark.guideline || !!children.length}
+                    run={() =>
+                      keep(() => {
+                        const m = editablePath(f, mark);
+                        return [
+                          { ...m, mode: closed(m) ? 'line' : 'polygon', beginsOnEdge: undefined },
+                        ];
+                      })
+                    }
+                  >
+                    {closed(mark) ? 'Open path' : 'Close path'}
+                  </Action>
+                )}
+              </>
+            )}
+            <Action run={() => choosePanel('move')}>Precision</Action>
+            {active.source ? (
+              <Action disabled={active.source === mark} run={() => choosePanel('restore')}>
+                Restore source
+              </Action>
+            ) : (
+              <Action run={() => choosePanel('delete')}>Delete drawing</Action>
+            )}
+          </>
+        );
+    }
+  }
+  const inline = panel === 'parallel' || panel === 'distance';
+  const caption =
+    panel === 'pick'
+      ? 'Choose object · ' + picks.length
+      : panel === 'objects'
+        ? 'Objects · ' + items.length
+        : panel === 'move'
+          ? 'Precision'
+          : panel === 'shape'
+            ? 'Edit points'
+            : panel === 'anchor'
+              ? 'Attach to a line'
+              : panel === 'draw'
+                ? 'Draw'
+                : panel;
+  return createPortal(
+    <dialog
+      data-internal-editor=''
+      ref={dialog}
+      tabIndex={-1}
+      aria-label='Internal lines'
+      className='m-0 h-dvh max-h-none w-screen max-w-none flex-col overflow-hidden bg-bgColor text-small text-textColor open:flex'
+      onCancel={(e) => {
+        e.preventDefault();
+        esc();
+      }}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          esc();
+          return;
+        }
+        if (shaping && e.key === 'Enter') {
+          e.preventDefault();
+          return;
+        }
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+        if ((e.metaKey || e.ctrlKey) && ['z', 'y'].includes(e.key.toLowerCase())) {
+          e.preventDefault();
+          travel(e.shiftKey || e.key.toLowerCase() === 'y');
+          return;
+        }
+        if (
+          !panel &&
+          !shaping &&
+          !drawing &&
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.altKey &&
+          e.key.toLowerCase() === 'p'
+        ) {
+          e.preventDefault();
+          start('line', true);
+          return;
+        }
+        if (drawing && ['Delete', 'Backspace'].includes(e.key)) {
+          e.preventDefault();
+          travel(false);
+          return;
+        }
+        if (drawing && e.key === 'Enter') {
+          e.preventDefault();
+          draw({ x: 0, y: 0 }, true);
+          return;
+        }
+        if (
+          !ready ||
+          shaping ||
+          panel ||
+          !['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'].includes(e.key)
+        )
+          return;
+        e.preventDefault();
+        const step = e.shiftKey ? 5 : 1;
+        move(
+          target,
+          {
+            x: e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0,
+            y: e.key === 'ArrowUp' ? step : e.key === 'ArrowDown' ? -step : 0,
+          },
+          true,
+        );
+      }}
+    >
+      <header className='flex shrink-0 items-center gap-1 border-b border-borderColor px-2 py-1'>
+        <Action label='Back to pattern' run={leave}>
+          <ArrowRightIcon className='rotate-180' />
+        </Action>
+        <span className='hidden px-2 md:inline'>
+          INTERNAL LINES · {source.projection.sizeToken}
+        </span>
+        <Select
+          native
+          className='min-w-0 max-w-48 flex-1'
+          aria-label='Active piece'
+          disabled={shaping || !!drawing || !!studio || tools}
+          value={pieceId}
+          onChange={(e) => {
+            clear();
+            setSnap({ darts: snap.darts, marks, pieceId: e.target.value });
+            setFilter('all');
+          }}
+        >
+          {source.pieces.map((p) => (
+            <option key={p.pieceId} value={p.pieceId}>
+              {label(p.pieceId)}
+            </option>
+          ))}
+        </Select>
+        <div className='ml-auto' />
+        <Action
+          label='Undo'
+          run={() => travel(false)}
+          disabled={
+            shaping
+              ? !hand.hasTrial
+              : tools ||
+                (drawing ? !drawing.points.length : !past.length && !(studio && rowHistory & 1))
+          }
+        >
+          <ResetIcon />
+        </Action>
+        <Action
+          label='Redo'
+          run={() => travel(true)}
+          disabled={
+            shaping ||
+            !!drawing ||
+            tools ||
+            (!future.length && !(studio && rowHistory & 2)) ||
+            !!(studio && rowHistory === 1)
+          }
+        >
+          <ResetIcon className='-scale-x-100' />
+        </Action>
+        {!studio && !tools && (
+          <Action label='Fit piece' run={() => setFit(fit + 1)}>
+            <EnterFullScreenIcon />
+          </Action>
+        )}
+        <Action
+          main
+          disabled={
+            shaping ||
+            !past.length ||
+            !!drawing ||
+            !!preview ||
+            !!studio ||
+            tools ||
+            panel === 'discard'
+          }
+          run={() =>
+            guard(() => {
+              validateInternal(source, original, marks);
+              apply(marks, snap.darts);
+              close();
+            })
+          }
+        >
+          Apply
+        </Action>
+      </header>
+      {tools ? (
+        <InternalTools
+          inspectRecipe={panel === 'recipe'}
+          f={f}
+          catalog={catalog}
+          marks={marks}
+          pieceId={pieceId}
+          darts={snap.darts}
+          initial={mark}
+          label={label}
+          error={error}
+          clear={() => setError('')}
+          close={() => choosePanel()}
+          save={(next, ds, pickId) =>
+            guard(() => {
+              commit(next, pickId ?? '', whole, ds);
+              setGroup([]);
+              setIsolated(false);
+              setMulti(false);
+            })
+          }
+          placket={
+            row.length > 1 && mark
+              ? () => openRow(mark)
+              : placket
+                ? () => openRow(placket.line)
+                : undefined
+          }
+        />
+      ) : studio ? (
+        <RowStudio
+          key={studio.id}
+          picked={pickedDrill}
+          alternatives={alternatives}
+          travel={rowTravel}
+          historyChanged={setRowHistory}
+          f={f}
+          track={{ line: studio, row, reverse }}
+          mate={mate ? { ...mate, reverse: mate.reverse !== reverse } : undefined}
+          label={label}
+          save={(build) => keep(build)}
+          go={openRow}
+          close={() => choosePanel()}
+          clearError={() => setError('')}
+          error={error}
+        />
+      ) : (
+        <>
+          <div className='internal-stage relative flex min-h-0 flex-1'>
+            <div className='internal-grid relative min-h-0 min-w-0 flex-1'>
+              <div className='absolute left-2 top-2 bg-bgColor'>
+                <Action active={snapping} label='Snap' run={() => setSnapping(!snapping)}>
+                  <svg
+                    width='16'
+                    height='16'
+                    viewBox='0 0 16 16'
+                    fill='none'
+                    stroke='currentColor'
+                    strokeWidth='1.3'
+                    aria-hidden='true'
+                  >
+                    <path d='M2 2h3v7a3 3 0 0 0 6 0V2h3v7A6 6 0 0 1 2 9zM2 5h3m6 0h3' />
+                  </svg>
+                  {snapping ? 'Snap' : 'Snap off'}
+                </Action>
+              </div>
+              <InternalCanvas
+                hand={hand.canvas}
+                normal={normal && selected.length === 1}
+                related={children.map((o) => o.id)}
+                splitAt={
+                  !shaping && !multi && selected.length <= 1 && (!panel || panel === 'shape')
+                    ? (m, pt) =>
+                        guard(() => {
+                          const split = splitNear(f, m, pt);
+                          commit(put(marks, split.mark), split.mark.id, {
+                            kind: 'point',
+                            index: split.index,
+                          });
+                          setGroup([]);
+                        })
+                    : undefined
+                }
+                editDimension={
+                  mark && !panel && !multi && selected.length === 1
+                    ? (kind) =>
+                        guard(() => {
+                          if (kind === 'recipe') choosePanel('recipe');
+                          else if (kind === 'anchor') {
+                            choosePanel('anchor');
+                            setTarget({ kind: 'point', index: anchors[0]!.index });
+                            setRef(anchors[0]!.reference);
+                          } else if (kind === 'length') choosePanel('length');
+                          else choosePanel('move');
+                        })
+                    : undefined
+                }
+                overlays={dartGuides(f, snap.darts, pieceId)}
+                allowGrab={!panel && !multi && !group.length && !isolated}
+                sweep={
+                  panel === 'parallel'
+                    ? (r, d, other) => {
+                        setRail(r);
+                        setGap(fmt(d));
+                        setFlip(other);
+                        setError('');
+                      }
+                    : undefined
+                }
+                scene={scene}
+                tracks={tracks}
+                placket={placket?.line.id}
+                inspectPlacket={
+                  !shaping && !panel && placket ? () => openRow(placket.line) : undefined
+                }
+                snapping={snapping}
+                pointMode={panel === 'shape' || target.kind !== 'whole'}
+                chooseRail={panel === 'anchor' || panel === 'parallel' ? chooseRail : undefined}
+                omit={omit}
+                proposed={proposal}
+                zoomSelection={zoomSelection}
+                key={[pieceId, fit, gestureKey].join('/')}
+                fixture={shown}
+                piece={piece}
+                items={live}
+                active={current}
+                group={group}
+                target={target}
+                isolated={isolated}
+                copying={panel === 'copy'}
+                pick={pick}
+                pen={drawing?.pen}
+                drawing={drawing?.points}
+                draw={draw}
+                move={move}
+                trace={trace}
+                reference={
+                  panel === 'length' && mark
+                    ? markPath(shown, mark)
+                    : panel === 'parallel'
+                      ? rail?.points
+                      : panel === 'row' && mark
+                        ? markPath(shown, mark)
+                        : highlight
+                }
+                cancel={() => setPreview(undefined)}
+              />
+            </div>
+            {panel && !inline && (
+              <aside
+                key={panel}
+                data-internal-panel={panel}
+                className='overflow-auto overscroll-contain border-borderColor bg-bgColor'
+              >
+                <div className='sticky top-0 flex items-center justify-between border-b border-borderColor bg-bgColor px-2 py-1'>
+                  <span className='uppercase'>{caption}</span>
+                  <Action label='Close panel' run={() => choosePanel()}>
+                    ×
+                  </Action>
+                </div>
+                <div className='internal-options min-w-0 gap-2 p-2'>{menu()}</div>
+              </aside>
+            )}
+          </div>
+          {error && (
+            <div
+              role='alert'
+              className={
+                drawing
+                  ? 'absolute inset-x-0 top-14 pointer-events-none bg-bgColor px-2 py-1 text-error'
+                  : 'shrink-0 border-t border-borderColor px-2 py-1 text-error'
+              }
+            >
+              {error}
+            </div>
+          )}
+          {hand.bar ?? (
+            <footer className='shrink-0 border-t border-borderColor bg-bgColor'>
+              <div
+                aria-live='polite'
+                className='flex items-center justify-between gap-2 px-2 py-1 text-labelColor'
+              >
+                <span className='min-w-0 truncate'>
+                  {panel === 'parallel'
+                    ? rail
+                      ? proposal
+                        ? rail.label + ' · offset in mm'
+                        : 'Try a smaller offset in mm'
+                      : 'Drag from an edge · offset in mm'
+                    : panel === 'distance'
+                      ? 'Move along drag direction · mm'
+                      : drawing
+                        ? drawing.pen
+                          ? drawing.points.length >= 3
+                            ? 'Tap start to close or Finish for an open line'
+                            : 'Pen · tap for a corner, drag for a curve'
+                          : drawing.mode +
+                            ' · ' +
+                            (drawing.points.length
+                              ? 'place next point'
+                              : 'touch and slide to place') +
+                            ' · ' +
+                            drawing.points.length
+                        : active && mark
+                          ? (isolated ? 'Isolated · ' : multi ? 'Multi · ' : '') +
+                            (active.source
+                              ? mark.mode === 'drill'
+                                ? 'Drill'
+                                : closed(mark)
+                                  ? 'Shape'
+                                  : 'Internal line'
+                              : active.mark.mode === 'drill'
+                                ? 'Mark'
+                                : closed(active.mark)
+                                  ? 'Closed shape'
+                                  : active.mark.mode === 'curve'
+                                    ? 'Curve'
+                                    : 'Line') +
+                            ' · ' +
+                            (mark.stationPair
+                              ? 'Synced · ' +
+                                fmt((current?.mark ?? mark).pointBindings![0]!.station.value) +
+                                ' mm'
+                              : active.lock ??
+                                (selected.length > 1
+                                  ? selected.length + ' objects'
+                                  : (target.kind === 'whole'
+                                      ? ready
+                                        ? 'Drag to move'
+                                        : ''
+                                      : title(target)) +
+                                    (len(shown, current?.mark ?? mark)
+                                      ? ' · ' + fmt(len(shown, current?.mark ?? mark)!) + ' mm'
+                                      : '')))
+                          : panel === 'trace'
+                            ? 'Tap the line to copy'
+                            : 'Drag a line or start drawing'}
+                </span>
+                <span className='shrink-0'>
+                  {past.length
+                    ? past.length + (past.length === 1 ? ' edit' : ' edits')
+                    : items.length + ' objects'}
+                </span>
+              </div>
+              <div className='internal-commands flex flex-wrap items-center gap-1 px-2 pb-1'>
+                {inline ? (
+                  <div
+                    className='internal-inline flex w-full max-w-md items-center gap-1'
+                    key={panel}
+                  >
+                    <Action label='Close panel' run={() => choosePanel()}>
+                      Cancel
+                    </Action>
+                    {menu()}
+                  </div>
+                ) : drawing ? (
+                  <>
+                    <Action
+                      run={() => {
+                        setDrawing(undefined);
+                        setError('');
+                      }}
+                    >
+                      Cancel
+                    </Action>
+                    {drawing.pen && drawing.pen.at(-1)?.outgoing && (
+                      <Action
+                        run={() =>
+                          setDrawing({
+                            ...drawing,
+                            pen: [
+                              ...drawing.pen!.slice(0, -1),
+                              { incoming: drawing.pen!.at(-1)?.incoming },
+                            ],
+                          })
+                        }
+                      >
+                        Corner
+                      </Action>
+                    )}
+                    {drawing.pen && drawing.points.length >= 3 && (
+                      <Action run={() => draw(drawing.points[0]!, true, undefined, true)}>
+                        Close shape
+                      </Action>
+                    )}
+                    <Action
+                      main
+                      disabled={drawing.points.length < (drawing.mode === 'polygon' ? 3 : 2)}
+                      run={() => draw({ x: 0, y: 0 }, true)}
+                    >
+                      Finish
+                    </Action>
+                  </>
+                ) : (
+                  <>
+                    <Action
+                      active={panel === 'objects'}
+                      run={() => choosePanel(panel === 'objects' ? undefined : 'objects')}
+                    >
+                      Objects
+                    </Action>
+                    <Action run={() => choosePanel('tools')}>Construct</Action>
+                    {!active && (
+                      <>
+                        <Action label='Pen' main={!panel} run={() => start('line', true)}>
+                          <svg
+                            width='16'
+                            height='16'
+                            viewBox='0 0 16 16'
+                            stroke='currentColor'
+                            fill='none'
+                            strokeWidth='1.3'
+                            aria-hidden='true'
+                          >
+                            <path d='M2 14L4 5L10 3L13 6L11 12ZM2 14L7 9M9 2L14 7' />
+                            <circle cx='8' cy='8' r='1.3' />
+                          </svg>
+                          Pen
+                        </Action>
+
+                        <Action
+                          label='Trace'
+                          active={panel === 'trace'}
+                          run={() => choosePanel('trace')}
+                        >
+                          Copy path
+                        </Action>
+                        <Action run={() => choosePanel('parallel')}>Parallel</Action>
+                        <Action
+                          active={panel === 'draw'}
+                          label='Draw'
+                          run={() => choosePanel('draw')}
+                        >
+                          Shapes
+                        </Action>
+                      </>
+                    )}
+                    {active && mark && (
+                      <>
+                        {moved && (
+                          <Action label='Refine distance' run={() => choosePanel('distance')}>
+                            {fmt(moved.mm)} mm
+                          </Action>
+                        )}
+                        {ready &&
+                          selected.length === 1 &&
+                          (isPath || mark.mode === 'rectangle' || mark.mode === 'ellipse') && (
+                            <Action
+                              main={!panel}
+                              run={() =>
+                                guard(() => {
+                                  hand.open(mark, target);
+                                  choosePanel();
+                                  setMoved(undefined);
+                                })
+                              }
+                            >
+                              Bend
+                            </Action>
+                          )}
+                        {!moved && (!ready || !isPath) && (
+                          <Action run={() => start('line', true)}>Pen</Action>
+                        )}
+                        {ready && selected.length === 1 && mark.mode !== 'drill' && (
+                          <Action
+                            active={panel === 'shape'}
+                            label='Shape'
+                            run={() => choosePanel('shape')}
+                          >
+                            Points
+                          </Action>
+                        )}
+                        {owner && (
+                          <Action run={() => openRow(owner.line, mark.id)}>
+                            Row ({owner.row.length})
+                          </Action>
+                        )}
+                        {ready && selected.length === 1 && row.length > 1 && (
+                          <Action run={() => openRow(mark)}>
+                            {row.length > 1 ? 'Row (' + row.length + ')' : 'Add row'}
+                          </Action>
+                        )}
+                        {ready && selected.length === 1 && canLinkPatternMark(mark) && (
+                          <Action
+                            active={panel === 'anchor'}
+                            run={() => {
+                              choosePanel('anchor');
+                              setRef(anchors.find((b) => b.index === index)?.reference);
+                            }}
+                          >
+                            Anchor
+                          </Action>
+                        )}
+                        {!!(children.length || anchors.length) && (
+                          <Action run={() => choosePanel('links')}>
+                            Links ({children.length + anchors.length})
+                          </Action>
+                        )}
+                        <Action
+                          active={panel === 'more'}
+                          run={() => choosePanel(panel === 'more' ? undefined : 'more')}
+                        >
+                          More
+                        </Action>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+            </footer>
+          )}
+        </>
+      )}
+    </dialog>,
+    document.body,
+  );
+}

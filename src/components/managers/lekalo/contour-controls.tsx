@@ -246,6 +246,7 @@ export function Fields({
 }
 
 export function DetailView({
+  openPath = false,
   points,
   center,
   scale,
@@ -253,6 +254,7 @@ export function DetailView({
   focus,
   guide,
 }: {
+  openPath?: boolean;
   points: ShirtPoint[];
   center: ShirtPoint;
   scale: number;
@@ -263,13 +265,23 @@ export function DetailView({
   return (
     <svg viewBox='-130 -58 260 116' className='w-full bg-pageBg' aria-hidden='true'>
       <g transform={'scale(' + scale + ') translate(' + -center.x + ' ' + center.y + ')'}>
-        <polygon
-          points={coords(points)}
-          fill='var(--color-bgColor)'
-          stroke='var(--color-highlightColor)'
-          vectorEffect='non-scaling-stroke'
-          strokeWidth='2'
-        />
+        {openPath ? (
+          <polyline
+            points={coords(points)}
+            fill='none'
+            stroke='var(--color-highlightColor)'
+            vectorEffect='non-scaling-stroke'
+            strokeWidth='2'
+          />
+        ) : (
+          <polygon
+            points={coords(points)}
+            fill='var(--color-bgColor)'
+            stroke='var(--color-highlightColor)'
+            vectorEffect='non-scaling-stroke'
+            strokeWidth='2'
+          />
+        )}
       </g>
       {guide && (
         <line

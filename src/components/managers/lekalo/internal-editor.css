@@ -1,0 +1,182 @@
+[data-internal-editor] {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+[data-internal-editor] button {
+  flex-shrink: 0;
+}
+[data-internal-editor] .internal-grid {
+  background-image: linear-gradient(var(--color-pageBg) 1px, transparent 1px),
+    linear-gradient(90deg, var(--color-pageBg) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+[data-internal-editor] :is(.internal-stage, .row-body) {
+  flex-direction: column;
+}
+[data-internal-panel],
+[data-internal-editor] .row-settings {
+  width: 100%;
+  flex: none;
+  max-height: min(36%, 15rem);
+  overflow: auto;
+  border-top-width: 1px;
+}
+[data-internal-editor]
+  :is(.row-settings, [data-internal-panel='tools'], .construction-menu, .internal-options) {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+[data-internal-editor] .internal-options > div {
+  flex: 1 1 17rem;
+  min-width: 0;
+  max-width: 32rem;
+}
+[data-internal-editor] [data-internal-panel='objects'] .internal-options {
+  align-items: flex-start;
+}
+[data-internal-editor] [data-internal-panel='tools'] {
+  padding: 0.5rem;
+}
+[data-internal-editor] [data-internal-panel='tools'] > div:first-child {
+  gap: 0.75rem;
+}
+[data-internal-editor] .construction-fields {
+  display: flex;
+  flex-flow: row wrap;
+  flex: 1 1 20rem;
+  max-width: 48rem;
+}
+[data-internal-editor] .construction-fields > div {
+  flex: 1 1 6rem;
+}
+[data-internal-editor] .row-settings > div {
+  max-width: 100%;
+  min-width: 0;
+}
+[data-internal-editor] .row-settings > div:has(input) {
+  flex: 1 1 18rem;
+  max-width: 28rem;
+}
+[data-internal-editor] .internal-hand > div:first-child > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-internal-editor] .internal-hand > div:first-child > span[role='alert'] {
+  white-space: normal;
+}
+@media (max-width: 46rem) {
+  [data-internal-editor] .internal-hand {
+    min-height: 8rem;
+  }
+  [data-internal-editor] .internal-hand button {
+    padding-inline: 6px;
+  }
+  [data-internal-editor] .construction-fields {
+    flex-basis: 100%;
+  }
+  [data-internal-panel],
+  [data-internal-editor] .row-settings {
+    max-height: 40%;
+  }
+}
+@media (max-height: 30rem) {
+  [data-internal-editor] :is(.internal-stage, .row-body) {
+    min-height: 10rem;
+  }
+  [data-internal-editor] .internal-hand {
+    min-height: 0;
+  }
+  [data-internal-editor] .internal-hand > div:last-child {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  [data-internal-panel],
+  [data-internal-editor] .row-settings {
+    max-height: 42%;
+  }
+}
+@media (any-pointer: coarse), (max-width: 64rem) {
+  [data-internal-editor] :is(button, input, select) {
+    min-height: 44px;
+  }
+  [data-internal-editor] button {
+    min-width: 44px;
+  }
+}
+@media (max-width: 46rem) {
+  [data-internal-editor] .internal-commands > button {
+    flex-grow: 1;
+  }
+  [data-internal-editor] .internal-commands button {
+    padding-inline: 5px;
+  }
+}
+
+/* One measured action replaces the tools without resizing the pattern. */
+[data-internal-editor] .internal-inline > div {
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+}
+[data-internal-editor] .internal-inline > div > div > span {
+  display: none;
+}
+[data-internal-editor] .internal-inline input {
+  min-height: 32px;
+}
+@media (any-pointer: coarse), (max-width: 64rem) {
+  [data-internal-editor] .internal-inline input {
+    min-height: 44px;
+  }
+}
+
+@media (min-width: 46rem) {
+  [data-internal-editor] .construction-fields {
+    container-type: inline-size;
+  }
+  [data-internal-editor] .construction-fields > div {
+    max-width: 14rem;
+  }
+  @container (min-width: 33rem) {
+    [data-internal-editor] .construction-fields > div {
+      flex-basis: calc(16.66% - 0.5rem);
+    }
+  }
+  @container (max-width: 32.999rem) {
+    [data-internal-editor] .construction-fields > div {
+      flex-basis: calc(33.33% - 0.5rem);
+    }
+  }
+  [data-internal-editor] .internal-options > div:only-child:has(> button:nth-child(5)) {
+    display: flex;
+    flex-wrap: wrap;
+    max-width: none;
+  }
+}
+[data-internal-editor] .internal-hand [data-contour-field] {
+  order: 0;
+}
+[data-internal-editor] .internal-hand [data-contour-keypad] {
+  z-index: 2;
+  max-height: calc(100dvh - 12rem);
+}
+[data-internal-editor] .internal-hand [data-contour-keypad] strong {
+  font-weight: 400;
+}
+@media (max-height: 30rem) {
+  [data-internal-editor] .internal-hand > div:last-child:has([data-contour-field]) {
+    overflow: visible;
+  }
+  [data-internal-editor] .internal-hand [data-contour-keypad] {
+    max-height: calc(100dvh - 9rem);
+  }
+}
+
+[data-internal-editor] .internal-options > div.internal-list {
+  display: grid;
+  max-width: none;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+}

@@ -1,3 +1,5 @@
+import { recipeSchema, stitchOffset, type Recipe } from './internal-recipe';
+import { pairSchema, type StationPair } from './internal-pairs';
 import { wsLocal } from 'lib/workspace/storage';
 import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 import {
@@ -45,6 +47,8 @@ import {
   type ReferencePath,
 } from './point-line-binding';
 
+import { sourceKeys } from './internal-source';
+
 export const internalCurveSamplesPerSegment = 12;
 export const maximumPatternMarkPoints = 256;
 export const internalMarkModes = ['line', 'curve', 'polygon', 'rectangle', 'ellipse'] as const;
@@ -73,6 +77,10 @@ export type PatternMark = Readonly<{
   id: string;
   pieceId: string;
   mode: PatternMarkMode;
+  /** In-place override of one source feature. Never deduplicate by coordinates. */
+  internalSource?: string;
+  stationPair?: StationPair;
+  internalRecipe?: Recipe;
   points: readonly ShirtPoint[];
   text?: string;
   stitchMm?: number;
@@ -163,12 +171,18 @@ export function canLinkPatternMark(
 
 export function canReferencePatternLine(mark: PatternMark) {
   return (
+    mark.internalRecipe?.kind !== 'topstitch' &&
     canLinkPatternMark(mark) &&
-    (mark.mode === 'line' || mark.mode === 'curve') &&
-    mark.points.length >= 2
+    internalMarkModes.some((mode) => mode === mark.mode) &&
+    mark.points.length >= (mark.mode === 'polygon' ? 3 : 2)
   );
 }
 
+export function patternReferences(m: PatternMark) {
+  const references = (m.pointBindings ?? []).map((b) => b.reference);
+  if (m.internalRecipe?.kind === 'topstitch') references.push(m.internalRecipe.reference);
+  return references;
+}
 export function patternBindingDependsOn(
   marks: readonly PatternMark[],
   sourceId: string,
@@ -178,14 +192,14 @@ export function patternBindingDependsOn(
   if (sourceId === targetId) return true;
   if (visited.has(sourceId)) return false;
   visited.add(sourceId);
-  return Boolean(
-    marks
-      .find(({ id }) => id === sourceId)
-      ?.pointBindings?.some(
-        ({ reference }) =>
-          reference.kind === 'mark' &&
-          patternBindingDependsOn(marks, reference.markId, targetId, visited),
-      ),
+  const source = marks.find((m) => m.id === sourceId);
+  return (
+    !!source &&
+    patternReferences(source).some(
+      (reference) =>
+        reference.kind === 'mark' &&
+        patternBindingDependsOn(marks, reference.markId, targetId, visited),
+    )
   );
 }
 
@@ -224,6 +238,11 @@ export function patternMarkControls(
 ) {
   const piece = fixture.pieces.find(({ pieceId }) => pieceId === mark.pieceId);
   const points = piece ? mark.points.map((point) => fromPieceFraction(piece, point)) : [];
+  if (mark.internalRecipe?.kind === 'topstitch') {
+    const { reference, distance } = mark.internalRecipe;
+    const source = patternBindingReference(fixture, mark.pieceId, reference, visiting);
+    return { points: source ? stitchOffset(source.points, distance) : [], results: [] };
+  }
   if (!mark.pointBindings?.length) return { points, results: [] };
   visiting.add(mark.id);
   try {
@@ -526,6 +545,13 @@ export function readPatternMarks(
           'lacing',
           'label',
         ].includes(mark.mode) &&
+        (mark.internalRecipe === undefined ||
+          recipeSchema.safeParse(mark.internalRecipe).success) &&
+        (mark.stationPair === undefined || pairSchema.safeParse(mark.stationPair).success) &&
+        (mark.internalSource === undefined ||
+          (typeof mark.internalSource === 'string' &&
+            mark.internalSource.length > 0 &&
+            [...internalMarkModes, 'drill'].includes(mark.mode))) &&
         Array.isArray(mark.points) &&
         mark.points.length <= maximumPatternMarkPoints &&
         mark.points.every(
@@ -692,6 +718,30 @@ export function applyShirtDrawnMarks(
     const pts = [...markPath(fixture, mark)];
     const [a, b] = pts;
     const author = { origin: 'operator' as const, ranges: [], confidence: 1 };
+    if (mark.internalSource) {
+      // Only address the source collection, before ordinary drawings were appended.
+      const source = fixture.pieceFeatures.get(key)!;
+      if (mark.mode === 'drill' && a) {
+        const index = sourceKeys(source.drills).indexOf(mark.internalSource);
+        if (index >= 0)
+          pieceFeatures.set(key, {
+            ...features,
+            drills: features.drills.map((d, i) => (i === index ? { ...d, at: a } : d)),
+          });
+      } else if (a && b && internalMarkModes.some((m) => m === mark.mode)) {
+        const index = sourceKeys(source.internal).indexOf(mark.internalSource);
+        const closed = mark.mode !== 'line' && mark.mode !== 'curve';
+        if (closed) pts.pop();
+        if (index >= 0)
+          pieceFeatures.set(key, {
+            ...features,
+            internal: features.internal.map((l, i) =>
+              i === index ? { ...l, pts, closed, authoredQuadratic: undefined } : l,
+            ),
+          });
+      }
+      continue;
+    }
     if (mark.garmentLabel && a) {
       const label = mark.garmentLabel;
       pieceFeatures.set(key, {
