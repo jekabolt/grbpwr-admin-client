@@ -1,3 +1,5 @@
+import { cacheWindow, spatialIndex } from '../model/spatial';
+import { overview, OverviewObject, StampSymbol } from '../objects/overview';
 import { ConnectorHandles, Magnet } from '../objects/connector';
 import { propertyPosition, TABLE_CLEARANCE, tableEditArea } from './board-layout';
 import { along, route, snapAt } from '../model/connectors';
@@ -1286,10 +1288,26 @@ export function Canvas({
       .sort((a, b) => a.depth - b.depth);
     return [...sections.map((s) => s.item), ...items.filter((o) => o.kind !== 'section')];
   }, [doc.objects]);
-  const visibleObjects = useMemo(() => {
-    const visible = visibleWorld(cam.camera, cam.size);
-    return ordered.filter((o) => !hidden.has(o.id) && (intersects(o, visible) || o.id === editing));
-  }, [cam.camera, cam.size, ordered, editing, hidden]);
+  const query = useMemo(
+    () => spatialIndex(ordered.filter((item) => !hidden.has(item.id))),
+    [ordered, hidden],
+  );
+  const view = visibleWorld(cam.camera, cam.size);
+  const {
+    x: windowX,
+    y: windowY,
+    width: windowWidth,
+    height: windowHeight,
+  } = cacheWindow(view, cam.camera.zoom);
+  const visibleObjects = useMemo(
+    () => query({ x: windowX, y: windowY, width: windowWidth, height: windowHeight }, editing),
+    [query, windowX, windowY, windowWidth, windowHeight, editing],
+  );
+  const detail =
+    ordered.length < 128 || cam.camera.zoom >= 0.55
+      ? 1
+      : 2 ** (Math.ceil(4 * Math.log2(cam.camera.zoom)) / 4);
+  const atlas = useId().replace(/[^a-zA-Z0-9_-]/g, '');
 
   // Keep the static tree intact while a pen stroke or text field changes.
   const inkPreview = drawing.preview && isFreehand(drawing.preview) ? drawing.preview : null;
@@ -1298,20 +1316,49 @@ export function Canvas({
   const editingId = active?.id;
   const singleId = single?.id;
   const previewId = connectorPreview?.id;
-  const objectViews = useMemo(
-    () =>
-      visibleObjects.map((item) =>
-        item.id === previewId || (item.kind === 'text' && item.id === editingId) ? null : (
-          <ObjectView
-            key={item.id}
-            item={item}
-            editing={item.id === editingId}
-            selected={item.id === singleId}
-          />
-        ),
-      ),
-    [visibleObjects, previewId, editingId, singleId],
-  );
+  const objectViews = useMemo(() => {
+    const symbols = new Map<string, { id: string; item: BoardObject }>();
+    const nodes = visibleObjects.map((item) => {
+      if (item.id === previewId || (item.kind === 'text' && item.id === editingId)) return null;
+      if (
+        detail < 1 &&
+        !selectedIds.has(item.id) &&
+        item.id !== editingId &&
+        overview(item, detail)
+      ) {
+        let symbol;
+        if (item.kind === 'stamp') {
+          const key = JSON.stringify([item.monsterStamp, item.text, item.stampLook]);
+          symbol = symbols.get(key);
+          if (!symbol) {
+            symbol = { id: 'wb-' + atlas + '-' + symbols.size, item };
+            symbols.set(key, symbol);
+          }
+        }
+        return <OverviewObject key={item.id} item={item} symbol={symbol?.id} />;
+      }
+      return (
+        <ObjectView
+          key={item.id}
+          item={item}
+          editing={item.id === editingId}
+          selected={item.id === singleId}
+        />
+      );
+    });
+    return (
+      <>
+        {symbols.size > 0 && (
+          <defs>
+            {Array.from(symbols.values(), (entry) => (
+              <StampSymbol key={entry.id} {...entry} />
+            ))}
+          </defs>
+        )}
+        {nodes}
+      </>
+    );
+  }, [visibleObjects, previewId, editingId, singleId, selectedIds, detail, atlas]);
 
   // useId's characters (colons, guillemets) vary by React version; url(#…) wants a plain name.
   const gridId = `wb-grid-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -1461,7 +1508,9 @@ export function Canvas({
       : 0;
   const toolbarAt =
     screenFrame &&
-    (!touch || active || visibleObjects.some((item) => selectedIds.has(item.id))) &&
+    (!touch ||
+      active ||
+      visibleObjects.some((item) => selectedIds.has(item.id) && intersects(item, view))) &&
     propertyPosition(
       screenFrame,
       { width: barWidth, height: barHeight },
@@ -1729,7 +1778,7 @@ export function Canvas({
           setHovering(false);
           drawing.clearSnap();
         }}
-        onPointerDownCapture={(e) => {
+        onPointerDownCapture={() => {
           // Collapse inline trays without swallowing the first stroke or placement.
           setHiddenTray(cam.tool);
           setHovering(false);
@@ -2636,16 +2685,18 @@ export function Canvas({
           }}
         />
       </ToolDock>
-      {doc.objects.length > 0 && !visibleObjects.length && cam.size.width > 0 && (
-        <Button
-          type='button'
-          variant='secondary'
-          className='absolute top-1/2 left-1/2 min-h-11 -translate-x-1/2 -translate-y-1/2'
-          onClick={cam.fit}
-        >
-          Show all objects
-        </Button>
-      )}
+      {doc.objects.length > 0 &&
+        !visibleObjects.some((item) => intersects(item, view)) &&
+        cam.size.width > 0 && (
+          <Button
+            type='button'
+            variant='secondary'
+            className='absolute top-1/2 left-1/2 min-h-11 -translate-x-1/2 -translate-y-1/2'
+            onClick={cam.fit}
+          >
+            Show all objects
+          </Button>
+        )}
       {!inlineZoom && zoomControl}
     </div>
   );

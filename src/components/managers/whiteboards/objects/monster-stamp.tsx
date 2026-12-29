@@ -330,12 +330,14 @@ export function MonsterStampArt({
   stamp,
   size,
   outline = false,
+  still = false,
   text,
   look,
 }: {
   stamp: MonsterStamp;
   size: number;
   outline?: boolean;
+  still?: boolean;
   text?: string;
   look?: StampLook;
 }) {
@@ -365,7 +367,7 @@ export function MonsterStampArt({
           {art}
         </g>
       )}
-      <g ref={followPointer} transform='translate(50 50)'>
+      <g ref={still ? undefined : followPointer} transform='translate(50 50)'>
         {art}
       </g>
     </svg>
