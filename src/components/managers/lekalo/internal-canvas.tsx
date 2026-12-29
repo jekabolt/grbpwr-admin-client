@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom';
+import { claimContact, useSurface } from './desk-surface';
 import { normalDelta } from './contour-geometry';
 import type { HandCanvas } from './internal-hand';
 import { DetailView } from './contour-controls';
@@ -12,7 +14,8 @@ import {
 import { bboxOf, dist, distanceToPolyline, pathOf, pointAt, project } from 'lib/grade-map/geom';
 import type { ShirtFixture, ShirtPoint as Point } from './fixture';
 import { markPath, internalCurveSamplesPerSegment, type PatternMark } from './pattern-marks';
-import { shirtStitchingContour } from './sewing';
+import { CadTablePieceFeatureMarks } from './vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-feature-marks-v1';
+import { shirtConstructionFeatures, shirtStitchingContour } from './sewing';
 import { shownPrecisionCut } from './precision-pattern-preview';
 import { closed, handles, lineControls, sub, type Piece, type Target } from './internal-geometry';
 import {
@@ -48,7 +51,6 @@ type Props = {
   outer?: (point: Point) => void;
   sketch?: (points: Point[], unit: number) => void;
   refine?: () => void;
-  cameras?: Map<string, { x: number; y: number; zoom: number }>;
   hand?: HandCanvas;
   splitAt?: (m: PatternMark, pt: Point) => void;
   normal?: boolean;
@@ -99,7 +101,6 @@ type Gesture = {
   anchors: Point[];
   target?: Target;
   ids: string[];
-  nearest?: number;
   pan: boolean;
   add: boolean;
   moved: boolean;
@@ -109,7 +110,6 @@ function pointTarget(m: PatternMark, i: number): Target {
   return m.mode === 'drill' ? whole : { kind: 'point', index: i };
 }
 export function InternalCanvas({
-  cameras,
   boxSelect,
   outer,
   sketch,
@@ -150,10 +150,23 @@ export function InternalCanvas({
   move,
   cancel,
 }: Props) {
-  const svg = useRef<SVGSVGElement>(null);
+  const svg = useRef<SVGGElement>(null);
   const touches = useRef(new Map<number, Point>());
   const gesture = useRef<Gesture | undefined>(undefined);
-  const [size, setSize] = useState({ w: 1, h: 1 });
+  const surface = useSurface();
+  const {
+    layer,
+    center,
+    w,
+    h,
+    base: scale,
+    pan: zoom,
+    setView,
+    cancel: interrupt,
+    inspect: inspectCut,
+  } = surface;
+  const cam = { x: center.x, y: -center.y, k: center.zoom };
+  const setCamera = (p: Camera) => setView({ x: p.x, y: -p.y, zoom: p.k });
   const [lens, setLens] = useState<Point>();
   const lastTap = useRef<{ id: string; time: number; at: Point } | undefined>(undefined);
   const [penDrag, setPenDrag] = useState<Point>();
@@ -163,28 +176,20 @@ export function InternalCanvas({
   const [swept, setSwept] = useState<ReturnType<typeof draggedOffset>>();
   if (swept) proposed = insetPath(swept.rail, swept.mm, swept.other);
   const [hover, setHover] = useState<string>();
-  const [camera, setCamera] = useState<Camera | undefined>(() => {
-    const saved = cameras?.get(piece.pieceId);
-    return saved ? { x: saved.x, y: -saved.y, k: saved.zoom } : undefined;
-  });
-  useLayoutEffect(() => {
-    if (camera) cameras?.set(piece.pieceId, { x: camera.x, y: -camera.y, zoom: camera.k });
-  }, [camera, cameras, piece.pieceId]);
   const cut = shownPrecisionCut(fixture, piece);
+  const features = shirtConstructionFeatures(fixture, piece.pieceId);
   const stitch = shirtStitchingContour(fixture, piece.pieceId);
   const holes =
     fixture.tableProjection.pieces
       .find((p) => p.pieceId === piece.pieceId)
       ?.contours.filter((c) => c.role === 'hole')
       .map((c) => c.vertices.map((v) => v.pointMm)) ?? [];
-  const box = bboxOf(cut),
-    { w, h } = size;
-  const scale = Math.max(
-    (box.maxX - box.minX) / Math.max(1, w - 60),
-    (box.maxY - box.minY) / Math.max(1, h - 60),
-    0.0001,
-  );
-  const cam = camera ?? { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2, k: 1 };
+  useLayoutEffect(() => {
+    // A matched construction may temporarily show the opposite piece.
+    if (layer.ownerSVGElement?.dataset.deskPiece === piece.pieceId) return;
+    inspectCut(cut);
+    return () => inspectCut();
+  }, [piece.pieceId, layer, inspectCut]);
   const u = scale / cam.k;
   const objects = items
     .filter((i) => !isolated || i === active || group.includes(i.mark.id))
@@ -207,23 +212,8 @@ export function InternalCanvas({
       const q = new DOMPoint(p.x, p.y).matrixTransform(screen.inverse());
       return { x: q.x, y: -q.y };
     }
-    const rect = svg.current!.getBoundingClientRect();
-    return { x: cam.x + (p.x - rect.x - w / 2) * u, y: cam.y - (p.y - rect.y - h / 2) * u };
+    return { x: cam.x, y: cam.y };
   };
-  function zoom(from: Point, to: Point, factor: number) {
-    const b = svg.current!.getBoundingClientRect(),
-      x = b.x + w / 2,
-      y = b.y + h / 2;
-    setCamera((prev) => {
-      const c = prev ?? cam,
-        k = Math.max(0.5, Math.min(150, c.k * factor));
-      return {
-        k,
-        x: c.x + scale * ((from.x - x) / c.k - (to.x - x) / k),
-        y: c.y - scale * ((from.y - y) / c.k - (to.y - y) / k),
-      };
-    });
-  }
   function stop() {
     hand?.abort();
     setLens(undefined);
@@ -240,42 +230,18 @@ export function InternalCanvas({
   }
   const reset = useRef(stop);
   reset.current = stop;
-  const measured = useRef(size);
-  measured.current = size;
-  // Docking or closing a panel can change the SVG bounds in the same frame
-  // as the next pointer event. Sync the viewBox before that frame is painted.
   useLayoutEffect(() => {
-    const el = svg.current!;
-    if (el.clientWidth !== w || el.clientHeight !== h) {
-      reset.current();
-      setSize({ w: el.clientWidth, h: el.clientHeight });
-    }
-  });
-  useLayoutEffect(() => {
-    const el = svg.current!;
     const clear = () => reset.current();
-    const ob = new ResizeObserver(() => {
-      if (measured.current.w === el.clientWidth && measured.current.h === el.clientHeight) return;
-      clear();
-      setSize({ w: el.clientWidth, h: el.clientHeight });
-    });
-    ob.observe(el);
+    interrupt.current = clear;
     window.addEventListener('blur', clear);
     return () => {
-      ob.disconnect();
+      interrupt.current = undefined;
       window.removeEventListener('blur', clear);
     };
-  }, []);
+  }, [interrupt]);
   useLayoutEffect(() => {
-    const el = svg.current!;
-    const wheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const p = { x: e.clientX, y: e.clientY };
-      if (!touches.current.size) zoom(p, p, Math.exp(-e.deltaY * 0.002));
-    };
-    el.addEventListener('wheel', wheel, { passive: false });
-    return () => el.removeEventListener('wheel', wheel);
-  });
+    if (touches.current.size) reset.current();
+  }, [w, h]);
   function hit(q: Point, r: number) {
     if (editable) {
       const grip = grips.find((g) => dist(g.end, q) <= r && dist(g.end, q) < dist(q, g.at));
@@ -439,25 +405,30 @@ export function InternalCanvas({
       snap: { at, label: nearest.label, guide: nearest.points, distance: 0 },
     });
   }
-  function down(e: PointerEvent<SVGSVGElement>) {
+  useLayoutEffect(() => {
+    if (!mark || !editable) return;
+    const contact = claimContact(surface, svg.current);
+    if (!contact) return;
+    const { client, event } = contact;
+    const q = point(client);
+    const t = pointMode ? hit(q, (event.pointerType === 'touch' ? 17 : 9) * u) : whole;
+    touches.current.set(event.pointerId, client);
+    gesture.current = {
+      start: client,
+      ids: [mark.id],
+      anchors: t.kind === 'point' ? [nodes[t.index]!] : [q],
+      target: t,
+      pan: false,
+      add: false,
+      moved: false,
+    };
+  }, [layer]);
+  function down(e: PointerEvent<SVGGElement>) {
     if (e.button !== 0 && e.button !== 1) return;
     const fingers = touches.current,
       p = position(e);
     e.currentTarget.setPointerCapture(e.pointerId);
     fingers.set(e.pointerId, p);
-    if (fingers.size > 1) {
-      hand?.abort();
-      setLens(undefined);
-      lastTap.current = undefined;
-      setHint(undefined);
-      setSwept(undefined);
-      setBoxRange(undefined);
-      setStroke(undefined);
-      setPenDrag(undefined);
-      gesture.current = undefined;
-      cancel();
-      return;
-    }
     const q = point(p),
       r = (e.pointerType === 'touch' ? 17 : 9) * u;
     if (hand) {
@@ -489,6 +460,17 @@ export function InternalCanvas({
     if (placed) setHint(placed);
     else if (!chooseRail && !drawing) inspect(q, r);
     const t = copying || boxSelect || group.length ? whole : hit(q, r);
+    if (outer && !e.shiftKey && e.button === 0 && t.kind === 'whole') {
+      const d = Math.min(
+        distanceToPolyline(q, cut, true),
+        stitch ? distanceToPolyline(q, stitch, true) : Infinity,
+      );
+      if (d <= u * (e.pointerType === 'touch' ? 14 : 8) && d + u < (hits[0]?.d ?? Infinity)) {
+        surface.contact.current = e.nativeEvent;
+        outer(q);
+        return;
+      }
+    }
     const groupHit = ids.find((key) => group.includes(key));
     const box =
       !!boxSelect && !groupHit && (!mark || !ids.includes(mark.id)) && e.button === 0 && !drawing;
@@ -538,7 +520,6 @@ export function InternalCanvas({
                 ? [nodes[0]!, ...(nodes.length > 1 ? [nodes.at(-1)!] : [])]
                 : [],
       ids,
-      nearest: hits[0]?.d,
       target: selected ? t : grab ? whole : undefined,
       axis:
         selected && normal && (t.kind === 'edge' || t.kind === 'point') && nodes.length > 1
@@ -560,7 +541,7 @@ export function InternalCanvas({
       moved: false,
     };
   }
-  function drag(e: PointerEvent<SVGSVGElement>) {
+  function drag(e: PointerEvent<SVGGElement>) {
     const fingers = touches.current,
       old = fingers.get(e.pointerId);
     if (!old) {
@@ -597,18 +578,8 @@ export function InternalCanvas({
       }
       return;
     }
-    const before = [...fingers.values()],
-      p = position(e);
+    const p = position(e);
     fingers.set(e.pointerId, p);
-    if (fingers.size === 2) {
-      const after = [...fingers.values()];
-      zoom(
-        middle(before[0]!, before[1]!),
-        middle(after[0]!, after[1]!),
-        Math.max(1, dist(after[0]!, after[1]!)) / Math.max(1, dist(before[0]!, before[1]!)),
-      );
-      return;
-    }
     const g = gesture.current;
     if (!g || fingers.size !== 1) return;
     if (!g.moved && dist(p, g.start) < (e.pointerType === 'touch' ? 5 : 3)) return;
@@ -654,7 +625,7 @@ export function InternalCanvas({
     } else if (drawing) setHint(placement(e, point(p)));
     else if (g.target) offset(e, g, false);
   }
-  function end(e: PointerEvent<SVGSVGElement>) {
+  function end(e: PointerEvent<SVGGElement>) {
     if (!touches.current.delete(e.pointerId)) return;
     const g = gesture.current;
     gesture.current = undefined;
@@ -686,27 +657,6 @@ export function InternalCanvas({
     if (g.stroke && sketch) {
       if (g.moved) sketch([...g.stroke.slice(0, -1), placement(e, point(position(e))).at], u);
       return;
-    }
-    if (
-      !g.moved &&
-      (!g.target || g.target.kind === 'whole') &&
-      !g.add &&
-      !drawing &&
-      !chooseRail &&
-      outer
-    ) {
-      const at = point(g.start);
-      const boundary = Math.min(
-        distanceToPolyline(at, cut, true),
-        stitch ? distanceToPolyline(at, stitch, true) : Infinity,
-      );
-      if (
-        boundary <= u * (e.pointerType === 'touch' ? 14 : 8) &&
-        boundary + u < (g.nearest ?? Infinity)
-      ) {
-        outer(at);
-        return;
-      }
     }
     const prior = lastTap.current;
     lastTap.current = undefined;
@@ -843,8 +793,26 @@ export function InternalCanvas({
     const y = (cam.y - at.y) / u + h / 2;
     if (y < 0 || y > h || Math.abs(at.x - cam.x) > (w * u) / 2) return null;
     // Leave room for touch hit testing including the invisible part of the button.
-    const occupied = [...selectedPath, ...grips.map((g) => g.end), ...(hand?.pins ?? [])];
-    const labelY = [-48, 48, -76, 76, -106, 106]
+    const occupied = [
+      ...selectedPath,
+      ...grips.map((g) => g.end),
+      ...(hand?.pins ?? []),
+      ...(drawing ?? []),
+    ];
+    const offsets = [-48, 48, -76, 76, -106, 106];
+    if (drawing?.length) {
+      // Prefer the outside of the open path. The next corner and the closing
+      // tap often sit directly across from the last segment, inside the path.
+      let above = -48,
+        below = 48;
+      for (const q of drawing) {
+        const dy = (at.y - q.y) / u;
+        above = Math.min(above, dy - 48);
+        below = Math.max(below, dy + 48);
+      }
+      offsets.unshift(...(below < -above ? [below, above] : [above, below]));
+    }
+    const labelY = offsets
       .map((d) => y + d)
       .find(
         (candidate) =>
@@ -903,467 +871,501 @@ export function InternalCanvas({
   }
   return (
     <>
-      <svg
-        ref={svg}
-        data-internal-canvas={piece.pieceId}
-        className='block h-full w-full touch-none select-none'
-        viewBox={[cam.x - (w * u) / 2, -cam.y - (h * u) / 2, w * u, h * u].join(' ')}
-        style={{
-          cursor:
-            drawing || chooseRail
-              ? 'crosshair'
-              : hover
-                ? hover === mark?.id
-                  ? 'move'
-                  : 'pointer'
-                : 'grab',
-        }}
-        onPointerLeave={() => {
-          if (!touches.current.size) {
-            setHover(undefined);
-            setHint(undefined);
-            setSwept(undefined);
-            setBoxRange(undefined);
-            setStroke(undefined);
-            setPenDrag(undefined);
-          }
-        }}
-        onPointerDown={down}
-        onPointerMove={drag}
-        onPointerUp={end}
-        onPointerCancel={stop}
-        onLostPointerCapture={(e) => {
-          if (touches.current.has(e.pointerId)) stop();
-        }}
-      >
-        <g fill='none' strokeWidth={u}>
-          <path
-            d={[cut, ...holes].map((a) => 'M' + attr(a) + 'Z').join(' ')}
-            fillRule='evenodd'
-            fill='var(--color-pageBg)'
-            stroke={ink}
+      {createPortal(
+        <g
+          ref={svg}
+          data-internal-canvas={piece.pieceId}
+          className='touch-none select-none'
+          style={{
+            cursor:
+              drawing || chooseRail
+                ? 'crosshair'
+                : hover
+                  ? hover === mark?.id
+                    ? 'move'
+                    : 'pointer'
+                  : 'grab',
+          }}
+          onPointerLeave={() => {
+            if (!touches.current.size) {
+              setHover(undefined);
+              setHint(undefined);
+              setSwept(undefined);
+              setBoxRange(undefined);
+              setStroke(undefined);
+              setPenDrag(undefined);
+            }
+          }}
+          onPointerDown={down}
+          onPointerMove={drag}
+          onPointerUp={end}
+          onPointerCancel={stop}
+          onLostPointerCapture={(e) => {
+            if (touches.current.has(e.pointerId)) stop();
+          }}
+        >
+          <rect
+            x={cam.x - (w * u) / 2}
+            y={-cam.y - (h * u) / 2}
+            width={w * u}
+            height={h * u}
+            fill='transparent'
           />
-          {stitch && <polygon points={attr(stitch)} stroke={grey} strokeDasharray={4 * u} />}
-          {!drawing &&
-            !isolated &&
-            placket &&
-            tracks
-              .filter((t) => t.line.id === placket)
-              .map((t) => {
-                const pts = markPath(fixture, t.line);
-                const path = pathOf(pts, false);
-                if (!path) return null;
-                const q = pointAt(path, (t.row[0]!.mm + t.row[1]!.mm) / 2);
-                const step = Math.abs(t.row[1]!.mm - t.row[0]!.mm);
-                const regular = t.row
-                  .slice(1)
-                  .every((s, i) => Math.abs(s.mm - t.row[i]!.mm - step) < 0.05);
-                const right = q.x < cam.x,
-                  sign = right ? 1 : -1;
-                const show = !hint && (!mark || mark.id === placket) && inspectPlacket;
-                if (!show || trace || chooseRail) return null;
-                return (
-                  <g
-                    key={placket}
-                    role='button'
-                    tabIndex={0}
-                    aria-label='Placket'
-                    className='cursor-pointer'
-                    onClick={inspectPlacket}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        inspectPlacket?.();
-                      }
-                    }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onPointerMove={(e) => e.stopPropagation()}
-                    data-placket-dimension=''
-                    fill={blue}
-                  >
-                    <rect
-                      fill='transparent'
-                      x={right ? q.x + 17 * u : q.x - 185 * u}
-                      y={-q.y - 20 * u}
-                      width={168 * u}
-                      height={40 * u}
-                    />
-                    <line x1={q.x} y1={-q.y} x2={q.x + sign * 17 * u} y2={-q.y} stroke={grey} />
-                    <text
-                      x={q.x + sign * 21 * u}
-                      y={-q.y + 4 * u}
-                      textAnchor={right ? 'start' : 'end'}
-                      fontSize={12 * u}
-                      stroke='var(--color-bgColor)'
-                      strokeWidth={4 * u}
-                      paintOrder='stroke'
-                    >
-                      {t.row.length}{' '}
-                      {fixture.panelLayout?.buttonRow?.hole === piece.pieceId ? 'holes' : 'buttons'}{' '}
-                      · {regular ? Number(step.toFixed(1)) + ' mm' : 'mixed'} ↗
-                    </text>
-                  </g>
-                );
-              })}
-          {objects
-            .sort((a, b) => Number(a.mark === mark) - Number(b.mark === mark))
-            .map((o) => {
-              const selected =
-                o.mark === mark ||
-                group.includes(o.mark.id) ||
-                (gesture.current?.grab === o.mark.id && gesture.current.moved);
-              return (
-                <g
-                  key={o.mark.id}
-                  data-internal-id={o.mark.id}
-                  data-source={o.mark.internalSource}
-                  data-selected={selected || undefined}
-                  data-dependent={related.includes(o.mark.id) || undefined}
-                  stroke={
-                    selected || o.mark.id === hover || related.includes(o.mark.id)
-                      ? blue
-                      : o.lock
-                        ? grey
-                        : ink
+          <g fill='none' strokeWidth={u}>
+            <path
+              d={[cut, ...holes].map((a) => 'M' + attr(a) + 'Z').join(' ')}
+              fillRule='evenodd'
+              fill='var(--color-pageBg)'
+              stroke={ink}
+            />
+            {features && !isolated && (
+              <g pointerEvents='none'>
+                <CadTablePieceFeatureMarks
+                  features={features}
+                  materialRings={[cut, ...holes]}
+                  unit={u}
+                  hiddenLayers={
+                    new Set([
+                      'internal',
+                      'seamAllowance',
+                      'pieceLabel',
+                      'textMarks',
+                      'materialLabel',
+                      'pointMarks',
+                      'drills',
+                    ])
                   }
-                  strokeWidth={(selected ? 2 : 1.15) * u}
-                >
-                  {o.path.length === 1 ? (
-                    <circle
-                      cx={o.path[0]!.x}
-                      cy={-o.path[0]!.y}
-                      r={Math.max(3 * u, (o.mark.drillDiameterMm ?? 0) / 2)}
-                    />
-                  ) : (
-                    <polyline
-                      points={attr(o.path)}
-                      strokeDasharray={o.mark.guideline ? 4 * u : undefined}
-                    />
-                  )}
-                </g>
-              );
-            })}
-          {proposed && (
-            <polyline
-              data-parallel-preview=''
-              points={attr(proposed)}
-              stroke={blue}
-              strokeWidth={2 * u}
-              strokeDasharray={5 * u}
-            />
-          )}
-          {reference && (
-            <polyline points={attr(reference)} stroke={blue} strokeWidth={3 * u} opacity='.42' />
-          )}
-          {reference &&
-            !measureOrigin &&
-            reference.length >= 2 &&
-            [reference[0]!, reference.at(-1)!].map((p, i) => (
-              <text
-                key={i}
-                x={p.x + 7 * u}
-                y={-p.y + (i ? 12 : -4) * u}
-                fontSize={12 * u}
-                fill={blue}
-                stroke='var(--color-bgColor)'
-                strokeWidth={3 * u}
-                paintOrder='stroke'
-              >
-                {i ? 'B' : 'A'}
-              </text>
-            ))}
-          {trace && <polyline points={attr(trace)} stroke={grey} strokeDasharray={4 * u} />}
-          {editable &&
-            nodes.map(
-              (q, i) =>
-                visible.has(i) && (
-                  <circle
-                    key={i}
-                    data-internal-node={i}
-                    cx={q.x}
-                    cy={-q.y}
-                    r={radius(i)}
-                    fill={i === idx ? blue : 'var(--color-bgColor)'}
-                    stroke={blue}
-                    strokeWidth={1.4 * u}
-                  />
-                ),
+                  notchDisplay={{ showAllowance: false, resolveId: () => '', onSelect: () => {} }}
+                />
+              </g>
             )}
-          {grips.map((g) => (
-            <g key={g.kind} stroke={blue}>
-              <polyline points={attr([g.at, g.end])} />
-              <circle data-handle={g.kind} cx={g.end.x} cy={-g.end.y} r={4 * u} fill='white' />
-            </g>
-          ))}
-          {boxRange && (
-            <rect
-              data-selection-box=''
-              x={Math.min(boxRange[0].x, boxRange[1].x)}
-              y={-Math.max(boxRange[0].y, boxRange[1].y)}
-              width={Math.abs(boxRange[1].x - boxRange[0].x)}
-              height={Math.abs(boxRange[1].y - boxRange[0].y)}
-              fill={blue}
-              fillOpacity={0.07}
-              stroke={blue}
-              strokeWidth={u}
-              strokeDasharray={u * 4}
-              pointerEvents='none'
-            />
-          )}
-          {stroke && (
-            <polyline
-              data-freehand=''
-              points={attr(stroke)}
-              fill='none'
-              stroke={blue}
-              strokeWidth={2 * u}
-            />
-          )}
-          {drawing && (
-            <g stroke={blue} strokeWidth={1.5 * u}>
-              {pen ? (
-                <>
-                  <path
-                    data-pen-preview=''
-                    d={penStroke(
-                      append ? [...drawing, hint.at] : drawing,
-                      append ? [...pen, { incoming: penDrag }] : pen,
-                      closing,
-                    )}
-                  />
-                  {control && origin && (
-                    <g strokeWidth={u}>
-                      <line
-                        x1={origin.x - control.x}
-                        y1={-origin.y + control.y}
-                        x2={origin.x + control.x}
-                        y2={-origin.y - control.y}
-                      />
-                      {[-1, 1].map((side) => (
-                        <circle
-                          key={side}
-                          cx={origin.x + control.x * side}
-                          cy={-origin.y - control.y * side}
-                          r={3.5 * u}
-                          fill='white'
-                        />
-                      ))}
-                    </g>
-                  )}
-                  {drawing.length >= 3 && (
-                    <circle cx={drawing[0]!.x} cy={-drawing[0]!.y} r={(closing ? 10 : 7) * u} />
-                  )}
-                </>
-              ) : (
-                <polyline points={attr(drawing)} />
-              )}
-              {drawing.map((q, i) => (
-                <circle key={i} cx={q.x} cy={-q.y} r={4 * u} fill='white' />
-              ))}
-            </g>
-          )}
-          {overlays?.map(({ points, label, muted, edit }, i) => {
-            const at = points[0];
-            if (!at) return null;
-            return (
-              <g
-                key={i}
-                pointerEvents='none'
-                data-overlay={label ?? i}
-                stroke={muted ? grey : blue}
-                strokeWidth={1.6 * u}
-              >
-                <polyline points={attr(points)} strokeDasharray={muted ? 4 * u : undefined} />
-                {(!muted || points.length === 1) && (
-                  <circle
-                    cx={at.x}
-                    cy={-at.y}
-                    r={(points.length === 1 ? 5 : 3) * u}
-                    fill='var(--color-bgColor)'
-                  />
-                )}
-                {label &&
-                  (edit ? (
+            {stitch && <polygon points={attr(stitch)} stroke={grey} strokeDasharray={4 * u} />}
+            {!drawing &&
+              !isolated &&
+              placket &&
+              tracks
+                .filter((t) => t.line.id === placket)
+                .map((t) => {
+                  const pts = markPath(fixture, t.line);
+                  const path = pathOf(pts, false);
+                  if (!path) return null;
+                  const q = pointAt(path, (t.row[0]!.mm + t.row[1]!.mm) / 2);
+                  const step = Math.abs(t.row[1]!.mm - t.row[0]!.mm);
+                  const regular = t.row
+                    .slice(1)
+                    .every((s, i) => Math.abs(s.mm - t.row[i]!.mm - step) < 0.05);
+                  const right = q.x < cam.x,
+                    sign = right ? 1 : -1;
+                  const show = !hint && (!mark || mark.id === placket) && inspectPlacket;
+                  if (!show || trace || chooseRail) return null;
+                  return (
                     <g
-                      pointerEvents='all'
+                      key={placket}
                       role='button'
-                      className='cursor-pointer'
-                      aria-label={'Edit ' + label}
                       tabIndex={0}
+                      aria-label='Placket'
+                      className='cursor-pointer'
+                      onClick={inspectPlacket}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
-                          edit();
+                          inspectPlacket?.();
                         }
                       }}
                       onPointerDown={(e) => e.stopPropagation()}
                       onPointerMove={(e) => e.stopPropagation()}
-                      onClick={edit}
-                      transform={
-                        'translate(' +
-                        (at.x + (muted ? -1 : 1) * 12 * u) +
-                        ' ' +
-                        (-at.y + (muted ? 20 : -20) * u) +
-                        ') scale(' +
-                        u +
-                        ')'
-                      }
+                      data-placket-dimension=''
+                      fill={blue}
                     >
                       <rect
-                        x={muted ? -label.length * 7.5 - 15 : 0}
-                        y={-20}
-                        height={40}
-                        width={label.length * 7.5 + 15}
-                        stroke='none'
                         fill='transparent'
+                        x={right ? q.x + 17 * u : q.x - 185 * u}
+                        y={-q.y - 20 * u}
+                        width={168 * u}
+                        height={40 * u}
                       />
+                      <line x1={q.x} y1={-q.y} x2={q.x + sign * 17 * u} y2={-q.y} stroke={grey} />
                       <text
-                        textAnchor={muted ? 'end' : 'start'}
-                        y={4}
-                        fontSize={12}
-                        fill={blue}
+                        x={q.x + sign * 21 * u}
+                        y={-q.y + 4 * u}
+                        textAnchor={right ? 'start' : 'end'}
+                        fontSize={12 * u}
                         stroke='var(--color-bgColor)'
-                        strokeWidth={4}
+                        strokeWidth={4 * u}
                         paintOrder='stroke'
                       >
-                        {label} ↗
+                        {t.row.length}{' '}
+                        {fixture.panelLayout?.buttonRow?.hole === piece.pieceId
+                          ? 'holes'
+                          : 'buttons'}{' '}
+                        · {regular ? Number(step.toFixed(1)) + ' mm' : 'mixed'} ↗
                       </text>
                     </g>
-                  ) : (
+                  );
+                })}
+            {objects
+              .sort((a, b) => Number(a.mark === mark) - Number(b.mark === mark))
+              .map((o) => {
+                const selected =
+                  o.mark === mark ||
+                  group.includes(o.mark.id) ||
+                  (gesture.current?.grab === o.mark.id && gesture.current.moved);
+                return (
+                  <g
+                    key={o.mark.id}
+                    data-internal-id={o.mark.id}
+                    data-source={o.mark.internalSource}
+                    data-selected={selected || undefined}
+                    data-dependent={related.includes(o.mark.id) || undefined}
+                    stroke={
+                      selected || o.mark.id === hover || related.includes(o.mark.id)
+                        ? blue
+                        : o.lock
+                          ? grey
+                          : ink
+                    }
+                    strokeWidth={(selected ? 2 : 1.15) * u}
+                  >
+                    {o.path.length === 1 ? (
+                      <circle
+                        cx={o.path[0]!.x}
+                        cy={-o.path[0]!.y}
+                        r={Math.max(3 * u, (o.mark.drillDiameterMm ?? 0) / 2)}
+                      />
+                    ) : (
+                      <polyline
+                        points={attr(o.path)}
+                        strokeDasharray={o.mark.guideline ? 4 * u : undefined}
+                      />
+                    )}
+                  </g>
+                );
+              })}
+            {proposed && (
+              <polyline
+                data-parallel-preview=''
+                points={attr(proposed)}
+                stroke={blue}
+                strokeWidth={2 * u}
+                strokeDasharray={5 * u}
+              />
+            )}
+            {reference && (
+              <polyline points={attr(reference)} stroke={blue} strokeWidth={3 * u} opacity='.42' />
+            )}
+            {reference &&
+              !measureOrigin &&
+              reference.length >= 2 &&
+              [reference[0]!, reference.at(-1)!].map((p, i) => (
+                <text
+                  key={i}
+                  x={p.x + 7 * u}
+                  y={-p.y + (i ? 12 : -4) * u}
+                  fontSize={12 * u}
+                  fill={blue}
+                  stroke='var(--color-bgColor)'
+                  strokeWidth={3 * u}
+                  paintOrder='stroke'
+                >
+                  {i ? 'B' : 'A'}
+                </text>
+              ))}
+            {trace && <polyline points={attr(trace)} stroke={grey} strokeDasharray={4 * u} />}
+            {editable &&
+              nodes.map(
+                (q, i) =>
+                  visible.has(i) && (
+                    <circle
+                      key={i}
+                      data-internal-node={i}
+                      cx={q.x}
+                      cy={-q.y}
+                      r={radius(i)}
+                      fill={i === idx ? blue : 'var(--color-bgColor)'}
+                      stroke={blue}
+                      strokeWidth={1.4 * u}
+                    />
+                  ),
+              )}
+            {grips.map((g) => (
+              <g key={g.kind} stroke={blue}>
+                <polyline points={attr([g.at, g.end])} />
+                <circle data-handle={g.kind} cx={g.end.x} cy={-g.end.y} r={4 * u} fill='white' />
+              </g>
+            ))}
+            {boxRange && (
+              <rect
+                data-selection-box=''
+                x={Math.min(boxRange[0].x, boxRange[1].x)}
+                y={-Math.max(boxRange[0].y, boxRange[1].y)}
+                width={Math.abs(boxRange[1].x - boxRange[0].x)}
+                height={Math.abs(boxRange[1].y - boxRange[0].y)}
+                fill={blue}
+                fillOpacity={0.07}
+                stroke={blue}
+                strokeWidth={u}
+                strokeDasharray={u * 4}
+                pointerEvents='none'
+              />
+            )}
+            {stroke && (
+              <polyline
+                data-freehand=''
+                points={attr(stroke)}
+                fill='none'
+                stroke={blue}
+                strokeWidth={2 * u}
+              />
+            )}
+            {drawing && (
+              <g stroke={blue} strokeWidth={1.5 * u}>
+                {pen ? (
+                  <>
+                    <path
+                      data-pen-preview=''
+                      d={penStroke(
+                        append ? [...drawing, hint.at] : drawing,
+                        append ? [...pen, { incoming: penDrag }] : pen,
+                        closing,
+                      )}
+                    />
+                    {control && origin && (
+                      <g strokeWidth={u}>
+                        <line
+                          x1={origin.x - control.x}
+                          y1={-origin.y + control.y}
+                          x2={origin.x + control.x}
+                          y2={-origin.y - control.y}
+                        />
+                        {[-1, 1].map((side) => (
+                          <circle
+                            key={side}
+                            cx={origin.x + control.x * side}
+                            cy={-origin.y - control.y * side}
+                            r={3.5 * u}
+                            fill='white'
+                          />
+                        ))}
+                      </g>
+                    )}
+                    {drawing.length >= 3 && (
+                      <circle cx={drawing[0]!.x} cy={-drawing[0]!.y} r={(closing ? 10 : 7) * u} />
+                    )}
+                  </>
+                ) : (
+                  <polyline points={attr(drawing)} />
+                )}
+                {drawing.map((q, i) => (
+                  <circle key={i} cx={q.x} cy={-q.y} r={4 * u} fill='white' />
+                ))}
+              </g>
+            )}
+            {overlays?.map(({ points, label, muted, edit }, i) => {
+              const at = points[0];
+              if (!at) return null;
+              return (
+                <g
+                  key={i}
+                  pointerEvents='none'
+                  data-overlay={label ?? i}
+                  stroke={muted ? grey : blue}
+                  strokeWidth={1.6 * u}
+                >
+                  <polyline points={attr(points)} strokeDasharray={muted ? 4 * u : undefined} />
+                  {(!muted || points.length === 1) && (
+                    <circle
+                      cx={at.x}
+                      cy={-at.y}
+                      r={(points.length === 1 ? 5 : 3) * u}
+                      fill='var(--color-bgColor)'
+                    />
+                  )}
+                  {label &&
+                    (edit ? (
+                      <g
+                        pointerEvents='all'
+                        role='button'
+                        className='cursor-pointer'
+                        aria-label={'Edit ' + label}
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            edit();
+                          }
+                        }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onPointerMove={(e) => e.stopPropagation()}
+                        onClick={edit}
+                        transform={
+                          'translate(' +
+                          (at.x + (muted ? -1 : 1) * 12 * u) +
+                          ' ' +
+                          (-at.y + (muted ? 20 : -20) * u) +
+                          ') scale(' +
+                          u +
+                          ')'
+                        }
+                      >
+                        <rect
+                          x={muted ? -label.length * 7.5 - 15 : 0}
+                          y={-20}
+                          height={40}
+                          width={label.length * 7.5 + 15}
+                          stroke='none'
+                          fill='transparent'
+                        />
+                        <text
+                          textAnchor={muted ? 'end' : 'start'}
+                          y={4}
+                          fontSize={12}
+                          fill={blue}
+                          stroke='var(--color-bgColor)'
+                          strokeWidth={4}
+                          paintOrder='stroke'
+                        >
+                          {label} ↗
+                        </text>
+                      </g>
+                    ) : (
+                      <text
+                        x={at.x + (muted ? -7 : 7) * u}
+                        textAnchor={muted ? 'end' : 'start'}
+                        y={-at.y + (muted ? 14 : -6) * u}
+                        fontSize={12 * u}
+                        fill={blue}
+                        stroke='var(--color-bgColor)'
+                        strokeWidth={3 * u}
+                        paintOrder='stroke'
+                      >
+                        {label}
+                      </text>
+                    ))}
+                </g>
+              );
+            })}
+            {hand && (
+              <g pointerEvents='none' stroke={blue} strokeWidth={1.6 * u}>
+                <polyline points={attr(hand.path)} strokeDasharray={4 * u} />
+                {hand.raw && <polyline points={attr(hand.raw)} />}
+                {hand.knots.map((p, i) => (
+                  <circle key={i} cx={p.x} cy={-p.y} r={4 * u} fill={blue} />
+                ))}
+                {hand.pins.map((p, i) => (
+                  <g key={i} data-range-pin={i ? 'B' : 'A'}>
+                    <circle cx={p.x} cy={-p.y} r={6 * u} fill='var(--color-bgColor)' />
                     <text
-                      x={at.x + (muted ? -7 : 7) * u}
-                      textAnchor={muted ? 'end' : 'start'}
-                      y={-at.y + (muted ? 14 : -6) * u}
+                      x={p.x}
+                      y={-p.y - 11 * u}
+                      textAnchor='middle'
                       fontSize={12 * u}
                       fill={blue}
                       stroke='var(--color-bgColor)'
                       strokeWidth={3 * u}
                       paintOrder='stroke'
                     >
-                      {label}
+                      {i ? 'B' : 'A'}
                     </text>
-                  ))}
+                  </g>
+                ))}
               </g>
-            );
-          })}
-          {hand && (
-            <g pointerEvents='none' stroke={blue} strokeWidth={1.6 * u}>
-              <polyline points={attr(hand.path)} strokeDasharray={4 * u} />
-              {hand.raw && <polyline points={attr(hand.raw)} />}
-              {hand.knots.map((p, i) => (
-                <circle key={i} cx={p.x} cy={-p.y} r={4 * u} fill={blue} />
-              ))}
-              {hand.pins.map((p, i) => (
-                <g key={i} data-range-pin={i ? 'B' : 'A'}>
-                  <circle cx={p.x} cy={-p.y} r={6 * u} fill='var(--color-bgColor)' />
-                  <text
-                    x={p.x}
-                    y={-p.y - 11 * u}
-                    textAnchor='middle'
-                    fontSize={12 * u}
-                    fill={blue}
-                    stroke='var(--color-bgColor)'
-                    strokeWidth={3 * u}
-                    paintOrder='stroke'
+            )}
+            {drawing &&
+              drawing.length > 1 &&
+              refine &&
+              !lens &&
+              !penDrag &&
+              dimension(
+                middle(drawing.at(-1)!, drawing.at(-2)!),
+                dist(drawing.at(-1)!, drawing.at(-2)!).toFixed(2) + ' mm',
+                refine,
+              )}
+            {!hint &&
+              !lens &&
+              hand?.offset !== undefined &&
+              measure &&
+              dimension(
+                pointAt(measure, measure.total / 2),
+                hand.offset.toFixed(2) + ' mm',
+                hand.measure,
+              )}
+            {!hint &&
+              !lens &&
+              !hand &&
+              !drawing &&
+              editDimension &&
+              mark &&
+              readout &&
+              mark.id !== placket &&
+              (!active?.lock || recipe) &&
+              selectedPath.length > 0 &&
+              dimension(
+                binding && nodes[binding.index]
+                  ? nodes[binding.index]!
+                  : measure
+                    ? pointAt(measure, measure.total / 2)
+                    : selectedPath[0]!,
+                readout,
+                () =>
+                  editDimension(
+                    recipe ? 'recipe' : binding ? 'anchor' : measure ? 'length' : 'move',
+                  ),
+              )}
+            {hint && (
+              <g pointerEvents='none' data-snap-label={hint.snap?.label}>
+                {hint.snap?.guide && (
+                  <polyline
+                    points={attr(hint.snap.guide)}
+                    stroke={blue}
+                    strokeWidth={2 * u}
+                    opacity='.48'
+                  />
+                )}
+                {!pen && drawing?.length ? (
+                  <polyline
+                    points={attr([drawing.at(-1)!, hint.at])}
+                    stroke={blue}
+                    strokeDasharray={4 * u}
+                  />
+                ) : null}
+                <circle
+                  cx={hint.at.x}
+                  cy={-hint.at.y}
+                  r={(hint.snap ? 7 : 4) * u}
+                  strokeWidth={1.5 * u}
+                  stroke={blue}
+                />
+                <circle cx={hint.at.x} cy={-hint.at.y} r={2 * u} fill={blue} />
+                {hint.text && (
+                  <g
+                    transform={
+                      'translate(' +
+                      Math.max(
+                        cam.x - (w / 2 - 5) * u,
+                        Math.min(
+                          cam.x + (w / 2 - 8 - hint.text.length * 7.5) * u,
+                          hint.at.x + 14 * u,
+                        ),
+                      ) +
+                      ' ' +
+                      (-hint.at.y + ((cam.y - hint.at.y) / u < 40 - h / 2 ? 44 : -44) * u) +
+                      ') scale(' +
+                      u +
+                      ')'
+                    }
                   >
-                    {i ? 'B' : 'A'}
-                  </text>
-                </g>
-              ))}
-            </g>
-          )}
-          {drawing &&
-            drawing.length > 1 &&
-            refine &&
-            !lens &&
-            !penDrag &&
-            dimension(
-              middle(drawing.at(-1)!, drawing.at(-2)!),
-              dist(drawing.at(-1)!, drawing.at(-2)!).toFixed(2) + ' mm',
-              refine,
+                    <rect width={hint.text.length * 7.5 + 10} y={-13} height={23} fill={ink} />
+                    <text x={5} y={3} fontSize={12} fill='var(--color-bgColor)'>
+                      {hint.text}
+                    </text>
+                  </g>
+                )}
+              </g>
             )}
-          {!hint &&
-            !lens &&
-            hand?.offset !== undefined &&
-            measure &&
-            dimension(
-              pointAt(measure, measure.total / 2),
-              hand.offset.toFixed(2) + ' mm',
-              hand.measure,
-            )}
-          {!hint &&
-            !lens &&
-            !hand &&
-            !drawing &&
-            editDimension &&
-            mark &&
-            readout &&
-            mark.id !== placket &&
-            (!active?.lock || recipe) &&
-            selectedPath.length > 0 &&
-            dimension(
-              binding && nodes[binding.index]
-                ? nodes[binding.index]!
-                : measure
-                  ? pointAt(measure, measure.total / 2)
-                  : selectedPath[0]!,
-              readout,
-              () =>
-                editDimension(recipe ? 'recipe' : binding ? 'anchor' : measure ? 'length' : 'move'),
-            )}
-          {hint && (
-            <g pointerEvents='none' data-snap-label={hint.snap?.label}>
-              {hint.snap?.guide && (
-                <polyline
-                  points={attr(hint.snap.guide)}
-                  stroke={blue}
-                  strokeWidth={2 * u}
-                  opacity='.48'
-                />
-              )}
-              {!pen && drawing?.length ? (
-                <polyline
-                  points={attr([drawing.at(-1)!, hint.at])}
-                  stroke={blue}
-                  strokeDasharray={4 * u}
-                />
-              ) : null}
-              <circle
-                cx={hint.at.x}
-                cy={-hint.at.y}
-                r={(hint.snap ? 7 : 4) * u}
-                strokeWidth={1.5 * u}
-                stroke={blue}
-              />
-              <circle cx={hint.at.x} cy={-hint.at.y} r={2 * u} fill={blue} />
-              {hint.text && (
-                <g
-                  transform={
-                    'translate(' +
-                    Math.max(
-                      cam.x - (w / 2 - 5) * u,
-                      Math.min(
-                        cam.x + (w / 2 - 8 - hint.text.length * 7.5) * u,
-                        hint.at.x + 14 * u,
-                      ),
-                    ) +
-                    ' ' +
-                    (-hint.at.y + ((cam.y - hint.at.y) / u < 40 - h / 2 ? 44 : -44) * u) +
-                    ') scale(' +
-                    u +
-                    ')'
-                  }
-                >
-                  <rect width={hint.text.length * 7.5 + 10} y={-13} height={23} fill={ink} />
-                  <text x={5} y={3} fontSize={12} fill='var(--color-bgColor)'>
-                    {hint.text}
-                  </text>
-                </g>
-              )}
-            </g>
-          )}
-        </g>
-      </svg>
+          </g>
+        </g>,
+        layer,
+      )}
       {lens && (
         <div
           data-internal-lens=''

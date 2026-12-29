@@ -1,3 +1,5 @@
+import { claimContact, DeskState, DeskHeader, DeskNavigation, Surface } from './desk-surface';
+import { snapScene, snapMove, type Snap } from './internal-snap';
 import { DeskTools, type DeskTool } from './desk-tools';
 import { inventory, sources, internalFrame } from './internal-model';
 import { boundaryReferencePath, type BoundaryReference } from './point-line-binding';
@@ -21,9 +23,7 @@ import { createPortal } from 'react-dom';
 import {
   Input,
   CheckboxCommon,
-  ArrowRightIcon,
   CheckIcon,
-  ResetIcon,
   EnterFullScreenIcon,
   BorderDashedIcon,
   DotsHorizontalIcon,
@@ -362,6 +362,8 @@ function ContourEditor({
     [original, displayed, authored, imported],
   );
   const runs = useMemo(() => contourRuns(vertices, curves), [vertices, curves]);
+  const deskState = useContext(DeskState)!;
+  const surface = useContext(Surface);
   const [selection, setSelection] = useState<Selection>(() => {
     if (!enterEdge) return empty;
     let best = Infinity,
@@ -377,6 +379,12 @@ function ContourEditor({
         at = i;
       }
     }
+    if (deskState.points) {
+      const closest = vertices.reduce((a, b) =>
+        dist(a.pointMm, enterEdge) < dist(b.pointMm, enterEdge) ? a : b,
+      );
+      if (dist(closest.pointMm, enterEdge) <= unit * 10) return { ids: [closest.vertexId] };
+    }
     const edge = edgeAt(at, enterEdge);
     return { edge, ids: range(edge.startId, edge.endId) };
   });
@@ -389,6 +397,26 @@ function ContourEditor({
       return path.length ? [{ id: mark.id, path }] : [];
     });
   }, [plan.internal, id, nativeIds]);
+  const scene = useMemo(() => {
+    if (!plan.internal) return;
+    const { source, marks } = plan.internal;
+    const frame = internalFrame(source, marks);
+    return snapScene(
+      frame,
+      id,
+      inventory(sources(source, nativeIds), marks, id),
+      vertices.map((v) => v.pointMm),
+    );
+  }, [plan.internal, id, nativeIds, vertices]);
+  const magnets = useMemo(() => {
+    if (!scene) return;
+    // The moving seam and its derived cut edge must never attract themselves.
+    return {
+      spots: scene.spots.filter((s) => s.id || s.label === 'Notch'),
+      rails: scene.rails.filter((r) => r.id || r.label === 'Fold'),
+    };
+  }, [scene]);
+  const [magnet, highlightSnap] = useState<Snap>();
   const [multi, setMulti] = useState(false);
   const [absolute, setAbsolute] = useState(false);
   const [normal, setNormal] = useState(false);
@@ -1102,6 +1130,35 @@ function ContourEditor({
       setPanel('mode');
     }
   }
+  useLayoutEffect(() => {
+    setChoices([]);
+    if (selection.ids.some((k) => !indexById.has(k))) choose(empty);
+    else if (pending || gesture.current) cancel();
+  }, [indexById]);
+
+  useLayoutEffect(() => {
+    const layer = group.current;
+    if (!enterEdge || !layer) return;
+    const contact = claimContact(surface, layer);
+    const matrix = layer.getScreenCTM()?.inverse();
+    if (!contact || !matrix || (!selection.edge && !only)) return;
+    const { client, event } = contact;
+    gesture.current = {
+      hit: selection.edge
+        ? { kind: 'edge', edge: selection.edge }
+        : { kind: 'point', id: only!.vertexId },
+      started: event.timeStamp,
+      client,
+      from: local(client, matrix),
+      pointerId: event.pointerId,
+      matrix,
+      selection,
+      old: empty,
+      additive: false,
+      touch: event.pointerType !== 'mouse',
+      initialReach: reach,
+    };
+  }, [enterEdge]);
   function down(e: PointerEvent<SVGGElement>) {
     if (e.button !== 0 || gesture.current || !(e.target instanceof SVGElement)) return;
     e.stopPropagation();
@@ -1257,6 +1314,7 @@ function ContourEditor({
   function release() {
     const g = gesture.current;
     gesture.current = null;
+    highlightSnap(undefined);
     if (g) {
       window.clearTimeout(g.timer);
       if (group.current?.hasPointerCapture(g.pointerId))
@@ -1355,12 +1413,31 @@ function ContourEditor({
       ((hit.kind === 'point' && !g.selection.ids.includes(hit.id)) || hit.kind === 'edge')
     )
       return;
+    const snapped =
+      deskState.snapping &&
+      magnets &&
+      !alt &&
+      !normal &&
+      hit.kind !== 'handle' &&
+      g.selection.ids.length <= 2
+        ? snapMove(
+            magnets,
+            g.selection.ids.map((key) => vertices[indexOf(key)]!.pointMm),
+            delta,
+            (g.touch ? 7 : 4) * unit,
+            new Set(),
+          )
+        : undefined;
+    highlightSnap(snapped?.snap);
     const change =
       hit.kind === 'handle'
         ? curveDraft(hit.grip, plus(hit.grip.curve[hit.grip.handle], delta), locked || ctrl, alt)
         : deltaDraft(
             g.selection,
-            ruler.magnet(delta, (d) => deltaDraft(g.selection, d, alt || normal).proposal.move),
+            ruler.magnet(
+              snapped?.delta ?? delta,
+              (d) => deltaDraft(g.selection, d, alt || normal).proposal.move,
+            ),
             alt || normal,
           );
     return { ...change, cursor: client };
@@ -1695,12 +1772,6 @@ function ContourEditor({
       focusField.current = undefined;
     }
   });
-  useEffect(() => {
-    setChoices([]);
-    if (selection.ids.some((k) => !indexById.has(k))) choose(empty);
-    else if (pending || gesture.current) cancel();
-  }, [indexById]);
-
   // A fitted piece can leave less room than a dimension label at either edge.
   // Read the settled labels together, then move them in their own SVG coordinates.
   useLayoutEffect(() => {
@@ -1799,6 +1870,8 @@ function ContourEditor({
   }
   const dirty = !!(draft || pending || panel === 'allowance');
   const ruler = useDeskRuler({
+    scene,
+    snapping: deskState.snapping,
     id,
     sewing: !!stitch,
     fixture,
@@ -1817,6 +1890,18 @@ function ContourEditor({
       open();
       lastTap.current = undefined;
     },
+  });
+  useLayoutEffect(() => {
+    if (deskState.measuring) ruler.display();
+  }, [deskState.measuring]);
+  useLayoutEffect(() => {
+    if (!surface) return;
+    surface.cancel.current = () => {
+      if (gesture.current) cancel();
+    };
+    return () => {
+      surface.cancel.current = undefined;
+    };
   });
   const warning =
     error ||
@@ -2866,9 +2951,23 @@ function ContourEditor({
       setMulti(!multi);
       return;
     }
-    if (k === 'direct') {
+    if (k === 'measure') {
+      ruler.display();
+      return;
+    }
+    if (k === 'offset' || k === 'construct') {
+      if (!plan.internal) {
+        setError('Construction is unavailable for this source.');
+        return;
+      }
+      openLines(k === 'offset' ? handoff : undefined, undefined, k);
+      return;
+    }
+    if (k === 'direct' || k === 'select') {
+      deskState.setPoints(k === 'direct');
       setMulti(false);
       choose(empty);
+      if (k === 'select' && plan.internal) openLines(undefined, undefined, k);
       return;
     }
     if (
@@ -2988,7 +3087,6 @@ function ContourEditor({
           className='cursor-crosshair'
         />
         {available &&
-          (!multi || !selection.ids.length) &&
           innerPaths.map((line) => (
             <polyline
               key={line.id}
@@ -3004,11 +3102,20 @@ function ContourEditor({
               strokeLinecap='round'
               pointerEvents='stroke'
               className='cursor-pointer hover:stroke-highlightColor hover:stroke-opacity-25'
-              onPointerDown={(e) => e.stopPropagation()}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                if (!surface || e.button !== 0 || multi || e.shiftKey) return;
+                surface.contact.current = e.nativeEvent;
+                openLines(undefined, line.id, deskState.points ? 'direct' : 'select');
+              }}
               onPointerUp={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
-                openLines(undefined, line.id, multi || e.shiftKey ? 'multi' : undefined);
+                openLines(
+                  undefined,
+                  line.id,
+                  multi || e.shiftKey ? 'multi' : deskState.points ? 'direct' : 'select',
+                );
               }}
             />
           ))}
@@ -3715,6 +3822,25 @@ function ContourEditor({
               </g>
             );
           })()}
+        {magnet && (
+          <g data-desk-guide='' pointerEvents='none' stroke={stroke} strokeWidth={unit} fill='none'>
+            {magnet.guide && (
+              <polyline points={coords([...magnet.guide])} strokeDasharray={unit * 4} />
+            )}
+            <circle cx={magnet.at.x} cy={-magnet.at.y} r={unit * 6} />
+            <text
+              x={magnet.at.x + unit * 10}
+              y={-magnet.at.y - unit * 10}
+              stroke='var(--color-bgColor)'
+              strokeWidth={unit * 3}
+              paintOrder='stroke'
+              fill={stroke}
+              fontSize={unit * 12}
+            >
+              {magnet.label}
+            </text>
+          </g>
+        )}
         {ruler.inkLayer}
       </g>
       {canvas &&
@@ -3723,9 +3849,7 @@ function ContourEditor({
             ref={dock}
             data-contour-tools=''
             data-tool-space={
-              !panel && pad === undefined && !ruler.active && (tab === 'move' || tab === 'curve')
-                ? ''
-                : undefined
+              !panel && pad === undefined && (tab === 'move' || tab === 'curve') ? '' : undefined
             }
             className='pointer-events-none absolute inset-0 z-30 select-none text-small'
             onPointerDown={(e) => {
@@ -3736,93 +3860,64 @@ function ContourEditor({
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => e.stopPropagation()}
           >
-            {available && (
+            {(available || (ruler.picking && !covered && !panel)) && (
               <DeskTools
-                run={useTool}
-                active={multi ? 'multi' : 'direct'}
+                run={(next) => {
+                  if (ruler.picking) ruler.exit();
+                  useTool(next);
+                }}
+                active={
+                  ruler.picking
+                    ? 'measure'
+                    : multi
+                      ? 'multi'
+                      : deskState.points
+                        ? 'direct'
+                        : 'select'
+                }
                 count={multi ? selection.ids.length : 0}
               />
             )}
-            <header>
-              <Command
-                label={desk ? 'Leave draft' : 'Back to pattern'}
-                disabled={dirty}
-                onClick={onExit}
-              >
-                <ArrowRightIcon className='rotate-180' />
-                <span className='hidden lg:inline'>{desk ? 'Draft' : 'Pattern'}</span>
-              </Command>
-              <span
-                data-line-key=''
-                className='hidden border-l border-borderColor px-3 sm:flex sm:items-center sm:gap-2'
-              >
-                <span className='w-5 border-t-2 border-highlightColor' />
-                {stitch || (!inner && net) ? 'Stitch line' : 'Cut only'}
-                {reference && (
-                  <span className='hidden items-center gap-2 text-labelColor lg:flex'>
-                    <span className='w-5 border-t border-dashed border-textColor' />
-                    {stitch || !inner ? 'Cut edge' : 'Stitch line'}
-                  </span>
-                )}
-              </span>
-              <Command menu disabled={dirty} label='Locked piece' onClick={() => open('pieces')}>
-                <svg
-                  width='15'
-                  height='15'
-                  viewBox='0 0 16 16'
-                  fill='none'
-                  stroke='currentColor'
-                  strokeWidth='1.5'
-                  aria-hidden='true'
-                >
-                  <path d='M3 7h10v8H3ZM5 7V5a3 3 0 0 1 6 0v2M8 10v2' />
-                </svg>
-                <span className='max-w-36 truncate text-left normal-case'>
-                  <span className='block truncate'>
+            {dirty &&
+              !covered &&
+              !panel &&
+              pad === undefined &&
+              !ruler.active &&
+              !draft?.cursor && <DeskNavigation />}
+            <DeskHeader
+              leave={dirty ? undefined : onExit}
+              undo={dirty ? undefined : undo}
+              redo={dirty ? undefined : redo}
+              busy={!!(covered || pad !== undefined || (!desk && dirty))}
+              canApply={
+                !!(desk && deskState.hasChanges && !dirty && !covered) ||
+                !!(!desk && draft && !warning && !draft.cursor && exact?.review)
+              }
+              apply={desk ? undefined : () => apply()}
+              piece={
+                <Command menu disabled={dirty} label='Locked piece' onClick={() => open('pieces')}>
+                  <span className='truncate normal-case'>
                     {pieces.find((p) => p.id === id)?.label ?? id}
                   </span>
-                  <span className='block text-highlightColor sm:hidden'>
-                    {stitch || (!inner && net) ? 'Stitch' : 'Cut only'}
-                  </span>
-                </span>
-              </Command>
-              <div className='ml-auto' />
-              {!dirty && pad === undefined && (
-                <Command label='Internal lines' onClick={() => openLines()}>
-                  Lines
+                </Command>
+              }
+            >
+              {!surface && (
+                <Command label='Fit piece' onClick={onFit}>
+                  <EnterFullScreenIcon />
                 </Command>
               )}
-              {pad === undefined ? ruler.button : ruler.bar}
               {!desk && draft && !draft.cursor && (
                 <Command
                   label='Keep in draft'
                   disabled={!!warning}
                   onClick={() => apply(draft, undefined, true)}
                 >
-                  Draft
+                  Keep
                 </Command>
               )}
-              <Command
-                label={multi ? 'Multi' : 'Select'}
-                menu
-                pressed={multi || raw}
-                onClick={() => open('select')}
-              >
-                <BorderDashedIcon />
-                <span className='max-[30rem]:hidden'>{multi ? 'Multi' : 'Select'}</span>
-              </Command>
-              <div className='mx-1 h-6 border-l border-borderColor' />
-              <Command label='Undo' disabled={!undo || dirty} onClick={() => undo?.()}>
-                <ResetIcon />
-              </Command>
-              <Command label='Redo' disabled={!redo || dirty} onClick={() => redo?.()}>
-                <ResetIcon className='-scale-x-100' />
-              </Command>
-              <Command label='Fit piece' onClick={onFit}>
-                <EnterFullScreenIcon />
-              </Command>
-            </header>
-            {pad === undefined && ruler.bar}
+            </DeskHeader>
+            {ruler.bar}
             {draft?.cursor && hud && (
               <div
                 data-contour-delta=''
@@ -4017,6 +4112,19 @@ function ContourEditor({
                 className='flex min-w-0 flex-1 items-center gap-1 overflow-x-auto'
                 data-shirt-edge-length={tab === 'length' ? '' : undefined}
               >
+                {!dirty && (
+                  <Command
+                    label='Selection options'
+                    menu
+                    pressed={multi || raw}
+                    onClick={() => open('select')}
+                  >
+                    <BorderDashedIcon />
+                    <span className='hidden sm:inline normal-case'>
+                      {cutMode || (!inner && !stitch && !net) ? 'Cut edge' : 'Stitch line'}
+                    </span>
+                  </Command>
+                )}
                 {panel === 'pick' ? (
                   <span className='px-2 text-labelColor'>
                     {keyboardHints ? '↑ ↓  Preview · Enter to select' : 'Select a row'}

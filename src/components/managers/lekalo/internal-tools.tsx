@@ -5,6 +5,8 @@ import { pathOf } from 'lib/grade-map/geom';
 import type { ShirtFixture, ShirtPoint as Point } from './fixture';
 import { projectDart, applyShirtDarts, shirtDartsSchema, type ShirtDart } from './darts';
 import { markPath, patternBindingReference, type PatternMark } from './pattern-marks';
+import { useContext } from 'react';
+import { DeskNavigation, DeskState } from './desk-surface';
 import { snapScene, nearestRail } from './internal-snap';
 import { InternalCanvas, attr, type Overlay } from './internal-canvas';
 import { Action, Field, fmt, numberOf } from './internal-fields';
@@ -41,7 +43,6 @@ type Mode = keyof typeof titles;
 type Props = {
   inspectRecipe?: boolean;
   edgeStart?: import('./point-line-binding').BoundaryReference;
-  cameras: Map<string, { x: number; y: number; zoom: number }>;
   f: ShirtFixture;
   catalog: Catalog;
   marks: Marks;
@@ -52,6 +53,7 @@ type Props = {
   error: string;
   clear: () => void;
   close: () => void;
+  resize: () => void;
   save: (m: Marks, d: ShirtDart[], id?: string) => void;
   placket?: () => void;
 };
@@ -94,9 +96,9 @@ const defaults = {
   waist: '50',
 };
 export function InternalTools({
+  resize,
   inspectRecipe,
   edgeStart,
-  cameras,
   f,
   catalog,
   marks,
@@ -112,6 +114,7 @@ export function InternalTools({
 }: Props) {
   const zoom = useRef<() => void>(null);
   const [mode, setMode] = useState<Mode>();
+  useLayoutEffect(resize, [mode, resize]);
   const [values, setValues] = useState(defaults);
   const [axis, setAxis] = useState<Point[]>([]);
   const [first, setFirst] = useState<PickedLine>();
@@ -123,7 +126,7 @@ export function InternalTools({
   const [pin, setPin] = useState(false);
   const [edit, setEdit] = useState<ShirtDart>();
   const [notice, setNotice] = useState('');
-  const [snap, setSnap] = useState(true);
+  const { snapping: snap } = useContext(DeskState)!;
   const [replace, setReplace] = useState<PatternMark[]>([]);
   const activeId = match || pieceId;
   const piece = f.pieces.find((p) => p.pieceId === activeId)!;
@@ -508,7 +511,6 @@ export function InternalTools({
       <div className='internal-stage relative flex min-h-0 flex-1'>
         <div className='internal-grid relative min-h-0 min-w-0 flex-1'>
           <InternalCanvas
-            cameras={cameras}
             key={activeId}
             scene={scene}
             tracks={[]}
@@ -534,13 +536,7 @@ export function InternalTools({
             cancel={noop}
           />
           {peerShape}
-          {mode && (
-            <div className='absolute left-2 top-2 bg-bgColor'>
-              <Action active={snap} run={() => setSnap(!snap)}>
-                Snap
-              </Action>
-            </div>
-          )}
+          <DeskNavigation />
         </div>
         <aside
           ref={options}

@@ -48,7 +48,7 @@ export async function stitch({ editor, center, useWebKit, width }) {
   assert.equal(before.reference.length, 332);
   assert.ok(Math.abs(gap(before) - 10) < 0.02);
   const notches = page.locator(
-    '[data-cad-zero-connect-piece="BP_1"] [data-cad-zero-connect-notch]:visible',
+    '[data-contour-preview-notches] [data-cad-zero-connect-notch]:visible',
   );
   const originalCount = await notches.count();
   assert.ok(originalCount > 0);
@@ -83,7 +83,7 @@ export async function stitch({ editor, center, useWebKit, width }) {
   await page.reload({ waitUntil: 'commit', timeout: 120000 });
   await enter();
   assert.deepEqual(await read(), draft);
-  await press(/^select$/i);
+  await press(/^selection options$/i);
   await press(/^edit cut only$/i);
   assert.equal(await active.getAttribute('data-contour-basis'), 'cut');
   const cut = await read();
@@ -96,7 +96,7 @@ export async function stitch({ editor, center, useWebKit, width }) {
   assert.deepEqual(outer.reference, draft.active);
   assert.notDeepEqual(outer.active, draft.reference);
   await snap('cut');
-  await press(/^select$/i);
+  await press(/^selection options$/i);
   await press(/^edit stitch line$/i);
   assert.deepEqual((await read()).active, draft.active);
   await page.close();

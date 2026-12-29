@@ -2,6 +2,7 @@ import { node, recoverPath, sampleNodes, splitNodes, type PathNode } from './des
 import { ConstructionInk } from './desk-constraints';
 import { RulerContext, useDeskRuler } from './desk-ruler';
 import { previewRing } from './desk-measures';
+import { DeskState } from './desk-surface';
 import { lineCrossings } from './drawing-snap';
 import { DraftShape } from './contour-draft';
 import {
@@ -192,8 +193,8 @@ export function HandEditor({
         : undefined,
   );
   const [tool, choose] = useState<Tool>(firstTool ?? 'bend');
-  const [snapping, snap] = useState(true),
-    [smooth, setSmooth] = useState(false),
+  const { snapping, snap } = useContext(DeskState)!;
+  const [smooth, setSmooth] = useState(false),
     [reverse, flip] = useState(false),
     [lock, lockLength] = useState(false),
     [both, pair] = useState(false);

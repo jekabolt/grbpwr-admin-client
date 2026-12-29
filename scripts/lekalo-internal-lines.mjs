@@ -294,8 +294,43 @@ try {
         const box = n.getBoundingClientRect();
         return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
       });
+    const sheet = p.locator('svg[data-desk-piece][data-active]');
+    const edgePick = async () => {
+      const before = await sheet.elementHandle();
+      const camera = await sheet.getAttribute('viewBox');
+      await hit(
+        await c
+          .locator('polygon')
+          .first()
+          .evaluate((n) => {
+            const pt = n
+              .getPointAtLength(n.getTotalLength() * 0.43)
+              .matrixTransform(n.getScreenCTM());
+            return { x: pt.x, y: pt.y };
+          }),
+      );
+      await sheet
+        .locator('[data-contour-index]')
+        .first()
+        .waitFor({ state: 'attached', timeout: 8000 });
+      assert.ok(
+        await sheet.evaluate((el, node) => el === node, before),
+        'Selecting the edge replaced the canvas',
+      );
+      assert.equal(
+        await sheet.getAttribute('viewBox'),
+        camera,
+        'Picking the seam moved the drawing',
+      );
+    };
     if (process.argv.includes('--unified')) {
       p.setDefaultTimeout(18000);
+      assert.deepEqual(
+        await editor
+          .locator('[data-path-tool]')
+          .evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))),
+        ['Select', 'Points', 'Pen', 'Bend', 'Freehand', 'Offset', 'Construct', 'Measure'],
+      );
       await click('snap');
       const line = c.locator('[data-selected] polyline');
       const lineId = () => c.locator('[data-selected]').first().getAttribute('data-internal-id');
@@ -407,7 +442,7 @@ try {
       await click(/^smooth /i);
       await click('finish');
       assert.ok((await line.evaluate((n) => n.points.length)) > 3);
-      await click('direct select');
+      await click('points');
       await hit(await mid(byId(one)));
       await hit(
         await byId(one).evaluate((n) => {
@@ -420,10 +455,14 @@ try {
       await click('finish');
       assert.equal(await lineId(), one);
       assert.equal(await line.evaluate((n) => n.points.length), 3);
-      await click('edit contour');
+      await edgePick();
       const target = p.locator('[data-desk-line="' + two + '"]');
       await target.waitFor();
       await shot('shared');
+      assert.equal(
+        await p.getByRole('button', { name: 'Snap', exact: true }).getAttribute('aria-pressed'),
+        'false',
+      );
       const panes = p.locator('[data-desk-panes]');
       const full = await panes.boundingBox();
       await press(p.getByRole('button', { name: 'Draft changes', exact: true }));
@@ -441,7 +480,7 @@ try {
       await hit({ x: full.x + 16, y: full.y + full.height - 18 });
       await p.locator('[data-desk-panel=changes]').waitFor({ state: 'detached' });
       await press(
-        p.locator('[data-desk-tools]').getByRole('button', { name: 'Multi', exact: true }),
+        p.locator('[data-pattern-navigation]').getByRole('button', { name: 'Multi', exact: true }),
       );
       await hit(await mid(target));
       await editor.waitFor();
@@ -459,6 +498,54 @@ try {
       );
       await p.locator('[data-desk-length]').waitFor({ state: 'attached' });
       await shot('edge-selected');
+      const origin = await mid(target);
+      const oldLine = await target.getAttribute('points');
+      await swipe(origin, { x: origin.x + 12, y: origin.y + 7 }, async () => {});
+      await editor.waitFor();
+      assert.equal(await lineId(), two);
+      assert.notEqual(await byId(two).getAttribute('points'), oldLine);
+      await click('undo');
+      assert.equal(await byId(two).getAttribute('points'), oldLine);
+      await edgePick();
+      const pathTool = (name) =>
+        press(p.locator('[data-desk-tools]').getByRole('button', { name, exact: true }));
+      await pathTool('Offset');
+      await c.locator('[data-parallel-preview]').waitFor();
+      await shot('offset-handoff');
+      await click('close panel');
+      const gapStart = await mid(byId(one)),
+        gapEnd = await mid(byId(two));
+      const expectedGap = await c.evaluate(
+        (el, [a, b]) => {
+          const m = el.getScreenCTM().inverse();
+          const q = (pt) => new DOMPoint(pt.x, pt.y).matrixTransform(m);
+          return Math.hypot(q(a).x - q(b).x, q(a).y - q(b).y);
+        },
+        [gapStart, gapEnd],
+      );
+      await pathTool('Measure');
+      await press(p.getByRole('button', { name: 'Between lines', exact: true }));
+      await hit(gapStart);
+      await hit(gapEnd);
+      const measured = await p.locator('[data-gap-reading]').innerText();
+      assert.ok(Math.abs(parseFloat(measured) - expectedGap) < 2, measured + ' vs ' + expectedGap);
+      assert.equal(
+        await p.locator('[data-path-tool=measure]').getAttribute('aria-pressed'),
+        'true',
+      );
+      const reading = await p.locator('[data-gap-reading]').boundingBox();
+      const bounds = await sheet.boundingBox();
+      assert.ok(
+        reading.y >= bounds.y + bounds.height - 1,
+        'Measure controls must leave the pattern clear',
+      );
+      await shot('between-lines');
+      await press(
+        p.locator('[data-pick-measure]').getByRole('button', { name: 'Done', exact: true }),
+      );
+      await pathTool('Construct');
+      await editor.locator('[data-internal-panel=tools]').waitFor();
+      await shot('construct-handoff');
       assert.deepEqual(errors, []);
       console.log(
         width,
@@ -468,7 +555,7 @@ try {
       continue;
     }
     if (scenario === 'intervals') {
-      await click('placket');
+      await press(c.locator('[data-placket-dimension]'));
       await click('edit interval 3');
       assert.equal(
         await get('#3 · gap above mm').evaluate((el) => el === document.activeElement),
@@ -720,7 +807,7 @@ try {
       assert.equal((await rows()).length, 12);
       await enter();
       await change('FP_R');
-      await click('placket');
+      await press(c.locator('[data-placket-dimension]'));
       assert.equal(Number(await get('Pitch mm').inputValue()), 95);
       await field('Pitch mm', 170);
       assert.ok(await btn('link both').isDisabled());
@@ -749,7 +836,7 @@ try {
       console.log(width, 'synced after reopen and edited in both directions');
       await enter();
       await change('FP_L');
-      await click('placket');
+      await press(c.locator('[data-placket-dimension]'));
       await click('disconnect rows');
       await click('undo');
       await change('BP_1');
@@ -800,7 +887,7 @@ try {
         const originalOutlines = await outlines();
         const initial = await saved();
         const depth = (await draft()).past.length;
-        await click('edit contour');
+        await edgePick();
         await active.waitFor({ timeout: 8000 });
         await shot('shared');
         assert.equal(await active.getAttribute('data-desk-piece'), 'FP_L');
@@ -822,7 +909,7 @@ try {
         await number.fill('2', { timeout: 5000 });
         await outer('Keep');
         assert.equal((await draft()).past.length, depth + 1);
-        await outer('Internal lines');
+        await outer('Select');
         await editor.waitFor();
         assert.equal(await get('Active piece').inputValue(), 'FP_L');
         await click('undo');
@@ -848,7 +935,7 @@ try {
         await editor.waitFor();
         assert.equal(await get('Active piece').inputValue(), 'FP_L');
         if (process.argv.includes('--edge')) {
-          await click('edit contour');
+          await edgePick();
           await active.locator('[data-contour-index]').first().waitFor();
           const segment = await active.locator('[data-contour-index]').evaluateAll(
             (nodes) =>
@@ -910,7 +997,7 @@ try {
             return Math.hypot(a.x - b.x, a.y - b.y);
           });
         assert.ok(Math.abs(actual - 105) < 0.01, 'Pocket geometry after reload: ' + actual);
-        await click('placket');
+        await press(c.locator('[data-placket-dimension]'));
         assert.equal(Number(await get('Pitch mm').inputValue()), 93);
         assert.deepEqual(errors, []);
         console.log(
@@ -975,7 +1062,7 @@ try {
       await click('construct');
       await btn(/^edit dart 1.*17/i).waitFor();
       await click('cancel');
-      await click('placket');
+      await press(c.locator('[data-placket-dimension]'));
       await btn('disconnect rows').waitFor();
       assert.equal(Number(await get('Pitch mm').inputValue()), 93);
       assert.deepEqual(errors, []);
@@ -1025,7 +1112,7 @@ try {
     await click('undo');
     await change('BP_1');
     await change('FP_L');
-    await click('placket');
+    await press(c.locator('[data-placket-dimension]'));
     await click(/^same start/i);
     await click('space evenly');
     await field('Pitch mm', '95');
@@ -1130,7 +1217,7 @@ try {
     await hit(await mid(rail94));
     await activeLine.waitFor();
     await click('undo');
-    await click('parallel');
+    await click('offset');
     const base = await mid(rail94);
     const scale = await c.evaluate((n) => n.getScreenCTM().a);
     await swipe(base, { x: base.x + scale * 20, y: base.y }, async () => {
@@ -1262,9 +1349,9 @@ try {
     await shot('redraw');
     await click('shape');
     await get('Edit target').selectOption('point-12');
-    const beforeZoom = await c.getAttribute('viewBox');
+    const beforeZoom = await sheet.getAttribute('viewBox');
     await click('zoom to point 13');
-    assert.notEqual(beforeZoom, await c.getAttribute('viewBox'));
+    assert.notEqual(beforeZoom, await sheet.getAttribute('viewBox'));
     await c.locator('[data-internal-node="12"]').waitFor();
     await shot('dense');
     await click('fit piece');

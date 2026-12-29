@@ -115,13 +115,15 @@ try {
       paired ? '[data-cad-zero-connect-piece="b"]' : '[data-cad-zero-connect-piece="BP_1"]',
     );
     const material = back.locator('[data-cad-zero-connect-material]');
-    const point = back.locator(
+    const sheet = page.locator('[data-desk-piece="' + (paired ? 'b' : 'BP_1') + '"]');
+    const editable = sheet.or(back.filter({ has: page.locator('[data-shirt-inline-edit]') }));
+    const point = editable.locator(
       paired ? '[data-contour-point="b:cut:2"]' : '[data-contour-point="BP_1:sewing:425"]',
     );
-    const other = back.locator('[data-contour-point="BP_1:sewing:0"]');
-    const edge = back.locator('[data-contour-index="0"]');
+    const other = editable.locator('[data-contour-point="BP_1:sewing:0"]');
+    const edge = editable.locator('[data-contour-index="0"]');
     const transform = () => back.getAttribute('transform');
-    const outline = () => back.locator('[data-shirt-edit-contour]').getAttribute('points');
+    const outline = () => editable.locator('[data-shirt-edit-contour]').getAttribute('points');
     const edit = page.getByRole('button', { name: /^edit contour$/i });
     const tools = page.locator('[data-contour-tools]');
     const button = (name) => tools.getByRole('button', { name });
@@ -450,7 +452,7 @@ try {
     await mouse.up();
     assert.ok(Math.abs((await pointX()) - start - (4 * 2) / Math.sqrt(5)) < 0.01);
     await page
-      .locator('[data-contour-desk]')
+      .locator('[data-pattern-header]')
       .getByRole('button', { name: /apply all/i })
       .click();
     const saved = await outline();
@@ -476,7 +478,7 @@ try {
     await page.keyboard.press('ArrowRight');
     assert.ok(saved !== (await outline()));
     await page
-      .locator('[data-contour-desk]')
+      .locator('[data-pattern-header]')
       .getByRole('button', { name: /apply all/i })
       .click();
     await button(/Back to pattern/i).click();
@@ -503,8 +505,8 @@ try {
       e = await center(edge);
     await tap(a);
     await tools
-      .locator('header')
-      .getByRole('button', { name: /^(Select|Multi)$/i })
+      .locator('footer')
+      .getByRole('button', { name: /^selection options$/i })
       .tap();
     await tools
       .locator('[data-contour-panel=select]')
@@ -513,8 +515,8 @@ try {
     await tap(b);
     await button(/^chain$/i).waitFor();
     await tools
-      .locator('header')
-      .getByRole('button', { name: /^(Select|Multi)$/i })
+      .locator('footer')
+      .getByRole('button', { name: /^selection options$/i })
       .tap();
     await tools
       .locator('[data-contour-panel=select]')
@@ -628,7 +630,7 @@ try {
     await hold(await center(point));
     await button(/^notch$/i).tap();
     await page
-      .locator('[data-contour-desk]')
+      .locator('[data-pattern-header]')
       .getByRole('button', { name: /apply all/i })
       .tap();
     assert.ok(
@@ -1455,7 +1457,7 @@ try {
         assert.deepEqual(clipped, [], label);
       };
       const escape = async () => page.keyboard.press('Escape');
-      await press(/^select$/i);
+      await press(/^selection options$/i);
       await snap('select-menu');
       await press(/^linked seams$/i);
       assert.ok(await tools.locator('[data-peer-outline] svg').count());

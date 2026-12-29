@@ -1,3 +1,4 @@
+import { DeskState, DeskHeader, DeskNavigation, useSurface } from './desk-surface';
 import { DeskTools, type DeskTool } from './desk-tools';
 import { node, reverseNodes } from './desk-path';
 import { freehand, throughKnots, plus } from './hand-geometry';
@@ -6,10 +7,10 @@ import { splitNear } from './internal-reshape';
 import { InternalTools, dartGuides } from './internal-tools';
 import type { ShirtDart } from './darts';
 import { syncStations, unlinkGroup } from './internal-pairs';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { v4 as uuid } from 'uuid';
-import { Button, Select, ResetIcon, EnterFullScreenIcon, ArrowRightIcon } from 'ui';
+import { Button, Select } from 'ui';
 import { dist, pathOf } from 'lib/grade-map/geom';
 import type { ShirtFixture, ShirtPoint as Point } from './fixture';
 import {
@@ -75,14 +76,20 @@ type Props = {
     past: import('./contour-session').DeskCommand[];
     future: import('./contour-session').DeskCommand[];
     markId?: string;
-    startTool?: DeskTool;
+    startTool?: DeskTool | 'row' | 'links';
     ids: Map<string, string>;
     edgeStart?: import('./point-line-binding').BoundaryReference;
-    cameras: Map<string, { x: number; y: number; zoom: number }>;
+    changePiece: (piece: string, focus?: string, panel?: 'row' | 'links') => void;
     unsaved: boolean;
     stage: (snap: Snap, beforeId?: string, replace?: boolean) => void;
     travel: (redo: boolean) => void;
-    switchTo: (piece: string, mark?: string, review?: boolean, at?: Point) => void;
+    switchTo: (
+      piece: string,
+      mark?: string,
+      review?: boolean,
+      at?: Point,
+      measure?: boolean,
+    ) => void;
     keep: () => void;
   };
 };
@@ -162,28 +169,37 @@ export function InternalEditor({
   desk,
 }: Props) {
   const zoomSelection = useRef<() => void>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
   const catalog = useMemo(() => sources(source, desk.ids), [source, desk.ids]);
   const [selection, setSelection] = useState<{ pieceId: string; id?: string }>({
     pieceId: first,
     id: desk.markId,
   });
   const snap: Snap = { ...selection, marks: original, darts };
-  const setSnap = ({ pieceId, id }: Snap) => setSelection({ pieceId, id });
+  const setSnap = ({ pieceId, id }: Snap, next?: 'row' | 'links') => {
+    if (pieceId !== first) desk.changePiece(pieceId, id, next);
+    else setSelection({ pieceId, id });
+  };
   const { past, future } = desk;
 
   const [target, setTarget] = useState<Target>(whole);
   const [edgeStart, setEdgeStart] = useState(desk.edgeStart);
-  const [panel, setPanel] = useState<Panel | undefined>(edgeStart ? 'tools' : undefined);
+  const [panel, setPanel] = useState<Panel | undefined>(
+    desk.startTool === 'row' || desk.startTool === 'links'
+      ? desk.startTool
+      : desk.startTool === 'offset'
+        ? 'parallel'
+        : desk.startTool === 'construct' || edgeStart
+          ? 'tools'
+          : undefined,
+  );
   const [filter, setFilter] = useState('all');
   const [group, setGroup] = useState<string[]>([]);
   const [multi, setMulti] = useState(desk.startTool === 'multi');
-  const [direct, setDirect] = useState(false);
+  const { points: direct, setPoints: setDirect, snapping } = useContext(DeskState)!;
   const [isolated, setIsolated] = useState(false);
   const [picks, setPicks] = useState<string[]>([]);
-  const [fit, setFit] = useState(0);
   const [copiesCount, setCopiesCount] = useState('1');
-  const [snapping, setSnapping] = useState(true);
   const [rail, setRail] = useState<Rail>();
   const [gap, setGap] = useState('10');
   const [moved, setMoved] = useState<{
@@ -219,6 +235,12 @@ export function InternalEditor({
       snapScene(f, pieceId, items, shownPrecisionCut(f, piece), shirtStitchingContour(f, pieceId)),
     [f, piece, pieceId, items],
   );
+  useLayoutEffect(() => {
+    if (desk.startTool === 'offset' && edgeStart) {
+      const path = patternBindingReference(f, first, edgeStart);
+      if (path) setRail({ ...path, label: 'Selected edge', reference: edgeStart });
+    }
+  }, [desk.startTool, edgeStart, first, f]);
   const proposal =
     panel === 'parallel' && rail ? insetPath(rail, Number(gap.replace(',', '.')), flip) : undefined;
   const hand = useInternalHand(f, marks, scene, (next) => commit(next, id, whole));
@@ -269,7 +291,7 @@ export function InternalEditor({
   const openRow = (line: PatternMark, drill?: string) => {
     clear();
     setPickedDrill(drill);
-    setSnap({ ...snap, marks, id: line.id, pieceId: line.pieceId });
+    setSnap({ ...snap, marks, id: line.id, pieceId: line.pieceId }, 'row');
     choosePanel('row');
   };
   const children = mark ? dependants(marks, mark.id) : [];
@@ -293,10 +315,36 @@ export function InternalEditor({
   const restoreFocus = () => dialog.current?.focus({ preventScroll: true });
   useLayoutEffect(() => {
     const el = dialog.current!;
-    el.show();
     el.focus({ preventScroll: true });
-    return () => el.close();
   }, []);
+  const { resize } = useSurface();
+  const sync = useCallback(() => {
+    const grid = dialog.current?.querySelector<HTMLElement>('.internal-grid');
+    if (!grid) return;
+    const bottom =
+      Math.max(0, canvas.getBoundingClientRect().bottom - grid.getBoundingClientRect().bottom) +
+      'px';
+    if (canvas.style.getPropertyValue('--drawing-bottom') !== bottom) {
+      canvas.style.setProperty('--drawing-bottom', bottom);
+      resize();
+    }
+  }, [canvas, resize]);
+  useLayoutEffect(() => {
+    const grid = dialog.current?.querySelector<HTMLElement>('.internal-grid');
+    if (!grid) return;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(sync);
+    });
+    observer.observe(grid);
+    sync();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      canvas.style.removeProperty('--drawing-bottom');
+    };
+  }, [canvas, panel, shaping, !!drawing, !!studio, sync]);
   function guard(fn: () => void) {
     try {
       setError('');
@@ -368,6 +416,7 @@ export function InternalEditor({
     desk.stage(updated, id);
     setMoved(undefined);
     setSnap(updated);
+    refine(false);
     setTarget(after);
     setDrawing(undefined);
     setPreview(undefined);
@@ -588,8 +637,22 @@ export function InternalEditor({
         setMoved(undefined);
         return;
       }
-      if (k === 'direct') {
-        setDirect(true);
+      if (k === 'measure') {
+        desk.switchTo(pieceId, id, false, undefined, true);
+        return;
+      }
+      if (k === 'construct') {
+        choosePanel('tools');
+        return;
+      }
+      if (k === 'offset') {
+        choosePanel('parallel');
+        if (mark && selected.length === 1)
+          setRail(scene.rails.find((r) => r.id === mark.id && r.reference));
+        return;
+      }
+      if (k === 'direct' || k === 'select') {
+        setDirect(k === 'direct');
         setMulti(false);
         setGroup([]);
         setTarget(whole);
@@ -667,11 +730,7 @@ export function InternalEditor({
   // Some touch browsers then dispatch Escape to the document body.
   useLayoutEffect(() => {
     function handle(e: KeyboardEvent) {
-      if (
-        e.key === 'Escape' &&
-        dialog.current?.open &&
-        !dialog.current.contains(e.target as Node)
-      ) {
+      if (e.key === 'Escape' && dialog.current && !dialog.current.contains(e.target as Node)) {
         e.preventDefault();
         e.stopPropagation();
         esc();
@@ -1141,7 +1200,7 @@ export function InternalEditor({
                       key={peer.id}
                       run={() => {
                         clear();
-                        setSnap({ ...snap, id: peer.id, pieceId: peer.pieceId });
+                        setSnap({ ...snap, id: peer.id, pieceId: peer.pieceId }, 'links');
                         choosePanel('links');
                       }}
                     >
@@ -1354,8 +1413,12 @@ export function InternalEditor({
                 ? 'Draw'
                 : panel;
   return createPortal(
-    <dialog
+    <div
       data-internal-editor=''
+      data-studio={studio ? '' : undefined}
+      data-drawing-mode={
+        tools ? 'construct' : shaping ? 'shape' : drawing ? 'draw' : panel ?? 'idle'
+      }
       onPointerDown={(e) => e.stopPropagation()}
       onPointerMove={(e) => e.stopPropagation()}
       onPointerUp={(e) => e.stopPropagation()}
@@ -1364,12 +1427,9 @@ export function InternalEditor({
       onWheel={(e) => e.stopPropagation()}
       ref={dialog}
       tabIndex={-1}
-      aria-label='Internal lines'
-      className='absolute inset-0 z-30 m-0 h-dvh max-h-none w-screen max-w-none flex-col overflow-hidden bg-bgColor text-small text-textColor open:flex'
-      onCancel={(e) => {
-        e.preventDefault();
-        esc();
-      }}
+      role='group'
+      aria-label='Pattern tools'
+      className='absolute inset-0 z-30 m-0 flex flex-col overflow-hidden text-small text-textColor'
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === 'Escape') {
@@ -1429,78 +1489,66 @@ export function InternalEditor({
         );
       }}
     >
-      <header className='flex shrink-0 items-center gap-1 border-b border-borderColor px-2 py-1'>
-        <Action label='Back to pattern' run={leave}>
-          <ArrowRightIcon className='rotate-180' />
-        </Action>
-        <span className='hidden px-2 md:inline'>
-          INTERNAL LINES · {source.projection.sizeToken}
-        </span>
-        <Select
-          native
-          className='min-w-0 max-w-48 flex-1'
-          aria-label='Active piece'
-          disabled={shaping || !!drawing || !!studio || tools}
-          value={pieceId}
-          onChange={(e) => {
-            clear();
-            setSnap({ darts: snap.darts, marks, pieceId: e.target.value });
-            setFilter('all');
-          }}
-        >
-          {source.pieces.map((p) => (
-            <option key={p.pieceId} value={p.pieceId}>
-              {label(p.pieceId)}
-            </option>
-          ))}
-        </Select>
-        <div className='ml-auto' />
-        <Action
-          label='Undo'
-          run={() => travel(false)}
-          disabled={
+      <DeskHeader
+        lines
+        leave={leave}
+        busy={!!(preview || shaping || drawing || studio || tools || panel)}
+        piece={
+          <Select
+            native
+            className='min-w-0 max-w-48 flex-1'
+            aria-label='Active piece'
+            disabled={shaping || !!drawing || !!studio || tools}
+            value={pieceId}
+            onChange={(e) => {
+              clear();
+              setSnap({ darts: snap.darts, marks, pieceId: e.target.value });
+              setFilter('all');
+            }}
+          >
+            {source.pieces.map((p) => (
+              <option key={p.pieceId} value={p.pieceId}>
+                {label(p.pieceId)}
+              </option>
+            ))}
+          </Select>
+        }
+        undo={
+          (
             shaping
-              ? !hand.hasTrial
-              : tools ||
-                (drawing ? !drawing.points.length : !past.length && !(studio && rowHistory & 1))
-          }
-        >
-          <ResetIcon />
-        </Action>
-        <Action
-          label='Redo'
-          run={() => travel(true)}
-          disabled={
-            shaping ||
-            !!drawing ||
-            tools ||
-            (!future.length && !(studio && rowHistory & 2)) ||
-            !!(studio && rowHistory === 1)
-          }
-        >
-          <ResetIcon className='-scale-x-100' />
-        </Action>
-        <Action
-          main
-          disabled={
-            shaping ||
-            !past.length ||
-            !!drawing ||
-            !!preview ||
-            !!studio ||
-            tools ||
-            panel === 'discard'
-          }
-          label='Apply'
-          run={() => guard(apply)}
-        >
-          Apply<span className='hidden min-[23rem]:inline'>all</span>
-        </Action>
-      </header>
+              ? hand.hasTrial
+              : !tools &&
+                (drawing
+                  ? !!drawing.points.length
+                  : past.length > 0 || !!(studio && rowHistory & 1))
+          )
+            ? () => travel(false)
+            : undefined
+        }
+        redo={
+          !shaping &&
+          !drawing &&
+          !tools &&
+          (future.length > 0 || !!(studio && rowHistory & 2)) &&
+          !(studio && rowHistory === 1)
+            ? () => travel(true)
+            : undefined
+        }
+        canApply={
+          !!past.length &&
+          !shaping &&
+          !drawing &&
+          !preview &&
+          !studio &&
+          !tools &&
+          panel !== 'discard'
+        }
+        apply={() => guard(apply)}
+      />
       {tools ? (
         <InternalTools
+          resize={sync}
           edgeStart={edgeStart}
-          cameras={desk.cameras}
           inspectRecipe={panel === 'recipe'}
           f={f}
           catalog={catalog}
@@ -1549,51 +1597,7 @@ export function InternalEditor({
         <>
           <div className='internal-stage relative flex min-h-0 flex-1'>
             <div className='internal-grid relative min-h-0 min-w-0 flex-1'>
-              <div className='absolute left-2 top-2 flex flex-col items-start'>
-                <div className='bg-bgColor'>
-                  <Action active={snapping} label='Snap' run={() => setSnapping(!snapping)}>
-                    <svg
-                      width='16'
-                      height='16'
-                      viewBox='0 0 16 16'
-                      fill='none'
-                      stroke='currentColor'
-                      strokeWidth='1.3'
-                      aria-hidden='true'
-                    >
-                      <path d='M2 2h3v7a3 3 0 0 0 6 0V2h3v7A6 6 0 0 1 2 9zM2 5h3m6 0h3' />
-                    </svg>
-                    {snapping ? 'Snap' : 'Snap off'}
-                  </Action>
-                </div>
-                <div className='bg-bgColor'>
-                  {' '}
-                  <Action
-                    label='Fit piece'
-                    run={() => {
-                      desk.cameras.delete(pieceId);
-                      setFit(fit + 1);
-                    }}
-                  >
-                    <EnterFullScreenIcon />
-                  </Action>
-                </div>
-              </div>
-              {!shaping && !drawing && !preview && !panel && (
-                <div className='absolute right-2 top-2 flex bg-bgColor'>
-                  <Action label='Edit contour' run={() => guard(() => desk.switchTo(pieceId, id))}>
-                    Contour
-                  </Action>
-                  {!!past.length && (
-                    <Action
-                      label='Review draft'
-                      run={() => guard(() => desk.switchTo(pieceId, id, true))}
-                    >
-                      Draft · {past.length}
-                    </Action>
-                  )}
-                </div>
-              )}
+              {((panel && panel !== 'parallel') || shaping) && <DeskNavigation />}
               {desk.unsaved && (
                 <div role='alert' className='absolute left-2 top-16 bg-bgColor p-2'>
                   Draft in memory only. Keep this tab open.
@@ -1631,7 +1635,6 @@ export function InternalEditor({
                     ? (at) => guard(() => desk.switchTo(pieceId, id, false, at))
                     : undefined
                 }
-                cameras={desk.cameras}
                 hand={hand.canvas}
                 normal={normal && selected.length === 1}
                 related={children.map((o) => o.id)}
@@ -1686,7 +1689,7 @@ export function InternalEditor({
                 omit={omit}
                 proposed={proposal}
                 zoomSelection={zoomSelection}
-                key={[pieceId, fit, gestureKey].join('/')}
+                key={[pieceId, gestureKey].join('/')}
                 fixture={shown}
                 piece={piece}
                 items={live}
@@ -1741,12 +1744,29 @@ export function InternalEditor({
               {error}
             </div>
           )}
-          {!shaping && !panel && !drawing && (
+          {!shaping && (!panel || panel === 'parallel') && (
             <DeskTools
               internal
-              run={tool}
+              locked={!!drawing?.points.length || refining}
+              run={(next) => {
+                if (drawing) setDrawing(undefined);
+                if (panel === 'parallel') choosePanel();
+                tool(next);
+              }}
               count={multi ? selected.length : 0}
-              active={multi ? 'multi' : direct ? 'direct' : undefined}
+              active={
+                panel === 'parallel'
+                  ? 'offset'
+                  : drawing?.raw || drawing?.sketch
+                    ? 'trace'
+                    : drawing?.pen
+                      ? 'pen'
+                      : multi
+                        ? 'multi'
+                        : direct
+                          ? 'direct'
+                          : 'select'
+              }
             />
           )}
           {hand.bar ?? (
@@ -1927,7 +1947,6 @@ export function InternalEditor({
                     >
                       Objects
                     </Action>
-                    <Action run={() => choosePanel('tools')}>Construct</Action>
                     {!active && (
                       <>
                         <Action
@@ -1937,7 +1956,6 @@ export function InternalEditor({
                         >
                           Copy path
                         </Action>
-                        <Action run={() => choosePanel('parallel')}>Parallel</Action>
                         <Action
                           active={panel === 'draw'}
                           label='Draw'
@@ -1960,7 +1978,7 @@ export function InternalEditor({
                             label='Shape'
                             run={() => choosePanel('shape')}
                           >
-                            Points
+                            Edit points
                           </Action>
                         )}
                         {owner && (
@@ -2004,7 +2022,7 @@ export function InternalEditor({
           )}
         </>
       )}
-    </dialog>,
+    </div>,
     canvas,
   );
 }
