@@ -13,6 +13,7 @@ const result = await build({
     resolveDir: process.cwd(),
     contents: `
  export * from './src/components/managers/whiteboards/api/whiteboardService';
+ export {boardDb} from './src/components/managers/whiteboards/api/board-db';
  export {pinDraft} from './src/components/managers/whiteboards/api/media-cleanup';
  export {importPicture,clearPictures,savePicture,resolvePictures,loadPicture} from './src/components/managers/whiteboards/api/media';
  `,
@@ -259,6 +260,93 @@ for (const engine of [webkit, chromium]) {
       compressed: true,
     };
     assert.deepEqual(await checkCodec(next), wanted);
+    // A cold JPEG should yield both preview sizes without a second decode.
+    // Use real bytes and check pixels, including the native EXIF fallback.
+    const jpegTab = await tab();
+    const jpeg = await jpegTab.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1600;
+      canvas.height = 1200;
+      const ctx = canvas.getContext('2d');
+      const image = ctx.createImageData(1600, 1200);
+      let seed = 7;
+      for (let i = 0; i < image.data.length; i += 4) {
+        seed = (seed * 16807) % 2147483647;
+        image.data[i] = seed & 255;
+        image.data[i + 1] = (seed >> 8) & 255;
+        image.data[i + 2] = (seed >> 16) & 255;
+        image.data[i + 3] = 255;
+      }
+      ctx.putImageData(image, 0, 0);
+      ctx.fillStyle = '#d52e28';
+      ctx.fillRect(0, 0, 400, 400);
+      const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', 0.9));
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      // Replace encoder metadata so every engine sees the same two headers.
+      let at = 2;
+      while (bytes[at] === 255 && (bytes[at + 1] & 240) === 224)
+        at += 2 + bytes[at + 2] * 256 + bytes[at + 3];
+      const scan = bytes.subarray(at);
+      function picture(metadata) {
+        const data = new Uint8Array(2 + metadata.length + scan.length);
+        data.set([255, 216]);
+        data.set(metadata, 2);
+        data.set(scan, 2 + metadata.length);
+        return data;
+      }
+      const plain = picture([]);
+      // APP1, little-endian TIFF, orientation 6 (90 degrees clockwise).
+      const exif = picture([
+        255, 225, 0, 34, 69, 120, 105, 102, 0, 0, 73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1,
+        0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0,
+      ]);
+      const modes = [];
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message, ...args) {
+        if (message.sizes) modes.push(message.software);
+        return post.call(this, message, ...args);
+      };
+      const sizes = [];
+      for (const [source, rotated] of [
+        [plain, false],
+        [exif, true],
+      ]) {
+        const key = 'wb-image:' + crypto.randomUUID();
+        const db = await boards.boardDb();
+        const tx = db.transaction(['media'], 'readwrite');
+        tx.objectStore('media').put({ type: 'image/jpeg', bytes: source.buffer }, key);
+        await new Promise((ok, fail) => {
+          tx.oncomplete = ok;
+          tx.onabort = fail;
+        });
+        for (const size of [128, 512]) {
+          const preview = await boards.loadPicture(key, size, new AbortController().signal, 512);
+          const bitmap = await createImageBitmap(preview);
+          ctx.drawImage(bitmap, 0, 0);
+          const [red, green, blue] = ctx.getImageData(
+            rotated ? bitmap.width - 12 : 12,
+            12,
+            1,
+            1,
+          ).data;
+          sizes.push([bitmap.width, bitmap.height, red > 170 && green < 90 && blue < 90]);
+          bitmap.close();
+        }
+        const original = await boards.loadPicture(key, 0, new AbortController().signal);
+        const saved = new Uint8Array(await original.arrayBuffer());
+        if (saved.length !== source.length || !saved.every((v, i) => v === source[i]))
+          throw Error('JPEG master changed');
+      }
+      return { modes, sizes };
+    });
+    assert.deepEqual(jpeg.modes, engine === webkit ? [true] : [false, false]);
+    assert.deepEqual(jpeg.sizes, [
+      [128, 96, true],
+      [512, 384, true],
+      [96, 128, true],
+      [384, 512, true],
+    ]);
+    await jpegTab.close();
     const fallback = await tab();
     await fallback.evaluate(() => {
       window.Worker = undefined;

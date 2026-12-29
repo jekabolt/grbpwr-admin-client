@@ -1,3 +1,4 @@
+import { previewFrame } from './jpeg-preview';
 import { renderPictures, pictureBlob, type PackedPicture, type Rendition } from './picture-codec';
 
 let worker: Worker | undefined;
@@ -17,7 +18,14 @@ async function render(
   recover?: () => Promise<Blob | undefined>,
 ) {
   const packed = 'buffer' in source ? source : undefined;
-  if (supported) {
+  const webkitJpeg =
+    typeof navigator !== 'undefined' &&
+    navigator.vendor === 'Apple Computer, Inc.' &&
+    source.type === 'image/jpeg' &&
+    source.size >= 256 * 1024;
+  const software =
+    webkitJpeg && !!packed && sizes.every((size) => size <= 512) && !!previewFrame(packed.buffer);
+  if (supported && (!webkitJpeg || software)) {
     clearTimeout(idle);
     try {
       const current = (worker ??= new Worker(new URL('./picture.worker.ts', import.meta.url), {
@@ -39,14 +47,14 @@ async function render(
           reject(new Error('Invalid image worker response'));
         };
         try {
-          current.postMessage({ source, sizes }, packed ? [packed.buffer] : []);
+          current.postMessage({ source, sizes, software }, packed ? [packed.buffer] : []);
         } catch (error) {
           clearTimeout(timeout);
           reject(error);
         }
       });
       // Do not carry a legacy full-resolution decoder into the next job.
-      if (source.size >= 2 * 1024 * 1024 && !sizes.includes(1600)) {
+      if (!software && source.size >= 2 * 1024 * 1024 && !sizes.includes(1600)) {
         stop();
         // Let the completed thumbnail paint during the decoder cooldown.
         resumeAt = performance.now() + 32;
