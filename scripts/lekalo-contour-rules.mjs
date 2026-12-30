@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 export async function rules({ editor, center, width, useWebKit }) {
   const touch = width !== 1440;
-  const { page, settle, point, button, tools, outline } = await editor(touch, true, {
+  const { page, point, button, tools, outline } = await editor(touch, true, {
     width,
     height: width === 390 ? 844 : 820,
   });
@@ -254,7 +254,7 @@ export async function realSizes({ editor, center, width, useWebKit }) {
 }
 export async function locks({ editor, center, width, useWebKit }) {
   const touch = width !== 1440;
-  const { page, point, button, tools, outline, enter } = await editor(touch, false, {
+  const { page, settle, point, button, tools, outline, enter } = await editor(touch, false, {
     width,
     height: width === 390 ? 844 : 820,
   });
