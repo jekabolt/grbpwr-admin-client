@@ -271,17 +271,6 @@
     linear-gradient(90deg, var(--color-pageBg) 1px, transparent 1px);
   background-size: 32px 32px;
 }
-[data-desk-piece]:not([data-active]) {
-  cursor: pointer;
-}
-[data-desk-piece] + [data-desk-piece] {
-  border-left: 1px solid var(--color-borderColor);
-}
-@media (max-width: 39.99rem) {
-  [data-desk-piece]:not([data-active]) {
-    display: none;
-  }
-}
 [data-desk-panel] [data-draft-shape] {
   width: 100%;
   height: 6rem;
@@ -529,9 +518,6 @@
   }
 }
 
-[data-desk-panes][data-aligned] [data-desk-piece]:not([data-active]) {
-  display: none;
-}
 [data-align-bar] :is(select, input) {
   min-height: 2rem;
   accent-color: var(--color-highlightColor);
@@ -1001,8 +987,38 @@
   width: 50%;
   overflow: hidden;
 }
-[data-fit-paper] > svg + svg {
-  border-left: 1px solid var(--color-borderColor);
+[data-fit-board] footer [data-fit-options] {
+  flex: 1;
+  max-width: 45rem;
+  margin-inline: auto;
+}
+[data-fit-impact] {
+  min-width: 0;
+  overflow-x: auto;
+}
+@media (min-width: 52rem) and (min-height: 31.26rem) {
+  [data-fit-board='Balance'] [data-fit-work]:not(:has([data-contour-keypad])) [data-fit-controls] {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.5fr);
+  }
+  [data-fit-board='Balance'] [data-fit-controls] > [data-fit-impact] {
+    grid-column: -2 / -1;
+  }
+}
+@media (max-height: 31.25rem) {
+  [data-fit-board='Balance'] [data-fit-work] {
+    flex-direction: column;
+  }
+  [data-fit-board='Balance'] [data-fit-work] > div:first-child {
+    min-height: 0;
+  }
+  [data-fit-board='Balance'] [data-fit-controls] {
+    flex-direction: row;
+    align-items: center;
+    width: 100%;
+    max-height: 4rem;
+    border: 0;
+    border-top: 1px solid var(--color-borderColor);
+  }
 }
 [data-fit-options] button > span > span:last-child {
   font-variant-numeric: tabular-nums;

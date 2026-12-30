@@ -218,7 +218,8 @@ export async function fitting({ editor, center, useWebKit, width }) {
   await preview(8);
   await press(board.getByRole('button', { name: /^keep & check/i }).first());
   assert.equal((await draft()).past.length, 1);
-  assert.ok((await desk.locator('[data-desk-piece]').count()) >= 2, 'linked pieces should open');
+  assert.equal(await desk.locator('[data-desk-piece]').count(), 1);
+  assert.ok((await desk.locator('[data-layout-piece]').count()) >= 2, 'linked pieces should open');
   await mount();
   await ctl(/^balance$/i);
   await seam('Right side');
@@ -257,6 +258,52 @@ export async function fitting({ editor, center, useWebKit, width }) {
   await ctl(/^adjust both sides$/i);
   await result();
   await snap('balance');
+  const paper = board.locator('[data-desk-piece]');
+  assert.equal(await paper.count(), 1);
+  const pieces = paper.locator('[data-layout-piece]');
+  const poses = () =>
+    pieces.evaluateAll((nodes) => nodes.map((el) => el.getAttribute('transform')));
+  const startPoses = await poses();
+  assert.ok(startPoses.length >= 2);
+  await ctl(/^compare original$/i);
+  assert.deepEqual(await poses(), startPoses, 'Before uses the same poses');
+  await ctl(/^compare original$/i);
+  const linked = board.getByRole('button', { name: /^show linked seam/i }).first();
+  if (await linked.isVisible()) {
+    await press(linked);
+    assert.ok((await pieces.count()) > startPoses.length);
+    assert.ok(await paper.locator('[data-linked-edge]').count());
+    await snap('linked');
+    const caption = paper.locator('[data-related-span] text');
+    if (await caption.count()) {
+      const legible = await caption.evaluate((node) => {
+        const gap = node.getBoundingClientRect();
+        return Array.from(
+          node.ownerSVGElement.querySelectorAll('[data-layout-name],[data-layout-delta]'),
+        ).every((label) => {
+          const box = label.getBoundingClientRect();
+          return (
+            gap.right <= box.left ||
+            gap.left >= box.right ||
+            gap.bottom <= box.top ||
+            gap.top >= box.bottom
+          );
+        });
+      });
+      assert.ok(legible, 'Linked seam difference must not cover the piece name or primary result');
+    }
+    await press(linked);
+    assert.deepEqual(await poses(), startPoses);
+  }
+  await ctl(/^true seam$/i);
+  await ctl(/^balance$/i);
+  await result();
+  await ctl(/^check pattern$/i);
+  await board.getByRole('status').first().waitFor();
+  assert.match(await board.innerText(), /Preview/);
+  assert.equal((await draft()).past.length, 1);
+  await ctl(/^back$/i);
+  await result();
   await ctl(/^keep fitting$/i);
   assert.equal((await draft()).past.length, 2);
   await mount();

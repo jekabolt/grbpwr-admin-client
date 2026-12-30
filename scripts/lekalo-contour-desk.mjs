@@ -132,16 +132,18 @@ export async function desk({ editor, center, useWebKit, width }) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 820 });
     await page.waitForTimeout(260);
   }
-  const peer = screen.locator('[data-desk-piece]:not([data-active])').first();
-  const id = await peer.getAttribute('data-desk-piece');
+  const peer = screen.locator('[data-layout-piece]').first();
+  const id = await peer.getAttribute('data-layout-piece');
   console.log('Desk', width, id, await screen.innerText());
   if (width === 390) await ctl(/^edit left front$/i);
-  else await hit(peer);
+  else await hit(peer.locator(':scope > polygon'));
   assert.equal(await active.getAttribute('data-desk-piece'), id);
   const previous = await path();
   await snap('peer');
   const target = active.locator('[data-contour-point]').first();
   await hit(target);
+  const nearest = tools.locator('[data-contour-picker] [data-picker-vertex] button').first();
+  if (await nearest.isVisible()) await press(nearest);
   await field.fill('3');
   await main(/^keep$/i);
   const second = await path();
