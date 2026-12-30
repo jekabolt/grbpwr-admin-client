@@ -425,6 +425,10 @@ type Props = {
 };
 const restoringPreview = (panel?: string) =>
   panel === 'restore' || panel === 'conflict' || panel === 'forget';
+function renderPane(props: PaneProps) {
+  return <Pane key={props.id} {...props} />;
+}
+
 export function ContourDesk({
   initialInternal = false,
   first,
@@ -1119,7 +1123,7 @@ export function ContourDesk({
               }
             })
           }
-          canvas={(props) => <Pane key={props.id} {...props} />}
+          canvas={renderPane}
         />
       )}
       {panel === 'fitting' && fitMode === 'Construct' && (
@@ -1135,7 +1139,7 @@ export function ContourDesk({
           close={() => setPanel(undefined)}
           message={message}
           keep={(next, id, seam) => guard(() => save(next, id, seam ?? null))}
-          canvas={(props) => <Pane key={props.id} {...props} />}
+          canvas={renderPane}
         />
       )}
       {panel === 'fitting' && fitMode !== 'Construct' && fitMode !== 'Check' && (
@@ -1151,7 +1155,7 @@ export function ContourDesk({
           close={() => setPanel(undefined)}
           message={message}
           keep={(next, id, seam) => guard(() => save(next, id, seam ?? null))}
-          canvas={(props) => <Pane key={props.id} {...props} />}
+          canvas={renderPane}
         />
       )}
       {panel === 'sizes' && (
@@ -1497,51 +1501,53 @@ export function ContourDesk({
             </>
           ) : panel === 'warnings' ? (
             <>
-              <div className='px-2 py-stack' role='alert'>
-                {!!range?.rows.length && (
-                  <div className='pb-2'>
-                    Apply to {[review.size, ...range.rows.map((r) => r.size)].join(' + ')} ·{' '}
-                    {range.scale ? 'Proportional' : 'Same mm'}
-                    {range.rows.map((r) => (
-                      <div key={r.size}>
-                        {r.size} ·{' '}
-                        {[
-                          r.checks?.length ? r.checks.length + ' seam checks to review' : '',
-                          ...r.warnings,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ') || 'Checked'}
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {!!cutWarnings.length && (
-                  <Command onClick={() => openFit('Check')}>
-                    {cutWarnings[0]} · Check pattern →
+              <div data-warning-list=''>
+                <div className='px-2 py-stack' role='alert'>
+                  {!!range?.rows.length && (
+                    <div className='pb-2'>
+                      Apply to {[review.size, ...range.rows.map((r) => r.size)].join(' + ')} ·{' '}
+                      {range.scale ? 'Proportional' : 'Same mm'}
+                      {range.rows.map((r) => (
+                        <div key={r.size}>
+                          {r.size} ·{' '}
+                          {[
+                            r.checks?.length ? r.checks.length + ' seam checks to review' : '',
+                            ...r.warnings,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ') || 'Checked'}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {!!cutWarnings.length && (
+                    <Command onClick={() => openFit('Check')}>
+                      {cutWarnings[0]} · Check pattern →
+                    </Command>
+                  )}
+                  {issues.length
+                    ? issues.length +
+                      ' seam' +
+                      (issues.length === 1 ? '' : 's') +
+                      ' to check before applying'
+                    : unknown.length
+                      ? 'Some seams could not be checked'
+                      : ''}
+                </div>
+                {issues.map((s) => (
+                  <Command
+                    key={s.id}
+                    disabled={!members(s).length}
+                    onClick={() => select(members(s).includes(active) ? active : members(s)[0]!, s)}
+                  >
+                    <span className='w-full whitespace-normal text-left normal-case'>
+                      {seamLabel(s.name)} · {seamHeadline(namedSeam(s, name))} →
+                    </span>
                   </Command>
-                )}
-                {issues.length
-                  ? issues.length +
-                    ' seam' +
-                    (issues.length === 1 ? '' : 's') +
-                    ' to check before applying'
-                  : unknown.length
-                    ? 'Some seams could not be checked'
-                    : ''}
+                ))}
+                {!!range?.rows.length && <Command onClick={openSizes}>Review sizes</Command>}
+                <ReviewNotes review={review} hideSizes={!!range?.rows.length} />
               </div>
-              {issues.map((s) => (
-                <Command
-                  key={s.id}
-                  disabled={!members(s).length}
-                  onClick={() => select(members(s).includes(active) ? active : members(s)[0]!, s)}
-                >
-                  <span className='w-full whitespace-normal text-left normal-case'>
-                    {seamLabel(s.name)} · {seamHeadline(namedSeam(s, name))} →
-                  </span>
-                </Command>
-              ))}
-              {!!range?.rows.length && <Command onClick={openSizes}>Review sizes</Command>}
-              <ReviewNotes review={review} hideSizes={!!range?.rows.length} />
               <div className='flex flex-wrap justify-end'>
                 <Command onClick={() => setPanel(undefined)}>Cancel</Command>
                 <Command onClick={() => applyDesk(true, follow)}>

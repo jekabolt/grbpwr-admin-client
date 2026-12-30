@@ -229,6 +229,31 @@ export async function fitting({ editor, center, useWebKit, width }) {
     { timeout: 15000 },
   );
   console.log('Options', await board.locator('[data-fit-options]').innerText());
+  if (process.argv.includes('--compare')) {
+    const original = await draft();
+    await ctl(/^compare corrections$/i);
+    const summary = board.locator('[data-correction-comparison]');
+    await summary.waitFor();
+    assert.equal(await summary.locator('[data-choice]').count(), 3);
+    const text = await summary.innerText();
+    assert.match(text, /planned ease/i);
+    assert.match(text, /adjacent/i);
+    assert.ok(await summary.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await snap('compare');
+    await ctl(/^preview correction back$/i);
+    await result();
+    assert.deepEqual((await draft()).past, original.past);
+    await ctl(/^compare corrections$/i);
+    await ctl(/^compare corrections$/i);
+    for (const piece of ['right front', 'back']) {
+      await ctl(new RegExp('^adjust ' + piece + '$', 'i'));
+      await result();
+      await ctl(/^compare original$/i);
+      assert.ok(await board.getByRole('button', { name: 'Keep fitting' }).isDisabled());
+      await ctl(/^compare original$/i);
+      assert.deepEqual((await draft()).past, original.past);
+    }
+  }
   await ctl(/^adjust both sides$/i);
   await result();
   await snap('balance');

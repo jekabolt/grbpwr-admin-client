@@ -5,7 +5,7 @@ import type { Rule } from './desk-rule-schema';
 import { direction, minus, plus, scale } from './hand-geometry';
 import { material, balance, rankCorrections, trial, type Choice, type Trial } from './desk-fit';
 import { reviewContour } from './contour-review';
-import { seamWithinTolerance, type Tolerance } from './contour-seams';
+import { needsLinkedFix, seamWithinTolerance, type Tolerance } from './contour-seams';
 import type { DeskState, FitStep } from './contour-session';
 
 // Only move free endpoints on the chosen material. The full assembly is
@@ -186,8 +186,8 @@ export function cascade(
     );
     if (impact.notices.some((n) => n.status === 'Removed' || n.status === 'Not measured'))
       throw Error('Unverified seam. Review the join manually.');
-    const pending = impact.seams.filter((s) => !seamWithinTolerance(s, tolerance));
-    if (pending.some((s) => done.has(s.id)))
+    const pending = impact.seams.filter((s) => needsLinkedFix(s, tolerance));
+    if (impact.seams.some((s) => done.has(s.id) && !seamWithinTolerance(s, tolerance)))
       throw Error('A correction reopens a previous join. Adjust the pieces together.');
     const seam = pending[0];
     if (!seam) {

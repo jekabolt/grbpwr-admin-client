@@ -14,7 +14,13 @@ import { planChestWidth, readShirtChest } from './chest-adjustment';
 import { mm, signed, reviewContour, type ContourPlan } from './contour-review';
 import { stageDesk, type DeskState, type FitStep } from './contour-session';
 import { fitPair, type Change } from './contour-fit';
-import { compareSections, seamWithinTolerance, type Tolerance } from './contour-seams';
+import { checkChangedPieces } from './studio-check';
+import {
+  compareSections,
+  needsLinkedFix,
+  seamWithinTolerance,
+  type Tolerance,
+} from './contour-seams';
 import {
   inspectTrueCurve,
   planTrueCurve,
@@ -61,6 +67,13 @@ export type Trial = {
     changes: number[];
     risk: number;
     newGaps: number;
+    adjacent: string[];
+    existingGaps: number;
+    ease: number;
+    residual: number;
+    worstSection?: number;
+    allowanceWarnings: string[];
+    unverifiedEnds: number;
     angleIncrease: number;
     movement: number;
     measures: number;
@@ -607,14 +620,17 @@ export function balance(
     tolerance,
   );
   const neighbors = impact.seams.filter((s) => s.id !== seam);
-  const newGaps = neighbors.filter(
-    (s) =>
-      !seamWithinTolerance(s, tolerance) &&
-      (!s.prior ||
-        !s.row ||
-        s.check.priority >= 3 ||
-        errorMetric(s) > errorMetric({ row: s.prior }) + 0.05),
-  ).length;
+  const adjacent = neighbors.filter((s) => needsLinkedFix(s, tolerance)).map((s) => s.name);
+  const allowanceWarnings = checkChangedPieces(
+    state.plan.candidate,
+    next.plan.candidate,
+    impact.changedIds,
+  );
+  const sections = after.row.notches?.sections ?? after.row.referenceSections;
+  const worstSection = sections?.length
+    ? Math.max(...sections.map((s) => Math.abs(s.differenceMm)))
+    : undefined;
+  let unverifiedEnds = 0;
   const risk = impact.notices.filter(
     (s) => s.status === 'Not measured' || s.status === 'Removed',
   ).length;
@@ -625,6 +641,7 @@ export function balance(
       try {
         before = inspectTrueCurve(state.plan.candidate, row.seam, end, 25);
       } catch {
+        unverifiedEnds++;
         continue;
       }
       const updated = inspectTrueCurve(next.plan.candidate, after.row.seam, end, 25);
@@ -635,9 +652,18 @@ export function balance(
     correction: {
       changes,
       notch,
-      newGaps,
+      newGaps: adjacent.length,
+      existingGaps: neighbors.filter(
+        (s) => !seamWithinTolerance(s, tolerance) && !needsLinkedFix(s, tolerance),
+      ).length,
+      adjacent,
+      ease: after.row.expectedB - after.row.a,
+      residual: Math.abs(after.row.differenceMm),
+      worstSection,
+      allowanceWarnings,
+      unverifiedEnds,
       angleIncrease,
-      risk,
+      risk: risk + allowanceWarnings.length,
       measures,
       movement: Math.max(...changes.map(Math.abs)),
     },
@@ -680,6 +706,8 @@ export function rankCorrections(options: Partial<Record<Choice, Trial | string>>
       (a, b) =>
         a.risk - b.risk ||
         a.newGaps - b.newGaps ||
+        a.unverifiedEnds - b.unverifiedEnds ||
+        Math.round((a.worstSection ?? 0) * 10) - Math.round((b.worstSection ?? 0) * 10) ||
         Math.round(a.angleIncrease * 4) - Math.round(b.angleIncrease * 4) ||
         a.measures - b.measures ||
         a.movement - b.movement,
@@ -696,8 +724,16 @@ export function consequences(
   return {
     seams: impact.seams.map((s) => ({
       id: s.id,
-      label: s.name + ' · ' + (s.row ? 'gap ' + mm(errorMetric(s)) : 'not measured'),
+      label:
+        s.name +
+        ' · ' +
+        (s.row
+          ? (!seamWithinTolerance(s, tolerance) && !needsLinkedFix(s, tolerance)
+              ? 'existing gap '
+              : 'gap ') + mm(errorMetric(s))
+          : 'not measured'),
       warning: !seamWithinTolerance(s, tolerance),
+      worsened: needsLinkedFix(s, tolerance),
     })),
     checks: impact.notices
       .filter((s) => s.status !== 'Shape changed')
