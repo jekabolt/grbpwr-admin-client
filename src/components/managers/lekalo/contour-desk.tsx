@@ -15,7 +15,7 @@ import type { ShirtPoint as DeskPoint } from './fixture';
 import type { BoundaryReference } from './point-line-binding';
 import { InternalEditor } from './internal-editor';
 import { internalPatch } from './internal-desk';
-import { Sizes, GradeInk, type RangeSelection } from './desk-sizes';
+import { Sizes, GradeInk, rangeIntent, type RangeSelection } from './desk-sizes';
 import { gradeCommit } from './desk-grading';
 import { AlignedPiece, JointGuide, useAlignment } from './desk-joint';
 import type { Alignment } from './desk-align';
@@ -84,9 +84,10 @@ export type DeskBinding = {
   interrupt: { current: (() => void) | undefined };
 };
 type Camera = { x: number; y: number; zoom: number; unit?: number };
-export type BoardDrawing = Omit<PaneProps, 'cameras'>;
+export type BoardDrawing = Omit<PaneProps, 'cameras'> & { hideSeamLabel?: boolean };
 export type PaneProps = {
   companions?: string[];
+  annotate?: (piece: string, unit: number) => ReactNode;
   lengths?: Map<string, string>;
   relatedChange?: Change;
   seamId?: string;
@@ -291,10 +292,12 @@ function Pane({
     resize();
     const obs = new ResizeObserver(resize);
     obs.observe(svg);
+    document.addEventListener('visibilitychange', reset);
     window.addEventListener('blur', reset);
     window.addEventListener('resize', reset);
     return () => {
       obs.disconnect();
+      document.removeEventListener('visibilitychange', reset);
       window.removeEventListener('blur', reset);
       window.removeEventListener('resize', reset);
     };
@@ -398,6 +401,7 @@ function Pane({
   }
   function end(e: PointerEvent) {
     const t = touches.current;
+    if (!t.has(e.pointerId)) return;
     if (
       pick &&
       tap.current &&
@@ -438,6 +442,9 @@ function Pane({
           onPointerMoveCapture={move}
           onPointerUpCapture={end}
           onPointerCancelCapture={end}
+          onLostPointerCaptureCapture={(e) => {
+            if (!e.currentTarget.hasPointerCapture(e.pointerId)) end(e);
+          }}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
@@ -528,6 +535,7 @@ function BoardSheet({
             {canEdit && !drawing.aligned && (
               <GrabContour source={fixture} id={id} unit={unit} edit={edit} />
             )}
+            {drawing.annotate?.(id, unit)}
             {drawing.handles(unit)}
           </>
         )}
@@ -559,7 +567,9 @@ function BoardSheet({
               change={change}
               related={drawing.relatedChange}
               seam={seamId}
-              brief={change && seamBrief(namedSeam(change, name))}
+              brief={
+                drawing.hideSeamLabel ? undefined : change && seamBrief(namedSeam(change, name))
+              }
               select={(other) => (table.moving ? setArranging(other) : choosePiece?.(other))}
               edit={canEdit ? edit : undefined}
               editActive
@@ -574,6 +584,7 @@ function BoardSheet({
                     active={part === id}
                     change={change}
                   />
+                  {drawing.annotate?.(part, unit)}
                   {part === id && (
                     <g style={table.moving ? { pointerEvents: 'none', opacity: 0.25 } : undefined}>
                       {drawing.handles(unit)}
@@ -730,6 +741,12 @@ export function ContourDesk({
   const [selection, setRange] = useState<RangeSelection>();
   const [gradeCameras] = useState(() => new Map<string, Camera>());
   const range = selection?.plan === state.plan ? selection : undefined;
+  const hasBase = !!state.past.length;
+  const appliedSizes = [
+    ...(hasBase ? [source.projection.sizeToken] : []),
+    ...(range?.rows.map((r) => r.size) ?? []),
+  ];
+  const cancelSize = useRef<(() => boolean) | undefined>(undefined);
   const [message, setMessage] = useState('');
   const [unsaved, setUnsaved] = useState(false);
   const [peer, setPeer] = useState<ShirtFixture>();
@@ -897,6 +914,15 @@ export function ContourDesk({
     backup.check();
     setEnterEdge(undefined);
     setMeasuring(false);
+    const previousIntent = rangeIntent(range);
+    const recheck =
+      !selectedRange &&
+      (previousIntent?.local?.length
+        ? previousIntent
+        : resumeSizes?.local?.length
+          ? resumeSizes
+          : undefined);
+    if (recheck) setResumeSizes(recheck);
     if (next.plan !== state.plan) setRange(undefined);
     setState(next);
     setMarkId(focus);
@@ -905,7 +931,10 @@ export function ContourDesk({
     setSelected(seam ?? undefined);
     setPanel(undefined);
     try {
-      if (!next.past.length && !next.future.length) return;
+      if (!next.past.length && !next.future.length && !selectedRange?.rows.length && !recheck) {
+        if (range?.rows.length || resumeSizes) backup.clear();
+        return;
+      }
       const outlines = [
         ...new Set(
           next.past.flatMap((step) =>
@@ -935,13 +964,7 @@ export function ContourDesk({
       });
       backup.save({
         // Persist intent only. Recompute the size documents and guards on resume.
-        sizeIntent: selectedRange?.rows.length
-          ? {
-              sizes: selectedRange.rows.map((row) => row.size),
-              scale: selectedRange.scale,
-              focus: selectedRange.overlay?.size,
-            }
-          : undefined,
+        sizeIntent: rangeIntent(selectedRange) ?? recheck,
         watches,
         savedAt: Date.now(),
         outlines,
@@ -957,9 +980,11 @@ export function ContourDesk({
       });
       setUnsaved(false);
       setMessage(
-        next.plan !== state.plan && range?.rows.length
-          ? 'Draft changed. Review sizes again. Only ' + review.size + ' is selected.'
-          : '',
+        recheck
+          ? 'Size changes kept. Review sizes before applying.'
+          : next.plan !== state.plan && range?.rows.length
+            ? 'Draft changed. Review sizes again. Only ' + review.size + ' is selected.'
+            : '',
       );
     } catch {
       setUnsaved(true);
@@ -1050,7 +1075,8 @@ export function ContourDesk({
   const leave = () => {
     if (restoring || !session) exit();
     else if (panel) setPanel(undefined);
-    else if (state.past.length) setPanel('discard');
+    else if (state.past.length || range?.rows.length || resumeSizes?.local?.length)
+      setPanel('discard');
     else
       guard(() => {
         close();
@@ -1070,8 +1096,9 @@ export function ContourDesk({
         e.stopImmediatePropagation();
         if (panel === 'fitting' && cancelFitting.current?.()) return;
         if (panel === 'forget') setPanel(conflict.current ? 'conflict' : 'restore');
-        else if (panel === 'sizes') closeSizes();
-        else if (restoring) exit();
+        else if (panel === 'sizes') {
+          if (!cancelSize.current?.()) closeSizes();
+        } else if (restoring) exit();
         else if (panel === 'confirmDiscard') setPanel('discard');
         else setPanel(undefined);
         return;
@@ -1191,7 +1218,11 @@ export function ContourDesk({
   function closeSizes() {
     guard(() => {
       if (!resumeSizes) return setPanel(undefined);
-      save(state);
+      save(state, active, selected, pins, internal, markId, origin, {
+        plan: state.plan,
+        rows: [],
+        scale: false,
+      });
       setResumeSizes(undefined);
       setMessage('Only ' + review.size + ' selected. Reopen Sizes to include other sizes.');
     });
@@ -1214,9 +1245,15 @@ export function ContourDesk({
     guard(() => {
       const next = withInput();
       if (!next) return;
+      if (resumeSizes?.local?.length) {
+        if (next !== state) save(next);
+        setPanel('sizes');
+        return;
+      }
       if (
-        !next.past.length ||
-        (next === state && !review.changedIds.size && !rulesChanged && !anchorsChanged)
+        !range?.rows.length &&
+        (!next.past.length ||
+          (next === state && !review.changedIds.size && !rulesChanged && !anchorsChanged))
       )
         throw new Error('No changes to apply.');
       if (next !== state) {
@@ -1566,16 +1603,15 @@ export function ContourDesk({
           resume={resumeSizes}
           label={name}
           close={closeSizes}
-          join={(seam, id) =>
+          join={(seam, id, selection) =>
             guard(() => {
-              save(state, id, seam);
-              if (resumeSizes) {
-                setResumeSizes(undefined);
-                setMessage('Only ' + review.size + ' selected. Reopen Sizes after editing.');
-              }
+              save(state, id, seam, pins, internal, markId, origin, selection);
+              setRange(selection);
+              setResumeSizes(undefined);
             })
           }
-          canvas={({ id, fit, shape, size, paths, issue }) => (
+          cancelSize={cancelSize}
+          canvas={({ id, fit, shape, size, paths, issue, edit }) => (
             <Pane
               key={id}
               id={id}
@@ -1600,6 +1636,7 @@ export function ContourDesk({
                   {shape && (
                     <GradeInk shape={shape} unit={u} size={size} paths={paths} issue={issue} />
                   )}
+                  {edit?.(u)}
                 </>
               )}
             />
@@ -1928,8 +1965,8 @@ export function ContourDesk({
                 <div className='px-2 py-stack' role='alert'>
                   {!!range?.rows.length && (
                     <div className='pb-2'>
-                      Apply to {[review.size, ...range.rows.map((r) => r.size)].join(' + ')} ·{' '}
-                      {range.scale ? 'Proportional' : 'Same mm'}
+                      Apply to {appliedSizes.join(' + ')} ·{' '}
+                      {hasBase ? (range.scale ? 'Proportional' : 'Same mm') : 'Individual changes'}
                       <div className='mt-1 flex flex-col divide-y divide-borderColor'>
                         {range.rows.map((r) => (
                           <Command
@@ -1941,6 +1978,7 @@ export function ContourDesk({
                               <span>{r.size}</span>
                               <span className='flex-1 whitespace-normal text-left'>
                                 {r.audit ? r.audit.total + ' seams' : 'Cut only'}
+                                {!!r.moves?.length && ' · ' + r.moves.length + ' size adjustments'}
                                 {!!r.references?.length &&
                                   ' · ' +
                                     r.references.length +
@@ -2198,12 +2236,13 @@ export function ContourDesk({
             : undefined,
           apply: () => applyDesk(),
           applyLabel: range?.rows.length
-            ? 'Apply ' + (1 + range.rows.length) + ' sizes'
+            ? 'Apply ' +
+              (appliedSizes.length === 1 ? appliedSizes[0] : appliedSizes.length + ' sizes')
             : 'Apply all',
           count: review.changedIds.size,
           hasChanges: !!(
-            state.past.length &&
-            (review.changedIds.size || rulesChanged || anchorsChanged)
+            range?.rows.length ||
+            (state.past.length && (review.changedIds.size || rulesChanged || anchorsChanged))
           ),
           attention,
           measuring,

@@ -14,6 +14,7 @@ export type GradeReader = (size: string) => Promise<{
   document?: ReturnType<typeof import('./size-range').readShirtSizeState>;
   before?: string | null;
   geometryBefore?: string | null;
+  seamsBefore?: string | null;
   marksBefore?: string | null;
   check?: (columns?: number[]) => void;
 }>;

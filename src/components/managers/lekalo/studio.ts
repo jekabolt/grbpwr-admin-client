@@ -5,12 +5,13 @@ import type { ShirtPoint as Point } from './fixture';
 import { material, trial } from './desk-fit';
 import { stageDesk, type DeskState, type FitStep } from './contour-session';
 import { contourMove, type Station } from './contour-geometry';
-import { openSlashes } from './fullness';
+import { openSlashes, type Slash } from './fullness';
 import { minus, plus, scale, dot, direction } from './hand-geometry';
 import { shirtConstructionFeatures } from './sewing';
 
 export const operations = {
   spread: 'Slash & spread',
+  insert: 'Parallel spread',
   pivot: 'Pivot',
   length: 'Lengthen / shorten',
   parallel: 'Parallel offset',
@@ -42,7 +43,7 @@ export function section(ring: readonly Station[], keys: string[], reverse: boole
 export function shapeOffsets(
   ring: readonly Station[],
   keys: string[],
-  mode: Exclude<Operation, 'spread' | 'dart'>,
+  mode: Exclude<Operation, 'spread' | 'insert' | 'dart'>,
   amount: number,
   reverse: boolean,
 ) {
@@ -142,7 +143,7 @@ export function buildConstruction(
       },
     ]);
   }
-  if (mode !== 'spread') {
+  if (mode !== 'spread' && mode !== 'insert') {
     const targets = solveTargets(
       ring,
       shapeOffsets(ring, keys, mode, amount, reverse),
@@ -152,45 +153,96 @@ export function buildConstruction(
     );
     return trial(state, [motion(id, ring, targets)], title);
   }
-  const path = section(ring, keys, reverse);
-  const pivot = path[0]!.pointMm,
-    mouth = path.at(-1)!.pointMm;
-  const fold = shirtConstructionFeatures(f, id)?.fold;
+
+  const { insertions, targets } = spreadPlan(
+    ring,
+    keys,
+    amount,
+    mode === 'insert',
+    reverse,
+    shirtConstructionFeatures(f, id)?.fold ?? undefined,
+  );
+  const steps: FitStep[] = [];
+  let after = state,
+    updated = ring;
+  const openings: { key: string; inserted: string }[] = [];
+  for (const item of insertions) {
+    const split: FitStep = {
+      pieceId: id,
+      operation: { kind: 'split', start: item.start, ratio: 0.5, sewing, seed: uuid() },
+    };
+    const existing = new Set(updated.map((v) => v.vertexId));
+    after = trial(after, [split], title);
+    updated = material(after.plan.candidate, id).ring;
+    const added = updated.filter((v) => !existing.has(v.vertexId));
+    if (added.length !== 1) throw Error('Choose a straight section at the opening.');
+    targets.set(added[0]!.vertexId, item.target);
+    openings.push({ key: item.key, inserted: added[0]!.vertexId });
+    steps.push(split);
+  }
+  const move = motion(id, updated, targets);
+  const next = trial(
+    state,
+    [...steps, move],
+    title + (keys.length > 2 ? ' × ' + keys.length / 2 : ''),
+  );
+  const result = material(next.plan.candidate, id).ring;
+  for (const { key, inserted } of openings) {
+    const first = result.find((v) => v.vertexId === key),
+      last = result.find((v) => v.vertexId === inserted);
+    if (!first || !last || Math.abs(dist(first.pointMm, last.pointMm) - amount) > 0.03)
+      throw Error('Opening was constrained. Check the pins.');
+  }
+  return next;
+}
+
+// A fan has one new station at the mouth, a parallel insert has two.
+// Resolve which side moves in material order, even after earlier slashes
+// have transformed both endpoints of a later slash.
+export function spreadPlan(
+  ring: readonly Station[],
+  keys: string[],
+  amount: number,
+  parallel: boolean,
+  reverse: boolean,
+  fold?: { a: Point; b: Point },
+) {
+  if (keys.length < 2 || keys.length > 6 || keys.length % 2 || new Set(keys).size !== keys.length)
+    throw Error('Pick two separate ends for each slash.');
+  const paths = Array.from({ length: keys.length / 2 }, (_, i) =>
+    section(ring, keys.slice(i * 2, i * 2 + 2), reverse),
+  );
+  const slashes: Slash[] = paths.map((path) => [path[0]!.pointMm, path.at(-1)!.pointMm]);
+  const stationary = scale(plus(paths[0]![0]!.pointMm, paths[0]![1]!.pointMm), 0.5);
   const spread = openSlashes(
     ring.map((v) => v.pointMm),
-    [[pivot, mouth]],
+    slashes,
     amount,
-    'fan',
+    parallel ? 'parallel' : 'fan',
     undefined,
-    { stationary: path[1]!.pointMm, fold: fold ? [fold.a, fold.b] : undefined },
+    { stationary, fold: fold ? [fold.a, fold.b] : undefined },
   );
-  const end = ring.indexOf(path.at(-1)!);
-  const adjacent = [(end + ring.length - 1) % ring.length, (end + 1) % ring.length].find((i) => {
-    const v = ring[i]!.pointMm;
-    return dist(spread.mapBoundaryEndpoint(mouth, v), mouth) > 0.001;
-  });
-  if (adjacent === undefined) throw Error('Choose another slash opening.');
-  const start = adjacent === (end + 1) % ring.length ? end : adjacent;
-  const split: FitStep = {
-    pieceId: id,
-    operation: { kind: 'split', start: ring[start]!.vertexId, ratio: 0.5, sewing, seed: uuid() },
-  };
-  const after = trial(state, [split], title);
-  const updated = material(after.plan.candidate, id).ring;
-  const original = new Map(ring.map((v) => [v.vertexId, v]));
-  const added = updated.filter((v) => !original.has(v.vertexId));
-  if (added.length !== 1) throw Error('Choose a straight section at the opening.');
   const targets = new Map<string, Point>();
-  for (const v of updated) {
-    const prior = original.get(v.vertexId);
-    const q = prior ? spread.map(prior.pointMm) : spread.additions[0]!.returnTo;
+  for (const v of ring) {
+    const q = spread.map(v.pointMm);
     if (dist(v.pointMm, q) > 1e-6) targets.set(v.vertexId, q);
   }
-  const next = trial(state, [split, motion(id, updated, targets)], title);
-  const result = material(next.plan.candidate, id).ring;
-  const first = result.find((v) => v.vertexId === keys[1]),
-    last = result.find((v) => v.vertexId === added[0]!.vertexId);
-  if (!first || !last || Math.abs(dist(first.pointMm, last.pointMm) - amount) > 0.03)
-    throw Error('Opening was constrained. Check the pins.');
-  return next;
+  const insertions = spread.additions.flatMap((item, i) => {
+    const ends = parallel ? [0, 1] : [1];
+    return ends.map((n) => {
+      const v = n ? paths[i]!.at(-1)! : paths[i]![0]!;
+      const at = ring.indexOf(v),
+        target = n ? item.returnTo : item.returnFrom;
+      const next = ring[(at + 1) % ring.length]!,
+        prev = ring[(at + ring.length - 1) % ring.length]!;
+      const moves = (toward: Station) =>
+        dist(spread.mapBoundaryEndpoint(v.pointMm, toward.pointMm), target) < 0.001;
+      const forward = moves(next);
+      if (moves(prev) === forward) throw Error('Choose another slash opening.');
+      return { start: forward ? v.vertexId : prev.vertexId, key: v.vertexId, target, forward };
+    });
+  });
+  // If two moving ends share one edge, split the far end first.
+  insertions.sort((a, b) => Number(a.forward) - Number(b.forward));
+  return { insertions, targets, outline: spread.outline };
 }

@@ -1,3 +1,5 @@
+import { sizeMoveSchema } from './size-move';
+import { easeSchema, type EaseChange } from './desk-ease';
 import { layerNames } from './grading/layer-names';
 import { notchReferenceSchema, type NotchReference } from './notch-distance';
 import { shirtConstructionFeatures } from './sewing';
@@ -71,8 +73,10 @@ export type FitStep =
       operation: Extract<ContourOperation, { kind: 'reshape' | 'split' | 'allowance' }>;
     };
 export type FitCommand = { pieceId: string; fitting: string; steps: FitStep[] };
+type EaseStep = { pieceId: string; ease: EaseChange };
 type ReferenceStep = { pieceId: string; task: Task; landmark: Landmark | null };
 export type DeskCommand =
+  | EaseStep
   | ReferenceStep
   | FitCommand
   | { pieceId: string; internal: InternalPatch }
@@ -91,6 +95,17 @@ export type DeskState = {
 };
 
 export function runDeskCommand(parent: ContourPlan, step: DeskCommand) {
+  if ('ease' in step) {
+    if (!parent.ease) throw Error('Open the seam on the main pattern.');
+    const next = parent.ease(step.ease);
+    assertRules(next.candidate, parent.rules, parent.poms);
+    return {
+      ...next,
+      rules: parent.rules,
+      geometry: parent.geometry,
+      easeEdits: [...(parent.easeEdits ?? []).filter((v) => v.seam !== step.ease.seam), step.ease],
+    };
+  }
   if ('landmark' in step) {
     if (!parent.geometry) throw Error('Open the pattern to save reference points.');
     const { pieceId, task } = step;
@@ -131,11 +146,11 @@ export function runDeskCommand(parent: ContourPlan, step: DeskCommand) {
     fitLandmarks && next.geometry && fitLandmarks !== next.geometry.fitLandmarks
       ? { ...next.geometry, fitLandmarks }
       : next.geometry;
-  return { ...next, geometry, rules: parent.rules };
+  return { ...next, geometry, rules: parent.rules, easeEdits: parent.easeEdits };
 }
 function runGeometry(
   parent: ContourPlan,
-  step: Exclude<DeskCommand, { rules: Rule[] } | FitCommand | ReferenceStep>,
+  step: Exclude<DeskCommand, { rules: Rule[] } | FitCommand | ReferenceStep | EaseStep>,
 ) {
   if ('internal' in step) {
     if (!parent.internal) throw Error('Internal geometry unavailable.');
@@ -229,7 +244,7 @@ export function commitDesk(
     throw new Error('Pattern changed. Reopen this draft before applying.');
   if (typeof options === 'string' || options === null)
     return commitGradeDesk(state, current, options);
-  if (state.past.length) {
+  if (state.past.length || options?.range?.length) {
     assertRules(state.plan.candidate, state.plan.rules, state.plan.poms);
     applyDesk(state, options);
   }
@@ -250,6 +265,7 @@ function commitGradeDesk(state: DeskState, current: ShirtFixture, draft?: string
     throw new Error('Pattern changed. Reopen this draft before applying.');
   if (!state.past.length) return;
   if (draft === undefined) return applyDesk(state);
+  if (state.plan.easeEdits?.length) throw Error('Set ease on the main pattern.');
   const movement = state.past.some(
     (step) =>
       'proposal' in step ||
@@ -374,6 +390,7 @@ const fitStep = z.union([
   z.object({ pieceId: key, repair }).strict(),
 ]);
 const command = z.union([
+  z.object({ pieceId: key, ease: easeSchema }).strict(),
   z.object({ pieceId: key, task: landmarkTask, landmark: landmarkSchema.nullable() }).strict(),
   z
     .object({ pieceId: key, fitting: key.max(160), steps: z.array(fitStep).min(1).max(16) })
@@ -451,6 +468,7 @@ const sizeIntent = z
       .refine((values) => new Set(values).size === values.length),
     scale: z.boolean(),
     focus: key.optional(),
+    local: z.array(z.object({ size: key, moves: z.array(sizeMoveSchema) })).optional(),
   })
   .strict();
 export type SizeIntent = z.infer<typeof sizeIntent>;
@@ -485,6 +503,7 @@ export function draftResult(plan: ContourPlan, legacy = false) {
   const data = [
     plan.geometry,
     plan.edits,
+    ...(plan.easeEdits?.length ? [plan.easeEdits] : []),
     plan.candidate.authoredPatternMarks,
     // Match replay's field order even for a dart built directly by the tool.
     ...(plan.internal?.darts.length ? [shirtDartsSchema.parse(plan.internal.darts)] : []),

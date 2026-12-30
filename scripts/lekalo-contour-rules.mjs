@@ -283,6 +283,83 @@ export async function realSizes({ editor, center, width, useWebKit }) {
     if (size === 'S' || size === 'L') await ctl(new RegExp('^include ' + size + '$', 'i'));
   }
   await ctl(/^inspect L$/i);
+  if (process.argv.includes('--local-grade')) {
+    await ctl(/^adjust L$/i);
+    const toolbar = screen.locator('[data-size-toolbar]');
+    const handle = screen.locator('[data-size-point="0"]').first();
+    const initialPoint = await center(handle);
+    if (touch) await page.touchscreen.tap(initialPoint.x, initialPoint.y);
+    else await page.mouse.click(initialPoint.x, initialPoint.y);
+    const field = toolbar.getByRole('textbox');
+    await field.waitFor({ timeout: 8000 });
+    await snap('local-point');
+    // A window switch between dragging and release must not create a move.
+    await page.mouse.move(initialPoint.x, initialPoint.y);
+    await page.mouse.down();
+    await page.mouse.move(initialPoint.x - 7, initialPoint.y - 7, { steps: 3 });
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page.mouse.up();
+    await page.waitForFunction(
+      () =>
+        !Array.from(document.querySelectorAll('[data-size-toolbar] button')).find(
+          (e) => e.textContent.trim().toLowerCase() === 'done',
+        )?.disabled,
+    );
+    if (touch) {
+      await field.tap();
+      const keypad = screen.locator('[data-contour-keypad]');
+      await press(keypad.getByRole('button', { name: '1', exact: true }));
+      await press(keypad.getByRole('button', { name: /^done$/i }));
+    } else await field.fill('1');
+    const undo = toolbar.getByRole('button', { name: /undo move/i });
+    const movedOrRejected = () =>
+      page.waitForFunction(
+        () =>
+          Array.from(document.querySelectorAll('[data-size-toolbar] button')).some(
+            (el) => /undo move/i.test(el.textContent) && !el.disabled,
+          ) || document.querySelector('[data-size-canvas] [role=alert]'),
+        null,
+        { timeout: 60000 },
+      );
+    assert.ok(await undo.isDisabled());
+    await ctl(/^move size point$/i);
+    await movedOrRejected();
+    assert.ok(await undo.isEnabled(), await screen.innerText());
+    await snap('local-move');
+    await press(undo);
+    await page.waitForFunction(
+      () => document.querySelector('[data-size-toolbar] button:last-child')?.disabled === false,
+    );
+    if (touch && !useWebKit) {
+      const session = await page.context().newCDPSession(page);
+      const send = (type, ...touchPoints) =>
+        session.send('Input.dispatchTouchEvent', { type, touchPoints });
+      const at = await center(handle);
+      const first = { id: 1, x: at.x + 8, y: at.y + 4 },
+        second = { id: 2, x: at.x + 45, y: at.y + 25 };
+      await send('touchStart', { ...at, id: 1 });
+      await send('touchMove', first);
+      await send('touchStart', first, second);
+      await send('touchMove', first, { ...second, x: second.x + 15 });
+      await send('touchCancel');
+      await session.detach();
+      assert.ok(await undo.isDisabled(), 'A pinch must cancel the pending size move');
+    }
+    const p = await center(handle);
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    await page.mouse.move(p.x + 5, p.y + 5, { steps: 4 });
+    await page.mouse.up();
+    await movedOrRejected();
+    assert.ok(await undo.isEnabled(), await screen.innerText());
+    await press(toolbar.getByRole('button', { name: /^done$/i }));
+    await ctl(/^inspect S$/i);
+    await ctl(/^inspect L$/i);
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    await ctl(/^adjust L$/i);
+    assert.ok(await undo.isEnabled());
+    await press(toolbar.getByRole('button', { name: /^done$/i }));
+  }
   if (conflict) {
     await ctl(/^proportional$/i);
     await screen.locator('[data-size-preview=L]').waitFor({ timeout: 90000 });
@@ -354,6 +431,15 @@ export async function realSizes({ editor, center, width, useWebKit }) {
     for (const size of ['S', 'L']) {
       await ctl(new RegExp('^inspect ' + size + '$', 'i'));
       await screen.getByRole('button', { name: 'Exclude ' + size }).waitFor({ timeout: 60000 });
+    }
+    if (process.argv.includes('--local-grade')) {
+      await ctl(/^adjust L$/i);
+      const bar = screen.locator('[data-size-toolbar]');
+      assert.ok(
+        await bar.getByRole('button', { name: /undo move/i }).isEnabled(),
+        'Restore size move after reload',
+      );
+      await press(bar.getByRole('button', { name: /^done$/i }));
     }
     await snap('resumed');
     await ctl(/^on table$/i);

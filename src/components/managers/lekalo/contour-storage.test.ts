@@ -202,3 +202,40 @@ it('refuses to roll back a third-party change to a size after an interrupted tra
   recoverContour('M', store);
   expect([...store.data.values()]).toEqual(['{"initial":true}']);
 });
+
+it('recovers all sizes when storage silently drops a seam update, including on undo', () => {
+  const store = storage(),
+    save = store.setItem;
+  const change = {
+    identity: 'L',
+    before: null,
+    after: 'shift',
+    check: () => {},
+    columns: [{ index: 3 as const, before: null, after: 'ease' }],
+  };
+  store.setItem = (k, v) => {
+    if (v !== 'ease') save(k, v);
+  };
+  const write = contourWriter('M', store);
+  expect(() => write({ move: 1 }, [], {}, [], [change])).toThrow('restored');
+  expect(store.data.size).toBe(0);
+  store.setItem = save;
+  write({ move: 1 }, [], {}, [], [change]);
+  expect(store.getItem('lekalo:shirt-seams:1:L')).toBe('ease');
+  write({}, [], {}, [], [reverseGrade(change)]);
+  expect(store.getItem('lekalo:shirt-seams:1:L')).toBeNull();
+});
+it('does not start a range write without a durable backup', () => {
+  const store = storage();
+  store.setItem = () => {};
+  expect(() =>
+    contourWriter('M', store)(
+      {},
+      [],
+      {},
+      [],
+      [{ identity: 'L', before: null, after: 'edit', check: () => {} }],
+    ),
+  ).toThrow(/persist/);
+  expect(() => contourBackup('M', store).save({ change: true })).toThrow(/persist/);
+});

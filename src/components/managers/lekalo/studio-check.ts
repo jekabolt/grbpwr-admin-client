@@ -4,7 +4,7 @@ import { importReview } from './import-review';
 import { pathOf } from 'lib/grade-map/geom';
 import { sameCut } from './outline-readback';
 export { sameCut } from './outline-readback';
-import { writeDxfDetailed } from 'lib/pattern-import/write';
+import { verifiedPatternDxf } from './desk-export-check';
 import { drawingFromDxf } from './vendor/lib/pattern-export/drawing';
 import { shirtPatternWriteJob } from './export-pattern';
 import type { ShirtDxfSource } from './export-project';
@@ -269,7 +269,7 @@ export function inspectPattern(
 }
 export function checkDxf(f: ShirtFixture, source: ShirtDxfSource) {
   const job = shirtPatternWriteJob(f, source);
-  const { dxfText, plan } = writeDxfDetailed(job);
+  const { dxfText, plan } = verifiedPatternDxf(job);
   const model = drawingFromDxf(new TextEncoder().encode(dxfText).buffer, source.fileName, 'mm');
   const cuts = model.strokes
     .filter((s) => s.closed && s.kind === 'cut')

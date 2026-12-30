@@ -33,6 +33,8 @@ export type ConstructionRequest = { pieceId: string } & (
   | { kind: 'cut'; markId?: string }
 );
 export type ContourPlan = {
+  ease?: (v: import('./desk-ease').EaseChange) => ContourPlan;
+  easeEdits?: import('./desk-ease').EaseChange[];
   construction?: (request: ConstructionRequest) => void;
   internal?: import('./internal-desk').InternalState & {
     update: (patch: import('./internal-desk').InternalPatch) => ContourPlan;
@@ -86,6 +88,25 @@ export function reviewContour(
   // move vertices on another piece, even below the visual path tolerance.
   const changedIds = new Set<string>();
   const marked = new Set<string>();
+  const previousSeams = new Map(before.seams.map((s) => [s.id, s]));
+  for (const seam of after.seams) {
+    const old = previousSeams.get(seam.id);
+    if (old === seam) continue;
+    if (
+      old &&
+      (old.plannedRatio !== seam.plannedRatio ||
+        (old.sectionEase !== seam.sectionEase &&
+          JSON.stringify(old.sectionEase) !== JSON.stringify(seam.sectionEase)))
+    ) {
+      for (const side of [
+        seam.sideA,
+        seam.sideB,
+        ...(seam.sideATail ?? []),
+        ...(seam.sideBTail ?? []),
+      ])
+        changedIds.add(side.pieceId);
+    }
+  }
   const oldDarts = new Map(before.authoredDarts?.map(({ dart }) => [dart.id, dart]));
   for (const { dart } of after.authoredDarts ?? []) {
     if (JSON.stringify(oldDarts.get(dart.id)) !== JSON.stringify(dart)) marked.add(dart.pieceId);
