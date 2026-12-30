@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import { useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import {
   inside,
   ptsAttr,
@@ -114,8 +114,46 @@ export function useInternalDrawing(
   const [error, setError] = useState('');
   const preview = useRef<SVGPolylineElement>(null);
   const drag = useRef<{
-    id: number; on: SVGGElement; origin: readonly [number, number]; draft: PatternMark;
+    id: number; previous?: PatternMark; canvas: HTMLDivElement; on: SVGGElement; origin: readonly [number, number]; draft: PatternMark;
   } | undefined>(undefined);
+
+  function interrupt() {
+    const active = drag.current;
+    if (!active) return;
+    drag.current = undefined;
+    setDraft(active.previous);
+    setError('');
+    if (active.canvas.hasPointerCapture(active.id)) active.canvas.releasePointerCapture(active.id);
+  }
+
+  useEffect(() => {
+    if (!mode) return;
+    function second(e: globalThis.PointerEvent) {
+      if (drag.current && e.pointerId !== drag.current.id) interrupt();
+    }
+    function lost(e: globalThis.PointerEvent) {
+      if (e.pointerId === drag.current?.id) interrupt();
+    }
+    function key(e: KeyboardEvent) {
+      if (drag.current && e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        interrupt();
+      }
+    }
+    window.addEventListener('keydown', key, true);
+    window.addEventListener('pointerdown', second, true);
+    window.addEventListener('lostpointercapture', lost, true);
+    window.addEventListener('blur', interrupt);
+    window.addEventListener('resize', interrupt);
+    return () => {
+      window.removeEventListener('keydown', key, true);
+      window.removeEventListener('pointerdown', second, true);
+      window.removeEventListener('lostpointercapture', lost, true);
+      window.removeEventListener('blur', interrupt);
+      window.removeEventListener('resize', interrupt);
+    };
+  }, [mode]);
 
   const closureBlocked = Boolean(bounds && draft && draft.points.length >= 3 && ringSelfIntersects(draft.points));
 
@@ -197,7 +235,7 @@ export function useInternalDrawing(
 
   function pick(event: PointerEvent<HTMLDivElement>) {
     if (drag.current) return true;
-    if (!mode || event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey)
+    if (!mode || (event.pointerType === 'touch' && !event.isPrimary) || event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey)
       return false;
     const target = event.target instanceof Element && event.target.closest('[data-sheet-viewport]');
     if (!target) return false;
@@ -246,6 +284,7 @@ export function useInternalDrawing(
       setDraft(next);
       if ((dragCurves && mode === 'line') || mode === 'rectangle' || mode === 'ellipse') {
         drag.current = {
+          previous: draft, canvas: event.currentTarget,
           id: event.pointerId, on: hit.group, origin: [event.clientX, event.clientY], draft: next,
         };
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -273,14 +312,14 @@ export function useInternalDrawing(
     const active = drag.current;
     if (!active || active.id !== event.pointerId) return false;
     if (active.draft.mode === 'line') {
-      if (cancel) setDraft(active.draft);
+      if (cancel) setDraft(active.previous);
       else editTangent(event);
       drag.current = undefined;
       return true;
     }
     drag.current = undefined;
     if (cancel) {
-      setDraft(undefined);
+      setDraft(active.previous);
       setError('');
       return true;
     }

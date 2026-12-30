@@ -175,7 +175,14 @@ import {
 } from './piece-edits';
 import { defaultPieceEdit } from './piece-editor';
 import { ShirtPieceHandles } from './contour-editor';
-import { appendContourMove } from './contour-geometry';
+import type { ContourPlan, Proposal } from './contour-review';
+import type { Repair } from './contour-seams';
+import { materialMotion, motionPoints, stitchPiece, stitchStations } from './contour-stitch';
+import { appendContourMove, contourMove } from './contour-geometry';
+import { allowanceProfileSchema } from './seam-allowance';
+import { contourDependencies } from './contour-dependencies';
+import { assertRules } from './desk-rules';
+import { contourWriter, type RangeChange } from './contour-storage';
 import { insertContourStations, removeContourInsertion } from './contour-insert';
 import {
   authoredPrecisionDivision,
@@ -635,6 +642,8 @@ import {
   readShirtDraftProject,
   type ShirtDraftProject,
 } from './draft-project';
+import {shapeStations} from './hand-geometry';
+import {HandGuide} from './hand-guide';
 import { useDrawPatternOutline } from './draw-outline';
 import {
   assertCutSewingPreserved,
@@ -747,6 +756,8 @@ import { neighboringButtonSpacing, prepareFastenerSlide } from './fastener-slide
 import { readShirtPatternSource, type PatternSourceFiles } from './pattern-source';
 import { ShirtMannequinSilhouette } from './mannequin-silhouette';
 import { assertInternalGeometry, useInternalDrawing } from './internal-drawing';
+import { validateInternal } from './internal-model';
+import { replayInternal, rebaseInternal } from './internal-desk';
 import { ShirtInternalLineEditor } from './internal-line-editor';
 import {
   readTableLayout,
@@ -2808,6 +2819,7 @@ function ShirtWorkbench({
   }>();
   const closingCanvasMenu = useRef(false);
   const lastViewport = useRef<'pattern' | 'fitting'>('pattern');
+  const [startInternal, setStartInternal] = useState(false);
   const [selectedMarkId, setSelectedMarkId] = useState<string>();
   const [notchLinkId, setNotchLinkId] = useState<string>();
   const canvasNotches = useMemo(() => shirtCanvasNotches(fixture), [fixture]);
@@ -6500,14 +6512,25 @@ function ShirtWorkbench({
     fittedPrints,
   );
 
-  function symmetryEditRequest(requested: typeof pieceEdits, changedId?: string) {
+  function symmetryEditRequest(requested: typeof pieceEdits, changedId?: string, previous = pieceEdits) {
     return syncSymmetryEdits(
       baseFixture,
       workspacePattern.symmetryLinks ?? [],
-      pieceEdits,
+      previous,
       requested,
       changedId,
     );
+  }
+
+  type ContourContext = {
+    baseFixture: ShirtFixture;
+    workspacePattern: WorkspacePatternGeometry;
+    customSeams: typeof customSeams;
+    pieceEdits: typeof pieceEdits;
+    patternMarks: typeof patternMarks;
+  };
+  function contourContext(): ContourContext {
+    return { baseFixture, workspacePattern, customSeams, pieceEdits, patternMarks };
   }
 
   function preparePieceEdit(
@@ -6515,17 +6538,21 @@ function ShirtWorkbench({
     edit: ShirtPieceEdit | null,
     lengthTarget?: { start: string; end: string; lengthMm: number },
     alignedTargets?: ReadonlyMap<string, ShirtPoint>,
+    priorEdits = pieceEdits,
+    priorFixture = fixture,
+    context = contourContext(),
   ) {
+    const {baseFixture, workspacePattern, customSeams, patternMarks, pieceEdits} = context;
     if (running || importing) throw new Error('Wait for the current operation to finish.');
-    const requested = { ...pieceEdits };
+    const requested = { ...priorEdits };
     if (edit)
       requested[pieceId] = {
         ...edit,
         canvasLabel:
-          edit.canvasLabel ?? shirtConstructionFeatures(fixture, pieceId)?.pieceLabel ?? edit.name,
+          edit.canvasLabel ?? shirtConstructionFeatures(priorFixture, pieceId)?.pieceLabel ?? edit.name,
       };
     else delete requested[pieceId];
-    const linked = symmetryEditRequest(requested, pieceId);
+    const linked = syncSymmetryEdits(baseFixture, workspacePattern.symmetryLinks ?? [], priorEdits, requested, pieceId);
     const equalized = equalizeShirtLockedSeams(baseFixture, linked, customSeams, pieceId);
     const next = syncSymmetryEdits(
       baseFixture,
@@ -6534,7 +6561,7 @@ function ShirtWorkbench({
       equalized,
     );
     const edited = applyShirtPieceEdits(baseFixture, next);
-    if (edit && edit.moves.length && edit.moves !== pieceEdits[pieceId]?.moves) {
+    if (edit && edit.moves.length && edit.moves !== priorEdits[pieceId]?.moves) {
       const ring = edited.pieces.find((piece) => piece.pieceId === pieceId)?.contours[0].vertices;
       const imported = !workspacePattern.pieces.some(({ id }) => id === pieceId);
       const source = imported
@@ -6554,8 +6581,15 @@ function ShirtWorkbench({
         })
       )
         throw new Error('The requested alignment conflicts with a seam lock.');
+      const part=edited.pieces.find(p=>p.pieceId===pieceId);
+      const sewing=part&&stitchStations(edited,part);
+      if(sewing && edit.moves.at(-1)?.stitch){
+        const previous=priorFixture.pieces.find(p=>p.pieceId===pieceId);
+        assertPatternOutline(sewing.map(v=>v.pointMm),previous && stitchStations(priorFixture,previous)?.map(v=>v.pointMm));
+      }
       if (lengthTarget && ring) {
-        const edge = edgeLengthSpan(ring, lengthTarget.start, lengthTarget.end);
+        const measured=sewing?.some(v=>v.vertexId===lengthTarget.start)?sewing:ring;
+        const edge = edgeLengthSpan(measured, lengthTarget.start, lengthTarget.end);
         if (
           !edge ||
           Math.abs(polylineLength(edge.map(({ pointMm }) => pointMm)) - lengthTarget.lengthMm) >
@@ -6565,7 +6599,7 @@ function ShirtWorkbench({
       }
       if (edit.moves.at(-1)?.offsets || lengthTarget || alignedTargets) {
         for (const part of edited.tableProjection.pieces) {
-          if (part.pieceId !== pieceId && next[part.pieceId] === pieceEdits[part.pieceId]) continue;
+          if (part.pieceId !== pieceId && next[part.pieceId] === priorEdits[part.pieceId]) continue;
           const holes = part.contours.filter(({ role }) => role === 'hole');
           if (holes.length === 0) continue;
           const cut =
@@ -6579,7 +6613,7 @@ function ShirtWorkbench({
         }
       }
       if (edit.moves.at(-1)?.offsets || edit.moves.at(-1)?.curveControl || lengthTarget || alignedTargets) {
-        const previous = shirtConstructionFeatures(fixture, pieceId)?.seamAllowance;
+        const previous = shirtConstructionFeatures(priorFixture, pieceId)?.seamAllowance;
         const updated = shirtConstructionFeatures(edited, pieceId)?.seamAllowance;
         if (
           previous &&
@@ -7242,15 +7276,26 @@ function ShirtWorkbench({
     }
   }
 
-  function deleteInsertedPoint(piece: ShirtFixture['pieces'][number], edit: ShirtPieceEdit, key: string) {
+  function deleteInsertedPoint(piece: ShirtFixture['pieces'][number], edit: ShirtPieceEdit, key: string, context:ContourContext, fixture:ShirtFixture) {
+    const {workspacePattern,baseFixture,customSeams,patternMarks,pieceEdits}=context;
     const { pieceId } = piece;
-    const next = removeContourInsertion(workspacePattern, pieceId, key, edit);
+    const authored = workspacePattern.pieces.find(p=>p.id===pieceId && !p.sewing);
+    const original = baseFixture.pieces.find(p=>p.pieceId===pieceId)!;
+    if(JSON.stringify([edit.moves,edit.allowanceProfile]).includes(JSON.stringify(key)))
+      throw new Error('Undo the dependent contour change or allowance first.');
+    const next = authored ? {
+      ...workspacePattern,
+      pieces:workspacePattern.pieces.map(p=>p===authored?editWorkspaceOutline(p,key,'delete',original.sourceCenterMm):p),
+    }: removeContourInsertion(workspacePattern, pieceId, key, edit);
+    const stitch=stitchPiece(fixture,piece);
+    const sewing=stitch?.contours[0].vertices.some(v=>v.vertexId===key);
     if (baseFixture.authoredLayers?.some(l => l.sourceId === pieceId || l.pieceId === pieceId) ||
       JSON.stringify([customSeams, patternMarks, pointsOfMeasure, fasteners, darts, elasticOperations]).includes(JSON.stringify(key)))
       throw new Error('Detach the layer, seam or mark using this point first.');
-    const plan = prepareWorkspaceGeometry(next);
-    const ring = plan.edited.pieces.find(p => p.pieceId === pieceId)?.contours[0].vertices;
-    const before = piece.contours[0].vertices.filter(v => v.vertexId !== key);
+    const plan = prepareWorkspaceGeometry(next,customSeams,fasteners,pieceEdits,context);
+    const updated=plan.edited.pieces.find(p=>p.pieceId===pieceId)!;
+    const ring=(sewing?stitchPiece(plan.edited,updated):updated)?.contours[0].vertices;
+    const before = (sewing?stitch!:piece).contours[0].vertices.filter(v => v.vertexId !== key);
     if (!ring || before.length !== ring.length || ring.some((v,i) => {
       const prior = before[i]!;
       return prior.vertexId !== v.vertexId || Math.hypot(prior.pointMm.x-v.pointMm.x,prior.pointMm.y-v.pointMm.y)>0.02;
@@ -7261,7 +7306,7 @@ function ShirtWorkbench({
     for (const mark of patternMarks)
       if (mark.pieceId === pieceId && internalMarkModes.some(mode => mode === mark.mode))
         assertPreciseMark(candidate, mark);
-    commitWorkspacePattern(plan);
+    return plan;
   }
 
   function changeContourStations(
@@ -7269,14 +7314,20 @@ function ShirtWorkbench({
     edit: ShirtPieceEdit,
     index: number,
     action: Parameters<typeof insertContourStations>[6],
+    sewing:boolean, seed:string, context:ContourContext, fixture:ShirtFixture,
   ) {
+    const {workspacePattern,baseFixture,customSeams,patternMarks,pieceEdits}=context;
     const { pieceId } = piece;
-    const change = insertContourStations(sourceFixture, baseFixture, workspacePattern, piece, edit, index, action);
+    const shown=sewing?stitchPiece(fixture,piece):piece;
+    if(!shown)throw new Error('The stitch contour is unavailable.');
+    const change = insertContourStations(sourceFixture, baseFixture, workspacePattern, shown, edit, index, action,sewing,seed);
     const plan = prepareWorkspaceGeometry(change.nextState, customSeams, fasteners,
-      change.edit === edit ? pieceEdits : { ...pieceEdits, [pieceId]: change.edit });
+      change.edit === edit ? pieceEdits : { ...pieceEdits, [pieceId]: change.edit },context);
     const updated = plan.edited.pieces.find((p) => p.pieceId === pieceId)!;
-    const ring = updated.contours[0].vertices;
-    assertPatternOutline(ring.map(v => v.pointMm), plan.updated.pieces.find(p=>p.pieceId===pieceId)?.contours[0].vertices.map(v=>v.pointMm));
+    const ring = (sewing?stitchPiece(plan.edited,updated)!:updated).contours[0].vertices;
+    const reference=plan.updated.pieces.find(p=>p.pieceId===pieceId)!;
+    assertPatternOutline(ring.map(v => v.pointMm), (sewing?stitchPiece(plan.updated,reference)!:reference).contours[0].vertices.map(v=>v.pointMm));
+    if(sewing)assertPatternOutline(updated.contours[0].vertices.map(v=>v.pointMm),reference.contours[0].vertices.map(v=>v.pointMm));
     for (const [key, point] of change.targets) {
       const current = ring.find(v => v.vertexId === key)?.pointMm;
       if (!current || Math.hypot(current.x-point.x,current.y-point.y) > 0.02)
@@ -7286,8 +7337,7 @@ function ShirtWorkbench({
     for (const mark of patternMarks)
       if (mark.pieceId === pieceId && internalMarkModes.some(mode => mode === mark.mode))
         assertPreciseMark(candidate, mark);
-    commitWorkspacePattern(plan);
-    return [...change.targets.keys()][0]!;
+    return plan;
   }
 
   function updateFasteners(next: readonly ShirtFastener[]) {
@@ -9545,7 +9595,19 @@ function ShirtWorkbench({
         return;
       }
     }
+    // A legacy drawing command may also move or remove an anchor used by
+    // this editor. Validate affected dependants before recording the change.
+    if (patternMarks.some((m) => m.internalSource || m.stationPair || m.internalRecipe)) {
+      try {
+        next = validateInternal(fixture, patternMarks, next, true);
+      } catch (reason) {
+        setError(true);
+        setMessage(reason instanceof Error ? reason.message : String(reason));
+        return;
+      }
+    }
     const neededForFit = (mark: PatternMark) =>
+      mark.internalSource ||
       mark.foldAtSeam ||
       mark.clothFold ||
       mark.iron ||
@@ -9705,25 +9767,27 @@ function ShirtWorkbench({
     nextSeams = customSeams,
     nextFasteners = fasteners,
     requestedEdits = pieceEdits,
+    context = contourContext(),
   ) {
+    const { baseFixture: priorBase, workspacePattern: priorPattern, customSeams: priorSeams, pieceEdits: previousEdits } = context;
     if (running || importing) throw new Error('Wait for the current operation to finish.');
     let updated = applyWorkspacePattern(sourceFixture, next);
     const links = next.symmetryLinks ?? [];
     const mirrored = syncSymmetryContours(
-      baseFixture,
+      priorBase,
       updated,
       next,
-      workspacePattern.symmetryLinks ?? [],
-      workspacePattern,
+      priorPattern.symmetryLinks ?? [],
+      priorPattern,
     );
     if (mirrored !== next) {
       next = mirrored;
       updated = applyWorkspacePattern(sourceFixture, next);
     }
-    const linksChanged = next.symmetryLinks !== workspacePattern.symmetryLinks;
+    const linksChanged = next.symmetryLinks !== priorPattern.symmetryLinks;
     const visited = new Set(links.flatMap(({ a, b }) => [a, b]));
     for (const pieceId of visited) {
-      const prior = baseFixture.pieces.find((piece) => piece.pieceId === pieceId);
+      const prior = priorBase.pieces.find((piece) => piece.pieceId === pieceId);
       const current = updated.pieces.find((piece) => piece.pieceId === pieceId);
       if (
         !prior ||
@@ -9733,7 +9797,7 @@ function ShirtWorkbench({
         continue;
       const identity = (point: ShirtPoint) => point;
       nextSeams = rebaseSpreadSeams(
-        baseFixture,
+        priorBase,
         updated,
         nextSeams,
         pieceId,
@@ -9750,13 +9814,13 @@ function ShirtWorkbench({
           'The cut, sewing or grade outlines would stop matching. Unlink the pair to edit them independently.',
         );
     }
-    if (linksChanged || nextSeams !== customSeams)
-      nextSeams = syncSymmetrySeams(updated, links, customSeams, nextSeams, linksChanged);
+    if (linksChanged || nextSeams !== priorSeams)
+      nextSeams = syncSymmetrySeams(updated, links, priorSeams, nextSeams, linksChanged);
     const modified = next.pieces.find((piece) => {
-      const prior = workspacePattern.pieces.find(({ id }) => id === piece.id);
+      const prior = priorPattern.pieces.find(({ id }) => id === piece.id);
       return prior && prior.outline !== piece.outline;
     })?.id;
-    const linkedEdits = syncSymmetryEdits(updated, links, pieceEdits, requestedEdits);
+    const linkedEdits = syncSymmetryEdits(updated, links, previousEdits, requestedEdits);
     const equalized = equalizeShirtLockedSeams(updated, linkedEdits, nextSeams, modified);
     const nextPieceEdits = syncSymmetryEdits(updated, links, linkedEdits, equalized);
     const edited = applyShirtPieceEdits(updated, nextPieceEdits);
@@ -10054,7 +10118,7 @@ function ShirtWorkbench({
     });
   }
 
-  function writeDarts(next: readonly ShirtDart[]) {
+  function checkedDarts(next: readonly ShirtDart[]) {
     const changes = [
       ...darts.filter((dart) => !next.includes(dart)),
       ...next.filter((dart) => !darts.includes(dart)),
@@ -10063,7 +10127,11 @@ function ShirtWorkbench({
       throw new Error('Unlink the mirrored pieces before changing a dart.');
     const parsed = shirtDartsSchema.safeParse(next);
     if (!parsed.success) throw new Error('Check the dart width and points.');
-    const accepted = parsed.data;
+    return parsed.data;
+  }
+
+  function writeDarts(next: readonly ShirtDart[]) {
+    const accepted = checkedDarts(next);
     applyShirtDarts(dartBaseFixture, accepted, true);
     const key = shirtDartsKey(shirtWorkspaceIdentity(sourceFixture));
     recordChange(darts, accepted, (value) => {
@@ -10574,10 +10642,322 @@ function ShirtWorkbench({
     seams: readonly ShirtCustomSeam[],
     marks: readonly PatternMark[],
     pairs = fasteners,
+    previewDarts = darts,
   ) {
     const drawn = applyShirtDrawnMarks(applyShirtCustomSeams(edited, seams), marks);
-    const withDarts = applyShirtDarts(applyShirtFasteners(drawn, pairs), darts);
+    const withDarts = applyShirtDarts(
+      applyShirtFasteners(drawn, pairs),
+      previewDarts,
+      previewDarts !== darts,
+    );
     return withFinishingCuts(applyShirtElastic(withDarts, marks, elasticOperations));
+  }
+
+  // Use the current UI writer on Undo without retaining an entire workbench
+  // render and its fitting meshes for each contour revision.
+  const recordContour = useValueHistory<{
+    edits: typeof pieceEdits;
+    marks?: typeof patternMarks;
+    geometry?: WorkspacePatternGeometry;
+    seams?: typeof customSeams;
+    range?: RangeChange[];
+    darts?: typeof darts;
+    skipEdits?: boolean;
+    write: ReturnType<typeof contourWriter>;
+  }>(designHistory.record, (_, value) => {
+    value.write(
+      value.skipEdits ? undefined : value.edits,
+      value.marks,
+      value.geometry,
+      value.seams,
+      value.range,
+      value.darts,
+    );
+    if (value.darts) setDarts(value.darts);
+    if (value.range?.length) setSizeRangeSources((prev) => new Map(prev));
+    if (value.geometry) setWorkspacePattern(value.geometry);
+    if (value.seams) setCustomSeams(value.seams);
+    setPieceEdits(value.edits);
+    if (value.marks) setPatternMarks(value.marks);
+    discardFitting();
+    setError(false);
+    setMessage('');
+  });
+
+  // Every preview starts from its parent snapshot. No history or storage writes
+  // until the user accepts the complete set of contour and notch edits.
+  function prepareContourMotion(
+    id: string,
+    edit: ShirtPieceEdit,
+    { move, target }: Proposal,
+    priorEdits: typeof pieceEdits,
+    candidate: ShirtFixture,
+    context: ContourContext,
+  ) {
+    const motion = materialMotion(candidate, id, move);
+    const result = preparePieceEdit(
+      id,
+      appendContourMove(edit, motion),
+      target,
+      undefined,
+      priorEdits,
+      candidate,
+      context,
+    );
+    if (motion.stitch) {
+      const original = candidate.pieces.find((p) => p.pieceId === id)!;
+      const updated = result.edited.pieces.find((p) => p.pieceId === id)!;
+      const stations = stitchStations(candidate, original)!;
+      const actual = stitchStations(result.edited, updated);
+      const expected = motionPoints(stations, { ...motion, offsets: motion.stitch.offsets });
+      if (
+        !actual ||
+        actual.length !== expected.length ||
+        actual.some(
+          (v, i) =>
+            v.vertexId !== stations[i]!.vertexId ||
+            Math.hypot(v.pointMm.x - expected[i]!.x, v.pointMm.y - expected[i]!.y) > 0.02,
+        )
+      )
+        throw new Error('The stitch change conflicts with a seam lock or linked pattern.');
+    }
+    return result;
+  }
+
+  function contourPlan(
+    edited: ShirtFixture,
+    next: typeof pieceEdits,
+    marks: typeof patternMarks,
+    pieceId: string,
+    repair?: Repair,
+    write = contourWriter(shirtWorkspaceIdentity(baseFixture), wsLocal, [
+      fastenersKey(baseFixture),
+      skippedSeamIdsKey(sourceFixture),
+      shirtPomsKey(baseFixture),
+      sizeRangeKey(sourceFixture),
+      shirtDartsKey(shirtWorkspaceIdentity(sourceFixture)),
+      elasticKey(shirtWorkspaceIdentity(sourceFixture)),
+    ]),
+    context = contourContext(),
+    draftDarts = darts,
+    prior?: ShirtFixture,
+  ): ContourPlan {
+    if (repair) {
+      const piece = edited.pieces.find((p) => p.pieceId === pieceId);
+      const mark = marks.find(
+        (m) => m.id === repair.id && m.mode === 'notch' && m.pieceId === pieceId,
+      );
+      const replacement = piece && notchNear(piece, repair.at);
+      if (!mark || mark.notchDistance || !replacement)
+        throw new Error('Review the notch pair in Walk.');
+      marks = marks.map((m) => (m === mark ? { ...mark, ...replacement, id: mark.id } : m));
+    }
+    const { baseFixture: base, workspacePattern: geometry, customSeams: seams } = context;
+    const source = { ...applyShirtCustomSeams(edited, seams), authoredFasteners: fasteners };
+    if (prior) {
+      const adjusted = rebaseInternal(prior, source, marks, draftDarts);
+      const moved = new Set([
+        pieceId,
+        ...source.pieces
+          .filter((p) => next[p.pieceId] !== context.pieceEdits[p.pieceId])
+          .map((p) => p.pieceId),
+      ]);
+      marks = validateInternal(source, marks, adjusted.marks, false, moved);
+      draftDarts = adjusted.darts;
+    }
+    const snapshot = { ...context, pieceEdits: next, patternMarks: marks };
+    const candidate = previewPrecisionFixture(edited, seams, marks, fasteners, draftDarts);
+    const effects =
+      draftDarts === darts &&
+      next === pieceEdits &&
+      marks === patternMarks &&
+      geometry === workspacePattern
+        ? []
+        : contourDependencies(fixture, candidate, pointsOfMeasure);
+    const issue = effects.find((e) => e.blocked);
+    if (issue)
+      throw new Error(
+        (candidate.pieceDisplayNames.get(issue.pieceId) ?? issue.pieceId) + ' · ' + issue.label,
+      );
+    const currentEdit = (id: string) => {
+      const source = base.pieces.find((p) => p.pieceId === id);
+      if (!source) throw new Error('The selected piece is no longer available.');
+      return next[id] ?? defaultPieceEdit(source, candidate.pieceDisplayNames.get(id) ?? id);
+    };
+    const propose: NonNullable<ContourPlan['propose']> = (id, step) => {
+      const result = prepareContourMotion(id, currentEdit(id), step, next, candidate, snapshot);
+      return contourPlan(
+        result.edited,
+        result.next,
+        marks,
+        id,
+        step.repair,
+        write,
+        snapshot,
+        draftDarts,
+        source,
+      );
+    };
+    const operate: NonNullable<ContourPlan['operate']> = (id, op) => {
+      const piece = candidate.pieces.find((p) => p.pieceId === id);
+      if (!piece) throw new Error('Piece unavailable.');
+      const edit = currentEdit(id);
+      if (op.kind === 'notch' || op.kind === 'remove-notch') {
+        let updated: typeof marks;
+        if (op.kind === 'notch') {
+          const mark = notchNear(piece, op.at);
+          if (!mark || marks.some((m) => m.id === op.id))
+            throw new Error('Choose a new position on the cutting line.');
+          updated = [...marks, { ...mark, id: op.id }];
+        } else {
+          if (!marks.some((m) => m.id === op.id && m.pieceId === id && m.mode === 'notch'))
+            throw new Error('Only drawn notches can be removed.');
+          if (
+            JSON.stringify([
+              seams,
+              marks.filter((m) => m.id !== op.id),
+              fasteners,
+              pointsOfMeasure,
+              draftDarts,
+              elasticOperations,
+            ]).includes(JSON.stringify(op.id))
+          )
+            throw new Error('Unlink the notch first.');
+          updated = marks.filter((m) => m.id !== op.id);
+        }
+        return contourPlan(edited, next, updated, id, undefined, write, snapshot, draftDarts);
+      }
+      if (op.kind === 'allowance') {
+        if (candidate.authoredFinishes?.has(id) || candidate.authoredDartCuts?.has(id))
+          throw new Error('Restore the edge finish or dart cut before changing the allowance.');
+        const allowanceProfile = op.profile && allowanceProfileSchema.parse(op.profile);
+        const result = preparePieceEdit(
+          id,
+          { ...edit, allowanceProfile },
+          undefined,
+          undefined,
+          next,
+          candidate,
+          snapshot,
+        );
+        return contourPlan(
+          result.edited,
+          result.next,
+          marks,
+          id,
+          undefined,
+          write,
+          snapshot,
+          draftDarts,
+          source,
+        );
+      }
+      if (op.kind === 'reshape') {
+        const ring = (op.sewing ? stitchPiece(candidate, piece) : piece)?.contours[0].vertices;
+        if (!ring) throw new Error('Stitch line unavailable.');
+        const { targets, extra } = shapeStations(ring, op);
+        if (!extra.length && !op.nodes) {
+          const offsets = ring.flatMap(({ vertexId, pointMm }) => {
+            const p = targets.get(vertexId);
+            return p ? [{ vertexId, dx: p.x - pointMm.x, dy: p.y - pointMm.y }] : [];
+          });
+          if (!offsets.length) throw new Error('Pick a longer edge.');
+          return propose(id, { move: contourMove(offsets) });
+        }
+      }
+      const result =
+        op.kind === 'delete'
+          ? deleteInsertedPoint(piece, edit, op.key, snapshot, candidate)
+          : changeContourStations(
+              piece,
+              edit,
+              (op.sewing ? stitchPiece(candidate, piece) : piece)?.contours[0].vertices.findIndex(
+                (v) => v.vertexId === op.start,
+              ) ?? -1,
+              op,
+              op.sewing,
+              op.seed,
+              snapshot,
+              candidate,
+            );
+      return contourPlan(
+        result.edited,
+        result.nextPieceEdits,
+        marks,
+        id,
+        undefined,
+        write,
+        {
+          ...snapshot,
+          baseFixture: result.updated,
+          workspacePattern: result.next,
+          customSeams: result.nextSeams,
+        },
+        draftDarts,
+        source,
+      );
+    };
+    return {
+      internal: {
+        source,
+        marks,
+        darts: draftDarts,
+        update: (patch) => {
+          const proposed = replayInternal({ source, marks, darts: draftDarts }, patch);
+          const accepted = patch.darts ? checkedDarts(patch.darts) : draftDarts;
+          return contourPlan(edited, next, proposed, pieceId, undefined, write, snapshot, accepted);
+        },
+      },
+      candidate,
+      edits: next,
+      propose,
+      operate,
+      base,
+      geometry,
+      effects,
+      version: write.stamp,
+      rules: workspacePattern.contourRules,
+      poms: pointsOfMeasure,
+      adjust: (step) =>
+        'repair' in step
+          ? contourPlan(edited, next, marks, step.pieceId, step.repair, write, snapshot, draftDarts)
+          : propose(step.pieceId, step),
+      apply: (options) => {
+        const rules = options?.rules ?? workspacePattern.contourRules;
+        assertRules(candidate, rules, pointsOfMeasure);
+        const updated = options?.geometry ?? geometry;
+        const committed =
+          rules === workspacePattern.contourRules ? updated : { ...updated, contourRules: rules };
+        const range = options?.range;
+        const reverse = range?.map((g) => ({ ...g, before: g.after, after: g.before }));
+        const includeMarks = marks !== patternMarks;
+        const structure = committed !== workspacePattern;
+        const links = seams !== customSeams;
+        recordContour(
+          shirtPieceStorageKey(baseFixture),
+          {
+            edits: pieceEdits,
+            skipEdits: next === pieceEdits,
+            marks: includeMarks ? patternMarks : undefined,
+            geometry: structure ? workspacePattern : undefined,
+            seams: links ? customSeams : undefined,
+            range: reverse,
+            darts: draftDarts === darts ? undefined : darts,
+            write,
+          },
+          {
+            edits: next,
+            skipEdits: next === pieceEdits,
+            marks: includeMarks ? marks : undefined,
+            geometry: structure ? committed : undefined,
+            seams: links ? seams : undefined,
+            range,
+            darts: draftDarts === darts ? undefined : draftDarts,
+            write,
+          },
+        );
+      },
+    };
   }
 
   function preparePrecision(edit: PrecisionEdit) {
@@ -14359,6 +14739,7 @@ function ShirtWorkbench({
   const toolUnavailable = running || importing;
 
   function selectCanvasTool() {
+    setStartInternal(false);
     pieceMesh.close();
     iron.close();
     preFold.close();
@@ -14803,6 +15184,14 @@ function ShirtWorkbench({
     requestAnimationFrame(() => notchToolTrigger.current?.focus({ preventScroll: true }));
   }
 
+  function openInternalLines(id = selectedPieceId ?? fixture.pieces[0]?.pieceId) {
+    if (!id || running || importing) return;
+    selectCanvasTool();
+    setDrawingMenuOpen(false);
+    selectPiece(id);
+    beginPieceDesk(id, true);
+  }
+
   function beginInternalDrawing(mode: InternalMarkMode, topstitch = false) {
     selectCanvasTool();
     if (mode === 'line' && !topstitch) setLastLineTool('line');
@@ -14893,12 +15282,21 @@ function ShirtWorkbench({
   function activateCurveTool() {
     if (!focusedPiece) return;
     selectCanvasTool();
-    const box = canvasSurface.current?.querySelector<SVGSVGElement>('svg[data-sheet-viewport]')?.viewBox.baseVal;
+    beginPieceDesk(focusedPiece.pieceId,false);
+  }
+
+  function beginPieceDesk(id: string, internal: boolean) {
+    setStartInternal(internal);
+    const box = canvasSurface.current?.querySelector<SVGSVGElement>('svg[data-sheet-viewport]')
+      ?.viewBox.baseVal;
     beforeContour.current = box && {
-      minX: box.x, maxX: box.x + box.width, minY: -box.y - box.height, maxY: -box.y,
+      minX: box.x,
+      maxX: box.x + box.width,
+      minY: -box.y - box.height,
+      maxY: -box.y,
     };
-    setCurvePieceId(focusedPiece.pieceId);
-    fitContour(focusedPiece.pieceId);
+    setCurvePieceId(id);
+    fitContour(id);
     if (editingCurve)
       canvasSurface.current
         ?.querySelector<SVGElement>('[data-contour-point]')
@@ -15808,6 +16206,16 @@ function ShirtWorkbench({
         }}
       >
         <div role='group' aria-label='Drawing tools' className='grid w-56 gap-1'>
+          <Button
+            type='button'
+            size='xs'
+            variant='secondary'
+            className='min-h-8 w-full text-left!'
+            disabled={running || importing || !fixture.pieces.length}
+            onClick={() => openInternalLines()}
+          >
+            Edit internal lines
+          </Button>
           {(
             [
               ['line', 'Internal line', <LineToolIcon key='line' tool='line' />],
@@ -16991,6 +17399,16 @@ function ShirtWorkbench({
         onClick={editingCurve ? selectCanvasTool : activateCurveTool}
       >
         Edit contour
+      </Button>
+      <Button
+        type='button'
+        size='xs'
+        className={canvasCommandClass}
+        variant='default'
+        disabled={running || importing}
+        onClick={() => openInternalLines(focusedPiece.pieceId)}
+      >
+        Internal lines
       </Button>
     </CanvasSelectionBar>
   );
@@ -19812,7 +20230,7 @@ function ShirtWorkbench({
                       return;
                     if (
                       !canvasPan &&
-                      (outlineDrawing.mode || internalDrawing.mode || shapes.mode)
+                      (internalDrawing.mode || shapes.mode)
                     ) {
                       const snapped =
                         shapes.mode && (event.shiftKey || shapes.constrained)
@@ -20400,10 +20818,13 @@ function ShirtWorkbench({
                               outlineDrawing.setName(event.target.value)
                             }
                           />
+                          <Button type='button' size='xs' variant='surface' aria-pressed={outlineDrawing.magnet} onClick={()=>{outlineDrawing.clearHover();outlineDrawing.setMagnet(!outlineDrawing.magnet)}}>{outlineDrawing.magnet?'snap on':'snap off'}</Button>
+                          <Button type='button' size='xs' variant='surface' aria-pressed={outlineDrawing.smooth} onClick={()=>outlineDrawing.setSmooth(!outlineDrawing.smooth)}>{outlineDrawing.smooth?'smooth':'corners'}</Button>
+                          {!!outlineDrawing.points.length&&<Button type='button' size='xs' variant='surface' onClick={outlineDrawing.removeLast}>undo point</Button>}
                           {!outlineDrawing.points.length && (
                             <>
                               <Text component='span' size='micro' role='status'>
-                                Pick the first point.
+                                Tap for a point · drag for a curve
                               </Text>
                               <Button
                                 type='button'
@@ -20997,9 +21418,10 @@ function ShirtWorkbench({
                             vectorEffect='non-scaling-stroke'
                           />
                         )}
+                        {outlineDrawing.mode && <HandGuide guide={outlineDrawing.guide} knot={outlineDrawing.live} unit={view.unit}/>}
                         {drawingSnap &&
                           !outlineDrawing.snapped &&
-                          (outlineDrawing.mode || shapes.mode || internalDrawing.mode) && (
+                          (shapes.mode || internalDrawing.mode) && (
                             <rect
                               data-drawing-snap=''
                               x={drawingSnap.world.x - 4 * view.unit}
@@ -21107,7 +21529,7 @@ function ShirtWorkbench({
                             <line
                               key={outlineDrawing.points.length}
                               ref={outlineDrawing.preview}
-                              visibility={outlineDrawing.snapped ? 'hidden' : undefined}
+                              visibility={outlineDrawing.snapped||outlineDrawing.live ? 'hidden' : undefined}
                               strokeDasharray='4 4'
                               vectorEffect='non-scaling-stroke'
                               x1={outlineDrawing.points.at(-1)?.x}
@@ -21161,7 +21583,7 @@ function ShirtWorkbench({
                     }}
                     hiddenPieceFeatureLayers={
                       new Set([
-                        ...(editingCurve ? ['seamAllowance'] as const : []),
+                        ...(editingCurve ? ['seamAllowance', 'notches'] as const : []),
                         ...(!editingCurve && display.text &&
                         !checkedSeam &&
                         !(seamLengthCheckOpen && fixture.sheetLayers) &&
@@ -22091,6 +22513,7 @@ function ShirtWorkbench({
                                     mark.pieceId === pieceId &&
                                     !bindingTool.active &&
                                     !facingTool.drafting &&
+                                    !mark.internalSource &&
                                     !mark.pointBindings?.length &&
                                     !mark.waistband &&
                                     !mark.reinforcement &&
@@ -22226,6 +22649,25 @@ function ShirtWorkbench({
                             !canvasSpecs.mode &&
                             !arranging ? (
                               <ShirtPieceHandles
+                                initialInternal={startInternal}
+                                poms={pointsOfMeasure}
+                                grades={async(size)=>{
+                                  const source=sizeRangeSources.get(size)??(sourceFiles?(await readShirtPatternSource(sourceFiles,size)).fixture:undefined);
+                                  if(!source)throw new Error('Source unavailable. Load the graded pattern.');
+                                  if((sourceFixture.canonicalShirt||sourceFixture.gradedShirt)&&!source.gradedShirt&&!source.canonicalShirt)
+                                    throw new Error('No verified seam assembly. Check the grade rules.');
+                                  const document=readShirtSizeState(source);
+                                  const identity=shirtWorkspaceIdentity(source);
+                                  const keys=[workspacePatternKey(source),shirtSeamStorageKey(source),patternMarksKey(source),
+                                    fastenersKey(source),shirtPomsKey(source),shirtDartsKey(identity),elasticKey(identity),
+                                    skippedSeamIdsKey(source),sizeRangeKey(sourceFixture),'lekalo:contour-draft:1:'+identity+':'+size];
+                                  const snapshot=keys.map(key=>wsLocal.getItem(key));
+                                  const independent=!!readSizeRangeEdits(sourceFixture)[size]?.independent||snapshot.at(-1)!=null;
+                                  return {fixture:document.fixture,independent,document,before:wsLocal.getItem(shirtPieceStorageKey(source)),check:()=>{
+                                    if(keys.some((key,i)=>wsLocal.getItem(key)!==snapshot[i]))throw Error('Size '+size+' changed. Review sizes again.');
+                                  }};
+                                }}
+                                projectName={documentTitle}
                                 key={pieceId}
                                 pieces={pieceRows.flatMap(({ identity }) => {
                                   const id = identity.pieceId;
@@ -22257,34 +22699,22 @@ function ShirtWorkbench({
                                 skipped={skippedSeams}
                                 authored={authoredPiece?.outlineCurves}
                                 imported={importedCurves}
-                                prepare={({ move, target }) => {
-                                  const { edited, next } = preparePieceEdit(
-                                    pieceId, appendContourMove(currentEdit, move), target,
-                                  );
-                                  return {
-                                    candidate: previewPrecisionFixture(edited, customSeams, patternMarks),
-                                    apply: () => commitPieceEdits(next),
-                                  };
+                                tolerance={{
+                                  unit: seamLengthUnit,
+                                  limit: validSeamLengthLimit
+                                    ? seamLengthLimit : Number(defaultSeamLengthLimits[seamLengthUnit]),
                                 }}
-                                onInsert={(index, ratio) =>
-                                  changeContourStations(patternPiece, currentEdit, index, { kind: 'split', ratio })
-                                }
-                                onRound={(key) =>
-                                  changeContourStations(patternPiece, currentEdit,
-                                    patternPiece.contours[0].vertices.findIndex(v => v.vertexId === key),
-                                    { kind: 'smooth' })
-                                }
-                                canDelete={(key) => authoredPiece ? !authoredPiece.sewing :
-                                  !!workspacePattern.outlineInsertions?.some(p => p.pieceId === pieceId && p.id === key && key.startsWith(pieceId + ':point:'))}
-                                onDelete={(key) => authoredPiece
-                                  ? editOutlinePoint(pieceId, key, 'delete', 0.5, true)
-                                  : deleteInsertedPoint(patternPiece, currentEdit, key)}
-                                onNotch={(at) => {
-                                  const mark = notchNear(patternPiece, at);
-                                  if (!mark) throw new Error('Choose a point on the cutting line.');
-                                  const marks = [...patternMarks, mark];
-                                  applyShirtDrawnMarks(fixture, [mark]);
-                                  writePatternMarks(marks);
+                                begin={() => contourPlan(applyShirtPieceEdits(baseFixture, pieceEdits),pieceEdits,patternMarks,pieceId)}
+                                resolve={(id, plan) => {
+                                  const original = plan.base?.pieces.find(p=>p.pieceId===id);
+                                  const displayed = plan.candidate.pieces.find(p=>p.pieceId===id);
+                                  if (!original || !displayed) throw new Error('Piece unavailable.');
+                                  const authored = plan.geometry?.pieces.find(p=>p.id===id)?.outlineCurves;
+                                  return {
+                                    original, displayed, authored,
+                                    imported: authored?.length ? [] : importedOutlineCurves(original,displayed),
+                                    edit: plan.edits?.[id] ?? defaultPieceEdit(original, fixture.pieceDisplayNames.get(id) ?? id),
+                                  };
                                 }}
                               />
                             ) : null}

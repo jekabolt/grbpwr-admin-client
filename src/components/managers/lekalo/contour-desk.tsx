@@ -1,0 +1,1434 @@
+import { DeskState, Surface } from './desk-surface';
+import type { DeskTool } from './desk-tools';
+import type { ShirtPoint as DeskPoint } from './fixture';
+import type { BoundaryReference } from './point-line-binding';
+import { InternalEditor } from './internal-editor';
+import { internalPatch } from './internal-desk';
+import { Sizes, GradeInk, type RangeSelection } from './desk-sizes';
+import { gradeCommit } from './desk-grading';
+import { AlignedPiece, JointGuide, useAlignment } from './desk-joint';
+import type { Alignment } from './desk-align';
+import { RulerContext, MeasureInk } from './desk-ruler';
+import { readWatch, type Watch } from './desk-measures';
+import { GradeChecks } from './hand-grades';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type PointerEvent,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { shirtWorkspaceIdentity } from './fixture';
+import { contourBackup, contourStamp } from './contour-storage';
+import { bboxOf } from 'lib/grade-map/geom';
+import type { ShirtFixture } from './fixture';
+import { CadTablePieceFeatureMarks } from './vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-feature-marks-v1';
+import { shirtConstructionFeatures, shirtStitchingContour } from './sewing';
+import { shownPrecisionCut } from './precision-pattern-preview';
+import { DraftImpact } from './contour-impact';
+import { seamLabel, namedSeam, seamHeadline } from './contour-pair';
+import { seamWithinTolerance } from './contour-seams';
+import { Command, useContourSurface } from './contour-controls';
+import {
+  coords,
+  reviewContour,
+  ReviewNotes,
+  type ContourPlan,
+  type Proposal,
+} from './contour-review';
+import type { Change } from './contour-fit';
+import {
+  beginDesk,
+  draftResult,
+  readDeskPreview,
+  restoreDesk,
+  stageDesk,
+  travelDesk,
+  commitDesk,
+  type DeskCommand,
+} from './contour-session';
+import type { Tolerance } from './contour-seams';
+
+export type Entry = {
+  first: string;
+  change: Pick<Change, 'id'>;
+  steps: DeskCommand[];
+};
+export type DeskBinding = {
+  seamId?: string;
+  aligned?: boolean;
+  peerPreview?: (next?: ShirtFixture) => void;
+  accept: { current: (() => void) | undefined };
+  pending: { current: (() => Proposal | undefined | false) | undefined };
+  preview: (review: ReturnType<typeof reviewContour> | undefined) => void;
+  stage: (steps: DeskCommand[], peer?: string) => void;
+  interrupt: { current: (() => void) | undefined };
+};
+type Camera = { x: number; y: number; zoom: number };
+type PaneProps = {
+  lines?: boolean;
+  id: string;
+  source: ShirtFixture;
+  fixture: ShirtFixture;
+  change?: Change;
+  active: boolean;
+  fit: number;
+  cameras: Map<string, Camera>;
+  activate: () => void;
+  interrupt: () => void;
+  aligned?: Alignment;
+  focus?: XY;
+  measure?: ReturnType<typeof readWatch>;
+  inspect?: XY[];
+  handles: (unit: number) => ReactNode;
+};
+type XY = { x: number; y: number };
+const middle = (a: XY, b: XY) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const span = (a: XY, b: XY) => Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+function Pane({
+  lines,
+  id,
+  source,
+  fixture,
+  active,
+  fit,
+  cameras,
+  change,
+  activate,
+  interrupt,
+  handles,
+  inspect,
+  measure,
+  aligned,
+  focus,
+}: PaneProps) {
+  const view = useRef<SVGSVGElement>(null);
+  const contact = useRef<globalThis.PointerEvent | undefined>(undefined);
+  const [layer, setLayer] = useState<SVGGElement | null>(null);
+  const cancel = useRef<(() => void) | undefined>(undefined);
+  const [inspection, inspectCut] = useState<readonly DeskPoint[]>();
+  const piece = fixture.pieces.find((p) => p.pieceId === id)!;
+  const cut = shownPrecisionCut(fixture, piece);
+  const before = shownPrecisionCut(source, source.pieces.find((p) => p.pieceId === id)!);
+  const sewing = shirtStitchingContour(fixture, id);
+  const features = shirtConstructionFeatures(fixture, id);
+  const rings = [
+    cut,
+    ...(fixture.tableProjection.pieces
+      .find((p) => p.pieceId === id)
+      ?.contours.filter((c) => c.role === 'hole')
+      .map((c) => c.vertices.map((v) => v.pointMm)) ?? []),
+  ];
+  const [size, setSize] = useState({ w: 1, h: 1 });
+  const [normal, setNormal] = useState<Camera | undefined>(() => cameras.get(id));
+  const [detail, setDetail] = useState<Camera>();
+  const camera = aligned || inspection ? detail : normal;
+  const setCamera = aligned || inspection ? setDetail : setNormal;
+  useLayoutEffect(() => setDetail(undefined), [!!aligned, aligned?.progress, inspection]);
+  const lastFit = useRef(fit);
+  useLayoutEffect(() => {
+    if (normal) cameras.set(id, normal);
+    else cameras.delete(id);
+  }, [normal, cameras, id]);
+  const touches = useRef(new Map<number, XY>());
+  const moving = useRef(false);
+  const tap = useRef<XY | undefined>(undefined);
+  const reset = () => {
+    contact.current = undefined;
+    touches.current.clear();
+    moving.current = false;
+  };
+  const resize = useCallback(() => {
+    const svg = view.current;
+    if (!svg) return;
+    const w = Math.max(1, svg.clientWidth);
+    const h = Math.max(1, svg.clientHeight);
+    setSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+  }, []);
+  useLayoutEffect(() => {
+    const svg = view.current!;
+    resize();
+    const obs = new ResizeObserver(() => {
+      reset();
+      resize();
+    });
+    obs.observe(svg);
+    window.addEventListener('blur', reset);
+    return () => {
+      obs.disconnect();
+      window.removeEventListener('blur', reset);
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (lastFit.current !== fit) setCamera(undefined);
+    lastFit.current = fit;
+  }, [fit, setCamera]);
+  const { w, h } = size;
+  const box = bboxOf(inspection ? [...inspection] : [...cut, ...before, ...(inspect ?? [])]);
+  const base = aligned
+    ? 150 / Math.min(w, h)
+    : Math.max(
+        (box.maxX - box.minX) / Math.max(w - 68, w * 0.66),
+        (box.maxY - box.minY) / Math.max(h - 68, h * 0.66),
+        0.001,
+      );
+  const center =
+    camera ??
+    (aligned
+      ? { x: (focus ?? aligned.fixed.at).x, y: -(focus ?? aligned.fixed.at).y, zoom: 1 }
+      : { x: (box.maxX + box.minX) / 2, y: -(box.maxY + box.minY) / 2, zoom: 1 });
+  const unit = base / center.zoom;
+  function zoom(at: XY, to: XY, factor: number) {
+    const rect = view.current!.getBoundingClientRect();
+    setCamera((prev) => {
+      const c = prev ?? center;
+      const z = Math.min(150, Math.max(aligned ? 0.04 : 0.5, c.zoom * factor));
+      const x = rect.x + w / 2,
+        y = rect.y + h / 2;
+      return {
+        zoom: z,
+        x: c.x + base * ((at.x - x) / c.zoom - (to.x - x) / z),
+        y: c.y + base * ((at.y - y) / c.zoom - (to.y - y) / z),
+      };
+    });
+  }
+  useEffect(() => {
+    const svg = view.current!;
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (touches.current.size) return;
+      const at = { x: e.clientX, y: e.clientY };
+      zoom(at, at, Math.exp(-e.deltaY * 0.002));
+    };
+    svg.addEventListener('wheel', wheel, { passive: false });
+    return () => svg.removeEventListener('wheel', wheel);
+  });
+  const point = (e: PointerEvent) => ({ x: e.clientX, y: e.clientY });
+  function start(e: PointerEvent<SVGSVGElement>) {
+    // The toolbar, keypad and seam inspector are React portals. Only contacts
+    // on the actual sheet belong to the pattern camera.
+    if (!e.nativeEvent.composedPath().includes(e.currentTarget)) return;
+    const t = touches.current;
+    t.set(e.pointerId, point(e));
+    tap.current = t.size === 1 && e.button === 0 ? point(e) : undefined;
+    if (t.size >= 2 || e.button === 1 || e.target === view.current) {
+      if (t.size === 2) {
+        cancel.current?.();
+        interrupt();
+      }
+      moving.current = true;
+      for (const key of t.keys())
+        if (e.currentTarget.isConnected) e.currentTarget.setPointerCapture(key);
+      e.stopPropagation();
+    }
+  }
+  function move(e: PointerEvent<SVGSVGElement>) {
+    const t = touches.current;
+    if (!t.has(e.pointerId)) return;
+    if (tap.current && span(tap.current, point(e)) > 5) tap.current = undefined;
+    const a = Array.from(t.values());
+    t.set(e.pointerId, point(e));
+    if (!moving.current) return;
+    e.stopPropagation();
+    const b = Array.from(t.values());
+    if (t.size === 2)
+      zoom(middle(a[0]!, a[1]!), middle(b[0]!, b[1]!), span(b[0]!, b[1]!) / span(a[0]!, a[1]!));
+    if (t.size === 1) zoom(a[0]!, b[0]!, 1);
+  }
+  function end(e: PointerEvent) {
+    const t = touches.current;
+    if (contact.current?.pointerId === e.pointerId) contact.current = undefined;
+    t.delete(e.pointerId);
+    if (!t.size) moving.current = false;
+  }
+  return (
+    <svg
+      ref={view}
+      data-desk-piece={id}
+      data-active={active || undefined}
+      className='h-full min-h-0 w-full min-w-0 touch-none'
+      viewBox={[center.x - (w * unit) / 2, center.y - (h * unit) / 2, w * unit, h * unit].join(' ')}
+      onPointerDownCapture={start}
+      onPointerMoveCapture={move}
+      onPointerUpCapture={end}
+      onPointerCancelCapture={end}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!active && tap.current) activate();
+      }}
+    >
+      <g pointerEvents='none' fill='none' visibility={lines ? 'hidden' : undefined}>
+        <path
+          d={rings.map((r) => 'M' + coords(r) + 'Z').join(' ')}
+          fillRule='evenodd'
+          fill='var(--color-pageBg)'
+          stroke='var(--color-textColor)'
+          vectorEffect='non-scaling-stroke'
+        />
+        <polygon
+          points={coords(before)}
+          stroke='var(--color-labelColor)'
+          strokeDasharray='4 4'
+          vectorEffect='non-scaling-stroke'
+        />
+        {features && (
+          <CadTablePieceFeatureMarks
+            features={features}
+            materialRings={rings}
+            unit={unit}
+            hiddenLayers={
+              new Set([
+                'pieceLabel',
+                'materialLabel',
+                'textMarks',
+                ...(active && !inspect ? (['notches'] as const) : []),
+              ])
+            }
+            notchDisplay={{ showAllowance: true, resolveId: () => '', onSelect: () => {} }}
+          />
+        )}
+        {sewing && (
+          <polygon
+            points={coords(sewing)}
+            stroke='var(--color-labelColor)'
+            strokeDasharray='3 3'
+            vectorEffect='non-scaling-stroke'
+          />
+        )}
+        {(change?.row?.sides ?? change?.sides ?? [])
+          .flat()
+          .filter((p) => p.pieceId === id)
+          .map((part, i) => (
+            <polyline
+              key={i}
+              points={coords(part.samples)}
+              stroke='var(--color-highlightColor)'
+              strokeOpacity={0.6}
+              strokeWidth={4}
+              vectorEffect='non-scaling-stroke'
+            />
+          ))}
+      </g>
+      {aligned && <AlignedPiece aligned={aligned} source={source} unit={unit} measure={measure} />}
+      {!active && <MeasureInk reading={measure} id={id} unit={unit} />}
+      <g ref={setLayer} data-pattern-layer='' />
+      {active && layer && w > 1 && h > 1 && (
+        <Surface.Provider
+          value={{
+            layer,
+            contact,
+            center,
+            w,
+            h,
+            base,
+            resize,
+            setView: setCamera,
+            pan: zoom,
+            cancel,
+            inspect: inspectCut,
+          }}
+        >
+          {handles(unit)}
+        </Surface.Provider>
+      )}
+      {aligned && <JointGuide aligned={aligned} unit={unit} />}
+    </svg>
+  );
+}
+
+type Binding = DeskBinding & {
+  openLines: (reference?: BoundaryReference, focus?: string, tool?: DeskTool) => void;
+  nativeIds: Map<string, string>;
+  enterEdge?: DeskPoint;
+  covered: boolean;
+  session: boolean;
+  linked: boolean;
+  join: (entry: Entry) => void;
+
+  active: string;
+  ids: string[];
+  plan: ContourPlan;
+  fit: () => void;
+  leave: () => void;
+  select: (id: string) => void;
+  undo?: () => void;
+  redo?: () => void;
+};
+type Props = {
+  initialInternal?: boolean;
+  first: string;
+  canvas: HTMLDivElement;
+  unit: number;
+  root: ContourPlan;
+  poms: readonly import('./points-of-measure').ShirtPom[];
+
+  current: ShirtFixture;
+  skipped: ReadonlySet<string>;
+  tolerance: Tolerance;
+  labels: { id: string; label: string }[];
+  exit: () => void;
+  grades?: import('./hand-grades').GradeReader;
+  editor: (binding: Binding, unit: number) => ReactNode;
+};
+const restoringPreview = (panel?: string) =>
+  panel === 'restore' || panel === 'conflict' || panel === 'forget';
+export function ContourDesk({
+  initialInternal = false,
+  first,
+  canvas,
+  unit,
+  root,
+  current,
+  skipped,
+  tolerance,
+  labels,
+  exit,
+  grades,
+  poms,
+  editor,
+}: Props) {
+  const [snapping, snap] = useState(true);
+  const [points, setPoints] = useState(false);
+  const [measuring, setMeasuring] = useState(false);
+  const [startTool, setStartTool] = useState<DeskTool | 'row' | 'links'>();
+  const [enterEdge, setEnterEdge] = useState<DeskPoint>();
+  const [internal, setInternal] = useState(initialInternal);
+  const [shared, setShared] = useState(initialInternal);
+  const [edgeStart, setEdgeStart] = useState<BoundaryReference>();
+  const [markId, setMarkId] = useState<string>();
+  const [nativeIds] = useState(() => new Map<string, string>());
+  const [history, setState] = useState<ReturnType<typeof beginDesk>>();
+  const state = history ?? beginDesk(current, root);
+  const source = state.source;
+  const [pins, setPins] = useState<Watch[]>([]);
+  const [active, setActive] = useState(first);
+  const [selected, setSelected] = useState<string>();
+  const [backup] = useState(() =>
+    contourBackup(shirtWorkspaceIdentity(current) + ':' + current.projection.sizeToken),
+  );
+  const [panel, setPanel] = useState<
+    | 'sizes'
+    | 'confirmDiscard'
+    | 'warnings'
+    | 'changes'
+    | 'discard'
+    | 'restore'
+    | 'conflict'
+    | 'forget'
+    | undefined
+  >(() => (backup.read() ? 'restore' : undefined));
+  const [selection, setRange] = useState<RangeSelection>();
+  const [gradeCameras] = useState(() => new Map<string, Camera>());
+  const range = selection?.plan === state.plan ? selection : undefined;
+  const [message, setMessage] = useState('');
+  const [unsaved, setUnsaved] = useState(false);
+  const [peer, setPeer] = useState<ShirtFixture>();
+  const [inspected, highlight] = useState<import('./contour-dependencies').MeasurementChange>();
+  const inspection =
+    panel === 'changes' && inspected
+      ? { mm: inspected.after, segments: inspected.segments }
+      : undefined;
+  const [preview, setPreview] = useState<ReturnType<typeof reviewContour>>();
+  const [fit, setFit] = useState<Record<string, number>>({});
+  const [cameras] = useState(() => new Map<string, Camera>());
+  const pending = useRef<DeskBinding['pending']['current']>(undefined);
+  const accept = useRef<(() => void) | undefined>(undefined);
+  const interrupt = useRef<(() => void) | undefined>(undefined);
+  const review = useMemo(
+    () =>
+      reviewContour(
+        source,
+        state.plan.candidate,
+        first,
+        skipped,
+        tolerance,
+        undefined,
+        undefined,
+        selected ? new Set([selected]) : undefined,
+      ),
+    [source, state.plan, first, skipped, tolerance.limit, tolerance.unit, selected],
+  );
+  const change = selected ? review.seams.find((s) => s.id === selected) : undefined;
+  const live = preview?.seams.find((s) => s.id === selected) ?? change;
+  const issues = review.seams.filter((s) => !seamWithinTolerance(s, tolerance));
+  const unknown = review.notices.filter(
+    (n) => n.status === 'Not measured' || n.status === 'Removed',
+  );
+  const sizes = [
+    ...new Set([
+      ...source.sizeOptions,
+      ...review.otherSizes,
+      ...(source.gradeContours.get(active)?.keys() ?? []),
+    ]),
+  ].filter((s) => s !== review.size);
+  const rulesChanged = JSON.stringify(state.plan.rules ?? []) !== JSON.stringify(root.rules ?? []);
+  const copy = useMemo(
+    () => (restoringPreview(panel) ? readDeskPreview(backup.read()) : undefined),
+    [panel, backup],
+  );
+  const conflict = useRef(false);
+  const [abandon, setAbandon] = useState(false);
+  const attention = issues.length > 0 || unknown.length > 0;
+  const dialog = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!panel || !dialog.current || panel === 'sizes') return;
+    const previous = document.activeElement;
+    const surface = dialog.current;
+    const lock = restoringPreview(panel) || panel === 'confirmDiscard';
+    const blocked = lock
+      ? Array.from(
+          canvas.querySelectorAll<HTMLElement>(
+            ':scope > [data-contour-tools]:not([inert]),:scope > [data-cad-zero-connect-canvas-v1]:not([inert])',
+          ),
+        )
+      : [];
+    for (const element of blocked) element.inert = true;
+    surface.focus({ preventScroll: true });
+    return () => {
+      for (const element of blocked) element.inert = false;
+      if (
+        previous instanceof HTMLElement &&
+        previous.isConnected &&
+        surface.contains(document.activeElement)
+      )
+        previous.focus({ preventScroll: true });
+    };
+  }, [panel, canvas]);
+  const members = (s: Change) =>
+    [...new Set(s.sides.flat().map((part) => part.pieceId))].filter(
+      (id) => labels.some((p) => p.id === id) && source.pieces.some((p) => p.pieceId === id),
+    );
+  const ids = change
+    ? members(change)
+    : shared || internal
+      ? [active]
+      : [...new Set([shared ? active : first, ...state.past.map((p) => p.pieceId)])].filter((id) =>
+          labels.some((l) => l.id === id),
+        );
+  const solo = !root.internal && !shared && !selected && active === first;
+  const tabs = [...new Set([first, ...ids, active, ...review.changedIds])].filter((id) =>
+    labels.some((p) => p.id === id),
+  );
+  const session = !!history;
+  const restoring = restoringPreview(panel);
+  useContourSurface(canvas);
+  if (!ids.includes(active)) ids.unshift(active);
+  const name = (id: string) => labels.find((p) => p.id === id)?.label ?? id;
+  const alignment = useAlignment(state.plan.candidate, source, change?.id, active, name, peer);
+  const stack = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = stack.current;
+    if (!node) return;
+    const sync = () => canvas.style.setProperty('--desk-rows', node.offsetHeight + 'px');
+    const observer = new ResizeObserver(sync);
+    observer.observe(node);
+    sync();
+    return () => {
+      observer.disconnect();
+      canvas.style.removeProperty('--desk-rows');
+    };
+  }, [canvas, session, restoring, internal, panel === 'sizes', change, ids.length]);
+  function guard(fn: () => void) {
+    try {
+      setMessage('');
+      fn();
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : String(e));
+    }
+  }
+  function version(plan: ContourPlan) {
+    return contourStamp([plan.version, tolerance.unit, tolerance.limit, [...skipped].sort()]);
+  }
+  function save(
+    next: typeof state,
+    id = active,
+    seam: string | null | undefined = selected,
+    watches = pins,
+    lines = internal,
+    focus: string | undefined = active === id && internal === lines ? markId : undefined,
+  ) {
+    backup.check();
+    setEnterEdge(undefined);
+    setMeasuring(false);
+    if (next.plan !== state.plan) setRange(undefined);
+    setState(next);
+    setMarkId(focus);
+    setActive(id);
+    if (alignment.on && selected !== seam) alignment.toggle();
+    setSelected(seam ?? undefined);
+    setPanel(undefined);
+    try {
+      if (!next.past.length && !next.future.length) return;
+      const outlines = [
+        ...new Set(
+          next.past.flatMap((step) =>
+            'pair' in step
+              ? step.pair.map((s) => s.pieceId)
+              : 'internal' in step
+                ? [step.pieceId, ...step.internal.put.map((m) => m.pieceId)]
+                : [step.pieceId],
+          ),
+        ),
+      ].flatMap((id) => {
+        const fixture = next.plan.candidate;
+        const piece = fixture.pieces.find((p) => p.pieceId === id);
+        if (!piece) return [];
+        const ring = shownPrecisionCut(fixture, piece);
+        const stride = Math.ceil(ring.length / 256);
+        return [
+          {
+            id,
+            points: ring
+              .filter((_, k) => k % stride === 0)
+              .map((p) => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2) })),
+          },
+        ];
+      });
+      backup.save({
+        watches,
+        savedAt: Date.now(),
+        outlines,
+        version: version(next.root),
+        result: draftResult(next.plan),
+        active: id,
+        internal: lines,
+        markId: focus || undefined,
+        seam: seam ?? undefined,
+        past: next.past,
+        future: next.future,
+      });
+      setUnsaved(false);
+      setMessage(
+        next.plan !== state.plan && range?.rows.length
+          ? 'Draft changed. Review sizes again. Only ' + review.size + ' is selected.'
+          : '',
+      );
+    } catch {
+      setUnsaved(true);
+    }
+  }
+  function restore() {
+    try {
+      backup.check();
+      const saved = restoreDesk(backup.read()!, current, root, version(root));
+      if (!labels.some((p) => p.id === saved.active)) throw new Error('Piece unavailable.');
+      setPins(saved.watches ?? []);
+      setState(saved.state);
+      setActive(saved.active);
+      setInternal(!!saved.internal);
+      setShared(!!saved.internal || saved.state.past.some((s) => 'internal' in s));
+      setMarkId(saved.markId);
+      setSelected(saved.seam);
+      setPanel(undefined);
+      setMessage('');
+    } catch (e) {
+      conflict.current = true;
+      setPanel('conflict');
+      setMessage(e instanceof Error ? e.message : String(e));
+    }
+  }
+  function close() {
+    conflict.current = false;
+    backup.clear();
+    setUnsaved(false);
+    setRange(undefined);
+    setState(undefined);
+    setPanel(undefined);
+    setActive(first);
+    setSelected(undefined);
+    setMessage('');
+    setPins([]);
+    cameras.clear();
+    setShared(false);
+    setInternal(false);
+    setMarkId(undefined);
+    if (alignment.on) alignment.toggle();
+  }
+  function stage(steps: DeskCommand[], peer?: string) {
+    save(stageDesk(state, steps), peer);
+  }
+  function join(entry: Entry) {
+    save(stageDesk(state, entry.steps), entry.first, entry.change.id);
+  }
+  function withInput() {
+    const proposal = pending.current?.();
+    if (proposal === false) return;
+    if (!proposal) return state;
+    const next = stageDesk(state, [{ pieceId: active, proposal }]);
+    backup.check();
+    accept.current?.();
+    return next;
+  }
+  function select(id: string, seam?: Change) {
+    guard(() => {
+      const next = withInput();
+      if (!next) return;
+      save(next, id, seam?.id ?? (change && !members(change).includes(id) ? null : selected));
+    });
+  }
+  const travel = (redo: boolean) =>
+    guard(() => {
+      save(travelDesk(state, redo));
+    });
+  const leave = () => {
+    if (restoring || !session) exit();
+    else if (panel) setPanel(undefined);
+    else if (state.past.length) setPanel('discard');
+    else
+      guard(() => {
+        close();
+        exit();
+      });
+  };
+  useEffect(() => {
+    function switchPiece(e: KeyboardEvent) {
+      if (internal && !panel) return;
+      if (panel === 'sizes' && (e.metaKey || e.ctrlKey) && ['KeyZ', 'KeyY'].includes(e.code)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+      if (panel && e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (panel === 'forget') setPanel(conflict.current ? 'conflict' : 'restore');
+        else if (restoring) exit();
+        else if (panel === 'confirmDiscard') setPanel('discard');
+        else setPanel(undefined);
+        return;
+      }
+      if (
+        panel ||
+        !e.altKey ||
+        (e.key !== 'PageUp' && e.key !== 'PageDown') ||
+        ids.length < 2 ||
+        document.querySelector('[data-pair-table]')
+      )
+        return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      select(ids[(ids.indexOf(active) + (e.key === 'PageUp' ? -1 : 1) + ids.length) % ids.length]!);
+    }
+    window.addEventListener('keydown', switchPiece, true);
+    return () => window.removeEventListener('keydown', switchPiece, true);
+  });
+  useEffect(() => {
+    if (panel !== 'changes') return;
+    const dismiss = (e: globalThis.PointerEvent) => {
+      if (
+        e.target instanceof Element &&
+        !e.target.closest('[data-desk-panel],[aria-label="Draft changes"]')
+      )
+        setPanel(undefined);
+    };
+    document.addEventListener('pointerdown', dismiss, true);
+    return () => document.removeEventListener('pointerdown', dismiss, true);
+  }, [panel]);
+  const binding: Binding = {
+    nativeIds,
+    enterEdge,
+    covered: !!panel,
+    openLines: (reference, focus, tool) =>
+      guard(() => {
+        setEdgeStart(reference);
+        const next = withInput();
+        if (!next) return;
+        save(
+          next,
+          active,
+          selected,
+          pins,
+          true,
+          reference ? undefined : focus ?? (tool ? undefined : markId),
+        );
+        setStartTool(tool);
+        if (tool === 'direct' || tool === 'select') setPoints(tool === 'direct');
+        setShared(true);
+        setInternal(true);
+      }),
+    seamId: selected,
+    aligned: alignment.on,
+    peerPreview: setPeer,
+    session,
+    join,
+    linked: !solo,
+    active,
+    ids,
+    plan: state.plan,
+    stage,
+    pending,
+    accept,
+    preview: setPreview,
+    interrupt,
+    select,
+    leave,
+    fit: () => setFit({ ...fit, [active]: (fit[active] ?? 0) + 1 }),
+    undo: state.past.length ? () => travel(false) : undefined,
+    redo: state.future.length ? () => travel(true) : undefined,
+  };
+  function openSizes() {
+    guard(() => {
+      const next = withInput();
+      if (!next) return;
+      if (!session || next !== state) save(next);
+      gradeCameras.clear();
+      setPanel('sizes');
+    });
+  }
+  function applyDesk(confirm = false) {
+    guard(() => {
+      const next = withInput();
+      if (!next) return;
+      if (!next.past.length || (next === state && !review.changedIds.size && !rulesChanged))
+        throw new Error('No changes to apply.');
+      if (next !== state) {
+        save(next);
+        if (range?.rows.length) {
+          setPanel('sizes');
+          return;
+        }
+      }
+      const report =
+        next === state
+          ? review
+          : reviewContour(source, next.plan.candidate, first, skipped, tolerance);
+      const risk =
+        !!range?.rows.length ||
+        report.seams.some((s) => !seamWithinTolerance(s, tolerance)) ||
+        report.notices.some((n) => n.status === 'Not measured' || n.status === 'Removed');
+      if (risk && (!confirm || next !== state)) {
+        setPanel('warnings');
+        return;
+      }
+      setPanel(undefined);
+      backup.check();
+      commitDesk(
+        next,
+        current,
+        range?.rows.length ? gradeCommit(next.plan.geometry!, range.rows) : undefined,
+      );
+      close();
+    });
+  }
+  const drawing = state.plan.internal;
+  const lines =
+    internal && !restoring && drawing ? (
+      <InternalEditor
+        canvas={canvas}
+        first={active}
+        source={drawing.source}
+        original={drawing.marks}
+        darts={drawing.darts}
+        labels={new Map(labels.map(({ id, label }) => [id, label]))}
+        close={() => {
+          close();
+          exit();
+        }}
+        apply={() => {
+          backup.check();
+          if (attention || range?.rows.length) {
+            setInternal(false);
+            setPanel('warnings');
+            return;
+          }
+          commitDesk(state, current);
+          close();
+          exit();
+        }}
+        desk={{
+          changePiece: (id, focus, context) => {
+            setStartTool(context);
+            setShared(true);
+            setEdgeStart(undefined);
+            save(state, id, null, pins, true, focus);
+          },
+          past: state.past,
+          future: state.future,
+          markId,
+          startTool,
+          unsaved,
+          edgeStart,
+          ids: nativeIds,
+          keep: () => {
+            backup.check();
+            exit();
+          },
+          stage: (snap, beforeId, replace) => {
+            const parent = replace ? travelDesk(state, false) : state;
+            const patch = internalPatch(
+              parent.plan.internal!,
+              snap.marks,
+              snap.darts,
+              beforeId,
+              snap.id,
+            );
+            const next = stageDesk(parent, [{ pieceId: snap.pieceId, internal: patch }]);
+            save(next, snap.pieceId, selected, pins, true, snap.id);
+          },
+          travel: (redo) => {
+            setStartTool(undefined);
+            setEdgeStart(undefined);
+            const step = (redo ? state.future : state.past).at(-1)!;
+            save(
+              travelDesk(state, redo),
+              step.pieceId,
+              selected,
+              pins,
+              true,
+              'internal' in step ? (redo ? step.internal.id : step.internal.beforeId) : undefined,
+            );
+          },
+          switchTo: (id, focus, review, at, measure) => {
+            setStartTool(undefined);
+            save(
+              state,
+              id,
+              change && !members(change).includes(id) ? null : selected,
+              pins,
+              false,
+              focus,
+            );
+            setInternal(false);
+            setShared(true);
+            setEnterEdge(at);
+            setMeasuring(!!measure);
+            if (review) setPanel('changes');
+          },
+        }}
+      />
+    ) : null;
+  function showDraft() {
+    guard(() => {
+      if (panel === 'changes') {
+        setPanel(undefined);
+        return;
+      }
+      const next = withInput();
+      if (!next) return;
+      if (next !== state) save(next);
+      setInternal(false);
+      setPanel('changes');
+    });
+  }
+  const overlay = (
+    <div
+      data-desk-session={session || undefined}
+      data-contour-desk={
+        restoring ? 'recover' : panel === 'sizes' ? 'sizes' : solo ? 'solo' : 'linked'
+      }
+      className='absolute inset-x-0 z-10 flex min-h-0 flex-col bg-bgColor text-small'
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      {panel === 'sizes' && (
+        <Sizes
+          state={state}
+          active={active}
+          review={review}
+          sizes={sizes}
+          load={grades}
+          pins={pins}
+          previous={range}
+          label={name}
+          close={() => setPanel(undefined)}
+          join={(seam, id) => guard(() => save(state, id, seam))}
+          canvas={({ id, fit, shape, size, paths }) => (
+            <Pane
+              key={id}
+              id={id}
+              fit={fit}
+              source={source}
+              fixture={state.plan.candidate}
+              active
+              cameras={gradeCameras}
+              activate={() => {}}
+              interrupt={() => {}}
+              inspect={shape?.overlay ?? []}
+              measure={pins[0] ? readWatch(state.plan.candidate, pins[0], poms) : undefined}
+              handles={(u) => (
+                <>
+                  {pins[0] && (
+                    <MeasureInk
+                      reading={readWatch(state.plan.candidate, pins[0], poms)}
+                      id={id}
+                      unit={u}
+                    />
+                  )}
+                  {shape && <GradeInk shape={shape} unit={u} size={size} paths={paths} />}
+                </>
+              )}
+            />
+          )}
+          done={(next) => {
+            setRange(next);
+            setPanel(undefined);
+          }}
+        />
+      )}
+      {!restoring && !lines && panel !== 'sizes' && (change || ids.length > 1) && (
+        <div
+          ref={stack}
+          className='shrink-0'
+          data-session-stack=''
+          inert={restoring || panel === 'confirmDiscard'}
+        >
+          <div
+            data-session-bar=''
+            inert={restoring || panel === 'confirmDiscard'}
+            className='flex shrink-0 items-center gap-1 border-b border-borderColor bg-bgColor px-1'
+          >
+            <div data-desk-tabs='' className='flex min-w-0 flex-1 overflow-x-auto'>
+              {tabs.map((id) => (
+                <Command
+                  key={id}
+                  pressed={id === active}
+                  label={'Edit ' + name(id)}
+                  onClick={() => select(id)}
+                >
+                  <span className='normal-case'>{name(id)}</span>
+                </Command>
+              ))}
+            </div>
+            {change && (
+              <Command label='Align seam' pressed={alignment.on} onClick={alignment.toggle}>
+                Align
+              </Command>
+            )}
+          </div>
+          {alignment.bar}
+        </div>
+      )}
+      {(message || unsaved) && (
+        <div role='alert' className='border-b border-borderColor px-2 py-stack text-error'>
+          {message || (unsaved ? 'Draft in memory only. Free local space before closing.' : '')}
+          {unsaved && !restoring && (
+            <Command onClick={() => guard(() => save(state))}>Retry local save</Command>
+          )}
+          {message.startsWith('Not saved.') &&
+            session &&
+            ' Your draft is still open. Retry Apply all.'}
+          {message.startsWith('Not saved.') && !panel && (
+            <Command onClick={() => applyDesk()}>Retry</Command>
+          )}
+          {message && !restoring && <Command onClick={() => setMessage('')}>Dismiss</Command>}
+        </div>
+      )}
+      {!solo && panel !== 'sizes' && !restoring && (
+        <div
+          data-desk-panes=''
+          data-aligned={alignment.aligned ? '' : undefined}
+          inert={restoring || panel === 'confirmDiscard'}
+          className='flex min-h-0 flex-1'
+        >
+          {ids.map((id) => (
+            <Pane
+              key={id}
+              id={id}
+              source={source}
+              fixture={active !== id && peer ? peer : state.plan.candidate}
+              change={active !== id && peer ? live : change}
+              active={active === id}
+              fit={fit[id] ?? 0}
+              cameras={cameras}
+              activate={() => select(id)}
+              interrupt={() => interrupt.current?.()}
+              aligned={active === id && !lines ? alignment.aligned : undefined}
+              focus={alignment.focus}
+              measure={
+                inspection ??
+                (pins[0] && (active !== id || alignment.aligned)
+                  ? readWatch(peer ?? state.plan.candidate, pins[0], poms)
+                  : undefined)
+              }
+              lines={active === id && !!lines}
+              handles={(unit) => lines ?? editor(binding, unit)}
+            />
+          ))}
+        </div>
+      )}
+      {panel && panel !== 'sizes' && (
+        <div
+          data-desk-panel={panel}
+          ref={dialog}
+          tabIndex={-1}
+          aria-modal={panel === 'confirmDiscard' || undefined}
+          onKeyDown={(e) => {
+            if (panel !== 'confirmDiscard' || e.key !== 'Tab') return;
+            const elements =
+              e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+            const first = elements[0],
+              last = elements[elements.length - 1];
+            if (!first || !last) return;
+            if (e.shiftKey && (e.target === first || e.target === e.currentTarget)) {
+              e.preventDefault();
+              last.focus();
+            } else if (!e.shiftKey && e.target === last) {
+              e.preventDefault();
+              first.focus();
+            }
+          }}
+          role={panel === 'confirmDiscard' ? 'dialog' : 'region'}
+          aria-label={
+            restoring
+              ? 'Local draft'
+              : panel === 'changes'
+                ? 'Draft changes'
+                : panel === 'warnings'
+                  ? 'Review before applying'
+                  : 'Leave draft'
+          }
+          className='absolute right-1 top-12 max-h-[calc(100%-3.25rem)] w-80 max-w-full overflow-auto border border-borderColor bg-bgColor p-2'
+        >
+          {restoring ? (
+            <>
+              <div className='px-2 py-stack'>
+                Contour draft · {review.size}
+                {copy && (
+                  <div className='text-labelColor'>
+                    Saved on this device ·{' '}
+                    {new Date(copy.savedAt).toLocaleString(undefined, {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    })}
+                  </div>
+                )}
+              </div>
+              {!!copy?.outlines.length && (
+                <div data-copy-preview='' className='px-2'>
+                  <div className='flex flex-wrap gap-3'>
+                    <span className='flex items-center gap-1 text-highlightColor'>
+                      <span className='w-4 border-t border-current' />
+                      Draft
+                    </span>
+                    <span className='flex items-center gap-1'>
+                      <span className='w-4 border-t border-dashed border-current' />
+                      Pattern
+                    </span>
+                  </div>
+                  <div className='grid grid-cols-3 gap-1 py-stack'>
+                    {copy.outlines.map(({ id, points }) => {
+                      const piece = current.pieces.find((p) => p.pieceId === id);
+                      const now = piece ? shownPrecisionCut(current, piece) : [];
+                      const box = bboxOf([...points, ...now]);
+                      return (
+                        <div key={id} className='break-words text-center'>
+                          <svg
+                            aria-hidden='true'
+                            className='h-24 w-full'
+                            viewBox={[
+                              box.minX - 10,
+                              -box.maxY - 10,
+                              box.maxX - box.minX + 20,
+                              box.maxY - box.minY + 20,
+                            ].join(' ')}
+                          >
+                            <polygon
+                              points={coords(points)}
+                              fill='var(--color-pageBg)'
+                              stroke='var(--color-highlightColor)'
+                              vectorEffect='non-scaling-stroke'
+                            />
+                            <polygon
+                              points={coords(now)}
+                              fill='none'
+                              stroke='currentColor'
+                              strokeDasharray='3 3'
+                              vectorEffect='non-scaling-stroke'
+                            />
+                          </svg>
+                          {name(id)}
+                          {!piece && ' · unavailable'}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              <div className='px-2 py-stack'>
+                {panel === 'restore'
+                  ? 'Resume your local draft? Changes stay in the draft until you apply them.'
+                  : panel === 'forget'
+                    ? 'Discard the changes saved on this device? The pattern will stay as it is.'
+                    : 'This draft could not be restored. Back to pattern keeps the local copy.'}
+              </div>
+              <div className='flex flex-wrap justify-end'>
+                <Command onClick={exit}>Back to pattern</Command>
+                {panel === 'forget' ? (
+                  <>
+                    <Command onClick={() => setPanel(conflict.current ? 'conflict' : 'restore')}>
+                      Cancel
+                    </Command>
+                    <Command main onClick={() => guard(close)}>
+                      Discard
+                    </Command>
+                  </>
+                ) : (
+                  <>
+                    <Command onClick={() => setPanel('forget')}>Discard draft</Command>
+                    {panel === 'restore' && (
+                      <Command main onClick={restore}>
+                        Resume
+                      </Command>
+                    )}
+                  </>
+                )}
+              </div>
+            </>
+          ) : panel === 'warnings' ? (
+            <>
+              <div className='px-2 py-stack' role='alert'>
+                {!!range?.rows.length && (
+                  <div className='pb-2'>
+                    Apply to {[review.size, ...range.rows.map((r) => r.size)].join(' + ')} ·{' '}
+                    {range.scale ? 'Proportional' : 'Same mm'}
+                    {range.rows.map((r) => (
+                      <div key={r.size}>
+                        {r.size} ·{' '}
+                        {[
+                          r.checks?.length ? r.checks.length + ' seam checks to review' : '',
+                          ...r.warnings,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || 'Checked'}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {issues.length
+                  ? issues.length +
+                    ' seam' +
+                    (issues.length === 1 ? '' : 's') +
+                    ' to check before applying'
+                  : unknown.length
+                    ? 'Some seams could not be checked'
+                    : ''}
+              </div>
+              {issues.map((s) => (
+                <Command
+                  key={s.id}
+                  disabled={!members(s).length}
+                  onClick={() => select(members(s).includes(active) ? active : members(s)[0]!, s)}
+                >
+                  <span className='w-full whitespace-normal text-left normal-case'>
+                    {seamLabel(s.name)} · {seamHeadline(namedSeam(s, name))} →
+                  </span>
+                </Command>
+              ))}
+              {!!range?.rows.length && <Command onClick={openSizes}>Review sizes</Command>}
+              <ReviewNotes review={review} hideSizes={!!range?.rows.length} />
+              <div className='flex flex-wrap justify-end'>
+                <Command onClick={() => setPanel(undefined)}>Cancel</Command>
+                <Command onClick={() => applyDesk(true)}>
+                  {range?.rows.length ? 'Confirm sizes' : 'Apply anyway'}
+                </Command>
+                <Command main onClick={() => setPanel('changes')}>
+                  Review draft
+                </Command>
+              </div>
+            </>
+          ) : panel === 'confirmDiscard' ? (
+            <>
+              <div className='px-2 py-stack'>
+                {abandon
+                  ? 'Exit without saving your latest changes? The saved copy will stay on this device.'
+                  : 'Discard all changes to ' +
+                    review.changedIds.size +
+                    (review.changedIds.size === 1 ? ' piece' : ' pieces') +
+                    '? This deletes the local draft.'}
+              </div>
+              <div className='flex flex-wrap justify-end'>
+                <Command onClick={() => (abandon ? exit() : guard(close))}>
+                  {abandon ? 'Exit without saving' : 'Discard draft'}
+                </Command>
+                <Command main onClick={() => setPanel(undefined)}>
+                  Continue editing
+                </Command>
+              </div>
+            </>
+          ) : panel === 'discard' ? (
+            <>
+              <div className='px-2 py-stack'>
+                Keep the draft on this device or discard your changes? The pattern will stay as it
+                is.
+              </div>
+              <div className='flex flex-wrap justify-end'>
+                <Command onClick={() => setPanel(undefined)}>Continue editing</Command>
+                <Command
+                  disabled={unsaved}
+                  onClick={() =>
+                    guard(() => {
+                      backup.check();
+                      exit();
+                    })
+                  }
+                >
+                  Keep &amp; exit
+                </Command>
+
+                {(message || unsaved) && (
+                  <Command
+                    onClick={() => {
+                      setAbandon(true);
+                      setPanel('confirmDiscard');
+                    }}
+                  >
+                    Exit without saving
+                  </Command>
+                )}
+                <Command
+                  onClick={() => {
+                    setAbandon(false);
+                    setPanel('confirmDiscard');
+                  }}
+                >
+                  Discard
+                </Command>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className='flex items-center justify-between'>
+                {unsaved ? 'In memory' : 'Local draft'} · {review.changedIds.size}{' '}
+                {review.changedIds.size === 1 ? 'piece' : 'pieces'}
+                <Command label='Close draft' onClick={() => setPanel(undefined)}>
+                  ×
+                </Command>
+              </div>
+              {attention && (
+                <div className='px-1 pb-2 text-highlightColor'>
+                  {issues.length > 0
+                    ? issues.length + ' seam' + (issues.length === 1 ? '' : 's') + ' to check'
+                    : 'Review unmeasured seams'}
+                </div>
+              )}
+              {!!(state.plan.rules?.length || rulesChanged) && (
+                <div className='p-2'>
+                  Constraints · {state.plan.rules?.length ?? 0}
+                  {state.plan.rules?.map((r, i) => (
+                    <div key={r.id}>
+                      {i + 1} · {name(r.pieceId)} · {r.label}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {!!sizes.length && (
+                <Command onClick={openSizes}>
+                  Size range ·{' '}
+                  {[review.size, ...(range?.rows.map((r) => r.size) ?? [])].join(' + ')}
+                </Command>
+              )}
+              <GradeChecks review={review} base={source} now={state.plan.candidate} load={grades} />
+              <ReviewNotes review={review} hideSizes />
+              <DraftImpact
+                source={source}
+                plan={state.plan}
+                onDrawing={(id, key) =>
+                  guard(() => {
+                    const next = withInput();
+                    if (!next) return;
+                    save(next, id, null, pins, true, key);
+                    setStartTool(undefined);
+                    setEdgeStart(undefined);
+                    setShared(true);
+                    setInternal(true);
+                  })
+                }
+                steps={state.past}
+                highlight={highlight}
+                ids={[...review.changedIds]}
+                name={name}
+                onPiece={(id) =>
+                  select(
+                    id,
+                    review.seams.find((s) => members(s).includes(id)),
+                  )
+                }
+                seamCount={review.seams.length}
+              >
+                {[...issues, ...review.seams.filter((s) => !issues.includes(s))].map((s) => {
+                  const pair = members(s);
+                  return (
+                    <Command
+                      key={s.id}
+                      disabled={!pair.length}
+                      onClick={() => select(pair.includes(active) ? active : pair[0]!, s)}
+                    >
+                      <span className='flex w-full flex-col items-start whitespace-normal text-left normal-case'>
+                        <span>{seamLabel(s.name)}</span>
+                        <span
+                          className={
+                            seamWithinTolerance(s, tolerance)
+                              ? 'text-labelColor'
+                              : 'text-highlightColor'
+                          }
+                        >
+                          {seamHeadline(namedSeam(s, name))}
+                        </span>
+                      </span>
+                    </Command>
+                  );
+                })}
+              </DraftImpact>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+  return (
+    <DeskState.Provider
+      value={{
+        snapping,
+        snap,
+        points,
+        setPoints,
+        size: review.size,
+        draft: showDraft,
+        sizes: sizes.length
+          ? () => {
+              setInternal(false);
+              openSizes();
+            }
+          : undefined,
+        apply: () => applyDesk(),
+        applyLabel: range?.rows.length
+          ? 'Apply ' + (1 + range.rows.length) + ' sizes'
+          : 'Apply all',
+        count: review.changedIds.size,
+        hasChanges: !!(state.past.length && (review.changedIds.size || rulesChanged)),
+        attention,
+        measuring,
+      }}
+    >
+      <RulerContext.Provider
+        value={{
+          source,
+          poms,
+          pins,
+          label: name,
+          hide: !!panel,
+          inspection,
+          rules: state.plan.rules,
+          overlay: range?.overlay,
+          sizes: sizes.length ? openSizes : undefined,
+          session,
+          update: (list) => {
+            setPins(list);
+            if (session && (state.past.length || state.future.length))
+              guard(() => save(state, active, selected, list));
+          },
+        }}
+      >
+        {solo && !restoring && editor(binding, unit)}
+        {(!solo || session || restoring || message) && createPortal(overlay, canvas)}
+      </RulerContext.Provider>
+    </DeskState.Provider>
+  );
+}

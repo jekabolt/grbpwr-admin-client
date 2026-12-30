@@ -43,6 +43,7 @@ type Draft = {
   offset: string;
   side: number;
   translate: boolean;
+  fromEnd?: true;
 };
 
 type ReferenceOption = {
@@ -71,6 +72,7 @@ function createDraft(
     offset: binding ? String(Math.abs(binding.offsetMm)) : '25',
     side: binding && binding.offsetMm < 0 ? -1 : 1,
     translate: Boolean(binding?.translate),
+    fromEnd: binding?.fromEnd,
   };
 }
 
@@ -220,6 +222,7 @@ export function usePointBindingTool({
           },
           offsetMm: Number(draft.offset) * draft.side,
           translate: draft.translate ? true : undefined,
+          fromEnd: draft.fromEnd,
         })
       : undefined;
   const geometry = binding?.success ? resolvePointLineBinding(source, binding.data) : undefined;
@@ -264,9 +267,11 @@ export function usePointBindingTool({
       );
     } catch (reason) {
       validationError =
-        candidate.mode === 'drill'
-          ? 'Keep the linked point inside the pattern piece.'
-          : 'Keep the linked shape inside the pattern piece.';
+        reason instanceof Error && !reason.message.includes('inside the pattern piece')
+          ? reason.message
+          : candidate.mode === 'drill'
+            ? 'Keep the linked point inside the pattern piece.'
+            : 'Keep the linked shape inside the pattern piece.';
     }
   }
   const note =
@@ -322,7 +327,12 @@ export function usePointBindingTool({
     change({
       reference,
       side: row?.insideSign ?? 1,
-      ...(ratio === undefined ? {} : { stationUnit: 'ratio', station: (ratio * 100).toFixed(2) }),
+      ...(ratio === undefined
+        ? {}
+        : {
+            stationUnit: 'ratio',
+            station: ((draft?.fromEnd ? 1 - ratio : ratio) * 100).toFixed(2),
+          }),
     });
     setPickOnCanvas(false);
   }
@@ -583,8 +593,8 @@ export function usePointBindingTool({
                 });
               }}
             >
-              <option value='ratio'>Along line (%)</option>
-              <option value='mm'>From start (mm)</option>
+              <option value='ratio'>{draft.fromEnd ? 'From end (%)' : 'Along line (%)'}</option>
+              <option value='mm'>{draft.fromEnd ? 'From end (mm)' : 'From start (mm)'}</option>
             </Select>
           </label>
           <label className='grid min-w-0 gap-1'>

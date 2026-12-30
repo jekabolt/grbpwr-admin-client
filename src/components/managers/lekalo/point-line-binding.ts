@@ -20,6 +20,7 @@ export const pointLineBindingSchema = z.object({
   ]),
   offsetMm: z.number().min(-1000).max(1000),
   translate: z.literal(true).optional(),
+  fromEnd: z.literal(true).optional(),
 });
 
 export const pointLineBindingsSchema = z
@@ -106,14 +107,17 @@ export function boundaryReferenceOptions(fixture: ShirtFixture, pieceId: string)
 
 export function resolvePointLineBinding(
   reference: ReferencePath | undefined,
-  rule: Pick<PointLineBinding, 'station' | 'offsetMm'>,
+  rule: Pick<PointLineBinding, 'station' | 'offsetMm' | 'fromEnd'>,
 ): ResolvedBinding | undefined {
   if (!reference) return;
   const path = pathOf(reference.points, false);
   if (!path) return;
-  const stationMm =
+  const along =
     rule.station.unit === 'ratio' ? path.total * rule.station.value : rule.station.value;
+  const stationMm = rule.fromEnd ? Math.max(0, path.total - along) : along;
   if (
+    along < 0 ||
+    along > path.total + 1e-6 ||
     !Number.isFinite(stationMm) ||
     !Number.isFinite(rule.offsetMm) ||
     stationMm < 0 ||

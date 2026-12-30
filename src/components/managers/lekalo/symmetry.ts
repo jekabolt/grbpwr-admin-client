@@ -3,6 +3,7 @@ import { shirtPieceDimensions, type ShirtPieceEdit, type ShirtPieceEdits } from 
 import { allowanceStations, type AllowanceProfile } from './seam-allowance';
 import { seamChains } from './seam-chain';
 import { resolveSide, shirtConstructionFeatures, seamSpanFromSide, seamSpansOverlap, type ShirtCustomSeam, type ShirtSeamSpan } from './sewing';
+import { stitchStations } from './contour-stitch';
 
 export type SymmetryLink = Readonly<{ a: string; b: string; sewing: boolean }>;
 type Piece = ShirtFixture['pieces'][number];
@@ -71,10 +72,13 @@ function mirrorAllowance(
 }
 
 function mirrorEdit(
+  fixture:ShirtFixture,source:Piece,
   edit: ShirtPieceEdit | undefined, targetEdit: ShirtPieceEdit | undefined, target: Piece,
   match: NonNullable<ReturnType<typeof symmetryMatch>>, name: string, allowanceProfile?: AllowanceProfile,
 ): ShirtPieceEdit {
   const dimensions = shirtPieceDimensions(target);
+  const a=stitchStations(fixture,source),b=stitchStations(fixture,target);
+  const stitch=a&&b&&symmetryStations(a,b,match.map);
   const targetId = (id: string) => {
     const mapped = match.vertices.get(id);
     if (!mapped) throw new Error('Unlink the patterns or restore the original contour point first.');
@@ -97,6 +101,11 @@ function mirrorEdit(
         vertexId: reverse ? last! : first,
         endVertexId: reverse ? first : last,
         dx: -move.dx,
+        stitch:move.stitch && {offsets:move.stitch.offsets.map(({vertexId,dx,dy})=>{
+          const id=stitch?.vertices.get(vertexId);
+          if(!id)throw new Error('Unlink the mirrored pieces to edit their separate stitch contours.');
+          return {vertexId:id,dx:-dx,dy};
+        })},
         offsets: move.offsets?.map(({ vertexId, dx, dy }) => ({ vertexId: targetId(vertexId), dx: -dx, dy })),
         curveControl: reverse && move.curveControl
           ? move.curveControl === 'startControl' ? 'endControl' : 'startControl'
@@ -131,7 +140,7 @@ export function syncSymmetryEdits(
     const target = fixture.pieces.find(({ pieceId }) => pieceId === targetId);
     const match = source && target && symmetryMatch(source, target);
     if (!source || !target || !match) throw new Error('Linked outlines no longer match. Restore the contour or unlink the pair.');
-    result = { ...result, [targetId]: mirrorEdit(requested[sourceId], requested[targetId], target, match,
+    result = { ...result, [targetId]: mirrorEdit(fixture,source,requested[sourceId], requested[targetId], target, match,
       fixture.pieceDisplayNames.get(targetId) ?? targetId,
       mirrorAllowance(fixture, source, target, match, requested[sourceId]?.allowanceProfile)) };
   }
