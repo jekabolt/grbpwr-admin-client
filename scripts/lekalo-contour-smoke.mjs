@@ -794,7 +794,7 @@ try {
     assert.equal(await outline(), shape);
     await page.setViewportSize(touch ? { width: 1180, height: 820 } : { width: 1440, height: 900 });
     await press(/^Fit piece$/i);
-    await press(/^Select$/i);
+    await press(/^Selection options$/i);
     await press(/^Show all points$/i);
     const nav = page.locator('[data-contour-nav]');
     assert.ok((await nav.count()) > 300);
@@ -806,7 +806,7 @@ try {
       await page.keyboard.press('PageUp');
       assert.ok(await point.evaluate((n) => n === document.activeElement));
     }
-    await press(/^Select$/i);
+    await press(/^Selection options$/i);
     await press(/^Show all points$/i);
     if (!touch) {
       await page.keyboard.press('Escape');

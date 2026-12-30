@@ -4072,8 +4072,8 @@ function ContourEditor({
                 </Command>
               }
             >
-              {!surface && (
-                <Command label='Fit piece' onClick={onFit}>
+              {(!surface || (pad !== undefined && !panel && !covered)) && (
+                <Command label='Fit piece' onClick={surface ? () => surface.setView() : onFit}>
                   <EnterFullScreenIcon />
                 </Command>
               )}

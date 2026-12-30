@@ -146,7 +146,8 @@
 @media (max-width: 47.99rem) {
   [data-contour-focus] {
     --contour-bar: 3.25rem;
-    --contour-footer: 5.5rem;
+    /* Two 44px rows, their gap and the top border. */
+    --contour-footer: 6rem;
   }
   [data-contour-tools] > header {
     gap: 0;
@@ -248,36 +249,6 @@
   overscroll-behavior: contain;
 }
 
-/* Keep the keypad on one side of the piece, including in landscape.
-   The focused field below already displays the live value. */
-@media (height <= 26rem) and (width >= 30rem) {
-  [data-contour-keypad] {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    grid-template-areas:
-      'd7 d8 d9 erase plus side'
-      'd4 d5 d6 sign minus hide'
-      'd1 d2 d3 d0 dot next';
-    width: 18rem;
-    padding: 0.1875rem;
-    gap: 0.125rem;
-  }
-  [data-contour-keypad] > div {
-    display: contents;
-  }
-  [data-contour-keypad] strong {
-    display: none;
-  }
-  [data-contour-keypad] > div:first-child > button:first-of-type {
-    grid-area: side;
-  }
-  [data-contour-keypad] > div:first-child > button:last-of-type {
-    grid-area: hide;
-  }
-  [data-contour-keypad] > div:last-child button {
-    grid-area: var(--key);
-  }
-}
 [data-contour-tools]:has([data-pair-table]) > :not([data-pair-table]) {
   visibility: hidden;
   pointer-events: none;
@@ -789,7 +760,7 @@
     transform: none !important;
   }
   [data-contour-focus]:has([data-contour-tools] > footer [data-contour-keypad]) {
-    --reserve-end: min(16rem, 35dvh);
+    --reserve-end: 16rem;
   }
 }
 @media (min-width: 48.01rem) {
@@ -1297,6 +1268,9 @@
 /* Keep the keypad on one side of the piece, including in landscape.
    The focused field below already displays the live value. */
 @media (height <= 26rem) and (width >= 30rem) {
+  [data-contour-focus]:has([data-contour-tools] > footer [data-contour-keypad]) {
+    --tool-width: 18rem;
+  }
   [data-contour-keypad] {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -1311,7 +1285,7 @@
   [data-contour-keypad] > div {
     display: contents;
   }
-  [data-contour-keypad] strong {
+  [data-contour-keypad] > div:first-child > span {
     display: none;
   }
   [data-contour-keypad] > div:first-child > button:first-of-type {
@@ -1354,4 +1328,29 @@
 [data-contour-focus]:has(> [data-internal-editor]) > [data-cad-zero-connect-canvas-v1] {
   visibility: hidden;
   pointer-events: none;
+}
+
+/* Preserve the hit area when the kit switches to compact commands. */
+@media (any-pointer: coarse) {
+  [data-contour-tools] > :is(header, footer, [data-contour-keypad]) :is(button, input) {
+    min-height: 44px !important;
+    min-width: 44px !important;
+  }
+}
+@media (max-width: 420px) {
+  [data-contour-tools] > footer [aria-label='Seam changes'] {
+    flex: 1 1 0;
+    max-width: 10.5rem;
+  }
+  [data-contour-tools] > footer [aria-label='Seam changes'] [role='status'] {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  [data-contour-tools]
+    > header:has([aria-label='Fit piece'], [aria-label='Keep in draft'])
+    button:is([aria-label='Undo'], [aria-label='Redo'], [aria-label='Draft changes']):disabled {
+    display: none;
+  }
 }
