@@ -1113,19 +1113,24 @@ function ContourEditor({
       if (!only || dist(gripTo(nearest), point) < dist(only.pointMm, point))
         return [{ kind: 'handle', grip: nearest }];
     }
-    const points = vertices
-      .flatMap((v, i) => {
-        const d = dist(v.pointMm, point);
-        if (d > tolerance) return [];
-        if (visible(i)) return [v];
-        // Still expose unresolved pairs when ordinary DXF samples are hidden.
-        if (d > unit * (isTouch ? 7 : 3)) return [];
-        const close = [(i + count - 1) % count, (i + 1) % count].some(
-          (j) => dist(v.pointMm, vertices[j]!.pointMm) < Math.min(0.35, unit * 2),
-        );
-        return close || d <= Math.min(1.5 * unit, 0.35) ? [v] : [];
-      })
-      .sort((a, b) => dist(a.pointMm, point) - dist(b.pointMm, point));
+    const nearbySamples: (typeof vertices)[number][] = [];
+    const points = vertices.flatMap((v, i) => {
+      const d = dist(v.pointMm, point);
+      if (d > tolerance) return [];
+      if (visible(i)) return [v];
+      // Still expose unresolved pairs when ordinary DXF samples are hidden.
+      if (d > unit * (isTouch ? 7 : 3)) return [];
+      const close = [(i + count - 1) % count, (i + 1) % count].some(
+        (j) => dist(v.pointMm, vertices[j]!.pointMm) < Math.min(0.35, unit * 2),
+      );
+      if (close || d <= Math.min(1.5 * unit, 0.35)) return [v];
+      // WebKit can round both touch coordinates to integer CSS pixels.
+      // Include subpixel alternatives only in an already ambiguous cluster.
+      if (isTouch && d <= 1.5 * unit) nearbySamples.push(v);
+      return [];
+    });
+    if (points.length > 1) points.push(...nearbySamples);
+    points.sort((a, b) => dist(a.pointMm, point) - dist(b.pointMm, point));
     const edges = vertices
       .map((v, i) => ({
         i,
