@@ -47,6 +47,8 @@ const suites = studio
       ['--pair'],
       ...(process.env.LEKALO_SHIRT_TEST_RUL_DXF ? [['--real-sizes']] : []),
       ['internal', '--unified'],
+      ['internal', '--unified', '--groups'],
+      ['internal', '--unified', '--rules'],
       ['internal', '--audit'],
       ['internal', '--construction', '--joint', '--edge'],
       ['internal', '--extended'],
@@ -92,7 +94,11 @@ async function check(tag, args) {
   if (studio) {
     const lines = fs.readFileSync(name, 'utf8').trim().split('\n');
     const notes = lines
-      .filter((line) => /error|assert|failed|tests +\d+/i.test(line))
+      .filter((line) =>
+        code === 0
+          ? /^\s*Tests +\d+/i.test(line)
+          : !line.includes('✓') && /error|assert|failed|tests +\d+/i.test(line),
+      )
       .slice(0, 3)
       .join(' ')
       .slice(0, 260);
@@ -117,7 +123,7 @@ if (studio) {
   const tests = fs
     .readdirSync(root)
     .filter((n) =>
-      /^(contour-.*|grade-lengths|studio|desk-.*|internal-.*|hand-.*|symmetry|seam-allowance|edge-length|rotate-dart|dart-fold|fullness|export|export-readiness|size-range|sheet-grades|curve-truing|corner-fold-check|chest-adjustment|project-store|shirt-construction-edits|collar-unit|seam-length-check|seam-pressing|points-of-measure)\.test\.ts$/.test(
+      /^(contour-.*|grade-lengths|studio|desk-.*|internal-.*|hand-.*|symmetry|seam-allowance|edge-length|rotate-dart|dart-fold|fullness|export|export-readiness|size-range|sheet-grades|point-line-binding|curve-truing|corner-fold-check|chest-adjustment|project-store|shirt-construction-edits|collar-unit|seam-length-check|seam-pressing|points-of-measure)\.test\.ts$/.test(
         n,
       ),
     )
