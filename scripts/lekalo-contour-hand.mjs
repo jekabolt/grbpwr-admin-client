@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 export async function hand({ editor, center, useWebKit, width }) {
   const touch = width !== 1440;
-  const { page, tools, button, edge, outline, enter } = await editor(touch, false, {
+  const { page, settle, tools, button, edge, outline, enter } = await editor(touch, false, {
     width,
     height: width === 390 ? 844 : 820,
   });
@@ -84,7 +84,8 @@ export async function hand({ editor, center, useWebKit, width }) {
     await screen.waitFor();
     const changed = await outline();
     assert.notEqual(changed, shape);
-    await page.waitForLoadState('networkidle', { timeout: 120000 });
+    if (useWebKit) await settle();
+    else await page.waitForLoadState('networkidle', { timeout: 120000 });
     await page.reload({ waitUntil: 'networkidle', timeout: 120000 });
     await enter(true);
     await press(page.getByRole('button', { name: /^resume$/i }));
@@ -119,12 +120,23 @@ export async function hand({ editor, center, useWebKit, width }) {
   if (process.argv.includes('--hand-chain')) {
     // Exercise independent replacements in the same session. Undo must
     // restore both the path and its station IDs, including the first armhole.
-    const reenter = async () => {
+    const handEdge = async (index) => {
       await main(/^bend$/i);
-      await tap(centerBefore);
-      await span.waitFor();
+      const ring = page.locator('[data-hand-ring]');
+      await ring.waitFor();
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+      return ring.evaluate((el, i) => {
+        const a = el.points.getItem(i).matrixTransform(el.getScreenCTM());
+        const b = el.points.getItem((i + 1) % el.points.length).matrixTransform(el.getScreenCTM());
+        return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, id: 1 };
+      }, index);
     };
-    let centerBefore = await center(edge);
+    const reenter = async () => {
+      await tap(await handEdge(0));
+      await span.waitFor({ timeout: 5000 });
+    };
     const commit = async (name) => {
       await ready(name);
       await main(/^keep$/i);
@@ -137,7 +149,6 @@ export async function hand({ editor, center, useWebKit, width }) {
       assert.equal(await outline(), changed);
       await main(/^undo$/i);
       assert.equal(await outline(), shape);
-      centerBefore = await center(edge);
       console.log('Replayed', name, width);
     };
     await reenter();
@@ -158,8 +169,7 @@ export async function hand({ editor, center, useWebKit, width }) {
     }
     await page.mouse.up();
     await commit('reverse-stroke');
-    centerBefore = await center(page.locator('[data-contour-index="14"]').first());
-    await main(/^bend$/i);
+    const centerBefore = await handEdge(14);
     await drag(centerBefore, { x: centerBefore.x - 4, y: centerBefore.y + 2 });
     await commit('armhole');
     await page.close();
@@ -195,11 +205,26 @@ export async function hand({ editor, center, useWebKit, width }) {
     await closeEnough(saved);
     await command('trace');
     await closeEnough(saved);
+    const points = await span.getAttribute('points');
+    const view = await span.evaluate((line) => line.ownerSVGElement.getAttribute('viewBox'));
     await command('measure');
     const live = page.locator('[data-contour-panel=ruler]');
     await live.waitFor({ timeout: 4000 });
     await command('measure');
     await live.waitFor({ state: 'hidden', timeout: 4000 });
+    assert.equal(
+      await span.getAttribute('points'),
+      points,
+      'Measuring must preserve the whole arc',
+    );
+    // The ruler releases its canvas space before ResizeObserver restores the SVG camera.
+    await page.waitForFunction(
+      (previous) =>
+        document.querySelector('[data-hand-span]')?.ownerSVGElement?.getAttribute('viewBox') ===
+        previous,
+      view,
+      { timeout: 2000 },
+    );
     await closeEnough(saved);
     await command('multi');
     assert.equal(await button(/^multi$/i).getAttribute('aria-pressed'), 'true');
@@ -211,6 +236,7 @@ export async function hand({ editor, center, useWebKit, width }) {
     if (touch) {
       await page.setViewportSize({ width: 740, height: 360 });
       await page.waitForTimeout(300);
+      await main(/^bend$/i);
       await command('flip');
       await command('pen');
       await snap('rail-landscape');
@@ -241,6 +267,32 @@ export async function hand({ editor, center, useWebKit, width }) {
   await drag(mid, { x: mid.x - 10, y: mid.y + 10 }, true);
   assert.equal(await page.locator('[data-hand-preview]').count(), 0);
   const p = await pos(0.5);
+  if (cdp) {
+    const pen = (type, x, y) =>
+      cdp.send('Input.dispatchMouseEvent', {
+        type,
+        x,
+        y,
+        pointerType: 'pen',
+        button: type === 'mouseMoved' ? 'none' : 'left',
+        buttons: type === 'mouseReleased' ? 0 : 1,
+        force: type === 'mouseReleased' ? 0 : 0.65,
+        tiltX: 15,
+        tiltY: -10,
+      });
+    await pen('mousePressed', p.x, p.y);
+    await pen('mouseMoved', p.x - 9, p.y + 6);
+    await page.locator('[data-hand-preview]').first().waitFor({ state: 'attached', timeout: 5000 });
+    await send('touchStart', { x: width * 0.52, y: 210, id: 4 });
+    await send('touchCancel');
+    await pen('mouseReleased', p.x - 9, p.y + 6);
+    assert.equal(
+      await page.locator('[data-hand-preview]').count(),
+      0,
+      'A second contact must roll back a stylus stroke',
+    );
+    console.log('Stylus and finger cancellation', width);
+  }
   await drag(p, { x: p.x - 8, y: p.y + 9 });
   await ready('bend');
   await main(/^cancel$/i);
@@ -270,6 +322,22 @@ export async function hand({ editor, center, useWebKit, width }) {
   await drag(at, { x: at.x + 6, y: at.y + 2 });
   assert.ok((await control('anchor')).x > at.x + 4);
   await ready('anchor');
+  await main(/^collinear handles$/i);
+  const pivot = await control('anchor'),
+    outgoing = await control('out');
+  const radius = (v) => Math.hypot(v.x - pivot.x, v.y - pivot.y);
+  const r = radius(await control('in'));
+  await drag(outgoing, { x: outgoing.x + 7, y: outgoing.y + 1 });
+  const mate = await control('in'),
+    moved = await control('out');
+  assert.ok(Math.abs(radius(mate) - r) < 0.2, 'Aligned handles preserve the opposite length');
+  const cosine =
+    ((mate.x - pivot.x) * (moved.x - pivot.x) + (mate.y - pivot.y) * (moved.y - pivot.y)) /
+    (radius(mate) * radius(moved));
+  assert.ok(cosine < -0.999, 'The handles share a tangent');
+  await ready('aligned');
+  await main(/^continue adjacent tangents$/i);
+  await ready('continue');
   await main(/^cancel$/i);
   await main(/^freehand$/i);
   const a = await pos(0),
@@ -334,7 +402,8 @@ export async function hand({ editor, center, useWebKit, width }) {
   await main(/^redo$/i);
   assert.notEqual(await outline(), shape);
   // Wait for deferred editor modules before tearing down the document in WebKit.
-  await page.waitForLoadState('networkidle', { timeout: 120000 });
+  if (useWebKit) await settle();
+  else await page.waitForLoadState('networkidle', { timeout: 120000 });
   await page.reload({ waitUntil: 'networkidle', timeout: 120000 });
   await enter(true);
   await press(page.getByRole('button', { name: /^resume$/i }));

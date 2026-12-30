@@ -47,7 +47,7 @@ export function CheckBoard({
               const n = checkDxf(f, source);
               setDxf({
                 ok: true,
-                status: 'DXF · ' + n + ' cut outlines match by area and perimeter',
+                status: 'DXF · ' + n + ' cut outlines match by shape, area and perimeter',
               });
             } catch (e) {
               setDxf({ ok: false, status: (e as Error).message });

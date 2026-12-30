@@ -370,3 +370,38 @@
     --contour-footer: 100px;
   }
 }
+
+/* Preserve the same canvas bounds throughout a gesture on narrow phones. */
+@media (max-width: 430px) {
+  [data-contour-focus]:has([data-contour-tools][data-tool-space]) {
+    --reserve-end: 88px;
+  }
+  [data-contour-focus] [data-desk-tools='outline'] {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  [data-contour-focus] [data-desk-tools='lines'] {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  [data-desk-tools='lines'] button:nth-child(5),
+  [data-desk-tools='outline'] button:nth-child(6) {
+    margin-left: 0;
+  }
+  [data-contour-focus] [data-internal-editor] > [data-pattern-navigation] {
+    bottom: calc(var(--drawing-bottom, var(--contour-footer) + 88px) + 8px);
+  }
+  [data-contour-focus] [data-contour-tools] [data-pattern-navigation] {
+    bottom: calc(var(--contour-footer) + 96px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Fit all leaves room for the tool strip on either side of the shared table.
+   Keep the same camera when the strip flips or hides during a drag. The SVG
+   already includes a 34px inset around the fitted bounds. */
+@media (width > 740px) and (height > 590px) {
+  [data-contour-focus]:not(:has([data-tool-rail])) [data-shared-table] {
+    padding-inline: calc(6rem + env(safe-area-inset-left)) calc(6rem + env(safe-area-inset-right));
+    padding-bottom: 1.5rem;
+  }
+}

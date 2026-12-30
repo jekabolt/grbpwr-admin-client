@@ -673,6 +673,18 @@ details[open] > .draft-check > span:last-child svg {
   padding-block: 4px;
 }
 
+/* Reserve an editable value even when the last action wraps on a phone. */
+.pair-actions [data-contour-field] {
+  flex: 0 0 6.5rem;
+  order: 0;
+  min-width: 6.5rem;
+}
+@media (max-width: 30rem) {
+  .pair-actions:has([data-contour-field]) button {
+    padding-inline: 0.375rem;
+  }
+}
+
 /* A numeric adjustment gets its own track, outside the two sewing edges. */
 .pair-input:empty {
   display: none;

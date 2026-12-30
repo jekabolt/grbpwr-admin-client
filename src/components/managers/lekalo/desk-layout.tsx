@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent } from 'react';
 import { Select } from 'ui';
 import { bboxOf } from 'lib/grade-map/geom';
 import type { ShirtFixture, ShirtPoint as Point } from './fixture';
@@ -18,12 +18,14 @@ export function place(p: Pose, v: Point) {
 }
 export function arrange(f: ShirtFixture, ids: string[], saved: Layout) {
   const layout: Layout = new Map();
-  let edge = 0;
+  // The active piece can come first even if another piece has already
+  // been positioned. Reserve the entire rotated footprint before packing.
+  const occupied = new Map([...saved].filter(([id]) => ids.includes(id)));
+  let edge = Math.max(0, ...bounds(occupied).map((v) => v.x + 48));
   for (const id of ids) {
     const old = saved.get(id);
     if (old) {
       layout.set(id, old);
-      edge = Math.max(edge, old.x + Math.hypot(old.width, old.height) / 2 + 48);
       continue;
     }
     const piece = f.pieces.find((p) => p.pieceId === id);
@@ -63,17 +65,42 @@ export function useLayoutTable(
   const [revision, reset] = useState(0);
   const layout = arrange(source, ids, saved);
   const frame = useMemo(() => bounds(layout), [source, ids.join('\0'), revision]);
-  const drag = useRef<{ id: string; pointer: number; start: Point; original: Pose } | undefined>(
-    undefined,
-  );
+  const drag = useRef<
+    { id: string; pointer: number; start: Point; original: Pose; previous: Layout } | undefined
+  >(undefined);
+  const tap = useRef<{ id: string; pointer: number; start: Point } | undefined>(undefined);
   function update(id: string, pose: Pose) {
-    save(new Map(layout).set(id, pose));
+    save((previous) => new Map([...previous, ...layout]).set(id, pose));
   }
   function abort() {
     const d = drag.current;
+    tap.current = undefined;
     drag.current = undefined;
-    if (d) update(d.id, d.original);
+    if (d) save(d.previous);
   }
+  useEffect(() => {
+    function interrupted() {
+      const current = drag.current;
+      tap.current = undefined;
+      drag.current = undefined;
+      if (current) save(current.previous);
+    }
+    function key(e: KeyboardEvent) {
+      if (e.key === 'Escape' && drag.current) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        interrupted();
+      }
+    }
+    window.addEventListener('keydown', key, true);
+    window.addEventListener('blur', interrupted);
+    window.addEventListener('resize', interrupted);
+    return () => {
+      window.removeEventListener('keydown', key, true);
+      window.removeEventListener('blur', interrupted);
+      window.removeEventListener('resize', interrupted);
+    };
+  }, []);
   function fit() {
     reset((r) => r + 1);
     refit();
@@ -89,7 +116,9 @@ export function useLayoutTable(
     if (p) update(active, { ...p, angle: (p.angle + degrees) % 360 });
   }
   function grab(e: PointerEvent<SVGGElement>, id: string) {
-    if (!moving || e.button !== 0) return;
+    if (e.button !== 0) return;
+    tap.current = { id, pointer: e.pointerId, start: { x: e.clientX, y: e.clientY } };
+    if (!moving) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = {
@@ -97,11 +126,15 @@ export function useLayoutTable(
       pointer: e.pointerId,
       start: { x: e.clientX, y: e.clientY },
       original: layout.get(id)!,
+      previous: saved,
     };
   }
   function shift(e: PointerEvent, unit: number) {
+    const t = tap.current;
+    if (t?.pointer === e.pointerId && Math.hypot(e.clientX - t.start.x, e.clientY - t.start.y) > 5)
+      tap.current = undefined;
     const d = drag.current;
-    if (!d || d.pointer !== e.pointerId) return;
+    if (!d || d.pointer !== e.pointerId || tap.current) return;
     update(d.id, {
       ...d.original,
       x: d.original.x + (e.clientX - d.start.x) * unit,
@@ -119,8 +152,15 @@ export function useLayoutTable(
     fit,
     grab,
     shift,
-    release: (pointer: number) => {
-      if (drag.current?.pointer === pointer) drag.current = undefined;
+    release: (event: PointerEvent, id: string) => {
+      const t = tap.current;
+      tap.current = undefined;
+      if (drag.current?.pointer === event.pointerId) drag.current = undefined;
+      return (
+        t?.pointer === event.pointerId &&
+        id === t.id &&
+        Math.hypot(event.clientX - t.start.x, event.clientY - t.start.y) <= 5
+      );
     },
   };
 }
@@ -300,13 +340,12 @@ export function TableInk({
                   style={{ cursor: table.moving ? 'grab' : 'pointer' }}
                   onPointerDown={(e) => table.grab(e, id)}
                   onPointerMove={(e) => table.shift(e, unit)}
-                  onPointerUp={(e) => table.release(e.pointerId)}
+                  onPointerUp={(e) => {
+                    if (table.release(e, id) && id !== active) select(id);
+                  }}
                   onPointerCancel={table.abort}
                   onLostPointerCapture={table.abort}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (id !== active) select(id);
-                  }}
+                  onClick={(e) => e.stopPropagation()}
                 />
               )}
               <text

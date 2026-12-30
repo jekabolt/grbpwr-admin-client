@@ -150,7 +150,7 @@ export function contourDependencies(
         evaluateShirtPomPin(before, pom.pin, size) &&
         !evaluateShirtPomPin(after, pom.pin, size))
     )
-      effects.push({ pieceId, label: pom.name + ' · lost measurement anchor', blocked: true });
+      effects.push({ pieceId, label: pom.name + ' · check the endpoints. Reduce the change or move the measurement first.', blocked: true });
     else if (initial && next && Math.abs(next.mm - initial.mm) > 0.01)
       effects.push({
         pieceId,

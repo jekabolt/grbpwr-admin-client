@@ -1,7 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import { CurveComb, useRail, type EditTool, type HandTool } from './contour-rail';
 
-
 import { removalDeviation } from './contour-cubic';
 import { claimContact, DeskState, DeskHeader, DeskNavigation, Surface } from './desk-surface';
 import { snapScene, snapMove, type Snap } from './internal-snap';
@@ -158,7 +157,7 @@ type Draft = {
   grips?: { grip: CurveGrip; to: Point }[];
 };
 type Props = {
-  dxfSource?:import('./export-project').ShirtDxfSource;
+  dxfSource?: import('./export-project').ShirtDxfSource;
   initialInternal?: boolean;
   poms: readonly import('./points-of-measure').ShirtPom[];
   grades?: import('./hand-grades').GradeReader;
@@ -475,6 +474,7 @@ function ContourEditor({
   const group = useRef<SVGGElement>(null);
   const dock = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
+  const pressedLine = useRef<SVGPolylineElement | null>(null);
   const lastTap = useRef<{ at: number; client: Point; edge: Edge } | undefined>(undefined);
   const arrow = useRef<{ key: string; draft: Draft } | undefined>(undefined);
   const typedDirection = useRef<Point | undefined>(undefined);
@@ -1113,19 +1113,24 @@ function ContourEditor({
       if (!only || dist(gripTo(nearest), point) < dist(only.pointMm, point))
         return [{ kind: 'handle', grip: nearest }];
     }
-    const points = vertices
-      .flatMap((v, i) => {
-        const d = dist(v.pointMm, point);
-        if (d > tolerance) return [];
-        if (visible(i)) return [v];
-        // Still expose unresolved pairs when ordinary DXF samples are hidden.
-        if (d > unit * (isTouch ? 7 : 3)) return [];
-        const close = [(i + count - 1) % count, (i + 1) % count].some(
-          (j) => dist(v.pointMm, vertices[j]!.pointMm) < Math.min(0.35, unit * 2),
-        );
-        return close || d <= Math.min(1.5 * unit, 0.35) ? [v] : [];
-      })
-      .sort((a, b) => dist(a.pointMm, point) - dist(b.pointMm, point));
+    const nearbySamples: (typeof vertices)[number][] = [];
+    const points = vertices.flatMap((v, i) => {
+      const d = dist(v.pointMm, point);
+      if (d > tolerance) return [];
+      if (visible(i)) return [v];
+      // Still expose unresolved pairs when ordinary DXF samples are hidden.
+      if (d > unit * (isTouch ? 7 : 3)) return [];
+      const close = [(i + count - 1) % count, (i + 1) % count].some(
+        (j) => dist(v.pointMm, vertices[j]!.pointMm) < Math.min(0.35, unit * 2),
+      );
+      if (close || d <= Math.min(1.5 * unit, 0.35)) return [v];
+      // WebKit can round both touch coordinates to integer CSS pixels.
+      // Include subpixel alternatives only in an already ambiguous cluster.
+      if (isTouch && d <= 1.5 * unit) nearbySamples.push(v);
+      return [];
+    });
+    if (points.length > 1) points.push(...nearbySamples);
+    points.sort((a, b) => dist(a.pointMm, point) - dist(b.pointMm, point));
     const edges = vertices
       .map((v, i) => ({
         i,
@@ -1465,10 +1470,12 @@ function ContourEditor({
         ? curveDraft(hit.grip, plus(hit.grip.curve[hit.grip.handle], delta), locked || ctrl, alt)
         : deltaDraft(
             g.selection,
-            deskState.snapping?ruler.magnet(
-              snapped?.delta ?? delta,
-              (d) => deltaDraft(g.selection, d, alt || normal).proposal.move,
-            ):delta,
+            deskState.snapping
+              ? ruler.magnet(
+                  snapped?.delta ?? delta,
+                  (d) => deltaDraft(g.selection, d, alt || normal).proposal.move,
+                )
+              : delta,
             alt || normal,
           );
     return { ...change, cursor: client };
@@ -2378,9 +2385,39 @@ function ContourEditor({
             <div className='border-b border-borderColor p-2 text-labelColor'>
               {pieces.find((p) => p.id === id)?.label ?? id} · {selection.ids.length} selected
             </div>
-            {scope?.fitting&&<Command disabled={dirty} onClick={()=>{open();scope.fitting?.('Construct')}}>Construct</Command>}
-            {scope?.fitting&&<Command disabled={dirty} onClick={()=>{open();scope.fitting?.('Check')}}>Check pattern</Command>}
-            {scope?.table && <Command disabled={dirty} onClick={()=>{open();scope.table?.()}}>Shared table</Command>}
+            {scope?.fitting && (
+              <Command
+                disabled={dirty}
+                onClick={() => {
+                  open();
+                  scope.fitting?.('Construct');
+                }}
+              >
+                Reshape piece
+              </Command>
+            )}
+            {scope?.fitting && (
+              <Command
+                disabled={dirty}
+                onClick={() => {
+                  open();
+                  scope.fitting?.('Check');
+                }}
+              >
+                Check pattern
+              </Command>
+            )}
+            {scope?.table && (
+              <Command
+                disabled={dirty}
+                onClick={() => {
+                  open();
+                  scope.table?.();
+                }}
+              >
+                Shared table
+              </Command>
+            )}
             {scope?.fitting && (
               <Command
                 disabled={dirty}
@@ -3056,7 +3093,7 @@ function ContourEditor({
     }
     setHand(next);
   }
-  function startHand(mode:HandTool="bend"){
+  function startHand(mode: HandTool = 'bend') {
     clearDraft();
     setMulti(false);
     setHand(mode);
@@ -3168,6 +3205,9 @@ function ContourEditor({
             : undefined
         }
         className='touch-none select-none [-webkit-touch-callout:none]'
+        onPointerDownCapture={() => {
+          pressedLine.current = null;
+        }}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={finish}
@@ -3220,13 +3260,24 @@ function ContourEditor({
               className='cursor-pointer hover:stroke-highlightColor hover:stroke-opacity-25'
               onPointerDown={(e) => {
                 e.stopPropagation();
-                if (!surface || e.button !== 0 || multi || e.shiftKey) return;
+                if (e.button !== 0 || !e.isPrimary) return;
+                if (!surface || multi || e.shiftKey) {
+                  pressedLine.current = e.currentTarget;
+                  return;
+                }
                 surface.contact.current = e.nativeEvent;
                 openLines(undefined, line.id, deskState.points ? 'direct' : 'select');
               }}
               onPointerUp={(e) => e.stopPropagation()}
+              onPointerCancel={() => {
+                pressedLine.current = null;
+              }}
               onClick={(e) => {
                 e.stopPropagation();
+                // Finishing a measurement removes its hit layer before touch click.
+                // Only open a line when the press actually started on it.
+                if (e.detail && pressedLine.current !== e.currentTarget) return;
+                pressedLine.current = null;
                 openLines(
                   undefined,
                   line.id,
@@ -3980,7 +4031,11 @@ function ContourEditor({
           >
             {(available || (ruler.picking && !covered && !panel)) && (
               <DeskTools
-                contour={{notch:()=>switchTool('notch'),comb:rail.comb,toggle:()=>rail.show(!rail.comb)}}
+                contour={{
+                  notch: () => switchTool('notch'),
+                  comb: rail.comb,
+                  toggle: () => rail.show(!rail.comb),
+                }}
                 run={(next) => {
                   if (ruler.picking) ruler.exit();
                   useTool(next);
@@ -3997,10 +4052,11 @@ function ContourEditor({
                 count={multi ? selection.ids.length : 0}
               />
             )}
-            {dirty &&
+            {!available &&
               !covered &&
               !panel &&
               pad === undefined &&
+              !ruler.picking &&
               !ruler.active &&
               !draft?.cursor && <DeskNavigation />}
             <DeskHeader
@@ -4021,8 +4077,8 @@ function ContourEditor({
                 </Command>
               }
             >
-              {!surface && (
-                <Command label='Fit piece' onClick={onFit}>
+              {(!surface || (pad !== undefined && !panel && !covered)) && (
+                <Command label='Fit piece' onClick={surface ? () => surface.setView() : onFit}>
                   <EnterFullScreenIcon />
                 </Command>
               )}
@@ -4239,7 +4295,9 @@ function ContourEditor({
                     onClick={() => open('select')}
                   >
                     <BorderDashedIcon />
+                    {!edits && <span className='normal-case sm:hidden'>Tools</span>}
                     <span className='hidden sm:inline normal-case'>
+                      {!edits && 'Tools · '}
                       {cutMode || (!inner && !stitch && !net) ? 'Cut edge' : 'Stitch line'}
                     </span>
                   </Command>
