@@ -22,7 +22,6 @@ import type {
   MeasurementSurfacePatternPieceTransformV1,
   MeasurementSurfaceWorkbenchViewOptionsV1,
 } from 'components/managers/lekalo/vendor/components/shared/measurement-watertight-surface-v1-stage';
-import { ROUTES } from 'constants/routes';
 import type { ModelMannequinPoseDocumentV2 } from 'lib/cloth/body/model-mannequin-pose-document-v2';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import {
@@ -35,7 +34,6 @@ import {
   type ReactNode,
 } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
-import { Link, type LinkProps } from 'react-router-dom';
 import { Button, CheckboxCommon, Pill, Select, Text } from 'ui';
 
 import type { TechCardFormData } from 'components/managers/tech-card/components/schema';
@@ -215,10 +213,8 @@ export type PatternImportDxfPhaseECadMannequinModelPickerViewPropsV1 = Readonly<
   disabled?: boolean;
   sizeName: (id: number) => string;
   onModelChange: (modelId: number) => void;
-  /** Where a model is created; the model page by default. */
-  createLink?: Pick<LinkProps, 'to' | 'state' | 'replace'>;
-  /** Stands beside the picker while a model is selected. */
-  modelAction?: ReactNode;
+  /** Stands in place of the model list. */
+  modelBar?: ReactNode;
   stagedPieces?: ReactNode;
   patternPieceScene?: PatternImportDxfPhaseECadMannequinPatternPieceSceneV1 | null;
   poseBinding?: ModelOpenReferenceDirectPoseBindingV9;
@@ -486,8 +482,7 @@ export function PatternImportDxfPhaseECadMannequinModelPickerViewV1({
   disabled = false,
   sizeName,
   onModelChange,
-  createLink = { to: ROUTES.addModel },
-  modelAction = null,
+  modelBar,
   stagedPieces = null,
   patternPieceScene = null,
   poseBinding,
@@ -1078,6 +1073,8 @@ export function PatternImportDxfPhaseECadMannequinModelPickerViewV1({
             >
               Model picker unavailable
             </Text>
+          ) : modelBar !== undefined ? (
+            modelBar
           ) : (
             <BodyPicker
               models={models}
@@ -1092,16 +1089,6 @@ export function PatternImportDxfPhaseECadMannequinModelPickerViewV1({
               onModel={onModelChange}
               onBodyType={() => undefined}
             />
-          )}
-          {!selected ? (
-            <Link
-              {...createLink}
-              className='shrink-0 text-micro font-bold uppercase underline underline-offset-2'
-            >
-              Create from measurements
-            </Link>
-          ) : (
-            modelAction
           )}
         </div>
       )}
@@ -1210,14 +1197,7 @@ export function PatternImportDxfPhaseECadMannequinModelPickerViewV1({
           </div>
         </div>
       ) : !selected ? (
-        <div className='relative min-h-[20rem] flex-1 overflow-hidden'>
-          {unboundPatternStage}
-          <div className='absolute bottom-2 left-2 z-10 bg-bgColor/90 px-2 py-1'>
-            <Pill tone={loading ? 'attention' : 'ink'}>
-              {loading ? 'loading models' : 'no model selected'}
-            </Pill>
-          </div>
-        </div>
+        <div className='relative min-h-[20rem] flex-1 overflow-hidden'>{unboundPatternStage}</div>
       ) : poseError ? (
         <div className='relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4 text-center'>
           <div className='relative z-10 space-y-2'>

@@ -45,6 +45,7 @@ import { interfacingSchema, shirtInterfacingSheets } from './interfacing';
 import { shirtReferenceSchema, type ShirtReference } from './shirt-reference';
 import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 
+import type { MannequinChoice } from './mannequin-sizes';
 import type { ShirtFixture } from './fixture';
 import { elasticSchema, type Elastic } from './elastic';
 import { shirtDartsSchema, type ShirtDart } from './darts';
@@ -1042,6 +1043,19 @@ export async function makeShirtProjectDownload(
     blob: new Blob([new Uint8Array(zipSync(entries))], { type: 'application/zip' }),
     fileName: `lekalo-shirt-${project.size}.zip`,
   };
+}
+
+/** The same archive standing on another model; every other file and field stays as it was saved. */
+export async function withProjectMannequin(archive: Blob, mannequin: MannequinChoice) {
+  const entries = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  if (!entries['project.json']) throw new Error('This archive does not contain a Lekalo project.');
+  const project = { ...JSON.parse(strFromU8(entries['project.json'])), mannequin };
+  parseShirtProject(project);
+  const changed: Zippable = {};
+  for (const [path, bytes] of Object.entries(entries))
+    changed[path] = path.endsWith('.png') ? [bytes, { level: 0 }] : bytes;
+  changed['project.json'] = strToU8(JSON.stringify(project, null, 2) + '\n');
+  return new Blob([new Uint8Array(zipSync(changed))], { type: 'application/zip' });
 }
 
 export async function readShirtProjectArchive(archive: File) {

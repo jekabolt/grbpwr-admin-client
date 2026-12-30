@@ -56,7 +56,7 @@ import type {
 } from 'api/proto-http/admin';
 import { adminService } from 'api/api';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ROUTES } from 'constants/routes';
 import { fetchMediaBlob } from 'lib/features/media-blob';
 import type { ModelDisplayedTriangleBodyOwnedInputV1 } from 'components/cloth-simulation-spike/model-displayed-triangle-body-input-v1';
@@ -84,7 +84,6 @@ import {
 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-fitting-placement-v1';
 import { CadWorkbenchFittingToolbarV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-fitting-toolbar-v1';
 import {
-  modelPreviewInputFromSavedModelV1,
   PatternImportDxfPhaseECadMannequinModelPickerViewV1,
   usePatternImportDxfPhaseECadMannequinPoseSessionV1,
 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-workbench-mannequin-model-picker-v1';
@@ -142,6 +141,8 @@ import {
   savePatternProjectArchive,
   techCardPatternProjectTitle,
 } from './project-store';
+import { ModelBar, modelSizesState, ModelTiles } from './model-tiles';
+import { savePatternProjectMannequin } from './project-mannequin';
 import {
   lekaloDoneFileName,
   lekaloEntryScope,
@@ -771,7 +772,6 @@ import {
   type ShirtTablePlacement,
 } from './table-layout-storage';
 import { Model } from 'components/managers/model/page';
-import { resolveModelOpenReferencePreviewInputV1 } from 'components/managers/model/components/model-open-reference-preview-input-v1';
 import { useAllModels } from 'components/managers/models/components/useModelQuery';
 import { ShirtCatalogPicker, estimateFabricPreset } from './catalog-picker';
 import {
@@ -782,6 +782,7 @@ import {
   resizeMannequin,
   resizesMannequin,
   saveMannequin,
+  type MannequinChoice,
   type MannequinSizes,
 } from './mannequin-sizes';
 import {
@@ -2918,7 +2919,17 @@ function ShirtWorkbench({
   const [remoteProject, setRemoteProject] = useState<PatternProject | undefined>(
     techCardEntry?.project,
   );
+  // Saves run one after another, each on the revision the one before it left.
+  const latestProject = useRef(remoteProject);
+  const serverWrites = useRef<Promise<unknown>>(Promise.resolve());
+  // An older card project can wait behind a newer pattern; only a save puts the document in it.
+  const documentOnServer = useRef(false);
   const [serverState, setServerState] = useState<'idle' | 'saving' | 'saved' | 'conflict'>('idle');
+  // What the project goes back to once a save that only carries the model is over.
+  const settledServerState = useRef(serverState);
+  useEffect(() => {
+    if (serverState !== 'saving') settledServerState.current = serverState;
+  }, [serverState]);
   const entryOpened = useRef(false);
   const rulInputRef = useRef<HTMLInputElement>(null);
   const archiveInputRef = useRef<HTMLInputElement>(null);
@@ -3015,11 +3026,11 @@ function ShirtWorkbench({
   );
   // The stage draws a body for any model; the sizes it lacks or refuses are stand-ins there.
   const standInSizes = useMemo(
-    () =>
-      Boolean(mannequin) &&
-      !resolveModelOpenReferencePreviewInputV1(modelPreviewInputFromSavedModelV1(selectedModel)).ok,
+    () => Boolean(mannequin) && modelSizesState(selectedModel) !== 'complete',
     [mannequin, selectedModel],
   );
+  const [changingModel, setChangingModel] = useState(false);
+  const choosingModel = !mannequin || changingModel;
   // The built-in profile is a body for projects that already stand on it, never an offer.
   const models =
     !mannequin || catalogModels.some(({ id }) => id === modelId)
@@ -5227,11 +5238,30 @@ function ShirtWorkbench({
     });
   }
 
-  async function saveServerProject(
+  function acceptServerProject(saved: PatternProject) {
+    latestProject.current = saved;
+    setRemoteProject(saved);
+    setProjectAddress(saved);
+  }
+
+  function queueServerWrite<T>(write: () => Promise<T>) {
+    const turn = serverWrites.current.then(write);
+    serverWrites.current = turn.catch(() => undefined);
+    return turn;
+  }
+
+  const saveServerProject = (
     asNew = false,
     title?: string,
     snapshot: ShirtProjectState = project,
+  ) => queueServerWrite(() => writeServerProject(asNew, title, snapshot));
+
+  async function writeServerProject(
+    asNew: boolean,
+    title: string | undefined,
+    snapshot: ShirtProjectState,
   ) {
+    const remoteProject = latestProject.current;
     setServerState('saving');
     setError(false);
     setMessage('');
@@ -5255,9 +5285,9 @@ function ShirtWorkbench({
         project: asNew ? undefined : remoteProject,
         techCardId: asNew ? 0 : remoteProject?.techCardId,
       });
-      setRemoteProject(saved);
+      acceptServerProject(saved);
+      documentOnServer.current = true;
       setServerState('saved');
-      setProjectAddress(saved);
       await queryClient.invalidateQueries({ queryKey: patternProjectKeys.all });
       return saved;
     } catch (reason) {
@@ -5274,6 +5304,38 @@ function ShirtWorkbench({
     }
   }
 
+  /** The picked model goes into the saved project at once; other unsaved work waits for `save`. */
+  function saveServerMannequin(choice: MannequinChoice) {
+    if (!documentOnServer.current || !latestProject.current?.id) return;
+    void queueServerWrite(async () => {
+      const opened = latestProject.current;
+      if (!documentOnServer.current || !opened?.id) return;
+      setServerState('saving');
+      setError(false);
+      setMessage('');
+      try {
+        const written = await savePatternProjectMannequin(adminService, opened.id, choice);
+        if (latestProject.current !== opened) return;
+        if (written.before.lockVersion === opened.lockVersion) {
+          acceptServerProject(written.saved);
+          setServerState(settledServerState.current);
+        } else {
+          // Somebody saved this project since it was opened here: the next full save must not hide it.
+          setServerState('conflict');
+          setError(true);
+          setMessage('project changed');
+        }
+        await queryClient.invalidateQueries({ queryKey: patternProjectKeys.all });
+      } catch {
+        if (latestProject.current !== opened) return;
+        setServerState(settledServerState.current);
+        setError(true);
+        setMessage('save failed');
+        useSnackBarStore.getState().showMessage('model not saved', 'error');
+      }
+    });
+  }
+
   async function openRemoteProject(id: string) {
     setImporting(true);
     setError(false);
@@ -5282,9 +5344,9 @@ function ShirtWorkbench({
       const stored = await getPatternProjectArchive(adminService, id);
       const archive = await readShirtProjectArchive(stored.archive);
       if (!(await openDocument(archive.document, archive))) return false;
-      setRemoteProject(stored.project);
+      acceptServerProject(stored.project);
+      documentOnServer.current = true;
       setServerState('idle');
-      setProjectAddress(stored.project);
       return true;
     } catch {
       setError(true);
@@ -13130,9 +13192,18 @@ function ShirtWorkbench({
       setActivePomId(undefined);
       measure.begin();
       finishSurfaceMeasure();
+      // A model belongs to its project: another size, new rules or the first pattern of an empty
+      // project keep it, and any other pattern starts by choosing its own.
+      const sameProject =
+        !archive &&
+        (isShirtDraftProject(next)
+          ? next.id === draftProject?.id
+          : next.file === sourceFiles?.file || (Boolean(draftProject) && !fixture.pieces.length));
+      if (!sameProject) documentOnServer.current = false;
+      setChangingModel(false);
       const nextMannequin = archive
         ? archive.project.mannequin
-        : readMannequin(mannequinKey(imported)) ?? pickedMannequin;
+        : readMannequin(mannequinKey(imported)) ?? (sameProject ? pickedMannequin : undefined);
       if (nextMannequin) saveMannequin(mannequinKey(imported), nextMannequin);
       setPickedMannequin(nextMannequin);
       setSource(loadedSource);
@@ -13262,13 +13333,24 @@ function ShirtWorkbench({
     if (running || importing || !picked) return;
     if (id !== modelId) pickMannequin(picked);
     setShowBody(true);
+    closeModelTiles();
   }
+
+  function closeModelTiles() {
+    setChangingModel(false);
+    fittingViewport.current?.focus({ preventScroll: true });
+  }
+
+  const openModelPage = (modelPage: EditorPage['modelPage']) =>
+    // The address stays the same, and leaving the page goes one step back.
+    navigate({ search }, { state: { modelPage } satisfies EditorPage });
 
   function pickMannequin(picked: typeof model) {
     const choice = mannequinChoice(picked);
     saveMannequin(mannequinKey(sourceFixture), choice);
     discardFitting();
     setPickedMannequin(choice);
+    saveServerMannequin(choice);
   }
 
   // A model comes back from its page before the list has it, or has its new sizes.
@@ -13284,8 +13366,10 @@ function ShirtWorkbench({
       return;
     takenModel.current = returnedModel;
     const picked = catalogModels.find(({ id }) => id === returnedModel.id);
-    if (!picked || JSON.stringify(mannequinChoice(picked)) === JSON.stringify(pickedMannequin))
-      return;
+    // Without all its measurements a model waits in the tiles, unless it already stands here.
+    if (!picked || (picked.id !== modelId && modelSizesState(picked) !== 'complete')) return;
+    setChangingModel(false);
+    if (JSON.stringify(mannequinChoice(picked)) === JSON.stringify(pickedMannequin)) return;
     pickMannequin(picked);
     setShowBody(true);
   });
@@ -23470,6 +23554,20 @@ function ShirtWorkbench({
               data-camera-only={(orbitActive && !poseEditing && !insideGeometry) || undefined}
               className='relative flex h-full min-h-0 flex-col @container'
             >
+              {choosingModel && (
+                <ModelTiles
+                  models={models}
+                  modelId={modelId}
+                  loading={modelCatalog.isLoading || (importing && !mannequin)}
+                  failed={modelCatalog.isError && !modelCatalog.data}
+                  disabled={running || importing}
+                  onRetry={() => void modelCatalog.refetch()}
+                  onPick={changeMannequin}
+                  onCreate={() => openModelPage('new')}
+                  onEdit={openModelPage}
+                  onClose={mannequin ? closeModelTiles : undefined}
+                />
+              )}
               {insideTarget && insideGeometry && (
                 <div className='max-h-[45%] shrink-0 overflow-y-auto'>
                   <AssemblyInspectionPanel
@@ -23493,8 +23591,8 @@ function ShirtWorkbench({
                   />
                 </div>
               )}
-              <div className='relative min-h-0 flex-1'>
-                <div className={`h-full ${mannequin ? '' : 'pb-40'}`}>
+              <div className='relative min-h-0 flex-1' inert={choosingModel}>
+                <div className='h-full'>
                   <PatternImportDxfPhaseECadMannequinModelPickerViewV1
                     models={models}
                     loading={!mannequin && modelCatalog.isLoading}
@@ -23502,24 +23600,26 @@ function ShirtWorkbench({
                     modelId={modelId}
                     sizeName={() => ''}
                     onModelChange={changeMannequin}
-                    createLink={{
-                      to: { search },
-                      state: { modelPage: 'new' } satisfies EditorPage,
-                      // The address stays the same, and leaving the page goes one step back.
-                      replace: false,
-                    }}
-                    modelAction={
-                      standInSizes &&
-                      catalogModels.some(({ id }) => id === modelId) && (
-                        <Link
-                          to={{ search }}
-                          state={{ modelPage: modelId } satisfies EditorPage}
-                          replace={false}
-                          className='shrink-0 text-micro font-bold uppercase underline underline-offset-2'
+                    modelBar={
+                      mannequin ? (
+                        <ModelBar
+                          model={selectedModel}
+                          disabled={running || importing}
+                          onChange={() => setChangingModel(true)}
                         >
-                          check sizes
-                        </Link>
-                      )
+                          {standInSizes && catalogModels.some(({ id }) => id === modelId) && (
+                            <Button
+                              type='button'
+                              size='sm'
+                              variant='underline'
+                              className='shrink-0'
+                              onClick={() => openModelPage(modelId)}
+                            >
+                              check measurements
+                            </Button>
+                          )}
+                        </ModelBar>
+                      ) : null
                     }
                     poseBinding={pose.binding}
                     poseEditingMode={poseEditing}

@@ -741,10 +741,6 @@ export function modelOpenReferencePreviewLimbOutcomeV1(options: {
   });
 }
 
-function diagnosticKey(code: string, canonicalKey: string | undefined, index: number): string {
-  return `${code}:${canonicalKey ?? 'unassigned'}:${index}`;
-}
-
 function measurementName(key: string): string {
   return key
     .replace(/Mm$/, '')
@@ -1833,201 +1829,182 @@ function ModelOpenReferencePresetPreviewV1({
         </Text>
       </CalloutBox>
 
-      {!resolution.ok ? (
-        <CalloutBox tone='warning'>
-          <Text component='p' size='micro'>
-            <b>preview blocked</b> · enter a plausible value for every required mannequin
-            measurement.
-          </Text>
-          <ul className='mt-1 grid gap-0.5 md:grid-cols-2'>
-            {resolution.diagnostics.map((diagnostic, index) => (
-              <li
-                key={diagnosticKey(diagnostic.code, diagnostic.canonicalKey, index)}
-                className='text-micro'
-              >
-                ! {modelOpenReferencePreviewDiagnosticMessageV1(diagnostic)}
-              </li>
-            ))}
-          </ul>
-        </CalloutBox>
-      ) : (
-        <>
-          <fieldset className='flex flex-col gap-1' data-testid='model-open-reference-pose-control'>
-            <legend className='sr-only'>Display pose preset</legend>
-            <div className='flex flex-wrap items-center justify-between gap-stack'>
-              <Text component='p' size='micro' variant='label'>
-                display pose
-              </Text>
-              <ChipRow>
-                {MEASUREMENT_OPEN_REFERENCE_DISPLAY_POSE_PRESETS_V1.map((preset) => (
-                  <Chip
-                    key={preset.id}
-                    selected={posePresetId === preset.id}
-                    pressed={posePresetId === preset.id}
-                    onClick={() => setPosePresetId(preset.id)}
-                    aria-label={`Select ${preset.label} display pose`}
-                    title={preset.description}
-                    data-pose-preset={preset.id}
-                  >
-                    {preset.shortLabel}
-                  </Chip>
-                ))}
-              </ChipRow>
-            </div>
-            <Text component='p' size='micro' variant='label'>
-              {posePreset.description} Changing pose clears the built preview.
-            </Text>
-          </fieldset>
-
+      <>
+        <fieldset className='flex flex-col gap-1' data-testid='model-open-reference-pose-control'>
+          <legend className='sr-only'>Display pose preset</legend>
           <div className='flex flex-wrap items-center justify-between gap-stack'>
-            <div className='flex flex-wrap items-center gap-2'>
-              <Pill tone='ink'>basis {resolution.basis.basisKind}</Pill>
-              <Pill tone='mut'>pose {posePreset.shortLabel}</Pill>
-              <Pill tone={coverage.status === 'fallback-uniform' ? 'warn' : 'attention'}>
-                {coverage.label}
-              </Pill>
-              <Pill
-                tone={
-                  coverage.proxyStatus === 'represented'
-                    ? 'ok'
-                    : coverage.proxyStatus === 'pending'
-                      ? 'mut'
-                      : coverage.proxyStatus === 'partial'
-                        ? 'attention'
-                        : 'warn'
-                }
-              >
-                {coverage.proxyLabel}
-              </Pill>
-              <Pill tone={limbOutcomeTone(limbOutcome.status)}>{limbOutcome.label}</Pill>
-              <Pill
-                tone={
-                  currentBuilt?.poseOutcome.status === 'posed'
-                    ? 'ok'
-                    : currentBuilt?.poseOutcome.status === 'fallback'
-                      ? 'warn'
-                      : 'mut'
-                }
-              >
-                pose {currentBuilt?.poseOutcome.status ?? 'pending'}
-              </Pill>
-              <Pill tone={statusTone(status)}>{status}</Pill>
-            </div>
-            <Button
-              type='button'
-              variant='secondary'
-              size='sm'
-              className='cursor-pointer'
-              disabled={status === 'building' || status === 'initializing'}
-              onClick={buildPreview}
-            >
-              {currentBuilt ? 'rebuild preview' : 'build preview'}
-            </Button>
-          </div>
-
-          {basisDiagnostics.map((diagnostic) => (
-            <Text
-              key={diagnostic.code}
-              component='p'
-              size='micro'
-              variant='label'
-              className='leading-tight'
-            >
-              {diagnostic.message}
+            <Text component='p' size='micro' variant='label'>
+              display pose
             </Text>
-          ))}
+            <ChipRow>
+              {MEASUREMENT_OPEN_REFERENCE_DISPLAY_POSE_PRESETS_V1.map((preset) => (
+                <Chip
+                  key={preset.id}
+                  selected={posePresetId === preset.id}
+                  pressed={posePresetId === preset.id}
+                  onClick={() => setPosePresetId(preset.id)}
+                  aria-label={`Select ${preset.label} display pose`}
+                  title={preset.description}
+                  data-pose-preset={preset.id}
+                >
+                  {preset.shortLabel}
+                </Chip>
+              ))}
+            </ChipRow>
+          </div>
+          <Text component='p' size='micro' variant='label'>
+            {posePreset.description} Changing pose clears the built preview.
+          </Text>
+        </fieldset>
 
-          {coverage.warning && (
-            <CalloutBox tone='warning'>
-              <Text component='p' size='micro'>
-                <b>proxy boundary</b> · {coverage.warning}
-              </Text>
-            </CalloutBox>
-          )}
+        <div className='flex flex-wrap items-center justify-between gap-stack'>
+          <div className='flex flex-wrap items-center gap-2'>
+            <Pill tone='ink'>basis {resolution.basis.basisKind}</Pill>
+            <Pill tone='mut'>pose {posePreset.shortLabel}</Pill>
+            <Pill tone={coverage.status === 'fallback-uniform' ? 'warn' : 'attention'}>
+              {coverage.label}
+            </Pill>
+            <Pill
+              tone={
+                coverage.proxyStatus === 'represented'
+                  ? 'ok'
+                  : coverage.proxyStatus === 'pending'
+                    ? 'mut'
+                    : coverage.proxyStatus === 'partial'
+                      ? 'attention'
+                      : 'warn'
+              }
+            >
+              {coverage.proxyLabel}
+            </Pill>
+            <Pill tone={limbOutcomeTone(limbOutcome.status)}>{limbOutcome.label}</Pill>
+            <Pill
+              tone={
+                currentBuilt?.poseOutcome.status === 'posed'
+                  ? 'ok'
+                  : currentBuilt?.poseOutcome.status === 'fallback'
+                    ? 'warn'
+                    : 'mut'
+              }
+            >
+              pose {currentBuilt?.poseOutcome.status ?? 'pending'}
+            </Pill>
+            <Pill tone={statusTone(status)}>{status}</Pill>
+          </div>
+          <Button
+            type='button'
+            variant='secondary'
+            size='sm'
+            className='cursor-pointer'
+            disabled={status === 'building' || status === 'initializing'}
+            onClick={buildPreview}
+          >
+            {currentBuilt ? 'rebuild preview' : 'build preview'}
+          </Button>
+        </div>
 
-          {limbOutcome.warning && (
-            <CalloutBox tone='warning'>
-              <Text component='p' size='micro'>
-                <b>limb proxy boundary</b> · {limbOutcome.warning}
-              </Text>
-            </CalloutBox>
-          )}
-
+        {basisDiagnostics.map((diagnostic) => (
           <Text
+            key={diagnostic.code}
             component='p'
             size='micro'
-            className='sr-only'
-            role='status'
-            aria-live='polite'
-            aria-atomic='true'
-            data-testid='model-open-reference-proxy-outcome'
+            variant='label'
+            className='leading-tight'
           >
-            {coverage.proxyLabel}. {coverage.warning ?? coverage.message}
+            {diagnostic.message}
           </Text>
+        ))}
 
-          <Text
-            component='p'
-            size='micro'
-            className='sr-only'
-            role='status'
-            aria-live='polite'
-            aria-atomic='true'
-            data-testid='model-open-reference-limb-outcome'
-          >
-            {limbOutcome.label}. {limbOutcome.warning ?? limbOutcome.message}
-          </Text>
+        {coverage.warning && (
+          <CalloutBox tone='warning'>
+            <Text component='p' size='micro'>
+              <b>proxy boundary</b> · {coverage.warning}
+            </Text>
+          </CalloutBox>
+        )}
 
-          <Text
-            component='p'
-            size='micro'
-            variant={currentBuilt?.poseOutcome.status === 'fallback' ? 'errorLabel' : 'label'}
-            role='status'
-            aria-live='polite'
-            aria-atomic='true'
-            data-testid='model-open-reference-pose-outcome'
-          >
-            {currentBuilt
-              ? `Display pose ${measurementOpenReferenceDisplayPosePresetV1(currentBuilt.poseOutcome.resolvedPresetId).label}: ${currentBuilt.poseOutcome.message}`
-              : `Display pose ${posePreset.label} selected. Build preview to apply it.`}
-          </Text>
+        {limbOutcome.warning && (
+          <CalloutBox tone='warning'>
+            <Text component='p' size='micro'>
+              <b>limb proxy boundary</b> · {limbOutcome.warning}
+            </Text>
+          </CalloutBox>
+        )}
 
-          <Text
-            component='p'
-            size='micro'
-            variant={status === 'error' ? 'errorLabel' : 'label'}
-            role={status === 'error' ? 'alert' : 'status'}
-            aria-live={status === 'error' ? 'assertive' : 'polite'}
-            aria-atomic='true'
-            data-testid='model-open-reference-preview-status'
-          >
-            {status === 'idle' && 'Preview not built. Select BUILD PREVIEW to render it.'}
-            {status === 'building' && 'Building the measurement-driven preview.'}
-            {status === 'initializing' && 'Preparing the interactive 3D view.'}
-            {status === 'ready' && 'Preview ready. Drag to orbit and use the wheel to zoom.'}
-            {status === 'error' && `Preview failed: ${error}`}
-          </Text>
+        <Text
+          component='p'
+          size='micro'
+          className='sr-only'
+          role='status'
+          aria-live='polite'
+          aria-atomic='true'
+          data-testid='model-open-reference-proxy-outcome'
+        >
+          {coverage.proxyLabel}. {coverage.warning ?? coverage.message}
+        </Text>
 
-          {currentBuilt && (
-            <Suspense fallback={<SkeletonBlocks count={1} height={320} className='w-full' />}>
-              <MeasurementWatertightSurfaceV1Stage
-                artifact={currentBuilt.artifact}
-                frame={currentBuilt.frame}
-                lod='display'
-                displayMeshOverride={currentBuilt.rendererDisplayMesh}
-                viewPreset={viewPreset}
-                workbenchViewOptions={workbenchViewOptions}
-                overlays={DISPLAY_OVERLAYS}
-                className='h-[42vh] min-h-80 max-h-[32rem] border border-hairline'
-                onStatus={(nextStatus, nextError) => {
-                  setStatus(nextStatus);
-                  setError(nextError ?? '');
-                }}
-                onRenderCount={NOOP}
-              />
-            </Suspense>
-          )}
-        </>
-      )}
+        <Text
+          component='p'
+          size='micro'
+          className='sr-only'
+          role='status'
+          aria-live='polite'
+          aria-atomic='true'
+          data-testid='model-open-reference-limb-outcome'
+        >
+          {limbOutcome.label}. {limbOutcome.warning ?? limbOutcome.message}
+        </Text>
+
+        <Text
+          component='p'
+          size='micro'
+          variant={currentBuilt?.poseOutcome.status === 'fallback' ? 'errorLabel' : 'label'}
+          role='status'
+          aria-live='polite'
+          aria-atomic='true'
+          data-testid='model-open-reference-pose-outcome'
+        >
+          {currentBuilt
+            ? `Display pose ${measurementOpenReferenceDisplayPosePresetV1(currentBuilt.poseOutcome.resolvedPresetId).label}: ${currentBuilt.poseOutcome.message}`
+            : `Display pose ${posePreset.label} selected. Build preview to apply it.`}
+        </Text>
+
+        <Text
+          component='p'
+          size='micro'
+          variant={status === 'error' ? 'errorLabel' : 'label'}
+          role={status === 'error' ? 'alert' : 'status'}
+          aria-live={status === 'error' ? 'assertive' : 'polite'}
+          aria-atomic='true'
+          data-testid='model-open-reference-preview-status'
+        >
+          {status === 'idle' && 'Preview not built. Select BUILD PREVIEW to render it.'}
+          {status === 'building' && 'Building the measurement-driven preview.'}
+          {status === 'initializing' && 'Preparing the interactive 3D view.'}
+          {status === 'ready' && 'Preview ready. Drag to orbit and use the wheel to zoom.'}
+          {status === 'error' && `Preview failed: ${error}`}
+        </Text>
+
+        {currentBuilt && (
+          <Suspense fallback={<SkeletonBlocks count={1} height={320} className='w-full' />}>
+            <MeasurementWatertightSurfaceV1Stage
+              artifact={currentBuilt.artifact}
+              frame={currentBuilt.frame}
+              lod='display'
+              displayMeshOverride={currentBuilt.rendererDisplayMesh}
+              viewPreset={viewPreset}
+              workbenchViewOptions={workbenchViewOptions}
+              overlays={DISPLAY_OVERLAYS}
+              className='h-[42vh] min-h-80 max-h-[32rem] border border-hairline'
+              onStatus={(nextStatus, nextError) => {
+                setStatus(nextStatus);
+                setError(nextError ?? '');
+              }}
+              onRenderCount={NOOP}
+            />
+          </Suspense>
+        )}
+      </>
     </div>
   );
 }
@@ -3830,29 +3807,6 @@ function ModelOpenReferenceFullBodyPreviewEditor<Pose extends object>({
         </CalloutBox>
       ) : null}
 
-      {!resolution.ok ? (
-        <CalloutBox
-          tone='warning'
-          className={card || (headerOwned && displayedBuilt) ? 'sr-only' : undefined}
-        >
-          <Text component='p' size='micro'>
-            <b>{displayedBuilt ? 'measurements need attention' : 'preview blocked'}</b> · enter a
-            plausible value for every required mannequin measurement.
-            {displayedBuilt ? ' The last valid preview remains visible and unchanged.' : ''}
-          </Text>
-          <ul className='mt-1 grid gap-0.5 md:grid-cols-2'>
-            {resolution.diagnostics.map((diagnostic, index) => (
-              <li
-                key={diagnosticKey(diagnostic.code, diagnostic.canonicalKey, index)}
-                className='text-micro'
-              >
-                ! {modelOpenReferencePreviewDiagnosticMessageV1(diagnostic)}
-              </li>
-            ))}
-          </ul>
-        </CalloutBox>
-      ) : null}
-
       {!workbench && bodyDisplayMessage ? (
         <Text
           component='p'
@@ -4574,211 +4528,181 @@ function ModelOpenReferenceLinkedPreviewV2({
         </CalloutBox>
       ) : null}
 
-      {!resolution.ok ? (
-        card ? (
-          <div
-            role='alert'
-            className='flex h-full min-h-0 items-center justify-center border border-borderColor p-3 text-center'
-          >
-            <Text component='p' size='micro' variant='errorLabel'>
-              3D preview unavailable · required measurements are incomplete
-            </Text>
+      <>
+        {!card ? (
+          <ModelOpenReferenceLinkedPoseControlV2
+            draftSelection={draftSelection}
+            appliedSelection={appliedSelection}
+            hasBuiltPreview={currentBuilt !== null}
+            status={controlStatus}
+            onDraftChange={handleDraftChange}
+            onApply={buildLinkedPreview}
+          />
+        ) : null}
+
+        <Text
+          component='p'
+          size='micro'
+          className='sr-only'
+          role='status'
+          aria-live='polite'
+          aria-atomic='true'
+          data-testid='model-open-reference-proxy-outcome'
+        >
+          {coverage.proxyLabel}. {coverage.warning ?? coverage.message}
+        </Text>
+
+        {!card ? (
+          <div className='flex flex-wrap items-center justify-between gap-stack'>
+            <div className='flex flex-wrap items-center gap-2'>
+              {!workbench ? <Pill tone='ink'>basis {resolution.basis.basisKind}</Pill> : null}
+              {!workbench ? (
+                <>
+                  <Pill tone={coverage.status === 'fallback-uniform' ? 'warn' : 'attention'}>
+                    {coverage.label}
+                  </Pill>
+                  <Pill
+                    tone={
+                      coverage.proxyStatus === 'represented'
+                        ? 'ok'
+                        : coverage.proxyStatus === 'pending'
+                          ? 'mut'
+                          : coverage.proxyStatus === 'partial'
+                            ? 'attention'
+                            : 'warn'
+                    }
+                  >
+                    {coverage.proxyLabel}
+                  </Pill>
+                  <Pill tone={limbOutcomeTone(limbOutcome.status)}>{limbOutcome.label}</Pill>
+                </>
+              ) : null}
+              <Pill tone={statusTone(status)}>{status}</Pill>
+            </div>
+            <Button
+              type='button'
+              variant='secondary'
+              size='sm'
+              className='cursor-pointer'
+              disabled={updateStatus === 'building'}
+              onClick={() => buildLinkedPreview(draftSelection)}
+            >
+              {currentBuilt ? 'rebuild preview' : 'build preview'}
+            </Button>
           </div>
-        ) : (
+        ) : null}
+
+        {!workbench &&
+          !card &&
+          resolution.basis.diagnostics.map((diagnostic) => (
+            <Text
+              key={diagnostic.code}
+              component='p'
+              size='micro'
+              variant='label'
+              className='leading-tight'
+            >
+              {diagnostic.message}
+            </Text>
+          ))}
+
+        {!workbench && !card && coverage.warning && (
           <CalloutBox tone='warning'>
             <Text component='p' size='micro'>
-              <b>preview blocked</b> · enter a plausible value for every required mannequin
-              measurement.
+              <b>proxy boundary</b> · {coverage.warning}
             </Text>
-            <ul className='mt-1 grid gap-0.5 md:grid-cols-2'>
-              {resolution.diagnostics.map((diagnostic, index) => (
-                <li
-                  key={diagnosticKey(diagnostic.code, diagnostic.canonicalKey, index)}
-                  className='text-micro'
-                >
-                  ! {modelOpenReferencePreviewDiagnosticMessageV1(diagnostic)}
-                </li>
-              ))}
-            </ul>
           </CalloutBox>
-        )
-      ) : (
-        <>
-          {!card ? (
-            <ModelOpenReferenceLinkedPoseControlV2
-              draftSelection={draftSelection}
-              appliedSelection={appliedSelection}
-              hasBuiltPreview={currentBuilt !== null}
-              status={controlStatus}
-              onDraftChange={handleDraftChange}
-              onApply={buildLinkedPreview}
+        )}
+
+        {!workbench && !card && limbOutcome.warning && (
+          <CalloutBox tone='warning'>
+            <Text component='p' size='micro'>
+              <b>limb proxy boundary</b> · {limbOutcome.warning}
+            </Text>
+          </CalloutBox>
+        )}
+
+        <Text
+          component='p'
+          size='micro'
+          className='sr-only'
+          role='status'
+          aria-live='polite'
+          aria-atomic='true'
+          data-testid='model-open-reference-limb-outcome'
+        >
+          {limbOutcome.label}. {limbOutcome.warning ?? limbOutcome.message}
+        </Text>
+
+        <Text
+          component='p'
+          size='micro'
+          className={
+            card
+              ? status === 'error'
+                ? // Below the card's top-left toggle; long tokens wrap and the text stays in the tile.
+                  'line-clamp-4 min-w-0 break-words px-2 pt-14'
+                : 'sr-only'
+              : undefined
+          }
+          variant={status === 'error' ? 'errorLabel' : 'label'}
+          role={status === 'error' ? 'alert' : 'status'}
+          aria-live={status === 'error' ? 'assertive' : 'polite'}
+          aria-atomic='true'
+          data-testid='model-open-reference-preview-status'
+        >
+          {updateStatus === 'building' && currentBuilt
+            ? `Updating pose; showing preview ${modelOpenReferenceLinkedPoseSelectionLabelV2(appliedSelection ?? LINKED_A_REST_SELECTION_V2)} until ready.`
+            : updateStatus === 'building'
+              ? 'Building the measurement-driven preview.'
+              : updateStatus === 'error' && currentBuilt
+                ? `Preview update failed: ${updateError} Previous preview pose remains visible.`
+                : updateStatus === 'error'
+                  ? `Preview failed: ${updateError}`
+                  : stageStatus === 'idle'
+                    ? card
+                      ? 'Building the measurement-driven preview.'
+                      : 'Preview not built. Select BUILD PREVIEW to render it.'
+                    : stageStatus === 'initializing'
+                      ? 'Preparing the interactive 3D view.'
+                      : stageStatus === 'ready'
+                        ? card
+                          ? 'Preview ready.'
+                          : 'Preview ready. Drag to orbit and use the wheel to zoom.'
+                        : `Preview failed: ${stageError}`}
+        </Text>
+
+        {currentBuilt && (
+          <Suspense
+            fallback={<SkeletonBlocks count={1} height={card ? 240 : 320} className='w-full' />}
+          >
+            <MeasurementWatertightSurfaceV1Stage
+              artifact={currentBuilt.artifact}
+              frame={currentBuilt.frame}
+              lod='display'
+              displayMeshOverride={currentBuilt.rendererDisplayMesh}
+              viewPreset={viewPreset}
+              workbenchViewOptions={workbenchViewOptions}
+              overlays={DISPLAY_OVERLAYS}
+              interactive={!card}
+              exclusiveContextGroup={card ? 'model-card-preview' : undefined}
+              accessibleLabel={card ? '3D mannequin preview for this model' : undefined}
+              patternPieceOverlay={patternPieceOverlay}
+              acceptedCloth={acceptedCloth}
+              className={
+                card
+                  ? 'pointer-events-none h-full min-h-0 w-full border border-hairline'
+                  : 'h-[42vh] min-h-80 max-h-[32rem] border border-hairline'
+              }
+              onStatus={(nextStatus, nextError) => {
+                setStageStatus(nextStatus);
+                setStageError(nextError ?? '');
+              }}
+              onRenderCount={NOOP}
             />
-          ) : null}
-
-          <Text
-            component='p'
-            size='micro'
-            className='sr-only'
-            role='status'
-            aria-live='polite'
-            aria-atomic='true'
-            data-testid='model-open-reference-proxy-outcome'
-          >
-            {coverage.proxyLabel}. {coverage.warning ?? coverage.message}
-          </Text>
-
-          {!card ? (
-            <div className='flex flex-wrap items-center justify-between gap-stack'>
-              <div className='flex flex-wrap items-center gap-2'>
-                {!workbench ? <Pill tone='ink'>basis {resolution.basis.basisKind}</Pill> : null}
-                {!workbench ? (
-                  <>
-                    <Pill tone={coverage.status === 'fallback-uniform' ? 'warn' : 'attention'}>
-                      {coverage.label}
-                    </Pill>
-                    <Pill
-                      tone={
-                        coverage.proxyStatus === 'represented'
-                          ? 'ok'
-                          : coverage.proxyStatus === 'pending'
-                            ? 'mut'
-                            : coverage.proxyStatus === 'partial'
-                              ? 'attention'
-                              : 'warn'
-                      }
-                    >
-                      {coverage.proxyLabel}
-                    </Pill>
-                    <Pill tone={limbOutcomeTone(limbOutcome.status)}>{limbOutcome.label}</Pill>
-                  </>
-                ) : null}
-                <Pill tone={statusTone(status)}>{status}</Pill>
-              </div>
-              <Button
-                type='button'
-                variant='secondary'
-                size='sm'
-                className='cursor-pointer'
-                disabled={updateStatus === 'building'}
-                onClick={() => buildLinkedPreview(draftSelection)}
-              >
-                {currentBuilt ? 'rebuild preview' : 'build preview'}
-              </Button>
-            </div>
-          ) : null}
-
-          {!workbench &&
-            !card &&
-            resolution.basis.diagnostics.map((diagnostic) => (
-              <Text
-                key={diagnostic.code}
-                component='p'
-                size='micro'
-                variant='label'
-                className='leading-tight'
-              >
-                {diagnostic.message}
-              </Text>
-            ))}
-
-          {!workbench && !card && coverage.warning && (
-            <CalloutBox tone='warning'>
-              <Text component='p' size='micro'>
-                <b>proxy boundary</b> · {coverage.warning}
-              </Text>
-            </CalloutBox>
-          )}
-
-          {!workbench && !card && limbOutcome.warning && (
-            <CalloutBox tone='warning'>
-              <Text component='p' size='micro'>
-                <b>limb proxy boundary</b> · {limbOutcome.warning}
-              </Text>
-            </CalloutBox>
-          )}
-
-          <Text
-            component='p'
-            size='micro'
-            className='sr-only'
-            role='status'
-            aria-live='polite'
-            aria-atomic='true'
-            data-testid='model-open-reference-limb-outcome'
-          >
-            {limbOutcome.label}. {limbOutcome.warning ?? limbOutcome.message}
-          </Text>
-
-          <Text
-            component='p'
-            size='micro'
-            className={
-              card
-                ? status === 'error'
-                  ? // Below the card's top-left toggle; long tokens wrap and the text stays in the tile.
-                    'line-clamp-4 min-w-0 break-words px-2 pt-14'
-                  : 'sr-only'
-                : undefined
-            }
-            variant={status === 'error' ? 'errorLabel' : 'label'}
-            role={status === 'error' ? 'alert' : 'status'}
-            aria-live={status === 'error' ? 'assertive' : 'polite'}
-            aria-atomic='true'
-            data-testid='model-open-reference-preview-status'
-          >
-            {updateStatus === 'building' && currentBuilt
-              ? `Updating pose; showing preview ${modelOpenReferenceLinkedPoseSelectionLabelV2(appliedSelection ?? LINKED_A_REST_SELECTION_V2)} until ready.`
-              : updateStatus === 'building'
-                ? 'Building the measurement-driven preview.'
-                : updateStatus === 'error' && currentBuilt
-                  ? `Preview update failed: ${updateError} Previous preview pose remains visible.`
-                  : updateStatus === 'error'
-                    ? `Preview failed: ${updateError}`
-                    : stageStatus === 'idle'
-                      ? card
-                        ? 'Building the measurement-driven preview.'
-                        : 'Preview not built. Select BUILD PREVIEW to render it.'
-                      : stageStatus === 'initializing'
-                        ? 'Preparing the interactive 3D view.'
-                        : stageStatus === 'ready'
-                          ? card
-                            ? 'Preview ready.'
-                            : 'Preview ready. Drag to orbit and use the wheel to zoom.'
-                          : `Preview failed: ${stageError}`}
-          </Text>
-
-          {currentBuilt && (
-            <Suspense
-              fallback={<SkeletonBlocks count={1} height={card ? 240 : 320} className='w-full' />}
-            >
-              <MeasurementWatertightSurfaceV1Stage
-                artifact={currentBuilt.artifact}
-                frame={currentBuilt.frame}
-                lod='display'
-                displayMeshOverride={currentBuilt.rendererDisplayMesh}
-                viewPreset={viewPreset}
-                workbenchViewOptions={workbenchViewOptions}
-                overlays={DISPLAY_OVERLAYS}
-                interactive={!card}
-                exclusiveContextGroup={card ? 'model-card-preview' : undefined}
-                accessibleLabel={card ? '3D mannequin preview for this model' : undefined}
-                patternPieceOverlay={patternPieceOverlay}
-                acceptedCloth={acceptedCloth}
-                className={
-                  card
-                    ? 'pointer-events-none h-full min-h-0 w-full border border-hairline'
-                    : 'h-[42vh] min-h-80 max-h-[32rem] border border-hairline'
-                }
-                onStatus={(nextStatus, nextError) => {
-                  setStageStatus(nextStatus);
-                  setStageError(nextError ?? '');
-                }}
-                onRenderCount={NOOP}
-              />
-            </Suspense>
-          )}
-        </>
-      )}
+          </Suspense>
+        )}
+      </>
     </div>
   );
 }
