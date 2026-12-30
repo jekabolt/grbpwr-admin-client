@@ -366,7 +366,8 @@
   }
 }
 @media (any-pointer: coarse) and (max-width: 767px) {
-  [data-contour-focus]:has([data-contour-tools] > footer[data-editing]) {
+  /* Keep the same footer when picking an outer seam from an internal line. */
+  [data-contour-focus]:has([data-contour-desk]) {
     --contour-footer: 100px;
   }
 }
